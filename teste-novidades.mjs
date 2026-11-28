@@ -31,6 +31,7 @@ const ID_NOVIDADE_1008 = "00000000-0000-4000-8000-000000000109"; // seed da v1.0
 const ID_NOVIDADE_AUTO_1006 = "00000000-0000-4000-8000-000000000110"; // seed auto-update (stack #189)
 const ID_NOVIDADE_1009 = "00000000-0000-4000-8000-000000000111"; // seed da v1.0.9
 const ID_NOVIDADE_1100 = "00000000-0000-4000-8000-000000000112"; // seed da v1.1.0
+const ID_NOVIDADE_112 = "00000000-0000-4000-8000-000000000113"; // seed da v1.1.2 (migração 0050)
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -111,7 +112,7 @@ await prepararBanco(BANCO);
 // em um banco legado separado, sem remover os registros de instalações reais.
 {
   const db = abrirDb(BANCO);
-  db.prepare("delete from novidades where id in (?,?,?,?,?,?,?,?)").run(ID_NOVIDADE_1005, ID_NOVIDADE_XP_1005, ID_NOVIDADE_DIARIO_1006, ID_NOVIDADE_1007, ID_NOVIDADE_1008, ID_NOVIDADE_AUTO_1006, ID_NOVIDADE_1009, ID_NOVIDADE_1100);
+  db.prepare("delete from novidades where id in (?,?,?,?,?,?,?,?,?)").run(ID_NOVIDADE_1005, ID_NOVIDADE_XP_1005, ID_NOVIDADE_DIARIO_1006, ID_NOVIDADE_1007, ID_NOVIDADE_1008, ID_NOVIDADE_AUTO_1006, ID_NOVIDADE_1009, ID_NOVIDADE_1100, ID_NOVIDADE_112);
   db.close();
 }
 
@@ -134,7 +135,7 @@ await esperarSaudavel(BASE, proc);
 // banco legado separado, sem remover o registro de instalações reais.
 {
   const db = abrirDb(BANCO);
-  db.prepare("delete from novidades where id in (?,?,?,?,?,?,?,?)").run(ID_NOVIDADE_1005, ID_NOVIDADE_XP_1005, ID_NOVIDADE_DIARIO_1006, ID_NOVIDADE_1007, ID_NOVIDADE_1008, ID_NOVIDADE_AUTO_1006, ID_NOVIDADE_1009, ID_NOVIDADE_1100);
+  db.prepare("delete from novidades where id in (?,?,?,?,?,?,?,?,?)").run(ID_NOVIDADE_1005, ID_NOVIDADE_XP_1005, ID_NOVIDADE_DIARIO_1006, ID_NOVIDADE_1007, ID_NOVIDADE_1008, ID_NOVIDADE_AUTO_1006, ID_NOVIDADE_1009, ID_NOVIDADE_1100, ID_NOVIDADE_112);
   db.close();
 }
 
@@ -624,6 +625,11 @@ sec("Migration em banco existente preserva dados");
       anuncio1100?.versao === "1.1.0" && anuncio1100?.categoria === "novidade" && anuncio1100?.estado === "publicada" && !!anuncio1100?.publicado_em,
       JSON.stringify(anuncio1100));
 
+    const anuncio112 = db2.prepare("select titulo, versao, categoria, estado, publicado_em from novidades where id=?").get(ID_NOVIDADE_112);
+    t("migration 0050 publica Internet pública v1.1.2 na Central",
+      anuncio112?.versao === "1.1.2" && anuncio112?.categoria === "novidade" && anuncio112?.estado === "publicada" && !!anuncio112?.publicado_em,
+      JSON.stringify(anuncio112));
+
     db2.exec(readFileSync(join(MIGRATIONS, "0028_release_1005_campaign_substitution_news.sql"), "utf8"));
     db2.exec(readFileSync(join(MIGRATIONS, "0029_release_1005_xp_import_integrity_news.sql"), "utf8"));
     db2.exec(readFileSync(join(MIGRATIONS, "0030_release_1006_diario_permissoes_news.sql"), "utf8"));
@@ -632,6 +638,7 @@ sec("Migration em banco existente preserva dados");
     db2.exec(readFileSync(join(MIGRATIONS, "0034_release_1006_auto_update_news.sql"), "utf8"));
     db2.exec(readFileSync(join(MIGRATIONS, "0035_release_1009_stabilizacao_news.sql"), "utf8"));
     db2.exec(readFileSync(join(MIGRATIONS, "0038_release_110_internet_comercio_news.sql"), "utf8"));
+    db2.exec(readFileSync(join(MIGRATIONS, "0050_release_112_publica_news.sql"), "utf8"));
     const quantidadeAnuncios = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_1005).c;
     const quantidadeXp = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_XP_1005).c;
     const quantidadeDiario = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_DIARIO_1006).c;
@@ -640,8 +647,9 @@ sec("Migration em banco existente preserva dados");
     const quantidadeAuto = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_AUTO_1006).c;
     const quantidade1009 = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_1009).c;
     const quantidade1100 = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_1100).c;
-    t("seeds da Central de Novidades são idempotentes", quantidadeAnuncios === 1 && quantidadeXp === 1 && quantidadeDiario === 1 && quantidade1007 === 1 && quantidade1008 === 1 && quantidadeAuto === 1 && quantidade1009 === 1 && quantidade1100 === 1,
-      `campanha=${quantidadeAnuncios} xp=${quantidadeXp} diario=${quantidadeDiario} v1007=${quantidade1007} v1008=${quantidade1008} auto=${quantidadeAuto} v1009=${quantidade1009} v1100=${quantidade1100}`);
+    const quantidade112 = db2.prepare("select count(*) c from novidades where id=?").get(ID_NOVIDADE_112).c;
+    t("seeds da Central de Novidades são idempotentes", quantidadeAnuncios === 1 && quantidadeXp === 1 && quantidadeDiario === 1 && quantidade1007 === 1 && quantidade1008 === 1 && quantidadeAuto === 1 && quantidade1009 === 1 && quantidade1100 === 1 && quantidade112 === 1,
+      `campanha=${quantidadeAnuncios} xp=${quantidadeXp} diario=${quantidadeDiario} v1007=${quantidade1007} v1008=${quantidade1008} auto=${quantidadeAuto} v1009=${quantidade1009} v1100=${quantidade1100} v112=${quantidade112}`);
     db2.close();
   } finally {
     limparDir(RAIZ2);
