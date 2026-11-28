@@ -34,6 +34,9 @@ import { internetPortabilidadeRouter } from "./routes/internet-portabilidade.js"
 import { internetPerfisRouter } from "./routes/internet-perfis.js";
 import { internetPatrociniosRouter, processarLiquidacoesPendentes } from "./routes/internet-patrocinios.js";
 import { internetLiveRouter } from "./routes/internet-live.js";
+import { territoriosRouter } from "./routes/territorios.js";
+import { civilRouter } from "./routes/civil.js";
+import { orgaosRouter } from "./routes/orgaos.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -138,6 +141,10 @@ app.use("/api/campaigns/:campaignId/internet", internetPerfisRouter);
 app.use("/api/campaigns/:campaignId/internet", internetPatrociniosRouter);
 app.use("/api/campaigns/:campaignId/internet", internetLiveRouter);
 app.use("/api/campaigns/:campaignId/internet", internetPublicaRouter);
+// 1.1.3 fatia 1 (#411): cadastro civil, território e órgãos públicos
+app.use("/api/campaigns/:campaignId/territorios", territoriosRouter);
+app.use("/api/campaigns/:campaignId/civil", civilRouter);
+app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

@@ -1,0 +1,211 @@
+// 1.1.3 fatia 1 (#411) — cadastro civil + território + órgãos públicos.
+// Prova via HTTP + banco descartável: CRUD, DP-civil (público × restrito),
+// unicidade (slug/cargo/pessoa), sucessão atômica, eventos e 404 uniforme.
+import crypto from "node:crypto";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+let pass = 0, fail = 0;
+const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
+const sec = (n) => console.log("\n== " + n + " ==");
+
+const DIR = dirTeste("civil-organs");
+const BANCO = join(DIR, "banco", "mestre-rpg.db");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  await esperarSaudavel(BASE, proc);
+  const c = await criarCenario(BASE, BANCO);
+  const { campId, cookieMestre, jogadores, novoPersonagem, membMestre } = c;
+  const j1 = jogadores.jogador1, j2 = jogadores.jogador2;
+  const charJ1 = novoPersonagem(j1.membershipId, "Cidadao Um");
+  const charJ2 = novoPersonagem(j2.membershipId, "Cidadao Dois");
+  const charNpc = novoPersonagem(membMestre, "Guarda NPC", {});
+  // marca NPC de verdade
+  { const db = abrirDb(BANCO); db.prepare("update characters set is_npc=1 where id=?").run(charNpc); db.close(); }
+
+  const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+
+  // ---------- Territórios ----------
+  sec("Territórios — CRUD + unicidade + ciclo");
+  let r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Valduvia", slug: "valduvia", tipo: "pais" } });
+  t("mestre cria território raiz", r.status === 201, JSON.stringify(r.json));
+  const terrRaiz = r.json.territorio.id;
+  r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Capital", slug: "capital", parentId: terrRaiz, tipo: "cidade" } });
+  t("cria filho", r.status === 201);
+  const terrFilho = r.json.territorio.id;
+  r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Dup", slug: "valduvia" } });
+  t("slug duplicado na campanha → 409", r.status === 409, String(r.status));
+  r = await R("POST", "/territorios", { cookie: j1.cookie, body: { nome: "X", slug: "x-j1" } });
+  t("jogador não cria território → 403", r.status === 403, String(r.status));
+  r = await R("PATCH", `/territorios/${terrRaiz}`, { cookie: cookieMestre, body: { parentId: terrFilho } });
+  t("ciclo pai↔filho → 400", r.status === 400, String(r.status));
+  r = await R("GET", "/territorios", { cookie: j1.cookie });
+  t("jogador lista territórios", r.status === 200 && r.json.territorios.length === 2, JSON.stringify(r.json).slice(0, 120));
+
+  // ---------- Cadastro civil ----------
+  sec("Civil — criar/ler/DP-civil/permissões");
+  r = await R("POST", "/civil", { cookie: cookieMestre, body: {
+    characterId: charJ1, nomeCivil: "Cidadao Um", nomeSocial: "Cid",
+    dataNascimento: "1985-03-12", estadoCivil: "solteiro",
+    dadosRestritos: { endereco: "Rua A, 1", doc: "RG-123" },
+  }});
+  t("mestre cria registro civil", r.status === 201, JSON.stringify(r.json));
+  const civilId = r.json.registro.id;
+  r = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charJ1, nomeCivil: "Dup" } });
+  t("segundo registro mesmo personagem → 409", r.status === 409, String(r.status));
+
+  // leitura: titular vê completo, outro jogador vê só público
+  r = await R("GET", `/civil/personagens/${charJ1}`, { cookie: j1.cookie });
+  t("titular lê registro completo c/ restritos", r.status === 200 && r.json.registro.dadosRestritos?.endereco === "Rua A, 1", JSON.stringify(r.json).slice(0, 160));
+  r = await R("GET", `/civil/personagens/${charJ1}`, { cookie: j2.cookie });
+  t("outro jogador vê só público (sem dadosRestritos)", r.status === 200 && !("dadosRestritos" in (r.json.registro ?? {})), JSON.stringify(r.json).slice(0, 160));
+  t("público mantém campos civis", r.json.registro?.nomeCivil === "Cidadao Um" && r.json.registro?.estadoCivil === "solteiro");
+  r = await R("GET", "/civil/personagens/char-inexistente", { cookie: j1.cookie });
+  t("personagem inexistente → 404", r.status === 404);
+
+  // auto-declaração do jogador: só próprio + nasce registro_pendente
+  r = await R("POST", "/civil", { cookie: j2.cookie, body: { characterId: charJ2, nomeCivil: "Auto Declarado", situacao: "ativo", dadosRestritos: { obs: "auto" } } });
+  t("jogador cria registro próprio", r.status === 201, JSON.stringify(r.json));
+  t("auto-declaração nasce registro_pendente (situacao forjada ignorada)", r.json.registro.situacao === "registro_pendente", JSON.stringify(r.json));
+  const civilJ2 = r.json.registro.id;
+  r = await R("POST", "/civil", { cookie: j2.cookie, body: { characterId: charJ1, nomeCivil: "Sequestro" } });
+  t("jogador não cria civil de outro → 404", r.status === 404, String(r.status));
+
+  // PATCH titular: só dadosRestritos + nomeSocial
+  r = await R("PATCH", `/civil/${civilJ2}`, { cookie: j2.cookie, body: { nomeSocial: "D2 Social", dadosRestritos: { a: 1 }, estadoCivil: "casado", nomeCivil: "Invadido" } });
+  t("titular PATCH aceito", r.status === 200, JSON.stringify(r.json));
+  r = await R("GET", `/civil/personagens/${charJ2}`, { cookie: cookieMestre });
+  t("titular só alterou campos permitidos (nomeCivil intacto)", r.json.registro.nomeCivil === "Auto Declarado" && r.json.registro.nomeSocial === "D2 Social" && r.json.registro.estadoCivil === null, JSON.stringify(r.json.registro).slice(0, 200));
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: j2.cookie, body: { dadosRestritos: { hack: true } } });
+  t("não-titular PATCH civil alheio → 404", r.status === 404, String(r.status));
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { estadoCivil: "casado", situacao: "ativo" } });
+  t("mestre PATCH campos formais", r.status === 200);
+
+  // busca pública não vaza dados restritos
+  r = await R("GET", "/civil?q=Cidadao", { cookie: j2.cookie });
+  t("busca retorna só campos públicos", r.status === 200 && r.json.registros.every((x) => !("dadosRestritos" in x)), JSON.stringify(r.json).slice(0, 160));
+
+  // ---------- Órgãos ----------
+  sec("Órgãos — CRUD + diretório + membros + sucessão");
+  r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Prefeitura de Valduvia", tipo: "prefeitura", sigla: "PMV", territoryId: terrFilho } });
+  t("mestre cria órgão", r.status === 201, JSON.stringify(r.json));
+  const orgaoId = r.json.orgao.id;
+  r = await R("POST", "/orgaos", { cookie: j1.cookie, body: { nome: "Falsa", tipo: "outro" } });
+  t("jogador não cria órgão → 403", r.status === 403);
+  r = await R("GET", `/orgaos?territoryId=${terrFilho}`, { cookie: j1.cookie });
+  t("diretório filtra por território", r.status === 200 && r.json.orgaos.length === 1);
+  r = await R("GET", "/orgaos?tipo=prefeitura", { cookie: j2.cookie });
+  t("diretório filtra por tipo", r.status === 200 && r.json.orgaos[0]?.nome === "Prefeitura de Valduvia");
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: j1.cookie });
+  t("detalhe do órgão", r.status === 200 && r.json.orgao.sigla === "PMV");
+  r = await R("GET", "/orgaos/org-inexistente", { cookie: j1.cookie });
+  t("órgão inexistente → 404", r.status === 404);
+
+  // membros: NPC puro (membershipId null) + jogador
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charNpc, cargo: "guarda" } });
+  t("nomeia NPC puro (sem membership)", r.status === 201, JSON.stringify(r.json));
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charJ1, membershipId: j1.membershipId, cargo: "prefeito" } });
+  t("nomeia jogador cargo prefeito", r.status === 201, JSON.stringify(r.json));
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charNpc, cargo: "guarda" } });
+  t("mesmo personagem 2º cargo ativo → 409", r.status === 409, String(r.status));
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charJ2, membershipId: j2.membershipId, cargo: "prefeito" } });
+  t("cargo comum ocupado → 409", r.status === 409, String(r.status));
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charJ2, cargo: "vice" } });
+  t("cargo reservado 'vice' pode coexistir", r.status === 201, JSON.stringify(r.json));
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: "char-x", cargo: "x" } });
+  t("personagem inexistente → 404", r.status === 404);
+
+  // sucessão com charJ2: ele já é 'vice' ativo no órgão → unique
+  // parcial org_member_pessoa_ativa_idx proíbe 2 cargos ativos → 409
+  // (correto: a pessoa não acumula mandatos no mesmo órgão)
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2, membershipId: j2.membershipId, motivo: "fim de mandato" } });
+  t("sucessão p/ quem já tem cargo ativo → 409", r.status === 409, JSON.stringify(r.json));
+  // sucessão limpa com personagem novo (sem membership = NPC puro)
+  const charJ2b = novoPersonagem(j2.membershipId, "Sucessor Dois");
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const prefeitos = (r.json.membros ?? []).filter((m) => m.cargo === "prefeito");
+  t("prefeito original ainda único ativo", prefeitos.length === 1 && prefeitos[0].characterId === charJ1, JSON.stringify(prefeitos));
+
+  // sucessão limpa com personagem novo
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2b, motivo: "reeleito" } });
+  t("sucessão com personagem novo → 201", r.status === 201, JSON.stringify(r.json));
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const prefeitos2 = (r.json.membros ?? []).filter((m) => m.cargo === "prefeito");
+  t("prefeito trocou para sucessor", prefeitos2.length === 1 && prefeitos2[0].characterId === charJ2b, JSON.stringify(prefeitos2));
+
+  // eventos do órgão: membro ativo (j2 agora é prefeito? não — charJ2b é do j2)
+  // j2 é titular de charJ2b → membro ativo via membershipId? sucessao sem membershipId → NPC puro!
+  // Logo j2 NÃO é membro do órgão. Uso j1? charJ1 foi exonerado na 1ª sucessão.
+  // O único membro com membership ativo é... nenhum após sucessões.
+  // Testo eventos como mestre + verificação de que não-membro toma 404:
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: cookieMestre });
+  t("mestre lista eventos do órgão", r.status === 200 && r.json.eventos.length >= 4, `eventos=${r.json.eventos?.length}`);
+  const acoes = new Set((r.json.eventos ?? []).map((e) => e.acao));
+  t("eventos registram nomear+exonerar+sucessao", acoes.has("orgao.nomear") && acoes.has("orgao.exonerar") && acoes.has("orgao.sucessao"), [...acoes].join(","));
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: j1.cookie });
+  t("não-membro do órgão → 404 em eventos", r.status === 404, String(r.status));
+
+  // exonerar avulso
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const guarda = (r.json.membros ?? []).find((m) => m.cargo === "guarda");
+  const vice = (r.json.membros ?? []).find((m) => m.cargo === "vice");
+  if (guarda) {
+    // preciso do id do vínculo — membrosAtivos retorna id do org_members
+    r = await R("POST", `/orgaos/membros/${guarda.id}/exonerar`, { cookie: cookieMestre, body: {} });
+    t("exonera guarda", r.status === 200, JSON.stringify(r.json));
+  }
+  // após exonerar, mesmo personagem pode ser renomeado? status != ativo libera unique parcial
+  if (guarda) {
+    r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charNpc, cargo: "guarda" } });
+    t("renomear após exoneração → 201", r.status === 201, JSON.stringify(r.json));
+  }
+
+  // isolamento cross-campanha: órgão de outra campanha → 404
+  const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Outra" } });
+  const camp2Id = camp2.json?.campanha?.id;
+  r = await req(BASE, "GET", `/campaigns/${camp2Id}/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  t("órgão de outra campanha → 404", r.status === 404, String(r.status));
+  r = await req(BASE, "GET", `/campaigns/${camp2Id}/civil/personagens/${charJ1}`, { cookie: cookieMestre });
+  t("civil cross-campanha → 404", r.status === 404, String(r.status));
+
+  // ---------- Restore (domínio preservado, padrão internet) ----------
+  sec("Restore — domínio civil sobrevive ao ciclo snapshot");
+  // snapshot do estado atual; domínio civil NÃO entra no pacote
+  // EstadoCampanha — restaurarEstado preserva via captura própria.
+  let snap = await R("POST", "/snapshots", { cookie: cookieMestre, body: { description: "civil-pre-restore" } });
+  t("snapshot criado", snap.status === 201 && !!snap.json?.id, JSON.stringify(snap.json).slice(0, 120));
+  // mutação civil pós-snapshot: se o domínio fosse parte do pacote,
+  // o restore reverteria; preservado ⇒ valor mutado permanece.
+  await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { nacionalidade: "Valduvia" } });
+  let rest = await R("POST", `/snapshots/${snap.json.id}/restaurar`, { cookie: cookieMestre, body: { confirmacao: "RESTAURAR" } });
+  t("restore executado", rest.status === 200, JSON.stringify(rest.json).slice(0, 160));
+  r = await R("GET", `/civil/personagens/${charJ1}`, { cookie: cookieMestre });
+  t("civil preservado pós-restore (nacionalidade mutada mantida)", r.status === 200 && r.json.registro.nacionalidade === "Valduvia", JSON.stringify(r.json).slice(0, 160));
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  t("órgão + membros preservados", r.status === 200 && (r.json.membros ?? []).length >= 2, JSON.stringify(r.json.membros?.map((m) => m.cargo)));
+  r = await R("GET", "/territorios", { cookie: j1.cookie });
+  t("territórios preservados", r.status === 200 && r.json.territorios.length === 2);
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: cookieMestre });
+  t("trilha de eventos preservada", r.status === 200 && r.json.eventos.length >= 5, `eventos=${r.json.eventos?.length}`);
+
+  // integridade: tabelas existem e FKs cascade
+  const db = abrirDb(BANCO);
+  const tabs = db.prepare("select name from sqlite_master where type='table' and name in ('territories','civil_records','public_organs','org_members','civil_registry_events')").all().map((x) => x.name);
+  t("5 tabelas da fatia existem", tabs.length === 5, tabs.join(","));
+  const evCount = db.prepare("select count(*) c from civil_registry_events where campaign_id=?").get(campId).c;
+  t("eventos civis persistidos", evCount >= 6, `count=${evCount}`);
+  db.close();
+} finally {
+  await encerrarServidor(proc);
+  limparDir(DIR);
+}
+console.log(`\n${pass} ok, ${fail} falhas`);
+process.exit(fail ? 1 : 0);

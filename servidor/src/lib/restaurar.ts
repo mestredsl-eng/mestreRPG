@@ -11,6 +11,7 @@ import {
   internetAccounts, internetContacts, internetConversations,
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
+  territories, civilRecords, publicOrgans, orgMembers, civilRegistryEvents,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -421,6 +422,169 @@ function restaurarDominioInternet(tx: Tx, campaignId: string, d: DominioInternet
   }
 }
 
+// ---- Domínio civil/órgãos/território (1.1.3 fatia 1, #411) ----
+// Mesmo princípio do domínio Internet: o pacote EstadoCampanha NÃO
+// carrega estas tabelas — captura integral por campaignId antes dos
+// deletes e recriação preservada após inserirEstado, em ordem FK.
+// Diferença de política de descarte (adjudicação TG #411):
+//  - civil_records/org_members EXIGEM personagem restaurado (documento
+//    e vínculo não existem sem a pessoa) → descarte com log, padrão
+//    perfis/patrocínios;
+//  - territoryId/organId/membershipId/atorId são SET NULL → referência
+//    ausente vira NULL, nunca aborta;
+//  - civil_registry_events é trilha de auditoria: sempre preservada,
+//    com FKs opcionais anuladas quando a ponta não sobrevive.
+type TerritoryRow = typeof territories.$inferSelect;
+type CivilRecordRow = typeof civilRecords.$inferSelect;
+type PublicOrganRow = typeof publicOrgans.$inferSelect;
+type OrgMemberRow = typeof orgMembers.$inferSelect;
+type CivilEventRow = typeof civilRegistryEvents.$inferSelect;
+
+interface DominioCivilPreservado {
+  territories: TerritoryRow[];
+  civilRecords: CivilRecordRow[];
+  publicOrgans: PublicOrganRow[];
+  orgMembers: OrgMemberRow[];
+  civilEvents: CivilEventRow[];
+  characterIds: string[];
+  membershipIds: string[];
+}
+
+function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservado {
+  return {
+    territories: tx.select().from(territories).where(eq(territories.campaignId, campaignId)).all(),
+    civilRecords: tx.select().from(civilRecords).where(eq(civilRecords.campaignId, campaignId)).all(),
+    publicOrgans: tx.select().from(publicOrgans).where(eq(publicOrgans.campaignId, campaignId)).all(),
+    orgMembers: tx.select().from(orgMembers).where(eq(orgMembers.campaignId, campaignId)).all(),
+    civilEvents: tx.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all(),
+    characterIds: tx.select({ id: characters.id }).from(characters)
+      .where(eq(characters.campaignId, campaignId)).all().map((r) => r.id),
+    membershipIds: tx.select({ id: memberships.id }).from(memberships)
+      .where(eq(memberships.campaignId, campaignId)).all().map((r) => r.id),
+  };
+}
+
+function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: string) {
+  function falha(aresta: string, id: string): never {
+    console.error(`restore: aresta civil inconsistente — ${aresta} → ${id} fora do conjunto da campanha ${campaignId}`);
+    throw new Error("restore: domínio civil inconsistente — restauração abortada");
+  }
+  const terrIds = new Set(d.territories.map((t) => t.id));
+  const organIds = new Set(d.publicOrgans.map((o) => o.id));
+  const charIds = new Set(d.characterIds);
+  const memIds = new Set(d.membershipIds);
+
+  for (const t of d.territories) {
+    if (t.campaignId !== campaignId) falha("territories.campaign_id", t.campaignId);
+    // parentId pode apontar para território que não veio no pacote de
+    // captura? Não — captura é por campaignId e parent é mesma campanha
+    // por construção; divergência é corrupção → aborta.
+    if (t.parentId && !terrIds.has(t.parentId)) falha("territories.parent_id", t.parentId);
+  }
+  for (const c of d.civilRecords) {
+    if (c.campaignId !== campaignId) falha("civil_records.campaign_id", c.campaignId);
+    if (!charIds.has(c.characterId)) falha("civil_records.character_id", c.characterId);
+  }
+  for (const o of d.publicOrgans) {
+    if (o.campaignId !== campaignId) falha("public_organs.campaign_id", o.campaignId);
+    if (o.territoryId && !terrIds.has(o.territoryId)) falha("public_organs.territory_id", o.territoryId);
+  }
+  for (const m of d.orgMembers) {
+    if (m.campaignId !== campaignId) falha("org_members.campaign_id", m.campaignId);
+    if (!organIds.has(m.organId)) falha("org_members.organ_id", m.organId);
+    if (!charIds.has(m.characterId)) falha("org_members.character_id", m.characterId);
+    if (m.membershipId && !memIds.has(m.membershipId)) falha("org_members.membership_id", m.membershipId);
+  }
+  for (const e of d.civilEvents) {
+    if (e.campaignId !== campaignId) falha("civil_registry_events.campaign_id", e.campaignId);
+    // FKs opcionais (organ/ator/personagem) não abortam: viram NULL na
+    // recriação — a trilha de auditoria nunca é descartada.
+    if (e.organId && !organIds.has(e.organId)) { /* vira NULL abaixo */ }
+    if (e.characterId && !charIds.has(e.characterId)) { /* vira NULL abaixo */ }
+  }
+}
+
+function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
+  const vazio = !d.territories.length && !d.civilRecords.length && !d.publicOrgans.length &&
+    !d.orgMembers.length && !d.civilEvents.length;
+  if (vazio) return;
+
+  const charsPresentes = new Set(
+    tx.select({ id: characters.id }).from(characters)
+      .where(eq(characters.campaignId, campaignId)).all().map((r) => r.id),
+  );
+  const memsPresentes = new Set(
+    tx.select({ id: memberships.id }).from(memberships)
+      .where(eq(memberships.campaignId, campaignId)).all().map((r) => r.id),
+  );
+
+  // Territórios: inserção pais→filhos (parentId set-null FK exige o pai
+  // já presente). Profundidade típica <5 — loop até estabilizar.
+  const terrOk = new Map<string, TerritoryRow>();
+  let pendentes = [...d.territories];
+  while (pendentes.length) {
+    const ainda: TerritoryRow[] = [];
+    let progresso = false;
+    for (const t of pendentes) {
+      if (!t.parentId || terrOk.has(t.parentId)) {
+        terrOk.set(t.id, t);
+        inserir(tx, territories, [t]);
+        progresso = true;
+      } else ainda.push(t);
+    }
+    if (!progresso) {
+      // ciclo ou pai fora do conjunto — parent vira NULL (FK set null)
+      for (const t of ainda) {
+        inserir(tx, territories, [{ ...t, parentId: null }]);
+        terrOk.set(t.id, t);
+      }
+      break;
+    }
+    pendentes = ainda;
+  }
+  const terrIds = new Set(terrOk.keys());
+
+  // Órgãos: sede (territoryId) ausente vira NULL.
+  const organsOk = d.publicOrgans.map((o) =>
+    o.territoryId && !terrIds.has(o.territoryId) ? { ...o, territoryId: null } : o);
+  inserir(tx, publicOrgans, organsOk);
+  const organIds = new Set(organsOk.map((o) => o.id));
+
+  // Civil: sem personagem restaurado o documento não existe — descarte
+  // explícito com contagem (mesmo padrão perfis/patrocínios).
+  const civisOk: CivilRecordRow[] = [];
+  let civisDescartados = 0;
+  for (const c of d.civilRecords) {
+    if (!charsPresentes.has(c.characterId)) { civisDescartados++; continue; }
+    civisOk.push(c);
+  }
+  if (civisDescartados) {
+    console.warn(`restore: ${civisDescartados} registro(s) civil(is) descartados — personagem ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, civilRecords, civisOk);
+
+  // Membros de órgão: exige órgão E personagem; membership ausente vira
+  // NULL (semântica "NPC puro" — ocupante sem jogador).
+  const membrosOk: OrgMemberRow[] = [];
+  let membrosDescartados = 0;
+  for (const m of d.orgMembers) {
+    if (!organIds.has(m.organId) || !charsPresentes.has(m.characterId)) { membrosDescartados++; continue; }
+    membrosOk.push(m.membershipId && !memsPresentes.has(m.membershipId) ? { ...m, membershipId: null } : m);
+  }
+  if (membrosDescartados) {
+    console.warn(`restore: ${membrosDescartados} vínculo(s) de órgão descartados — órgão ou personagem ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, orgMembers, membrosOk);
+
+  // Eventos: trilha append-only — sempre preservada; pontas ausentes
+  // viram NULL (ator pode ser usuário removido, órgão/personagem idem).
+  inserir(tx, civilRegistryEvents, d.civilEvents.map((e) => ({
+    ...e,
+    organId: e.organId && !organIds.has(e.organId) ? null : e.organId,
+    characterId: e.characterId && !charsPresentes.has(e.characterId) ? null : e.characterId,
+  })));
+}
+
 /**
  * Insere todas as entidades do estado na ordem de dependência
  * (restauração e importação). `origem` é explícita e o padrão é
@@ -592,6 +756,11 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // outra campanha não é prova de pertencimento. Inconsistência
     // lança erro → rollback integral, sem filtro/reparo silencioso.
     validarIntegridadeDominioInternet(dominioInternet, campaignId);
+    // Domínio civil/órgãos/território (1.1.3 fatia 1, #411): também
+    // fora do pacote EstadoCampanha — captura + validação fail-closed
+    // antes de qualquer delete.
+    const dominioCivil = capturarDominioCivil(tx, campaignId);
+    validarIntegridadeDominioCivil(dominioCivil, campaignId);
     // filhos primeiro
     limpar(tests, eq(tests.campaignId, campaignId));
     limpar(rolls, eq(rolls.campaignId, campaignId));
@@ -638,6 +807,15 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(internetSites, eq(internetSites.campaignId, campaignId));
     limpar(internetAccounts, eq(internetAccounts.campaignId, campaignId));
     limpar(internetPerfis, eq(internetPerfis.campaignId, campaignId));
+    // Domínio civil/órgãos (1.1.3 fatia 1): filhas→pais antes de
+    // characters/memberships — eventos e vínculos primeiro, órgãos,
+    // registros civis e territórios por último (territories é raiz,
+    // self-ref parent_id). Linhas já capturadas no início da tx.
+    limpar(civilRegistryEvents, eq(civilRegistryEvents.campaignId, campaignId));
+    limpar(orgMembers, eq(orgMembers.campaignId, campaignId));
+    limpar(publicOrgans, eq(publicOrgans.campaignId, campaignId));
+    limpar(civilRecords, eq(civilRecords.campaignId, campaignId));
+    limpar(territories, eq(territories.campaignId, campaignId));
     limpar(characters, eq(characters.campaignId, campaignId));
     if (tplIds.length) limpar(sheetVersions, inArray(sheetVersions.templateId, tplIds));
     limpar(sheetTemplates, eq(sheetTemplates.campaignId, campaignId));
@@ -663,6 +841,10 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // memberships/characters do pacote no lugar — âncoras cobrem os
     // personagens ausentes e contas ancoradas ficam inativas.
     restaurarDominioInternet(tx, campaignId, dominioInternet);
+    // Domínio civil/órgãos preservado: recriado após o Internet —
+    // characters/memberships do pacote já estão no lugar para resolver
+    // civil_records/org_members; FKs opcionais ausentes viram NULL.
+    restaurarDominioCivil(tx, campaignId, dominioCivil);
   });
 
   // ---- arquivos físicos: lixeira dos substituídos + gravação dos importados ----

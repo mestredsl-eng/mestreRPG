@@ -1,0 +1,216 @@
+// Cadastro civil (1.1.3 fatia 1, #411): registro institucional do
+// personagem, separado da ficha. DP-civil: campos públicos visíveis a
+// qualquer membro ativo; dadosRestritos só titular + mestre; titular
+// auto-declara apenas dadosRestritos + nomeSocial (campos formais são
+// documento institucional — mestre/órgão alteram). Eventos em
+// civil_registry_events na mesma tx de cada mutação.
+import { Router, type Request, type Response } from "express";
+import { and, eq, like, or } from "drizzle-orm";
+import { getDb } from "../db/index.js";
+import { characters, civilRecords, civilRegistryEvents, memberships, orgMembers, publicOrgans } from "../db/schema.js";
+import { requireAuth } from "../middleware/auth.js";
+import { requirePapel } from "../lib/permissoes.js";
+import {
+  civilCompleto, civilCreateSchema, civilPatchMestreSchema, civilPatchTitularSchema,
+  civilPublico, personagemDoUsuario, personagemDoUsuarioNaTx, registrarEventoCivil,
+} from "../lib/civil-organs.js";
+
+const db = getDb();
+export const civilRouter = Router({ mergeParams: true });
+civilRouter.use(requireAuth);
+
+const campanhaId = (req: Request) => req.params.campaignId as string;
+const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
+const isMestre = (req: Request) => req.membership?.role === "mestre";
+
+function registroDoPersonagem(cid: string, characterId: string) {
+  const [r] = db.select().from(civilRecords)
+    .where(and(eq(civilRecords.campaignId, cid), eq(civilRecords.characterId, characterId)))
+    .limit(1).all();
+  return r ?? null;
+}
+
+/** GET /civil/personagens/:characterId — leitura com DP-civil:
+ *  mestre e titular veem completo; demais membros veem só público.
+ *  404 tanto para "sem registro" quanto cross-campanha (uniforme). */
+civilRouter.get("/personagens/:characterId", requirePapel("mestre", "jogador"), (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const registro = registroDoPersonagem(cid, characterId);
+  if (!registro) return erro(res, 404, "registro_civil_inexistente");
+  const titular = personagemDoUsuario(cid, characterId, req.usuario!.id);
+  const veCompleto = isMestre(req) || titular !== null;
+  res.json({ registro: veCompleto ? civilCompleto(registro) : civilPublico(registro) });
+});
+
+/** GET /civil?q= — busca por nome civil/social (só campos públicos na
+ *  saída — registro restrito não vaza existência por dados internos). */
+civilRouter.get("/", requirePapel("mestre", "jogador"), (req, res) => {
+  const cid = campanhaId(req);
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const rows = db.select().from(civilRecords)
+    .where(and(
+      eq(civilRecords.campaignId, cid),
+      q ? or(like(civilRecords.nomeCivil, `%${q}%`), like(civilRecords.nomeSocial, `%${q}%`)) : undefined,
+    ))
+    .all();
+  res.json({ registros: rows.map((r) => civilPublico(r)) });
+});
+
+/** POST /civil — mestre cria para qualquer personagem; jogador cria
+ *  registro próprio (situacao inicial 'registro_pendente' se não
+ *  informado — auto-declaração não é registro formal). */
+civilRouter.post("/", requirePapel("mestre", "jogador"), (req, res) => {
+  const cid = campanhaId(req);
+  const b = civilCreateSchema.safeParse(req.body);
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const [char] = db.select({ id: characters.id, status: characters.status })
+    .from(characters)
+    .where(and(eq(characters.id, b.data.characterId), eq(characters.campaignId, cid)))
+    .limit(1).all();
+  if (!char) return erro(res, 404, "personagem_inexistente");
+  if (char.status === "arquivado") return erro(res, 404, "personagem_inexistente");
+
+  const mestre = isMestre(req);
+  if (!mestre) {
+    // jogador: só para o próprio personagem e sem forjar situação formal
+    const proprio = personagemDoUsuario(cid, b.data.characterId, req.usuario!.id);
+    if (!proprio || proprio.isMestre) return erro(res, 404, "personagem_inexistente");
+  }
+  const agora = new Date();
+  const id = crypto.randomUUID();
+  const situacao = mestre
+    ? (b.data.situacao ?? "ativo")
+    : "registro_pendente"; // auto-declaração nunca nasce 'ativo'
+  try {
+    db.transaction((tx) => {
+      // TOCTOU: revalida posse dentro da tx antes do insert
+      if (!mestre) {
+        if (!personagemDoUsuarioNaTx(tx, cid, b.data.characterId, req.usuario!.id)) {
+          throw Object.assign(new Error("perdeu_posse"), { status: 404 });
+        }
+      }
+      tx.insert(civilRecords).values({
+        id, campaignId: cid, characterId: b.data.characterId,
+        nomeCivil: b.data.nomeCivil, nomeSocial: b.data.nomeSocial ?? null,
+        dataNascimento: b.data.dataNascimento ?? null,
+        sexo: b.data.sexo ?? null, genero: b.data.genero ?? null,
+        estadoCivil: b.data.estadoCivil ?? null, nacionalidade: b.data.nacionalidade ?? null,
+        dadosRestritos: b.data.dadosRestritos ?? {},
+        situacao, createdAt: agora, updatedAt: agora,
+      }).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
+        acao: "civil.criar", entidade: "civil_record", entidadeId: id,
+        depois: { nomeCivil: b.data.nomeCivil, situacao },
+      });
+    });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, "personagem_inexistente");
+    if (String((e as Error).message).includes("UNIQUE")) {
+      return erro(res, 409, "registro_ja_existe");
+    }
+    throw e;
+  }
+  res.status(201).json({ registro: { id, situacao } });
+});
+
+/** PATCH /civil/:id — mestre altera qualquer campo; titular altera
+ *  SOMENTE dadosRestritos + nomeSocial do próprio registro. */
+civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
+  const cid = campanhaId(req);
+  const [atual] = db.select().from(civilRecords)
+    .where(and(eq(civilRecords.id, req.params.id), eq(civilRecords.campaignId, cid)))
+    .limit(1).all();
+  if (!atual) return erro(res, 404, "registro_inexistente");
+
+  const mestre = isMestre(req);
+  const titular = personagemDoUsuario(cid, atual.characterId, req.usuario!.id);
+  if (!mestre && !titular) return erro(res, 404, "registro_inexistente"); // IDOR → 404 uniforme
+
+  const agora = new Date();
+  try {
+    db.transaction((tx) => {
+      if (mestre) {
+        const b = civilPatchMestreSchema.safeParse(req.body);
+        if (!b.success) throw Object.assign(new Error("dados_invalidos"), { status: 400 });
+        const d = b.data;
+        const depois = {
+          nomeCivil: d.nomeCivil ?? atual.nomeCivil,
+          nomeSocial: d.nomeSocial === undefined ? atual.nomeSocial : d.nomeSocial,
+          dataNascimento: d.dataNascimento === undefined ? atual.dataNascimento : d.dataNascimento,
+          sexo: d.sexo === undefined ? atual.sexo : d.sexo,
+          genero: d.genero === undefined ? atual.genero : d.genero,
+          estadoCivil: d.estadoCivil === undefined ? atual.estadoCivil : d.estadoCivil,
+          nacionalidade: d.nacionalidade === undefined ? atual.nacionalidade : d.nacionalidade,
+          dadosRestritos: d.dadosRestritos ?? atual.dadosRestritos,
+          situacao: d.situacao ?? atual.situacao,
+        };
+        tx.update(civilRecords).set({ ...depois, updatedAt: agora })
+          .where(eq(civilRecords.id, atual.id)).run();
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
+          acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
+          antes: civilPublico(atual), depois,
+        });
+      } else {
+        // titular: allowlist estrita — dadosRestritos + nomeSocial apenas
+        const b = civilPatchTitularSchema.safeParse(req.body);
+        if (!b.success) throw Object.assign(new Error("dados_invalidos"), { status: 400 });
+        // TOCTOU: revalida posse dentro da tx
+        if (!personagemDoUsuarioNaTx(tx, cid, atual.characterId, req.usuario!.id)) {
+          throw Object.assign(new Error("perdeu_posse"), { status: 404 });
+        }
+        const depois = {
+          nomeSocial: b.data.nomeSocial === undefined ? atual.nomeSocial : b.data.nomeSocial,
+          dadosRestritos: b.data.dadosRestritos ?? atual.dadosRestritos,
+        };
+        tx.update(civilRecords).set({ ...depois, updatedAt: agora })
+          .where(eq(civilRecords.id, atual.id)).run();
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
+          acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
+          // evento do titular registra SÓ o que ele pode mudar — nunca
+          // vaza campos formais no diff
+          antes: { nomeSocial: atual.nomeSocial, dadosRestritos: atual.dadosRestritos },
+          depois,
+        });
+      }
+    });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 400) return erro(res, 400, "dados_invalidos");
+    if (s === 404) return erro(res, 404, "registro_inexistente");
+    throw e;
+  }
+  res.json({ ok: true });
+});
+
+/** GET /civil/eventos?organId= — trilha consultável por órgão.
+ *  Mestre vê tudo; membro ativo de um órgão vê os eventos DELE;
+ *  demais → 404/[] conforme escopo (sem órgão ⇒ só mestre). */
+civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
+  const cid = campanhaId(req);
+  const organId = typeof req.query.organId === "string" ? req.query.organId : null;
+  const mestre = isMestre(req);
+  if (!mestre) {
+    if (!organId) return erro(res, 404, "escopo_invalido");
+    // membro ativo do órgão? via membership do usuário em org_members
+    const [vinculo] = db.select({ id: orgMembers.id }).from(orgMembers)
+      .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+      .where(and(
+        eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
+        eq(orgMembers.status, "ativo"), eq(memberships.userId, req.usuario!.id),
+        eq(memberships.status, "ativo"),
+      )).limit(1).all();
+    if (!vinculo) return erro(res, 404, "orgao_inexistente");
+  }
+  const rows = db.select().from(civilRegistryEvents)
+    .where(and(
+      eq(civilRegistryEvents.campaignId, cid),
+      organId ? eq(civilRegistryEvents.organId, organId) : undefined,
+    ))
+    .all();
+  res.json({ eventos: rows });
+});
