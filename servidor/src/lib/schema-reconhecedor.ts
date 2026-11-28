@@ -96,15 +96,20 @@ function lerJournal(migrationsDir: string): { bruto: string; entries: EntradaJou
   return { bruto, entries: json.entries };
 }
 
-/** P0-1 literal: sha256 da STRING decodificada (readFileSync().toString()),
- *  nunca dos bytes crus. Devolve o conjunto determinístico de ≤2 variantes
- *  (P0-2): conteúdo como está no worktree + mesmo conteúdo normalizado CRLF. */
+/** P0-1/P0-2: hash da STRING UTF-8 decodificada (nunca dos bytes crus).
+ *  Canonicaliza EXCLUSIVAMENTE os finais de linha para duas representações
+ *  equivalentes: LF e CRLF. CRLF, CR isolado e LF (inclusive mistos) são
+ *  tratados da mesma forma; BOM, espaços, conteúdo e newline final ficam
+ *  intactos. Assim, diferenças de checkout Windows/Linux não alteram a
+ *  identidade SQL, mas qualquer alteração real continua divergindo. */
 function hashesAceitosSql(caminho: string): Set<string> {
   const conteudo = readFileSync(caminho).toString();
-  const variantes = new Set<string>([createHash("sha256").update(conteudo).digest("hex")]);
-  const crlf = conteudo.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
-  if (crlf !== conteudo) variantes.add(createHash("sha256").update(crlf).digest("hex"));
-  return variantes;
+  const lf = conteudo.replace(/\r\n?/g, "\n");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  return new Set([
+    createHash("sha256").update(lf).digest("hex"),
+    createHash("sha256").update(crlf).digest("hex"),
+  ]);
 }
 
 // ---------- L2: replay + assinatura estrutural ----------
@@ -132,7 +137,7 @@ interface EstruturaCanonica {
 // statement como executado — CRLF×LF do checkout não pode divergir a
 // assinatura (mesma dualidade aceita para o hash). Normalização EOL é
 // canônica dos dois lados; conteúdo lógico divergente continua falhando.
-const normEol = (s: string | null | undefined) => (s ?? "").replace(/\r\n/g, "\n");
+const normEol = (s: string | null | undefined) => (s ?? "").replace(/\r\n?/g, "\n");
 
 function extrairEstrutura(db: Database.Database): EstruturaCanonica {
   const objetos = db
