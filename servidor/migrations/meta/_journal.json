@@ -351,6 +351,13 @@
       "when": 1795833882435,
       "tag": "0049_live_metricas",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1795879707762,
+      "tag": "0050_release_112_publica_news",
+      "breakpoints": true
     }
   ]
 }
