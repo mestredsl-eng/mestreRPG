@@ -191,7 +191,13 @@ try {
   const evsOrg = r.json.eventos ?? [];
   t("eventos do órgão incluem nomear", evsOrg.some((e) => e.acao === "orgao.nomear"));
   t("eventos do órgão NÃO incluem civil.criar (organId null filtrado)", !evsOrg.some((e) => e.acao === "civil.criar"), evsOrg.map((e) => e.acao).join(","));
-  t("evento carrega antes/depois JSON", evsOrg.every((e) => e.depois !== undefined));
+  // F3 adjudicação: não-mestre recebe timeline mínima — antes/depois NÃO
+  // podem vazar (ids internos/dados de terceiros). Mestre recebe integral.
+  t("membro NÃO recebe antes/depois (anti-vazamento F3)", evsOrg.every((e) => e.antes === undefined && e.depois === undefined && e.atorId === undefined));
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: cookieMestre });
+  t("mestre lê eventos do órgão → 200", r.status === 200, String(r.status));
+  const evsMestre = r.json.eventos ?? [];
+  t("mestre recebe antes/depois integrais", evsMestre.some((e) => e.depois !== undefined && e.depois !== null), JSON.stringify(evsMestre[0] ?? {}).slice(0, 120));
   // membro do órgão A não lê órgão B
   r = await R("GET", `/civil/eventos?organId=${orgao2}`, { cookie: j2.cookie });
   t("membro do órgão A consultando órgão B → 404", r.status === 404, String(r.status));
