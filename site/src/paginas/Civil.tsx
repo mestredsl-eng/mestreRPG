@@ -112,7 +112,7 @@ const ROTULO_ACAO: Record<string, string> = {
   "territorio.alterar": "Território alterado",
 };
 
-function fmtData(ms: number) {
+function fmtData(ms: number | string) {
   return new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 

@@ -23,6 +23,40 @@ orgaosRouter.use(requireAuth);
 
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
+const isMestre = (req: Request) => req.membership?.role === "mestre";
+
+type OrgaoRow = typeof publicOrgans.$inferSelect;
+type MembroRow = ReturnType<typeof membrosAtivos>[number];
+
+// F3 (adjudicação TG #411): diretório público ≠ payload integral.
+// `data` é configuração institucional do mestre — só ele recebe;
+// membershipId vincula cargo público → conta de usuário — nunca sai.
+function orgaoPublico(o: OrgaoRow) {
+  return {
+    id: o.id, nome: o.nome, sigla: o.sigla, tipo: o.tipo,
+    territoryId: o.territoryId, status: o.status,
+  };
+}
+function membroPublico(m: MembroRow) {
+  return {
+    characterId: m.characterId, cargo: m.cargo, inicio: m.inicio,
+    status: m.status, nome: m.nome, isNpc: m.isNpc,
+  };
+}
+
+/** Histórico do órgão: mestre sempre; não-mestre só com vínculo ativo
+ *  (mesma regra do GET /civil/eventos?organId=). Usado para o flag
+ *  `podeVerHistorico` do detalhe — a rota de eventos revalida sozinha. */
+function podeVerHistoricoDoOrgao(cid: string, organId: string, userId: string): boolean {
+  const [v] = db.select({ id: orgMembers.id }).from(orgMembers)
+    .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+    .where(and(
+      eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
+      eq(orgMembers.status, "ativo"), eq(memberships.userId, userId),
+      eq(memberships.status, "ativo"),
+    )).limit(1).all();
+  return !!v;
+}
 
 function orgaoDaCampanha(cid: string, id: string) {
   const [o] = db.select().from(publicOrgans)
@@ -55,23 +89,33 @@ orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res
       territoryId ? eq(publicOrgans.territoryId, territoryId) : undefined,
       tipo ? eq(publicOrgans.tipo, tipo) : undefined,
     ))
+    .orderBy(publicOrgans.nome)
     .all();
   if (q) {
     const needle = q.toLowerCase();
     rows = rows.filter((o) =>
       o.nome.toLowerCase().includes(needle) || (o.sigla ?? "").toLowerCase().includes(needle));
   }
-  res.json({ orgaos: rows });
+  const mestre = isMestre(req);
+  res.json({ orgaos: rows.map((o) => (mestre ? o : orgaoPublico(o))) });
 });
 
 orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
-  const o = orgaoDaCampanha(campanhaId(req), req.params.id);
+  const cid = campanhaId(req);
+  const o = orgaoDaCampanha(cid, req.params.id);
   if (!o) return erro(res, 404, "orgao_inexistente");
+  const mestre = isMestre(req);
   const [territorio] = o.territoryId
     ? db.select({ id: territories.id, nome: territories.nome }).from(territories)
         .where(eq(territories.id, o.territoryId)).limit(1).all()
     : [null];
-  res.json({ orgao: o, territorio: territorio ?? null, membros: membrosAtivos(o.id) });
+  const membros = membrosAtivos(o.id);
+  res.json({
+    orgao: mestre ? o : orgaoPublico(o),
+    territorio: territorio ?? null,
+    membros: mestre ? membros : membros.map(membroPublico),
+    podeVerHistorico: mestre || podeVerHistoricoDoOrgao(cid, o.id, req.usuario!.id),
+  });
 });
 
 // ---------- Escrita (mestre) ----------

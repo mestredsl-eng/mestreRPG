@@ -671,6 +671,19 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ eventos: CivilEvento[] }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
   },
+  // F3 — diretório de órgãos (leitura; escrita continua só mestre).
+  territorios: (cid: string) =>
+    requisicao<{ territorios: Territorio[] }>(`/campaigns/${cid}/territorios`),
+  orgaos: (cid: string, filtro?: { territoryId?: string; tipo?: string; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (filtro?.territoryId) qs.set("territoryId", filtro.territoryId);
+    if (filtro?.tipo) qs.set("tipo", filtro.tipo);
+    if (filtro?.q) qs.set("q", filtro.q);
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
+  },
+  orgaoDetalhe: (cid: string, orgaoId: string) =>
+    requisicao<OrgaoDetalhe>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`),
 };
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
@@ -1905,11 +1918,57 @@ export interface CivilRegistroInput {
 export interface CivilEvento {
   id: string;
   acao: string;
-  entidade: string;
-  entidadeId: string;
-  characterId: string | null;
-  organId: string | null;
-  antes: unknown;
-  depois: unknown;
-  createdAt: number;
+  createdAt: number | string;
+  /** Mestre recebe o payload integral; não-mestre recebe só
+   *  {id, acao, createdAt} (projeção F3 — nunca renderizar os campos
+   *  abaixo para terceiros; eles simplesmente não vêm). */
+  entidade?: string;
+  entidadeId?: string;
+  characterId?: string | null;
+  organId?: string | null;
+  antes?: unknown;
+  depois?: unknown;
+}
+
+// ---- Diretório de órgãos / território (1.1.3 F3, #411) ----
+// Leitura pública da campanha; `data` e membershipId só chegam ao
+// mestre (projeção server-side — o tipo reflete o que o servidor manda).
+export interface Territorio {
+  id: string;
+  parentId: string | null;
+  nome: string;
+  slug: string;
+  tipo: string | null;
+}
+
+export interface OrgaoResumo {
+  id: string;
+  nome: string;
+  sigla: string | null;
+  tipo: string;
+  territoryId: string | null;
+  status: string;
+  /** Só mestre recebe o restante da row (data, campaignId, timestamps). */
+  data?: Record<string, unknown>;
+}
+
+export interface MembroOrgao {
+  characterId: string;
+  cargo: string;
+  /** epoch-ms (mestre) ou ISO string — `new Date()` aceita ambos. */
+  inicio: number | string;
+  status: string;
+  nome: string;
+  isNpc: boolean;
+  /** Só mestre recebe (projeção F3 remove para os demais). */
+  id?: string;
+  membershipId?: string | null;
+}
+
+export interface OrgaoDetalhe {
+  orgao: OrgaoResumo;
+  territorio: { id: string; nome: string } | null;
+  membros: MembroOrgao[];
+  /** Mestre sempre true; não-mestre só com vínculo ativo no órgão. */
+  podeVerHistorico: boolean;
 }
