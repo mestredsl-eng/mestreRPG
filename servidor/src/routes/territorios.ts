@@ -116,3 +116,30 @@ territoriosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
   }
   res.json({ ok: true });
 });
+
+/** DELETE /territorios/:id (mestre, F4 #411): exclusão auditada.
+ *  FKs já adjudicadas resolvem: filhos perdem parentId (viram raízes)
+ *  e órgãos perdem territoryId (sem sede) — ambos via onDelete set
+ *  null. Evento territorio.excluir carrega o `antes` completo. */
+territoriosRouter.delete("/:id", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  try {
+    db.transaction((tx) => {
+      const [atual] = tx.select().from(territories)
+        .where(and(eq(territories.id, req.params.id), eq(territories.campaignId, cid)))
+        .limit(1).all();
+      if (!atual) throw Object.assign(new Error("inexistente"), { status: 404 });
+      tx.delete(territories).where(eq(territories.id, atual.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id,
+        acao: "territorio.excluir", entidade: "territory", entidadeId: atual.id,
+        antes: { nome: atual.nome, slug: atual.slug, parentId: atual.parentId, tipo: atual.tipo },
+      });
+    });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, "territorio_inexistente");
+    throw e;
+  }
+  res.json({ ok: true });
+});

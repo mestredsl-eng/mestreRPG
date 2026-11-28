@@ -250,6 +250,39 @@ try {
   r = await R("GET", `/orgaos/${orgaoA}`, { cookie: j1.cookie });
   t("órgão sem ocupantes: detalhe ok, histórico negado", r.status === 200 && r.json.membros.length === 0 && r.json.podeVerHistorico === false, JSON.stringify(r.json).slice(0, 160));
 
+  // ---------- F4: DELETE território + impacto FK + evento ----------
+  sec("F4 — exclusão territorial auditada");
+  r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Tmp Pai", slug: "tmp-pai", tipo: "regiao" } });
+  const tmpPai = r.json.territorio.id;
+  r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Tmp Filho", slug: "tmp-filho", parentId: tmpPai } });
+  const tmpFilho = r.json.territorio.id;
+  r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Órgão Tmp", tipo: "outro", territoryId: tmpPai } });
+  const orgaoTmp = r.json.orgao.id;
+  r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: j1.cookie });
+  t("jogador não exclui território → 403", r.status === 403, String(r.status));
+  r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: cookieMestre });
+  t("mestre exclui território → 200", r.status === 200, JSON.stringify(r.json));
+  r = await R("GET", "/territorios", { cookie: cookieMestre });
+  const tmpFilhoAgora = (r.json.territorios ?? []).find((x) => x.id === tmpFilho);
+  t("filho vira raiz (parentId null via FK set null)", !!tmpFilhoAgora && tmpFilhoAgora.parentId === null, JSON.stringify(tmpFilhoAgora));
+  r = await R("GET", `/orgaos/${orgaoTmp}`, { cookie: cookieMestre });
+  t("órgão perde sede (territoryId null)", r.status === 200 && r.json.orgao.territoryId === null, JSON.stringify(r.json.orgao).slice(0, 120));
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: cookieMestre });
+  // evento territorio.excluir tem characterId NULL — busco via banco abaixo
+  const dbF4 = abrirDb(BANCO);
+  const evDel = dbF4.prepare("select acao, antes from civil_registry_events where campaign_id=? and entidade_id=? and acao='territorio.excluir'").get(campId, tmpPai);
+  let antesDel = typeof evDel?.antes === "string" ? JSON.parse(evDel.antes) : evDel?.antes;
+  if (typeof antesDel === "string") antesDel = JSON.parse(antesDel); // coluna guarda JSON-duplo
+  t("evento territorio.excluir persistido com antes", !!evDel && antesDel?.nome === "Tmp Pai", JSON.stringify(evDel));
+  dbF4.close();
+  r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: cookieMestre });
+  t("excluir de novo → 404", r.status === 404, String(r.status));
+  r = await req(BASE, "DELETE", `/campaigns/${camp2Id}/territorios/${tmpFilho}`, { cookie: cookieMestre });
+  t("excluir território de outra campanha → 404", r.status === 404, String(r.status));
+  // limpeza: remove o filho tmp e o órgão tmp p/ não inflar contagens
+  await R("DELETE", `/territorios/${tmpFilho}`, { cookie: cookieMestre });
+  { const db = abrirDb(BANCO); db.prepare("delete from public_organs where id=?").run(orgaoTmp); db.close(); }
+
   // ---------- Restore (domínio preservado, padrão internet) ----------
   sec("Restore — domínio civil sobrevive ao ciclo snapshot");
   // snapshot do estado atual; domínio civil NÃO entra no pacote

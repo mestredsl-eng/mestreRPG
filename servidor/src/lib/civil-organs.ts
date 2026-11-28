@@ -16,7 +16,7 @@ const db = getDb();
 // ---------- Eventos (trilha append-only) ----------
 
 export type AcaoEventoCivil =
-  | "territorio.criar" | "territorio.alterar"
+  | "territorio.criar" | "territorio.alterar" | "territorio.excluir"
   | "civil.criar" | "civil.alterar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao";
@@ -44,8 +44,10 @@ export function registrarEventoCivil(
     acao: e.acao,
     entidade: e.entidade,
     entidadeId: e.entidadeId,
-    antes: e.antes === undefined ? null : JSON.stringify(e.antes),
-    depois: e.depois === undefined ? null : JSON.stringify(e.depois),
+    // coluna é mode:"json" — o driver serializa; stringify aqui
+    // duplicava o encoding (antes/depois chegavam como string).
+    antes: e.antes ?? null,
+    depois: e.depois ?? null,
     createdAt: new Date(),
   }).run();
 }

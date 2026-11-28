@@ -2630,3 +2630,19 @@ textarea:focus-visible,
   .grade-detalhe { grid-template-columns: 1fr; gap: 0 0; }
   .grade-detalhe dt { margin-top: 6px; }
 }
+
+/* ---- 1.1.3 F4: árvore territorial (#411) ---- */
+.territorio-arvore { list-style: none; padding: 0; margin: 10px 0; }
+.territorio-arvore ul { list-style: none; padding: 0; margin: 0; }
+.territorio-no {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 4px; border-radius: 6px;
+}
+.territorio-no:hover { background: var(--horror-superficie-elevada, #211b26); }
+.territorio-vazio { display: inline-block; width: 2rem; }
+.territorio-nome { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.territorio-acoes { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+@media (max-width: 700px) {
+  .territorio-acoes { flex-wrap: wrap; }
+  .territorio-no { flex-wrap: wrap; }
+}
