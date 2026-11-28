@@ -67,10 +67,18 @@ function registroParaForm(r: CivilRegistro): FormCivil {
 
 type CivilPayload = Partial<Omit<CivilRegistroInput, "characterId">>;
 
-function formParaPayload(f: FormCivil, mestre: boolean, criando: boolean): CivilPayload {
-  const dadosRestritos: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries({ endereco: f.endereco, documento: f.documento, filiacao: f.filiacao, observacao: f.observacao })) {
-    if (v.trim()) dadosRestritos[k] = v.trim();
+const CHAVES_RESTRITAS_FORM = ["endereco", "documento", "filiacao", "observacao"] as const;
+
+function formParaPayload(f: FormCivil, mestre: boolean, criando: boolean, existente?: Record<string, unknown>): CivilPayload {
+  // P2 #414: o servidor faz REPLACE total do JSON — mesclar sobre o
+  // registro atual preserva chaves arbitrárias que o formulário não
+  // expõe. As 4 chaves do form são recriadas do zero: limpar um campo
+  // conhecido remove a chave (não reintroduz valor antigo).
+  const dadosRestritos: Record<string, unknown> = { ...(existente ?? {}) };
+  for (const k of CHAVES_RESTRITAS_FORM) delete dadosRestritos[k];
+  for (const k of CHAVES_RESTRITAS_FORM) {
+    const v = f[k].trim();
+    if (v) dadosRestritos[k] = v;
   }
   // Edição do titular: allowlist estrita (nomeSocial + dadosRestritos).
   // Todo o resto (criação para qualquer papel, edição do mestre):
@@ -179,7 +187,7 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
         });
         setMsg(souMestre ? "Registro civil criado." : "Auto-declaração enviada — fica pendente até o Mestre validar.");
       } else {
-        await api.civilAtualizar(campaignId, registro.id, formParaPayload(form, souMestre, false));
+        await api.civilAtualizar(campaignId, registro.id, formParaPayload(form, souMestre, false, registro.dadosRestritos));
         setMsg("Registro civil atualizado.");
       }
       setEditando(false);

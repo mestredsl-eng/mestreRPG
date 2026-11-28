@@ -123,6 +123,43 @@ try {
     await ctx.close();
   }
 
+  // ---------- P2 #414: preservação de chaves extras em dadosRestritos ----------
+  sec("P2 — merge de dadosRestritos (chave extra preservada, limpeza intencional)");
+  {
+    // semeia chaves arbitrárias via PATCH do mestre (replace total)
+    const reg = (await req(BASE, "GET", `/campaigns/${CID}/civil/personagens/${p2}`, { cookie: M })).json?.registro;
+    const regId = reg?.id;
+    t("registro do p2 obtido", !!regId);
+    await req(BASE, "PATCH", `/campaigns/${CID}/civil/${regId}`, { cookie: M, body: {
+      dadosRestritos: { endereco: "Rua Secreta, 42", documento: "RG-999", documentoSecundario: "CTPS-77", filiacao: "Pai e Mae" },
+    }});
+    // titular edita: muda nomeSocial, limpa "documento", mantém resto
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addCookies([{ name: "mestre_rpg_session", value: J2.split("=")[1], url: BASE }]);
+    const p = await ctx.newPage();
+    const erros = [];
+    p.on("pageerror", (e) => erros.push(String(e)));
+    await abrirPersonagem(p, J2, "Com Registro");
+    await p.getByRole("button", { name: "Registro Civil" }).click();
+    await p.waitForTimeout(900);
+    const cartao = p.locator("section.cartao", { has: p.locator("h3", { hasText: "Registro civil" }) });
+    await cartao.getByRole("button", { name: "Editar" }).click();
+    await p.waitForTimeout(400);
+    // limpa o campo Documento (input dentro do fieldset Dados restritos)
+    const fs = cartao.locator("fieldset", { hasText: "Dados restritos" });
+    await fs.locator("input").nth(1).fill(""); // ordem: endereco, documento, filiacao, observacao
+    await cartao.getByRole("button", { name: "Salvar alterações" }).click();
+    await p.waitForTimeout(1200);
+    // verifica via API como mestre
+    const depois = (await req(BASE, "GET", `/campaigns/${CID}/civil/personagens/${p2}`, { cookie: M })).json?.registro?.dadosRestritos ?? {};
+    t("chave extra documentoSecundario preservada", depois.documentoSecundario === "CTPS-77", JSON.stringify(depois));
+    t("chave não-exposta filiacao preservada", depois.filiacao === "Pai e Mae");
+    t("endereco preservado", depois.endereco === "Rua Secreta, 42");
+    t("limpeza intencional removeu documento", !("documento" in depois), JSON.stringify(depois));
+    t("zero pageerror edição", erros.length === 0, erros.join(" | "));
+    await ctx.close();
+  }
+
   // ---------- TERCEIRO não vê dadosRestritos ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
