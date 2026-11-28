@@ -1149,3 +1149,119 @@ export const characterTransfers = sqliteTable("character_transfers", {
   index("char_transf_campaign_idx").on(t.campaignId),
   index("char_transf_to_idx").on(t.toMembershipId, t.status),
 ]);
+
+// ---------- 1.1.3 Fatia 1 (#411) — cadastro civil, território, órgãos ----------
+// Contrato TG (issue #411): tudo campaignId NOT NULL + cascade; nenhuma
+// entidade é global. Território hierárquico por parentId sem materialized
+// path; civil é documento institucional separado da ficha (characters);
+// órgão público campanhado NÃO estende shops; org_members generaliza
+// shop_managers (membershipId NULL = NPC do órgão); eventos civis em
+// tabela própria consultável por órgão (audit_logs segue p/ admin global).
+
+// Territórios do mundo da campanha — regiões institucionais (país,
+// estado, cidade, bairro…). Slug único por campanha inteira (adjudicação
+// TG: unicidade global evita ambiguidade; NULL em parentId não participa
+// de UNIQUE em SQLite, então a unicidade é no par campaignId+slug).
+export const territories = sqliteTable("territories", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  parentId: text("parent_id").references((): any => territories.id, { onDelete: "set null" }),
+  nome: text("nome").notNull(),
+  slug: text("slug").notNull(),
+  tipo: text("tipo"), // livre: país|estado|cidade|bairro…
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("territories_campaign_slug_idx").on(t.campaignId, t.slug),
+  index("territories_campaign_idx").on(t.campaignId),
+  index("territories_parent_idx").on(t.parentId),
+]);
+
+// Registro civil do indivíduo — 1 por personagem por campanha. A ficha
+// (characters.data) é mecânica de jogo; isto é documento do mundo.
+// dadosRestritos NUNCA é público (endereço, documentos, filiação).
+export const civilRecords = sqliteTable("civil_records", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  nomeCivil: text("nome_civil").notNull(),
+  nomeSocial: text("nome_social"),
+  dataNascimento: text("data_nascimento"), // 'YYYY' ou 'YYYY-MM-DD' (zod)
+  sexo: text("sexo"),
+  genero: text("genero"),
+  estadoCivil: text("estado_civil"),
+  nacionalidade: text("nacionalidade"),
+  dadosRestritos: text("dados_restritos", { mode: "json" }).notNull().default({}),
+  situacao: text("situacao").notNull().default("ativo"), // ativo|falecido|registro_pendente
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("civil_character_unico_idx").on(t.campaignId, t.characterId),
+  index("civil_campaign_idx").on(t.campaignId),
+]);
+
+// Órgão público campanhado — prefeitura, polícia, justiça, saúde,
+// educação, banco, outro. Competência/serviços vivem em `data` JSON;
+// caixa/tesouraria futura via financial_accounts holder=órgão.
+export const publicOrgans = sqliteTable("public_organs", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").references(() => territories.id, { onDelete: "set null" }), // sede
+  tipo: text("tipo").notNull(), // prefeitura|policia|justica|saude|educacao|banco|outro
+  nome: text("nome").notNull(),
+  sigla: text("sigla"),
+  data: text("data", { mode: "json" }).notNull().default({}), // horários, competências
+  status: text("status").notNull().default("ativo"), // ativo|extinto
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("organs_campaign_idx").on(t.campaignId),
+  index("organs_territory_idx").on(t.territoryId),
+  index("organs_tipo_idx").on(t.campaignId, t.tipo),
+]);
+
+// Vínculo ocupante↔órgão. membershipId NULL = NPC do órgão (operação por
+// NPC quando cargo vago). 'vice'/'substituto' são cargos reservados de
+// sucessão — podem repetir; demais cargos: 1 titular ativo por órgão
+// (partial unique) e 1 pessoa não acumula 2 cargos ativos no órgão.
+export const orgMembers = sqliteTable("org_members", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  membershipId: text("membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  cargo: text("cargo").notNull(), // livre por tipo; 'vice'|'substituto' reservados
+  inicio: integer("inicio", { mode: "timestamp_ms" }).notNull(),
+  fim: integer("fim", { mode: "timestamp_ms" }), // NULL = mandato atual
+  status: text("status").notNull().default("ativo"), // ativo|afastado|exonerado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("org_member_cargo_ativo_idx").on(t.organId, t.cargo)
+    .where(sql`status = 'ativo' AND cargo NOT IN ('vice','substituto')`),
+  uniqueIndex("org_member_pessoa_ativa_idx").on(t.organId, t.characterId)
+    .where(sql`status = 'ativo'`),
+  index("org_members_organ_idx").on(t.organId, t.status),
+  index("org_members_character_idx").on(t.characterId),
+]);
+
+// Evento civil/órgão imutável append-only — consultável por órgão
+// (organId) com antes/depois estruturado. audit_logs segue para
+// eventos administrativos globais.
+export const civilRegistryEvents = sqliteTable("civil_registry_events", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").references(() => publicOrgans.id, { onDelete: "set null" }),
+  atorId: text("ator_id").references(() => users.id, { onDelete: "set null" }),
+  characterId: text("character_id").references(() => characters.id, { onDelete: "set null" }),
+  acao: text("acao").notNull(), // civil.criar|civil.alterar|org.nomear|org.exonerar|territorio.*
+  entidade: text("entidade").notNull(), // civil_record|public_organ|org_member|territory
+  entidadeId: text("entidade_id").notNull(),
+  antes: text("antes", { mode: "json" }),
+  depois: text("depois", { mode: "json" }),
+  createdAt: createdAt(),
+}, (t) => [
+  index("civil_events_campaign_idx").on(t.campaignId, t.createdAt),
+  index("civil_events_organ_idx").on(t.organId, t.createdAt),
+]);

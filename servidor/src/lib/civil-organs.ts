@@ -1,0 +1,186 @@
+// Domínio civil/órgãos/território — 1.1.3 fatia 1 (#411).
+// Contrato TG (issue #411): cadastro civil é documento institucional
+// separado da ficha; dadosRestritos NUNCA é público; eventos em
+// civil_registry_events (append-only, consultável por órgão);
+// org_members com membershipId NULL = NPC do órgão.
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "../db/index.js";
+import {
+  characters, civilRecords, memberships, civilRegistryEvents,
+} from "../db/schema.js";
+import type { Tx } from "./titularidade.js";
+
+const db = getDb();
+
+// ---------- Eventos (trilha append-only) ----------
+
+export type AcaoEventoCivil =
+  | "territorio.criar" | "territorio.alterar"
+  | "civil.criar" | "civil.alterar"
+  | "orgao.criar" | "orgao.alterar"
+  | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao";
+
+export function registrarEventoCivil(
+  tx: Tx,
+  e: {
+    campaignId: string;
+    organId?: string | null;
+    atorId?: string | null;
+    characterId?: string | null;
+    acao: AcaoEventoCivil;
+    entidade: "territory" | "civil_record" | "public_organ" | "org_member";
+    entidadeId: string;
+    antes?: unknown;
+    depois?: unknown;
+  },
+) {
+  tx.insert(civilRegistryEvents).values({
+    id: crypto.randomUUID(),
+    campaignId: e.campaignId,
+    organId: e.organId ?? null,
+    atorId: e.atorId ?? null,
+    characterId: e.characterId ?? null,
+    acao: e.acao,
+    entidade: e.entidade,
+    entidadeId: e.entidadeId,
+    antes: e.antes === undefined ? null : JSON.stringify(e.antes),
+    depois: e.depois === undefined ? null : JSON.stringify(e.depois),
+    createdAt: new Date(),
+  }).run();
+}
+
+// ---------- Titularidade (personagem ↔ usuário via membership) ----------
+
+/** Personagem pertence ao usuário? (membership ativa do usuário é a
+ *  dona do personagem — sem conta Internet, domínio civil não é
+ *  diegético-internet). */
+export function personagemDoUsuario(
+  cid: string, characterId: string, userId: string,
+): { character: typeof characters.$inferSelect; isMestre: boolean } | null {
+  const [row] = db.select({
+    character: characters,
+    role: memberships.role,
+    status: memberships.status,
+  }).from(characters)
+    .innerJoin(memberships, eq(characters.membershipId, memberships.id))
+    .where(and(
+      eq(characters.id, characterId),
+      eq(characters.campaignId, cid),
+      eq(memberships.userId, userId),
+      eq(memberships.status, "ativo"),
+    ))
+    .limit(1).all();
+  if (!row) return null;
+  return { character: row.character, isMestre: row.role === "mestre" };
+}
+
+/** Versão síncrona dentro da tx — revalida posse no commit (padrão
+ *  titularDePersonagemNaTx dos TOCTOUs #401/#402). */
+export function personagemDoUsuarioNaTx(
+  tx: Tx, cid: string, characterId: string, userId: string,
+): { isMestre: boolean } | null {
+  const [row] = tx.select({
+    role: memberships.role,
+    status: memberships.status,
+  }).from(characters)
+    .innerJoin(memberships, eq(characters.membershipId, memberships.id))
+    .where(and(
+      eq(characters.id, characterId),
+      eq(characters.campaignId, cid),
+      eq(memberships.userId, userId),
+      eq(memberships.status, "ativo"),
+    ))
+    .limit(1).all();
+  if (!row) return null;
+  return { isMestre: row.role === "mestre" };
+}
+
+// ---------- Serialização civil (DP-civil) ----------
+
+/** Campos públicos do registro civil — nunca inclui dadosRestritos. */
+export function civilPublico(r: typeof civilRecords.$inferSelect) {
+  return {
+    id: r.id,
+    characterId: r.characterId,
+    nomeCivil: r.nomeCivil,
+    nomeSocial: r.nomeSocial,
+    dataNascimento: r.dataNascimento,
+    sexo: r.sexo,
+    genero: r.genero,
+    estadoCivil: r.estadoCivil,
+    nacionalidade: r.nacionalidade,
+    situacao: r.situacao,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+/** Visão completa — titular do personagem ou mestre. */
+export function civilCompleto(r: typeof civilRecords.$inferSelect) {
+  return { ...civilPublico(r), dadosRestritos: r.dadosRestritos ?? {} };
+}
+
+// ---------- Schemas zod ----------
+
+const dataNascimentoSchema = z.string().regex(/^(\d{4}|\d{4}-\d{2}-\d{2})$/, "formato YYYY ou YYYY-MM-DD");
+
+export const civilCreateSchema = z.object({
+  characterId: z.string().min(1),
+  nomeCivil: z.string().min(1).max(200),
+  nomeSocial: z.string().max(200).nullish(),
+  dataNascimento: dataNascimentoSchema.nullish(),
+  sexo: z.string().max(50).nullish(),
+  genero: z.string().max(50).nullish(),
+  estadoCivil: z.string().max(50).nullish(),
+  nacionalidade: z.string().max(100).nullish(),
+  dadosRestritos: z.record(z.string(), z.unknown()).optional(),
+  situacao: z.enum(["ativo", "falecido", "registro_pendente"]).optional(),
+});
+
+/** PATCH do mestre — qualquer campo civil. */
+export const civilPatchMestreSchema = civilCreateSchema.partial().omit({ characterId: true });
+
+/** PATCH do titular — SOMENTE dados restritos próprios + nome social
+ *  (DP-civil: campos formais são documento institucional, não auto-
+ *  declaração). */
+export const civilPatchTitularSchema = z.object({
+  nomeSocial: z.string().max(200).nullish(),
+  dadosRestritos: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const territorioCreateSchema = z.object({
+  nome: z.string().min(1).max(200),
+  slug: z.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug kebab-case"),
+  parentId: z.string().nullish(),
+  tipo: z.string().max(50).nullish(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+export const territorioPatchSchema = territorioCreateSchema.partial().omit({ slug: true });
+
+export const TIPO_ORGAO = ["prefeitura", "policia", "justica", "saude", "educacao", "banco", "outro"] as const;
+
+export const orgaoCreateSchema = z.object({
+  nome: z.string().min(1).max(200),
+  tipo: z.enum(TIPO_ORGAO),
+  sigla: z.string().max(20).nullish(),
+  territoryId: z.string().nullish(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+export const orgaoPatchSchema = orgaoCreateSchema.partial();
+
+export const CARGOS_RESERVADOS = new Set(["vice", "substituto"]);
+
+export const membroCreateSchema = z.object({
+  characterId: z.string().min(1),
+  membershipId: z.string().nullish(), // NULL = NPC puro do órgão
+  cargo: z.string().min(1).max(100),
+  inicio: z.number().int().positive().optional(), // epoch-ms; default agora
+});
+
+export const sucessaoSchema = z.object({
+  cargo: z.string().min(1).max(100),
+  characterId: z.string().min(1), // novo ocupante
+  membershipId: z.string().nullish(),
+  motivo: z.string().max(500).optional(),
+});
