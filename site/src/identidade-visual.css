@@ -372,3 +372,176 @@ textarea:focus {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* ---------- Fotografia de ambientação (#132) ----------
+   Fotos remotas Pexels: cor e contraste são tratados por camadas CSS.
+   O texto permanece sobre superfície escura e com contraste alto. */
+.login-ambiente {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  padding: clamp(1rem, 4vw, 3.5rem);
+  overflow: hidden;
+  background: #0b0a0f;
+}
+.login-ambiente::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image:
+    linear-gradient(100deg, rgba(8, 7, 12, .88) 0%, rgba(10, 8, 13, .72) 48%, rgba(10, 8, 13, .5) 100%),
+    var(--imagem-login);
+  background-size: cover;
+  background-position: center 54%;
+  filter: saturate(.72) contrast(1.12);
+  transform: scale(1.015);
+}
+.login-ambiente::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 52% 50%, transparent 0%, rgba(7, 6, 10, .16) 56%, rgba(7, 6, 10, .68) 100%),
+    linear-gradient(0deg, rgba(9, 7, 12, .46), transparent 38%, rgba(9, 7, 12, .16));
+}
+.login-ambiente-painel {
+  width: min(100%, 450px);
+  position: relative;
+  padding: clamp(1.35rem, 4vw, 2.1rem);
+  border: 1px solid rgba(184, 92, 105, .32);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(28, 22, 32, .91), rgba(13, 11, 17, .92));
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .55), 0 1px 0 rgba(255, 235, 238, .06) inset;
+  -webkit-backdrop-filter: blur(16px) saturate(115%);
+  backdrop-filter: blur(16px) saturate(115%);
+}
+.login-sobretitulo {
+  margin: 0 0 .65rem;
+  color: var(--horror-ambar, #b99a62);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .2em;
+}
+.login-ambiente-painel h1 {
+  margin: 0;
+  color: #f5e9eb;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2rem, 5vw, 2.65rem);
+  letter-spacing: .015em;
+  text-shadow: 0 3px 22px rgba(0, 0, 0, .42);
+}
+.login-ambiente-painel .subtitulo {
+  margin: .35rem 0 0;
+  color: #c8b8c0;
+}
+.login-formulario.cartao {
+  margin-top: 1.4rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.login-formulario.cartao::before {
+  display: none;
+}
+.login-formulario label {
+  color: #e5d9dd;
+}
+.login-formulario input {
+  border-color: rgba(184, 92, 105, .48);
+  background: rgba(8, 8, 12, .74);
+}
+.login-formulario button.link {
+  color: #d7a6ad;
+}
+.login-formulario button.link:hover {
+  color: #fff0f2;
+}
+
+.cartao-campanha-imersivo {
+  position: relative;
+  display: flex;
+  min-height: 208px;
+  padding: 0;
+  overflow: hidden;
+  isolation: isolate;
+  align-items: stretch;
+  background: #15111a;
+}
+.cartao-campanha-imersivo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(13, 10, 16, .97) 0%, rgba(13, 10, 16, .84) 53%, rgba(13, 10, 16, .44) 100%),
+    linear-gradient(0deg, rgba(13, 10, 16, .74), transparent 78%);
+}
+.cartao-campanha-fundo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .8;
+  filter: saturate(.62) contrast(1.12) brightness(.72);
+  transition: transform .45s ease, opacity .3s ease;
+}
+.cartao-campanha-conteudo {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: .35rem;
+  padding: 1.05rem 1.25rem 1rem;
+}
+.cartao-campanha-imersivo .campanha-foto-credito {
+  display: block;
+  margin-top: .2rem;
+  color: rgba(218, 204, 211, .66);
+  font-size: .7rem;
+  letter-spacing: .025em;
+}
+.cartao-campanha-imersivo:hover .cartao-campanha-fundo {
+  transform: scale(1.035);
+  opacity: .94;
+}
+.cartao-campanha-imersivo:hover {
+  border-color: rgba(184, 92, 105, .62);
+}
+@media (max-width: 640px) {
+  .login-ambiente {
+    align-items: center;
+    padding: .85rem;
+  }
+  .login-ambiente-painel {
+    width: 100%;
+    padding: 1.3rem;
+  }
+  .cartao-campanha-imersivo {
+    min-height: 190px;
+  }
+  .cartao-campanha-conteudo {
+    padding: .9rem 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cartao-campanha-fundo {
+    transition: none;
+  }
+}

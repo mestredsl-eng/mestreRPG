@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
+import { AMBIENTE_LOGIN } from "../ambientes";
 import { useAuth } from "../auth";
 import { api } from "../api";
+
+const estiloAmbientacao = { "--imagem-login": `url("${AMBIENTE_LOGIN.imagem}")` } as CSSProperties;
 
 export default function Login() {
   const { entrar } = useAuth();
@@ -31,13 +34,15 @@ export default function Login() {
   };
 
   return (
-    <main className="container container-estreito">
+    <main className="login-ambiente" style={estiloAmbientacao}>
+      <div className="login-ambiente-painel">
+      <p className="login-sobretitulo">TERROR &amp; MISTÉRIO · RPG</p>
       <h1>Mestre RPG</h1>
       <p className="subtitulo">
         {modo === "login" ? "Entre com sua conta" : "Criar conta de administrador"}
       </p>
 
-      <form className="cartao formulario" onSubmit={submeter}>
+      <form className="cartao formulario login-formulario" onSubmit={submeter}>
         <label>
           Usuário
           <input value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} autoComplete="username" />
@@ -79,6 +84,7 @@ export default function Login() {
             : "Já tenho conta — voltar ao login"}
         </button>
       </form>
+      </div>
     </main>
   );
 }
