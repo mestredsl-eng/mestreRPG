@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, type CampanhaResumo, type PacoteCampanha } from "../api";
 import { ModalConfirmar } from "../Modal";
 import { useNotificar } from "../Notificacoes";
+import { ambienteDeCampanha } from "../ambientes";
 
 const STATUS_LABEL: Record<string, string> = {
   preparacao: "Em preparação",
@@ -120,8 +121,20 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
         <section className="cartao"><p>Nenhuma campanha ainda. Crie a primeira!</p></section>
       )}
 
-      {campanhas.map((c) => (
-        <section key={c.id} className="cartao cartao-campanha" onClick={() => aoAbrir(c.id)}>
+      {campanhas.map((c) => {
+        const ambiente = ambienteDeCampanha(c.id);
+        return (
+        <section key={c.id} className="cartao cartao-campanha cartao-campanha-imersivo" onClick={() => aoAbrir(c.id)}>
+          <img
+            className="cartao-campanha-fundo"
+            src={ambiente.imagem}
+            alt=""
+            onError={(event) => { event.currentTarget.style.display = "none"; }}
+            loading="lazy"
+            decoding="async"
+            style={{ objectPosition: ambiente.posicao }}
+          />
+          <div className="cartao-campanha-conteudo">
           <div className="linha-entre">
             <h2>{c.name}</h2>
             <span>
@@ -136,8 +149,11 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
             {c.meuStatus === "pendente" && " — aguardando aprovação"}
             {c.meuStatus === "bloqueado" && " — participação bloqueada"}
           </p>
+          <small className="campanha-foto-credito">Ambiente: {ambiente.autor} · Pexels</small>
+          </div>
         </section>
-      ))}
+        );
+      })}
 
       {importPendente && (
         <ModalConfirmar
