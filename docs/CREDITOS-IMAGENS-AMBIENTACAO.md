@@ -24,7 +24,7 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 
 ## Implementação e desempenho
 
-- A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1600`) para evitar carregar os originais de resolução máxima.
+- A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
