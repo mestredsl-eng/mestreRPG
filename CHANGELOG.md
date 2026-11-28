@@ -17,9 +17,13 @@ _Sem itens pendentes._
 - **Export/import público D6 (#365):** exportação e importação do conteúdo público da campanha com refs opacas, dedupe por linhagem e restore validado.
 - **Criação de personagem → ficha (#132):** fluxo criação de personagem abre direto a ficha em edição.
 - **Acessibilidade (#132):** tablists ARIA completas em EquipamentoArmazém e Patrimônio (setas/Home/End, roving tabindex), filtro de eventos socket por ficha (A1) e âncora semântica até o painel Patrimônio (A4).
+- **Progressão — estorno auditado e XP por sessão (#386/#185):** reversão da última compra de nível vigente com trava de nível-alvo, coerência de estado e validação completa de pré-requisitos; XP contabilizado por sessão de jogo.
+- **VTT — HP manual em tokens sem ficha (#259/#127):** mestre define/edita/limpa HP manual em token desvinculado de personagem, projetado somente após o filtro canônico de destinatário; vincular ficha limpa o campo na mesma mutação.
+- **Tempo real — indicador de conexão (#285):** sinalização de estado de conexão e última sincronização da campanha na interface.
 
 ### Integridade e segurança
 
+- **Reconhecedor de schema fail-closed (#391/#380):** identidade do banco verificada por replay real das migrações + assinatura canônica de esquema, com diff acionável; estado anômalo aborta o boot em vez de seguir.
 - **TOCTOU fechados:** titularidade/arquivado/morte revalidados dentro da transação em patrocínio e live (`lib/titularidade.ts` compartilhado); ativação de perfil e edição com mesma proteção.
 - **Visibilidade fail-closed:** `contatos` nunca aparece em busca, timeline ou agregado — só leitura direta; paginação por keyset após filtro de visibilidade (50/100 visíveis reais, não linhas brutas). Gate do leitor público fail-closed mantido: leituras exigem conta autorizada ou papel mestre; conteúdo fora do escopo responde 404 idêntico a inexistente.
 - **Restore:** `internet_perfis` e `patrocinios` capturados e validados no backup/restore com descarte explícito de personagem ausente.
