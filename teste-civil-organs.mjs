@@ -153,6 +153,29 @@ try {
   r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: j1.cookie });
   t("não-membro do órgão → 404 em eventos", r.status === 404, String(r.status));
 
+  // ---------- eventos?characterId (F2) ----------
+  sec("Eventos por personagem — F2");
+  // civil.alterar do charJ1 existe (mestre PATCH estadoCivil)
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: cookieMestre });
+  t("mestre lista eventos do personagem", r.status === 200 && r.json.eventos.length >= 1, JSON.stringify(r.json).slice(0, 120));
+  const acoesChar = new Set((r.json.eventos ?? []).map((e) => e.acao));
+  t("eventos do charJ1 misturam civil+órgão do próprio personagem", acoesChar.has("civil.alterar") && acoesChar.has("orgao.exonerar"), [...acoesChar].join(","));
+  t("todo evento retornado tem characterId=charJ1", (r.json.eventos ?? []).every((e) => e.characterId === charJ1));
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: j1.cookie });
+  t("titular lista próprios eventos", r.status === 200 && r.json.eventos.length >= 1);
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: j2.cookie });
+  t("outro jogador → 404 escopo_invalido", r.status === 404, String(r.status));
+  r = await R("GET", `/civil/eventos?characterId=char-inexistente`, { cookie: cookieMestre });
+  t("personagem inexistente p/ mestre → 404", r.status === 404, String(r.status));
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}&organId=${orgaoId}`, { cookie: cookieMestre });
+  // AND real: só eventos que têm OS DOIS campos (ex.: orgao.exonerar
+  // do prefeito charJ1 dentro deste órgão)
+  t("filtros combinados (AND) coerente", r.status === 200 && (r.json.eventos ?? []).every((e) => e.characterId === charJ1 && e.organId === orgaoId) && r.json.eventos.length >= 1, JSON.stringify(r.json.eventos?.map((e) => e.acao)));
+  r = await R("GET", `/civil/eventos?characterId=${charJ1}&organId=org-x`, { cookie: j1.cookie });
+  t("titular c/ organId que não é dele → 404", r.status === 404, String(r.status));
+  r = await R("GET", "/civil/eventos", { cookie: j1.cookie });
+  t("sem escopo → 404", r.status === 404, String(r.status));
+
   // exonerar avulso
   r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
   const guarda = (r.json.membros ?? []).find((m) => m.cargo === "guarda");

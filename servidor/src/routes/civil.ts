@@ -187,29 +187,49 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
   res.json({ ok: true });
 });
 
-/** GET /civil/eventos?organId= — trilha consultável por órgão.
- *  Mestre vê tudo; membro ativo de um órgão vê os eventos DELE;
- *  demais → 404/[] conforme escopo (sem órgão ⇒ só mestre). */
+/** GET /civil/eventos?organId=&characterId= — trilha consultável.
+ *  Mestre: qualquer órgão/personagem da campanha. Não-mestre:
+ *  - organId: só eventos do órgão onde tem vínculo ativo;
+ *  - characterId: só o PRÓPRIO personagem titular (histórico F2);
+ *  - sem escopo válido → 404 `escopo_invalido` (sem enumeração).
+ *  Filtros combinam por AND quando ambos presentes. */
 civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
   const cid = campanhaId(req);
   const organId = typeof req.query.organId === "string" ? req.query.organId : null;
+  const characterId = typeof req.query.characterId === "string" ? req.query.characterId : null;
   const mestre = isMestre(req);
   if (!mestre) {
-    if (!organId) return erro(res, 404, "escopo_invalido");
-    // membro ativo do órgão? via membership do usuário em org_members
-    const [vinculo] = db.select({ id: orgMembers.id }).from(orgMembers)
-      .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
-      .where(and(
-        eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
-        eq(orgMembers.status, "ativo"), eq(memberships.userId, req.usuario!.id),
-        eq(memberships.status, "ativo"),
-      )).limit(1).all();
-    if (!vinculo) return erro(res, 404, "orgao_inexistente");
+    // cada escopo pedido precisa estar autorizado — organId exige
+    // vínculo ativo no órgão; characterId exige ser o próprio titular.
+    // Um parâmetro inválido já nega (AND entre escopos).
+    if (organId) {
+      const [vinculo] = db.select({ id: orgMembers.id }).from(orgMembers)
+        .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+        .where(and(
+          eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
+          eq(orgMembers.status, "ativo"), eq(memberships.userId, req.usuario!.id),
+          eq(memberships.status, "ativo"),
+        )).limit(1).all();
+      if (!vinculo) return erro(res, 404, "escopo_invalido");
+    }
+    if (characterId) {
+      const proprio = personagemDoUsuario(cid, characterId, req.usuario!.id);
+      if (!proprio) return erro(res, 404, "escopo_invalido");
+    }
+    if (!organId && !characterId) return erro(res, 404, "escopo_invalido");
+  } else if (characterId) {
+    // mestre: personagem precisa ser da campanha (id global de outra
+    // campanha não é prova de pertencimento)
+    const [char] = db.select({ id: characters.id }).from(characters)
+      .where(and(eq(characters.id, characterId), eq(characters.campaignId, cid)))
+      .limit(1).all();
+    if (!char) return erro(res, 404, "escopo_invalido");
   }
   const rows = db.select().from(civilRegistryEvents)
     .where(and(
       eq(civilRegistryEvents.campaignId, cid),
       organId ? eq(civilRegistryEvents.organId, organId) : undefined,
+      characterId ? eq(civilRegistryEvents.characterId, characterId) : undefined,
     ))
     .all();
   res.json({ eventos: rows });
