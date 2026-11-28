@@ -653,6 +653,24 @@ export const api = {
     requisicao<{ backup: { id: string; bookId: string; motivo: string; createdAt: string; snapshot: unknown } }>(`/biblioteca/backups/${backupId}`),
   restaurarBackupLivro: (backupId: string) =>
     requisicao<{ ok: boolean }>(`/biblioteca/backups/${backupId}/restaurar`, { method: "POST", body: "{}" }),
+
+  // ---- Cadastro civil / órgãos / território (1.1.3 F1+F2, #411) ----
+  // DP-civil: `dadosRestritos` só vem na resposta para titular/Mestre —
+  // o tipo opcional reflete isso; a UI nunca deve renderizá-lo para
+  // terceiros (o servidor já o omite).
+  civilDoPersonagem: (cid: string, characterId: string) =>
+    requisicao<{ registro: CivilRegistro }>(`/campaigns/${cid}/civil/personagens/${encodeURIComponent(characterId)}`),
+  civilCriar: (cid: string, dados: CivilRegistroInput) =>
+    requisicao<{ registro: { id: string; situacao: string } }>(`/campaigns/${cid}/civil`, { method: "POST", body: JSON.stringify(dados) }),
+  civilAtualizar: (cid: string, id: string, dados: Partial<CivilRegistroInput> & { nomeSocial?: string | null; dadosRestritos?: Record<string, unknown> }) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/civil/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  civilEventos: (cid: string, filtro: { organId?: string; characterId?: string }) => {
+    const qs = new URLSearchParams();
+    if (filtro.organId) qs.set("organId", filtro.organId);
+    if (filtro.characterId) qs.set("characterId", filtro.characterId);
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{ eventos: CivilEvento[] }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
+  },
 };
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
@@ -1849,4 +1867,49 @@ export interface NovidadeInput {
   versao?: string | null;
   categoria?: CategoriaNovidade;
   estado?: EstadoNovidade;
+}
+
+// ---- Cadastro civil (1.1.3 F1, #411) ----
+export type SituacaoCivil = "ativo" | "falecido" | "registro_pendente";
+
+export interface CivilRegistro {
+  id: string;
+  characterId: string;
+  nomeCivil: string;
+  nomeSocial: string | null;
+  dataNascimento: string | null;
+  sexo: string | null;
+  genero: string | null;
+  estadoCivil: string | null;
+  nacionalidade: string | null;
+  situacao: SituacaoCivil;
+  createdAt: number;
+  updatedAt: number;
+  /** Só presente para titular/Mestre — nunca renderizar para terceiros. */
+  dadosRestritos?: Record<string, unknown>;
+}
+
+export interface CivilRegistroInput {
+  characterId: string;
+  nomeCivil: string;
+  nomeSocial?: string | null;
+  dataNascimento?: string | null;
+  sexo?: string | null;
+  genero?: string | null;
+  estadoCivil?: string | null;
+  nacionalidade?: string | null;
+  dadosRestritos?: Record<string, unknown>;
+  situacao?: SituacaoCivil;
+}
+
+export interface CivilEvento {
+  id: string;
+  acao: string;
+  entidade: string;
+  entidadeId: string;
+  characterId: string | null;
+  organId: string | null;
+  antes: unknown;
+  depois: unknown;
+  createdAt: number;
 }

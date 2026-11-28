@@ -9,6 +9,7 @@ import Vida from "../Vida";
 import Patrimonio from "./Patrimonio";
 import EquipamentoArmazem from "./EquipamentoArmazem";
 import Internet from "./Internet";
+import Civil from "./Civil";
 import ExtratoXp from "../ExtratoXp";
 import AvatarRetrato from "../AvatarRetrato";
 import ModalRetrato from "../ModalRetrato";
@@ -430,11 +431,11 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
   const [operando, setOperando] = useState(false);
   // Pontos de entrada 1.1.0 fora da ficha: Equipamento/Armazém e Internet.
   // Módulos independentes — abrir um não fecha o Patrimônio legado.
-  const [modulo, setModulo] = useState<"equipamento" | "internet" | null>(null);
+  const [modulo, setModulo] = useState<"equipamento" | "internet" | "civil" | null>(null);
   // Atalho LOJA-B: o Armazém sinaliza o item; a Internet abre a aba
   // "Vender" já com ele pré-selecionado (a operação financeira mora lá).
   const [itemVendaPendente, setItemVendaPendente] = useState<ItemInventario | null>(null);
-  const alternarModulo = (m: "equipamento" | "internet") => {
+  const alternarModulo = (m: "equipamento" | "internet" | "civil") => {
     const proximo = modulo === m ? null : m;
     setModulo(proximo);
     if (proximo !== "internet") setItemVendaPendente(null);
@@ -752,6 +753,11 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
                 onClick={() => alternarModulo("internet")}
               >Internet</button>
             )}
+            <button
+              className={modulo === "civil" ? "ativo" : "secundario"}
+              aria-pressed={modulo === "civil"}
+              onClick={() => alternarModulo("civil")}
+            >Registro Civil</button>
           </div>
         </section>
       )}
@@ -769,6 +775,19 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
           souMestre={souMestre}
           itemInicial={itemVendaPendente}
           aoItemConsumido={() => setItemVendaPendente(null)}
+        />
+      )}
+      {/* Registro Civil (1.1.3 F2): documento institucional — módulo
+          independente da ficha, mesmo recorte de audiência. NPC sem
+          dono não monta (gate ehEu||souMestre); arquivado/falecido
+          viram somente leitura dentro do componente. */}
+      {modulo === "civil" && (souMestre || personagem.ehEu === true) && (
+        <Civil
+          characterId={personagem.id}
+          campaignId={campaignId}
+          souMestre={souMestre}
+          ehEu={personagem.ehEu === true}
+          somenteLeitura={arquivado}
         />
       )}
 
