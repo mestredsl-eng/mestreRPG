@@ -684,6 +684,13 @@ export const api = {
   },
   orgaoDetalhe: (cid: string, orgaoId: string) =>
     requisicao<OrgaoDetalhe>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`),
+  // F4 — gestão territorial (escrita só mestre; servidor é a barreira).
+  territorioCriar: (cid: string, dados: TerritorioInput) =>
+    requisicao<{ territorio: { id: string } }>(`/campaigns/${cid}/territorios`, { method: "POST", body: JSON.stringify(dados) }),
+  territorioAtualizar: (cid: string, id: string, dados: Partial<TerritorioInput>) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  territorioExcluir: (cid: string, id: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
@@ -1939,6 +1946,17 @@ export interface Territorio {
   nome: string;
   slug: string;
   tipo: string | null;
+  /** JSON livre do mestre — zoneamento/urbanismo são chaves canônicas
+   *  (F4). PATCH substitui `data` inteiro: a UI SEMPRE mescla antes. */
+  data?: Record<string, unknown>;
+}
+
+export interface TerritorioInput {
+  nome: string;
+  slug?: string;
+  parentId?: string | null;
+  tipo?: string | null;
+  data?: Record<string, unknown>;
 }
 
 export interface OrgaoResumo {
