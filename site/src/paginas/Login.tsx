@@ -42,7 +42,7 @@ export default function Login() {
         {modo === "login" ? "Entre com sua conta" : "Criar conta de administrador"}
       </p>
 
-      <form className="cartao formulario" onSubmit={submeter}>
+      <form className="cartao formulario login-formulario" onSubmit={submeter}>
         <label>
           Usuário
           <input value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} autoComplete="username" />
