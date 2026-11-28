@@ -129,6 +129,7 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
             className="cartao-campanha-fundo"
             src={ambiente.imagem}
             alt=""
+            onError={(event) => { event.currentTarget.style.display = "none"; }}
             loading="lazy"
             decoding="async"
             style={{ objectPosition: ambiente.posicao }}
