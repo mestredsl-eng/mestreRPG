@@ -232,5 +232,12 @@ civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
       characterId ? eq(civilRegistryEvents.characterId, characterId) : undefined,
     ))
     .all();
-  res.json({ eventos: rows });
+  // F3 (adjudicação TG #411): membro não-mestre recebe timeline mínima —
+  // atorId/antes/depois/entidadeId podem vazar ids internos e dados de
+  // terceiros; timeline rica para membros exige desenho próprio.
+  res.json({
+    eventos: mestre
+      ? rows
+      : rows.map((e) => ({ id: e.id, acao: e.acao, createdAt: e.createdAt })),
+  });
 });

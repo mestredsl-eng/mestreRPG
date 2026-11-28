@@ -199,6 +199,57 @@ try {
   r = await req(BASE, "GET", `/campaigns/${camp2Id}/civil/personagens/${charJ1}`, { cookie: cookieMestre });
   t("civil cross-campanha → 404", r.status === 404, String(r.status));
 
+  // ---------- F3: projeções + ordenação + histórico por papel ----------
+  sec("F3 — diretório: ORDER BY, projeção pública e eventos mínimos");
+  // órgão extra onde j1 segue INTEGRANTE ativo (diferente do órgão 1,
+  // onde foi exonerado na sucessão) — prova de podeVerHistorico=true.
+  r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Zeladoria Central", tipo: "outro" } });
+  const orgaoZ = r.json.orgao.id;
+  r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Almoxarifado", tipo: "outro" } });
+  const orgaoA = r.json.orgao.id;
+  r = await R("POST", `/orgaos/${orgaoZ}/membros`, { cookie: cookieMestre, body: { characterId: charJ1, membershipId: j1.membershipId, cargo: "comandante" } });
+  t("j1 nomeado integrante ativo do órgão Z", r.status === 201, JSON.stringify(r.json));
+
+  // ORDER BY server-side por nome (não por ordem de criação)
+  r = await R("GET", "/orgaos", { cookie: j2.cookie });
+  const nomes = (r.json.orgaos ?? []).map((o) => o.nome);
+  const ordenado = [...nomes].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  t("lista ordenada por nome no servidor", JSON.stringify(nomes) === JSON.stringify(ordenado), nomes.join(" | "));
+
+  // projeção pública: sem data/campaignId/createdAt; mestre recebe integral
+  r = await R("GET", "/orgaos", { cookie: j2.cookie });
+  const pub = r.json.orgaos?.[0] ?? {};
+  t("não-mestre: órgão sem 'data' nem ids internos de campanha", !("data" in pub) && !("campaignId" in pub) && !("createdAt" in pub), JSON.stringify(Object.keys(pub)));
+  r = await R("GET", "/orgaos", { cookie: cookieMestre });
+  const mest = r.json.orgaos?.[0] ?? {};
+  t("mestre recebe row integral (data presente)", "data" in mest && "campaignId" in mest, JSON.stringify(Object.keys(mest)));
+
+  // detalhe: membros sem membershipId/id p/ não-mestre; podeVerHistorico por vínculo
+  r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: j2.cookie });
+  t("detalhe não-membro: podeVerHistorico=false", r.json.podeVerHistorico === false, JSON.stringify(r.json).slice(0, 160));
+  const memPub = (r.json.membros ?? [])[0] ?? {};
+  t("membro público sem membershipId/id", !("membershipId" in memPub) && !("id" in memPub) && !!memPub.characterId && !!memPub.nome, JSON.stringify(Object.keys(memPub)));
+  t("órgão público sem 'data' no detalhe", !("data" in (r.json.orgao ?? {})), JSON.stringify(Object.keys(r.json.orgao ?? {})));
+  r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: j1.cookie });
+  t("integrante ativo: podeVerHistorico=true", r.json.podeVerHistorico === true);
+  r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: cookieMestre });
+  t("mestre: podeVerHistorico=true + membro integral c/ membershipId", r.json.podeVerHistorico === true && "membershipId" in ((r.json.membros ?? [])[0] ?? {}), JSON.stringify(Object.keys((r.json.membros ?? [])[0] ?? {})));
+
+  // eventos: não-mestre recebe SÓ {id, acao, createdAt}; mestre integral
+  r = await R("GET", `/civil/eventos?organId=${orgaoZ}`, { cookie: j1.cookie });
+  t("integrante lista eventos do órgão", r.status === 200 && r.json.eventos.length >= 1, JSON.stringify(r.json).slice(0, 160));
+  const evMin = r.json.eventos?.[0] ?? {};
+  t("evento não-mestre: só id/acao/createdAt", Object.keys(evMin).sort().join(",") === "acao,createdAt,id", Object.keys(evMin).join(","));
+  r = await R("GET", `/civil/eventos?organId=${orgaoZ}`, { cookie: cookieMestre });
+  const evFull = r.json.eventos?.[0] ?? {};
+  t("evento mestre: payload integral (atorId/antes/depois)", "atorId" in evFull || "depois" in evFull, Object.keys(evFull).join(","));
+  // não-integrante segue 404 (audience rule inalterada)
+  r = await R("GET", `/civil/eventos?organId=${orgaoZ}`, { cookie: j2.cookie });
+  t("não-integrante → 404 escopo_invalido", r.status === 404, String(r.status));
+  // órgão A (Almoxarifado) sem membros: ninguém além do mestre vê histórico
+  r = await R("GET", `/orgaos/${orgaoA}`, { cookie: j1.cookie });
+  t("órgão sem ocupantes: detalhe ok, histórico negado", r.status === 200 && r.json.membros.length === 0 && r.json.podeVerHistorico === false, JSON.stringify(r.json).slice(0, 160));
+
   // ---------- Restore (domínio preservado, padrão internet) ----------
   sec("Restore — domínio civil sobrevive ao ciclo snapshot");
   // snapshot do estado atual; domínio civil NÃO entra no pacote

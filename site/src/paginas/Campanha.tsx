@@ -12,6 +12,7 @@ import Mesa from "./Mesa";
 import Diario from "./Diario";
 import Historico from "./Historico";
 import Arquivos from "./Arquivos";
+import Orgaos from "./Orgaos";
 import IconeInterface, { type NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
@@ -25,7 +26,7 @@ const STATUS_OPCOES = [
 ] as const;
 
 const PAPEL_LABEL: Record<string, string> = { mestre: "Mestre", jogador: "Jogador", espectador: "Espectador" };
-type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "fichas" | "regras" | "participantes" | "convites";
+type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "fichas" | "regras" | "participantes" | "convites";
 
 // Abas servidas pelo GET do shell (campanha+membros+convites). A aba Mesa
 // tem ciclo próprio e não recebe marca do shell.
@@ -203,6 +204,7 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
     { id: "diario", rotulo: "Diário", icone: "diario" },
     { id: "historico", rotulo: "Histórico", icone: "historico" },
     { id: "arquivos", rotulo: "Arquivos", icone: "arquivos" },
+    { id: "orgaos", rotulo: "Órgãos", icone: "orgaos" },
     ...(souMestre
       ? ([
           { id: "fichas", rotulo: "Fichas", icone: "fichas" },
@@ -268,6 +270,7 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
       {aba === "diario" && <div role="tabpanel" id="painel-diario" aria-labelledby="aba-diario"><Diario campaignId={id} campanha={campanha} /></div>}
       {aba === "historico" && <div role="tabpanel" id="painel-historico" aria-labelledby="aba-historico"><Historico campaignId={id} campanha={campanha} aoAtualizar={() => void carregar()} /></div>}
       {aba === "arquivos" && <div role="tabpanel" id="painel-arquivos" aria-labelledby="aba-arquivos"><Arquivos campaignId={id} campanha={campanha} /></div>}
+      {aba === "orgaos" && <div role="tabpanel" id="painel-orgaos" aria-labelledby="aba-orgaos"><Orgaos campaignId={id} souMestre={souMestre} /></div>}
       {aba === "fichas" && souMestre && <div role="tabpanel" id="painel-fichas" aria-labelledby="aba-fichas"><ModelosFicha campaignId={id} /></div>}
       {aba === "regras" && souMestre && <div role="tabpanel" id="painel-regras" aria-labelledby="aba-regras"><Regras campaignId={id} /></div>}
 
