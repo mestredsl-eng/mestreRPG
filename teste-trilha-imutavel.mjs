@@ -144,6 +144,25 @@ try {
   // repõe o estado são para não contaminar o finally
   db.prepare("INSERT INTO trilha_controle (id,bypass) VALUES (1,0)").run();
   db.prepare("CREATE TRIGGER trilha_controle_no_delete BEFORE DELETE ON trilha_controle BEGIN SELECT RAISE(ABORT, 'trilha_controle_imutavel'); END").run();
+
+  // Re-revisão TG: tabela trilha_controle INTEIRAMENTE ausente também é
+  // fail-closed — sem ela os triggers da trilha ficam sem a flag de
+  // bypass e o assert não pode assumir "pré-migration" num servidor já
+  // migrado. DROP TABLE remove junto o trigger trilha_controle_no_delete.
+  db.prepare("DROP TABLE trilha_controle").run();
+  const PORTA4 = await portaLivre();
+  const proc4 = subirServidor(PORTA4, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  const saida4 = await new Promise((res) => {
+    const timer = setTimeout(() => res({ timeout: true }), 20000);
+    proc4.on("exit", (code) => { clearTimeout(timer); res({ code, err: proc4.mestreSaida?.err ?? "" }); });
+  });
+  t("servidor aborta o boot sem a tabela trilha_controle", saida4.code !== 0 && saida4.code !== null && /trilha_controle/.test(saida4.err ?? ""), JSON.stringify(saida4).slice(0, 300));
+  if (proc4.exitCode === null) { try { proc4.kill("SIGKILL"); } catch { } }
+  // repõe para higiene do banco do teste (civil_events_no_delete
+  // referencia trilha_controle no WHEN — recriar antes de qualquer uso)
+  db.prepare("CREATE TABLE trilha_controle (id integer PRIMARY KEY NOT NULL CHECK (id = 1), bypass integer DEFAULT false NOT NULL CHECK (bypass IN (0, 1)))").run();
+  db.prepare("INSERT INTO trilha_controle (id,bypass) VALUES (1,0)").run();
+  db.prepare("CREATE TRIGGER trilha_controle_no_delete BEFORE DELETE ON trilha_controle BEGIN SELECT RAISE(ABORT, 'trilha_controle_imutavel'); END").run();
   db.close();
 
 } finally {

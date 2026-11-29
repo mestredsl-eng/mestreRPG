@@ -29,15 +29,25 @@ export function comBypassTrilha<T>(tx: Tx, fn: () => T): T {
 
 /** Assert de boot (contrato): bypass residual commitado é estado
  *  corrompido — o servidor aborta o startup em vez de servir com a
- *  proteção da trilha potencialmente desligada. Banco sem a tabela
- *  (pré-migration) não é caso do assert — o migrate cria na sequência. */
+ *  proteção da trilha potencialmente desligada. Fail-closed TOTAL
+ *  (re-revisão TG): tabela trilha_controle ausente também aborta —
+ *  só é legítimo pré-migration, e todo entrypoint que sobe o servidor
+ *  executa db:migrate ANTES (teste-base prepararBanco→subirServidor;
+ *  fluxo de produção auto-update→builds→migrate→start). Um boot sem a
+ *  tabela significaria migrate não rodado ou schema divergente —
+ *  servir assim deixaria UPDATE/DELETE na trilha SEM guarda alguma. */
 export function assertTrilhaBypassLimpo(sqlite: {
   prepare: (s: string) => { get: () => unknown };
 }): void {
   const temTabela = sqlite.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='trilha_controle'",
   ).get();
-  if (!temTabela) return;
+  if (!temTabela) {
+    throw new Error(
+      "trilha_controle ausente no boot — migration 0061 não aplicada; " +
+      "execute db:migrate antes de subir o servidor",
+    );
+  }
   const row = sqlite.prepare("SELECT bypass FROM trilha_controle WHERE id = 1").get() as
     | { bypass?: number | boolean }
     | undefined;
