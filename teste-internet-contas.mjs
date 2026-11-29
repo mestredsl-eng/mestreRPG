@@ -28,7 +28,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, sessao, req, encerrarServidor, limparDir,
+  criarCenario, abrirDb, comDb, sessao, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 import {
   autorizarPrimeiroBootstrap, gravarProvisionamento, lerProvisionamento,
@@ -238,6 +238,54 @@ try {
   t("personagem inelegível (sem perícia) → 403",
     (await API("POST", "/account", j3.cookie, { characterId: charSemGate, handle: "semgate" })).status === 403);
   t("handle inválido → 400", (await API("POST", "/account", j1.cookie, { characterId: charJ1, handle: "X!" })).status === 400);
+
+  // B1b: NPC nunca possui conta Internet (Dono #411) — o NPC é do
+  // mestre (membership compartilhada = "dono" pela régua antiga), mas
+  // is_npc rejeita em TODAS as camadas: criação, leitura, diretório,
+  // autorização e tx de escrita.
+  const npcId = crypto.randomUUID();
+  {
+    const w = abrirDb(BANCO);
+    const tpl = w.prepare("select id from sheet_versions limit 1").get();
+    const agora = Date.now();
+    w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(npcId, campId, C.membMestre, tpl.id, "NPC Conectado", JSON.stringify({ for: 5, comp: 1 }), "{}", "aprovada", 1, agora, agora);
+    w.close();
+  }
+  darDispositivo(BANCO, npcId); // elegibilidade total — só is_npc pode barrar
+  const cNpc = await API("POST", "/account", C.cookieMestre, { characterId: npcId, handle: "npc.exe" });
+  t("mestre NÃO cria conta para NPC → 403", cNpc.status === 403, JSON.stringify(cNpc.json).slice(0, 200));
+  t("nenhuma linha internet_accounts p/ NPC", !comDb(BANCO, (d) => d.prepare("select id from internet_accounts where character_id=?").get(npcId)));
+  const gNpc = await API("GET", `/account?characterId=${npcId}`, C.cookieMestre);
+  t("GET /account de NPC → conta null", gNpc.status === 200 && gNpc.json?.conta === null, JSON.stringify(gNpc.json).slice(0, 200));
+  const dirAposNpc = await API("GET", "/accounts", j1.cookie);
+  t("diretório segue com 3 contas (NPC fora)", dirAposNpc.json?.contas?.length === 3);
+
+  // defesa em profundidade: conta plantada (legado/importada) NÃO pode
+  // ser operada — contaAutorizadaPara rejeita is_npc mesmo com a linha.
+  const contaNpcPlantada = crypto.randomUUID();
+  {
+    const w = abrirDb(BANCO);
+    const agora = Date.now();
+    w.prepare("insert into internet_accounts (id,campaign_id,character_id,handle,display_name,status,mostrar_presenca,mostrar_digitando,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+      .run(contaNpcPlantada, campId, npcId, "npcplantado", "NPC Plantado", "ativa", 0, 0, agora, agora);
+    w.close();
+  }
+  // origem explícita = conta plantada → fora de "minhas contas" (NPC
+  // excluído de contasDoUsuario) → resolverOrigem nega antes da tx.
+  const contNpc = await API("POST", "/contacts", C.cookieMestre, { contaId: contaJ2, origemContaId: contaNpcPlantada });
+  t("conta plantada de NPC fora das contas do usuário → 4xx", [400, 403, 404].includes(contNpc.status), JSON.stringify(contNpc.json).slice(0, 200));
+  const convNpc = await API("POST", "/conversations", C.cookieMestre, { tipo: "direta", contaDestinoId: contaJ2, origemContaId: contaNpcPlantada });
+  t("conversa com origem plantada de NPC → 4xx", [400, 403, 404].includes(convNpc.status), JSON.stringify(convNpc.json).slice(0, 200));
+  const perfilNpc = await req(BASE, "POST", `/campaigns/${campId}/internet/perfil/ativar`, {
+    cookie: C.cookieMestre, body: { characterId: npcId, nomePublico: "NPC" },
+  });
+  t("perfil/ativar de NPC com conta plantada → 403/404", perfilNpc.status === 403 || perfilNpc.status === 404, JSON.stringify(perfilNpc.json).slice(0, 200));
+  {
+    const w = abrirDb(BANCO);
+    w.prepare("delete from internet_accounts where id=?").run(contaNpcPlantada);
+    w.close();
+  }
 
   // B2: diretório público mínimo (P11) — handle+displayName, sem usuário real
   const dir = await API("GET", "/accounts", j1.cookie);

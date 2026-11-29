@@ -46,7 +46,7 @@ export async function contaAutorizadaPara(
   const [personagem] = await db.select().from(characters)
     .where(and(eq(characters.id, conta.characterId), eq(characters.campaignId, conta.campaignId)))
     .limit(1);
-  if (!personagem || personagem.status === "arquivado") return null;
+  if (!personagem || personagem.status === "arquivado" || personagem.isNpc) return null;
 
   const [membership] = await db.select().from(memberships)
     .where(and(
@@ -89,10 +89,11 @@ export async function titularAtualDaConta(contaId: string | null, userId: string
   const [personagem] = await db.select({
     membershipId: characters.membershipId,
     status: characters.status,
+    isNpc: characters.isNpc,
   }).from(characters)
     .where(and(eq(characters.id, conta.characterId), eq(characters.campaignId, conta.campaignId)))
     .limit(1);
-  if (!personagem || personagem.status === "arquivado") return false;
+  if (!personagem || personagem.status === "arquivado" || personagem.isNpc) return false;
 
   const [membership] = await db.select({ role: memberships.role }).from(memberships)
     .where(and(
@@ -134,6 +135,7 @@ export async function contasDoUsuario(campaignId: string, userId: string) {
       eq(characters.campaignId, campaignId),
       eq(memberships.userId, userId),
       eq(memberships.status, "ativo"),
+      eq(characters.isNpc, false),
     ));
   if (!chars.length) return [] as (typeof internetAccounts.$inferSelect)[];
   return db.select().from(internetAccounts)

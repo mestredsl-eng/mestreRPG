@@ -207,10 +207,11 @@ function titularNaTx(tx: Tx, contaId: string | null, userId: string, cid: string
   const [pers] = tx.select({
     membershipId: characters.membershipId,
     status: characters.status,
+    isNpc: characters.isNpc,
   }).from(characters)
     .where(and(eq(characters.id, conta.characterId), eq(characters.campaignId, cid)))
     .limit(1).all();
-  if (!pers || pers.status === "arquivado") return false;
+  if (!pers || pers.status === "arquivado" || pers.isNpc) return false;
   const [mu] = tx.select({ role: memberships.role }).from(memberships)
     .where(and(
       eq(memberships.campaignId, cid),
