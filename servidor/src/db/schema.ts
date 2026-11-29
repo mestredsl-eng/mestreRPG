@@ -1348,12 +1348,17 @@ export const campaignTimeline = sqliteTable("campaign_timeline", {
   // "história do personagem/NPC" filtra direto, sem join externo.
   personagemId: text("personagem_id").references(() => characters.id, { onDelete: "set null" }),
   tempoMundo: text("tempo_mundo"), // 'YYYY-MM-DD' diegético ou NULL (sem relógio hoje)
-  statusCanonico: text("status_canonico").notNull(), // 'confirmado' no MVP
+  // Data do evento-fonte (adjudicação TG 7259500815) — distinta de
+  // created_at (quando a projeção nasceu). Ordenação/cursor usam
+  // coalesce(ocorrido_em, created_at).
+  ocorridoEm: integer("ocorrido_em", { mode: "timestamp_ms" }),
+  statusCanonico: text("status_canonico").notNull(), // 'confirmado'|'proposto' no MVP
   visibilidade: text("visibilidade").notNull(), // 'publica'|'restrita'|'privada'
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("timeline_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
   index("timeline_campaign_idx").on(t.campaignId, t.createdAt),
+  index("timeline_ocorrido_idx").on(t.campaignId, t.ocorridoEm),
   index("timeline_entidade_idx").on(t.campaignId, t.entidadeId),
   index("timeline_personagem_idx").on(t.campaignId, t.personagemId),
   index("timeline_visibilidade_idx").on(t.campaignId, t.visibilidade),

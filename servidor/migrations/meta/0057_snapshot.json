@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f4ba56d4-8f56-4e15-be64-a42c8b34ed46",
+  "id": "e687b864-e040-4a3b-b21a-02da739d6f77",
   "prevId": "704164c1-294b-4c2e-b4e0-c61ba377253b",
   "tables": {
     "admin_principal": {
@@ -501,6 +501,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "ocorrido_em": {
+          "name": "ocorrido_em",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "status_canonico": {
           "name": "status_canonico",
           "type": "text",
@@ -538,6 +545,14 @@
           "columns": [
             "campaign_id",
             "created_at"
+          ],
+          "isUnique": false
+        },
+        "timeline_ocorrido_idx": {
+          "name": "timeline_ocorrido_idx",
+          "columns": [
+            "campaign_id",
+            "ocorrido_em"
           ],
           "isUnique": false
         },

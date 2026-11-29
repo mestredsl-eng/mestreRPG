@@ -152,7 +152,11 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
         registrarEventoCivil(tx, {
           campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
           acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
-          antes: civilPublico(atual), depois,
+          // antes carrega dadosRestritos para a classificação canônica
+          // comparar o subtree exato (TG 7259500815); a trilha é
+          // visível integral só ao mestre — não-mestre recebe
+          // projeção mínima {id,acao,createdAt}.
+          antes: { ...civilPublico(atual), dadosRestritos: atual.dadosRestritos }, depois,
         });
       } else {
         // titular: allowlist estrita — dadosRestritos + nomeSocial apenas

@@ -10,7 +10,7 @@ import {
   characters, civilRecords, memberships, civilRegistryEvents,
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
-import { projetarTimeline, registrarMemoriaDoSujeitoNpc } from "./timeline.js";
+import { classificarEventoCivil, projetarTimeline, registrarMemoriaDoSujeitoNpc } from "./timeline.js";
 
 const db = getDb();
 
@@ -53,9 +53,14 @@ export function registrarEventoCivil(
     depois: e.depois ?? null,
     createdAt: agora,
   }).run();
+  // Classificação canônica (adjudicação TG 7259500815): proposto só
+  // p/ registro_pendente; restrita se proposto ou diff toca
+  // dadosRestritos. Ponto único — nenhum caller classifica sozinho.
+  const classif = classificarEventoCivil({ acao: e.acao, antes: e.antes, depois: e.depois });
   // Timeline compartilhada (#411, contrato TG): projeção na MESMA tx
-  // do evento — rollback do evento não deixa projeção órfã. Ato de
-  // órgão/civil é registro público confirmado; audit_logs nunca entra.
+  // do evento — rollback do evento não deixa projeção órfã. audit_logs
+  // nunca entra; visibilidade/status vêm da classificação, não de
+  // hardcode.
   projetarTimeline(tx, {
     campaignId: e.campaignId,
     fonteTipo: "civil_registry_event",
@@ -63,14 +68,16 @@ export function registrarEventoCivil(
     entidadeTipo: e.entidade,
     entidadeId: e.entidadeId,
     personagemId: e.characterId ?? null,
-    statusCanonico: "confirmado",
-    visibilidade: "publica",
+    ocorridoEm: agora,
+    statusCanonico: classif.statusCanonico,
+    visibilidade: classif.visibilidade,
   });
   // Memória NPC (MVP + adjudicação Dono 7258444251): só o sujeito do
   // ato quando é NPC aprovado — 'civil.criar' nunca gera memória
-  // (NPCs de lote nascem sem memória).
+  // (NPCs de lote nascem sem memória); fonte restrita/proposta nunca
+  // gera memória (gate em registrarMemoriaNpc).
   if (e.characterId) {
-    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, "civil_registry_event", eventoId, agora);
+    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, classif.visibilidade, "civil_registry_event", eventoId, agora);
   }
 }
 

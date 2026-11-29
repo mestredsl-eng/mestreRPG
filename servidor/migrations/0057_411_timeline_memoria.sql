@@ -7,6 +7,7 @@ CREATE TABLE `campaign_timeline` (
 	`entidade_id` text,
 	`personagem_id` text,
 	`tempo_mundo` text,
+	`ocorrido_em` integer,
 	`status_canonico` text NOT NULL,
 	`visibilidade` text NOT NULL,
 	`created_at` integer NOT NULL,
@@ -16,6 +17,7 @@ CREATE TABLE `campaign_timeline` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `timeline_fonte_idx` ON `campaign_timeline` (`campaign_id`,`fonte_tipo`,`fonte_id`);--> statement-breakpoint
 CREATE INDEX `timeline_campaign_idx` ON `campaign_timeline` (`campaign_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `timeline_ocorrido_idx` ON `campaign_timeline` (`campaign_id`,`ocorrido_em`);--> statement-breakpoint
 CREATE INDEX `timeline_entidade_idx` ON `campaign_timeline` (`campaign_id`,`entidade_id`);--> statement-breakpoint
 CREATE INDEX `timeline_personagem_idx` ON `campaign_timeline` (`campaign_id`,`personagem_id`);--> statement-breakpoint
 CREATE INDEX `timeline_visibilidade_idx` ON `campaign_timeline` (`campaign_id`,`visibilidade`);--> statement-breakpoint

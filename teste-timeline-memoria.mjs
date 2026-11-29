@@ -50,7 +50,14 @@ try {
   t("GET /timeline mestre → projeção com fonte resolvida", r.status === 200 && Array.isArray(r.json?.itens), `${r.status}`);
   const item = r.json?.itens?.find((i) => i.entidadeId === civilId);
   t("linha projetada: fonte civil_registry_event + acao civil.criar", !!item && item.fonteTipo === "civil_registry_event" && item.fonte?.acao === "civil.criar", JSON.stringify(item).slice(0, 200));
-  t("statusCanonico=confirmado, visibilidade=publica, tempoMundo NULL", !!item && item.statusCanonico === "confirmado" && item.visibilidade === "publica" && item.tempoMundo === null, JSON.stringify(item).slice(0, 200));
+  // Adjudicação TG 7259500815 §1: auto-declaração pendente = 'proposto'
+  // + 'restrita' (não é fato validado — não vai ao feed público).
+  t("auto-declaração pendente → statusCanonico=proposto, visibilidade=restrita",
+    !!item && item.statusCanonico === "proposto" && item.visibilidade === "restrita" && item.tempoMundo === null, JSON.stringify(item).slice(0, 200));
+  t("ocorridoEm = createdAt do evento-fonte (não o instante da projeção)",
+    !!item && !!item.ocorridoEm && !!item.fonte?.createdAt
+      && new Date(item.ocorridoEm).getTime() === new Date(item.fonte.createdAt).getTime(),
+    JSON.stringify({ ocorridoEm: item?.ocorridoEm, fonte: item?.fonte?.createdAt }));
 
   const tlDb = comDb(BANCO, (db) => db.prepare(
     "select fonte_tipo, fonte_id, status_canonico, visibilidade, personagem_id from campaign_timeline where campaign_id=? and entidade_id=?",
@@ -61,7 +68,10 @@ try {
   t("GET /timeline?personagemId → 'história do personagem'", r.status === 200 && r.json?.itens?.length === 1 && r.json.itens[0].personagemId === pj1, `${r.status} ${JSON.stringify(r.json?.itens).slice(0, 160)}`);
 
   r = await R("GET", "/timeline", { cookie: j1.cookie });
-  t("jogador GET /timeline vê eventos públicos", r.status === 200 && r.json?.itens?.some((i) => i.entidadeId === civilId), `${r.status}`);
+  t("jogador GET /timeline: evento 'restrita' (auto-declaração) NÃO vaza",
+    r.status === 200 && !r.json?.itens?.some((i) => i.entidadeId === civilId), `${r.status} ${JSON.stringify(r.json?.itens).slice(0, 200)}`);
+  r = await R("GET", "/timeline?cursor=@@@invalido", { cookie: cookieMestre });
+  t("cursor malformado → 400 cursor_invalido", r.status === 400 && r.json?.erro === "cursor_invalido", `${r.status}`);
 
   // UNIQUE(campaignId,fonteTipo,fonteId) — constraint real no banco
   const w = abrirDb(BANCO);
@@ -95,6 +105,16 @@ try {
   t("história do NPC 1: civil.criar visível via personagemId",
     r.status === 200 && r.json?.itens?.length === 1 && r.json.itens[0].fonte?.acao === "civil.criar",
     `${r.status} ${JSON.stringify(r.json?.itens).slice(0, 200)}`);
+  t("civil.criar do NPC → confirmado/publica (nasceu ativo, validado)",
+    r.json?.itens?.[0]?.statusCanonico === "confirmado" && r.json?.itens?.[0]?.visibilidade === "publica",
+    JSON.stringify(r.json?.itens?.[0]).slice(0, 200));
+  // jogador vê o civil.criar público do NPC, mas NÃO a auto-declaração restrita do PJ
+  r = await R("GET", "/timeline", { cookie: j1.cookie });
+  const tlJog = r.json?.itens ?? [];
+  t("jogador vê civil.criar público do NPC na timeline",
+    tlJog.some((i) => i.personagemId === nps[0].character_id && i.visibilidade === "publica"), JSON.stringify(tlJog.map((i) => i.entidadeId)).slice(0, 200));
+  t("jogador NÃO vê nenhum item restrita/proposto",
+    tlJog.every((i) => i.visibilidade === "publica" && i.statusCanonico !== "proposto"), JSON.stringify(tlJog.map((i) => [i.statusCanonico, i.visibilidade])).slice(0, 240));
 
   // …mas NENHUM gera npc_memoria — NPCs de lote nascem sem memória
   for (const [i, npc] of nps.entries()) {
@@ -127,14 +147,57 @@ try {
   r = await R("GET", `/npcs/${nps[1].character_id}/memoria`, { cookie: cookieMestre });
   t("NPC 2 (não envolvido no alterar) segue sem memória", r.status === 200 && r.json?.memoria?.length === 0, JSON.stringify(r.json).slice(0, 160));
 
-  // PJ comum NÃO tem memória
+  // Diff que toca dadosRestritos → 'restrita' → SEM memória (TG 7259500815 §1)
+  r = await R("PATCH", `/civil/${nps[0].civil_record_id}`, {
+    cookie: cookieMestre, body: { dadosRestritos: { documento: "DOC-RESTRITO-1" } },
+  });
+  t("mestre altera dadosRestritos do civil do NPC → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("GET", `/timeline?personagemId=${nps[0].character_id}`, { cookie: cookieMestre });
+  const itensNpc1 = r.json?.itens ?? [];
+  t("alterar dadosRestritos → timeline 'restrita' (não vai ao feed público)",
+    itensNpc1.some((i) => i.fonte?.acao === "civil.alterar" && i.visibilidade === "restrita"), JSON.stringify(itensNpc1.map((i) => [i.fonte?.acao, i.visibilidade])).slice(0, 240));
+  r = await R("GET", `/npcs/${nps[0].character_id}/memoria`, { cookie: cookieMestre });
+  t("fonte restrita NÃO gera memória — NPC 1 segue com 1 (só o alterar público)",
+    r.status === 200 && r.json?.memoria?.length === 1, JSON.stringify(r.json).slice(0, 200));
+
+  // PJ comum NÃO tem memória — rota é NPC-only (404 uniforme, TG §4)
   r = await R("GET", `/npcs/${pj1}/memoria`, { cookie: cookieMestre });
-  t("PJ titular de civil.criar → memória vazia (não é NPC)", r.status === 200 && r.json?.memoria?.length === 0, JSON.stringify(r.json).slice(0, 160));
+  t("PJ titular de civil.criar → 404 (memória é só de NPC)", r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
   const memPjDb = comDb(BANCO, (db) => db.prepare("select count(*) n from npc_memoria where campaign_id=? and character_id=?").get(campId, pj1).n);
   t("DB confirma: zero linhas npc_memoria para o PJ", memPjDb === 0, String(memPjDb));
 
   r = await R("GET", `/npcs/${nps[0].character_id}/memoria`, { cookie: j1.cookie });
   t("jogador GET memória NPC → 403 (ferramenta do mestre)", r.status === 403, String(r.status));
+
+  sec("Paginação por cursor — ordem ocorrido_em DESC, id DESC (TG 7259500815 §3)");
+  const coletar = async (cookie, limite, entidadeId = null) => {
+    const itens = [];
+    let cursor = null, paginas = 0;
+    do {
+      const q = `/timeline?limite=${limite}${entidadeId ? `&entidadeId=${entidadeId}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const resp = await R("GET", q, { cookie });
+      if (resp.status !== 200) return { erro: resp.status, itens };
+      itens.push(...(resp.json?.itens ?? []));
+      cursor = resp.json?.nextCursor ?? null;
+      paginas++;
+      if (paginas > 20) return { erro: "loop", itens };
+    } while (cursor);
+    return { itens, paginas };
+  };
+  const totalDb = comDb(BANCO, (db) => db.prepare("select count(*) n from campaign_timeline where campaign_id=?").get(campId).n);
+  const p1 = await coletar(cookieMestre, 2);
+  const idsUnicos = new Set(p1.itens.map((i) => i.id));
+  t("cursor percorre TODAS as linhas sem duplicata nem perda", p1.erro === undefined && p1.itens.length === totalDb && idsUnicos.size === totalDb, JSON.stringify({ n: p1.itens.length, totalDb, erro: p1.erro }));
+  t("paginação real: mais de 1 página para limite=2", p1.paginas > 1, String(p1.paginas));
+  // ordem: chave (ocorrido_em ?? created_at) DESC, id DESC
+  const chaves = p1.itens.map((i) => ({ k: new Date(i.ocorridoEm ?? i.createdAt).getTime(), id: i.id }));
+  const ordenado = chaves.every((c, i) => i === 0 || c.k < chaves[i - 1].k || (c.k === chaves[i - 1].k && c.id < chaves[i - 1].id));
+  t("ordem canônica DESC estável (chave, id)", ordenado, JSON.stringify(chaves.slice(0, 3)));
+  // cursor da visão do jogador também funciona e só retorna públicas
+  const pj = await coletar(j1.cookie, 2);
+  t("cursor do jogador: só visibilidade='publica' em todas as páginas",
+    pj.erro === undefined && pj.itens.every((i) => i.visibilidade === "publica") && pj.itens.length < totalDb,
+    JSON.stringify({ n: pj.itens.length, totalDb, erro: pj.erro }));
 
   sec("Isolamento cross-campaign (IDOR 404/empty)");
   const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Campanha B" } });
@@ -176,6 +239,11 @@ try {
   t("CLI backfill → exit 0", b1.status === 0, `${b1.status} ${b1.stderr?.slice(0, 200)}`);
   const pos1 = contagens();
   t("backfill reconstrói projeção apagada", pos1.timeline === antesRestart.timeline, JSON.stringify({ pos1, antesRestart }));
+  // backfill repara ocorrido_em = createdAt do evento-fonte (TG §2)
+  const semOcorrido = comDb(BANCO, (db) => db.prepare(
+    "select count(*) n from campaign_timeline t join civil_registry_events e on e.id=t.fonte_id and e.campaign_id=t.campaign_id where t.campaign_id=? and t.ocorrido_em is null",
+  ).get(campId).n);
+  t("backfill: nenhuma projeção civil sem ocorrido_em", semOcorrido === 0, String(semOcorrido));
   const out1 = JSON.parse(b1.stdout);
   const tlCamp = comDb(BANCO, (db) => db.prepare("select count(*) n from campaign_timeline where campaign_id=?").get(campId).n);
   t("CLI reporta escopo da campanha + contagens antes/depois", out1.campanhaId === campId && out1.depois.campaign_timeline === tlCamp, `depois=${JSON.stringify(out1.depois)} tlCamp=${tlCamp}`);

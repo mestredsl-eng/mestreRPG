@@ -14,6 +14,40 @@ const db = getDb();
 export type VisibilidadeTimeline = "publica" | "restrita" | "privada";
 export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
 
+/** Classificação canônica por tipo de evento (adjudicação TG
+ *  7259500815 §1) — ponto ÚNICO de derivação; nenhum caller classifica
+ *  por conta própria.
+ *  - statusCanonico='proposto' SOMENTE para civil.criar com
+ *    depois.situacao='registro_pendente' (auto-declaração = intenção,
+ *    não fato validado); todo o resto é 'confirmado' — inclusive a
+ *    promoção pendente→ativo, que nasce como evento novo confirmado.
+ *  - visibilidade='restrita' quando proposto OU o diff toca
+ *    dadosRestritos (subtree antes×depois, comparação estável);
+ *    'publica' caso contrário. */
+export function classificarEventoCivil(e: {
+  acao: string;
+  antes?: unknown;
+  depois?: unknown;
+}): { statusCanonico: StatusCanonicoTimeline; visibilidade: VisibilidadeTimeline } {
+  const depois = (e.depois ?? {}) as Record<string, unknown>;
+  const proposto = e.acao === "civil.criar" && depois.situacao === "registro_pendente";
+  const antes = (e.antes ?? {}) as Record<string, unknown>;
+  const tocouRestritos = canon(antes.dadosRestritos ?? null) !== canon(depois.dadosRestritos ?? null);
+  return {
+    statusCanonico: proposto ? "proposto" : "confirmado",
+    visibilidade: proposto || tocouRestritos ? "restrita" : "publica",
+  };
+}
+
+/** Serialização canônica (chaves ordenadas recursivamente) para
+ *  comparação estrutural de subtrees JSON. */
+function canon(v: unknown): string {
+  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canon(o[k])}`).join(",")}}`;
+}
+
 /** Insere a projeção do evento-fonte na MESMA tx do evento de domínio.
  *  Idempotente por construção: UNIQUE(campaignId,fonteTipo,fonteId) +
  *  onConflictDoNothing — backfill/replay nunca duplica.
@@ -28,6 +62,7 @@ export function projetarTimeline(
     entidadeId?: string | null;
     personagemId?: string | null;
     tempoMundo?: string | null;
+    ocorridoEm?: Date | null;
     statusCanonico: StatusCanonicoTimeline;
     visibilidade: VisibilidadeTimeline;
   },
@@ -42,10 +77,22 @@ export function projetarTimeline(
     entidadeId: e.entidadeId ?? null,
     personagemId: e.personagemId ?? null,
     tempoMundo: e.tempoMundo ?? null,
+    ocorridoEm: e.ocorridoEm ?? null,
     statusCanonico: e.statusCanonico,
     visibilidade: e.visibilidade,
     createdAt: new Date(),
-  }).onConflictDoNothing().run();
+  }).onConflictDoUpdate({
+    // Replay/backfill REPARA a projeção existente (adjudicação TG
+    // 7259500815 §2): ocorrido_em/entidade_*/personagem_id convergem
+    // para a fonte sem duplicar linha.
+    target: [campaignTimeline.campaignId, campaignTimeline.fonteTipo, campaignTimeline.fonteId],
+    set: {
+      entidadeTipo: e.entidadeTipo ?? null,
+      entidadeId: e.entidadeId ?? null,
+      personagemId: e.personagemId ?? null,
+      ocorridoEm: e.ocorridoEm ?? null,
+    },
+  }).run();
   const [row] = tx.select({ id: campaignTimeline.id }).from(campaignTimeline)
     .where(and(
       eq(campaignTimeline.campaignId, e.campaignId),
@@ -69,6 +116,7 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
     : db.select().from(civilRegistryEvents).all();
   for (const ev of eventos) {
     db.transaction((tx) => {
+      const classif = classificarEventoCivil({ acao: ev.acao, antes: ev.antes, depois: ev.depois });
       projetarTimeline(tx, {
         campaignId: ev.campaignId,
         fonteTipo: "civil_registry_event",
@@ -76,11 +124,12 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
         entidadeTipo: ev.entidade,
         entidadeId: ev.entidadeId,
         personagemId: ev.characterId,
-        statusCanonico: "confirmado",
-        visibilidade: "publica",
+        ocorridoEm: ev.createdAt,
+        statusCanonico: classif.statusCanonico,
+        visibilidade: classif.visibilidade,
       });
       projetados++;
-      if (ev.characterId && registrarMemoriaDoSujeitoNpc(tx, ev.campaignId, ev.characterId, ev.acao, "civil_registry_event", ev.id, ev.createdAt)) {
+      if (ev.characterId && registrarMemoriaDoSujeitoNpc(tx, ev.campaignId, ev.characterId, ev.acao, classif.visibilidade, "civil_registry_event", ev.id, ev.createdAt)) {
         memorias++;
       }
     });
@@ -98,6 +147,7 @@ export function registrarMemoriaDoSujeitoNpc(
   campaignId: string,
   characterId: string,
   acao: string,
+  visibilidadeFonte: VisibilidadeTimeline,
   fonteTipo: string,
   fonteId: string,
   adquiridoEm: Date,
@@ -111,6 +161,6 @@ export function registrarMemoriaDoSujeitoNpc(
   return registrarMemoriaNpc(tx, {
     campaignId, characterId, fonteTipo, fonteId,
     canal: "participou", confianca: "certeza", adquiridoEm,
-    visibilidadeFonte: "publica",
+    visibilidadeFonte,
   });
 }

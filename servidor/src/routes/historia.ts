@@ -4,7 +4,7 @@
 // resposta resolve o rótulo via join na fonte (civil_registry_events
 // no MVP). audit_logs nunca é fonte.
 import { Router, type Request, type Response } from "express";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { campaignTimeline, characters, civilRegistryEvents, npcMemoria } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -35,6 +35,18 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
     LIMITE_MAX,
     Math.max(1, Number.parseInt(String(req.query.limite ?? ""), 10) || LIMITE_PADRAO),
   );
+  // Cursor opaco (adjudicação TG 7259500815 §3): base64 de
+  // "<chaveMs>|<id>" onde chave = coalesce(ocorrido_em, created_at).
+  // Ordenação canônica: chave DESC, id DESC — determinística mesmo
+  // com timestamps iguais.
+  const chaveOrdem = sql`coalesce(${campaignTimeline.ocorridoEm}, ${campaignTimeline.createdAt})`;
+  let cursor: { ms: number; id: string } | null = null;
+  if (typeof req.query.cursor === "string" && req.query.cursor) {
+    const dec = Buffer.from(req.query.cursor, "base64").toString("utf8");
+    const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
+    if (!m) return erro(res, 400, "cursor_invalido");
+    cursor = { ms: Number(m[1]), id: m[2] };
+  }
   const rows = db.select().from(campaignTimeline)
     .where(and(
       eq(campaignTimeline.campaignId, cid),
@@ -42,14 +54,22 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
       personagemId ? eq(campaignTimeline.personagemId, personagemId) : undefined,
       // DP do contrato: não-mestre só vê o que a fonte declarou público
       isMestre(req) ? undefined : eq(campaignTimeline.visibilidade, "publica"),
+      cursor
+        ? sql`(${chaveOrdem} < ${cursor.ms} OR (${chaveOrdem} = ${cursor.ms} AND ${campaignTimeline.id} < ${cursor.id}))`
+        : undefined,
     ))
-    .orderBy(asc(campaignTimeline.createdAt), asc(campaignTimeline.id))
-    .limit(limite)
+    .orderBy(desc(chaveOrdem), desc(campaignTimeline.id))
+    .limit(limite + 1) // +1 detecta próxima página sem COUNT
     .all();
+  const pagina = rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = rows.length > limite && ultimo
+    ? Buffer.from(`${(ultimo.ocorridoEm ?? ultimo.createdAt).getTime()}|${ultimo.id}`, "utf8").toString("base64")
+    : null;
 
   // Rótulo resolvido na fonte — MVP: civil_registry_event →
   // civil_registry_events (acao/entidade/createdAt do ato real).
-  const fonteIds = [...new Set(rows.filter((r) => r.fonteTipo === "civil_registry_event").map((r) => r.fonteId))];
+  const fonteIds = [...new Set(pagina.filter((r) => r.fonteTipo === "civil_registry_event").map((r) => r.fonteId))];
   const eventos = fonteIds.length
     ? db.select({
         id: civilRegistryEvents.id,
@@ -64,7 +84,7 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
   const porId = new Map(eventos.map((e) => [e.id, e]));
 
   res.json({
-    itens: rows.map((r) => ({
+    itens: pagina.map((r) => ({
       id: r.id,
       fonteTipo: r.fonteTipo,
       fonteId: r.fonteId,
@@ -72,11 +92,13 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
       entidadeId: r.entidadeId,
       personagemId: r.personagemId,
       tempoMundo: r.tempoMundo,
+      ocorridoEm: r.ocorridoEm,
       statusCanonico: r.statusCanonico,
       visibilidade: r.visibilidade,
       createdAt: r.createdAt,
       fonte: r.fonteTipo === "civil_registry_event" ? (porId.get(r.fonteId) ?? null) : null,
     })),
+    nextCursor,
   });
 });
 
@@ -86,10 +108,12 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
 historiaRouter.get("/npcs/:characterId/memoria", requirePapel("mestre"), (req, res) => {
   const cid = campanhaId(req);
   const characterId = req.params.characterId;
-  const [char] = db.select({ id: characters.id }).from(characters)
+  // Só NPC tem memória — personagem de jogador recebe 404 uniforme
+  // (adjudicação TG 7259500815 §4: não vaza nem a existência da rota).
+  const [char] = db.select({ id: characters.id, isNpc: characters.isNpc }).from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, cid)))
     .limit(1).all();
-  if (!char) return erro(res, 404, "personagem_inexistente");
+  if (!char || !char.isNpc) return erro(res, 404, "personagem_inexistente");
   const rows = db.select().from(npcMemoria)
     .where(and(eq(npcMemoria.campaignId, cid), eq(npcMemoria.characterId, characterId)))
     .orderBy(asc(npcMemoria.adquiridoEm), asc(npcMemoria.id))
