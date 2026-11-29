@@ -197,7 +197,20 @@ try {
     ? comDb((db) => db.prepare("select * from npc_lotes where id=?").get(id)) : null;
   const itensDb = (id) => tabelaExiste("npc_lote_itens")
     ? comDb((db) => db.prepare("select * from npc_lote_itens where lote_id=? order by indice").all(id)) : [];
-  const LOTE = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/npc/lote${p}`, o);
+  const LOTE = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/npc/lotes${p}`, o);
+  // commit processa blocos a partir do cursor — pode exigir chamadas
+  // sucessivas; retenta até status terminal (concluido|cancelado|falhou)
+  const commitAteTerminal = async (loteId, max = 10) => {
+    let ultimo = null;
+    for (let i = 0; i < max; i++) {
+      ultimo = await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
+      const lb = loteDb(loteId);
+      if (lb && /concluido|cancelado|falhou/.test(String(lb.status))) return ultimo;
+      if (!lb) return ultimo;
+    }
+    return ultimo;
+  };
+
   const requestId = crypto.randomUUID();
   let loteId = null;
   {
@@ -220,9 +233,9 @@ try {
   }
   const npcsAntes = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
   if (loteId) {
-    const rc = await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
+    const rc = await commitAteTerminal(loteId);
     t("commit do lote → 2xx [prov]", rc.status >= 200 && rc.status < 300, String(rc.status));
-    // retry do commit retoma do checkpoint sem duplicar
+    // retry do commit após terminal → 409 ou no-op; nunca duplica
     await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
     const npcsDepois = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
     t("lote criou exatamente 5 NPCs (retry não duplica)", npcsDepois === npcsAntes + 5, `antes=${npcsAntes} depois=${npcsDepois}`);
@@ -278,8 +291,8 @@ try {
     const loteVol = rv.json?.lote?.id ?? rv.json?.loteId ?? rv.json?.id;
     if (loteVol) {
       const npcsPre = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} });
-      await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} });
+      await commitAteTerminal(loteVol, 20);
+      await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} }); // retry → 409/no-op
       const npcsVol = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("lote 100: exatamente +100 NPCs após retry", npcsVol === npcsPre + 100, `pre=${npcsPre} pos=${npcsVol}`);
       const dup = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
@@ -349,7 +362,7 @@ try {
         : -1);
       t("após falha: zero órfãos (rollback só do bloco)", orfaosF === 0, `orfaos=${orfaosF}`);
       // retomada: novo commit completa sem duplicar o já materializado
-      const rRet = await LOTE("POST", `/${loteF}/commit`, { cookie: cookieMestre, body: {} });
+      const rRet = await commitAteTerminal(loteF, 10);
       const npcsRet = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("retomada conclui lote: exatamente +6 total", npcsRet === npcsPreF + 6, `pre=${npcsPreF} pos=${npcsRet}`);
       const dupF = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
@@ -368,7 +381,7 @@ try {
       const rEstadoR = await LOTE("GET", `/${loteR}`, { cookie: cookieMestre });
       t("estado do lote persiste pós-restart [prov]", rEstadoR.status === 200, String(rEstadoR.status));
       const npcsPreR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      await LOTE("POST", `/${loteR}/commit`, { cookie: cookieMestre, body: {} });
+      await commitAteTerminal(loteR, 10);
       const npcsPosR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("commit pós-restart funciona: +2 NPCs", npcsPosR === npcsPreR + 2, `pre=${npcsPreR} pos=${npcsPosR}`);
     }
