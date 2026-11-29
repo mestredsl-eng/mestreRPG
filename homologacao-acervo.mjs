@@ -57,6 +57,7 @@ try {
 
   // ---------- 16) permissões (antecipado: não-admin não modifica) ----------
   let r = await apiJ("GET", "/api/biblioteca/livros");
+  ok("16a. não-admin consulta acervo", r.status === 200, `status=${r.status}`);
   // ---------- Suplemento X — catálogo civil de 100 itens ----------
   const envS10 = JSON.parse(readFileSync(new URL("./acervo/suplementos/10-vida-civil-moradia-infraestrutura.v1.json", import.meta.url), "utf8"));
   r = await apiM("POST", "/api/biblioteca/importar/previa", envS10);
@@ -83,7 +84,6 @@ try {
   const totalPersistidoV2 = livrosPersistidosV2.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
   ok("S10f. round-trip persiste os 390 itens", livrosPersistidosV2.every((x) => x.status === 200) && totalPersistidoV2 === 390, "total=" + totalPersistidoV2);
 
-  ok("16a. não-admin consulta acervo", r.status === 200, `status=${r.status}`);
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });
   ok("16b. não-admin não cria livro", r.status === 403, `status=${r.status}`);
   r = await apiJ("POST", "/api/biblioteca/importar/previa", envelopeDe([{ titulo: "x", itens: [] }]));

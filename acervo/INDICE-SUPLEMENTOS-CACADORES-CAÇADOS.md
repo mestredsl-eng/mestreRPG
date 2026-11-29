@@ -4,7 +4,7 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 
 ## Pacote completo
 
-- [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v1.json) — **um único arquivo com os dez livros**, pronto para importar no Acervo.
+- [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v2.json) — **um único arquivo com os dez livros**, pronto para importar no Acervo.
 - [Pasta de suplementos](./suplementos/) — JSONs individuais para baixar, revisar e evoluir separadamente.
 - [Suplemento X — Vida Cotidiana, Moradia e Infraestrutura](./suplementos/10-vida-civil-moradia-infraestrutura.v1.json) — 100 objetos civis do cotidiano, pronto para importar isoladamente.
 - [Referências de preços, pesos e critérios](./REFERENCIAS-PRECOS-PESOS-2026.md) — metodologia e fontes consultadas.
