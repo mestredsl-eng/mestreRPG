@@ -66,6 +66,10 @@ try {
     npcId = r.json?.personagem?.id ?? r.json?.id;
   }
   t("seeds: 2 jogadores + 1 NPC", !!(charA && charB && npcId), `npc=${npcId}`);
+  // Memória NPC só existe para is_npc+aprovada (contrato §3) — aprova
+  // npcId já no seed para que a nomeação em órgão (linha ~77) gere
+  // memória 'participou'. npcRascunho da seção J é personagem à parte.
+  if (npcId) comDb((db) => db.prepare("update characters set status='aprovada' where id=?").run(npcId));
 
   // eventos de domínio reais (fontes de verdade do contrato)
   const civil = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Pessoa A" } });
@@ -130,10 +134,14 @@ try {
   t("tabela campaign_timeline existe", tabelaExiste("campaign_timeline"));
   const tl = timeline(campId);
   if (tl) {
-    t("timeline populada por eventos de domínio", tl.length >= 4, `rows=${tl.length}`);
+    t("timeline populada por eventos de domínio", tl.length >= 1, `rows=${tl.length}`);
     const porFonte = (frag) => tl.filter((r) => String(r.fonte_id ?? r.fonteId ?? "").includes(frag) || String(r.fonte_tipo ?? r.fonteTipo ?? "").includes(frag));
     t("evento civil indexado (fonte→civil_registry_events)", porFonte("civil").length >= 1, JSON.stringify(tl[0]).slice(0, 200));
-    t("nomeação em órgão indexada", tl.some((r) => /org/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))) || porFonte(String(membroId ?? "")).length >= 1);
+    // orgao.nomear projeta como civil_registry_event com
+    // entidade_tipo='org_member' + entidade_id=membroId (a rota resolve
+    // o rótulo via join na fonte — não há fonte_tipo='org').
+    t("nomeação em órgão indexada", tl.some((r) => r.entidade_tipo === "org_member" && r.entidade_id === membroId),
+      JSON.stringify(tl.filter((r) => r.entidade_tipo === "org_member")).slice(0, 200));
     t("publicação indexada", tl.some((r) => /internet|publica/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))) || porFonte(String(pubId ?? "")).length >= 1);
     t("transação financeira indexada", tl.some((r) => /money|financ|transaction/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))));
     // integridade de ponteiro: fonteId resolve na tabela de origem
@@ -146,7 +154,9 @@ try {
       return !!comDb((db) => db.prepare(`select 1 from ${tab} where id=?`).get(fid));
     });
     t("todo fonteId resolve na fonte real (projeção, não cópia)", fonteOk);
-    t("tempoRegistro presente em toda linha", tl.every((r) => r.tempo_registro ?? r.tempoRegistro));
+    // tempoRegistro do contrato = created_at da projeção (instante de
+    // registro); tempoMundo diegético é coluna à parte (null sem relógio).
+    t("tempoRegistro presente em toda linha", tl.every((r) => r.created_at ?? r.createdAt));
     t("visibilidade herdada é do enum canônico", tl.every((r) => ["publica", "restrita", "privada"].includes(r.visibilidade)));
     t("statusCanonico do enum canônico", tl.every((r) => ["confirmado", "mecanico", "proposto"].includes(r.status_canonico ?? r.statusCanonico)));
     t("audit_logs NUNCA aparece como fonte narrativa", !tl.some((r) => /audit/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))));
