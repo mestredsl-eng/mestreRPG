@@ -72,10 +72,10 @@ export function registrarEventoCivil(
     statusCanonico: classif.statusCanonico,
     visibilidade: classif.visibilidade,
   });
-  // Memória NPC (MVP + adjudicação Dono 7258444251): só o sujeito do
-  // ato quando é NPC aprovado — 'civil.criar' nunca gera memória
-  // (NPCs de lote nascem sem memória); fonte restrita/proposta nunca
-  // gera memória (gate em registrarMemoriaNpc).
+  // Memória NPC: só atos com participação comprovada do NPC (whitelist
+  // em registrarMemoriaDoSujeitoNpc — nomeação/exoneração/sucessão em
+  // órgão); edição administrativa de cadastro nunca memoriza (Dono
+  // 7259707450 P1-2); fonte restrita também é barrada no gate interno.
   if (e.characterId) {
     registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, classif.visibilidade, "civil_registry_event", eventoId, agora);
   }

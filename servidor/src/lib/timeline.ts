@@ -17,10 +17,13 @@ export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
 /** Classificação canônica por tipo de evento (adjudicação TG
  *  7259500815 §1) — ponto ÚNICO de derivação; nenhum caller classifica
  *  por conta própria.
- *  - statusCanonico='proposto' SOMENTE para civil.criar com
- *    depois.situacao='registro_pendente' (auto-declaração = intenção,
- *    não fato validado); todo o resto é 'confirmado' — inclusive a
- *    promoção pendente→ativo, que nasce como evento novo confirmado.
+ *  - statusCanonico='proposto' para civil.criar com
+ *    depois.situacao='registro_pendente' E para civil.alterar que
+ *    mantém o registro pendente (antes.situacao e depois.situacao
+ *    ambos 'registro_pendente') — edição de declaração pendente não
+ *    a promove (Dono 7259707450 P1-1). A promoção só nasce no evento
+ *    formal pendente→validado (civil.alterar com situacao saindo de
+ *    'registro_pendente'), que é confirmado/publicável.
  *  - visibilidade='restrita' quando proposto OU o diff toca
  *    dadosRestritos (subtree antes×depois, comparação estável);
  *    'publica' caso contrário. */
@@ -29,9 +32,15 @@ export function classificarEventoCivil(e: {
   antes?: unknown;
   depois?: unknown;
 }): { statusCanonico: StatusCanonicoTimeline; visibilidade: VisibilidadeTimeline } {
-  const depois = (e.depois ?? {}) as Record<string, unknown>;
-  const proposto = e.acao === "civil.criar" && depois.situacao === "registro_pendente";
   const antes = (e.antes ?? {}) as Record<string, unknown>;
+  const depois = (e.depois ?? {}) as Record<string, unknown>;
+  const situacaoAntes = typeof antes.situacao === "string" ? antes.situacao : null;
+  // depois sem situacao = campo não tocado → herda o estado anterior
+  const situacaoDepois = typeof depois.situacao === "string" ? depois.situacao : situacaoAntes;
+  const pendenteAntes = e.acao === "civil.criar"
+    ? situacaoAntes === null // criação não tem "antes" — pendência vem do depois
+    : situacaoAntes === "registro_pendente";
+  const proposto = pendenteAntes && situacaoDepois === "registro_pendente";
   const tocouRestritos = canon(antes.dadosRestritos ?? null) !== canon(depois.dadosRestritos ?? null);
   return {
     statusCanonico: proposto ? "proposto" : "confirmado",
@@ -91,6 +100,11 @@ export function projetarTimeline(
       entidadeId: e.entidadeId ?? null,
       personagemId: e.personagemId ?? null,
       ocorridoEm: e.ocorridoEm ?? null,
+      // Classificação também converge no replay (Dono 7259707450 P2) —
+      // sem tocar createdAt (instante de materialização da projeção).
+      statusCanonico: e.statusCanonico,
+      visibilidade: e.visibilidade,
+      tempoMundo: e.tempoMundo ?? null,
     },
   }).run();
   const [row] = tx.select({ id: campaignTimeline.id }).from(campaignTimeline)
@@ -137,11 +151,13 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
   return { projetados, memorias };
 }
 
-/** Regra MVP de memória (contrato §3 + adjudicação Dono 7258444251):
- *  só o SUJEITO do ato civil quando é NPC aprovado ganha 'participou'.
- *  'civil.criar' NUNCA gera memória — NPCs de lote nascem sem memória
- *  (o nascimento é o ato que o materializa, não algo que ele "lembra").
- *  Propagação territorial e demais canais são fatias futuras. */
+/** Regra de memória (contrato §3 + adjudicações Dono 7258444251 e
+ *  7259707450 P1-2): memória exige PARTICIPAÇÃO COMPROVADA —
+ *  `characterId` prova o sujeito afetado, não conhecimento. Só os
+ *  atos formais em que o NPC é parte necessária (nomeação, exoneração,
+ *  sucessão em órgão) geram 'participou'/certeza. Edição administrativa
+ *  de cadastro nunca memoriza; propagação territorial e demais canais
+ *  são fatias futuras. */
 export function registrarMemoriaDoSujeitoNpc(
   tx: Tx,
   campaignId: string,
@@ -152,7 +168,14 @@ export function registrarMemoriaDoSujeitoNpc(
   fonteId: string,
   adquiridoEm: Date,
 ): boolean {
-  if (acao === "civil.criar") return false;
+  // Memória exige participação comprovada (Dono 7259707450 P1-2):
+  // characterId prova o SUJEITO afetado, não conhecimento. Whitelist
+  // de atos formais em que o NPC é parte necessária — nomeação,
+  // exoneração e sucessão em órgão. Edição administrativa de
+  // cadastro (civil.*), nascimento (civil.criar) e qualquer outra
+  // ação NUNCA geram memória; fonte restrita também é barrada abaixo.
+  const ACOES_COM_MEMORIA = new Set(["orgao.nomear", "orgao.exonerar", "orgao.sucessao"]);
+  if (!ACOES_COM_MEMORIA.has(acao)) return false;
   const [char] = tx.select({ isNpc: characters.isNpc, status: characters.status })
     .from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))

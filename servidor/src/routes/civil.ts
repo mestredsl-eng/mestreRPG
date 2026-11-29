@@ -176,8 +176,10 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
           campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
           acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
           // evento do titular registra SÓ o que ele pode mudar — nunca
-          // vaza campos formais no diff
-          antes: { nomeSocial: atual.nomeSocial, dadosRestritos: atual.dadosRestritos },
+          // vaza campos formais no diff; situacao entra no ANTES como
+          // contexto p/ o classificador não promover pendente (TG
+          // 7259500815 + Dono 7259707450 P1-1)
+          antes: { nomeSocial: atual.nomeSocial, dadosRestritos: atual.dadosRestritos, situacao: atual.situacao },
           depois,
         });
       }
