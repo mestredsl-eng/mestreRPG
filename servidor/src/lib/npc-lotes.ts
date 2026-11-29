@@ -1,25 +1,32 @@
 // Fábrica de NPCs em lote (#411) — contrato TG 7252404297 + paths
-// canônicos + correções adversariais do Dono (7257232956):
-//  - ficha REAL: cada item resolve a versão de ficha gravada no lote,
-//    gera dados válidos contra estrutura+regras, valida estrito e
-//    sela pontos — nunca aprova ficha vazia (fail-closed já no POST);
-//  - escopo territorial/órgão é REJEITADO até o vínculo canônico ser
-//    adjudicado — validar-e-ignorar era proibido;
-//  - concorrência: claim CAS do lote + revalidação de status dentro
-//    de cada tx de bloco + re-check de item pendente (better-sqlite3
-//    serializa txs, mas os guards tornam a intenção explícita e à
-//    prova de driver futuro);
-//  - cancelamento revalidado por bloco: após 'cancelado' nenhum novo
-//    NPC nasce e o loop não reativa o lote;
-//  - limites server-side: quantidade/bloco com teto, itens criados em
-//    fatias, commit processa no máximo MAX_BLOCOS_POR_COMMIT blocos e
-//    devolve pausa/retomada real ('pausado' + cursor).
+// canônicos + correções Dono 7257232956 + prescrição TG 7257258093:
+//  - ficha REAL: versão de ficha publicada gravada no lote; cada item
+//    gera dados válidos contra estrutura+regras daquela versão, valida
+//    estrito e sela pontos — item que não fecha vira statusItem='falhou'
+//    com erro legível, NUNCA aprovada incompleta (dry-run fail-closed
+//    no POST rejeita perfil incompatível antes de gravar);
+//  - proveniência: data.__npc = {origem:'lote', loteId, indice, perfil,
+//    perfilVersion, territorioId?} — marcador separado dos campos;
+//  - perfil = chave do catálogo NPC_PERFIS versionado (8 chaves do
+//    contrato factory); perfilVersion deve casar com a versão do catálogo;
+//  - escopo v1: SÓ territórios — territorioId determinístico por item
+//    (índice mod N sobre ids ordenados), distribuição na prévia;
+//    escopo.orgaos → 400 escopo_nao_suportado (vínculo canônico de
+//    órgão é fatia própria, não lote genérico);
+//  - concorrência: claim CAS do lote + seleção de pendentes DENTRO da
+//    tx de bloco + CAS por item (statusItem='pendente') + re-leitura
+//    do status do lote dentro da tx — dois commits simultâneos não
+//    duplicam; cancelar durante commit aborta sem nascer NPC novo;
+//  - tetos: quantidade ≤5000, blocoTamanho ∈[10,1000] default 500,
+//    itens criados em fatias ≤500/tx, commit processa no máx.
+//    limiteBlocos (default 50) blocos/request → 'pausado' real.
 import crypto from "node:crypto";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, civilRecords, civilRegistryEvents,
   memberships, npcLoteItens, npcLotes, sheetTemplates, sheetVersions,
+  territories,
 } from "../db/schema.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono } from "./regras.js";
@@ -29,15 +36,17 @@ import { pontoFalha } from "./io.js";
 
 const db = getDb();
 
-// Limites server-side (Dono): lote real é "cidade moderada" — o teto
-// comporta stress moderado sem permitir request gigante. Bloco de
-// 500 é o ponto medido no benchmark #426.
-export const MAX_QUANTIDADE = 10_000;
-export const MAX_BLOCO_TAMANHO = 500;
+// Limites server-side (prescrição TG §5 — ajustáveis por config futura,
+// não contrato rígido). Bloco de 500 é o ponto medido no benchmark #426.
+export const MAX_QUANTIDADE = 5_000;
 export const BLOCO_TAMANHO_PADRAO = 500;
-export const MAX_BLOCOS_POR_COMMIT = 20;   // pausa/retomada real
-const FATIA_ITENS_CRIACAO = 2_000;          // itens não nascem numa tx única
-const LOCK_STALE_MS = 120_000;              // 'processando' órfão de crash
+export const BLOCO_TAMANHO_MIN = 10;
+export const BLOCO_TAMANHO_MAX = 1_000;
+export const BLOCOS_POR_COMMIT_PADRAO = 50;
+export const BLOCOS_POR_COMMIT_MAX = 500;
+const FATIA_ITENS_CRIACAO = 500;             // TG §5: ≤500 inserts por tx
+const LOCK_STALE_MS = 120_000;               // 'processando' órfão de crash
+const STATUS_CANCELAVEIS = ["rascunho", "confirmado", "processando", "pausado", "falhou"] as const;
 
 const NOMES = [
   "Ana","Bruno","Carla","Diego","Elena","Fabio","Gabi","Hugo","Iris","Joao",
@@ -76,11 +85,16 @@ export function chaveItemDe(requestId: string, loteId: string, indice: number, p
 
 export type ResultadoLote<T> = { ok: true; valor: T } | { ok: false; codigo: string };
 
+export interface EscopoLote {
+  territorios?: string[];
+  orgaos?: string[];
+}
+
 export interface CriarLoteInput {
   quantidade: number;
   perfil: string;
   perfilVersion?: number;
-  escopo?: { territorios?: string[]; orgaos?: string[] };
+  escopo?: EscopoLote;
   seed?: string;
   blocoTamanho?: number;
   requestId: string;
@@ -104,9 +118,21 @@ function estruturaDaVersao(ver: typeof sheetVersions.$inferSelect) {
   return parse.success ? parse.data : null;
 }
 
-/** Cria o lote confirmado + itens pendentes em fatias. Idempotente por
- *  requestId; fail-closed na prévia (perfil desconhecido, ficha
- *  indisponível ou geração que não valida → nada é gravado). */
+/** Territórios do escopo: existem e pertencem à campanha. Ordem
+ *  canônica = id asc — a atribuição por índice é reproduzível. */
+async function territoriosValidos(cid: string, ids: string[]): Promise<string[] | null> {
+  const unicos = [...new Set(ids)];
+  if (!unicos.length) return [];
+  const rows = await db.select({ id: territories.id }).from(territories)
+    .where(and(eq(territories.campaignId, cid), inArray(territories.id, unicos)));
+  if (rows.length !== unicos.length) return null;
+  return rows.map((r) => r.id).sort();
+}
+
+/** Cria o lote confirmado + itens pendentes em fatias ≤500/tx.
+ *  Idempotente por requestId; fail-closed na prévia (perfil fora do
+ *  catálogo, ficha indisponível, geração que não valida ou escopo
+ *  inválido → nada é gravado). */
 export async function criarLote(cid: string, userId: string, input: CriarLoteInput) {
   const requestId = input.requestId?.trim();
   if (!requestId || requestId.length > 120) return { ok: false as const, codigo: "request_id_invalido" };
@@ -118,13 +144,16 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   if (!perfilCat) return { ok: false as const, codigo: "perfil_desconhecido" };
   const perfilVersion = input.perfilVersion ?? perfilCat.versao;
   if (perfilVersion !== perfilCat.versao) return { ok: false as const, codigo: "perfil_version_incompativel" };
-  // Dono: escopo territorial/órgão só entra quando o vínculo canônico
-  // for adjudicado — aceitar-e-ignorar é proibido. Qualquer escopo
-  // não-vazio é rejeitado até lá.
-  const escopoInformado = !!(input.escopo?.territorios?.length || input.escopo?.orgaos?.length);
-  if (escopoInformado) return { ok: false as const, codigo: "escopo_nao_suportado" };
+  // Escopo v1 (TG §3): territórios implementados (atribuição
+  // determinística + distribuição na prévia); órgãos rejeitados —
+  // vínculo org_members em massa exige a fatia de população de órgão.
+  if (input.escopo?.orgaos?.length) return { ok: false as const, codigo: "escopo_nao_suportado" };
+  const terrIds = input.escopo?.territorios?.length
+    ? await territoriosValidos(cid, input.escopo.territorios)
+    : [];
+  if (terrIds === null) return { ok: false as const, codigo: "territorio_invalido" };
   const blocoTamanho = input.blocoTamanho ?? BLOCO_TAMANHO_PADRAO;
-  if (!Number.isInteger(blocoTamanho) || blocoTamanho < 1 || blocoTamanho > MAX_BLOCO_TAMANHO) {
+  if (!Number.isInteger(blocoTamanho) || blocoTamanho < BLOCO_TAMANHO_MIN || blocoTamanho > BLOCO_TAMANHO_MAX) {
     return { ok: false as const, codigo: "bloco_tamanho_invalido" };
   }
   const seed = (input.seed?.trim() || requestId).slice(0, 80);
@@ -140,7 +169,7 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   const estrutura = versao ? estruturaDaVersao(versao) : null;
   if (!versao || !estrutura) return { ok: false as const, codigo: "ficha_indisponivel" };
   const regras = carregarRegrasSincrono(db, cid);
-  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null });
+  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat);
   if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
@@ -149,7 +178,7 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
     tx.insert(npcLotes).values({
       id: loteId, campaignId: cid, requestId, status: "confirmado",
       perfil, perfilVersion, templateVersionId: versao.id,
-      escopoJson: {}, seed,
+      escopoJson: { territorios: terrIds }, seed,
       totalPlanejado: input.quantidade, blocoTamanho,
       criadoPor: userId, createdAt: agora, updatedAt: agora,
     }).run();
@@ -170,11 +199,25 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   }
   const [lote] = await db.select().from(npcLotes).where(eq(npcLotes.id, loteId)).limit(1);
   const amostra = Array.from({ length: Math.min(3, input.quantidade) }, (_, i) => nomeGerado(seed, i));
+  // distribuição territorial na prévia (TG §3): contagem por território
+  // conforme a atribuição determinística índice mod N
+  let distribuicao: { territorioId: string; total: number }[] | undefined;
+  if (terrIds.length) {
+    const contagem = new Map<string, number>();
+    for (let i = 0; i < input.quantidade; i++) {
+      const tId = terrIds[i % terrIds.length]!;
+      contagem.set(tId, (contagem.get(tId) ?? 0) + 1);
+    }
+    distribuicao = [...contagem.entries()].map(([territorioId, total]) => ({ territorioId, total }));
+  }
   return {
     ok: true as const,
     valor: {
       lote: lote!, replay: false,
-      previa: { amostra, estimativa: { total: input.quantidade, blocos: Math.ceil(input.quantidade / blocoTamanho), blocoTamanho } },
+      previa: {
+        amostra, distribuicao,
+        estimativa: { total: input.quantidade, blocos: Math.ceil(input.quantidade / blocoTamanho), blocoTamanho },
+      },
     },
   };
 }
@@ -208,13 +251,21 @@ async function membershipParaNpc(cid: string, criadoPor: string | null) {
 
 class LoteAbortado extends Error {}
 
-/** Processa no máximo MAX_BLOCOS_POR_COMMIT blocos a partir do cursor.
+/** Processa no máximo `limiteBlocos` blocos a partir do cursor.
  *  Claim CAS do lote (um worker por vez; 'processando' órfão de crash
- *  expira em LOCK_STALE_MS); dentro de cada tx de bloco o status do
- *  lote e o pendente de cada item são revalidados — cancelamento entre
- *  blocos aborta sem reativar, item já materializado por worker
- *  concorrente é pulado. */
-export async function commitarLote(cid: string, loteId: string): Promise<ResultadoLote<{ lote: LoteSerializado; concluido: boolean; pausado: boolean }>> {
+ *  expira em LOCK_STALE_MS); dentro de cada tx de bloco: re-leitura do
+ *  status do lote (cancelado/concluído aborta), seleção de pendentes,
+ *  CAS por item — cancelamento ou corrida entre blocos nunca gera NPC
+ *  após o ponto de aborto nem duplica personagem. Item cuja ficha não
+ *  valida vira 'falhou' com erro legível (não aborta o bloco). */
+export async function commitarLote(
+  cid: string,
+  loteId: string,
+  limiteBlocos: number = BLOCOS_POR_COMMIT_PADRAO,
+): Promise<ResultadoLote<{ lote: LoteSerializado; concluido: boolean; pausado: boolean }>> {
+  if (!Number.isInteger(limiteBlocos) || limiteBlocos < 1 || limiteBlocos > BLOCOS_POR_COMMIT_MAX) {
+    return { ok: false, codigo: "limite_blocos_invalido" };
+  }
   const lote = await obterLote(cid, loteId);
   if (!lote) return { ok: false, codigo: "lote_inexistente" };
   if (lote.status === "concluido" || lote.status === "cancelado") {
@@ -223,15 +274,15 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
   const membershipId = await membershipParaNpc(cid, lote.criadoPor);
   if (!membershipId) return { ok: false, codigo: "sem_membership" };
 
-  // claim CAS: confirmado|pausado|falhou direto; 'processando' só se
-  // o lock estiver stale (crash) — dois commits simultâneos: um vence.
+  // claim CAS: status cancelável direto; 'processando' só se o lock
+  // estiver stale (crash) — dois commits simultâneos: um vence.
   const agoraClaim = new Date();
   const staleAntes = new Date(agoraClaim.getTime() - LOCK_STALE_MS);
   const claim = await db.update(npcLotes).set({ status: "processando", updatedAt: agoraClaim })
     .where(and(
       eq(npcLotes.id, lote.id), eq(npcLotes.campaignId, cid),
       or(
-        inArray(npcLotes.status, ["confirmado", "pausado", "falhou"]),
+        inArray(npcLotes.status, [...STATUS_CANCELAVEIS]),
         and(eq(npcLotes.status, "processando"), lt(npcLotes.updatedAt, staleAntes)),
       ),
     )).run();
@@ -250,24 +301,33 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
     await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
     return { ok: false, codigo: "ficha_indisponivel" };
   }
+  const perfilCat = perfilConhecido(lote.perfil);
+  if (!perfilCat || lote.perfilVersion !== perfilCat.versao) {
+    await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
+    return { ok: false, codigo: "perfil_incompativel" };
+  }
   const seloAutor = { id: lote.criadoPor ?? "sistema", nome: "Gerador de lote NPC" };
+  // escopo territorial persistido na criação — ids já validados
+  const escopoTerr = Array.isArray((lote.escopoJson as { territorios?: unknown })?.territorios)
+    ? ((lote.escopoJson as { territorios: string[] }).territorios).slice().sort()
+    : [];
 
   let blocos = 0;
   let abortado: string | null = null;
   for (;;) {
-    if (blocos >= MAX_BLOCOS_POR_COMMIT) break;
+    if (blocos >= limiteBlocos) break;
     const agora = new Date();
     let processadosBloco = 0;
     try {
       db.transaction((tx) => {
-        // revalidação DENTRO da tx: lote não pode estar cancelado/
-        // concluído — cancelamento entre blocos aborta aqui
+        // revalidação DENTRO da tx: lote cancelado/concluído aborta —
+        // cancelar durante commit nunca deixa NPC nascer depois
         const [loteTx] = tx.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1).all();
         if (!loteTx || loteTx.status === "cancelado" || loteTx.status === "concluido") {
           throw new LoteAbortado(loteTx?.status ?? "ausente");
         }
-        // seleção de pendentes DENTRO da tx — worker concorrente que
-        // já commitou enxerga o estado novo e não duplica inserts
+        // seleção de pendentes DENTRO da tx — worker concorrente que já
+        // commitou enxerga o estado novo e não duplica inserts
         const itens = tx.select().from(npcLoteItens)
           .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")))
           .orderBy(asc(npcLoteItens.indice))
@@ -275,12 +335,25 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
         if (!itens.length) return;
         const regrasTx = carregarRegrasSincrono(tx, cid);
         for (const item of itens) {
-          // re-check por item: só materializa se ainda pendente
-          const [atual] = tx.select({ s: npcLoteItens.statusItem }).from(npcLoteItens)
-            .where(eq(npcLoteItens.id, item.id)).limit(1).all();
-          if (atual?.s !== "pendente") continue;
-          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor);
-          if (!dados) throw new LoteAbortado("perfil_incompativel");
+          // re-check por item: a seleção já foi dentro da tx (better-
+          // sqlite3 serializa escritores), mas o CAS final
+          // (WHERE statusItem='pendente') torna a garantia explícita —
+          // changes===0 ⇒ outro commit tomou, sem duplicar characters
+          const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
+          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat);
+          if (!dados) {
+            // item falha com erro legível — nunca aprovada incompleta;
+            // o bloco segue (demais itens não são reféns de um perfil)
+            tx.update(npcLoteItens).set({
+              statusItem: "erro", erro: "ficha_gerada_invalida", processadoEm: agora,
+            }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
+            continue;
+          }
+          dados.__npc = {
+            origem: "lote", loteId: lote.id, indice: item.indice,
+            perfil: lote.perfil, perfilVersion: lote.perfilVersion,
+            ...(territorioId ? { territorioId } : {}),
+          };
           const nome = nomeGerado(lote.seed, item.indice);
           const charId = crypto.randomUUID();
           const civilId = crypto.randomUUID();
@@ -302,11 +375,11 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
             antes: null, depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
             createdAt: agora,
           }).run();
-          tx.update(npcLoteItens).set({
+          const casItem = tx.update(npcLoteItens).set({
             characterId: charId, civilRecordId: civilId,
             statusItem: "materializado", erro: null, processadoEm: agora,
           }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
-          processadosBloco++;
+          if (casItem.changes > 0) processadosBloco++;
         }
         if (processadosBloco > 0) {
           tx.update(npcLotes).set({
@@ -339,11 +412,6 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
     // status terminal já gravado pela tx/cancelamento — não reativar
     return { ok: false, codigo: "transicao_invalida" };
   }
-  if (abortado === "perfil_incompativel") {
-    await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() })
-      .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
-    return { ok: false, codigo: "perfil_incompativel" };
-  }
   const pendentes = await db.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
     .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")));
   const restam = Number(pendentes[0]?.n ?? 0);
@@ -364,10 +432,11 @@ export async function cancelarLote(cid: string, loteId: string): Promise<Resulta
   if (!lote) return { ok: false, codigo: "lote_inexistente" };
   if (lote.status === "cancelado") return { ok: true, valor: { lote } }; // replay
   if (lote.status === "concluido") return { ok: false, codigo: "transicao_invalida" };
-  // CAS: só transiciona se ainda não terminal — um commit em andamento
-  // não consegue reverter para 'processando' depois (revalida por bloco)
-  await db.update(npcLotes).set({ status: "cancelado", updatedAt: new Date() })
-    .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} != 'concluido'`)).run();
+  // CAS (TG §4.4): só transiciona a partir de status canceláveis —
+  // commit em andamento aborta na revalidação do próximo bloco
+  const cas = await db.update(npcLotes).set({ status: "cancelado", updatedAt: new Date() })
+    .where(and(eq(npcLotes.id, lote.id), inArray(npcLotes.status, [...STATUS_CANCELAVEIS]))).run();
+  if (cas.changes === 0) return { ok: false, codigo: "transicao_invalida" };
   const [final] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
   return { ok: true, valor: { lote: final! } };
 }
