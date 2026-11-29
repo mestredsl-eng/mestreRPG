@@ -5,16 +5,19 @@ CREATE TABLE `campaign_timeline` (
 	`fonte_id` text NOT NULL,
 	`entidade_tipo` text,
 	`entidade_id` text,
+	`personagem_id` text,
 	`tempo_mundo` text,
 	`status_canonico` text NOT NULL,
 	`visibilidade` text NOT NULL,
 	`created_at` integer NOT NULL,
-	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade
+	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`personagem_id`) REFERENCES `characters`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `timeline_fonte_idx` ON `campaign_timeline` (`campaign_id`,`fonte_tipo`,`fonte_id`);--> statement-breakpoint
 CREATE INDEX `timeline_campaign_idx` ON `campaign_timeline` (`campaign_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `timeline_entidade_idx` ON `campaign_timeline` (`campaign_id`,`entidade_id`);--> statement-breakpoint
+CREATE INDEX `timeline_personagem_idx` ON `campaign_timeline` (`campaign_id`,`personagem_id`);--> statement-breakpoint
 CREATE INDEX `timeline_visibilidade_idx` ON `campaign_timeline` (`campaign_id`,`visibilidade`);--> statement-breakpoint
 CREATE TABLE `npc_memoria` (
 	`id` text PRIMARY KEY NOT NULL,

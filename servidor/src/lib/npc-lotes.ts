@@ -502,8 +502,9 @@ export async function commitarLote(
             nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
             createdAt: agora, updatedAt: agora,
           }).run();
-          // registrarEventoCivil projeta campaign_timeline + memória
-          // 'participou' do NPC na mesma tx (#411).
+          // registrarEventoCivil projeta campaign_timeline na mesma
+          // tx (#411); civil.criar NUNCA gera npc_memoria — NPCs de
+          // lote nascem sem memória (adjudicação Dono 7258444251).
           registrarEventoCivil(tx, {
             campaignId: cid, atorId: lote.criadoPor, characterId: charId,
             acao: "civil.criar", entidade: "civil_record", entidadeId: civilId,

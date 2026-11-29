@@ -62,6 +62,7 @@ export function registrarEventoCivil(
     fonteId: eventoId,
     entidadeTipo: e.entidade,
     entidadeId: e.entidadeId,
+    personagemId: e.characterId ?? null,
     statusCanonico: "confirmado",
     visibilidade: "publica",
   });

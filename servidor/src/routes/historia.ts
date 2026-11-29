@@ -21,13 +21,16 @@ const isMestre = (req: Request) => req.membership?.role === "mestre";
 const LIMITE_PADRAO = 100;
 const LIMITE_MAX = 500;
 
-/** GET /timeline?entidadeId=&limite= — mestre vê tudo; membro/jogador
- *  só visibilidade='publica'. Resposta = projeção + rótulo resolvido
- *  na fonte (sem copiar corpo do evento). */
+/** GET /timeline?entidadeId=&personagemId=&limite= — mestre vê tudo;
+ *  membro/jogador só visibilidade='publica'. Resposta = projeção +
+ *  rótulo resolvido na fonte (sem copiar corpo do evento).
+ *  personagemId = "história do personagem/NPC" (TG #431 P2). */
 historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) => {
   const cid = campanhaId(req);
   const entidadeId = typeof req.query.entidadeId === "string" && req.query.entidadeId.trim()
     ? req.query.entidadeId.trim() : null;
+  const personagemId = typeof req.query.personagemId === "string" && req.query.personagemId.trim()
+    ? req.query.personagemId.trim() : null;
   const limite = Math.min(
     LIMITE_MAX,
     Math.max(1, Number.parseInt(String(req.query.limite ?? ""), 10) || LIMITE_PADRAO),
@@ -36,6 +39,7 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
     .where(and(
       eq(campaignTimeline.campaignId, cid),
       entidadeId ? eq(campaignTimeline.entidadeId, entidadeId) : undefined,
+      personagemId ? eq(campaignTimeline.personagemId, personagemId) : undefined,
       // DP do contrato: não-mestre só vê o que a fonte declarou público
       isMestre(req) ? undefined : eq(campaignTimeline.visibilidade, "publica"),
     ))
@@ -66,6 +70,7 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
       fonteId: r.fonteId,
       entidadeTipo: r.entidadeTipo,
       entidadeId: r.entidadeId,
+      personagemId: r.personagemId,
       tempoMundo: r.tempoMundo,
       statusCanonico: r.statusCanonico,
       visibilidade: r.visibilidade,

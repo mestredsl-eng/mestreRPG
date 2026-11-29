@@ -1344,6 +1344,9 @@ export const campaignTimeline = sqliteTable("campaign_timeline", {
   fonteId: text("fonte_id").notNull(),
   entidadeTipo: text("entidade_tipo"),
   entidadeId: text("entidade_id"),
+  // Pessoa afetada pelo ato (TG #431 P2): dimensão consultável —
+  // "história do personagem/NPC" filtra direto, sem join externo.
+  personagemId: text("personagem_id").references(() => characters.id, { onDelete: "set null" }),
   tempoMundo: text("tempo_mundo"), // 'YYYY-MM-DD' diegético ou NULL (sem relógio hoje)
   statusCanonico: text("status_canonico").notNull(), // 'confirmado' no MVP
   visibilidade: text("visibilidade").notNull(), // 'publica'|'restrita'|'privada'
@@ -1352,6 +1355,7 @@ export const campaignTimeline = sqliteTable("campaign_timeline", {
   uniqueIndex("timeline_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
   index("timeline_campaign_idx").on(t.campaignId, t.createdAt),
   index("timeline_entidade_idx").on(t.campaignId, t.entidadeId),
+  index("timeline_personagem_idx").on(t.campaignId, t.personagemId),
   index("timeline_visibilidade_idx").on(t.campaignId, t.visibilidade),
 ]);
 

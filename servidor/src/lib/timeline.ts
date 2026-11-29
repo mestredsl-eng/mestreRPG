@@ -26,6 +26,7 @@ export function projetarTimeline(
     fonteId: string;
     entidadeTipo?: string | null;
     entidadeId?: string | null;
+    personagemId?: string | null;
     tempoMundo?: string | null;
     statusCanonico: StatusCanonicoTimeline;
     visibilidade: VisibilidadeTimeline;
@@ -39,6 +40,7 @@ export function projetarTimeline(
     fonteId: e.fonteId,
     entidadeTipo: e.entidadeTipo ?? null,
     entidadeId: e.entidadeId ?? null,
+    personagemId: e.personagemId ?? null,
     tempoMundo: e.tempoMundo ?? null,
     statusCanonico: e.statusCanonico,
     visibilidade: e.visibilidade,
@@ -73,6 +75,7 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
         fonteId: ev.id,
         entidadeTipo: ev.entidade,
         entidadeId: ev.entidadeId,
+        personagemId: ev.characterId,
         statusCanonico: "confirmado",
         visibilidade: "publica",
       });

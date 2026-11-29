@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "751ad069-ac2b-4ee7-94bd-112b1b4cbcb7",
+  "id": "f4ba56d4-8f56-4e15-be64-a42c8b34ed46",
   "prevId": "704164c1-294b-4c2e-b4e0-c61ba377253b",
   "tables": {
     "admin_principal": {
@@ -487,6 +487,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "personagem_id": {
+          "name": "personagem_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "tempo_mundo": {
           "name": "tempo_mundo",
           "type": "text",
@@ -542,6 +549,14 @@
           ],
           "isUnique": false
         },
+        "timeline_personagem_idx": {
+          "name": "timeline_personagem_idx",
+          "columns": [
+            "campaign_id",
+            "personagem_id"
+          ],
+          "isUnique": false
+        },
         "timeline_visibilidade_idx": {
           "name": "timeline_visibilidade_idx",
           "columns": [
@@ -563,6 +578,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "campaign_timeline_personagem_id_characters_id_fk": {
+          "name": "campaign_timeline_personagem_id_characters_id_fk",
+          "tableFrom": "campaign_timeline",
+          "tableTo": "characters",
+          "columnsFrom": [
+            "personagem_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

@@ -53,9 +53,12 @@ try {
   t("statusCanonico=confirmado, visibilidade=publica, tempoMundo NULL", !!item && item.statusCanonico === "confirmado" && item.visibilidade === "publica" && item.tempoMundo === null, JSON.stringify(item).slice(0, 200));
 
   const tlDb = comDb(BANCO, (db) => db.prepare(
-    "select fonte_tipo, fonte_id, status_canonico, visibilidade from campaign_timeline where campaign_id=? and entidade_id=?",
+    "select fonte_tipo, fonte_id, status_canonico, visibilidade, personagem_id from campaign_timeline where campaign_id=? and entidade_id=?",
   ).all(campId, civilId));
   t("DB: exatamente 1 projeção para o evento civil", tlDb.length === 1 && tlDb[0].fonte_tipo === "civil_registry_event", JSON.stringify(tlDb));
+  t("personagemId projetado = titular do ato (TG P2)", tlDb[0]?.personagem_id === pj1, JSON.stringify(tlDb[0]));
+  r = await R("GET", `/timeline?personagemId=${pj1}`, { cookie: cookieMestre });
+  t("GET /timeline?personagemId → 'história do personagem'", r.status === 200 && r.json?.itens?.length === 1 && r.json.itens[0].personagemId === pj1, `${r.status} ${JSON.stringify(r.json?.itens).slice(0, 160)}`);
 
   r = await R("GET", "/timeline", { cookie: j1.cookie });
   t("jogador GET /timeline vê eventos públicos", r.status === 200 && r.json?.itens?.some((i) => i.entidadeId === civilId), `${r.status}`);
@@ -88,6 +91,10 @@ try {
     "select count(*) n from campaign_timeline where campaign_id=? and entidade_id in (select civil_record_id from npc_lote_itens where lote_id=?)",
   ).get(campId, loteId).n);
   t("civil.criar dos NPCs projetado na timeline (2 linhas)", tlNpcs === 2, String(tlNpcs));
+  r = await R("GET", `/timeline?personagemId=${nps[0].character_id}`, { cookie: cookieMestre });
+  t("história do NPC 1: civil.criar visível via personagemId",
+    r.status === 200 && r.json?.itens?.length === 1 && r.json.itens[0].fonte?.acao === "civil.criar",
+    `${r.status} ${JSON.stringify(r.json?.itens).slice(0, 200)}`);
 
   // …mas NENHUM gera npc_memoria — NPCs de lote nascem sem memória
   for (const [i, npc] of nps.entries()) {
