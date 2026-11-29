@@ -25,6 +25,19 @@ import {
   type DimensoesMapa, type PontoNormalizado,
 } from "../../../servidor/src/lib/regua.ts";
 
+// Badge de outcome: canônicos D10 (#411) + legados legíveis + neutro p/ desconhecidos.
+const OUTCOMES_CANONICOS = new Set(["erro_critico", "erro", "acerto", "acerto_critico"]);
+const OUTCOMES_LEGADOS = new Set(["sucesso", "parcial", "falha", "falha_critica"]);
+function classeBadgeOutcome(outcome: string | null | undefined): string {
+  if (!outcome) return "preparacao";
+  if (OUTCOMES_CANONICOS.has(outcome)) {
+    return outcome === "acerto" || outcome === "acerto_critico" ? "aprovada"
+      : outcome === "erro" ? "devolvida" : "bloqueada";
+  }
+  if (OUTCOMES_LEGADOS.has(outcome)) return outcome;
+  return "preparacao";
+}
+
 interface Props {
   campaignId: string;
   campanha: CampanhaResumo | null;
@@ -1388,7 +1401,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               {testesRecentes.map((t) => (
                 <tr key={t.id}>
                   <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
-                  <td><span className={`badge badge-${t.outcome === "acerto" || t.outcome === "acerto_critico" ? "aprovada" : t.outcome === "erro" ? "devolvida" : "bloqueada"}`}>{t.outcome ?? t.status}</span></td>
+                  <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
                   <td>{t.outcomeNote ?? "—"}</td>
                 </tr>
               ))}

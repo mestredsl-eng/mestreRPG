@@ -5,7 +5,12 @@ import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
 import { resumirRolagemHistorico } from "../lib/rolagensHistorico";
 
 const KIND_SNAPSHOT: Record<string, string> = { manual: "Manual", automatico: "Automático", pre_restauracao: "Pré-restauração" };
-const OUTCOME_LABEL: Record<string, string> = { sucesso: "Sucesso", parcial: "Parcial", falha: "Falha", falha_critica: "Falha crítica" };
+const OUTCOME_LABEL: Record<string, string> = {
+  // canônicos D10 (#411)
+  erro_critico: "Erro crítico", erro: "Erro", acerto: "Acerto", acerto_critico: "Acerto crítico",
+  // legados (somente leitura)
+  sucesso: "Sucesso", parcial: "Parcial", falha: "Falha", falha_critica: "Falha crítica",
+};
 
 function fmtDuracao(ms: number | null) {
   if (ms == null) return "—";
