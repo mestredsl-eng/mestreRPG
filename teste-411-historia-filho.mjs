@@ -537,96 +537,224 @@ try {
   });
   darNotebook(npcId);
 
-  // fato público confirmado novo → deve gerar pauta idempotente
+  // Segundo vínculo oficial p/ npcId → DOIS órgãos ativos
+  // ('guarda'@orgao seed + 'porta-voz'@orgao2) = vetor de ambiguidade
+  // de comunicado (Dono 7259422483 §2: nunca escolher o 1º em
+  // silêncio; orgaoId NUNCA vem do chamador).
   const orgao2 = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Orgao Pauta", tipo: "prefeitura", sigla: "OPF" } })).json?.orgao?.id;
   if (orgao2 && npcId) {
     await R("POST", `/orgaos/${orgao2}/membros`, { cookie: cookieMestre, body: { characterId: npcId, cargo: "porta-voz" } });
   }
   t("fato público confirmado criado p/ pauta", !!orgao2);
 
-  // executor: tick interno ou gancho de teste [prov] — tenta forçar,
-  // senão a suíte faz poll limitado do estado das pautas
-  const dispararTick = async () => {
-    for (const p of ["/__teste/npc-pautas-tick", "/npc/pautas/processar"]) {
-      const r = await req(BASE, "POST", `/campaigns/${campId}${p}`, { cookie: cookieMestre, body: {} });
-      if (r.status !== 404) return r.status;
-    }
-    return null;
-  };
-  await dispararTick();
+  // ---------- H1. Máquina de pautas — contrato TG 7259342819 ----------
+  // Ação explícita do mestre: POST /npc/pautas {eventoRef,personagemId};
+  // eventoRef='civil_registry_event:<id>'; máquina
+  // aberta→em_apuração→pronta→publicada|descartada com CAS;
+  // UNIQUE(campaignId,eventoRef,personagemId) + TETO 3 coberturas/
+  // evento; publicar é atômico (gate NaTx + fontes + memória
+  // 'investigou' + status). SEM sweeper/tick — freeze total offline.
+  const eventoRef = `civil_registry_event:${civilEventoId}`;
+  const criarPauta = (personagemId, ref = eventoRef, cid = campId) =>
+    req(BASE, "POST", `/campaigns/${cid}/npc/pautas`, { cookie: cookieMestre, body: { eventoRef: ref, personagemId } });
+  const avancar = (pid, para, cid = campId) =>
+    req(BASE, "POST", `/campaigns/${cid}/npc/pautas/${pid}/avancar`, { cookie: cookieMestre, body: { para } });
+  const publicarPauta = (pid, body = {}, cid = campId) =>
+    req(BASE, "POST", `/campaigns/${cid}/npc/pautas/${pid}/publicar`, { cookie: cookieMestre, body });
+  const pautaIdDe = (j) => j?.pauta?.id ?? j?.id ?? null;
+  const pautaStatus = (pid) => comDb((db) => tabelaExiste("npc_pautas")
+    ? db.prepare("select status from npc_pautas where id=?").get(pid)?.status : null);
 
-  // poll limitado: pauta pendente → apurada/publicada (sweeper ~60s;
-  // teto de 75s só quando as tabelas existem)
-  let pautaRows = [];
-  if (tabelaExiste("npc_pautas")) {
-    const limite = Date.now() + 75000;
-    while (Date.now() < limite) {
-      pautaRows = comDb((db) => db.prepare("select * from npc_pautas where campaign_id=?").all(campId));
-      if (pautaRows.some((p) => /publicada|descartada|falhou/.test(String(p.status)))) break;
-      await new Promise((r) => setTimeout(r, 3000));
+  // smoke das rotas mesmo sem tabela — baseline TDD mostra a superfície
+  // ausente já no primeiro ciclo
+  const probePost = await criarPauta(npcId);
+  t("POST /npc/pautas implementado (não-404)", probePost.status !== 404, `status=${probePost.status}`);
+  const probeGet = await req(BASE, "GET", `/campaigns/${campId}/npc/pautas`, { cookie: cookieMestre });
+  t("GET /npc/pautas implementado (não-404)", probeGet.status !== 404, `status=${probeGet.status}`);
+
+  if (!tabelaExiste("npc_pautas")) {
+    t("tabela npc_pautas existe p/ máquina editorial", false, "ausente — vetores detalhados abaixo ativam quando migrada");
+  } else {
+    // --- fontes negativas ---
+    let rp = await criarPauta(npcId, "civil_registry_event:inexistente");
+    t("pauta de evento inexistente → 4xx", rp.status >= 400 && rp.status < 500, `status=${rp.status}`);
+    rp = await criarPauta(npcId, "formato-invalido");
+    t("eventoRef malformado → 4xx", rp.status >= 400 && rp.status < 500, `status=${rp.status}`);
+    rp = await criarPauta(charA);
+    t("personagem jogador → 4xx (só NPC)", rp.status >= 400 && rp.status < 500, `status=${rp.status}`);
+    const camp2 = (await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Campanha B FILHO" } })).json?.campanha?.id;
+    if (camp2) {
+      rp = await criarPauta(npcId, eventoRef, camp2);
+      t("cross-campaign: pauta na campanha B com evento da A → 4xx", rp.status >= 400 && rp.status < 500, `status=${rp.status}`);
+    }
+
+    // --- criação + dedupe replay ---
+    const nPautasAntes = () => comDb((db) => db.prepare("select count(*) n from npc_pautas where campaign_id=?").get(campId).n);
+    const antesN = nPautasAntes();
+    rp = await criarPauta(npcId);
+    const pautaId = pautaIdDe(rp.json);
+    t("mestre cria pauta sobre fato civil público", rp.status < 300 && !!pautaId && pautaStatus(pautaId) === "aberta",
+      `status=${rp.status} pauta=${pautaId} st=${pautaStatus(pautaId)}`);
+    const rp2 = await criarPauta(npcId);
+    t("replay da mesma pauta → mesma linha, sem duplicar",
+      pautaIdDe(rp2.json) === pautaId && nPautasAntes() === antesN + 1, `id2=${pautaIdDe(rp2.json)} n=${nPautasAntes()}`);
+
+    // --- NPCs adicionais p/ teto de cobertura ---
+    // TG: TETO_COBERTURAS=3 pautas ativas por evento, NPCs distintos.
+    // npcId já tem 1 → mais 2 NPCs enchem o teto; o 3º extra deve falhar.
+    const npcsExtra = [];
+    for (const nm of ["NPC Cob B", "NPC Cob C", "NPC Cob D"]) {
+      const id = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: nm, isNpc: true } })).json?.personagem?.id;
+      if (id) { comDb((db) => db.prepare("update characters set status='aprovada' where id=?").run(id)); npcsExtra.push(id); }
+    }
+    t("3 NPCs extras aprovados p/ cobertura", npcsExtra.length === 3, `n=${npcsExtra.length}`);
+    const colPauta = colunas("npc_pautas");
+    const colEvento = colPauta.includes("evento_ref") ? "evento_ref" : colPauta.includes("eventoRef") ? "eventoRef" : null;
+    const nEvento = () => colEvento
+      ? comDb((db) => db.prepare(`select count(*) n from npc_pautas where campaign_id=? and ${colEvento}=?`).get(campId, eventoRef).n) : -1;
+    const rB = await criarPauta(npcsExtra[0]);
+    const rC = await criarPauta(npcsExtra[1]);
+    const rD = await criarPauta(npcsExtra[2]);
+    t("coberturas 2 e 3 do mesmo fato permitidas (NPCs distintos)", rB.status < 300 && rC.status < 300, `B=${rB.status} C=${rC.status}`);
+    t("TETO_COBERTURAS=3: 4ª cobertura do mesmo evento rejeitada",
+      rD.status >= 400 && nEvento() === 3, `D=${rD.status} n=${nEvento()}`);
+
+    // --- máquina de estados / CAS ---
+    let ra = await avancar(pautaId, "publicada");
+    t("pulo aberta→publicada rejeitado", ra.status >= 400, `status=${ra.status}`);
+    ra = await avancar(pautaId, "em_apuração");
+    t("aberta→em_apuração ok", ra.status < 300 && pautaStatus(pautaId) === "em_apuração", `status=${ra.status} st=${pautaStatus(pautaId)}`);
+    ra = await avancar(pautaId, "em_apuração");
+    t("transição repetida rejeitada (CAS)", ra.status >= 400, `status=${ra.status}`);
+    ra = await avancar(pautaId, "pronta");
+    t("em_apuração→pronta ok", ra.status < 300 && pautaStatus(pautaId) === "pronta", `status=${ra.status}`);
+
+    // --- publicação atômica ---
+    const pubsAntes = () => comDb((db) => tabelaExiste("internet_publicacoes")
+      ? db.prepare("select count(*) n from internet_publicacoes where campaign_id=? and origem='npc'").get(campId).n : 0);
+    const pAntes = pubsAntes();
+    rp = await publicarPauta(pautaId, { titulo: "Reportagem FILHO", corpo: "cobertura do fato civil" });
+    const pubPautaId = rp.json?.publicacao?.id ?? rp.json?.publicacaoId ?? rp.json?.id;
+    t("publicar pauta pronta → publicação origem='npc'", rp.status < 300 && !!pubPautaId, `status=${rp.status} ${JSON.stringify(rp.json).slice(0, 140)}`);
+    t("pauta → status 'publicada'", pautaStatus(pautaId) === "publicada", `st=${pautaStatus(pautaId)}`);
+    if (pubPautaId && tabelaExiste("internet_publicacoes")) {
+      const row = comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pubPautaId));
+      t("publicação: natureza='reportagem' + personagem_id=npcId + autor_conta_id NULL",
+        row?.natureza === "reportagem" && row?.personagem_id === npcId && row?.autor_conta_id == null,
+        JSON.stringify({ nat: row?.natureza, pid: row?.personagem_id, conta: row?.autor_conta_id }));
+      t("fonteRef = npc_pauta:<pautaId> (dedupe estável)", String(row?.fonte_ref ?? row?.fonteRef).includes(pautaId), String(row?.fonte_ref ?? row?.fonteRef));
+      if (tabelaExiste("internet_publicacao_fontes")) {
+        const fontes = comDb((db) => db.prepare("select * from internet_publicacao_fontes where publicacao_id=?").all(pubPautaId));
+        t("vínculo tipado: fonte civil_registry_event do fato",
+          fontes.some((f) => (f.fonte_tipo ?? f.fonteTipo) === "civil_registry_event" && (f.fonte_id ?? f.fonteId) === civilEventoId),
+          JSON.stringify(fontes).slice(0, 200));
+      }
+    }
+    if (tabelaExiste("npc_memoria")) {
+      const memInv = comDb((db) => db.prepare(
+        "select * from npc_memoria where campaign_id=? and character_id=? and canal='investigou'").all(campId, npcId));
+      t("memória 'investigou' do autor sobre o evento-fonte",
+        memInv.some((m) => (m.fonte_tipo ?? m.fonteTipo) === "civil_registry_event" && (m.fonte_id ?? m.fonteId) === civilEventoId),
+        JSON.stringify(memInv).slice(0, 200));
+      const memInvB = comDb((db) => db.prepare(
+        "select count(*) n from npc_memoria where campaign_id=? and character_id=? and canal='investigou'").get(campId, charB).n);
+      t("memória 'investigou' NÃO vaza p/ não-envolvido", memInvB === 0, `n=${memInvB}`);
+    }
+    // replay de publicar → mesma publicação, zero duplicata
+    const pubCount1 = pubsAntes();
+    rp = await publicarPauta(pautaId);
+    t("republicar pauta já publicada → idempotente (sem 2ª publicação)",
+      pubsAntes() === pubCount1, `antes=${pubCount1} depois=${pubsAntes()}`);
+
+    // --- concorrência: 2 publicar simultâneos na mesma pauta pronta ---
+    // (pauta nova no mesmo evento é barrada pelo teto; usa evento2)
+    const civil2 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charB, nomeCivil: "Pessoa B Dois" } });
+    const ev2 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charB)?.id);
+    if (civil2.status < 300 && ev2) {
+      const rp3 = await criarPauta(npcId, `civil_registry_event:${ev2}`);
+      const pauta3 = pautaIdDe(rp3.json);
+      await avancar(pauta3, "em_apuração"); await avancar(pauta3, "pronta");
+      const antesConc = pubsAntes();
+      const [c1, c2] = await Promise.all([publicarPauta(pauta3), publicarPauta(pauta3)]);
+      t("2 publicar concorrentes → exatamente 1 publicação nova",
+        pubsAntes() === antesConc + 1, `delta=${pubsAntes() - antesConc} st=${c1.status}/${c2.status}`);
+    }
+
+    // --- TOCTOU (Dono §1): gate revalidado DENTRO da tx ---
+    const civil3 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Pessoa A Tres" } });
+    const ev3 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charA)?.id);
+    if (civil3.status < 300 && ev3) {
+      const rp4 = await criarPauta(npcId, `civil_registry_event:${ev3}`);
+      const pauta4 = pautaIdDe(rp4.json);
+      await avancar(pauta4, "em_apuração"); await avancar(pauta4, "pronta");
+      // remove a profissão DEPOIS de pronta, ANTES de publicar
+      const dataSalva = comDb((db) => db.prepare("select data from characters where id=?").get(npcId).data) ?? "{}";
+      comDb((db) => { const d = JSON.parse(dataSalva); delete d.prof; db.prepare("update characters set data=? where id=?").run(JSON.stringify(d), npcId); });
+      const antesToctou = pubsAntes();
+      const rt = await publicarPauta(pauta4);
+      t("profissão removida entre pronta e publicar → rejeitado (gate NaTx)",
+        rt.status >= 400 && pubsAntes() === antesToctou, `status=${rt.status} delta=${pubsAntes() - antesToctou}`);
+      t("pauta TOCTOU NÃO marcada como publicada", pautaStatus(pauta4) !== "publicada", `st=${pautaStatus(pauta4)}`);
+      comDb((db) => { const d = JSON.parse(dataSalva); db.prepare("update characters set data=? where id=?").run(JSON.stringify(d), npcId); });
+    }
+
+    // --- comunicado com 2 vínculos ativos → ambiguidade (Dono §2) ---
+    // npcId tem 'guarda'@orgao + 'porta-voz'@orgao2 ativos. Evento
+    // dedicado p/ não esbarrar no teto de coberturas do eventoRef.
+    const civil4 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charB, nomeCivil: "Pessoa B Quatro" } });
+    const ev4 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charB)?.id);
+    const rp5 = civil4.status < 300 && ev4 ? await criarPauta(npcId, `civil_registry_event:${ev4}`) : { status: 0, json: {} };
+    const pauta5 = pautaIdDe(rp5.json);
+    if (pauta5) {
+      await avancar(pauta5, "em_apuração"); await avancar(pauta5, "pronta");
+      const antesCom = pubsAntes();
+      const rc = await publicarPauta(pauta5, { natureza: "comunicado", titulo: "Comunicado ambíguo" });
+      if (rc.status < 300) {
+        const pidCom = rc.json?.publicacao?.id ?? rc.json?.publicacaoId ?? rc.json?.id;
+        const orgCol = tabelaExiste("internet_publicacoes")
+          ? comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pidCom)) : null;
+        const emissor = orgCol ? (orgCol.orgao_id ?? orgCol.orgao_emissor_id ?? orgCol.emissor_orgao_id ?? null) : null;
+        t("comunicado ambíguo: ou rejeita, ou persiste emissor válido do vínculo",
+          emissor === orgao || emissor === orgao2, `status=${rc.status} emissor=${emissor}`);
+      } else {
+        t("comunicado com 2 vínculos ativos → rejeitado por ambiguidade", rc.status >= 400, `status=${rc.status}`);
+        t("rejeição de ambiguidade não deixa publicação órfã", pubsAntes() === antesCom, `delta=${pubsAntes() - antesCom}`);
+      }
+    }
+
+    // --- invariante: civil.criar NUNCA gera pauta automática ---
+    const pautasCriar = tabelaExiste("npc_pautas") && colEvento ? comDb((db) => db.prepare(
+      `select count(*) n from npc_pautas p join civil_registry_events e
+       on 'civil_registry_event:'||e.id = p.${colEvento}
+       where p.campaign_id=? and e.acao='civil.criar'`).get(campId).n) : 0;
+    t("nenhuma pauta gerada automaticamente por civil.criar", pautasCriar === 0, `n=${pautasCriar}`);
+
+    // --- trilha administrativa das transições (Dono §5) ---
+    if (tabelaExiste("audit_logs")) {
+      const audPauta = comDb((db) => db.prepare(
+        "select count(*) n from audit_logs where campaign_id=? and (action like '%pauta%' or action like '%npc%')").get(campId).n);
+      t("transições de pauta auditadas (append-only)", audPauta >= 1, `n=${audPauta}`);
+    }
+
+    // --- feed: reportagem com fonte, sem conteúdo interno ---
+    const feed = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes?origem=npc`, { cookie: j1.cookie });
+    const itemFeed = feed.json?.publicacoes?.find((p) => p.id === pubPautaId);
+    t("feed lista reportagem NPC com natureza correta", itemFeed?.natureza === "reportagem", JSON.stringify(itemFeed?.natureza));
+    if (itemFeed?.fontes || itemFeed?.fontesPublicacao) {
+      t("feed expõe fonte tipada segura (sem conteúdo do ato)", JSON.stringify(itemFeed.fontes ?? itemFeed.fontesPublicacao).length < 2000);
     }
   }
-  t("npc_pautas populada por fato público", pautaRows.length >= 1, `rows=${pautaRows.length}`);
-  // Dono §4: eventoRef sozinho NÃO pode ser UNIQUE global — a mesma
-  // ocorrência pode gerar coberturas distintas (outro jornalista, órgão
-  // ou site elegível). A unicidade correta é por cobertura
-  // (evento_ref + autor/ângulo/canal). Assert: nenhuma DUPLICATA
-  // idêntica de cobertura; repetições de evento_ref só passam se
-  // diferirem em alguma dimensão de cobertura.
-  if (pautaRows.length) {
-    const dims = ["personagem_id", "autor_personagem_id", "autor_id", "angulo", "canal", "site_id", "orgao_id"];
-    const presentes = dims.filter((d) => pautaRows.some((p) => p[d] !== undefined));
-    const chave = (p) => [p.evento_ref ?? p.eventoRef, ...presentes.map((d) => p[d] ?? "")].join("|");
-    const chaves = pautaRows.map(chave);
-    t("sem pauta duplicada para a mesma cobertura (evento+autor/ângulo/canal)", new Set(chaves).size === chaves.length,
-      `rows=${pautaRows.length} dims=${presentes.join(",") || "nenhuma"} dup=${chaves.length - new Set(chaves).size}`);
-    // multiplicidade limitada e determinística: mesmo evento não pode
-    // gerar cobertura ilimitada — teto de sanidade [prov: valor a fixar
-    // pelo TG; uso 8 como guarda anti-spam]
-    const porEvento = {};
-    for (const p of pautaRows) { const k = p.evento_ref ?? p.eventoRef; porEvento[k] = (porEvento[k] ?? 0) + 1; }
-    const maxPorEvento = Math.max(0, ...Object.values(porEvento));
-    t("coberturas por evento limitadas (anti-spam, teto sadio)", maxPorEvento <= 8, `max=${maxPorEvento}`);
-  }
 
-  // publicação resultante (Dono `7256285558` §3): origem='npc',
-  // personagem_id = NPC autor, autorContaId=NULL — NPC NÃO tem conta
+  // invariantes globais das publicações NPC (todo o fluxo)
   const pubsNpc = comDb((db) => tabelaExiste("internet_publicacoes")
     ? db.prepare("select * from internet_publicacoes where campaign_id=? and origem='npc'").all(campId) : []);
-  t("publicação com origem='npc' existe após pipeline [prov]", pubsNpc.length >= 1, `n=${pubsNpc.length}`);
-  if (pubsNpc.length) {
-    const pub0 = pubsNpc[0];
-    t("publicação NPC: personagem_id = NPC autor", !!pub0.personagem_id, `pid=${pub0.personagem_id}`);
-    t("publicação NPC: autor_conta_id NULL (sem conta diegética)", pub0.autor_conta_id == null, `conta=${pub0.autor_conta_id}`);
-    t("natureza ∈ enum canônico", ["fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao"].includes(pub0.natureza ?? "fato"), `nat=${pub0.natureza}`);
-    if (tabelaExiste("internet_publicacao_fontes")) {
-      const fontes = comDb((db) => db.prepare("select * from internet_publicacao_fontes where publicacao_id=?").all(pub0.id));
-      t("publicação NPC tem proveniência estruturada (fontes)", fontes.length >= 1, `fontes=${fontes.length}`);
-    }
-    // não-onisciência: personagem alheio sem canal plausível não ganha
-    // memória da publicação
-    if (tabelaExiste("npc_memoria")) {
-      const memB3 = memorias(campId, charB);
-      t("publicação NPC não vaza memória p/ alheio sem canal", !memB3 || memB3.length === 0, `memB=${memB3?.length}`);
-    }
-  }
-  // rumor nunca vira fato canônico: publicação natureza='rumor' não pode
-  // gerar entrada 'confirmado' na timeline nem escrever em domínio
   {
+    const ruins = pubsNpc.filter((p) => p.autor_conta_id != null);
+    t("todas as publicações NPC têm autor_conta_id NULL", ruins.length === 0, `comConta=${ruins.length}`);
     const rumorPub = pubsNpc.find((p) => p.natureza === "rumor");
     if (rumorPub && tabelaExiste("campaign_timeline")) {
       const tlR2 = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and fonte_id=?").all(campId, rumorPub.id));
       t("publicação rumor não indexa como fato confirmado", tlR2.every((r) => (r.status_canonico ?? r.statusCanonico) !== "confirmado"), JSON.stringify(tlR2.map((r) => r.status_canonico)).slice(0, 120));
-    }
-  }
-  // invariante global da adjudicação: TODA publicação origem='npc' tem
-  // autor_conta_id NULL e personagem_id apontando p/ characters.isNpc
-  if (pubsNpc.length) {
-    const ruins = pubsNpc.filter((p) => p.autor_conta_id != null);
-    t("todas as publicações NPC têm autor_conta_id NULL", ruins.length === 0, `comConta=${ruins.length}`);
-    if (tabelaExiste("internet_accounts")) {
-      const comContaNpc = comDb((db) => db.prepare("select count(*) n from internet_accounts where character_id=?").get(npcId)?.n ?? 0);
-      t("NPC não possui linha em internet_accounts", comContaNpc === 0, `contas=${comContaNpc}`);
     }
   }
 
