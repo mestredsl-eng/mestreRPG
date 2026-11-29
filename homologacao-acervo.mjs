@@ -93,8 +93,13 @@ try {
   const livroS11 = idS11 ? await apiM("GET", "/api/biblioteca/livros/" + idS11) : { status: 0, json: null };
   ok("S11a. importação cria livro e persiste 100 documentos", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS11.status === 200 && livroS11.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS11.json?.itens?.length);
   ok("S11b. documentos preservam cem chaves distintas", livroS11.json?.itens?.length === 100 && new Set(livroS11.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
-  const categoriasS11 = new Set(itensS11.map((i) => i.category));
-  ok("S11b.1. suplemento mantém dez categorias documentais", categoriasS11.size === 10 && categoriesS11.size === categorias.length, "categorias=" + categoriasS11.size);
+  const contagemCategoriasS11 = itensS11.reduce((contagem, item) => {
+    contagem.set(item.category, (contagem.get(item.category) ?? 0) + 1);
+    return contagem;
+  }, new Map());
+  ok("S11b.1. suplemento mantém dez categorias com dez itens cada",
+    contagemCategoriasS11.size === 10 && [...contagemCategoriasS11.values()].every((total) => total === 10),
+    "categorias=" + contagemCategoriasS11.size + " distribuicao=" + [...contagemCategoriasS11.values()].join(","));
   ok("S11b.2. categoria e subcategoria permanecem sincronizadas", itensS11.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
   ok("S11b.3. pacote não contém modelos, autenticações ou dados pessoais", itensS11.every((i) => !/modelo oficial|qr.?code|assinatura digital|cpf [0-9]|nome completo:/i.test(i.definition?.descricao ?? "")));
 
