@@ -200,6 +200,21 @@ try {
       JSON.stringify(rowPendente).slice(0, 200));
     const tlJog = (await tlJogador()).json?.itens ?? [];
     t("não-mestre NÃO vê evento restrito na timeline", !tlJog.some((r) => (r.fonteId ?? r.fonte_id) === evPendente), `n=${tlJog.length}`);
+    // GerExec 7259754738 P1: civil.alterar sobre registro ainda
+    // PENDENTE não pode promover a projeção a confirmado/publica —
+    // pendente→pendente permanece proposto/restrita.
+    const patchPendente = await R("PATCH", `/civil/${regIdB}`, { cookie: j2.cookie, body: { nomeSocial: "Alcunha B" } });
+    const evAltPendente = comDb((db) => db.prepare(
+      "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at desc limit 1").get(campId, regIdB)?.id);
+    if (patchPendente.status < 300 && evAltPendente) {
+      const tlAllP = (await tlMestre()).json?.itens ?? [];
+      const rowAltP = tlAllP.find((r) => (r.fonteId ?? r.fonte_id) === evAltPendente);
+      t("alteração em registro pendente → projeção segue proposto/restrita",
+        rowAltP?.statusCanonico === "proposto" && rowAltP?.visibilidade === "restrita",
+        JSON.stringify(rowAltP).slice(0, 200));
+    } else {
+      t("alteração em registro pendente → projeção segue proposto/restrita", false, `patch=${patchPendente.status} ev=${evAltPendente}`);
+    }
     // promoção: mestre valida pendente→ativo = evento civil.alterar NOVO
     const patchPromo = await R("PATCH", `/civil/${regIdB}`, { cookie: cookieMestre, body: { situacao: "ativo" } });
     const evPromocao = comDb((db) => db.prepare(
@@ -231,6 +246,22 @@ try {
     // a linha do evento existe p/ mestre como 'restrita'
     const rowRestrita = (tlM2.json?.itens ?? []).filter((r) => r.visibilidade === "restrita");
     t("evento com diff em dadosRestritos projetado 'restrita'", rowRestrita.length >= 1, `n=${rowRestrita.length}`);
+  }
+  // GerExec 7259754738 P1-2: civil.alterar do MESTRE sobre registro de
+  // NPC não é participação do NPC — characterId prova sujeito afetado,
+  // não conhecimento. Memória exige canal de participação comprovado.
+  if (npcId) {
+    const regNpc = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: npcId, nomeCivil: "NPC Registro A2" } });
+    const regIdNpc = regNpc.json?.registro?.id;
+    if (regIdNpc) {
+      const memAntes = comDb((db) => tabelaExiste("npc_memoria")
+        ? db.prepare("select count(*) n from npc_memoria where campaign_id=? and character_id=?").get(campId, npcId).n : 0);
+      await R("PATCH", `/civil/${regIdNpc}`, { cookie: cookieMestre, body: { nomeSocial: "NPC Alcunha A2" } });
+      const memDepois = comDb((db) => tabelaExiste("npc_memoria")
+        ? db.prepare("select count(*) n from npc_memoria where campaign_id=? and character_id=?").get(campId, npcId).n : 0);
+      t("civil.alterar do mestre sobre NPC NÃO gera memória (sem prova de participação)",
+        memDepois === memAntes, `antes=${memAntes} depois=${memDepois}`);
+    }
   }
   // paginação: cursor opaco, ordem decrescente, sem sobreposição
   {
