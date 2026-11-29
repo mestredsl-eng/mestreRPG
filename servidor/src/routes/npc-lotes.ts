@@ -43,6 +43,7 @@ const commitSchema = z.object({
 function loteJson(l: LoteSerializado) {
   return {
     id: l.id, status: l.status, perfil: l.perfil, perfilVersion: l.perfilVersion,
+    regrasFingerprint: l.regrasFingerprint,
     escopo: l.escopoJson, seed: l.seed,
     totalPlanejado: l.totalPlanejado, blocoTamanho: l.blocoTamanho,
     cursorBloco: l.cursorBloco, cursorItem: l.cursorItem,
@@ -59,7 +60,8 @@ npcLotesRouter.post("/lotes", requirePapel("mestre"), async (req, res) => {
   if (!r.ok) {
     const status = ["request_id_invalido", "quantidade_invalida", "perfil_desconhecido",
       "perfil_version_incompativel", "escopo_nao_suportado", "territorio_invalido",
-      "bloco_tamanho_invalido", "ficha_indisponivel", "perfil_incompativel"].includes(r.codigo) ? 400 : 500;
+      "bloco_tamanho_invalido", "ficha_indisponivel", "perfil_incompativel",
+      "regras_indisponiveis"].includes(r.codigo) ? 400 : 500;
     erroHttp(res, status, r.codigo); return;
   }
   res.status(r.valor.replay ? 200 : 201).json({ lote: loteJson(r.valor.lote), replay: r.valor.replay, previa: r.valor.previa });
@@ -88,7 +90,7 @@ npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req,
   const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos);
   if (!r.ok) {
     if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
-    if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento") { erroHttp(res, 409, r.codigo); return; }
+    if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas") { erroHttp(res, 409, r.codigo); return; }
     if (r.codigo === "perfil_incompativel" || r.codigo === "ficha_indisponivel" || r.codigo === "sem_membership" || r.codigo === "limite_blocos_invalido") { erroHttp(res, 400, r.codigo); return; }
     erroHttp(res, 500, r.codigo); return;
   }

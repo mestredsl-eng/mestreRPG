@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, comDb, req, encerrarServidor, limparDir,
+  criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -33,11 +33,15 @@ try {
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
   sec("Catálogo + Criação — validação, idempotência e prévia");
-  // 8 chaves canônicas do contrato factory — todas aceitas
-  const CHAVES = ["cidadao","profissional","comerciante","funcionario_orgao","agente_seguranca","morador","antagonista","figura_publica"];
-  for (const chave of CHAVES) {
+  // catálogo público v1 restrito aos perfis com gerador real (TG §3):
+  // cidadao + profissional selecionáveis; demais chaves → 400
+  for (const chave of ["cidadao", "profissional"]) {
     const rr = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 1, perfil: chave, requestId: `cat-${chave}` } });
     t(`perfil catálogo '${chave}' → 201`, rr.status === 201, `${chave}: ${rr.status} ${JSON.stringify(rr.json).slice(0,120)}`);
+  }
+  for (const chave of ["comerciante","funcionario_orgao","agente_seguranca","morador","antagonista","figura_publica"]) {
+    const rr = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 1, perfil: chave, requestId: `cat-${chave}` } });
+    t(`perfil planejado '${chave}' → 400 perfil_desconhecido`, rr.status === 400 && rr.json?.erro === "perfil_desconhecido", `${chave}: ${rr.status}`);
   }
   let r = await R("POST", "/npc/lotes", { cookie: j1.cookie, body: { quantidade: 2, perfil: "cidadao", requestId: "req-j1" } });
   t("jogador não cria lote → 403", r.status === 403, String(r.status));
@@ -197,13 +201,55 @@ try {
   r = await R("POST", `/npc/lotes/${lote4.id}/commit`, { cookie: cookieMestre });
   t("commit em cancelado → 409", r.status === 409, String(r.status));
 
+  sec("Preparação — crash entre fatias retomável por requestId");
+  {
+    // simula crash: lote 'preparando' com apenas 1 de 3 itens gravados
+    const base = comDb(BANCO, (d) => d.prepare("select template_version_id, criado_por, regras_fingerprint from npc_lotes where request_id='lote-5'").get());
+    const prepId = crypto.randomUUID();
+    const dbw = abrirDb(BANCO);
+    try {
+      dbw.prepare(`insert into npc_lotes (id,campaign_id,request_id,status,perfil,perfil_version,template_version_id,regras_fingerprint,escopo_json,seed,total_planejado,bloco_tamanho,cursor_bloco,cursor_item,processados,falhas,criado_por,created_at,updated_at)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        prepId, campId, "lote-prep", "preparando", "cidadao", 1, base.template_version_id, base.regras_fingerprint,
+        "{}", "prep-seed", 3, 10, 0, 0, 0, 0, base.criado_por, Date.now(), Date.now());
+      dbw.prepare(`insert into npc_lote_itens (id,lote_id,indice,chave_item,status_item,created_at) values (?,?,?,?,?,?)`)
+        .run(crypto.randomUUID(), prepId, 0, "chave-prep-0", "pendente", Date.now());
+    } finally { dbw.close(); }
+    r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 3, perfil: "cidadao", requestId: "lote-prep" } });
+    t("replay de 'preparando' → completa itens e confirma", r.status === 200 && r.json?.lote?.status === "confirmado" && r.json?.replay === true, JSON.stringify(r.json?.lote).slice(0, 160));
+    const n = comDb(BANCO, (d) => d.prepare("select count(*) n from npc_lote_itens where lote_id=?").get(prepId).n);
+    t("3 itens após retomada (sem duplicata por índice)", n === 3, String(n));
+    r = await R("POST", `/npc/lotes/${prepId}/commit`, { cookie: cookieMestre });
+    t("lote retomado comita normalmente", r.status === 200 && r.json?.concluido === true, String(r.status));
+  }
+
+  sec("Ruleset congelado — fingerprint divergente aborta o lote");
+  r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 10, perfil: "cidadao", blocoTamanho: 10, requestId: "lote-fp" } });
+  const loteFp = r.json?.lote;
+  t("lote-fp criado com fingerprint", !!loteFp?.regrasFingerprint, String(loteFp?.regrasFingerprint).slice(0, 40));
+  {
+    const dbw = abrirDb(BANCO);
+    try {
+      // fingerprint cobre ruleSetId+config+elementos — alterar o config
+      // do ruleset ativo muda a impressão digital mesmo sem definitions
+      dbw.prepare("update rule_sets set config = json_set(config, '$.pontosExtras', 1) where campaign_id=? and is_active=1").run(campId);
+    } finally { dbw.close(); }
+  }
+  r = await R("POST", `/npc/lotes/${loteFp.id}/commit`, { cookie: cookieMestre });
+  t("ruleset alterado → 409 regras_alteradas", r.status === 409 && r.json?.erro === "regras_alteradas", `${r.status} ${JSON.stringify(r.json)}`);
+  {
+    const st = comDb(BANCO, (d) => d.prepare("select status from npc_lotes where id=?").get(loteFp.id).status);
+    const chars = comDb(BANCO, (d) => d.prepare("select count(*) n from npc_lote_itens i join npc_lotes l on l.id=i.lote_id where l.request_id='lote-fp' and i.status_item='materializado'").get().n);
+    t("lote → 'falhou', zero NPCs nascidos após divergência", st === "falhou" && chars === 0, `${st}/${chars}`);
+  }
+
   sec("Cross-campaign + listagem");
   const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Campanha B" } });
   const campB = camp2.json?.campanha?.id;
   r = await req(BASE, "GET", `/campaigns/${campB}/npc/lotes/${lote5.id}`, { cookie: cookieMestre });
   t("lote de outra campanha → 404", r.status === 404, String(r.status));
   r = await R("GET", "/npc/lotes", { cookie: cookieMestre });
-  t("lista lotes da campanha", r.status === 200 && r.json?.lotes?.length === 14, JSON.stringify(r.json).slice(0, 160));
+  t("lista lotes da campanha", r.status === 200 && r.json?.lotes?.length === 10, JSON.stringify(r.json).slice(0, 160));
   r = await R("GET", "/npc/lotes", { cookie: j1.cookie });
   t("jogador não lista lotes → 403", r.status === 403, String(r.status));
 

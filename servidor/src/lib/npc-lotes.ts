@@ -29,7 +29,7 @@ import {
   territories,
 } from "../db/schema.js";
 import { estruturaFichaSchema } from "./ficha.js";
-import { carregarRegrasSincrono } from "./regras.js";
+import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
 import { gerarFichaNpc } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
 import { pontoFalha } from "./io.js";
@@ -47,18 +47,63 @@ export const BLOCOS_POR_COMMIT_MAX = 500;
 const FATIA_ITENS_CRIACAO = 500;             // TG §5: ≤500 inserts por tx
 const LOCK_STALE_MS = 120_000;               // 'processando' órfão de crash
 const STATUS_CANCELAVEIS = ["rascunho", "confirmado", "processando", "pausado", "falhou"] as const;
+// 'preparando' NÃO é cancelável nem comittável: é o estado transitório
+// da criação dos itens — só sai para 'confirmado' após count===total
+// verificado em tx (Dono P1-3 / TG §4).
 
-const NOMES = [
-  "Ana","Bruno","Carla","Diego","Elena","Fabio","Gabi","Hugo","Iris","Joao",
-  "Kaka","Lia","Marcos","Nina","Otto","Paula","Rui","Sara","Teo","Ursula",
-  "Vera","Wes","Xica","Yara","Zeca","Adri","Bia","Caio","Duda","Edu",
-  "Fefa","Guga","Hana","Ivo","Juca","Kira","Léo","Mila","Nando","Olga",
-];
-const SOBRENOMES = [
-  "Silva","Santos","Oliveira","Souza","Pereira","Costa","Rodrigues","Almeida",
-  "Nascimento","Lima","Araújo","Fernandes","Carvalho","Gomes","Martins",
-  "Rocha","Ribeiro","Alves","Monteiro","Mendes","Barbosa","Cardoso","Teixeira",
-];
+// Pool nominal ≥150×150 (Dono P2 / TG §4): >22k combinações — suficiente
+// para o teto de 5000 sem exigir unicidade global de nome civil.
+const lista = (s: string) => s.trim().split(/\s+/);
+const NOMES = lista(`
+Adriano Adriana Alan Alex Almeida Albuquerque Alice Alzira Amanda Andre
+Andréa Andreia Anderson Antonio Aparecida Araújo Arthur Augusto Beatriz
+Bento Bernardo Bianca Breno Bruna Bruno Caio Camila Carla Carlos Carmem
+Carolina Cassio Catarina Cecilia Celia Cezar Clara Claudio Conceição
+Cristiano Cristina Daniel Daniela Davi David Debora Denise Diana Diego
+Diogo Dora Douglas Duque Eduardo Eduarda Elias Elisa Emanuel Fabiana
+Fabio Felipe Fernanda Fernando Flavia Francisca Gabriel Gabriela Galdino
+Geraldo Gilberto Giovanna Glauber Graça Guilherme Gustavo Helena Heitor
+Henrique Herbert Hipólito Horacio Hugo Ian Igor Inacio Ingrid Irene
+Isabel Isadora Ismael Ivan Jade Jaime Janaina Jefferson Jessica João
+Jonas Jonas Jorge Jose Julia Juliana Juliano Karen Karina Katia Kauã
+Kaua Kelma Kellen Larissa Laura Lauro Lazaro Leonardo Leticia Lia
+Lilian Lima Livingstone Lorena Lucas Lucia Luis Luiza Luna Maicon
+Manuela Marcelo Marcos Margarida Maria Mariana Marilia Marisa Marlon
+Marta Matheus Maurício Mauro Mel Maia Melissa Miguel Milena Mirella
+Murilo Nádia Naiara Natan Nathan Nereu Neusa Nicole Nilce Nina Noemi
+Norberto Nora Olavo Olga Olivia Otavio Otavio Pablo Paloma Pamela
+Patricia Paulo Pedro Pietra Priscila Quésia Queila Rafael Raissa
+Ramiro Raul Rebeca Regina Renato Ricardo Rita Roberto Rodrigo Romario
+Rosa Rosana Ruben Sabrina Salomão Samanta Samuel Sandra Sara Saul
+Sebastião Sergio Sheila Sidney Silvana Silvio Simone Sofia Solange
+Sonia Sonia Soraia Stefanio Sueli Taina Tainá Tales Tamires Tania
+Tatiana Tereza Thales Theo Thomas Tiago Ticiane Tomás Ursula Uriel
+Valdemar Valdir Valeria Valquíria Vanessa Vera Vicente Vitor Vitoria
+Viviane Vócolo Wagner Walter Washington Wesley William Yago Yan
+Yara Yara Yvonne Zaira Zeca Zenilda Zilda Zoe Zuleica
+`);
+const SOBRENOMES = lista(`
+Abreu Aguiar Albuquerque Alves Alvim Amaral Amaro Anacleto Andrade
+Antônio Araujo Arantes Aranha Araújo Arantes Araripe Arantes Barbosa
+Barros Bastos Bessa Bezerra Borges Braga Brandão Brito Bulhões
+Cabral Caiado Caldas Camargo Campos Cândido Cardoso Carneiro Carvalho
+Casagrande Castro Cavalcanti Chaves Clemente Coelho Collares Colomba
+Conceição Coelho Cordeiro Correia Costa Coutinho Cravo Cruz Cunha
+Dantas Dias Domingues Drummond Duarte Duque Eaton Esteves Farias
+Fernandes Figueiredo Figueira Fonseca Fontoura Fortes Franco Freitas
+Furtado Galvão Gama Garcia Gama Garrido Godinho Gomes Gouveia Graça
+Guimarães Henriques Hollanda Itaboraí Lacerda Lago Lemos Leão Lins
+Lobato Lopes Loureiro Luna Macedo Magalhães Maia Maior Marinho
+Maringá Marques Martins Mascarenhas Matos Medeiros Melo Mendonça
+Mendes Menezes Mesquita Monteiro Moraes Moreira Moura Nascimento
+Negreiros Neves Nogueira Noronha Novaes Nunes Otero Paes Paiva Paranhos
+Pardo Pedrosa Penteado Pessoa Peixoto Pereira Pessoa Pinto Poeiras
+Porto Prado Quaresma Queiroz Quintela Reis Rezende Ribeiro Rios Rocha
+Rodrigues Saldanha Sales Sampaio Sanches Santana Santos Seabra Serpa
+Siqueira Sobreira Sodré Solano Sombra Sousa Souza Tavares Teles Teixeira
+Toledo Toledo Tosta Torres Tovar Trindade Vahia Valadares Valente
+Vasconcelos Vellasco Ventura Veríssimo Vieira Vilela Xavier Zimba
+`);
 
 /** PRNG determinístico (mulberry32) a partir de hash estável. */
 function rngDe(seed: string, indice: number): () => number {
@@ -129,10 +174,80 @@ async function territoriosValidos(cid: string, ids: string[]): Promise<string[] 
   return rows.map((r) => r.id).sort();
 }
 
-/** Cria o lote confirmado + itens pendentes em fatias ≤500/tx.
- *  Idempotente por requestId; fail-closed na prévia (perfil fora do
- *  catálogo, ficha indisponível, geração que não valida ou escopo
- *  inválido → nada é gravado). */
+/** Completa a preparação de um lote 'preparando' de forma idempotente:
+ *  insere os itens faltantes em fatias ≤500/tx (índices ausentes por
+ *  (loteId,indice) UNIQUE + onConflictDoNothing — retomada após crash
+ *  nunca duplica) e só então, dentro de tx, verifica
+ *  count(itens)===totalPlanejado para transicionar a 'confirmado'.
+ *  Lote preparando órfão é recuperável pelo replay do requestId. */
+async function completarPreparacao(
+  cid: string,
+  lote: LoteSerializado,
+): Promise<{ ok: true; valor: { lote: LoteSerializado; replay: boolean; previa: unknown } } | { ok: false; codigo: string }> {
+  const existentes = await db.select({ indice: npcLoteItens.indice }).from(npcLoteItens)
+    .where(eq(npcLoteItens.loteId, lote.id));
+  const feitos = new Set(existentes.map((e) => e.indice));
+  const agora = new Date();
+  for (let ini = 0; ini < lote.totalPlanejado; ini += FATIA_ITENS_CRIACAO) {
+    const faltantes: number[] = [];
+    for (let i = ini; i < Math.min(ini + FATIA_ITENS_CRIACAO, lote.totalPlanejado); i++) {
+      if (!feitos.has(i)) faltantes.push(i);
+    }
+    if (!faltantes.length) continue;
+    db.transaction((tx) => {
+      for (const i of faltantes) {
+        tx.insert(npcLoteItens).values({
+          id: crypto.randomUUID(), loteId: lote.id, indice: i,
+          chaveItem: chaveItemDe(lote.requestId, lote.id, i, lote.perfilVersion, lote.seed),
+          statusItem: "pendente", createdAt: agora,
+        }).onConflictDoNothing().run();
+      }
+    });
+    for (const i of faltantes) feitos.add(i);
+  }
+  // transição para 'confirmado' SOMENTE com contagem verificada em tx
+  db.transaction((tx) => {
+    const [{ n }] = tx.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
+      .where(eq(npcLoteItens.loteId, lote.id)).all();
+    if (Number(n) === lote.totalPlanejado) {
+      tx.update(npcLotes).set({ status: "confirmado", updatedAt: new Date() })
+        .where(and(eq(npcLotes.id, lote.id), eq(npcLotes.status, "preparando"))).run();
+    }
+  });
+  const [final] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
+  if (!final) return { ok: false, codigo: "lote_inexistente" };
+  if (final.status === "preparando") return { ok: false, codigo: "preparacao_incompleta" };
+  return { ok: true, valor: { lote: final, replay: true, previa: null } };
+}
+
+/** Prévia determinística: amostra de nomes + distribuição territorial
+ *  (mesma atribuição índice mod N do commit). */
+function montarPrevia(lote: LoteSerializado, quantidade: number, blocoTamanho: number) {
+  const amostra = Array.from({ length: Math.min(3, quantidade) }, (_, i) => nomeGerado(lote.seed, i));
+  const escopoTerr = Array.isArray((lote.escopoJson as { territorios?: unknown })?.territorios)
+    ? ((lote.escopoJson as { territorios: string[] }).territorios).slice().sort()
+    : [];
+  let distribuicao: { territorioId: string; total: number }[] | undefined;
+  if (escopoTerr.length) {
+    const contagem = new Map<string, number>();
+    for (let i = 0; i < quantidade; i++) {
+      const tId = escopoTerr[i % escopoTerr.length]!;
+      contagem.set(tId, (contagem.get(tId) ?? 0) + 1);
+    }
+    distribuicao = [...contagem.entries()].map(([territorioId, total]) => ({ territorioId, total }));
+  }
+  return {
+    amostra, distribuicao,
+    estimativa: { total: quantidade, blocos: Math.ceil(quantidade / blocoTamanho), blocoTamanho },
+  };
+}
+
+/** Cria o lote em estado 'preparando' + itens pendentes em fatias
+ *  ≤500/tx; transiciona a 'confirmado' só após count===total em tx.
+ *  Idempotente por requestId: replay retoma a preparação por índice;
+ *  corrida na UNIQUE relê a linha vencedora (nunca 500). Fail-closed
+ *  na prévia: perfil fora do catálogo, ficha/regras indisponíveis ou
+ *  geração que não passa no pipeline canônico → nada é gravado. */
 export async function criarLote(cid: string, userId: string, input: CriarLoteInput) {
   const requestId = input.requestId?.trim();
   if (!requestId || requestId.length > 120) return { ok: false as const, codigo: "request_id_invalido" };
@@ -158,66 +273,69 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   }
   const seed = (input.seed?.trim() || requestId).slice(0, 80);
 
-  // replay idempotente: requestId já usado nesta campanha → mesmo lote
+  // replay idempotente: requestId já usado nesta campanha → mesmo lote;
+  // 'preparando' órfão retoma a preparação por índice (nunca declara
+  // lote truncado como pronto)
   const [existente] = await db.select().from(npcLotes)
     .where(and(eq(npcLotes.campaignId, cid), eq(npcLotes.requestId, requestId))).limit(1);
-  if (existente) return { ok: true as const, valor: { lote: existente, replay: true, previa: null } };
+  if (existente) {
+    if (existente.status === "preparando") {
+      const r = await completarPreparacao(cid, existente);
+      if (r.ok) return { ok: true as const, valor: { ...r.valor, previa: montarPrevia(r.valor.lote, r.valor.lote.totalPlanejado, r.valor.lote.blocoTamanho) } };
+      return r;
+    }
+    return { ok: true as const, valor: { lote: existente, replay: true, previa: null } };
+  }
 
-  // fail-closed na prévia: sem ficha publicada ou perfil que não gera
-  // ficha válida → o lote nem nasce.
+  // fail-closed na prévia: sem ficha publicada, sem ruleset ou perfil
+  // que não gera ficha válida no pipeline canônico → o lote nem nasce.
   const versao = await resolverVersaoFicha(cid);
   const estrutura = versao ? estruturaDaVersao(versao) : null;
   if (!versao || !estrutura) return { ok: false as const, codigo: "ficha_indisponivel" };
   const regras = carregarRegrasSincrono(db, cid);
-  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat);
+  if (!regras) return { ok: false as const, codigo: "regras_indisponiveis" };
+  // congela a impressão digital do ruleset — o commit revalida a cada
+  // bloco; ruleset trocado no meio do lote → lote 'falhou' (TG §1)
+  const regrasFingerprint = impressaoDigitalRegras(regras);
+  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat, { nome: nomeGerado(seed, 0) });
   if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
   const loteId = crypto.randomUUID();
-  db.transaction((tx) => {
-    tx.insert(npcLotes).values({
-      id: loteId, campaignId: cid, requestId, status: "confirmado",
-      perfil, perfilVersion, templateVersionId: versao.id,
-      escopoJson: { territorios: terrIds }, seed,
-      totalPlanejado: input.quantidade, blocoTamanho,
-      criadoPor: userId, createdAt: agora, updatedAt: agora,
-    }).run();
-  });
-  // itens pendentes em fatias — nunca uma transação gigante
-  for (let ini = 0; ini < input.quantidade; ini += FATIA_ITENS_CRIACAO) {
-    const fim = Math.min(ini + FATIA_ITENS_CRIACAO, input.quantidade);
+  try {
     db.transaction((tx) => {
-      const stmt = tx.insert(npcLoteItens);
-      for (let i = ini; i < fim; i++) {
-        stmt.values({
-          id: crypto.randomUUID(), loteId, indice: i,
-          chaveItem: chaveItemDe(requestId, loteId, i, perfilVersion, seed),
-          statusItem: "pendente", createdAt: agora,
-        }).run();
-      }
+      tx.insert(npcLotes).values({
+        id: loteId, campaignId: cid, requestId, status: "preparando",
+        perfil, perfilVersion, templateVersionId: versao.id,
+        regrasFingerprint,
+        escopoJson: { territorios: terrIds }, seed,
+        totalPlanejado: input.quantidade, blocoTamanho,
+        criadoPor: userId, createdAt: agora, updatedAt: agora,
+      }).run();
     });
-  }
-  const [lote] = await db.select().from(npcLotes).where(eq(npcLotes.id, loteId)).limit(1);
-  const amostra = Array.from({ length: Math.min(3, input.quantidade) }, (_, i) => nomeGerado(seed, i));
-  // distribuição territorial na prévia (TG §3): contagem por território
-  // conforme a atribuição determinística índice mod N
-  let distribuicao: { territorioId: string; total: number }[] | undefined;
-  if (terrIds.length) {
-    const contagem = new Map<string, number>();
-    for (let i = 0; i < input.quantidade; i++) {
-      const tId = terrIds[i % terrIds.length]!;
-      contagem.set(tId, (contagem.get(tId) ?? 0) + 1);
+  } catch (e) {
+    // corrida requestId: UNIQUE violation → relê a linha vencedora e
+    // devolve/retoma — nunca 500 (Dono P2 / TG §4)
+    const isUnique = e instanceof Error && /unique|constraint/i.test(e.message);
+    if (!isUnique) throw e;
+    const [vencedor] = await db.select().from(npcLotes)
+      .where(and(eq(npcLotes.campaignId, cid), eq(npcLotes.requestId, requestId))).limit(1);
+    if (!vencedor) throw e;
+    if (vencedor.status === "preparando") {
+      const r = await completarPreparacao(cid, vencedor);
+      if (r.ok) return { ok: true as const, valor: { ...r.valor, previa: montarPrevia(r.valor.lote, r.valor.lote.totalPlanejado, r.valor.lote.blocoTamanho) } };
+      return r;
     }
-    distribuicao = [...contagem.entries()].map(([territorioId, total]) => ({ territorioId, total }));
+    return { ok: true as const, valor: { lote: vencedor, replay: true, previa: null } };
   }
+  const [criado] = await db.select().from(npcLotes).where(eq(npcLotes.id, loteId)).limit(1);
+  const prep = await completarPreparacao(cid, criado!);
+  if (!prep.ok) return prep;
   return {
     ok: true as const,
     valor: {
-      lote: lote!, replay: false,
-      previa: {
-        amostra, distribuicao,
-        estimativa: { total: input.quantidade, blocos: Math.ceil(input.quantidade / blocoTamanho), blocoTamanho },
-      },
+      lote: prep.valor.lote, replay: false,
+      previa: montarPrevia(prep.valor.lote, input.quantidade, blocoTamanho),
     },
   };
 }
@@ -268,7 +386,7 @@ export async function commitarLote(
   }
   const lote = await obterLote(cid, loteId);
   if (!lote) return { ok: false, codigo: "lote_inexistente" };
-  if (lote.status === "concluido" || lote.status === "cancelado") {
+  if (lote.status === "concluido" || lote.status === "cancelado" || lote.status === "preparando") {
     return { ok: false, codigo: "transicao_invalida" };
   }
   const membershipId = await membershipParaNpc(cid, lote.criadoPor);
@@ -334,13 +452,20 @@ export async function commitarLote(
           .limit(lote.blocoTamanho).all();
         if (!itens.length) return;
         const regrasTx = carregarRegrasSincrono(tx, cid);
+        // ruleset congelado no lote: fingerprint divergente (ruleset
+        // trocado no meio do lote) → aborta e o lote vai a 'falhou' —
+        // retomada exige decisão, nunca geração silenciosa sobre base nova
+        if (!regrasTx || impressaoDigitalRegras(regrasTx) !== lote.regrasFingerprint) {
+          throw new LoteAbortado("regras_alteradas");
+        }
         for (const item of itens) {
           // re-check por item: a seleção já foi dentro da tx (better-
           // sqlite3 serializa escritores), mas o CAS final
           // (WHERE statusItem='pendente') torna a garantia explícita —
           // changes===0 ⇒ outro commit tomou, sem duplicar characters
           const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
-          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat);
+          const nome = nomeGerado(lote.seed, item.indice);
+          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat, { nome });
           if (!dados) {
             // item falha com erro legível — nunca aprovada incompleta;
             // o bloco segue (demais itens não são reféns de um perfil)
@@ -354,7 +479,6 @@ export async function commitarLote(
             perfil: lote.perfil, perfilVersion: lote.perfilVersion,
             ...(territorioId ? { territorioId } : {}),
           };
-          const nome = nomeGerado(lote.seed, item.indice);
           const charId = crypto.randomUUID();
           const civilId = crypto.randomUUID();
           tx.insert(characters).values({
@@ -411,6 +535,11 @@ export async function commitarLote(
   if (abortado === "cancelado" || abortado === "concluido") {
     // status terminal já gravado pela tx/cancelamento — não reativar
     return { ok: false, codigo: "transicao_invalida" };
+  }
+  if (abortado === "regras_alteradas") {
+    await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() })
+      .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
+    return { ok: false, codigo: "regras_alteradas" };
   }
   const pendentes = await db.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
     .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")));
