@@ -15,6 +15,31 @@ territoriosRouter.use(requireAuth);
 
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
+const isMestre = (req: Request) => req.membership?.role === "mestre";
+
+// Allowlist pública de chaves de territories.data (adjudicação TG
+// 7261846555/7261846779, Dono 7261812009): deny-by-default — `data` é
+// nota de bastidor do mestre e NUNCA sai para não-mestre. Ampliar o
+// catálogo exige adjudicação (zoneamento/urbanismo seguem fora: texto
+// livre de planejamento sem consumidor público hoje).
+const TERRITORIO_DATA_PUBLICO: ReadonlySet<string> = new Set([]);
+
+/** Projeção pública do território — serialização ÚNICA para não-mestre
+ *  (invariante TG: nenhuma rota paralela monta território público).
+ *  {id,parentId,nome,slug,tipo}; `data` só aparece com chaves
+ *  explicitamente allowlisted (hoje nenhuma → chave ausente). */
+function territorioPublico(t: typeof territories.$inferSelect) {
+  const dados = (t.data ?? {}) as Record<string, unknown>;
+  const dataPublico: Record<string, unknown> = {};
+  for (const k of TERRITORIO_DATA_PUBLICO) {
+    if (k in dados) dataPublico[k] = dados[k];
+  }
+  const out: Record<string, unknown> = {
+    id: t.id, parentId: t.parentId, nome: t.nome, slug: t.slug, tipo: t.tipo,
+  };
+  if (Object.keys(dataPublico).length > 0) out.data = dataPublico;
+  return out;
+}
 
 territoriosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
@@ -29,7 +54,8 @@ territoriosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req
     .all();
   // parentId filtra filhos diretos; ausente = lista plana completa
   const filtrado = parentId === undefined ? rows : rows.filter((r) => r.parentId === parentId);
-  res.json({ territorios: filtrado });
+  const mestre = isMestre(req);
+  res.json({ territorios: mestre ? filtrado : filtrado.map(territorioPublico) });
 });
 
 territoriosRouter.post("/", requirePapel("mestre"), (req, res) => {

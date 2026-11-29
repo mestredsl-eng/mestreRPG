@@ -339,4 +339,4 @@ export const sucessaoSchema = z.object({
   // não o genérico dados_invalidos).
   substituiMembroId: z.string().nullish(),
   motivo: z.string().max(500).optional(),
-});
+}).strict(); // Dono 7261812009: campo desconhecido → 400, nunca strip silencioso
