@@ -214,17 +214,17 @@ try {
   const requestId = crypto.randomUUID();
   let loteId = null;
   {
-    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2, territorioId: null } });
-    t("POST lote → 2xx [prov]", r.status >= 200 && r.status < 300, String(r.status));
+    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2 } });
+    t("POST lote → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json ?? {}).slice(0, 160)}`);
     loteId = r.json?.lote?.id ?? r.json?.loteId ?? r.json?.id;
-    t("lote retorna id [prov]", !!loteId, JSON.stringify(r.json).slice(0, 160));
+    t("lote retorna id", !!loteId, JSON.stringify(r.json ?? {}).slice(0, 160));
     const est = r.json?.lote ?? r.json ?? {};
-    t("prévia determinística retornada [prov]", !!(r.json?.previa ?? est.previa), JSON.stringify(r.json).slice(0, 160));
+    t("prévia determinística retornada [prov]", !!(r.json?.previa ?? est.previa), JSON.stringify(r.json ?? {}).slice(0, 160));
     // estado canônico persistido em npc_lotes
     const lb = loteDb(loteId);
     t("npc_lotes persiste requestId+status+totalPlanejado", !!lb && lb.request_id === requestId && lb.total_planejado === 5, JSON.stringify(lb).slice(0, 200));
     t("npc_lotes: blocoTamanho configurável + perfilVersion + seed", !!lb && lb.bloco_tamanho === 2 && !!lb.perfil_version && !!lb.seed, JSON.stringify(lb).slice(0, 200));
-    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2, territorioId: null } });
+    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2 } });
     const loteId2 = r2.json?.lote?.id ?? r2.json?.loteId ?? r2.json?.id;
     t("mesmo requestId → mesmo lote (idempotente) [prov]", !loteId || loteId === loteId2, `${loteId} vs ${loteId2}`);
     const dupReq = comDb((db) => tabelaExiste("npc_lotes")
@@ -239,10 +239,12 @@ try {
     await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
     const npcsDepois = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
     t("lote criou exatamente 5 NPCs (retry não duplica)", npcsDepois === npcsAntes + 5, `antes=${npcsAntes} depois=${npcsDepois}`);
+    // órfãos restritos aos NPCs DESTE lote (data.loteId) — NPCs de seed
+    // avulsos não têm civil_records por desenho
     const orfaos = comDb((db) => tabelaExiste("civil_records")
-      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 120000).n
+      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteId}%`).n
       : -1);
-    t("zero NPC sem civil_records (atomicidade por bloco)", orfaos === 0, `orfaos=${orfaos}`);
+    t("zero NPC do lote sem civil_records (atomicidade por bloco)", orfaos === 0, `orfaos=${orfaos}`);
     // itens do lote: 5 linhas materializadas com characterId+civilRecordId
     const itens = itensDb(loteId);
     t("npc_lote_itens: 5 itens materializados com vínculos", itens.length === 5 && itens.every((i) => i.status_item === "materializado" && i.character_id && i.civil_record_id), JSON.stringify(itens[0]).slice(0, 200));
@@ -295,12 +297,19 @@ try {
       await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} }); // retry → 409/no-op
       const npcsVol = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("lote 100: exatamente +100 NPCs após retry", npcsVol === npcsPre + 100, `pre=${npcsPre} pos=${npcsVol}`);
-      const dup = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
-      t("lote 100: zero nomes duplicados indevidos", dup === 0, `dup=${dup}`);
+      // nomes duplicados são esperados (espaço 40×24=960, birthday) e
+      // NÃO violam contrato — name não é UNIQUE. A idempotência real é
+      // por chaveItem/character_id, assertada abaixo.
       const orfaosVol = comDb((db) => tabelaExiste("civil_records")
-        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and cr.id is null").get(campId).n
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteVol}%`).n
         : -1);
       t("lote 100: zero órfãos de civil_records", orfaosVol === 0, `orfaos=${orfaosVol}`);
+      // nomes: espaço 40×24=960 → colisões são esperadas (birthday) e NÃO
+      // violam contrato (name não é UNIQUE). Sanity: bounded + itens
+      // materializados com character_id distintos (idempotência real).
+      const itensVol = itensDb(loteVol);
+      const charsDistintos = new Set(itensVol.map((i) => i.character_id)).size;
+      t("lote 100: 100 itens materializados com character_ids distintos", itensVol.filter((i) => i.status_item === "materializado").length === 100 && charsDistintos === 100, `itens=${itensVol.length} distintos=${charsDistintos}`);
     }
   }
 
@@ -358,15 +367,19 @@ try {
         rFalha.status >= 400 || npcsFalha < npcsPreF + 6, `status=${rFalha.status} npcs=${npcsFalha - npcsPreF}`);
       // blocos anteriores permanecem íntegros; rollback só do bloco atual
       const orfaosF = comDb((db) => tabelaExiste("civil_records")
-        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 300000).n
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteF}%`).n
         : -1);
       t("após falha: zero órfãos (rollback só do bloco)", orfaosF === 0, `orfaos=${orfaosF}`);
       // retomada: novo commit completa sem duplicar o já materializado
       const rRet = await commitAteTerminal(loteF, 10);
       const npcsRet = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("retomada conclui lote: exatamente +6 total", npcsRet === npcsPreF + 6, `pre=${npcsPreF} pos=${npcsRet}`);
-      const dupF = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
-      t("retomada: zero duplicatas", dupF === 0, `dup=${dupF}`);
+      // duplicatas reais = itens/character_ids repetidos (nome pode
+      // colidir por desenho — espaço pequeno); assert por item
+      const itensF = itensDb(loteF);
+      const matF = itensF.filter((i) => i.status_item === "materializado");
+      const charsF = new Set(matF.map((i) => i.character_id));
+      t("retomada: 6 itens materializados com character_ids distintos", matF.length === 6 && charsF.size === 6, `mat=${matF.length} distintos=${charsF.size}`);
     }
   }
   // retomada pós-restart: estado do lote sobrevive a restart do servidor
