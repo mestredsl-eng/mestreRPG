@@ -423,6 +423,55 @@ try {
       t("NPC para vetor de purge criado", false, "criação falhou");
     }
   }
+  // ---------- H. Autoria NPC na Internet diegética (Dono `7252868114`) ----------
+  // NPC NÃO tem users/credencial/conta humana — mas deve poder ler,
+  // apurar e publicar como AUTOR DIEGÉTICO (personagemId+campanha+papel).
+  // Prova vertical: evento público → pauta → publicação por NPC
+  // jornalista/porta-voz → outro NPC só sabe se acesso legítimo →
+  // cronologia/memória atualizadas. Rumor≠reportagem≠fato confirmado.
+  sec("H. Autoria NPC sem conta humana — proveniência e não-onisciência");
+  {
+    // invariante estrutural: NPC não possui internet_accounts (sem conta
+    // diegética falsa). users>0 é esperado — NPC compartilha membership.
+    const inetNpc = tabelaExiste("internet_accounts")
+      ? comDb((db) => db.prepare("select count(*) n from internet_accounts where character_id=?").get(npcId)?.n)
+      : 0;
+    t("NPC não possui internet_accounts (sem conta falsa)", inetNpc === 0, `inet=${inetNpc}`);
+
+    // publicação em nome do NPC — rota/campo PROVISÓRIOS [prov]:
+    // menor extensão = mestre publica com personagemId do NPC
+    const pubNpc = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, {
+      cookie: cookieMestre,
+      body: { tipo: "noticia", titulo: "Comunicado do orgao", corpo: "corpo institucional", visibilidade: "campanha", personagemId: npcId },
+    });
+    const pubNpcId = pubNpc.json?.publicacao?.id ?? pubNpc.json?.id;
+    t("publicação com autoria NPC aceita [prov]", pubNpc.status === 200 || pubNpc.status === 201, String(pubNpc.status));
+    if (pubNpcId) {
+      const rowPub = comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pubNpcId));
+      t("publicação referencia personagemId do NPC", rowPub?.personagem_id === npcId, `pid=${rowPub?.personagem_id}`);
+      t("publicação NPC sem autor_conta_id de conta humana", rowPub?.autor_conta_id == null, `conta=${rowPub?.autor_conta_id}`);
+      t("origem não finge conta de usuário [prov]",
+        rowPub?.origem !== "usuario" || rowPub?.personagem_id === npcId, `origem=${rowPub?.origem}`);
+      if (tabelaExiste("campaign_timeline")) {
+        const tlPub = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and fonte_id=?").all(campId, pubNpcId));
+        t("timeline indexa publicação do NPC", tlPub.length >= 1, `rows=${tlPub.length}`);
+      }
+      if (tabelaExiste("npc_memoria")) {
+        const memB2 = memorias(campId, charB);
+        t("publicação NPC não vaza memória p/ personagem alheio", !memB2 || memB2.length === 0, `memB=${memB2?.length}`);
+      }
+    }
+    // rumor vs confirmado: proposta/boato nunca vira fato canônico
+    const rumor = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, {
+      cookie: cookieMestre,
+      body: { tipo: "noticia", titulo: "Boato", corpo: "talvez", visibilidade: "campanha", statusInicial: "rascunho", natureza: "rumor" },
+    });
+    if (tabelaExiste("campaign_timeline") && rumor.status < 300) {
+      const rumorId = rumor.json?.publicacao?.id ?? rumor.json?.id;
+      const tlR = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and fonte_id=?").all(campId, rumorId));
+      t("rumor/proposta não indexa como fato confirmado", tlR.every((r) => (r.status_canonico ?? r.statusCanonico) !== "confirmado"), JSON.stringify(tlR.map((r) => r.status_canonico)).slice(0, 120));
+    }
+  }
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção fatal:", e?.message ?? e);
