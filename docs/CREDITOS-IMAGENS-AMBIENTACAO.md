@@ -60,12 +60,22 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `terminal-onibus-noite` | Referência visual: terminal de ônibus | Yender Fonseca | https://www.pexels.com/photo/urban-bus-station-at-dusk-with-modern-architecture-30164057/ |
 | `correios-caixas-postais` | Referência visual: agência postal/caixas postais | David McElwee | https://www.pexels.com/photo/room-with-lockers-12032762/ |
 
+## Quinta leva — comércio, finanças e transporte
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `banco-caixa-eletronico` | Referência visual: autoatendimento bancário | Alec Adriano | https://www.pexels.com/photo/modern-atm-machine-in-quiet-bank-lobby-36328523/ |
+| `restaurante-mesas` | Referência visual: salão de restaurante/bar | Jonathan Cooper | https://www.pexels.com/photo/photo-of-a-dining-room-in-a-bar-12835289/ |
+| `estacao-ferroviaria` | Referência visual: estação de trem | Emmanuel Codden | https://www.pexels.com/photo/platform-on-train-station-18324737/ |
+| `hotel-recepcao` | Referência visual: recepção e saguão de hotel | Quang Nguyen Vinh | https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/ |
+| `terminal-aeroporto` | Referência visual: terminal aeroportuário | David Gan | https://www.pexels.com/photo/serene-view-of-airport-terminal-interior-36376791/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo agora reúne 28 fotografias: seis da primeira leva, onze da segunda, cinco da terceira (justiça, governo, mobilidade e edifício abandonado) e seis da quarta (delegacia, prefeitura, mercado, farmácia, terminal rodoviário e Correios).
+- O catálogo agora reúne 33 fotografias: seis da primeira leva, onze da segunda, cinco da terceira (justiça, governo, mobilidade e edifício abandonado), seis da quarta (delegacia, prefeitura, mercado, farmácia, terminal rodoviário e Correios) e cinco da quinta (banco, restaurante, estação ferroviária, hotel e aeroporto).
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.

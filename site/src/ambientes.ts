@@ -272,6 +272,52 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     autor: "David McElwee",
     pagina: "https://www.pexels.com/photo/room-with-lockers-12032762/",
     tiposLugar: ["correios","agencia_postal","servico_postal","edificio_publico","atendimento"]
+
+  },
+  {
+    id: "banco-caixa-eletronico",
+    titulo: "Autoatendimento bancário",
+    imagem: "https://images.pexels.com/photos/36328523/pexels-photo-36328523.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Alec Adriano",
+    pagina: "https://www.pexels.com/photo/modern-atm-machine-in-quiet-bank-lobby-36328523/",
+    tiposLugar: ["banco","agencia_bancaria","financeiro","caixa_eletronico","servicos_financeiros"]
+  },
+  {
+    id: "restaurante-mesas",
+    titulo: "Salão de restaurante",
+    imagem: "https://images.pexels.com/photos/12835289/pexels-photo-12835289.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jonathan Cooper",
+    pagina: "https://www.pexels.com/photo/photo-of-a-dining-room-in-a-bar-12835289/",
+    tiposLugar: ["restaurante","bar","alimentacao","comercio","hospitalidade"]
+  },
+  {
+    id: "estacao-ferroviaria",
+    titulo: "Estação ferroviária",
+    imagem: "https://images.pexels.com/photos/18324737/pexels-photo-18324737.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 55%",
+    autor: "Emmanuel Codden",
+    pagina: "https://www.pexels.com/photo/platform-on-train-station-18324737/",
+    tiposLugar: ["trem","ferrovia","estacao","transporte_publico","mobilidade","terminal"]
+  },
+  {
+    id: "hotel-recepcao",
+    titulo: "Recepção de hotel",
+    imagem: "https://images.pexels.com/photos/14025913/pexels-photo-14025913.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Quang Nguyen Vinh",
+    pagina: "https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/",
+    tiposLugar: ["hotel","hospedagem","turismo","recepcao","comercio"]
+  },
+  {
+    id: "terminal-aeroporto",
+    titulo: "Terminal de aeroporto",
+    imagem: "https://images.pexels.com/photos/36376791/pexels-photo-36376791.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "David Gan",
+    pagina: "https://www.pexels.com/photo/serene-view-of-airport-terminal-interior-36376791/",
+    tiposLugar: ["aeroporto","aviacao","terminal","transporte_aereo","mobilidade"]
   }
 ] as const;
 
