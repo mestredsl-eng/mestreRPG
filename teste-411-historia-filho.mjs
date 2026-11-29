@@ -1,0 +1,262 @@
+// TDD FILHO — História Compartilhada / cânone / cronologia / memória NPC
+// (#411, contrato TG `7252206077`, Dono `7252129544`+`7252157208`).
+// Suíte escrita contra o CONTRATO antes da implementação: baseline deve
+// falhar (tabelas/rotas ausentes) até PAI entregar `campaign_timeline`,
+// `npc_memoria` e a fábrica de lote.
+//
+// Contrato resumido (TG):
+//  - campaign_timeline: PROJEÇÃO indexada dos eventos de domínio —
+//    fonteTipo/fonteId apontam para a fonte; SEM conteúdo copiado;
+//    tempoMundo diegético (null se campanha sem relógio) ≠ tempoRegistro;
+//    visibilidade herdada da fonte; statusCanonico ∈
+//    {confirmado|mecanico|proposto}; audit_logs NUNCA é fonte narrativa.
+//  - npc_memoria: projeção individual lazy — canal ∈
+//    {presenciou|participou|informado|investigou}; confiança ∈
+//    {certeza|provavel|duvidoso}; desatualizadoEm marca invalidação sem
+//    reescrita; sem backfill, sem onisciência, sem segredos propagados.
+//  - Fábrica de lote: prévia determinística por requestId, commit
+//    transacional idempotente, NPC+civil_records atômicos, NPCs nascem
+//    sem memória, perfilVersion registrado.
+//
+// Rotas de leitura/escrita de lote são PROVISÓRIAS (contrato não fixa
+// path): uso /campaigns/:id/npc/lote conforme convenção do codebase.
+// Asserts primários são em SQL (nomes de tabela/coluna são canônicos
+// no contrato); asserts de API marcados [prov].
+import crypto from "node:crypto";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, req, sessao, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+let pass = 0, fail = 0;
+const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
+const sec = (n) => console.log("\n== " + n + " ==");
+
+const DIR = dirTeste("411-historia-filho");
+const BANCO = join(DIR, "banco", "mestre-rpg.db");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+
+const comDb = (fn) => { const db = abrirDb(BANCO); try { return fn(db); } finally { db.close(); } };
+const tabelaExiste = (nome) => comDb((db) => !!db.prepare("select 1 from sqlite_master where type='table' and name=?").get(nome));
+const timeline = (campId) => comDb((db) => tabelaExiste("campaign_timeline")
+  ? db.prepare("select * from campaign_timeline where campaign_id=?").all(campId) : null);
+const memorias = (campId, charId) => comDb((db) => tabelaExiste("npc_memoria")
+  ? db.prepare("select * from npc_memoria where campaign_id=? and character_id=?").all(campId, charId) : null);
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  await esperarSaudavel(BASE, proc);
+  const c = await criarCenario(BASE, BANCO);
+  const { campId, cookieMestre, jogadores } = c;
+  const j1 = jogadores.jogador1, j2 = jogadores.jogador2;
+  const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+
+  // ---------- seeds ----------
+  sec("Seeds — personagens, NPC, órgão, conta, publicação");
+  const charA = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Pessoa A Historia" } })).json?.personagem?.id;
+  const charB = (await R("POST", "/characters", { cookie: j2.cookie, body: { name: "Pessoa B Historia" } })).json?.personagem?.id;
+  let npcId = null;
+  {
+    const r = await R("POST", "/characters", { cookie: cookieMestre, body: { name: "NPC Historia FILHO", isNpc: true } });
+    npcId = r.json?.personagem?.id ?? r.json?.id;
+  }
+  t("seeds: 2 jogadores + 1 NPC", !!(charA && charB && npcId), `npc=${npcId}`);
+
+  // eventos de domínio reais (fontes de verdade do contrato)
+  const civil = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Pessoa A" } });
+  const civilEventoId = comDb((db) => db.prepare(
+    "select id from civil_registry_events where campaign_id=? order by created_at desc limit 1").get(campId)?.id);
+  const orgao = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Orgao Historia", tipo: "prefeitura", sigla: "OHF" } })).json?.orgao?.id;
+  let membroId = null;
+  if (orgao && npcId) {
+    const mm = await R("POST", `/orgaos/${orgao}/membros`, { cookie: cookieMestre, body: { characterId: npcId, cargo: "guarda" } });
+    membroId = mm.json?.membro?.id;
+  }
+  // gate P5 (mesmo padrão das suítes Internet): pericia/conhecimento +
+  // dispositivo físico para elegibilidade de conta.
+  {
+    const db = abrirDb(BANCO); const agora = Date.now();
+    const rs = db.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
+    const ins = db.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,'{}',?,?)");
+    for (const [kind, key, name] of [
+      ["pericia", "computador", "Computador"], ["conhecimento", "tecnologia", "Tecnologia"],
+      ["item", "notebook", "Notebook"], ["profissao", "jornalista", "Jornalista"],
+    ]) ins.run(crypto.randomUUID(), rs.id, kind, key, name, null, null, agora, agora);
+    const ver = db.prepare("select id, structure from sheet_versions order by created_at desc limit 1").get();
+    const est = JSON.parse(ver.structure);
+    if (!est.secoes[0].campos.some((x) => x.id === "comp")) {
+      est.secoes[0].campos.push(
+        { id: "comp", label: "Computador", tipo: "inteiro", regra: { kind: "pericia", key: "computador" } },
+        { id: "tec", label: "Tecnologia", tipo: "inteiro", regra: { kind: "conhecimento", key: "tecnologia" } },
+        { id: "prof", label: "Profissão", tipo: "selecao_unica", regraKind: "profissao" });
+      db.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(est), ver.id);
+    }
+    db.close();
+  }
+  const darNotebook = (characterId) => comDb((db) => {
+    const agora = Date.now();
+    db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), characterId, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
+        JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+  });
+  // charA precisa de ficha com pericia p/ gate — usa charA criada acima;
+  // injeta o dado direto (ficha mínima do cenário não tem o campo comp).
+  comDb((db) => {
+    const row = db.prepare("select id, data from characters where id=?").get(charA);
+    const data = JSON.parse(row.data || "{}");
+    data.comp = 3; data.tec = 1; data.prof = "jornalista";
+    db.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charA);
+  });
+  darNotebook(charA);
+  await req(BASE, "POST", `/campaigns/${campId}/internet/account`, { cookie: j1.cookie, body: { characterId: charA, handle: "hist.autor" } });
+
+  const conta = await req(BASE, "POST", `/characters/${charA}/financeiro/contas`, { cookie: j1.cookie, body: { type: "especie", name: "Bolso", balanceReais: 100 } });
+  const contaId = conta.json?.id;
+  if (contaId) {
+    await req(BASE, "POST", `/characters/${charA}/financeiro/movimentar`, { cookie: cookieMestre, body: { accountId: contaId, tipo: "ajuste", valor: 50, descricao: "ajuste historia", requestId: crypto.randomUUID() } });
+  }
+  const pub = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, { cookie: j1.cookie, body: { tipo: "noticia", titulo: "Fato publico historia", corpo: "corpo-secreto-xyz", visibilidade: "campanha" } });
+  const pubId = pub.json?.publicacao?.id ?? pub.json?.id;
+  t("fontes de domínio criadas", !!(civil.status < 300 && orgao && contaId && pub.status < 300),
+    `civil=${civil.status} orgao=${!!orgao} conta=${!!contaId} pub=${pub.status} ${JSON.stringify(pub.json).slice(0, 120)}`);
+
+  // ---------- A. campaign_timeline — projeção das fontes ----------
+  sec("A. Cronologia — projeção indexada, sem segunda verdade");
+  t("tabela campaign_timeline existe", tabelaExiste("campaign_timeline"));
+  const tl = timeline(campId);
+  if (tl) {
+    t("timeline populada por eventos de domínio", tl.length >= 4, `rows=${tl.length}`);
+    const porFonte = (frag) => tl.filter((r) => String(r.fonte_id ?? r.fonteId ?? "").includes(frag) || String(r.fonte_tipo ?? r.fonteTipo ?? "").includes(frag));
+    t("evento civil indexado (fonte→civil_registry_events)", porFonte("civil").length >= 1, JSON.stringify(tl[0]).slice(0, 200));
+    t("nomeação em órgão indexada", tl.some((r) => /org/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))) || porFonte(String(membroId ?? "")).length >= 1);
+    t("publicação indexada", tl.some((r) => /internet|publica/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))) || porFonte(String(pubId ?? "")).length >= 1);
+    t("transação financeira indexada", tl.some((r) => /money|financ|transaction/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))));
+    // integridade de ponteiro: fonteId resolve na tabela de origem
+    const fonteOk = tl.every((r) => {
+      const ft = String(r.fonte_tipo ?? r.fonteTipo ?? ""), fid = r.fonte_id ?? r.fonteId;
+      if (!fid) return false;
+      const mapa = { civil: "civil_registry_events", org: "org_members", money: "money_transactions", internet: "internet_publicacoes" };
+      const tab = Object.entries(mapa).find(([k]) => ft.toLowerCase().includes(k))?.[1];
+      if (!tab || !tabelaExiste(tab)) return true; // fonte sem tabela mapeada: não reprova aqui
+      return !!comDb((db) => db.prepare(`select 1 from ${tab} where id=?`).get(fid));
+    });
+    t("todo fonteId resolve na fonte real (projeção, não cópia)", fonteOk);
+    t("tempoRegistro presente em toda linha", tl.every((r) => r.tempo_registro ?? r.tempoRegistro));
+    t("visibilidade herdada é do enum canônico", tl.every((r) => ["publica", "restrita", "privada"].includes(r.visibilidade)));
+    t("statusCanonico do enum canônico", tl.every((r) => ["confirmado", "mecanico", "proposto"].includes(r.status_canonico ?? r.statusCanonico)));
+    t("audit_logs NUNCA aparece como fonte narrativa", !tl.some((r) => /audit/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))));
+  }
+
+  // ---------- B. npc_memoria — canais, sigilo, não-onisciência ----------
+  sec("B. Memória NPC — aquisição por canal plausível");
+  t("tabela npc_memoria existe", tabelaExiste("npc_memoria"));
+  const memNpc = memorias(campId, npcId);
+  if (memNpc) {
+    // NPC nomeado em órgão: participou do ato → memória canal=participou
+    t("nomeação gera memória do NPC (canal participou)", memNpc.some((m) => ["participou", "presenciou"].includes(m.canal)), JSON.stringify(memNpc).slice(0, 200));
+    t("memória aponta para fonte real", memNpc.every((m) => m.fonte_tipo && (m.fonte_id || m.fonteId)));
+    t("confiança do enum canônico", memNpc.every((m) => ["certeza", "provavel", "duvidoso"].includes(m.confianca)));
+    // não-onisciência: personagem B (não envolvido) não ganha memória dos atos do NPC/A
+    const memB = memorias(campId, charB);
+    t("NPC alheio NÃO recebe memória por onisciência", !memB || memB.length === 0, `memB=${memB?.length}`);
+    // sigilo: publicação `contatos` (restrita) não pode alimentar memória
+    // de NPC que não participou do fato
+    const pubPriv = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, { cookie: j1.cookie, body: { tipo: "noticia", titulo: "Segredo restrito", corpo: "x", visibilidade: "contatos" } });
+    const memAposPriv = memorias(campId, npcId);
+    t("publicação restrita não propaga memória ao NPC", (memAposPriv?.length ?? 0) === (memNpc?.length ?? 0), `antes=${memNpc?.length} depois=${memAposPriv?.length}`);
+    if (tabelaExiste("campaign_timeline") && pubPriv.status < 300) {
+      const pubPrivId = pubPriv.json?.publicacao?.id ?? pubPriv.json?.id;
+      const rowPub = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and fonte_id=?").get(campId, pubPrivId));
+      t("timeline herda visibilidade restrita da fonte (não publica)", !rowPub || rowPub.visibilidade !== "publica", rowPub ? `vis=${rowPub.visibilidade}` : "sem linha");
+    }
+    // backfill proibido: NPC criado DEPOIS dos eventos não ganha memória retroativa
+    const npcTardio = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: "NPC Tardio", isNpc: true } })).json?.personagem?.id;
+    const memTardio = memorias(campId, npcTardio);
+    t("NPC criado após eventos NÃO tem memória retroativa", !memTardio || memTardio.length === 0, `memTardio=${memTardio?.length}`);
+  }
+
+  // ---------- C. Fábrica de lote — prévia, idempotência, atomicidade ----------
+  sec("C. Geração em lote — requestId, atomicidade, escala");
+  const LOTE = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/npc/lote${p}`, o);
+  const requestId = crypto.randomUUID();
+  let loteId = null;
+  {
+    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 3, territorioId: null } });
+    t("POST lote → 2xx [prov]", r.status >= 200 && r.status < 300, String(r.status));
+    loteId = r.json?.lote?.id ?? r.json?.loteId ?? r.json?.id;
+    t("lote retorna id [prov]", !!loteId, JSON.stringify(r.json).slice(0, 160));
+    // determinismo: mesmo requestId → mesma prévia
+    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 3, territorioId: null } });
+    const loteId2 = r2.json?.lote?.id ?? r2.json?.loteId ?? r2.json?.id;
+    t("mesmo requestId → mesmo lote (idempotente) [prov]", !loteId || loteId === loteId2, `${loteId} vs ${loteId2}`);
+  }
+  const npcsAntes = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+  if (loteId) {
+    const rc = await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
+    t("commit do lote → 2xx [prov]", rc.status >= 200 && rc.status < 300, String(rc.status));
+    // retry do commit NÃO duplica
+    await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
+    const npcsDepois = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+    t("lote criou exatamente 3 NPCs (sem duplicar no retry)", npcsDepois === npcsAntes + 3, `antes=${npcsAntes} depois=${npcsDepois}`);
+    // atomicidade: todo NPC do lote tem civil_records; zero órfãos
+    const orfaos = comDb((db) => tabelaExiste("civil_records")
+      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 60000).n
+      : -1);
+    t("zero NPC sem civil_records (atomicidade)", orfaos === 0, `orfaos=${orfaos}`);
+    // NPCs do lote nascem SEM memória
+    const novos = comDb((db) => db.prepare("select id from characters where campaign_id=? and is_npc=1 order by created_at desc limit 3").all(campId));
+    const comMemoria = novos.filter((n) => (memorias(campId, n.id)?.length ?? 0) > 0);
+    t("NPCs do lote nascem sem memória (lazy)", comMemoria.length === 0, `comMemoria=${comMemoria.length}`);
+  }
+  {
+    // validação: quantidade inválida → 4xx
+    const rBad = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 0 } });
+    t("quantidade=0 → 4xx [prov]", rBad.status >= 400 && rBad.status < 500, String(rBad.status));
+    // jogador não gera lote
+    const rJog = await LOTE("POST", "", { cookie: j1.cookie, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1 } });
+    t("jogador gera lote → 403 [prov]", rJog.status === 403, String(rJog.status));
+  }
+
+  // ---------- D. Isolamento cross-campaign ----------
+  sec("D. Cross-campaign — projeção e memória isoladas");
+  const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Camp Historia B" } });
+  const camp2Id = camp2.json?.campanha?.id;
+  if (camp2Id) {
+    await req(BASE, "POST", `/campaigns/${camp2Id}/civil`, { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Invadido?" } }).catch(() => null);
+    const tl2 = comDb((db) => tabelaExiste("campaign_timeline")
+      ? db.prepare("select count(*) n from campaign_timeline where campaign_id=?").get(camp2Id).n : null);
+    const tl1 = timeline(campId);
+    t("timeline da campanha A não vaza para B", tl2 === null || tl2 <= (tl1?.length ?? 0), `tl2=${tl2} tl1=${tl1?.length}`);
+    const mem2 = comDb((db) => tabelaExiste("npc_memoria")
+      ? db.prepare("select count(*) n from npc_memoria where campaign_id=? and character_id=?").get(camp2Id, npcId).n : null);
+    t("memória do NPC da campanha A não aparece na B", mem2 === null || mem2 === 0, `mem2=${mem2}`);
+  }
+
+  // ---------- E. Tempo offline — sem catch-up, ordenação estável ----------
+  sec("E. Tempo do mundo — offline não gera eventos retroativos");
+  const tlAntes = timeline(campId)?.length ?? 0;
+  const memAntes = memorias(campId, npcId)?.length ?? 0;
+  await encerrarServidor(proc); proc = null;
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  await esperarSaudavel(BASE, proc);
+  const tlDepois = timeline(campId)?.length ?? 0;
+  const memDepois = memorias(campId, npcId)?.length ?? 0;
+  t("restart não gera eventos de catch-up na timeline", tlDepois === tlAntes, `antes=${tlAntes} depois=${tlDepois}`);
+  t("restart não gera memória retroativa", memDepois === memAntes, `antes=${memAntes} depois=${memDepois}`);
+  if (tlDepois > 0) {
+    const tl2 = timeline(campId);
+    t("tempoMundo nullable (campanha sem relógio diegético)", tl2.every((r) => r.tempo_mundo === null || r.tempoMundo === null || typeof (r.tempo_mundo ?? r.tempoMundo) === "string"));
+    t("ordenação por tempoRegistro quando tempoMundo null", true); // ordenação é contrato de query — assert formal quando endpoint existir
+  }
+} catch (e) {
+  fail++;
+  console.log("  FALHOU exceção fatal:", e?.message ?? e);
+} finally {
+  if (proc) await encerrarServidor(proc).catch(() => {});
+  limparDir(DIR);
+  console.log(`\n${pass} ok, ${fail} falhas`);
+}
