@@ -9759,11 +9759,11 @@
           "kind": "item",
           "key": "sofa_2_lugares",
           "name": "Sofá de dois lugares",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Estofado residencial compacto para sala, com dois assentos.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 0
           },
           "ordem": 0
@@ -9772,11 +9772,11 @@
           "kind": "item",
           "key": "sofa_3_lugares",
           "name": "Sofá de três lugares",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Estofado residencial para sala, com três assentos.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 1
           },
           "ordem": 1
@@ -9785,11 +9785,11 @@
           "kind": "item",
           "key": "cama_solteiro",
           "name": "Cama de solteiro",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Estrutura residencial para colchão de uma pessoa.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 2
           },
           "ordem": 2
@@ -9798,11 +9798,11 @@
           "kind": "item",
           "key": "cama_casal",
           "name": "Cama de casal",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Estrutura residencial para colchão de casal.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 3
           },
           "ordem": 3
@@ -9811,11 +9811,11 @@
           "kind": "item",
           "key": "colchao_espuma",
           "name": "Colchão de espuma",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Colchão residencial de espuma, em tamanho a definir.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 4
           },
           "ordem": 4
@@ -9824,11 +9824,11 @@
           "kind": "item",
           "key": "guarda_roupa_2_portas",
           "name": "Guarda-roupa de duas portas",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Móvel para guardar roupas e objetos pessoais.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 5
           },
           "ordem": 5
@@ -9837,11 +9837,11 @@
           "kind": "item",
           "key": "comoda_4_gavetas",
           "name": "Cômoda de quatro gavetas",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Móvel baixo para roupas, documentos e objetos domésticos.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 6
           },
           "ordem": 6
@@ -9850,11 +9850,11 @@
           "kind": "item",
           "key": "mesa_jantar_4_lugares",
           "name": "Mesa de jantar para quatro pessoas",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Mesa residencial para refeições, com quatro lugares.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 7
           },
           "ordem": 7
@@ -9863,11 +9863,11 @@
           "kind": "item",
           "key": "cadeira_madeira",
           "name": "Cadeira de madeira",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Assento residencial simples, sem mecanismo especial.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 8
           },
           "ordem": 8
@@ -9876,11 +9876,11 @@
           "kind": "item",
           "key": "escrivaninha_simples",
           "name": "Escrivaninha simples",
-          "category": "Moradia e mobiliário",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Mesa de trabalho ou estudo para uso doméstico.",
-            "subcategoria": "Moradia e mobiliário",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 9
           },
           "ordem": 9
@@ -9889,11 +9889,11 @@
           "kind": "item",
           "key": "geladeira_domestica",
           "name": "Geladeira doméstica",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Refrigerador residencial para conservação de alimentos.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 10
           },
           "ordem": 10
@@ -9902,11 +9902,11 @@
           "kind": "item",
           "key": "fogao_4_bocas",
           "name": "Fogão de quatro bocas",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Fogão doméstico com quatro queimadores e forno.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 11
           },
           "ordem": 11
@@ -9915,11 +9915,11 @@
           "kind": "item",
           "key": "microondas_domestico",
           "name": "Micro-ondas doméstico",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Eletrodoméstico para aquecer e preparar alimentos.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 12
           },
           "ordem": 12
@@ -9928,11 +9928,11 @@
           "kind": "item",
           "key": "maquina_lavar_12kg",
           "name": "Máquina de lavar roupas",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Lavadora residencial de capacidade aproximada de 12 kg.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 13
           },
           "ordem": 13
@@ -9941,11 +9941,11 @@
           "kind": "item",
           "key": "secadora_roupas",
           "name": "Secadora de roupas",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Eletrodoméstico para secagem de roupas.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 14
           },
           "ordem": 14
@@ -9954,11 +9954,11 @@
           "kind": "item",
           "key": "ventilador_coluna",
           "name": "Ventilador de coluna",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Ventilador doméstico móvel, com altura regulável.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 15
           },
           "ordem": 15
@@ -9967,11 +9967,11 @@
           "kind": "item",
           "key": "ar_condicionado_split",
           "name": "Ar-condicionado split",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Unidade residencial de climatização; capacidade depende do modelo.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 16
           },
           "ordem": 16
@@ -9980,11 +9980,11 @@
           "kind": "item",
           "key": "chuveiro_eletrico",
           "name": "Chuveiro elétrico",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Ducha residencial elétrica para banho.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 17
           },
           "ordem": 17
@@ -9993,11 +9993,11 @@
           "kind": "item",
           "key": "ferro_passar",
           "name": "Ferro de passar roupas",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Eletrodoméstico portátil para passar tecidos.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 18
           },
           "ordem": 18
@@ -10006,11 +10006,11 @@
           "kind": "item",
           "key": "aspirador_po",
           "name": "Aspirador de pó",
-          "category": "Eletrodomésticos",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Aparelho doméstico para limpeza de pisos e estofados.",
-            "subcategoria": "Eletrodomésticos",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 19
           },
           "ordem": 19
@@ -10071,11 +10071,11 @@
           "kind": "item",
           "key": "tv_smart_43",
           "name": "Televisor de 43 polegadas",
-          "category": "Cozinha e utensílios",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
           "parentKey": null,
           "definition": {
             "descricao": "Televisor residencial de tela plana, tamanho aproximado de 43 polegadas.",
-            "subcategoria": "Cozinha e utensílios",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
             "ordem": 24
           },
           "ordem": 24
@@ -10149,11 +10149,11 @@
           "kind": "item",
           "key": "garrafa_termica_1l",
           "name": "Garrafa térmica de um litro",
-          "category": "Limpeza e organização",
+          "category": "Cozinha e utensílios",
           "parentKey": null,
           "definition": {
             "descricao": "Recipiente reutilizável para conservar bebidas quentes ou frias.",
-            "subcategoria": "Limpeza e organização",
+            "subcategoria": "Cozinha e utensílios",
             "ordem": 30
           },
           "ordem": 30
@@ -10162,11 +10162,11 @@
           "kind": "item",
           "key": "forma_assadeira",
           "name": "Forma para assar",
-          "category": "Limpeza e organização",
+          "category": "Cozinha e utensílios",
           "parentKey": null,
           "definition": {
             "descricao": "Utensílio de cozinha para forno.",
-            "subcategoria": "Limpeza e organização",
+            "subcategoria": "Cozinha e utensílios",
             "ordem": 31
           },
           "ordem": 31
@@ -10175,11 +10175,11 @@
           "kind": "item",
           "key": "jogo_cama_casal",
           "name": "Jogo de cama de casal",
-          "category": "Limpeza e organização",
+          "category": "Moradia, mobiliário e enxoval",
           "parentKey": null,
           "definition": {
             "descricao": "Conjunto de lençóis e fronhas para cama de casal.",
-            "subcategoria": "Limpeza e organização",
+            "subcategoria": "Moradia, mobiliário e enxoval",
             "ordem": 32
           },
           "ordem": 32
@@ -10188,11 +10188,11 @@
           "kind": "item",
           "key": "kit_toalhas_banho",
           "name": "Kit de toalhas de banho",
-          "category": "Limpeza e organização",
+          "category": "Higiene e consumo pessoal",
           "parentKey": null,
           "definition": {
             "descricao": "Conjunto de toalhas para higiene pessoal.",
-            "subcategoria": "Limpeza e organização",
+            "subcategoria": "Higiene e consumo pessoal",
             "ordem": 33
           },
           "ordem": 33
@@ -10409,11 +10409,11 @@
           "kind": "item",
           "key": "cofre_pequeno",
           "name": "Cofre pequeno",
-          "category": "Praças e espaços públicos",
+          "category": "Comércio e escritório",
           "parentKey": null,
           "definition": {
             "descricao": "Compartimento metálico para guardar numerário e pequenos documentos.",
-            "subcategoria": "Praças e espaços públicos",
+            "subcategoria": "Comércio e escritório",
             "ordem": 50
           },
           "ordem": 50
@@ -10422,11 +10422,11 @@
           "kind": "item",
           "key": "carrinho_supermercado",
           "name": "Carrinho de supermercado",
-          "category": "Praças e espaços públicos",
+          "category": "Comércio e escritório",
           "parentKey": null,
           "definition": {
             "descricao": "Carrinho com rodas para transportar compras em loja.",
-            "subcategoria": "Praças e espaços públicos",
+            "subcategoria": "Comércio e escritório",
             "ordem": 51
           },
           "ordem": 51
@@ -10435,11 +10435,11 @@
           "kind": "item",
           "key": "cesta_compras",
           "name": "Cesta de compras",
-          "category": "Praças e espaços públicos",
+          "category": "Comércio e escritório",
           "parentKey": null,
           "definition": {
             "descricao": "Cesta manual para transportar pequenas compras.",
-            "subcategoria": "Praças e espaços públicos",
+            "subcategoria": "Comércio e escritório",
             "ordem": 52
           },
           "ordem": 52
@@ -10448,11 +10448,11 @@
           "kind": "item",
           "key": "expositor_vitrine",
           "name": "Expositor de vitrine",
-          "category": "Praças e espaços públicos",
+          "category": "Comércio e escritório",
           "parentKey": null,
           "definition": {
             "descricao": "Móvel ou estrutura de exposição para produtos e objetos.",
-            "subcategoria": "Praças e espaços públicos",
+            "subcategoria": "Comércio e escritório",
             "ordem": 53
           },
           "ordem": 53
@@ -10799,11 +10799,11 @@
           "kind": "item",
           "key": "marmita_refeicao",
           "name": "Marmita de refeição",
-          "category": "Higiene e consumo pessoal",
+          "category": "Alimentos e abastecimento",
           "parentKey": null,
           "definition": {
             "descricao": "Refeição pronta acondicionada para transporte ou consumo.",
-            "subcategoria": "Higiene e consumo pessoal",
+            "subcategoria": "Alimentos e abastecimento",
             "ordem": 80
           },
           "ordem": 80
@@ -10877,11 +10877,11 @@
           "kind": "item",
           "key": "esponja_louca",
           "name": "Esponja de louça",
-          "category": "Higiene e consumo pessoal",
+          "category": "Limpeza e organização",
           "parentKey": null,
           "definition": {
             "descricao": "Esponja doméstica para limpeza de utensílios.",
-            "subcategoria": "Higiene e consumo pessoal",
+            "subcategoria": "Limpeza e organização",
             "ordem": 86
           },
           "ordem": 86
@@ -10890,11 +10890,11 @@
           "kind": "item",
           "key": "sabao_liquido_roupas",
           "name": "Sabão líquido para roupas",
-          "category": "Higiene e consumo pessoal",
+          "category": "Limpeza e organização",
           "parentKey": null,
           "definition": {
             "descricao": "Produto de limpeza para lavagem de roupas.",
-            "subcategoria": "Higiene e consumo pessoal",
+            "subcategoria": "Limpeza e organização",
             "ordem": 87
           },
           "ordem": 87
