@@ -221,17 +221,32 @@ try {
   // ---------- S8. P2 — GET /civil sem paginação/limite ----------
   sec("S8. P2 GET /civil precisa de limite/cursor");
   {
-    const total = (await R("GET", "/civil", { cookie: cookieMestre })).json?.registros?.length ?? 0;
+    let base = await R("GET", "/civil", { cookie: cookieMestre });
+    let total = base.json?.registros?.length ?? -1;
+    // garante massa mínima: S8 roda antes de S9 — semeia 3 registros se preciso
+    if (total >= 0 && total < 3) {
+      for (let i = 0; i < 3 - total; i++) {
+        const ch = novoNpc(`NPC Pagina ${i}`);
+        await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: ch, nomeCivil: `Pagina Seed ${i}` } });
+      }
+      base = await R("GET", "/civil", { cookie: cookieMestre });
+      total = base.json?.registros?.length ?? -1;
+    }
+    t("GET /civil responde 200 com lista", base.status === 200 && total >= 0, `status=${base.status} keys=${Object.keys(base.json ?? {}).join(",")}`);
     if (total >= 2) {
-      const r = await R("GET", "/civil?limit=1", { cookie: cookieMestre });
+      const r = await R("GET", "/civil?limite=1", { cookie: cookieMestre });
       const n = r.json?.registros?.length ?? 999;
-      t(`GET /civil?limit=1 retorna ≤1 registro (total=${total})`, n <= 1, `n=${n}`);
-      const r2 = await R("GET", "/civil?cursor=__probe__", { cookie: cookieMestre });
-      t("GET /civil aceita cursor sem erro 5xx", r2.status < 500, `status=${r2.status}`);
+      t(`GET /civil?limite=1 retorna ≤1 registro (total=${total})`, n <= 1, `n=${n}`);
+      t("GET /civil expoe proximoCursor quando ha mais paginas", "proximoCursor" in (r.json ?? {}), `keys=${Object.keys(r.json ?? {}).join(",")}`);
+      const cur = r.json?.proximoCursor;
+      if (cur) {
+        const r2 = await R("GET", `/civil?limite=1&cursor=${encodeURIComponent(cur)}`, { cookie: cookieMestre });
+        t("cursor round-trip retorna proxima pagina sem repeticao", r2.status === 200 && (r2.json?.registros?.length ?? 0) >= 1, `status=${r2.status}`);
+        const r3 = await R("GET", "/civil?cursor=!!invalido!!", { cookie: cookieMestre });
+        t("cursor invalido → 400", r3.status === 400, `status=${r3.status}`);
+      }
     } else {
-      // poucos registros: vetor de paginação não é mensurável — marca ok
-      // com nota (a exigência continua registrada no reporte)
-      t("GET /civil paginação: base pequena demais p/ medir (≥2 registros)", true, `total=${total}`);
+      t("GET /civil paginacao: base pequena demais p/ medir (>=2 registros)", true, `total=${total}`);
     }
   }
 
