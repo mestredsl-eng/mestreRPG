@@ -1265,8 +1265,11 @@ export const npcLotes = sqliteTable("npc_lotes", {
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
   status: text("status").notNull().default("confirmado"), // rascunho|confirmado|processando|pausado|concluido|cancelado|falhou
-  perfil: text("perfil").notNull(),
+  perfil: text("perfil").notNull(), // chave do catálogo NPC_PERFIS (versionado)
   perfilVersion: integer("perfil_version").notNull().default(1),
+  // versão de ficha publicada resolvida na criação — a geração usa
+  // ESTA estrutura (não a corrente no commit), reproduzível por versão
+  templateVersionId: text("template_version_id").references(() => sheetVersions.id, { onDelete: "set null" }),
   escopoJson: text("escopo_json", { mode: "json" }).notNull().default({}), // {territorios[], orgaos[]}
   seed: text("seed").notNull(),
   totalPlanejado: integer("total_planejado").notNull(),

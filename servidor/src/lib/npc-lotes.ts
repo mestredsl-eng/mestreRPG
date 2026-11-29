@@ -1,32 +1,43 @@
 // Fábrica de NPCs em lote (#411) — contrato TG 7252404297 + paths
-// canônicos: processamento em BLOCOTransacionais com checkpoint,
-// nunca uma tx única para o lote inteiro. Cada bloco = characters +
-// civil_records + civil_registry_events, tudo-ou-nada; cursorBloco/
-// cursorItem retomam sem refazer; chaveItem determinística dá
-// idempotência fina por item; requestId UNIQUE por campanha dá
-// idempotência grossa do lote.
-//
-// Geracao e DETERMINISTICA: mesmo (seed, indice, perfilVersion)
-// produz o mesmo nome/dados — prévia do POST é amostra real do que o
-// commit materializará. NPCs do lote nascem 'aprovada' (o lote
-// confirmado pelo mestre É a aprovação do grupo — não passam pelo
-// ciclo rascunho→edição da criação unitária) e SEM memória/fatos
-// retroativos (contrato §5: a história deles começa na criação).
+// canônicos + correções adversariais do Dono (7257232956):
+//  - ficha REAL: cada item resolve a versão de ficha gravada no lote,
+//    gera dados válidos contra estrutura+regras, valida estrito e
+//    sela pontos — nunca aprova ficha vazia (fail-closed já no POST);
+//  - escopo territorial/órgão é REJEITADO até o vínculo canônico ser
+//    adjudicado — validar-e-ignorar era proibido;
+//  - concorrência: claim CAS do lote + revalidação de status dentro
+//    de cada tx de bloco + re-check de item pendente (better-sqlite3
+//    serializa txs, mas os guards tornam a intenção explícita e à
+//    prova de driver futuro);
+//  - cancelamento revalidado por bloco: após 'cancelado' nenhum novo
+//    NPC nasce e o loop não reativa o lote;
+//  - limites server-side: quantidade/bloco com teto, itens criados em
+//    fatias, commit processa no máximo MAX_BLOCOS_POR_COMMIT blocos e
+//    devolve pausa/retomada real ('pausado' + cursor).
 import crypto from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, civilRecords, civilRegistryEvents,
-  memberships, npcLoteItens, npcLotes, publicOrgans, territories,
+  memberships, npcLoteItens, npcLotes, sheetTemplates, sheetVersions,
 } from "../db/schema.js";
+import { estruturaFichaSchema } from "./ficha.js";
+import { carregarRegrasSincrono } from "./regras.js";
+import { gerarFichaNpc } from "./npc-ficha.js";
+import { perfilConhecido } from "./npc-perfis.js";
 import { pontoFalha } from "./io.js";
 
 const db = getDb();
 
-// Tamanho de bloco quando o mestre omite blocoTamanho — valor medido
-// no benchmark oficial (#426): blocos de 500 tx são o ponto doce
-// (throughput estável, lock <2s). Exposto na resposta como efetivo.
+// Limites server-side (Dono): lote real é "cidade moderada" — o teto
+// comporta stress moderado sem permitir request gigante. Bloco de
+// 500 é o ponto medido no benchmark #426.
+export const MAX_QUANTIDADE = 10_000;
+export const MAX_BLOCO_TAMANHO = 500;
 export const BLOCO_TAMANHO_PADRAO = 500;
+export const MAX_BLOCOS_POR_COMMIT = 20;   // pausa/retomada real
+const FATIA_ITENS_CRIACAO = 2_000;          // itens não nascem numa tx única
+const LOCK_STALE_MS = 120_000;              // 'processando' órfão de crash
 
 const NOMES = [
   "Ana","Bruno","Carla","Diego","Elena","Fabio","Gabi","Hugo","Iris","Joao",
@@ -63,40 +74,59 @@ export function chaveItemDe(requestId: string, loteId: string, indice: number, p
     .digest("hex");
 }
 
-export interface EscopoLote { territorios?: string[]; orgaos?: string[] }
+export type ResultadoLote<T> = { ok: true; valor: T } | { ok: false; codigo: string };
 
 export interface CriarLoteInput {
   quantidade: number;
   perfil: string;
   perfilVersion?: number;
-  escopo?: EscopoLote;
+  escopo?: { territorios?: string[]; orgaos?: string[] };
   seed?: string;
   blocoTamanho?: number;
   requestId: string;
 }
 
-export type ResultadoLote<T> = { ok: true; valor: T } | { ok: false; codigo: string };
+export type LoteSerializado = typeof npcLotes.$inferSelect;
 
-function escopoValido(escopo: EscopoLote | undefined): boolean {
-  if (!escopo) return true;
-  const t = escopo.territorios ?? [], o = escopo.orgaos ?? [];
-  return t.every((x) => typeof x === "string" && x.length > 0 && x.length <= 80)
-    && o.every((x) => typeof x === "string" && x.length > 0 && x.length <= 80);
+/** Versão de ficha publicada que o lote vai usar: template default
+ *  ativo da campanha → currentVersionId. Fail-closed sem ela. */
+async function resolverVersaoFicha(cid: string) {
+  const [tpl] = await db.select().from(sheetTemplates)
+    .where(and(eq(sheetTemplates.campaignId, cid), eq(sheetTemplates.isActive, true), eq(sheetTemplates.isDefault, true)))
+    .limit(1);
+  if (!tpl?.currentVersionId) return null;
+  const [ver] = await db.select().from(sheetVersions).where(eq(sheetVersions.id, tpl.currentVersionId)).limit(1);
+  return ver ?? null;
 }
 
-/** Cria o lote confirmado + linhas de item pendentes (idempotente por
- *  requestId). Devolve o lote serializado + prévia determinística. */
+function estruturaDaVersao(ver: typeof sheetVersions.$inferSelect) {
+  const parse = estruturaFichaSchema.safeParse(ver.structure);
+  return parse.success ? parse.data : null;
+}
+
+/** Cria o lote confirmado + itens pendentes em fatias. Idempotente por
+ *  requestId; fail-closed na prévia (perfil desconhecido, ficha
+ *  indisponível ou geração que não valida → nada é gravado). */
 export async function criarLote(cid: string, userId: string, input: CriarLoteInput) {
   const requestId = input.requestId?.trim();
   if (!requestId || requestId.length > 120) return { ok: false as const, codigo: "request_id_invalido" };
-  if (!Number.isInteger(input.quantidade) || input.quantidade < 1) return { ok: false as const, codigo: "quantidade_invalida" };
-  const perfil = input.perfil?.trim();
-  if (!perfil || perfil.length > 60) return { ok: false as const, codigo: "perfil_invalido" };
-  const perfilVersion = input.perfilVersion ?? 1;
-  if (!Number.isInteger(perfilVersion) || perfilVersion < 1) return { ok: false as const, codigo: "perfil_version_invalida" };
-  if (!escopoValido(input.escopo)) return { ok: false as const, codigo: "escopo_invalido" };
+  if (!Number.isInteger(input.quantidade) || input.quantidade < 1 || input.quantidade > MAX_QUANTIDADE) {
+    return { ok: false as const, codigo: "quantidade_invalida" };
+  }
+  const perfil = input.perfil?.trim() ?? "";
+  const perfilCat = perfilConhecido(perfil);
+  if (!perfilCat) return { ok: false as const, codigo: "perfil_desconhecido" };
+  const perfilVersion = input.perfilVersion ?? perfilCat.versao;
+  if (perfilVersion !== perfilCat.versao) return { ok: false as const, codigo: "perfil_version_incompativel" };
+  // Dono: escopo territorial/órgão só entra quando o vínculo canônico
+  // for adjudicado — aceitar-e-ignorar é proibido. Qualquer escopo
+  // não-vazio é rejeitado até lá.
+  const escopoInformado = !!(input.escopo?.territorios?.length || input.escopo?.orgaos?.length);
+  if (escopoInformado) return { ok: false as const, codigo: "escopo_nao_suportado" };
   const blocoTamanho = input.blocoTamanho ?? BLOCO_TAMANHO_PADRAO;
-  if (!Number.isInteger(blocoTamanho) || blocoTamanho < 1) return { ok: false as const, codigo: "bloco_tamanho_invalido" };
+  if (!Number.isInteger(blocoTamanho) || blocoTamanho < 1 || blocoTamanho > MAX_BLOCO_TAMANHO) {
+    return { ok: false as const, codigo: "bloco_tamanho_invalido" };
+  }
   const seed = (input.seed?.trim() || requestId).slice(0, 80);
 
   // replay idempotente: requestId já usado nesta campanha → mesmo lote
@@ -104,45 +134,50 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
     .where(and(eq(npcLotes.campaignId, cid), eq(npcLotes.requestId, requestId))).limit(1);
   if (existente) return { ok: true as const, valor: { lote: existente, replay: true, previa: null } };
 
-  // escopo precisa apontar para território/órgão DESTA campanha
-  const escopo = input.escopo ?? {};
-  const terrIds = escopo.territorios ?? [], orgIds = escopo.orgaos ?? [];
-  if (terrIds.length) {
-    const rows = await db.select({ id: territories.id }).from(territories)
-      .where(and(eq(territories.campaignId, cid), inArray(territories.id, terrIds)));
-    if (rows.length !== new Set(terrIds).size) return { ok: false as const, codigo: "escopo_invalido" };
-  }
-  if (orgIds.length) {
-    const rows = await db.select({ id: publicOrgans.id }).from(publicOrgans)
-      .where(and(eq(publicOrgans.campaignId, cid), inArray(publicOrgans.id, orgIds)));
-    if (rows.length !== new Set(orgIds).size) return { ok: false as const, codigo: "escopo_invalido" };
-  }
+  // fail-closed na prévia: sem ficha publicada ou perfil que não gera
+  // ficha válida → o lote nem nasce.
+  const versao = await resolverVersaoFicha(cid);
+  const estrutura = versao ? estruturaDaVersao(versao) : null;
+  if (!versao || !estrutura) return { ok: false as const, codigo: "ficha_indisponivel" };
+  const regras = carregarRegrasSincrono(db, cid);
+  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null });
+  if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
   const loteId = crypto.randomUUID();
   db.transaction((tx) => {
     tx.insert(npcLotes).values({
       id: loteId, campaignId: cid, requestId, status: "confirmado",
-      perfil, perfilVersion, escopoJson: escopo, seed,
+      perfil, perfilVersion, templateVersionId: versao.id,
+      escopoJson: {}, seed,
       totalPlanejado: input.quantidade, blocoTamanho,
       criadoPor: userId, createdAt: agora, updatedAt: agora,
     }).run();
-    // itens pendentes — chaveItem precisa do loteId (ordem fixa do contrato)
-    const stmt = tx.insert(npcLoteItens);
-    for (let i = 0; i < input.quantidade; i++) {
-      stmt.values({
-        id: crypto.randomUUID(), loteId, indice: i,
-        chaveItem: chaveItemDe(requestId, loteId, i, perfilVersion, seed),
-        statusItem: "pendente", createdAt: agora,
-      }).run();
-    }
   });
+  // itens pendentes em fatias — nunca uma transação gigante
+  for (let ini = 0; ini < input.quantidade; ini += FATIA_ITENS_CRIACAO) {
+    const fim = Math.min(ini + FATIA_ITENS_CRIACAO, input.quantidade);
+    db.transaction((tx) => {
+      const stmt = tx.insert(npcLoteItens);
+      for (let i = ini; i < fim; i++) {
+        stmt.values({
+          id: crypto.randomUUID(), loteId, indice: i,
+          chaveItem: chaveItemDe(requestId, loteId, i, perfilVersion, seed),
+          statusItem: "pendente", createdAt: agora,
+        }).run();
+      }
+    });
+  }
   const [lote] = await db.select().from(npcLotes).where(eq(npcLotes.id, loteId)).limit(1);
   const amostra = Array.from({ length: Math.min(3, input.quantidade) }, (_, i) => nomeGerado(seed, i));
-  return { ok: true as const, valor: { lote: lote!, replay: false, previa: { amostra, estimativa: { total: input.quantidade, blocos: Math.ceil(input.quantidade / blocoTamanho), blocoTamanho } } } };
+  return {
+    ok: true as const,
+    valor: {
+      lote: lote!, replay: false,
+      previa: { amostra, estimativa: { total: input.quantidade, blocos: Math.ceil(input.quantidade / blocoTamanho), blocoTamanho } },
+    },
+  };
 }
-
-export type LoteSerializado = typeof npcLotes.$inferSelect;
 
 export async function obterLote(cid: string, loteId: string) {
   const [lote] = await db.select().from(npcLotes)
@@ -157,8 +192,7 @@ export async function listarLotes(cid: string) {
 }
 
 /** Membership "dona" dos NPCs do lote: a do criador quando ativa;
- *  fallback = primeira membership mestre da campanha. NPCs são
- *  propriedade do mestre (mesmo vínculo das criações unitárias). */
+ *  fallback = primeira membership mestre da campanha. */
 async function membershipParaNpc(cid: string, criadoPor: string | null) {
   if (criadoPor) {
     const [m] = await db.select().from(memberships)
@@ -172,49 +206,15 @@ async function membershipParaNpc(cid: string, criadoPor: string | null) {
   return m?.id ?? null;
 }
 
-/** Materializa UM item dentro da tx do bloco: characters + civil_records
- *  + evento civil + linha do item — tudo-ou-nada com o bloco. */
-function materializarItemNaTx(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  lote: typeof npcLotes.$inferSelect,
-  item: typeof npcLoteItens.$inferSelect,
-  membershipId: string,
-  agora: Date,
-) {
-  const nome = nomeGerado(lote.seed, item.indice);
-  const charId = crypto.randomUUID();
-  const civilId = crypto.randomUUID();
-  const eventoId = crypto.randomUUID();
-  tx.insert(characters).values({
-    id: charId, campaignId: lote.campaignId, membershipId,
-    templateVersionId: null, name: nome,
-    data: { perfil: lote.perfil, loteId: lote.id, indice: item.indice, seed: lote.seed },
-    overrides: {}, status: "aprovada", isNpc: true,
-    createdAt: agora, updatedAt: agora,
-  }).run();
-  tx.insert(civilRecords).values({
-    id: civilId, campaignId: lote.campaignId, characterId: charId,
-    nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
-    createdAt: agora, updatedAt: agora,
-  }).run();
-  tx.insert(civilRegistryEvents).values({
-    id: eventoId, campaignId: lote.campaignId, organId: null,
-    atorId: lote.criadoPor, characterId: charId,
-    acao: "civil.criar", entidade: "civil_record", entidadeId: civilId,
-    antes: null, depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
-    createdAt: agora,
-  }).run();
-  tx.update(npcLoteItens).set({
-    characterId: charId, civilRecordId: civilId,
-    statusItem: "materializado", erro: null, processadoEm: agora,
-  }).where(eq(npcLoteItens.id, item.id)).run();
-}
+class LoteAbortado extends Error {}
 
-/** Processa TODOS os blocos pendentes a partir do cursor. Idempotente:
- *  itens já materializados são pulados; commit repetido continua de
- *  onde parou. Falha de bloco → rollback do bloco + lote 'falhou',
- *  blocos anteriores permanecem íntegros. */
-export async function commitarLote(cid: string, loteId: string): Promise<ResultadoLote<{ lote: typeof npcLotes.$inferSelect; concluido: boolean }>> {
+/** Processa no máximo MAX_BLOCOS_POR_COMMIT blocos a partir do cursor.
+ *  Claim CAS do lote (um worker por vez; 'processando' órfão de crash
+ *  expira em LOCK_STALE_MS); dentro de cada tx de bloco o status do
+ *  lote e o pendente de cada item são revalidados — cancelamento entre
+ *  blocos aborta sem reativar, item já materializado por worker
+ *  concorrente é pulado. */
+export async function commitarLote(cid: string, loteId: string): Promise<ResultadoLote<{ lote: LoteSerializado; concluido: boolean; pausado: boolean }>> {
   const lote = await obterLote(cid, loteId);
   if (!lote) return { ok: false, codigo: "lote_inexistente" };
   if (lote.status === "concluido" || lote.status === "cancelado") {
@@ -223,64 +223,151 @@ export async function commitarLote(cid: string, loteId: string): Promise<Resulta
   const membershipId = await membershipParaNpc(cid, lote.criadoPor);
   if (!membershipId) return { ok: false, codigo: "sem_membership" };
 
-  let atual = lote;
-  for (;;) {
-    const inicio = atual.cursorBloco * atual.blocoTamanho;
-    const itens = await db.select().from(npcLoteItens)
-      .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")))
-      .orderBy(asc(npcLoteItens.indice))
-      .limit(atual.blocoTamanho);
-    if (!itens.length) break;
-    void inicio;
+  // claim CAS: confirmado|pausado|falhou direto; 'processando' só se
+  // o lock estiver stale (crash) — dois commits simultâneos: um vence.
+  const agoraClaim = new Date();
+  const staleAntes = new Date(agoraClaim.getTime() - LOCK_STALE_MS);
+  const claim = await db.update(npcLotes).set({ status: "processando", updatedAt: agoraClaim })
+    .where(and(
+      eq(npcLotes.id, lote.id), eq(npcLotes.campaignId, cid),
+      or(
+        inArray(npcLotes.status, ["confirmado", "pausado", "falhou"]),
+        and(eq(npcLotes.status, "processando"), lt(npcLotes.updatedAt, staleAntes)),
+      ),
+    )).run();
+  if (claim.changes === 0) {
+    const [atual] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
+    return { ok: false, codigo: atual?.status === "processando" ? "commit_em_andamento" : "transicao_invalida" };
+  }
 
+  // estrutura/regras resolvidas UMA vez por commit (o lote carrega a
+  // versão de ficha da criação — reproduzível mesmo se o template mudar)
+  const [ver] = lote.templateVersionId
+    ? await db.select().from(sheetVersions).where(eq(sheetVersions.id, lote.templateVersionId)).limit(1)
+    : [undefined];
+  const estrutura = ver ? estruturaDaVersao(ver) : null;
+  if (!estrutura) {
+    await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
+    return { ok: false, codigo: "ficha_indisponivel" };
+  }
+  const seloAutor = { id: lote.criadoPor ?? "sistema", nome: "Gerador de lote NPC" };
+
+  let blocos = 0;
+  let abortado: string | null = null;
+  for (;;) {
+    if (blocos >= MAX_BLOCOS_POR_COMMIT) break;
     const agora = new Date();
+    let processadosBloco = 0;
     try {
       db.transaction((tx) => {
-        for (const item of itens) materializarItemNaTx(tx, atual, item, membershipId, agora);
-        const processados = atual.processados + itens.length;
-        const concluido = processados >= atual.totalPlanejado;
-        tx.update(npcLotes).set({
-          status: concluido ? "concluido" : "processando",
-          cursorBloco: atual.cursorBloco + 1,
-          cursorItem: 0,
-          processados,
-          updatedAt: agora,
-        }).where(eq(npcLotes.id, lote.id)).run();
+        // revalidação DENTRO da tx: lote não pode estar cancelado/
+        // concluído — cancelamento entre blocos aborta aqui
+        const [loteTx] = tx.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1).all();
+        if (!loteTx || loteTx.status === "cancelado" || loteTx.status === "concluido") {
+          throw new LoteAbortado(loteTx?.status ?? "ausente");
+        }
+        // seleção de pendentes DENTRO da tx — worker concorrente que
+        // já commitou enxerga o estado novo e não duplica inserts
+        const itens = tx.select().from(npcLoteItens)
+          .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")))
+          .orderBy(asc(npcLoteItens.indice))
+          .limit(lote.blocoTamanho).all();
+        if (!itens.length) return;
+        const regrasTx = carregarRegrasSincrono(tx, cid);
+        for (const item of itens) {
+          // re-check por item: só materializa se ainda pendente
+          const [atual] = tx.select({ s: npcLoteItens.statusItem }).from(npcLoteItens)
+            .where(eq(npcLoteItens.id, item.id)).limit(1).all();
+          if (atual?.s !== "pendente") continue;
+          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor);
+          if (!dados) throw new LoteAbortado("perfil_incompativel");
+          const nome = nomeGerado(lote.seed, item.indice);
+          const charId = crypto.randomUUID();
+          const civilId = crypto.randomUUID();
+          tx.insert(characters).values({
+            id: charId, campaignId: cid, membershipId,
+            templateVersionId: lote.templateVersionId, name: nome,
+            data: dados, overrides: {}, status: "aprovada", isNpc: true,
+            createdAt: agora, updatedAt: agora,
+          }).run();
+          tx.insert(civilRecords).values({
+            id: civilId, campaignId: cid, characterId: charId,
+            nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
+            createdAt: agora, updatedAt: agora,
+          }).run();
+          tx.insert(civilRegistryEvents).values({
+            id: crypto.randomUUID(), campaignId: cid, organId: null,
+            atorId: lote.criadoPor, characterId: charId,
+            acao: "civil.criar", entidade: "civil_record", entidadeId: civilId,
+            antes: null, depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
+            createdAt: agora,
+          }).run();
+          tx.update(npcLoteItens).set({
+            characterId: charId, civilRecordId: civilId,
+            statusItem: "materializado", erro: null, processadoEm: agora,
+          }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
+          processadosBloco++;
+        }
+        if (processadosBloco > 0) {
+          tx.update(npcLotes).set({
+            cursorBloco: lote.cursorBloco + blocos + 1,
+            processados: sql`${npcLotes.processados} + ${processadosBloco}`,
+            updatedAt: agora,
+          }).where(eq(npcLotes.id, lote.id)).run();
+        }
       });
     } catch (e) {
-      const agora2 = new Date();
-      await db.update(npcLotes).set({ status: "falhou", updatedAt: agora2 })
-        .where(eq(npcLotes.id, lote.id));
+      if (e instanceof LoteAbortado) { abortado = e.message; break; }
+      await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
       return { ok: false, codigo: "falha_bloco" };
     }
-    // gancho de teste: falha injetada ENTRE blocos (após commit do bloco,
-    // antes do próximo) — one-shot via MESTRE_FALHA_FLAG, só NODE_ENV=test
+    if (processadosBloco === 0) break; // nada pendente neste bloco
+    blocos++;
+    // gancho de teste: falha injetada ENTRE blocos — one-shot, só test
     const restantes = await db.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
       .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")));
     if (Number(restantes[0]?.n ?? 0) > 0) {
       try { pontoFalha("npc-lote-bloco"); }
       catch {
-        await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() })
-          .where(eq(npcLotes.id, lote.id));
+        await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
         return { ok: false, codigo: "falha_bloco" };
       }
     }
-    const [prox] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
-    atual = prox!;
-    if (atual.status === "concluido") break;
   }
+
+  if (abortado === "cancelado" || abortado === "concluido") {
+    // status terminal já gravado pela tx/cancelamento — não reativar
+    return { ok: false, codigo: "transicao_invalida" };
+  }
+  if (abortado === "perfil_incompativel") {
+    await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() })
+      .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
+    return { ok: false, codigo: "perfil_incompativel" };
+  }
+  const pendentes = await db.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
+    .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")));
+  const restam = Number(pendentes[0]?.n ?? 0);
+  const statusFinal = restam > 0 ? "pausado" : "concluido";
+  // não sobrescreve terminal: cancelamento entre blocos já gravou o
+  // status correto — este UPDATE é condicional
+  await db.update(npcLotes).set({ status: statusFinal, updatedAt: new Date() })
+    .where(and(
+      eq(npcLotes.id, lote.id),
+      sql`${npcLotes.status} NOT IN ('cancelado','concluido')`,
+    )).run();
   const [final] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
-  return { ok: true, valor: { lote: final!, concluido: final!.status === "concluido" } };
+  return { ok: true, valor: { lote: final!, concluido: final!.status === "concluido", pausado: final!.status === "pausado" } };
 }
 
-export async function cancelarLote(cid: string, loteId: string): Promise<ResultadoLote<{ lote: typeof npcLotes.$inferSelect }>> {
+export async function cancelarLote(cid: string, loteId: string): Promise<ResultadoLote<{ lote: LoteSerializado }>> {
   const lote = await obterLote(cid, loteId);
   if (!lote) return { ok: false, codigo: "lote_inexistente" };
+  if (lote.status === "cancelado") return { ok: true, valor: { lote } }; // replay
   if (lote.status === "concluido") return { ok: false, codigo: "transicao_invalida" };
-  if (lote.status === "cancelado") return { ok: true, valor: { lote } }; // replay idempotente
-  const agora = new Date();
-  await db.update(npcLotes).set({ status: "cancelado", updatedAt: agora })
-    .where(eq(npcLotes.id, lote.id));
+  // CAS: só transiciona se ainda não terminal — um commit em andamento
+  // não consegue reverter para 'processando' depois (revalida por bloco)
+  await db.update(npcLotes).set({ status: "cancelado", updatedAt: new Date() })
+    .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} != 'concluido'`)).run();
   const [final] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
   return { ok: true, valor: { lote: final! } };
 }

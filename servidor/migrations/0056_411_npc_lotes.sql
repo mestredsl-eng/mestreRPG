@@ -5,6 +5,7 @@ CREATE TABLE `npc_lotes` (
 	`status` text DEFAULT 'confirmado' NOT NULL,
 	`perfil` text NOT NULL,
 	`perfil_version` integer DEFAULT 1 NOT NULL,
+	`template_version_id` text,
 	`escopo_json` text DEFAULT '{}' NOT NULL,
 	`seed` text NOT NULL,
 	`total_planejado` integer NOT NULL,
@@ -17,7 +18,8 @@ CREATE TABLE `npc_lotes` (
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade,
-	FOREIGN KEY (`criado_por`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE set null
+	FOREIGN KEY (`criado_por`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`template_version_id`) REFERENCES `sheet_versions`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `npc_lotes_request_idx` ON `npc_lotes` (`campaign_id`,`request_id`);--> statement-breakpoint
