@@ -214,7 +214,7 @@ try {
   const requestId = crypto.randomUUID();
   let loteId = null;
   {
-    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2 } });
+    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 10 } });
     t("POST lote → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json ?? {}).slice(0, 160)}`);
     loteId = r.json?.lote?.id ?? r.json?.loteId ?? r.json?.id;
     t("lote retorna id", !!loteId, JSON.stringify(r.json ?? {}).slice(0, 160));
@@ -223,8 +223,8 @@ try {
     // estado canônico persistido em npc_lotes
     const lb = loteDb(loteId);
     t("npc_lotes persiste requestId+status+totalPlanejado", !!lb && lb.request_id === requestId && lb.total_planejado === 5, JSON.stringify(lb).slice(0, 200));
-    t("npc_lotes: blocoTamanho configurável + perfilVersion + seed", !!lb && lb.bloco_tamanho === 2 && !!lb.perfil_version && !!lb.seed, JSON.stringify(lb).slice(0, 200));
-    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2 } });
+    t("npc_lotes: blocoTamanho configurável + perfilVersion + seed", !!lb && lb.bloco_tamanho === 10 && !!lb.perfil_version && !!lb.seed, JSON.stringify(lb).slice(0, 200));
+    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 10 } });
     const loteId2 = r2.json?.lote?.id ?? r2.json?.loteId ?? r2.json?.id;
     t("mesmo requestId → mesmo lote (idempotente) [prov]", !loteId || loteId === loteId2, `${loteId} vs ${loteId2}`);
     const dupReq = comDb((db) => tabelaExiste("npc_lotes")
@@ -259,27 +259,27 @@ try {
     t("NPCs do lote nascem sem memória (lazy)", comMemoria.length === 0, `comMemoria=${comMemoria.length}`);
   }
   {
-    // cancelamento: materializa ao menos 1 bloco → cancelar → estado
-    // explícito, materializados permanecem, nada novo criado
+    // cancelamento REAL: commit parcial via limiteBlocos → cancelar →
+    // materializados preservados, pendentes intactos, estado explícito
     const reqCanc = crypto.randomUUID();
-    const rc1 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqCanc, perfil: "cidadao", quantidade: 4, blocoTamanho: 1 } });
+    const rc1 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqCanc, perfil: "cidadao", quantidade: 25, blocoTamanho: 10 } });
     const loteCanc = rc1.json?.lote?.id ?? rc1.json?.loteId ?? rc1.json?.id;
     if (loteCanc) {
-      await LOTE("POST", `/${loteCanc}/commit`, { cookie: cookieMestre, body: {} });
+      const rParcial = await LOTE("POST", `/${loteCanc}/commit`, { cookie: cookieMestre, body: { limiteBlocos: 1 } });
+      const lbParcial = loteDb(loteCanc);
+      // contrato v3: limite atingido → 'pausado' explícito (ou processando)
+      t("commit parcial (limiteBlocos=1) → não concluido, 10 processados", ["processando", "pausado"].includes(lbParcial?.status) && lbParcial?.processados === 10 && rParcial.json?.concluido === false, `status=${lbParcial?.status} proc=${lbParcial?.processados} http=${rParcial.status}`);
       const npcsPreCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       const rCanc = await LOTE("POST", `/${loteCanc}/cancelar`, { cookie: cookieMestre, body: {} });
-      t("cancelar lote → resposta explícita [prov]", [200, 202, 409].includes(rCanc.status), String(rCanc.status));
-      const npcsPosCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      t("cancelar não apaga materializados", npcsPosCancel >= npcsPreCancel, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
-      const rEstadoCanc = await LOTE("GET", `/${loteCanc}`, { cookie: cookieMestre });
+      t("cancelar lote processando → 200", rCanc.status === 200, String(rCanc.status));
       const lbCanc = loteDb(loteCanc);
-      // se o commit foi síncrono até o fim, cancel retorna 409 e o lote
-      // permanece 'concluido' — ambos os desfechos preservam materializados
-      const cancelou = rCanc.status === 200 || rCanc.status === 202;
-      t("cancelar: estado final coerente com a resposta [prov]",
-        cancelou ? /cancel/i.test(String(lbCanc?.status ?? "")) : (lbCanc?.status === "concluido" || /cancel/i.test(String(lbCanc?.status ?? ""))),
-        `http=${rCanc.status} db=${lbCanc?.status}`);
-      t("materializados preservados, nada além do planejado", npcsPosCancel >= npcsPreCancel && npcsPosCancel <= npcsPreCancel + 4, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
+      t("cancelar: status='cancelado' no banco", lbCanc?.status === "cancelado", `db=${lbCanc?.status}`);
+      const npcsPosCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("cancelar não apaga materializados nem cria novos", npcsPosCancel === npcsPreCancel, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
+      const pendentes = comDb((db) => db.prepare("select count(*) n from npc_lote_itens where lote_id=? and status_item='pendente'").get(loteCanc)?.n);
+      t("itens pendentes preservados após cancelar", pendentes === 15, `pendentes=${pendentes}`);
+      const rRecommit = await LOTE("POST", `/${loteCanc}/commit`, { cookie: cookieMestre, body: {} });
+      t("commit em cancelado → 409", rRecommit.status === 409, String(rRecommit.status));
     }
     const rBad = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 0 } });
     t("quantidade=0 → 4xx [prov]", rBad.status >= 400 && rBad.status < 500, String(rBad.status));
@@ -291,9 +291,14 @@ try {
     const rPerf = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "inexistente", quantidade: 1 } });
     t("perfil fora do catálogo → 400 perfil_desconhecido", rPerf.status === 400 && /perfil_desconhecido/.test(JSON.stringify(rPerf.json)), `${rPerf.status} ${JSON.stringify(rPerf.json).slice(0, 120)}`);
     const rEsc = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, escopo: { territorios: ["x"] } } });
-    t("escopo territorial → 400 escopo_nao_suportado (fail-closed)", rEsc.status === 400 && /escopo_nao_suportado/.test(JSON.stringify(rEsc.json)), `${rEsc.status} ${JSON.stringify(rEsc.json).slice(0, 120)}`);
+    // fail-closed: território inexistente → territorio_invalido; se um
+    // dia o vínculo canônico existir, id real é aceito — ambos são
+    // rejeições corretas para id fabricado
+    t("escopo territorial inválido → 400 (fail-closed)", rEsc.status === 400 && /territorio_invalido|escopo_nao_suportado/.test(JSON.stringify(rEsc.json)), `${rEsc.status} ${JSON.stringify(rEsc.json).slice(0, 120)}`);
     const rVer = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, perfilVersion: 99 } });
     t("perfilVersion incompatível → 4xx", rVer.status >= 400 && rVer.status < 500, `${rVer.status} ${JSON.stringify(rVer.json).slice(0, 120)}`);
+    const rBloco = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, blocoTamanho: 2 } });
+    t("blocoTamanho fora de [10,1000] → 400 bloco_tamanho_invalido", rBloco.status === 400 && /bloco_tamanho_invalido/.test(JSON.stringify(rBloco.json)), `${rBloco.status} ${JSON.stringify(rBloco.json).slice(0, 120)}`);
     // NPCs de lote agora têm ficha real (templateVersionId) — gate D8
     // alcançável para perfis de ofício (P3-2 INTER resolvido)
     const npcLote = tabelaExiste("npc_lote_itens")
@@ -371,15 +376,15 @@ try {
   await esperarSaudavel(BASE, proc);
   {
     const reqF = crypto.randomUUID();
-    const rf = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqF, perfil: "cidadao", quantidade: 6, blocoTamanho: 2 } });
+    const rf = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqF, perfil: "cidadao", quantidade: 25, blocoTamanho: 10 } });
     const loteF = rf.json?.lote?.id ?? rf.json?.loteId ?? rf.json?.id;
     if (loteF) {
       const npcsPreF = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       writeFileSync(FLAG, "npc-lote-bloco"); // injeta falha no próximo bloco
       const rFalha = await LOTE("POST", `/${loteF}/commit`, { cookie: cookieMestre, body: {} });
       const npcsFalha = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      t("falha injetada observada (commit não conclui 6) [prov]",
-        rFalha.status >= 400 || npcsFalha < npcsPreF + 6, `status=${rFalha.status} npcs=${npcsFalha - npcsPreF}`);
+      t("falha injetada observada (commit não conclui 25) [prov]",
+        rFalha.status >= 400 || npcsFalha < npcsPreF + 25, `status=${rFalha.status} npcs=${npcsFalha - npcsPreF}`);
       // blocos anteriores permanecem íntegros; rollback só do bloco atual
       const orfaosF = comDb((db) => tabelaExiste("civil_records")
         ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.id in (select character_id from npc_lote_itens where lote_id=?) and cr.id is null").get(campId, loteF).n
@@ -388,19 +393,19 @@ try {
       // retomada: novo commit completa sem duplicar o já materializado
       const rRet = await commitAteTerminal(loteF, 10);
       const npcsRet = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      t("retomada conclui lote: exatamente +6 total", npcsRet === npcsPreF + 6, `pre=${npcsPreF} pos=${npcsRet}`);
+      t("retomada conclui lote: exatamente +25 total", npcsRet === npcsPreF + 25, `pre=${npcsPreF} pos=${npcsRet}`);
       // duplicatas reais = itens/character_ids repetidos (nome pode
       // colidir por desenho — espaço pequeno); assert por item
       const itensF = itensDb(loteF);
       const matF = itensF.filter((i) => i.status_item === "materializado");
       const charsF = new Set(matF.map((i) => i.character_id));
-      t("retomada: 6 itens materializados com character_ids distintos", matF.length === 6 && charsF.size === 6, `mat=${matF.length} distintos=${charsF.size}`);
+      t("retomada: 25 itens materializados com character_ids distintos", matF.length === 25 && charsF.size === 25, `mat=${matF.length} distintos=${charsF.size}`);
     }
   }
   // retomada pós-restart: estado do lote sobrevive a restart do servidor
   {
     const reqR = crypto.randomUUID();
-    const rr = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqR, perfil: "cidadao", quantidade: 2, blocoTamanho: 1 } });
+    const rr = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqR, perfil: "cidadao", quantidade: 12, blocoTamanho: 10 } });
     const loteR = rr.json?.lote?.id ?? rr.json?.loteId ?? rr.json?.id;
     if (loteR) {
       await encerrarServidor(proc); proc = null;
@@ -411,7 +416,7 @@ try {
       const npcsPreR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       await commitAteTerminal(loteR, 10);
       const npcsPosR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-      t("commit pós-restart funciona: +2 NPCs", npcsPosR === npcsPreR + 2, `pre=${npcsPreR} pos=${npcsPosR}`);
+      t("commit pós-restart funciona: +12 NPCs", npcsPosR === npcsPreR + 12, `pre=${npcsPreR} pos=${npcsPosR}`);
     }
   }
   // remoção normal (soft) de membership preserva NPC + registro civil
