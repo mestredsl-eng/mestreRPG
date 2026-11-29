@@ -3,6 +3,8 @@
 // unicidade (slug/cargo/pessoa), sucessão atômica, eventos e 404 uniforme.
 import crypto from "node:crypto";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import Database from "better-sqlite3";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
@@ -431,6 +433,121 @@ try {
   // limpeza: remove o filho tmp e o órgão tmp p/ não inflar contagens
   await R("DELETE", `/territorios/${tmpFilho}`, { cookie: cookieMestre });
   { const db = abrirDb(BANCO); db.prepare("delete from public_organs where id=?").run(orgaoTmp); db.close(); }
+
+  // ---------- P2b — backfill cargo legado + S2/S3 (Dono 7261497112) ----------
+  sec("P2b — migration 0059 cargo canônico (scratch) + S2 NPC não aprovado + S3 início futuro");
+
+  // (a) A migration é testada em SQLite descartável com esquema mínimo —
+  // o banco do servidor já migrado não permite re-exercitar o backfill.
+  const MIG_SQL = readFileSync(join(process.cwd(), "servidor/migrations/0059_411_cargo_legado_backfill.sql"), "utf8");
+  const MIG_STMTS = MIG_SQL.split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
+  const mkCargoDb = () => {
+    const d = new Database(":memory:");
+    d.exec("CREATE TABLE org_members(id TEXT PRIMARY KEY, campaign_id TEXT, organ_id TEXT, character_id TEXT, membership_id TEXT, cargo TEXT NOT NULL, inicio INTEGER NOT NULL, fim INTEGER, status TEXT NOT NULL DEFAULT 'ativo', created_at INTEGER, updated_at INTEGER)");
+    d.exec("CREATE TABLE audit_logs(id TEXT PRIMARY KEY, actor_id TEXT, campaign_id TEXT, guild_id TEXT, action TEXT, detail TEXT, created_at INTEGER)");
+    return d;
+  };
+  const seedCargo = (d, linhas) => {
+    const ins = d.prepare("INSERT INTO org_members(id,campaign_id,organ_id,character_id,cargo,inicio,status) VALUES(?,?,?,?,?,?,?)");
+    for (const l of linhas) ins.run(l.id, "c", l.organ, "ch" + l.id, l.cargo, 1, l.status ?? "ativo");
+  };
+  const runMig = (d) => { for (const s of MIG_STMTS) d.exec(s); };
+
+  { // sem colisão → normaliza tudo + auditoria antes→depois
+    const d = mkCargoDb();
+    seedCargo(d, [
+      { id: "a1", organ: "o1", cargo: "Prefeito" },
+      { id: "a2", organ: "o1", cargo: " Vice " },
+      { id: "a3", organ: "o2", cargo: "PREFEITO ", status: "exonerado" },
+      { id: "a4", organ: "o2", cargo: "substituto ", status: "ativo" },
+    ]);
+    runMig(d);
+    const cargos = d.prepare("SELECT id,cargo FROM org_members ORDER BY id").all();
+    t("backfill sem colisão: cargo canônico em todos os status", cargos.every((x, i) => x.cargo === ["prefeito", "vice", "prefeito", "substituto"][i]), JSON.stringify(cargos));
+    const audits = d.prepare("SELECT detail FROM audit_logs WHERE action='org_members.backfill_cargo_canonico'").all();
+    t("backfill auditável: 1 linha por correção com antes→depois", audits.length === 4
+      && audits.some((a) => a.detail.includes('"antes":"Prefeito"') && a.detail.includes('"depois":"prefeito"')), `audits=${audits.length}`);
+    d.close();
+  }
+  { // colisão legada → aborta fail-closed, ZERO mutação
+    const d = mkCargoDb();
+    seedCargo(d, [
+      { id: "b1", organ: "o1", cargo: "Prefeito" },
+      { id: "b2", organ: "o1", cargo: "prefeito" },
+      { id: "b3", organ: "o1", cargo: "PREFEITO ", status: "exonerado" },
+    ]);
+    let msg = "";
+    try { runMig(d); } catch (e) { msg = String(e.message); }
+    t("colisão legada → migration aborta com diagnóstico", /org_members_cargo_colisao_legado/.test(msg) && msg.includes("o1=prefeito"), msg);
+    const cargos = d.prepare("SELECT cargo FROM org_members ORDER BY id").all().map((x) => x.cargo);
+    t("colisão: nenhuma linha mutada (sem exoneração/mescla silenciosa)", cargos.join("|") === "Prefeito|prefeito|PREFEITO ", JSON.stringify(cargos));
+    t("colisão: zero auditoria gravada", d.prepare("SELECT count(*) n FROM audit_logs").get().n === 0);
+    d.close();
+  }
+  { // reservados ('vice'/'substituto') podem repetir canônico — sem colisão
+    const d = mkCargoDb();
+    seedCargo(d, [
+      { id: "c1", organ: "o1", cargo: "Vice" },
+      { id: "c2", organ: "o1", cargo: "vice " },
+      { id: "c3", organ: "o1", cargo: "SUBSTITUTO", status: "ativo" },
+    ]);
+    runMig(d);
+    const cargos = d.prepare("SELECT cargo FROM org_members ORDER BY id").all().map((x) => x.cargo);
+    t("cargos reservados duplicados canônicos NÃO colidem", cargos.join("|") === "vice|vice|substituto", JSON.stringify(cargos));
+    d.close();
+  }
+
+  // (b) S3 — início futuro rejeitado fail-closed na nomeação
+  {
+    const orgaoS3 = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Orgao S3", tipo: "outro" } })).json.orgao.id;
+    const futuro = Date.now() + 86400000;
+    const evAntes = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) c from civil_registry_events where campaign_id=?").get(campId).c; d.close(); return n; })();
+    r = await R("POST", `/orgaos/${orgaoS3}/membros`, { cookie: cookieMestre, body: { characterId: charJ1, membershipId: j1.membershipId, cargo: "ze", inicio: futuro } });
+    t("S3: inicio futuro → 422 inicio_futuro", r.status === 422 && r.json?.erro === "inicio_futuro", `${r.status} ${JSON.stringify(r.json)}`);
+    const evDepois = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) c from civil_registry_events where campaign_id=?").get(campId).c; d.close(); return n; })();
+    t("S3: rejeição não grava evento civil", evDepois === evAntes, `${evAntes}→${evDepois}`);
+    r = await R("POST", `/orgaos/${orgaoS3}/membros`, { cookie: cookieMestre, body: { characterId: charJ1, membershipId: j1.membershipId, cargo: "ze", inicio: Date.now() - 1000 } });
+    t("S3: inicio passado → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json)}`);
+    const agoraBorda = Date.now();
+    r = await R("POST", `/orgaos/${orgaoS3}/membros`, { cookie: cookieMestre, body: { characterId: charJ2, membershipId: j2.membershipId, cargo: "substituto", inicio: agoraBorda } });
+    t("S3: fronteira inicio≈agora → 201 (cargo reservado)", r.status === 201, `${r.status} ${JSON.stringify(r.json)}`);
+  }
+
+  // (c) S2 — NPC não aprovado invisível na projeção pública do diretório
+  {
+    const orgaoS2 = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Orgao S2", tipo: "outro" } })).json.orgao.id;
+    const statusNpc = ["rascunho", "aguardando_aprovacao", "devolvida", "bloqueada", "arquivado", "aprovada", "reaberta"];
+    const ids = {};
+    const agoraI = Date.now();
+    const dbS2 = abrirDb(BANCO);
+    for (const st of statusNpc) {
+      const cid2 = novoPersonagem(membMestre, `Npc ${st}`);
+      ids[st] = cid2;
+      dbS2.prepare("update characters set is_npc=1, status=? where id=?").run(st, cid2);
+      dbS2.prepare("insert into org_members (id,campaign_id,organ_id,character_id,membership_id,cargo,inicio,fim,status,created_at,updated_at) values (?,?,?,?,NULL,'vice',?,NULL,'ativo',?,?)")
+        .run(crypto.randomUUID(), campId, orgaoS2, cid2, agoraI, agoraI, agoraI);
+    }
+    // mandato com início futuro (legado/import) — não é ocupação vigente
+    const charFut = novoPersonagem(membMestre, "Npc Futuro");
+    dbS2.prepare("update characters set is_npc=1, status='aprovada' where id=?").run(charFut);
+    dbS2.prepare("insert into org_members (id,campaign_id,organ_id,character_id,membership_id,cargo,inicio,fim,status,created_at,updated_at) values (?,?,?,?,NULL,'substituto',?,NULL,'ativo',?,?)")
+      .run(crypto.randomUUID(), campId, orgaoS2, charFut, agoraI + 86400000, agoraI, agoraI);
+    dbS2.close();
+
+    r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: j1.cookie });
+    t("S2: jogador lê diretório do órgão", r.status === 200, String(r.status));
+    const visiveisPub = new Set((r.json.membros ?? []).map((m) => m.characterId));
+    for (const st of ["rascunho", "aguardando_aprovacao", "devolvida", "bloqueada", "arquivado"]) {
+      t(`S2: NPC '${st}' oculto do não-mestre`, !visiveisPub.has(ids[st]), `status=${st}`);
+    }
+    t("S2: NPC 'aprovada' visível ao não-mestre", visiveisPub.has(ids.aprovada));
+    t("S2: NPC 'reaberta' visível ao não-mestre", visiveisPub.has(ids.reaberta));
+    t("S2/S3: mandato inicio futuro oculto da projeção pública", !visiveisPub.has(charFut));
+    r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: cookieMestre });
+    const visiveisMestre = new Set((r.json.membros ?? []).map((m) => m.characterId));
+    t("S2: mestre vê TODOS os status (administração)", statusNpc.every((st) => visiveisMestre.has(ids[st])) && visiveisMestre.has(charFut),
+      JSON.stringify([...visiveisMestre].length));
+  }
 
   // ---------- Restore (domínio preservado, padrão internet) ----------
   sec("Restore — domínio civil sobrevive ao ciclo snapshot");

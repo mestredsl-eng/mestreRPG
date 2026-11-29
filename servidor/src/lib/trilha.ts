@@ -41,10 +41,13 @@ export function assertTrilhaBypassLimpo(sqlite: {
   const row = sqlite.prepare("SELECT bypass FROM trilha_controle WHERE id = 1").get() as
     | { bypass?: number | boolean }
     | undefined;
-  if (row && Number(row.bypass) !== 0) {
+  // P2 (TG 7261441300 / Dono 7261496678): linha ausente também é
+  // corrompido — sem ela o WHEN do trigger de DELETE avaliaria NULL e
+  // a proteção fail-open voltaria. Exige exatamente id=1 E bypass=0.
+  if (!row || Number(row.bypass) !== 0) {
     throw new Error(
-      "trilha_controle.bypass != 0 no boot — estado corrompido da trilha " +
-      "append-only; restaurar bypass=0 manualmente antes de subir o servidor",
+      "trilha_controle ausente ou bypass != 0 no boot — estado corrompido " +
+      "da trilha append-only; restaurar a linha singleton bypass=0 antes de subir o servidor",
     );
   }
 }

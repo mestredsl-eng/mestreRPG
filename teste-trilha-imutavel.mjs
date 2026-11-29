@@ -67,6 +67,16 @@ try {
   // evento semeado intacto após tentativas
   t("evento original preservado (acao/character_id)", eventos().some((e) => e.id === evId), "");
 
+  // ---------- Endurecimento P2 (TG 7261441300 / Dono 7261496678) ----------
+  sec("trilha_controle — a própria linha de controle é intocável");
+  msg = abortaTrilha(() => db.prepare("DELETE FROM trilha_controle WHERE id=1").run());
+  t("DELETE da linha de controle → trilha_controle_imutavel", /trilha_controle_imutavel/.test(msg ?? ""), msg);
+  msg = abortaTrilha(() => db.prepare("UPDATE trilha_controle SET bypass=5 WHERE id=1").run());
+  t("bypass fora de {0,1} → CHECK rejeita (flag anômala impossível)", msg !== null, msg ?? "passou");
+  msg = abortaTrilha(() => db.prepare("INSERT INTO trilha_controle (id,bypass) VALUES (2,0)").run());
+  t("segunda linha de controle → CHECK id=1 rejeita", msg !== null, msg ?? "passou");
+  t("linha de controle intacta", bypassAtual() === 0, `bypass=${bypassAtual()}`);
+
   // ---------- Bypass: só dentro de UMA tx ----------
   sec("Bypass — escopo de tx única");
   // UPDATE NUNCA tem bypass — mesmo com bypass=1 na tx, aborta
@@ -117,6 +127,23 @@ try {
   t("servidor aborta o boot com bypass=1", saida.code !== 0 && saida.code !== null && /trilha|bypass/i.test(saida.err ?? ""), JSON.stringify(saida).slice(0, 300));
   if (proc2.exitCode === null) { try { proc2.kill("SIGKILL"); } catch { } }
   db.prepare("UPDATE trilha_controle SET bypass=0 WHERE id=1").run();
+
+  // P2: linha de controle AUSENTE também é estado corrompido — o trigger
+  // impede o delete legítimo; para simular o estado (restore antigo,
+  // intervenção manual) é preciso removê-lo primeiro.
+  db.prepare("DROP TRIGGER trilha_controle_no_delete").run();
+  db.prepare("DELETE FROM trilha_controle WHERE id=1").run();
+  const PORTA3 = await portaLivre();
+  const proc3 = subirServidor(PORTA3, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  const saida3 = await new Promise((res) => {
+    const timer = setTimeout(() => res({ timeout: true }), 20000);
+    proc3.on("exit", (code) => { clearTimeout(timer); res({ code, err: proc3.mestreSaida?.err ?? "" }); });
+  });
+  t("servidor aborta o boot sem a linha singleton", saida3.code !== 0 && saida3.code !== null && /trilha/i.test(saida3.err ?? ""), JSON.stringify(saida3).slice(0, 300));
+  if (proc3.exitCode === null) { try { proc3.kill("SIGKILL"); } catch { } }
+  // repõe o estado são para não contaminar o finally
+  db.prepare("INSERT INTO trilha_controle (id,bypass) VALUES (1,0)").run();
+  db.prepare("CREATE TRIGGER trilha_controle_no_delete BEFORE DELETE ON trilha_controle BEGIN SELECT RAISE(ABORT, 'trilha_controle_imutavel'); END").run();
   db.close();
 
 } finally {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a518ba09-fe13-4605-9686-335cfa48a6e0",
+  "id": "d2e68ba9-9201-4cd1-a60a-fa51bd4215ce",
   "prevId": "e4c5fa9b-4f74-4e06-a799-1c5b71af184a",
   "tables": {
     "admin_principal": {
@@ -1524,6 +1524,45 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "civil_registry_events_organ_id_public_organs_id_fk": {
+          "name": "civil_registry_events_organ_id_public_organs_id_fk",
+          "tableFrom": "civil_registry_events",
+          "tableTo": "public_organs",
+          "columnsFrom": [
+            "organ_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "civil_registry_events_ator_id_users_id_fk": {
+          "name": "civil_registry_events_ator_id_users_id_fk",
+          "tableFrom": "civil_registry_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "ator_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "civil_registry_events_character_id_characters_id_fk": {
+          "name": "civil_registry_events_character_id_characters_id_fk",
+          "tableFrom": "civil_registry_events",
+          "tableTo": "characters",
+          "columnsFrom": [
+            "character_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -8608,31 +8647,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "trilha_controle": {
-      "name": "trilha_controle",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "bypass": {
-          "name": "bypass",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

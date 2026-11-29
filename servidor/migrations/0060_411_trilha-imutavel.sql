@@ -1,4 +1,4 @@
--- 0059_411_trilha-imutavel — P1-2 (#411, desenho corrigido TG+GerExec 7260932015)
+-- 0060_411_trilha-imutavel — P1-2 (#411, desenho corrigido TG+GerExec 7260932015)
 --
 -- Trilha civil append-only de verdade:
 --  1. trilha_controle: singleton (CHECK id=1) com flag bypass — lida por
@@ -17,7 +17,7 @@
 --     campanha — caminhos autorizados auditados).
 CREATE TABLE `trilha_controle` (
 	`id` integer PRIMARY KEY NOT NULL CHECK (`id` = 1),
-	`bypass` integer DEFAULT false NOT NULL
+	`bypass` integer DEFAULT false NOT NULL CHECK (`bypass` IN (0, 1))
 );
 --> statement-breakpoint
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
@@ -46,5 +46,8 @@ INSERT INTO `trilha_controle` (`id`, `bypass`) VALUES (1, false);--> statement-b
 CREATE TRIGGER `civil_events_no_update` BEFORE UPDATE ON `civil_registry_events`
 BEGIN SELECT RAISE(ABORT, 'trilha_imutavel'); END;--> statement-breakpoint
 CREATE TRIGGER `civil_events_no_delete` BEFORE DELETE ON `civil_registry_events`
-WHEN (SELECT `bypass` FROM `trilha_controle` WHERE `id` = 1) = 0
+WHEN COALESCE((SELECT `bypass` FROM `trilha_controle` WHERE `id` = 1), 0) = 0
 BEGIN SELECT RAISE(ABORT, 'trilha_imutavel'); END;
+--> statement-breakpoint
+CREATE TRIGGER `trilha_controle_no_delete` BEFORE DELETE ON `trilha_controle`
+BEGIN SELECT RAISE(ABORT, 'trilha_controle_imutavel'); END;
