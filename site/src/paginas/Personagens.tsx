@@ -441,6 +441,27 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
     if (proximo !== "internet") setItemVendaPendente(null);
   };
 
+  // UX-2 (#132): índice de seções da ficha — mobile-only via CSS.
+  // A ficha mede ~3 telas em 390px; o índice leva direto a cada
+  // região sem rolagem longa. O offset `top` acompanha a altura real
+  // do header .topo (que quebra linha no mobile) via ResizeObserver.
+  const [topoAltura, setTopoAltura] = useState(0);
+  useEffect(() => {
+    const topo = document.querySelector("header.topo");
+    if (!topo) return;
+    const medir = () => setTopoAltura(topo.getBoundingClientRect().height);
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(topo);
+    return () => ro.disconnect();
+  }, []);
+  const irParaSecao = (id: string) => {
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Mesmo padrão do A4 (#secao-patrimonio): foco SR sem re-scroll.
+    requestAnimationFrame(() => el?.focus({ preventScroll: true }));
+  };
+
   const arquivado = personagem.status === "arquivado";
   // Ficha aprovada/bloqueada/arquivada fica trancada para o jogador até o
   // mestre reabrir/restaurar; o mestre edita tudo que não está arquivado.
@@ -621,6 +642,19 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
         )}
       </section>
 
+      {/* UX-2 (#132): índice da ficha — visível só em ≤640px via CSS.
+          Só monta quando há regiões navegáveis (dono/mestre); leitor de
+          NPC revelado vê apenas Ficha+header e não precisa de índice. */}
+      {(souMestre || personagem.ehEu === true) && (
+        <nav className="ficha-indice" aria-label="Índice da ficha" style={{ top: topoAltura }}>
+          <span className="ficha-indice-rotulo">Ir para:</span>
+          <button type="button" className="secundario" onClick={() => irParaSecao("secao-ficha")}>Ficha</button>
+          <button type="button" className="secundario" onClick={() => irParaSecao("secao-modulos")}>Módulos</button>
+          <button type="button" className="secundario" onClick={() => irParaSecao("secao-patrimonio")}>Patrimônio</button>
+          <button type="button" className="secundario" onClick={() => irParaSecao("secao-extrato")}>Extrato XP</button>
+        </nav>
+      )}
+
       {confirmando === "excluir" && (
         <ModalConfirmar
           titulo="Excluir personagem"
@@ -663,7 +697,7 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
         />
       )}
 
-      <section className="cartao ficha-cartao">
+      <section className="cartao ficha-cartao" id="secao-ficha" tabIndex={-1}>
         <h3>Ficha</h3>
         {ficha?.pontos?.habilitado && (
           <div className="pontos-resumo">
@@ -739,7 +773,7 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
           dono do personagem ou mestre. Internet não aparece em
           arquivado (patrimônio congelado, sem comércio). */}
       {(souMestre || personagem.ehEu === true) && (
-        <section className="cartao">
+        <section className="cartao" id="secao-modulos" tabIndex={-1}>
           <div className="linha" role="group" aria-label="Módulos do personagem">
             <button
               className={modulo === "equipamento" ? "ativo" : "secundario"}
@@ -800,7 +834,9 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
       {/* Extrato de XP: somente mestre/dono — mesmo recorte do backend
           (GET /progressao). Leitor de NPC revelado não é dono e não vê. */}
       {(souMestre || personagem.ehEu === true) && (
-        <ExtratoXp characterId={personagem.id} />
+        <div id="secao-extrato" tabIndex={-1}>
+          <ExtratoXp characterId={personagem.id} />
+        </div>
       )}
     </>
   );

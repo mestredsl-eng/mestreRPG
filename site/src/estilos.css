@@ -2646,3 +2646,20 @@ textarea:focus-visible,
   .territorio-acoes { flex-wrap: wrap; }
   .territorio-no { flex-wrap: wrap; }
 }
+
+/* ---- #132 UX-2: índice da ficha no mobile ----
+   Ficha mede ~3,5 telas em 390px; o índice leva direto às regiões.
+   Só aparece em ≤640px; desktop inalterado. `top` vem inline do
+   componente (altura real do header .topo, que quebra linha). */
+.ficha-indice { display: none; }
+@media (max-width: 640px) {
+  .ficha-indice {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    position: sticky; z-index: 9;
+    margin: 0 -1rem; padding: 8px 1rem;
+    background: var(--fundo-input, #14161a);
+    border-bottom: 1px solid var(--borda, #2a2f3f);
+  }
+  .ficha-indice-rotulo { font-size: 12px; color: var(--texto-suave, #9aa0a6); }
+  .ficha-indice .secundario { padding: 4px 10px; font-size: 13px; }
+}
