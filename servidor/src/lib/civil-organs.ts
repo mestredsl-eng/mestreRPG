@@ -141,6 +141,48 @@ export function personagemDoUsuarioNaTx(
   return { isMestre: row.role === "mestre" };
 }
 
+// ---------- Titularidade do ocupante (P1-1, TG 7260852877) ----------
+
+/** Regra inequívoca validada DENTRO da tx de nomeação/sucessão:
+ *  - ocupante is_npc=false (personagem de jogador): membershipId é
+ *    OBRIGATÓRIO e deve ser exatamente characters.membershipId —
+ *    divergência ou ausência → 422 membership_incompativel. O
+ *    servidor compara com a ficha; o cliente nunca prova titularidade;
+ *  - ocupante is_npc=true: membershipId deve ser NULL — valor enviado
+ *    → 422 (NPC não tem conta; vínculo orgânico é characterId);
+ *  - membership resolvida precisa pertencer à campanha + status='ativo'
+ *    → 404 membership_inexistente (mantido).
+ *  Efeito colateral do contrato: podeVerHistoricoDoOrgao passa a ser
+ *  correto por construção — a linha só nasce com vínculo validado. */
+export function validarTitularidadeMembroNaTx(
+  tx: Tx, cid: string, characterId: string, membershipId: string | null | undefined,
+):
+  | { ok: true; membershipId: string | null; character: typeof characters.$inferSelect }
+  | { ok: false; status: number; codigo: string } {
+  const [char] = tx.select().from(characters)
+    .where(and(eq(characters.id, characterId), eq(characters.campaignId, cid)))
+    .limit(1).all();
+  if (!char || char.status === "arquivado") {
+    return { ok: false, status: 404, codigo: "personagem_inexistente" };
+  }
+  if (char.isNpc) {
+    if (membershipId != null) {
+      return { ok: false, status: 422, codigo: "membership_incompativel" };
+    }
+    return { ok: true, membershipId: null, character: char };
+  }
+  if (!membershipId || membershipId !== char.membershipId) {
+    return { ok: false, status: 422, codigo: "membership_incompativel" };
+  }
+  const [mem] = tx.select({ id: memberships.id }).from(memberships)
+    .where(and(
+      eq(memberships.id, membershipId), eq(memberships.campaignId, cid),
+      eq(memberships.status, "ativo"),
+    )).limit(1).all();
+  if (!mem) return { ok: false, status: 404, codigo: "membership_inexistente" };
+  return { ok: true, membershipId, character: char };
+}
+
 // ---------- Serialização civil (DP-civil) ----------
 
 /** Campos públicos do registro civil — nunca inclui dadosRestritos. */

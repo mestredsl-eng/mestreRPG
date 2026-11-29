@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import {
   CARGOS_RESERVADOS, membroCreateSchema, orgaoCreateSchema, orgaoPatchSchema,
-  registrarEventoCivil, sucessaoSchema,
+  registrarEventoCivil, sucessaoSchema, validarTitularidadeMembroNaTx,
 } from "../lib/civil-organs.js";
 
 const db = getDb();
@@ -207,20 +207,17 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
     .where(and(eq(publicOrgans.id, req.params.id), eq(publicOrgans.campaignId, cid)))
     .limit(1).all();
   if (!orgao) return erro(res, 404, "orgao_inexistente");
-  const [char] = db.select({ id: characters.id, status: characters.status }).from(characters)
-    .where(and(eq(characters.id, b.data.characterId), eq(characters.campaignId, cid)))
-    .limit(1).all();
-  if (!char || char.status === "arquivado") return erro(res, 404, "personagem_inexistente");
-  if (b.data.membershipId) {
-    const [mem] = db.select({ id: memberships.id }).from(memberships)
-      .where(and(eq(memberships.id, b.data.membershipId), eq(memberships.campaignId, cid),
-        eq(memberships.status, "ativo"))).limit(1).all();
-    if (!mem) return erro(res, 404, "membership_inexistente");
-  }
   const agora = new Date();
   const id = crypto.randomUUID();
   try {
     db.transaction((tx) => {
+      // P1-1 (TG 7260852877): titularidade validada DENTRO da tx —
+      // jogador exige membershipId = characters.membershipId; NPC
+      // exige NULL. Divergência → 422, nunca silencioso.
+      const titular = validarTitularidadeMembroNaTx(tx, cid, b.data.characterId, b.data.membershipId ?? null);
+      if (!titular.ok) {
+        throw Object.assign(new Error(titular.codigo), { status: titular.status });
+      }
       // re-check dentro da tx (índice parcial é a última linha):
       // cargo comum → um ativo por órgão; reservados podem repetir
       if (!CARGOS_RESERVADOS.has(b.data.cargo)) {
@@ -236,15 +233,15 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
           eq(orgMembers.status, "ativo"))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       tx.insert(orgMembers).values({
-        id, campaignId: cid, organId: orgao.id, characterId: b.data.characterId,
-        membershipId: b.data.membershipId ?? null, cargo: b.data.cargo,
+        id, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
+        membershipId: titular.membershipId, cargo: b.data.cargo,
         inicio: new Date(b.data.inicio ?? agora.getTime()), fim: null,
         status: "ativo", createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
-        campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
+        campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
         organId: orgao.id, acao: "orgao.nomear", entidade: "org_member", entidadeId: id,
-        depois: { cargo: b.data.cargo, membershipId: b.data.membershipId ?? null },
+        depois: { cargo: b.data.cargo, membershipId: titular.membershipId },
         // Ato institucional público que nomeia o próprio NPC — evidência
         // de exposição legítima (TG 7259841438 §2).
         memoria: { evidencia: "exposicao_publica" },
@@ -253,6 +250,7 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 409) return erro(res, 409, String((e as Error).message));
+    if (s === 422 || s === 404) return erro(res, s, String((e as Error).message));
     if (String((e as Error).message).includes("UNIQUE")) {
       return erro(res, 409, "vinculo_duplicado");
     }
@@ -272,20 +270,16 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
     .where(and(eq(publicOrgans.id, req.params.id), eq(publicOrgans.campaignId, cid)))
     .limit(1).all();
   if (!orgao) return erro(res, 404, "orgao_inexistente");
-  const [char] = db.select({ id: characters.id, status: characters.status }).from(characters)
-    .where(and(eq(characters.id, b.data.characterId), eq(characters.campaignId, cid)))
-    .limit(1).all();
-  if (!char || char.status === "arquivado") return erro(res, 404, "personagem_inexistente");
-  if (b.data.membershipId) {
-    const [mem] = db.select({ id: memberships.id }).from(memberships)
-      .where(and(eq(memberships.id, b.data.membershipId), eq(memberships.campaignId, cid),
-        eq(memberships.status, "ativo"))).limit(1).all();
-    if (!mem) return erro(res, 404, "membership_inexistente");
-  }
   const agora = new Date();
   const novoId = crypto.randomUUID();
   try {
     db.transaction((tx) => {
+      // P1-1 (TG 7260852877): mesma regra de titularidade do /membros,
+      // validada dentro da tx antes de fechar o mandato anterior.
+      const titular = validarTitularidadeMembroNaTx(tx, cid, b.data.characterId, b.data.membershipId ?? null);
+      if (!titular.ok) {
+        throw Object.assign(new Error(titular.codigo), { status: titular.status });
+      }
       // ocupante atual do cargo (se houver e não for cargo reservado)
       const [atual] = tx.select().from(orgMembers)
         .where(and(
@@ -313,13 +307,13 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
           eq(orgMembers.status, "ativo"))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       tx.insert(orgMembers).values({
-        id: novoId, campaignId: cid, organId: orgao.id, characterId: b.data.characterId,
-        membershipId: b.data.membershipId ?? null, cargo: b.data.cargo,
+        id: novoId, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
+        membershipId: titular.membershipId, cargo: b.data.cargo,
         inicio: agora, fim: null, status: "ativo",
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
-        campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
+        campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
         organId: orgao.id, acao: "orgao.sucessao", entidade: "org_member", entidadeId: novoId,
         depois: { cargo: b.data.cargo, substitui: atual?.id ?? null, motivo: b.data.motivo ?? null },
         memoria: { evidencia: "exposicao_publica" },
@@ -328,6 +322,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 409) return erro(res, 409, String((e as Error).message));
+    if (s === 422 || s === 404) return erro(res, s, String((e as Error).message));
     if (String((e as Error).message).includes("UNIQUE")) {
       return erro(res, 409, "vinculo_duplicado");
     }
