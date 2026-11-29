@@ -459,11 +459,21 @@ try {
     cookie: u.cookie, body: { status: "aguardando_aprovacao", data: { "8da47020": "policial", "f13e57cf": "Morena média" } },
   });
   t("submissão completa → 200", completaEsubmete.status === 200, `status=${completaEsubmete.status} ${JSON.stringify(completaEsubmete.json)?.slice(0, 150)}`);
-  // NPC aprovado não tem bypass: criação sem Profissão/Cor → 400
+  // NPC (ciclo Dono #411): nasce rascunho sem obrigatórios; a aprovação
+  // continua exigindo ficha completa — sem bypass.
   const npcIncompleto = await req(BASE, "POST", `/campaigns/${CAMP_ID}/characters`, {
     cookie: cookieMestre, body: { name: "NPC Incompleto", templateVersionId: verDumpId, isNpc: true, data: {} },
   });
-  t("NPC sem obrigatório → 400 (sem bypass)", npcIncompleto.status === 400, `status=${npcIncompleto.status}`);
+  const idNpcInc = npcIncompleto.json?.personagem?.id ?? npcIncompleto.json?.id;
+  t("NPC sem obrigatório → criado rascunho (ciclo #411)", npcIncompleto.status === 201 && !!idNpcInc, `status=${npcIncompleto.status}`);
+  const aprovaInc = await req(BASE, "PATCH", `/campaigns/${CAMP_ID}/characters/${idNpcInc}`, {
+    cookie: cookieMestre, body: { status: "aprovada" },
+  });
+  t("aprovação de NPC incompleto → 400 (sem bypass)", aprovaInc.status === 400, `status=${aprovaInc.status}`);
+  const completaNpc = await req(BASE, "PATCH", `/campaigns/${CAMP_ID}/characters/${idNpcInc}`, {
+    cookie: cookieMestre, body: { status: "aprovada", data: DADOS_DUMP },
+  });
+  t("NPC completado → aprovação 200", completaNpc.status === 200, `status=${completaNpc.status} ${JSON.stringify(completaNpc.json?.erro ?? "")}`);
   // ficha legada aprovada incompleta: PATCH neutro NÃO é bloqueado
   {
     const w = abrirDb(BANCO); const agora = Date.now();
@@ -518,12 +528,18 @@ try {
     "arr-lista": ["alfa"], "arr-multi": ["x"], "arr-nivel": [{ key: "coragem", nivel: 2 }],
     "arr-tab": [{ qtd: 1 }], "arr-num": 0, "arr-check": false,
   };
-  // NPC (nasce aprovada, validação estrita): [] em qualquer array → 400
+  // NPC (ciclo Dono #411): nasce rascunho SEM validação estrita no POST;
+  // [] em qualquer array → a rejeição estrita acontece na aprovação.
   const npcArraysVazios = await req(BASE, "POST", `/campaigns/${CAMP_ID}/characters`, {
     cookie: cookieMestre, body: { name: "NPC Arrays Vazios", templateVersionId: verArrId, isNpc: true,
       data: { "arr-lista": [], "arr-multi": [], "arr-nivel": [], "arr-tab": [], "arr-num": 0, "arr-check": false } },
   });
-  t("NPC com [] nos 4 tipos-array → 400", npcArraysVazios.status === 400, `status=${npcArraysVazios.status}`);
+  const idNpcVazios = npcArraysVazios.json?.personagem?.id ?? npcArraysVazios.json?.id;
+  t("NPC com [] → criado como rascunho (sem bypass no POST)", npcArraysVazios.status === 201 && !!idNpcVazios, `status=${npcArraysVazios.status}`);
+  const aprovaVazios = await req(BASE, "PATCH", `/campaigns/${CAMP_ID}/characters/${idNpcVazios}`, {
+    cookie: cookieMestre, body: { status: "aprovada" },
+  });
+  t("aprovação de NPC com [] → 400 (estrito na transição)", aprovaVazios.status === 400, `status=${aprovaVazios.status}`);
   // controle: mesmos campos com valores válidos (inclui 0 e false) → criado
   const npcArraysOk = await req(BASE, "POST", `/campaigns/${CAMP_ID}/characters`, {
     cookie: cookieMestre, body: { name: "NPC Arrays OK", templateVersionId: verArrId, isNpc: true, data: DADOS_ARR },
@@ -531,6 +547,10 @@ try {
   const idNpcArr = npcArraysOk.json?.personagem?.id ?? npcArraysOk.json?.id;
   t("NPC com arrays válidos + 0/false → criado (0/false não são vazio)",
     (npcArraysOk.status === 200 || npcArraysOk.status === 201) && !!idNpcArr, `status=${npcArraysOk.status}`);
+  const aprovaArr = await req(BASE, "PATCH", `/campaigns/${CAMP_ID}/characters/${idNpcArr}`, {
+    cookie: cookieMestre, body: { status: "aprovada" },
+  });
+  t("aprovação de NPC com arrays válidos → 200 + selo", aprovaArr.status === 200, `status=${aprovaArr.status} ${JSON.stringify(aprovaArr.json?.erro ?? "")}`);
   // submissão: rascunho criado com arr-lista=[] (criação permissiva grava [])
   // → submit → 400 citando o campo. PATCH [] explícito já é barrado antes.
   const rascArr = await req(BASE, "POST", `/campaigns/${CAMP_ID}/characters`, {

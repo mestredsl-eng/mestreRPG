@@ -82,23 +82,28 @@ await apiM("POST", `/api/characters/${id2}/pontos`, { acao: "conceder", quantida
 ok("3. bônus independentes (5 vs 3)", (await bonusDe(id1)) === 5 && (await bonusDe(id2)) === 3,
   `${await bonusDe(id1)} vs ${await bonusDe(id2)}`);
 
-// ---------- 14/4) NPC nasce aprovado+selado (antecipado p/ reuso) ----------
+// ---------- 14/4) NPC nasce rascunho; aprovação sela (ciclo Dono #411) ----------
 const npc = await apiM("POST", `/api/campaigns/${CID}/characters`, { name: "NPC Bruto", templateVersionId: VER, isNpc: true });
 ok("14. NPC criado", npc.status === 201, `status=${npc.status}`);
 const idNpc = npc.json?.personagem?.id;
 let fNpc = await ficha(idNpc, apiM);
-ok("NPC nasce aprovado", npc.json?.personagem?.status === "aprovada", `status=${npc.json?.personagem?.status}`);
+ok("NPC nasce rascunho (ciclo #411)", npc.json?.personagem?.status === "rascunho", `status=${npc.json?.personagem?.status}`);
 ok("NPC isNpc=true", npc.json?.personagem?.isNpc === true);
-ok("NPC nasce com pontos selados", fNpc.ficha?.pontosBonus?.selado === true);
+ok("NPC rascunho NÃO tem pontos selados", fNpc.ficha?.pontosBonus?.selado === false);
 
 // Jogador não pode nem abrir NPC (não é dono nem mestre)
 r = await apiJ("GET", `/api/characters/${idNpc}`);
 ok("15. jogador sem acesso ao NPC", r.status === 403, `status=${r.status}`);
 r = await apiJ("PATCH", `/api/characters/${idNpc}`, { data: { [CAMPO_NARR]: "invadido" } });
 ok("jogador não edita NPC", r.status === 403, `status=${r.status}`);
-// Mestre edita NPC livremente
+// Mestre edita NPC livremente (rascunho)
 r = await apiM("PATCH", `/api/characters/${idNpc}`, { data: { [CAMPO_NARR]: "Bruto da região", [CAMPO_PONTOS]: 2 } });
-ok("16. mestre edita NPC", r.status === 200, `status=${r.status} ${JSON.stringify(r.json?.erro ?? "")}`);
+ok("16. mestre edita NPC rascunho", r.status === 200, `status=${r.status} ${JSON.stringify(r.json?.erro ?? "")}`);
+// Aprovação do NPC: validação estrita + selo de pontos (mesma esteira do PATCH)
+r = await apiM("PATCH", `/api/characters/${idNpc}`, { status: "aprovada" });
+ok("mestre aprova NPC → 200", r.status === 200, `status=${r.status} ${JSON.stringify(r.json?.erro ?? "")}`);
+fNpc = await ficha(idNpc, apiM);
+ok("NPC aprovado fica selado", fNpc.ficha?.pontosBonus?.selado === true);
 
 // Jogador não pode criar NPC
 r = await apiJ("POST", `/api/campaigns/${CID}/characters`, { name: "NPC fake", templateVersionId: VER, isNpc: true });

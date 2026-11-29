@@ -52,6 +52,10 @@ try {
   });
   const IDNPC = npc.json?.personagem?.id;
   t("NPC criado", npc.status === 201 && !!IDNPC, JSON.stringify(npc.json).slice(0, 160));
+  // Ciclo Dono #411: NPC nasce rascunho — aprovação é pré-requisito
+  // para a ficha revelada ter efeito público.
+  const aprovNpc = await req(BASE, "PATCH", `/characters/${IDNPC}`, { cookie: M, body: { status: "aprovada" } });
+  t("NPC aprovado", aprovNpc.status === 200, `status=${aprovNpc.status} ${JSON.stringify(aprovNpc.json).slice(0, 120)}`);
   const rev = await req(BASE, "POST", `/characters/${IDNPC}/npc-visibilidade`, { cookie: M, body: { visivel: true } });
   t("ficha do NPC revelada", rev.status === 200);
 
