@@ -509,6 +509,9 @@ export async function commitarLote(
             campaignId: cid, atorId: lote.criadoPor, characterId: charId,
             acao: "civil.criar", entidade: "civil_record", entidadeId: civilId,
             depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
+            // Registro de lote nasce formal 'ativo' — declarado
+            // explicitamente (TG 7259841438 §1, checklist call sites).
+            situacaoRegistro: { antes: null, depois: "ativo" },
           });
           const casItem = tx.update(npcLoteItens).set({
             characterId: charId, civilRecordId: civilId,

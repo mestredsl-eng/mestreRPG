@@ -180,6 +180,18 @@ try {
   r = await R("GET", `/npcs/${nps[1].character_id}/memoria`, { cookie: cookieMestre });
   t("NPC 2 (não nomeado, sem atos) segue sem memória", r.status === 200 && r.json?.memoria?.length === 0, JSON.stringify(r.json).slice(0, 160));
 
+  // Ato orgânico sobre OUTRA pessoa não cria memória em NPC nenhum
+  r = await R("POST", `/orgaos/${orgaoId}/membros`, {
+    cookie: cookieMestre, body: { characterId: pj1, cargo: "escrivão" },
+  });
+  t("nomeação do PJ (não-NPC) no mesmo órgão → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  for (const [i, npc] of nps.entries()) {
+    r = await R("GET", `/npcs/${npc.character_id}/memoria`, { cookie: cookieMestre });
+    const esperado = i === 0 ? 1 : 0;
+    t(`nomeação de terceiro não altera memória do NPC ${i + 1} (segue ${esperado})`,
+      r.status === 200 && r.json?.memoria?.length === esperado, JSON.stringify(r.json).slice(0, 160));
+  }
+
   // PJ comum NÃO tem memória — rota é NPC-only (404 uniforme, TG §4)
   r = await R("GET", `/npcs/${pj1}/memoria`, { cookie: cookieMestre });
   t("PJ titular de civil.criar → 404 (memória é só de NPC)", r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
@@ -192,9 +204,9 @@ try {
   sec("Pendência não promove — edição de registro_pendente segue proposto/restrita (Dono 7259707450 P1-1)");
   // pj1 segue 'registro_pendente' — toda edição sem validação formal
   // continua proposto/restrita; só a transição formal a promove.
-  const ultimoAlterar = () => comDb(BANCO, (db) => db.prepare(
-    "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at desc, rowid desc limit 1",
-  ).get(campId, civilId)?.id);
+  const ultimoEventoCivil = () => comDb(BANCO, (db) => db.prepare(
+    "select id, acao from civil_registry_events where campaign_id=? and entidade_id=? and acao in ('civil.alterar','civil.validar') order by created_at desc, rowid desc limit 1",
+  ).get(campId, civilId));
   const linhaTimeline = async (evId) => {
     const resp = await R("GET", `/timeline?entidadeId=${civilId}`, { cookie: cookieMestre });
     return resp.json?.itens?.find((i) => i.fonteId === evId) ?? null;
@@ -202,27 +214,27 @@ try {
   // titular muda SÓ nomeSocial (depois nem carrega situacao)
   r = await R("PATCH", `/civil/${civilId}`, { cookie: j1.cookie, body: { nomeSocial: "Nome Social X" } });
   t("titular PATCH nomeSocial em registro pendente → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  let lin = await linhaTimeline(ultimoAlterar());
+  let lin = await linhaTimeline(ultimoEventoCivil()?.id);
   t("titular edita pendente → civil.alterar proposto/restrita",
     !!lin && lin.statusCanonico === "proposto" && lin.visibilidade === "restrita",
     JSON.stringify(lin).slice(0, 200));
   // mestre muda campo público SEM validar (situacao herdada = pendente)
   r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { nacionalidade: "Nação Qualquer" } });
   t("mestre PATCH campo público sem validar → 200", r.status === 200, `${r.status}`);
-  lin = await linhaTimeline(ultimoAlterar());
+  lin = await linhaTimeline(ultimoEventoCivil()?.id);
   t("mestre edita pendente sem validar → proposto/restrita",
     !!lin && lin.statusCanonico === "proposto" && lin.visibilidade === "restrita",
     JSON.stringify(lin).slice(0, 200));
   // validação formal: pendente → ativo é o ÚNICO caminho de promoção
   r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { situacao: "ativo" } });
   t("mestre valida formalmente (situacao=ativo) → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  lin = await linhaTimeline(ultimoAlterar());
-  t("promoção pendente→ativo → civil.alterar confirmado/publica",
-    !!lin && lin.statusCanonico === "confirmado" && lin.visibilidade === "publica",
-    JSON.stringify(lin).slice(0, 200));
+  lin = await linhaTimeline(ultimoEventoCivil()?.id);
+  t("promoção pendente→ativo → civil.validar confirmado/publica (TG 7259841438)",
+    !!lin && lin.statusCanonico === "confirmado" && lin.visibilidade === "publica" && ultimoEventoCivil()?.acao === "civil.validar",
+    JSON.stringify({ lin, acao: ultimoEventoCivil()?.acao }));
   // após validação, edição comum volta a ser pública
   r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { nomeSocial: "Nome Social Y" } });
-  lin = await linhaTimeline(ultimoAlterar());
+  lin = await linhaTimeline(ultimoEventoCivil()?.id);
   t("pós-validação, edição comum → confirmado/publica",
     !!lin && lin.statusCanonico === "confirmado" && lin.visibilidade === "publica",
     JSON.stringify(lin).slice(0, 200));
@@ -330,6 +342,13 @@ try {
   const out1 = JSON.parse(b1.stdout);
   const tlCamp = comDb(BANCO, (db) => db.prepare("select count(*) n from campaign_timeline where campaign_id=?").get(campId).n);
   t("CLI reporta escopo da campanha + contagens antes/depois", out1.campanhaId === campId && out1.depois.campaign_timeline === tlCamp, `depois=${JSON.stringify(out1.depois)} tlCamp=${tlCamp}`);
+  // civil.validar sobrevive ao backfill com tipo e classificação (TG §3)
+  const tlValidar = comDb(BANCO, (db) => db.prepare(
+    "select t.status_canonico, t.visibilidade from campaign_timeline t join civil_registry_events e on e.id=t.fonte_id where t.campaign_id=? and e.acao='civil.validar' limit 1",
+  ).get(campId));
+  t("backfill: projeção de civil.validar = confirmado/publica",
+    !!tlValidar && tlValidar.status_canonico === "confirmado" && tlValidar.visibilidade === "publica",
+    JSON.stringify(tlValidar));
   // replay → zero duplicatas (UNIQUE no banco)
   const b2 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
   const pos2 = contagens();

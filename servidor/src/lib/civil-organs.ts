@@ -18,7 +18,7 @@ const db = getDb();
 
 export type AcaoEventoCivil =
   | "territorio.criar" | "territorio.alterar" | "territorio.excluir"
-  | "civil.criar" | "civil.alterar"
+  | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao";
 
@@ -34,6 +34,17 @@ export function registrarEventoCivil(
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
+    /** Transição formal de situação do registro civil (TG 7259841438):
+     *  declarada pelo emissor no ponto da mutação — o classificador
+     *  nunca infere de snapshots/ausência de chave. Obrigatória em
+     *  todo evento civil.*; ausente em org/território. */
+    situacaoRegistro?: { antes: string | null; depois: string | null };
+    /** Flag explícita: a mutação tocou dadosRestritos (declarada pelo
+     *  emissor — não comparação de subtree). */
+    camposRestritosAlterados?: boolean;
+    /** Opt-in de memória (TG 7259841438 §2): o emissor declara a
+     *  evidência de exposição/participação do NPC — helper não adivinha. */
+    memoria?: { evidencia: "exposicao_publica" | "participacao" };
   },
 ) {
   const eventoId = crypto.randomUUID();
@@ -53,10 +64,14 @@ export function registrarEventoCivil(
     depois: e.depois ?? null,
     createdAt: agora,
   }).run();
-  // Classificação canônica (adjudicação TG 7259500815): proposto só
-  // p/ registro_pendente; restrita se proposto ou diff toca
-  // dadosRestritos. Ponto único — nenhum caller classifica sozinho.
-  const classif = classificarEventoCivil({ acao: e.acao, antes: e.antes, depois: e.depois });
+  // Classificação canônica (TG 7259500815 + 7259841438): metadados
+  // declarados pelo emissor — situacaoRegistro + camposRestritosAlterados.
+  // Ponto único — nenhum caller classifica sozinho.
+  const classif = classificarEventoCivil({
+    acao: e.acao,
+    situacaoRegistro: e.situacaoRegistro ?? null,
+    camposRestritosAlterados: !!e.camposRestritosAlterados,
+  });
   // Timeline compartilhada (#411, contrato TG): projeção na MESMA tx
   // do evento — rollback do evento não deixa projeção órfã. audit_logs
   // nunca entra; visibilidade/status vêm da classificação, não de
@@ -72,12 +87,11 @@ export function registrarEventoCivil(
     statusCanonico: classif.statusCanonico,
     visibilidade: classif.visibilidade,
   });
-  // Memória NPC: só atos com participação comprovada do NPC (whitelist
-  // em registrarMemoriaDoSujeitoNpc — nomeação/exoneração/sucessão em
-  // órgão); edição administrativa de cadastro nunca memoriza (Dono
-  // 7259707450 P1-2); fonte restrita também é barrada no gate interno.
-  if (e.characterId) {
-    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, classif.visibilidade, "civil_registry_event", eventoId, agora);
+  // Memória NPC: opt-in do emissor (e.memoria) + whitelist de atos com
+  // participação comprovada + NPC aprovado + fonte pública — os três
+  // gates dentro de registrarMemoriaDoSujeitoNpc.
+  if (e.characterId && e.memoria) {
+    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, e.memoria, classif.visibilidade, "civil_registry_event", eventoId, agora);
   }
 }
 
