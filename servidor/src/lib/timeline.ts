@@ -53,14 +53,18 @@ export function projetarTimeline(
   return row?.id ?? id;
 }
 
-/** Backfill one-shot idempotente (contrato §2): percorre
- *  civil_registry_events existentes e projeta + deriva memória dos
- *  sujeitos NPC. Execução manual/administrativa — nunca em db:migrate,
- *  nunca em boot. Reexecutar é seguro (UNIQUE + dedupe de memória). */
-export function backfillTimelineCivil(): { projetados: number; memorias: number } {
+/** Backfill one-shot idempotente (contrato §2 + adjudicação Dono
+ *  7258444251): percorre civil_registry_events e projeta + deriva
+ *  memória dos sujeitos NPC. Escopo opcional por campanha.
+ *  Execução manual/administrativa — nunca em db:migrate, nunca em
+ *  boot (use scripts/backfill-timeline-411.mjs). Reexecutar é
+ *  seguro (UNIQUE + dedupe de memória). */
+export function backfillTimelineCivil(campaignId?: string): { projetados: number; memorias: number } {
   let projetados = 0;
   let memorias = 0;
-  const eventos = db.select().from(civilRegistryEvents).all();
+  const eventos = campaignId
+    ? db.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all()
+    : db.select().from(civilRegistryEvents).all();
   for (const ev of eventos) {
     db.transaction((tx) => {
       projetarTimeline(tx, {
@@ -73,7 +77,7 @@ export function backfillTimelineCivil(): { projetados: number; memorias: number 
         visibilidade: "publica",
       });
       projetados++;
-      if (ev.characterId && registrarMemoriaDoSujeitoNpc(tx, ev.campaignId, ev.characterId, "civil_registry_event", ev.id, ev.createdAt)) {
+      if (ev.characterId && registrarMemoriaDoSujeitoNpc(tx, ev.campaignId, ev.characterId, ev.acao, "civil_registry_event", ev.id, ev.createdAt)) {
         memorias++;
       }
     });
@@ -81,17 +85,21 @@ export function backfillTimelineCivil(): { projetados: number; memorias: number 
   return { projetados, memorias };
 }
 
-/** Regra MVP de memória (contrato §3): só o SUJEITO do ato civil
- *  (characterId do evento) quando é NPC aprovado ganha 'participou'.
+/** Regra MVP de memória (contrato §3 + adjudicação Dono 7258444251):
+ *  só o SUJEITO do ato civil quando é NPC aprovado ganha 'participou'.
+ *  'civil.criar' NUNCA gera memória — NPCs de lote nascem sem memória
+ *  (o nascimento é o ato que o materializa, não algo que ele "lembra").
  *  Propagação territorial e demais canais são fatias futuras. */
-function registrarMemoriaDoSujeitoNpc(
+export function registrarMemoriaDoSujeitoNpc(
   tx: Tx,
   campaignId: string,
   characterId: string,
+  acao: string,
   fonteTipo: string,
   fonteId: string,
   adquiridoEm: Date,
 ): boolean {
+  if (acao === "civil.criar") return false;
   const [char] = tx.select({ isNpc: characters.isNpc, status: characters.status })
     .from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
@@ -103,5 +111,3 @@ function registrarMemoriaDoSujeitoNpc(
     visibilidadeFonte: "publica",
   });
 }
-
-export { registrarMemoriaDoSujeitoNpc };

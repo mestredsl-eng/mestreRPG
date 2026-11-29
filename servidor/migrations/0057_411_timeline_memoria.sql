@@ -31,5 +31,6 @@ CREATE TABLE `npc_memoria` (
 	FOREIGN KEY (`character_id`) REFERENCES `characters`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
+CREATE UNIQUE INDEX `npc_memoria_fonte_unica_idx` ON `npc_memoria` (`campaign_id`,`character_id`,`fonte_tipo`,`fonte_id`);--> statement-breakpoint
 CREATE INDEX `npc_memoria_personagem_idx` ON `npc_memoria` (`campaign_id`,`character_id`);--> statement-breakpoint
 CREATE INDEX `npc_memoria_fonte_idx` ON `npc_memoria` (`campaign_id`,`fonte_tipo`,`fonte_id`);

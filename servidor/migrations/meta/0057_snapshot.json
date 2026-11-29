@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "77f3b7ce-3ce6-4948-83c0-4fb303a230a5",
+  "id": "751ad069-ac2b-4ee7-94bd-112b1b4cbcb7",
   "prevId": "704164c1-294b-4c2e-b4e0-c61ba377253b",
   "tables": {
     "admin_principal": {
@@ -6107,6 +6107,16 @@
         }
       },
       "indexes": {
+        "npc_memoria_fonte_unica_idx": {
+          "name": "npc_memoria_fonte_unica_idx",
+          "columns": [
+            "campaign_id",
+            "character_id",
+            "fonte_tipo",
+            "fonte_id"
+          ],
+          "isUnique": true
+        },
         "npc_memoria_personagem_idx": {
           "name": "npc_memoria_personagem_idx",
           "columns": [

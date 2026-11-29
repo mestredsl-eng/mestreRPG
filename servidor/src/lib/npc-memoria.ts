@@ -4,7 +4,6 @@
 // e fonte real. Sem onisciência, sem retroatividade
 // (adquiridoEm = createdAt do evento-fonte), sem catch-up — não
 // existe job/sweeper; servidor desligado não gera nada.
-import { and, eq } from "drizzle-orm";
 import { npcMemoria } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 
@@ -12,9 +11,10 @@ export type CanalMemoria = "presenciou" | "participou" | "informado" | "investig
 export type ConfiancaMemoria = "certeza" | "provavel" | "duvidoso";
 export type VisibilidadeFonteMemoria = "publica" | "restrita" | "privada";
 
-/** Registra memória de NPC com dedupe idempotente
- *  (campaignId, characterId, fonteTipo, fonteId) — backfill/replay
- *  nunca duplica. Retorna true se a linha foi criada.
+/** Registra memória de NPC com dedupe garantido pelo banco:
+ *  UNIQUE(campaignId,characterId,fonteTipo,fonteId) +
+ *  onConflictDoNothing — backfill/replay/corrida nunca duplica.
+ *  Retorna true se a linha foi criada.
  *  Gate anti-vazamento: fonte 'restrita'|'privada' NUNCA gera
  *  memória no MVP, independente do canal. */
 export function registrarMemoriaNpc(
@@ -31,15 +31,7 @@ export function registrarMemoriaNpc(
   },
 ): boolean {
   if (e.visibilidadeFonte !== "publica") return false;
-  const [existente] = tx.select({ id: npcMemoria.id }).from(npcMemoria)
-    .where(and(
-      eq(npcMemoria.campaignId, e.campaignId),
-      eq(npcMemoria.characterId, e.characterId),
-      eq(npcMemoria.fonteTipo, e.fonteTipo),
-      eq(npcMemoria.fonteId, e.fonteId),
-    )).limit(1).all();
-  if (existente) return false;
-  tx.insert(npcMemoria).values({
+  const r = tx.insert(npcMemoria).values({
     id: crypto.randomUUID(),
     campaignId: e.campaignId,
     characterId: e.characterId,
@@ -50,6 +42,6 @@ export function registrarMemoriaNpc(
     adquiridoEm: e.adquiridoEm,
     desatualizadoEm: null,
     createdAt: new Date(),
-  }).run();
-  return true;
+  }).onConflictDoNothing().run();
+  return (r.changes ?? 0) > 0;
 }

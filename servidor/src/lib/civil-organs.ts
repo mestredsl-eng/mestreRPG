@@ -65,9 +65,11 @@ export function registrarEventoCivil(
     statusCanonico: "confirmado",
     visibilidade: "publica",
   });
-  // Memória NPC (MVP): só o sujeito do ato quando é NPC aprovado.
+  // Memória NPC (MVP + adjudicação Dono 7258444251): só o sujeito do
+  // ato quando é NPC aprovado — 'civil.criar' nunca gera memória
+  // (NPCs de lote nascem sem memória).
   if (e.characterId) {
-    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, "civil_registry_event", eventoId, agora);
+    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, "civil_registry_event", eventoId, agora);
   }
 }
 

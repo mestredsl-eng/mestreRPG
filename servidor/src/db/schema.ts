@@ -1372,6 +1372,9 @@ export const npcMemoria = sqliteTable("npc_memoria", {
   desatualizadoEm: integer("desatualizado_em", { mode: "timestamp_ms" }),
   createdAt: createdAt(),
 }, (t) => [
+  // UNIQUE garante dedupe no banco (não só SELECT+INSERT) — uma
+  // memória por NPC por evento-fonte, replay/backfill nunca duplica.
+  uniqueIndex("npc_memoria_fonte_unica_idx").on(t.campaignId, t.characterId, t.fonteTipo, t.fonteId),
   index("npc_memoria_personagem_idx").on(t.campaignId, t.characterId),
   index("npc_memoria_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
 ]);

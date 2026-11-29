@@ -5,7 +5,8 @@
 // PJ, 403 não-mestre na rota de memória, IDOR cross-campaign 404,
 // freeze offline (restart não gera nada) e backfill idempotente.
 import crypto from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
@@ -15,6 +16,7 @@ let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
 
+const REPO = dirname(fileURLToPath(import.meta.url));
 const DIR = dirTeste("timeline-memoria");
 const BANCO = join(DIR, "banco", "mestre-rpg.db");
 const PORTA = await portaLivre();
@@ -68,7 +70,7 @@ try {
   } catch (e) { dup = String(e.message); } finally { w.close(); }
   t("UNIQUE fonte → duplicata rejeitada pelo banco", dup !== "inseriu" && dup.includes("UNIQUE"), dup);
 
-  sec("Memória NPC — só o sujeito do ato, canal participou");
+  sec("Memória NPC — nasce SEM memória; civil.criar não memoriza (Dono 7258444251)");
   // Lote de 2 NPCs → commit materializa personagem + civil.criar
   r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 2, perfil: "cidadao", requestId: "tl-lote-1" } });
   t("lote NPC criado → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
@@ -77,32 +79,54 @@ try {
   t("commit → concluido", r.status === 200 && r.json?.concluido === true, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
 
   const nps = comDb(BANCO, (db) => db.prepare(
-    "select character_id from npc_lote_itens where lote_id=? and status_item='materializado'",
-  ).all(loteId).map((x) => x.character_id));
-  t("2 NPCs materializados com character_id", nps.length === 2 && nps.every(Boolean), JSON.stringify(nps));
+    "select character_id, civil_record_id from npc_lote_itens where lote_id=? and status_item='materializado'",
+  ).all(loteId));
+  t("2 NPCs materializados com character_id + civil_record_id", nps.length === 2 && nps.every((x) => x.character_id && x.civil_record_id), JSON.stringify(nps));
 
-  for (const [i, charId] of nps.entries()) {
-    r = await R("GET", `/npcs/${charId}/memoria`, { cookie: cookieMestre });
-    t(`NPC ${i + 1}: memória 'participou' certeza apontando civil.criar`,
-      r.status === 200 && r.json?.memoria?.length >= 1 &&
-      r.json.memoria.every((m) => m.canal === "participou" && m.confianca === "certeza" && m.fonteTipo === "civil_registry_event" && m.desatualizadoEm === null),
-      JSON.stringify(r.json).slice(0, 220));
-    const ev = comDb(BANCO, (db) => db.prepare(
-      "select id, created_at from civil_registry_events where campaign_id=? and character_id=? and acao='civil.criar'",
-    ).get(campId, charId));
-    const mem = r.json?.memoria?.[0];
-    t(`NPC ${i + 1}: adquiridoEm = createdAt do evento-fonte (sem catch-up)`,
-      !!ev && !!mem && new Date(mem.adquiridoEm).getTime() === new Date(ev.created_at).getTime(),
-      `mem=${mem?.adquiridoEm} ev=${ev?.created_at}`);
+  // civil.criar dos NPCs ESTÁ na timeline (ato público confirmado)…
+  const tlNpcs = comDb(BANCO, (db) => db.prepare(
+    "select count(*) n from campaign_timeline where campaign_id=? and entidade_id in (select civil_record_id from npc_lote_itens where lote_id=?)",
+  ).get(campId, loteId).n);
+  t("civil.criar dos NPCs projetado na timeline (2 linhas)", tlNpcs === 2, String(tlNpcs));
+
+  // …mas NENHUM gera npc_memoria — NPCs de lote nascem sem memória
+  for (const [i, npc] of nps.entries()) {
+    r = await R("GET", `/npcs/${npc.character_id}/memoria`, { cookie: cookieMestre });
+    t(`NPC ${i + 1}: zero memórias iniciais (nascimento não é lembrado)`,
+      r.status === 200 && Array.isArray(r.json?.memoria) && r.json.memoria.length === 0,
+      JSON.stringify(r.json).slice(0, 200));
   }
+  const memNascDb = comDb(BANCO, (db) => db.prepare(
+    "select count(*) n from npc_memoria where campaign_id=? and character_id in (select character_id from npc_lote_itens where lote_id=?)",
+  ).get(campId, loteId).n);
+  t("DB confirma: zero npc_memoria para os 2 NPCs recém-nascidos", memNascDb === 0, String(memNascDb));
 
-  // PJ comum NÃO tem memória; NPC não envolvido também não
+  // Evento civil POSTERIOR legítimo → memória 'participou' do sujeito
+  r = await R("PATCH", `/civil/${nps[0].civil_record_id}`, {
+    cookie: cookieMestre, body: { nacionalidade: "Território Teste" },
+  });
+  t("mestre altera civil do NPC → 200 (civil.alterar)", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("GET", `/npcs/${nps[0].character_id}/memoria`, { cookie: cookieMestre });
+  const memAlt = r.json?.memoria ?? [];
+  t("NPC 1: memória 'participou'/certeza do civil.alterar posterior",
+    memAlt.length === 1 && memAlt[0].canal === "participou" && memAlt[0].confianca === "certeza" && memAlt[0].fonteTipo === "civil_registry_event" && memAlt[0].desatualizadoEm === null,
+    JSON.stringify(r.json).slice(0, 240));
+  const evAlt = comDb(BANCO, (db) => db.prepare(
+    "select id, created_at from civil_registry_events where campaign_id=? and character_id=? and acao='civil.alterar' order by created_at desc limit 1",
+  ).get(campId, nps[0].character_id));
+  t("adquiridoEm = createdAt do evento-fonte (sem catch-up)",
+    !!evAlt && !!memAlt[0] && new Date(memAlt[0].adquiridoEm).getTime() === new Date(evAlt.created_at).getTime(),
+    `mem=${memAlt[0]?.adquiridoEm} ev=${evAlt?.created_at}`);
+  r = await R("GET", `/npcs/${nps[1].character_id}/memoria`, { cookie: cookieMestre });
+  t("NPC 2 (não envolvido no alterar) segue sem memória", r.status === 200 && r.json?.memoria?.length === 0, JSON.stringify(r.json).slice(0, 160));
+
+  // PJ comum NÃO tem memória
   r = await R("GET", `/npcs/${pj1}/memoria`, { cookie: cookieMestre });
   t("PJ titular de civil.criar → memória vazia (não é NPC)", r.status === 200 && r.json?.memoria?.length === 0, JSON.stringify(r.json).slice(0, 160));
   const memPjDb = comDb(BANCO, (db) => db.prepare("select count(*) n from npc_memoria where campaign_id=? and character_id=?").get(campId, pj1).n);
   t("DB confirma: zero linhas npc_memoria para o PJ", memPjDb === 0, String(memPjDb));
 
-  r = await R("GET", `/npcs/${nps[0]}/memoria`, { cookie: j1.cookie });
+  r = await R("GET", `/npcs/${nps[0].character_id}/memoria`, { cookie: j1.cookie });
   t("jogador GET memória NPC → 403 (ferramenta do mestre)", r.status === 403, String(r.status));
 
   sec("Isolamento cross-campaign (IDOR 404/empty)");
@@ -111,7 +135,7 @@ try {
   t("segunda campanha criada", !!camp2Id, JSON.stringify(camp2.json).slice(0, 120));
   let r2 = await req(BASE, "GET", `/campaigns/${camp2Id}/timeline`, { cookie: cookieMestre });
   t("timeline da campanha B vazia (sem vazar A)", r2.status === 200 && r2.json?.itens?.length === 0, `${r2.status} ${JSON.stringify(r2.json).slice(0, 120)}`);
-  r2 = await req(BASE, "GET", `/campaigns/${camp2Id}/npcs/${nps[0]}/memoria`, { cookie: cookieMestre });
+  r2 = await req(BASE, "GET", `/campaigns/${camp2Id}/npcs/${nps[0].character_id}/memoria`, { cookie: cookieMestre });
   t("memória do NPC de A consultada em B → 404 uniforme", r2.status === 404, String(r2.status));
   r2 = await req(BASE, "GET", `/campaigns/${campId}/npcs/${crypto.randomUUID()}/memoria`, { cookie: cookieMestre });
   t("characterId inexistente → 404", r2.status === 404, String(r2.status));
@@ -127,24 +151,31 @@ try {
     JSON.stringify({ antesRestart, depoisRestart }));
   await encerrarServidor(proc);
 
-  sec("Backfill idempotente (script one-shot, nunca em boot)");
-  process.env.MESTRE_BANCO = BANCO;
-  const tl = await import("./servidor/dist/lib/timeline.js");
-  const { fecharBanco } = await import("./servidor/dist/db/index.js");
+  sec("Backfill CLI idempotente (scripts/backfill-timeline-411.mjs)");
   // apaga 1 projeção para provar que o backfill a reconstrói
   const vitima = comDb(BANCO, (db) => db.prepare(
     "select id from campaign_timeline where campaign_id=? limit 1",
   ).get(campId).id);
   const w2 = abrirDb(BANCO);
   try { w2.prepare("delete from campaign_timeline where id=?").run(vitima); } finally { w2.close(); }
-  const b1 = tl.backfillTimelineCivil();
+
+  const { spawnSync } = await import("node:child_process");
+  const SCRIPT = join(REPO, "scripts", "backfill-timeline-411.mjs");
+  // sem --confirmar → recusa (exit 2), nada escrito
+  const semConf = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO], { encoding: "utf8" });
+  t("CLI sem --confirmar → exit 2 e nada escrito", semConf.status === 2 && contagens().timeline === antesRestart.timeline - 1, `exit=${semConf.status}`);
+  // com --confirmar escopado na campanha → reconstrói a projeção apagada
+  const b1 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
+  t("CLI backfill → exit 0", b1.status === 0, `${b1.status} ${b1.stderr?.slice(0, 200)}`);
   const pos1 = contagens();
   t("backfill reconstrói projeção apagada", pos1.timeline === antesRestart.timeline, JSON.stringify({ pos1, antesRestart }));
-  t("backfill reporta projetados = total de eventos civis", b1.projetados === comDb(BANCO, (db) => db.prepare("select count(*) n from civil_registry_events").get().n), JSON.stringify(b1));
-  const b2 = tl.backfillTimelineCivil();
+  const out1 = JSON.parse(b1.stdout);
+  const tlCamp = comDb(BANCO, (db) => db.prepare("select count(*) n from campaign_timeline where campaign_id=?").get(campId).n);
+  t("CLI reporta escopo da campanha + contagens antes/depois", out1.campanhaId === campId && out1.depois.campaign_timeline === tlCamp, `depois=${JSON.stringify(out1.depois)} tlCamp=${tlCamp}`);
+  // replay → zero duplicatas (UNIQUE no banco)
+  const b2 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
   const pos2 = contagens();
-  t("reexecução do backfill não duplica nada", pos2.timeline === pos1.timeline && pos2.memoria === pos1.memoria, JSON.stringify({ pos1, pos2 }));
-  fecharBanco();
+  t("replay do backfill não duplica nada", b2.status === 0 && pos2.timeline === pos1.timeline && pos2.memoria === pos1.memoria, JSON.stringify({ pos1, pos2 }));
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção", e);
