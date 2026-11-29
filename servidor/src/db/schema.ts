@@ -1370,12 +1370,23 @@ export const npcLoteItens = sqliteTable("npc_lote_itens", {
 // Evento civil/órgão imutável append-only — consultável por órgão
 // (organId) com antes/depois estruturado. audit_logs segue para
 // eventos administrativos globais.
+// P1-2 (#411, desenho TG+GerExec 7260932015): triggers no_update/no_delete
+// tornam a trilha imutável a UPDATE/DELETE arbitrários; deletes
+// autorizados (restore substitutivo, delete de campanha) passam por
+// comBypassTrilha dentro da mesma tx.
+// ATENÇÃO — referências de entidade são SOFT (sem .references): uma FK
+// ON DELETE SET NULL dispararia UPDATE nesta tabela e o trigger
+// abortaria a exclusão legítima do personagem/órgão (provado:
+// ações de FK disparam triggers no SQLite). A trilha é fato histórico —
+// o id permanece mesmo se a entidade for removida (entidadeId já era
+// texto puro, mesmo padrão). campaignId mantém cascade: a raiz de
+// propriedade define o destino da trilha junto com a campanha.
 export const civilRegistryEvents = sqliteTable("civil_registry_events", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
-  organId: text("organ_id").references(() => publicOrgans.id, { onDelete: "set null" }),
-  atorId: text("ator_id").references(() => users.id, { onDelete: "set null" }),
-  characterId: text("character_id").references(() => characters.id, { onDelete: "set null" }),
+  organId: text("organ_id"),
+  atorId: text("ator_id"),
+  characterId: text("character_id"),
   acao: text("acao").notNull(), // civil.criar|civil.alterar|org.nomear|org.exonerar|territorio.*
   entidade: text("entidade").notNull(), // civil_record|public_organ|org_member|territory
   entidadeId: text("entidade_id").notNull(),
@@ -1386,6 +1397,16 @@ export const civilRegistryEvents = sqliteTable("civil_registry_events", {
   index("civil_events_campaign_idx").on(t.campaignId, t.createdAt),
   index("civil_events_organ_idx").on(t.organId, t.createdAt),
 ]);
+
+// Singleton de controle do bypass append-only (P1-2): bypass=1 existe
+// SOMENTE dentro de uma tx autorizada via comBypassTrilha (set→delete→
+// reset→commit na mesma tx — uncommitted, invisível a outras conexões).
+// UPDATE jamais tem bypass: correção de trilha é evento novo.
+// O CHECK(id=1) vai no SQL da migration (drizzle não expressa CHECK).
+export const trilhaControle = sqliteTable("trilha_controle", {
+  id: integer("id").primaryKey(),
+  bypass: integer("bypass", { mode: "boolean" }).notNull().default(false),
+});
 
 // Timeline compartilhada da campanha (1.1.3, #411 — contrato TG
 // tg-411-timeline-memoria): PROJEÇÃO indexada das fontes verdadeiras,

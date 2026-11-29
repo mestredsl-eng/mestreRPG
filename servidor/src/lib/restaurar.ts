@@ -18,6 +18,7 @@ import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
+import { comBypassTrilha } from "./trilha.js";
 import {
   montarContextoSaneamento, relatorioSaneamentoVazio, sanearPersonagemImportado,
   type OrigemEstado, type RelatorioSaneamento, type SaneamentoPersonagem, type TotaisSaneamento,
@@ -906,7 +907,12 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // self-ref parent_id). Linhas já capturadas no início da tx.
     limpar(npcMemoria, eq(npcMemoria.campaignId, campaignId));
     limpar(campaignTimeline, eq(campaignTimeline.campaignId, campaignId));
-    limpar(civilRegistryEvents, eq(civilRegistryEvents.campaignId, campaignId));
+    // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
+    // remoção — bypass ligado só dentro desta tx (set→delete→reset→
+    // commit); linhas capturadas no início da tx são recriadas ao final.
+    comBypassTrilha(tx, () => {
+      limpar(civilRegistryEvents, eq(civilRegistryEvents.campaignId, campaignId));
+    });
     limpar(orgMembers, eq(orgMembers.campaignId, campaignId));
     limpar(publicOrgans, eq(publicOrgans.campaignId, campaignId));
     limpar(civilRecords, eq(civilRecords.campaignId, campaignId));

@@ -240,6 +240,16 @@ try {
 
 // Banco (instância única compartilhada; migrações via `npm run db:migrate`)
 getDb();
+// P1-2 (#411): trilha append-only — bypass residual commitado é estado
+// corrompido; o servidor aborta o startup em vez de servir com a
+// proteção potencialmente desligada (contrato TG+GerExec 7260932015).
+try {
+  const { assertTrilhaBypassLimpo } = await import("./lib/trilha.js");
+  assertTrilhaBypassLimpo(getDb().$client);
+} catch (e) {
+  console.error(`[db] ${(e as Error).message} — interrompendo.`);
+  process.exit(1);
+}
 
 // proxy confiável: valor efetivo = servidor.json + ajuste salvo pelo admin (server_settings)
 let dominioPublico = config.acesso.dominioPublico;
