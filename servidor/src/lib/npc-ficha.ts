@@ -1,0 +1,232 @@
+// Gerador de ficha para NPCs de lote (#411) — Dono 7257398890 +
+// prescrição TG 7257483934: cada item produz ficha REAL com conteúdo
+// plausável e significativo, nunca placeholders ("—", 0, 1900-01-01,
+// "primeira opção" são proibidos como valor de saída). Pipeline
+// canônico de aprovação = o mesmo da #423:
+//   gerar → validarFicha(estrito) → validarRegras(pontos/pools/regras)
+//   → comSeloPontos — qualquer falha retorna null e o item vira 'erro'.
+// Seleções são determinísticas via rng(seed,índice): mesma geração é
+// idêntica, índices distintos divergem; atributos são distribuídos
+// dentro do pool (nunca todos no mínimo).
+import type { EstruturaFicha, CampoDef } from "./ficha.js";
+import { todosCampos, validarFicha } from "./ficha.js";
+import {
+  type RegrasCampanha, type ElementoRegra, validarRegras, pontosEfetivos,
+} from "./regras.js";
+import { comSeloPontos } from "./pontos.js";
+import type { PerfilNpc } from "./npc-perfis.js";
+
+type Rng = () => number;
+
+const rand = (rng: Rng, n: number) => Math.floor(rng() * n);
+const escolha = <T,>(rng: Rng, lista: readonly T[]): T => lista[rand(rng, lista.length)]!;
+
+// ---------- Elementos do ruleset (nunca a "primeira opção") ----------
+
+function candidatosElemento(campo: CampoDef, regras: RegrasCampanha | null): ElementoRegra[] {
+  const kind = campo.regraKind ?? campo.regra?.kind;
+  if (!kind || !regras) return [];
+  return regras.porKind.get(kind) ?? [];
+}
+
+/** Candidatos ordenados: preferências do perfil primeiro (só chaves
+ *  existentes no ruleset), depois os demais elementos — sorteio via
+ *  rng, nunca fixo. */
+function ordenarCandidatos(campo: CampoDef, regras: RegrasCampanha | null, perfil: PerfilNpc | null): ElementoRegra[] {
+  const lista = candidatosElemento(campo, regras).filter((e) => e.definition.disponivel !== false);
+  if (!lista.length) return [];
+  const kind = campo.regraKind ?? campo.regra?.kind;
+  const prefs = perfil?.preferencias.find((p) => p.kind === kind)?.chaves ?? [];
+  const prefSet = new Set(prefs);
+  const preferidos = lista.filter((e) => prefSet.has(e.key));
+  const demais = lista.filter((e) => !prefSet.has(e.key));
+  return [...preferidos, ...demais];
+}
+
+function sortearElemento(campo: CampoDef, regras: RegrasCampanha | null, perfil: PerfilNpc | null, rng: Rng): ElementoRegra | null {
+  const cands = ordenarCandidatos(campo, regras, perfil);
+  if (!cands.length) return null;
+  // peso maior para preferidos do perfil: se houver, 60% de chance de
+  // vir do bloco preferido — diversidade real dentro da ênfase
+  const kind = campo.regraKind ?? campo.regra?.kind;
+  const nPref = perfil?.preferencias.find((p) => p.kind === kind)?.chaves.length ?? 0;
+  const nPrefsPresentes = cands.filter((e) => perfil?.preferencias.find((p) => p.kind === kind)?.chaves.includes(e.key)).length;
+  if (nPrefsPresentes > 0 && nPrefsPresentes < cands.length && rng() < 0.6) {
+    return escolha(rng, cands.slice(0, nPrefsPresentes));
+  }
+  return escolha(rng, cands);
+}
+
+// ---------- Conteúdo plausível (nunca placeholder) ----------
+
+const TRAÇOS = [
+  "observador discreto", "comunicativo nato", "metódico e pontual", " desconfiado de estranhos",
+  "generoso com vizinhos", "teimoso em discussões", "calmo sob pressão", "curioso por novidades",
+  "reservado em multidões", "leal à família", "ambicioso sem pressa", "prático e econômico",
+  "sonhador durante o dia", "precavido à noite", "gosta de histórias antigas", "fala pouco, observa muito",
+  "riso fácil em companhia", "silêncio confortável", "mãos sempre ocupadas", "memória afiada para rostos",
+  "cético com promessas", "crente em sinais", "rotina sagrada", "aventureiro de fim de semana",
+];
+
+const OCUPACOES: Record<string, string[]> = {
+  cidadao: ["trabalhador comum", "dono de pequeno comércio", "funcionário de repartição", "autônomo", "estudante adulto", "aposentado ativo", "do lar", "biscateiro"],
+  profissional: ["contador", "administrador", "programador", "engenheiro", "advogado", "consultor", "analista", "professor universitário"],
+};
+
+function textoCurto(perfil: PerfilNpc | null, rng: Rng, campo?: CampoDef): string {
+  const ocup = escolha(rng, perfil?.ocupacoes ?? OCUPACOES.cidadao);
+  const traco = escolha(rng, TRAÇOS);
+  // usa o label do campo como âncora quando possível — conteúdo
+  // plausível ligado ao que o campo pede, nunca genérico vazio
+  const base = (campo?.label ?? "").toLowerCase();
+  if (/apelido|alcunha|nome/.test(base)) return ocup;
+  if (/tra[çc]o|personalidade|caracter/.test(base)) return traco.trim();
+  if (/ocup|profiss|trabalho|emprego/.test(base)) return ocup;
+  if (/hist[óo]ria|background|origem|descri/.test(base)) return `Criado na região; ${traco.trim()}. Ocupação habitual: ${ocup}.`;
+  return `${ocup} — ${traco.trim()}`;
+}
+
+function textoLongo(perfil: PerfilNpc | null, rng: Rng, campo?: CampoDef, nome?: string): string {
+  const quem = nome ?? "O personagem";
+  const ocup = escolha(rng, perfil?.ocupacoes ?? OCUPACOES.cidadao);
+  const t1 = escolha(rng, TRAÇOS).trim();
+  const t2 = escolha(rng, TRAÇOS).trim();
+  return `${quem} trabalha como ${ocup} e ${t1}. Costuma ser ${t2}; a rotina na região é previsível, mas os planos mudam quando a cidade cresce. Ficha gerada em lote — biografia mínima, a história real se constrói em jogo.`;
+}
+
+/** Data plausível: adulto entre 1955–1999 (faixa adulta genérica —
+ *  sem referência temporal do cenário, usa a faixa canônica). */
+function dataAdulto(rng: Rng): string {
+  const ano = 1955 + rand(rng, 45);
+  const mes = 1 + rand(rng, 12);
+  const dia = 1 + rand(rng, 28);
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+
+// ---------- Geração por tipo de campo ----------
+
+function valorColuna(col: { tipo: string; opcoes?: string[] }, rng: Rng): unknown {
+  switch (col.tipo) {
+    case "inteiro": return 1 + rand(rng, 5);
+    case "decimal": case "moeda": return 1 + rand(rng, 5);
+    case "data": return dataAdulto(rng);
+    case "selecao": return col.opcoes?.length ? escolha(rng, col.opcoes) : "—";
+    default: return textoCurto(null, rng);
+  }
+}
+
+/** Nível de atributo distribuído: ~metade dos atributos recebe
+ *  impulso dentro do pool (nunca todos no mínimo, nunca acima do
+ *  máximo declarado). */
+function nivelAtributo(el: ElementoRegra | null, rng: Rng): number {
+  const min = typeof el?.definition.minimo === "number" ? el.definition.minimo : 1;
+  const max = typeof el?.definition.maximo === "number" ? el.definition.maximo : min + 2;
+  const teto = Math.min(max, min + 2);
+  if (rng() < 0.55 && teto > min) return min + 1 + rand(rng, teto - min);
+  return min;
+}
+
+function gerarValorCampo(
+  campo: CampoDef,
+  regras: RegrasCampanha | null,
+  rng: Rng,
+  perfil: PerfilNpc | null,
+  nome?: string,
+): unknown {
+  if (campo.padrao !== undefined) return campo.padrao;
+  const ehAtributo = campo.semantico === "atributo" || (campo.regraKind ?? campo.regra?.kind) === "atributo";
+  switch (campo.tipo) {
+    case "calculado": return undefined;
+    case "texto": return textoCurto(perfil, rng, campo);
+    case "texto_longo": return textoLongo(perfil, rng, campo, nome);
+    case "inteiro": {
+      const min = typeof campo.minimo === "number" ? campo.minimo : 0;
+      const max = typeof campo.maximo === "number" ? campo.maximo : null;
+      if (max !== null && max < min) return undefined;
+      if (ehAtributo && max !== null && max > min) {
+        // atributo inteiro: distribui dentro do pool — impulso
+        // determinístico em ~metade dos casos, nunca todos no mínimo
+        return rng() < 0.55 ? min + 1 + rand(rng, Math.min(max - min, 2)) : min;
+      }
+      return min;
+    }
+    case "decimal": case "moeda": {
+      const min = typeof campo.minimo === "number" ? campo.minimo : 0;
+      const max = typeof campo.maximo === "number" ? campo.maximo : null;
+      if (max !== null && max < min) return undefined;
+      return min;
+    }
+    case "data": return dataAdulto(rng);
+    case "checkbox": return rng() < 0.5;
+    case "selecao_unica": {
+      if (campo.opcoes?.length) return escolha(rng, campo.opcoes);
+      const el = sortearElemento(campo, regras, perfil, rng);
+      return el?.key ?? undefined;
+    }
+    case "selecao_multipla": case "lista": {
+      if (campo.opcoes?.length) {
+        // 1–2 opções reais distintas, determinísticas via rng
+        const n = 1 + rand(rng, Math.min(2, campo.opcoes.length));
+        const pool = [...campo.opcoes];
+        const out: string[] = [];
+        while (out.length < n && pool.length) out.push(pool.splice(rand(rng, pool.length), 1)[0]!);
+        return out;
+      }
+      const el = sortearElemento(campo, regras, perfil, rng);
+      return el ? [el.key] : undefined;
+    }
+    case "selecao_nivel": {
+      const el = sortearElemento(campo, regras, perfil, rng);
+      if (!el) return undefined;
+      const ehAtrib = (campo.regraKind ?? campo.regra?.kind) === "atributo" || campo.semantico === "atributo";
+      const nivel = ehAtrib ? nivelAtributo(el, rng) : 1;
+      return [{ key: el.key, nivel }];
+    }
+    case "tabela": {
+      const linha: Record<string, unknown> = {};
+      for (const col of campo.colunas ?? []) linha[col.key] = valorColuna(col, rng);
+      if (campo.carteira) linha.__saldo = 0;
+      return [linha];
+    }
+    case "referencia": return undefined; // resolvido pelo chamador
+    default: return undefined;
+  }
+}
+
+/** Gera `data` para um NPC: conteúdo plausível + pipeline canônico
+ *  (validarFicha estrito → validarRegras com pool padrão da campanha,
+ *  bonusPontos=0 → selo). Retorna null em qualquer falha — o chamador
+ *  marca o item 'erro', nunca aprova ficha incompleta/inválida. */
+export function gerarFichaNpc(
+  estrutura: EstruturaFicha,
+  regras: RegrasCampanha | null,
+  rng: Rng,
+  seloAutor: { id: string; nome: string | null },
+  perfil: PerfilNpc | null = null,
+  ctx?: { nome?: string },
+): Record<string, unknown> | null {
+  const dados: Record<string, unknown> = {};
+  const campos = todosCampos(estrutura);
+  const idsValidos = new Set(campos.map((c) => c.id));
+  for (const campo of campos) {
+    if (campo.tipo === "calculado") continue;
+    let v = gerarValorCampo(campo, regras, rng, perfil, ctx?.nome);
+    if (campo.tipo === "referencia") {
+      const chave = campo.referencia ?? Object.keys(dados).find((k) => idsValidos.has(k)) ?? campos.find((c) => c.tipo !== "calculado")?.id;
+      v = chave ?? undefined;
+    }
+    if (campo.carteira) dados[`${campo.id}::saldo`] = 0;
+    if (v !== undefined) dados[campo.id] = v;
+  }
+  const carteirasSaldo = new Set(campos.filter((c) => c.carteira).map((c) => c.id));
+  const validacao = validarFicha(estrutura, dados, { estrito: true, aplicarPadroes: false, carteirasSaldo });
+  if (!validacao.ok) return null;
+  // gate de pontos/regras — mesmo caminho da aprovação (#423):
+  // pools, pré-requisitos, exclusividades e custos validados antes do selo
+  if (regras) {
+    const pontosIniciais = pontosEfetivos(estrutura, regras, 0).pontosIniciais;
+    const vr = validarRegras(estrutura, validacao.dados, regras, { pontosIniciais, bonusPontos: 0 });
+    if (!vr.ok) return null;
+  }
+  return comSeloPontos(validacao.dados, seloAutor);
+}

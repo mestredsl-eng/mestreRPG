@@ -1256,6 +1256,61 @@ export const orgMembers = sqliteTable("org_members", {
   index("org_members_character_idx").on(t.characterId),
 ]);
 
+// Lote de geração de NPCs (#411, contrato TG 7252404297 + paths
+// 725411xxxx): operação lógica com checkpoint — NUNCA uma transação
+// única para o lote inteiro. Cada bloco de `blocoTamanho` itens é uma
+// tx própria (characters+civil_records+eventos, tudo-ou-nada);
+// `cursorBloco/cursorItem` retomam sem refazer. `requestId` UNIQUE por
+// campanha → replay retorna o lote, nunca duplica. Itens têm
+// `chaveItem` determinística (requestId+loteId+indice+perfilVersion+seed)
+// → idempotência fina mesmo em retomada/retry.
+export const npcLotes = sqliteTable("npc_lotes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+  status: text("status").notNull().default("preparando"), // preparando|rascunho|confirmado|processando|pausado|concluido|cancelado|falhou
+  perfil: text("perfil").notNull(), // chave do catálogo NPC_PERFIS (versionado)
+  perfilVersion: integer("perfil_version").notNull().default(1),
+  // versão de ficha publicada resolvida na criação — a geração usa
+  // ESTA estrutura (não a corrente no commit), reproduzível por versão
+  templateVersionId: text("template_version_id").references(() => sheetVersions.id, { onDelete: "set null" }),
+  // impressão digital do ruleset congelada na criação — o commit
+  // revalida a cada bloco; divergência → lote 'falhou' (ruleset
+  // trocado no meio do lote nunca gera silenciosamente)
+  regrasFingerprint: text("regras_fingerprint"),
+  escopoJson: text("escopo_json", { mode: "json" }).notNull().default({}), // {territorios[], orgaos[]}
+  seed: text("seed").notNull(),
+  totalPlanejado: integer("total_planejado").notNull(),
+  blocoTamanho: integer("bloco_tamanho").notNull(),
+  cursorBloco: integer("cursor_bloco").notNull().default(0),
+  cursorItem: integer("cursor_item").notNull().default(0),
+  processados: integer("processados").notNull().default(0),
+  falhas: integer("falhas").notNull().default(0),
+  criadoPor: text("criado_por").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("npc_lotes_request_idx").on(t.campaignId, t.requestId),
+  index("npc_lotes_status_idx").on(t.campaignId, t.status),
+]);
+
+export const npcLoteItens = sqliteTable("npc_lote_itens", {
+  id: id(),
+  loteId: text("lote_id").notNull().references(() => npcLotes.id, { onDelete: "cascade" }),
+  indice: integer("indice").notNull(),
+  chaveItem: text("chave_item").notNull(), // hash determinístico — replay não duplica
+  characterId: text("character_id").references(() => characters.id, { onDelete: "set null" }),
+  civilRecordId: text("civil_record_id").references(() => civilRecords.id, { onDelete: "set null" }),
+  statusItem: text("status_item").notNull().default("pendente"), // pendente|materializado|erro
+  erro: text("erro"),
+  processadoEm: integer("processado_em", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("npc_lote_itens_indice_idx").on(t.loteId, t.indice),
+  uniqueIndex("npc_lote_itens_chave_idx").on(t.chaveItem),
+  index("npc_lote_itens_status_idx").on(t.loteId, t.statusItem),
+]);
+
 // Evento civil/órgão imutável append-only — consultável por órgão
 // (organId) com antes/depois estruturado. audit_logs segue para
 // eventos administrativos globais.

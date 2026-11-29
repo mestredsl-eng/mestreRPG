@@ -256,7 +256,7 @@ export function barreiraRestauracaoAtiva(campaignId: string): boolean {
  * (one-shot), permitindo nova tentativa sem nova injeção. Inerte em
  * produção e sem efeito quando a env não existe.
  */
-function pontoFalha(nome: string): void {
+export function pontoFalha(nome: string): void {
   if (process.env.NODE_ENV !== "test") return;
   const flag = process.env.MESTRE_FALHA_FLAG;
   if (!flag || !existsSync(flag)) return;
