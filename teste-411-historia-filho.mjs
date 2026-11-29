@@ -179,18 +179,27 @@ try {
     t("NPC criado após eventos NÃO tem memória retroativa", !memTardio || memTardio.length === 0, `memTardio=${memTardio?.length}`);
   }
 
-  // ---------- C. Fábrica de lote — prévia, idempotência, atomicidade ----------
-  sec("C. Geração em lote — requestId, atomicidade, escala");
+  // ---------- C. Fábrica de lote — blocos, checkpoints, idempotência ----------
+  // Dono `7252393593`: lote é operação LÓGICA em blocos transacionais
+  // (não transação única). Estado persistido: seed, perfilVersion, total
+  // planejado, cursor, progresso, resultado por bloco. Retry de bloco
+  // retorna resultado persistido; falha faz rollback só do bloco;
+  // pausar/retomar/cancelar com estado explícito; cancelar não apaga
+  // materializados; prévia determinística antes de confirmar.
+  sec("C. Geração em lote — blocos, checkpoints, atomicidade");
   const LOTE = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/npc/lote${p}`, o);
   const requestId = crypto.randomUUID();
   let loteId = null;
   {
-    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 3, territorioId: null } });
+    const r = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2, territorioId: null } });
     t("POST lote → 2xx [prov]", r.status >= 200 && r.status < 300, String(r.status));
     loteId = r.json?.lote?.id ?? r.json?.loteId ?? r.json?.id;
     t("lote retorna id [prov]", !!loteId, JSON.stringify(r.json).slice(0, 160));
-    // determinismo: mesmo requestId → mesma prévia
-    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 3, territorioId: null } });
+    const est = r.json?.lote ?? r.json ?? {};
+    t("prévia determinística retornada [prov]", !!(r.json?.previa ?? est.previa), JSON.stringify(r.json).slice(0, 160));
+    t("lote expõe estado (total/versão/progresso) [prov]",
+      est.totalPlanejado != null || est.total != null || est.quantidade != null, JSON.stringify(est).slice(0, 200));
+    const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2, territorioId: null } });
     const loteId2 = r2.json?.lote?.id ?? r2.json?.loteId ?? r2.json?.id;
     t("mesmo requestId → mesmo lote (idempotente) [prov]", !loteId || loteId === loteId2, `${loteId} vs ${loteId2}`);
   }
@@ -198,27 +207,62 @@ try {
   if (loteId) {
     const rc = await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
     t("commit do lote → 2xx [prov]", rc.status >= 200 && rc.status < 300, String(rc.status));
-    // retry do commit NÃO duplica
+    // retry do commit retoma do checkpoint sem duplicar
     await LOTE("POST", `/${loteId}/commit`, { cookie: cookieMestre, body: {} });
     const npcsDepois = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
-    t("lote criou exatamente 3 NPCs (sem duplicar no retry)", npcsDepois === npcsAntes + 3, `antes=${npcsAntes} depois=${npcsDepois}`);
-    // atomicidade: todo NPC do lote tem civil_records; zero órfãos
+    t("lote criou exatamente 5 NPCs (retry não duplica)", npcsDepois === npcsAntes + 5, `antes=${npcsAntes} depois=${npcsDepois}`);
     const orfaos = comDb((db) => tabelaExiste("civil_records")
-      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 60000).n
+      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 120000).n
       : -1);
-    t("zero NPC sem civil_records (atomicidade)", orfaos === 0, `orfaos=${orfaos}`);
-    // NPCs do lote nascem SEM memória
-    const novos = comDb((db) => db.prepare("select id from characters where campaign_id=? and is_npc=1 order by created_at desc limit 3").all(campId));
+    t("zero NPC sem civil_records (atomicidade por bloco)", orfaos === 0, `orfaos=${orfaos}`);
+    const rEstado = await LOTE("GET", `/${loteId}`, { cookie: cookieMestre });
+    const estFinal = rEstado.json?.lote ?? rEstado.json ?? {};
+    t("lote expõe estado final explícito [prov]",
+      /conclu|complet|cancel|falh/i.test(String(estFinal.status ?? estFinal.estado ?? "")), JSON.stringify(estFinal).slice(0, 160));
+    const novos = comDb((db) => db.prepare("select id from characters where campaign_id=? and is_npc=1 order by created_at desc limit 5").all(campId));
     const comMemoria = novos.filter((n) => (memorias(campId, n.id)?.length ?? 0) > 0);
     t("NPCs do lote nascem sem memória (lazy)", comMemoria.length === 0, `comMemoria=${comMemoria.length}`);
   }
   {
-    // validação: quantidade inválida → 4xx
+    // cancelamento: materializa ao menos 1 bloco → cancelar → estado
+    // explícito, materializados permanecem, nada novo criado
+    const reqCanc = crypto.randomUUID();
+    const rc1 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqCanc, perfil: "cidadao", quantidade: 4, blocoTamanho: 1 } });
+    const loteCanc = rc1.json?.lote?.id ?? rc1.json?.loteId ?? rc1.json?.id;
+    if (loteCanc) {
+      await LOTE("POST", `/${loteCanc}/commit`, { cookie: cookieMestre, body: {} });
+      const npcsPreCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      const rCanc = await LOTE("POST", `/${loteCanc}/cancelar`, { cookie: cookieMestre, body: {} });
+      t("cancelar lote → resposta explícita [prov]", [200, 202, 409].includes(rCanc.status), String(rCanc.status));
+      const npcsPosCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("cancelar não apaga materializados", npcsPosCancel >= npcsPreCancel, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
+      const rEstadoCanc = await LOTE("GET", `/${loteCanc}`, { cookie: cookieMestre });
+      t("lote cancelado expõe estado cancelado [prov]",
+        /cancel/i.test(String((rEstadoCanc.json?.lote ?? rEstadoCanc.json ?? {}).status ?? (rEstadoCanc.json?.lote ?? rEstadoCanc.json ?? {}).estado ?? "")), JSON.stringify(rEstadoCanc.json).slice(0, 160));
+    }
     const rBad = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 0 } });
     t("quantidade=0 → 4xx [prov]", rBad.status >= 400 && rBad.status < 500, String(rBad.status));
-    // jogador não gera lote
     const rJog = await LOTE("POST", "", { cookie: j1.cookie, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1 } });
     t("jogador gera lote → 403 [prov]", rJog.status === 403, String(rJog.status));
+  }
+  // volume funcional: lote de 100 sem duplicar nem órfãos
+  {
+    const reqVol = crypto.randomUUID();
+    const rv = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqVol, perfil: "cidadao", quantidade: 100, blocoTamanho: 25 } });
+    const loteVol = rv.json?.lote?.id ?? rv.json?.loteId ?? rv.json?.id;
+    if (loteVol) {
+      const npcsPre = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} });
+      await LOTE("POST", `/${loteVol}/commit`, { cookie: cookieMestre, body: {} });
+      const npcsVol = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("lote 100: exatamente +100 NPCs após retry", npcsVol === npcsPre + 100, `pre=${npcsPre} pos=${npcsVol}`);
+      const dup = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
+      t("lote 100: zero nomes duplicados indevidos", dup === 0, `dup=${dup}`);
+      const orfaosVol = comDb((db) => tabelaExiste("civil_records")
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and cr.id is null").get(campId).n
+        : -1);
+      t("lote 100: zero órfãos de civil_records", orfaosVol === 0, `orfaos=${orfaosVol}`);
+    }
   }
 
   // ---------- D. Isolamento cross-campaign ----------
