@@ -1592,13 +1592,15 @@ function socket_handlers(
           // confirmação baseado em autorização obsoleta.
           if (tTx.status !== "pendente") return { tipo: "jaRolado", status: tTx.status };
 
-          // TEST-1 L1: ação declarada por jogador permanece pendente
-          // até o mestre confirmar — a confirmação é a própria rolagem
-          // executada por ele (papel relido sob a tx, nunca do payload).
+          // TEST-1 L1: ação declarada por jogador (teste com `acao`)
+          // permanece pendente até o mestre confirmar — a confirmação é
+          // a própria rolagem executada por ele (papel relido sob a tx,
+          // nunca do payload). Testes de ficha legados pedidos por
+          // jogador sem `acao` seguem o fluxo clássico (dono rola).
           const [mReqTx] = tx.select({ role: memberships.role }).from(memberships)
             .where(and(eq(memberships.campaignId, tTx.campaignId), eq(memberships.userId, tTx.requestedBy), eq(memberships.status, "ativo")))
             .limit(1).all();
-          if (mReqTx?.role === "jogador" && papelTx !== "mestre") return { tipo: "confirmacaoPendente" };
+          if (mReqTx?.role === "jogador" && papelTx !== "mestre" && tTx.acao) return { tipo: "confirmacaoPendente" };
 
           const regrasTx = carregarRegrasSincrono(tx, tTx.campaignId);
           if (!regrasTx || impressaoDigitalRegras(regrasTx) !== fingerprintRegras) return { tipo: "regrasMudaram" };
