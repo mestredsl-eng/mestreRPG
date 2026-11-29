@@ -4,8 +4,10 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 
 ## Pacote completo
 
-- [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v2.json) — **um único arquivo com os onze livros**, pronto para importar no Acervo.
+- [pacote-completo-cacadores-cacados.v3.json](./pacote-completo-cacadores-cacados.v3.json) — **um único arquivo com os doze livros e 640 itens**, pronto para importar no Acervo.
+- [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v2.json) — versão anterior preservada (11 livros / 490 itens).
 - [Pasta de suplementos](./suplementos/) — JSONs individuais para baixar, revisar e evoluir separadamente.
+- [Suplemento XII — Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário](./suplementos/12-vida-cotidiana-tecnologia-objetos-pessoais.v1.json) — 150 itens em 10 categorias.
 - [Suplemento X — Vida Cotidiana, Moradia e Infraestrutura](./suplementos/10-vida-civil-moradia-infraestrutura.v1.json) — 100 objetos civis do cotidiano, pronto para importar isoladamente.
 - [Referências de preços, pesos e critérios](./REFERENCIAS-PRECOS-PESOS-2026.md) — metodologia e fontes consultadas.
 
@@ -24,14 +26,15 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 | IX | Tecnologia Profissional e Segurança Eletrônica | 29 |
 | X | Vida Cotidiana, Moradia e Infraestrutura | 100 |
 | | XI | Documentos, Registros e Processos Públicos | 100 |
-| **Total** | **11 livros** | **490** |
+| XII | Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário | 150 |
+| **Total** | **12 livros** | **640** |
 
 - [Suplemento XI — Documentos, Registros e Processos Públicos](./suplementos/11-documentos-registros-processos-publicos.v1.json) — 100 documentos e registros de referência, em 10 categorias.
 - [Fontes de referência para documentos e serviços públicos](./REFERENCIAS-DOCUMENTOS-REGISTROS-PUBLICOS-2026.md) — páginas oficiais consultadas para nomear e contextualizar os tipos documentais.
 
 ## Dados econômicos e físicos — revisão de novembro de 2026
 
-Os 290 itens dos suplementos I–IX mantêm os dados físicos e econômicos já documentados. O suplemento X acrescenta 100 objetos civis descritivos; peso e preço ficam em aberto até haver referência específica e unidade de compra definida. O suplemento XI acrescenta 100 documentos e registros descritivos, sem valor, peso, dados pessoais ou efeito jurídico automatizado. Os dados ficam dentro de `definition`:
+Os 290 itens dos suplementos I–IX mantêm os dados físicos e econômicos já documentados. Os suplementos X e XII acrescentam objetos civis descritivos; peso e preço ficam em aberto até haver referência específica e unidade de compra definida. O suplemento XI acrescenta 100 documentos e registros descritivos, sem valor, peso, dados pessoais ou efeito jurídico automatizado. O suplemento XII também não cria regras, pré-requisitos ou efeitos mecânicos. Os dados ficam dentro de `definition`:
 
 - `weight`: massa em kg da unidade indicada.
 - `valueCents`: preço de referência em centavos de BRL; omitido quando não existe preço civil/institucional comparável e confiável.
@@ -56,8 +59,8 @@ Os requisitos usam as chaves realmente existentes no dump da ficha. Exemplos:
 
 ## Importação
 
-No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v2.json`, confira a prévia dos onze livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
+No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v3.json`, confira a prévia dos doze livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
 
 ## Origem do conteúdo
 
-Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X e XI são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.
+Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X, XI e XII são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.

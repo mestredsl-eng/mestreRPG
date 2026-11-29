@@ -103,6 +103,24 @@ try {
   ok("S11b.2. categoria e subcategoria permanecem sincronizadas", itensS11.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
   ok("S11b.3. pacote não contém modelos, autenticações ou dados pessoais", itensS11.every((i) => !/modelo oficial|qr.?code|assinatura digital|cpf [0-9]|nome completo:/i.test(i.definition?.descricao ?? "")));
 
+  // ---------- Suplemento XII — vida cotidiana e tecnologia pessoal ----------
+  const envS12 = JSON.parse(readFileSync(new URL("./acervo/suplementos/12-vida-cotidiana-tecnologia-objetos-pessoais.v1.json", import.meta.url), "utf8"));
+  const itensS12 = envS12.livros?.[0]?.itens ?? [];
+  r = await apiM("POST", "/api/biblioteca/importar/previa", envS12);
+  const previaS12 = r.json?.livros?.[0];
+  ok("S12. prévia aceita 150 itens cotidianos", r.status === 200 && r.json?.totalLivros === 1 && previaS12?.resumo?.itensNovos === 150, "status=" + r.status + " itensNovos=" + previaS12?.resumo?.itensNovos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS12, decisoes: { decisoes: [] } });
+  const idS12 = r.json?.resultados?.[0]?.bookId; livrosTeste.push(idS12);
+  const livroS12 = idS12 ? await apiM("GET", "/api/biblioteca/livros/" + idS12) : { status: 0, json: null };
+  ok("S12a. importação persiste os 150 itens", r.status === 200 && livroS12.status === 200 && livroS12.json?.itens?.length === 150, "status=" + r.status + " itens=" + livroS12.json?.itens?.length);
+  ok("S12b. suplemento preserva 150 chaves distintas", new Set(itensS12.map((i) => i.kind + ":" + i.key)).size === 150);
+  const distribuicaoS12 = itensS12.reduce((m, i) => { m.set(i.category, (m.get(i.category) ?? 0) + 1); return m; }, new Map());
+  ok("S12b.1. dez categorias mantêm quinze itens cada", distribuicaoS12.size === 10 && [...distribuicaoS12.values()].every((n) => n === 15));
+  ok("S12b.2. categoria e subcategoria permanecem sincronizadas", itensS12.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  ok("S12b.3. smartphones e acessórios comuns estão presentes", ["smartphone_basico_de_uso_diario","smartphone_intermediario","smartphone_avancado","carregador_usb_c_de_parede","fone_de_ouvido_bluetooth"].every((k) => itensS12.some((i) => i.key === k)));
+  ok("S12b.4. nomes do suplemento são únicos", new Set(itensS12.map((i) => i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase())).size === 150);
+
+
   // ---------- Pacote completo v2: 11 livros / 490 itens ----------
   const pacoteV2 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v2.json", import.meta.url), "utf8"));
   const somaItensV2 = pacoteV2.livros.reduce((n, livro) => n + livro.itens.length, 0);
@@ -123,6 +141,24 @@ try {
   const livrosPersistidosV2 = await Promise.all(resultadosV2.map((x) => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
   const totalPersistidoV2 = livrosPersistidosV2.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
   ok("S10f. round-trip persiste os 490 itens", livrosPersistidosV2.every((x) => x.status === 200) && totalPersistidoV2 === 490, "total=" + totalPersistidoV2);
+
+  // ---------- Pacote completo v3: 12 livros / 640 itens ----------
+  const pacoteV3 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v3.json", import.meta.url), "utf8"));
+  const somaItensV3 = pacoteV3.livros.reduce((n, livro) => n + livro.itens.length, 0);
+  const suplementoXIIv3 = pacoteV3.livros.find((livro) => livro.titulo === envS12.livros[0].titulo);
+  ok("S12c. pacote v3 tem doze livros e 640 itens", pacoteV3.livros.length === 12 && somaItensV3 === 640);
+  ok("S12c.1. pacote v3 preserva os 150 itens do suplemento XII", !!suplementoXIIv3 && JSON.stringify(suplementoXIIv3.itens) === JSON.stringify(envS12.livros[0].itens));
+  const nomesAntigos = new Set(pacoteV2.livros.flatMap((l) => l.itens.map((i) => i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
+  ok("S12c.2. itens novos não duplicam nomes antigos", itensS12.every((i) => !nomesAntigos.has(i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
+  r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV3);
+  ok("S12d. prévia do pacote v3 passa no schema", r.status === 200 && r.json?.totalLivros === 12, "status=" + r.status);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV3, decisoes: { decisoes: [] } });
+  const resultadosV3 = r.json?.resultados ?? []; livrosTeste.push(...resultadosV3.map((x) => x.bookId));
+  ok("S12e. importação processa os doze livros", r.status === 200 && resultadosV3.length === 12, "status=" + r.status + " resultados=" + resultadosV3.length);
+  const livrosPersistidosV3 = await Promise.all(resultadosV3.map((x) => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
+  const totalPersistidoV3 = livrosPersistidosV3.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
+  ok("S12f. round-trip persiste os 640 itens", livrosPersistidosV3.every((x) => x.status === 200) && totalPersistidoV3 === 640, "total=" + totalPersistidoV3);
+
 
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });
   ok("16b. não-admin não cria livro", r.status === 403, `status=${r.status}`);
