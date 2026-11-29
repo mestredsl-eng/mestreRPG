@@ -8,7 +8,9 @@
 //       3) EN e AN remanescentes cancelam-se mutuamente (ambos morrem)
 //     EC nunca remove AC; AC nunca remove EC.
 //   - Restantes: S=AC+AN, F=EC+EN → S>F acerto(_critico se AC>0),
-//     F>S erro(_critico se EC>0), S=F empate → mestre decide com nota.
+//     F>S erro(_critico se EC>0), S=F empate → RE-ROLAGEM integral
+//     automática (adendo TG `7251847754`, decisão Dono `7251785047`) —
+//     empate nunca chega ao mestre.
 //
 // A suíte é unitária e PURA: importa o motor de lib/ do servidor.
 // Baseline esperado: FALHA enquanto o PAI não entregar o resolver
@@ -125,19 +127,20 @@ if (resolver) {
     t("1AC+1EN → resta AC", rem.ac === 1 && rem.en === 0, JSON.stringify(r));
     t("1AC+1EN → outcome acerto_critico", out(r) === "acerto_critico", String(out(r)));
   }
-  // 1EN+1AN → ambos morrem → pool vazio → empate 0=0 → mestre decide
+  // 1EN+1AN → ambos morrem → pool vazio → S=F=0 empate → re-rolagem (adendo)
   {
     const r = chamar(0, 0, 1, 1);
     const rem = rest(r);
     const total = rem.ec + rem.ac + rem.an + rem.en;
     t("1EN+1AN → ambos cancelados", total === 0, JSON.stringify(r));
+    t("1EN+1AN → empate sinaliza re-rolagem", /empate|reroll|re_?roll|rerolar/i.test(String(out(r) ?? JSON.stringify(r))), String(out(r)));
   }
-  // 1EC+1AC → nenhum remove o outro → S=1 F=1 empate → decisão do mestre
+  // 1EC+1AC → nenhum remove o outro → S=1 F=1 empate → re-rolagem (adendo)
   {
     const r = chamar(1, 1, 0, 0);
     const rem = rest(r);
     t("1EC+1AC → ambos permanecem", rem.ec === 1 && rem.ac === 1, JSON.stringify(r));
-    t("1EC+1AC → empate exige decisão (sem outcome automático)", out(r) === null || out(r) === undefined || out(r) === "empate" || out(r) === "mestre", String(out(r)));
+    t("1EC+1AC → empate sinaliza re-rolagem", /empate|reroll|re_?roll|rerolar/i.test(String(out(r) ?? JSON.stringify(r))), String(out(r)));
   }
 
   sec("C2 — cancelamentos múltiplos 1-a-1 até esgotar");
@@ -197,7 +200,7 @@ if (resolver) {
     for (let an = 0; an <= 3; an++) for (let en = 0; en <= 3; en++) {
       if (ec + ac + an + en === 0) continue;
       const o = out(chamar(ec, ac, an, en));
-      if (o !== null && o !== undefined && !["erro_critico", "erro", "acerto", "acerto_critico", "empate", "mestre"].includes(o)) fora.push(`${ec}${ac}${an}${en}:${o}`);
+      if (o !== null && o !== undefined && !["erro_critico", "erro", "acerto", "acerto_critico", "empate", "mestre", "reroll", "re_roll", "re-rolagem", "rerolar"].includes(o)) fora.push(`${ec}${ac}${an}${en}:${o}`);
     }
   t("amostra 120 pools → só 4 faixas/empate", fora.length === 0, fora.slice(0, 5).join("|"));
 }
