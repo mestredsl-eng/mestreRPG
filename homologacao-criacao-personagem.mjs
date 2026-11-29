@@ -115,6 +115,35 @@ try {
   rj = await req(BASE, "GET", `/characters/${npcId}`, { cookie: j1.cookie });
   t("após aprovação, flag revelada vale → jogador lê", rj.status === 200, `status=${rj.status}`);
 
+  // Gate TG (P2): SÓ aprovada/reaberta expõem — todo outro status fica
+  // privado para o jogador mesmo com __npcVisivel gravado.
+  const statusNpc = async (status) => {
+    if (status === "arquivar") return req(BASE, "POST", `/characters/${npcId}/arquivar`, { cookie: c.cookieMestre });
+    if (status === "desarquivar") return req(BASE, "POST", `/characters/${npcId}/desarquivar`, { cookie: c.cookieMestre });
+    return req(BASE, "PATCH", `/characters/${npcId}`, { cookie: c.cookieMestre, body: { status } });
+  };
+  const visaoJogador = async () => (await req(BASE, "GET", `/characters/${npcId}`, { cookie: j1.cookie })).status;
+  const cicloStatus = async (para, esperado, rotulo) => {
+    const rp = await statusNpc(para);
+    const st = await visaoJogador();
+    t(`${rotulo} → jogador ${esperado === 200 ? "lê" : "recebe 403"}`, st === esperado, `trans=${rp.status} leitura=${st}`);
+    // volta a aprovada para o próximo caso (transições válidas)
+    if (para !== "aprovada" && para !== "arquivar" && para !== "desarquivar") await statusNpc("aprovada");
+  };
+  await cicloStatus("bloqueada", 403, "NPC bloqueada");
+  await cicloStatus("reaberta", 200, "NPC reaberta (aprovada p/ edição)");
+  await cicloStatus("devolvida", 403, "NPC devolvida");
+  await cicloStatus("aguardando_aprovacao", 403, "NPC aguardando_aprovacao");
+  // arquivado: endpoint próprio; depois desarquiva (volta ao status anterior)
+  {
+    const ra2 = await statusNpc("arquivar");
+    const st = await visaoJogador();
+    t("NPC arquivado → jogador recebe 403", st === 403, `arquivar=${ra2.status} leitura=${st}`);
+    const rd = await statusNpc("desarquivar");
+    const st2 = await visaoJogador();
+    t("NPC desarquivado → jogador volta a ler", st2 === 200, `desarquivar=${rd.status} leitura=${st2}`);
+  }
+
   console.log(`\n${pass} ok / ${fail} falhas`);
 } finally { await browser.close(); await encerrarServidor(proc); }
 process.exit(fail ? 1 : 0);
