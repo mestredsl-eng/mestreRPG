@@ -375,10 +375,40 @@ try {
     t("backfill temporal: civil.validar segue confirmado/publica",
       linValidar?.status_canonico === "confirmado" && linValidar?.visibilidade === "publica", JSON.stringify(linValidar));
   }
-  // replay → zero duplicatas (UNIQUE no banco)
+  // Empate temporal (Dono 7260124908 / TG 7259841438): edição titular
+  // legada SEM situacao + civil.validar no MESMO milissegundo, UUIDs em
+  // ordem lexical INVERSA à real — o sort ingênuo processaria o validar
+  // primeiro e promoveria o legado. Detecção conservadora → restrita.
+  const T_EMPATE = Date.now() + 60_000;
+  const evTitularEmpate = "zzzz-titular-legado"; // ordena DEPOIS no sort
+  const evValidarEmpate = "0000-validar-empate"; // ordena ANTES — ordem perigosa
+  const w5 = abrirDb(BANCO);
+  try {
+    const insEv = w5.prepare(
+      "insert into civil_registry_events (id,campaign_id,ator_id,character_id,acao,entidade,entidade_id,antes,depois,created_at) values (?,?,?,?,?,?,?,?,?,?)",
+    );
+    insEv.run(evValidarEmpate, campId, null, null, "civil.validar", "civil_record", civilId,
+      JSON.stringify({ situacao: "registro_pendente" }), JSON.stringify({ situacao: "ativo" }), T_EMPATE);
+    insEv.run(evTitularEmpate, campId, null, null, "civil.alterar", "civil_record", civilId,
+      JSON.stringify({ nomeSocial: "Legado Empate" }), JSON.stringify({ nomeSocial: "Legado Empate 2" }), T_EMPATE);
+  } finally { w5.close(); }
+  const b5 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
+  const linEmpate = comDb(BANCO, (db) => ({
+    titular: db.prepare("select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?").get(campId, evTitularEmpate),
+    validar: db.prepare("select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?").get(campId, evValidarEmpate),
+  }));
+  t("empate temporal: legado sem situacao segue proposto/restrita mesmo com UUID hostil",
+    b5.status === 0 && linEmpate.titular?.status_canonico === "proposto" && linEmpate.titular?.visibilidade === "restrita",
+    JSON.stringify({ b5: b5.status, titular: linEmpate.titular }));
+  t("empate temporal: civil.validar do mesmo ms segue confirmado/publica",
+    linEmpate.validar?.status_canonico === "confirmado" && linEmpate.validar?.visibilidade === "publica",
+    JSON.stringify(linEmpate.validar));
+  // replay → zero duplicatas (UNIQUE no banco). Baseline medido DEPOIS
+  // dos eventos sintéticos do empate (b5 já os projetou legitimamente).
+  const posReplay = contagens();
   const b2 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
   const pos2 = contagens();
-  t("replay do backfill não duplica nada", b2.status === 0 && pos2.timeline === pos1.timeline && pos2.memoria === pos1.memoria, JSON.stringify({ pos1, pos2 }));
+  t("replay do backfill não duplica nada", b2.status === 0 && pos2.timeline === posReplay.timeline && pos2.memoria === posReplay.memoria, JSON.stringify({ posReplay, pos2 }));
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção", e);

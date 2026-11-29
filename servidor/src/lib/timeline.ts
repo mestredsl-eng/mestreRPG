@@ -41,12 +41,15 @@ export function classificarEventoCivil(e: {
 }): { statusCanonico: StatusCanonicoTimeline; visibilidade: VisibilidadeTimeline } {
   const sr = e.situacaoRegistro ?? null;
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
-  const proposto = !!sr && sr.depois === "registro_pendente"
-    && (e.acao === "civil.criar" || e.acao === "civil.alterar");
-  const statusCanonico: StatusCanonicoTimeline = proposto ? "proposto" : "confirmado";
+  // Estado resultante incognoscível → fail-closed total: 'proposto' +
+  // 'restrita' (não é fato validado nem público — Dono 7260124908).
   const estadoDesconhecido = ehCivil && sr !== null && sr.depois == null;
+  const proposto = estadoDesconhecido
+    || (!!sr && sr.depois === "registro_pendente"
+      && (e.acao === "civil.criar" || e.acao === "civil.alterar"));
+  const statusCanonico: StatusCanonicoTimeline = proposto ? "proposto" : "confirmado";
   const visibilidade: VisibilidadeTimeline =
-    proposto || e.camposRestritosAlterados || (ehCivil && !sr) || estadoDesconhecido ? "restrita" : "publica";
+    proposto || e.camposRestritosAlterados || (ehCivil && !sr) ? "restrita" : "publica";
   return { statusCanonico, visibilidade };
 }
 
@@ -138,6 +141,20 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
     ? db.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all()
     : db.select().from(civilRegistryEvents).all()
   ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  // Empate temporal (TG 7259841438/Dono 7260124908): UUID não prova
+  // ordem causal. Pré-passe marca (entidadeId,createdAt) com >1 evento
+  // civil.* — evento legado sem situacao em antes/depois que herda
+  // estado dentro de um empate é ambíguo → depois=null → 'restrita'.
+  const empates = new Set<string>();
+  {
+    const cont = new Map<string, number>();
+    for (const ev of eventos) {
+      if (!ev.acao.startsWith("civil.")) continue;
+      const k = `${ev.entidadeId}${ev.createdAt.getTime()}`;
+      cont.set(k, (cont.get(k) ?? 0) + 1);
+    }
+    for (const [k, n] of cont) if (n > 1) empates.add(k);
+  }
   const situacaoConhecida = new Map<string, string>();
   for (const ev of eventos) {
     db.transaction((tx) => {
@@ -152,9 +169,18 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
         // depois.situacao explícito vence; ausente = campo não tocado
         // (herda o antes). civil.criar de lote sem situação no payload:
         // origem 'npc_lote' comprova nascimento 'ativo' (Dono §).
-        const sitDepois = ev.acao === "civil.criar"
+        let sitDepois = ev.acao === "civil.criar"
           ? str(depois.situacao) ?? (depois.origem === "npc_lote" ? "ativo" : null)
           : str(depois.situacao) ?? sitAntes;
+        // Evento legado 100% sem situacao (nem antes nem depois) dentro
+        // de empate temporal: a ordem causal é incognoscível — forçar
+        // estado desconhecido → 'restrita' (fail-closed, nunca público
+        // por inferência de UUID/estado atual).
+        const legadoSemSituacao = str(antes.situacao) == null && str(depois.situacao) == null;
+        if (ev.acao !== "civil.criar" && legadoSemSituacao
+          && empates.has(`${ev.entidadeId}${ev.createdAt.getTime()}`)) {
+          sitDepois = null;
+        }
         if (sitDepois) situacaoConhecida.set(ev.entidadeId, sitDepois);
         situacaoRegistro = { antes: sitAntes, depois: sitDepois };
       }
