@@ -576,6 +576,42 @@ try {
     dbIsoClean.close();
   }
 
+  // (d) Dono 7261812009 — schema estrito da sucessão: campo desconhecido
+  // → 400 dados_invalidos, nada gravado (nunca strip silencioso).
+  {
+    r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+    const mandPref = (r.json.membros ?? []).find((m) => m.cargo === "prefeito" && m.status === "ativo");
+    const evAntesSuc = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) c from civil_registry_events where campaign_id=?").get(campId).c; d.close(); return n; })();
+    const charNovo = novoPersonagem(j1.membershipId, "Campo Extra");
+    r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charNovo, membershipId: j1.membershipId, substituiMembroId: mandPref.id, campoFuturo: "x" } });
+    t("sucessao campo desconhecido → 400 dados_invalidos", r.status === 400 && r.json?.erro === "dados_invalidos", `${r.status} ${JSON.stringify(r.json)}`);
+    const evDepoisSuc = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) c from civil_registry_events where campaign_id=?").get(campId).c; d.close(); return n; })();
+    t("sucessao rejeitada: zero eventos gravados", evDepoisSuc === evAntesSuc, `${evAntesSuc}→${evDepoisSuc}`);
+    r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+    t("sucessao rejeitada: mandato atual intacto", (r.json.membros ?? []).some((m) => m.cargo === "prefeito" && m.status === "ativo" && m.characterId !== charNovo));
+  }
+
+  // (e) TG 7261846555/7261846779 — allowlist territorial deny-by-default:
+  // data NUNCA sai para não-mestre; mestre recebe linha integral.
+  {
+    r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Terra Secreta", slug: "terra-secreta", data: { zoneamento: "Z1", notaSecreta: "bastidor" } } });
+    t("território com data sensível criado", r.status === 201, JSON.stringify(r.json));
+    const terrSecreta = r.json.territorio.id;
+    r = await R("GET", "/territorios", { cookie: j1.cookie });
+    const pubTerr = (r.json.territorios ?? []).find((x) => x.id === terrSecreta);
+    t("não-mestre: território sem chave 'data' (deny-by-default)", !!pubTerr && !("data" in pubTerr), JSON.stringify(pubTerr));
+    t("não-mestre: campos públicos intactos (id/parentId/nome/slug/tipo)", !!pubTerr && pubTerr.nome === "Terra Secreta" && pubTerr.slug === "terra-secreta" && pubTerr.parentId === null, JSON.stringify(pubTerr));
+    r = await R("GET", "/territorios", { cookie: cookieMestre });
+    const mestTerr = (r.json.territorios ?? []).find((x) => x.id === terrSecreta);
+    t("mestre: data integral preservada", !!mestTerr && mestTerr.data?.notaSecreta === "bastidor", JSON.stringify(mestTerr?.data));
+    // hierarquia: filho do território secreto também projeta sem data
+    r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Bairro Secreto", slug: "bairro-secreto", parentId: terrSecreta } });
+    const terrFilhoSec = r.json.territorio.id;
+    r = await R("GET", `/territorios?parentId=${terrSecreta}`, { cookie: j2.cookie });
+    const filhoPub = (r.json.territorios ?? [])[0];
+    t("hierarquia intacta na projeção (parentId filtra + sem data)", !!filhoPub && filhoPub.id === terrFilhoSec && !("data" in filhoPub), JSON.stringify(r.json).slice(0, 200));
+  }
+
   // ---------- Restore (domínio preservado, padrão internet) ----------
   sec("Restore — domínio civil sobrevive ao ciclo snapshot");
   // snapshot do estado atual; domínio civil NÃO entra no pacote
@@ -592,7 +628,7 @@ try {
   r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
   t("órgão + membros preservados", r.status === 200 && (r.json.membros ?? []).length >= 2, JSON.stringify(r.json.membros?.map((m) => m.cargo)));
   r = await R("GET", "/territorios", { cookie: j1.cookie });
-  t("territórios preservados", r.status === 200 && r.json.territorios.length === 2);
+  t("territórios preservados", r.status === 200 && r.json.territorios.length >= 2, `n=${r.json.territorios?.length}`);
   r = await R("GET", `/civil/eventos?organId=${orgaoId}`, { cookie: cookieMestre });
   t("trilha de eventos preservada", r.status === 200 && r.json.eventos.length >= 5, `eventos=${r.json.eventos?.length}`);
 
