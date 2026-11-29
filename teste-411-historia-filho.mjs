@@ -396,6 +396,33 @@ try {
       comDb((db) => db.prepare("update memberships set role='jogador' where id=?").run(j1.membershipId));
     }
   }
+  // ---------- G. Invariante de purge físico (TG `7252615843` §1) ----------
+  // "Nenhuma membership referenciada por characters pode ser fisicamente
+  // deletada" — hoje o schema tem ON DELETE CASCADE latente e não existe
+  // purge via API. Vetor documenta o risco: DELETE físico deve falhar ou
+  // preservar dependentes; FALHA ESPERADA até schema RESTRICT/guarda.
+  sec("G. Purge físico de membership — invariante latente");
+  {
+    comDb((db) => db.prepare("update memberships set role='mestre' where id=?").run(j1.membershipId));
+    const npcP = (await req(BASE, "POST", `/campaigns/${campId}/characters`, { cookie: j1.cookie, body: { name: "NPC Purge FILHO", isNpc: true } })).json?.personagem?.id;
+    if (npcP) {
+      let erroPurge = null;
+      try {
+        comDb((db) => db.prepare("delete from memberships where id=?").run(j1.membershipId));
+      } catch (e) { erroPurge = e?.message ?? String(e); }
+      const pos = comDb((db) => ({
+        memb: db.prepare("select count(*) n from memberships where id=?").get(j1.membershipId)?.n,
+        npc: db.prepare("select count(*) n from characters where id=?").get(npcP)?.n,
+      }));
+      // invariante: rejeição (erro/FK) OU membership segue existindo com
+      // o NPC íntegro — delete "bem-sucedido" com FK off deixaria
+      // membership_id pendurado e também viola o invariante
+      t("purge físico rejeitado ou membership+NPC preservados [invariante latente — falha esperada hoje]",
+        !!erroPurge || (pos.memb === 1 && pos.npc === 1), `erro=${erroPurge} memb=${pos.memb} npc=${pos.npc}`);
+    } else {
+      t("NPC para vetor de purge criado", false, "criação falhou");
+    }
+  }
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção fatal:", e?.message ?? e);
