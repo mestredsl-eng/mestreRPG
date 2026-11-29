@@ -116,28 +116,33 @@ try {
     t("jogador detalhe NPC rascunho → 403/404", [403, 404].includes(det.status), String(det.status));
   }
 
-  // tentar revelar NPC rascunho → deve falhar
+  // tentar revelar NPC rascunho — flag pode gravar, mas é INERTE:
+  // jogador continua sem acesso enquanto status != aprovada/reaberta (gate TG P2)
   if (npcId) {
-    let r = await R("POST", `/characters/${npcId}/npc-visibilidade`, { cookie: M, body: { visivel: true } });
-    if (r.status === 404) r = await R("PATCH", `/characters/${npcId}`, { cookie: M, body: { npcRevelado: true } });
-    t("revelar NPC rascunho → falha", r.status >= 400, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+    await R("POST", `/characters/${npcId}/npc-visibilidade`, { cookie: M, body: { visivel: true } });
+    const detJRev = await R("GET", `/characters/${npcId}`, { cookie: J1 });
+    t("revelar NPC rascunho → jogador segue 403 (flag inerte)", [403, 404].includes(detJRev.status), `${detJRev.status}`);
 
     // aprovação incompleta → deve falhar com erro específico
-    r = await R("PATCH", `/characters/${npcId}`, { cookie: M, body: { status: "aprovada" } });
+    let r = await R("PATCH", `/characters/${npcId}`, { cookie: M, body: { status: "aprovada" } });
     t("aprovar NPC incompleto → 4xx", r.status >= 400, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
     const aindaRascunho = await R("GET", `/characters/${npcId}`, { cookie: M });
     t("permanece rascunho após aprovação negada", /rascunho/.test(String(aindaRascunho.json?.personagem?.status ?? aindaRascunho.json?.status)), JSON.stringify(aindaRascunho.json).slice(0, 120));
 
-    // completa o obrigatório e aprova
-    r = await R("PATCH", `/characters/${npcId}`, { cookie: M, body: { dados: { for: 12, bio: "Guardiao do posto" }, status: "aprovada" } });
+    // completa o obrigatório e aprova (campo `data` no envelope da API)
+    r = await R("PATCH", `/characters/${npcId}`, { cookie: M, body: { status: "aprovada", data: { for: 12, bio: "Guardiao do posto" } } });
     t("aprovar NPC completo → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
     const detM = await R("GET", `/characters/${npcId}`, { cookie: M });
     t("NPC agora aprovada", /aprovada/.test(String(detM.json?.personagem?.status ?? detM.json?.status)), JSON.stringify(detM.json).slice(0, 120));
 
-    // jogador ainda não vê (NPC aprovado segue regra de visibilidade —
-    // sem __npcVisivel/revelado, ficha fica oculta)
+    // flag __npcVisivel foi gravada no passo anterior e agora está ATIVA
+    // (status=aprovada): jogador deve ler — mesmo gate do PAI.
     const detJ = await R("GET", `/characters/${npcId}`, { cookie: J1 });
-    t("NPC aprovado sem revelar → jogador sem acesso", [403, 404].includes(detJ.status), String(detJ.status));
+    t("NPC aprovado + revelado → jogador lê", detJ.status === 200, String(detJ.status));
+    // revoga a flag → jogador perde acesso de novo
+    await R("POST", `/characters/${npcId}/npc-visibilidade`, { cookie: M, body: { visivel: false } });
+    const detJ2 = await R("GET", `/characters/${npcId}`, { cookie: J1 });
+    t("NPC aprovado + ocultado → jogador 403", [403, 404].includes(detJ2.status), String(detJ2.status));
   }
 
   // personagem comum mantém comportamento
