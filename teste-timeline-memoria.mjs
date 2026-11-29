@@ -403,6 +403,34 @@ try {
   t("empate temporal: civil.validar do mesmo ms segue confirmado/publica",
     linEmpate.validar?.status_canonico === "confirmado" && linEmpate.validar?.visibilidade === "publica",
     JSON.stringify(linEmpate.validar));
+
+  // Não-colisão da chave de empate (Dono 7260300134 §1): "fake-ent-A"
+  // + 9999999999999 e "fake-ent-A9" + 999999999999 produzem a MESMA
+  // string sob concatenação crua — falso empate que restringiria o
+  // legado injustamente. Com tupla JSON não há contaminação.
+  const w6 = abrirDb(BANCO);
+  try {
+    const insEv2 = w6.prepare(
+      "insert into civil_registry_events (id,campaign_id,ator_id,character_id,acao,entidade,entidade_id,antes,depois,created_at) values (?,?,?,?,?,?,?,?,?,?)",
+    );
+    insEv2.run("cmp-a-criar", campId, null, null, "civil.criar", "civil_record", "fake-ent-A",
+      null, JSON.stringify({ situacao: "ativo" }), 9999999999997);
+    insEv2.run("cmp-a-alterar", campId, null, null, "civil.alterar", "civil_record", "fake-ent-A",
+      JSON.stringify({ nomeSocial: "x" }), JSON.stringify({ nomeSocial: "y" }), 9999999999999);
+    insEv2.run("cmp-b-criar", campId, null, null, "civil.criar", "civil_record", "fake-ent-A9",
+      null, JSON.stringify({ situacao: "ativo" }), 999999999999);
+  } finally { w6.close(); }
+  const b6 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
+  const linColisao = comDb(BANCO, (db) => ({
+    a: db.prepare("select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?").get(campId, "cmp-a-alterar"),
+    b: db.prepare("select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?").get(campId, "cmp-b-criar"),
+  }));
+  t("chave tupla: entidades distintas NÃO contaminam — legado herda 'ativo' → confirmado/publica",
+    b6.status === 0 && linColisao.a?.status_canonico === "confirmado" && linColisao.a?.visibilidade === "publica",
+    JSON.stringify({ b6: b6.status, a: linColisao.a }));
+  t("chave tupla: evento da outra entidade segue confirmado/publica",
+    linColisao.b?.status_canonico === "confirmado" && linColisao.b?.visibilidade === "publica",
+    JSON.stringify(linColisao.b));
   // replay → zero duplicatas (UNIQUE no banco). Baseline medido DEPOIS
   // dos eventos sintéticos do empate (b5 já os projetou legitimamente).
   const posReplay = contagens();

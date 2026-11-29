@@ -426,6 +426,10 @@ try {
   dbw.prepare("insert into npc_memoria (id,campaign_id,character_id,fonte_tipo,fonte_id,canal,confianca,adquirido_em,desatualizado_em,created_at) values (?,?,?,?,?,?,?,?,?,?)")
     .run(randomUUID(), campId, ids.npcOrfao, "civil_registry_event", evOrfaoId, "participou", "certeza", agoraOrfao, null, agoraOrfao);
   dbw2.close();
+  // dbw fica aberto durante todos os inserts — fechar antes do export
+  // p/ liberar o handle do SQLite (EPERM no Windows na limpeza, Dono
+  // 7260300134 §2: causa real, não flake).
+  dbw.close();
 
   // ---------- exporta o pacote "original" ----------
   const exp = await req(base, "GET", `/campaigns/${campId}/exportar`, { cookie: cookieMestre });

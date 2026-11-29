@@ -146,11 +146,14 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
   // civil.* — evento legado sem situacao em antes/depois que herda
   // estado dentro de um empate é ambíguo → depois=null → 'restrita'.
   const empates = new Set<string>();
+  // Tupla codificada sem ambiguidade (Dono 7260300134 §1): concatenação
+  // crua colide — "ab"+"1123" === "ab1"+"123". JSON da tupla é injetivo.
+  const chaveEmpate = (entidadeId: string, ms: number) => JSON.stringify([entidadeId, ms]);
   {
     const cont = new Map<string, number>();
     for (const ev of eventos) {
       if (!ev.acao.startsWith("civil.")) continue;
-      const k = `${ev.entidadeId}${ev.createdAt.getTime()}`;
+      const k = chaveEmpate(ev.entidadeId, ev.createdAt.getTime());
       cont.set(k, (cont.get(k) ?? 0) + 1);
     }
     for (const [k, n] of cont) if (n > 1) empates.add(k);
@@ -178,7 +181,7 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
         // por inferência de UUID/estado atual).
         const legadoSemSituacao = str(antes.situacao) == null && str(depois.situacao) == null;
         if (ev.acao !== "civil.criar" && legadoSemSituacao
-          && empates.has(`${ev.entidadeId}${ev.createdAt.getTime()}`)) {
+          && empates.has(chaveEmpate(ev.entidadeId, ev.createdAt.getTime()))) {
           sitDepois = null;
         }
         if (sitDepois) situacaoConhecida.set(ev.entidadeId, sitDepois);
