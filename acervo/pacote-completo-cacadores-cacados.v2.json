@@ -11056,6 +11056,1317 @@
           "ordem": 99
         }
       ]
+    },
+    {
+      "titulo": "Suplemento XI — Documentos, Registros e Processos Públicos",
+      "descricao": "Catálogo descritivo de documentos e registros encontrados em serviços públicos e na vida civil brasileira: identificação, registro civil, patrimônio, trabalho, tributos, saúde, educação, protocolos, justiça e transparência. As entradas são referências genéricas para ambientação e inventário de campanha; não são modelos oficiais, não contêm dados pessoais, códigos de autenticação ou instruções para falsificação, nem definem validade ou efeito jurídico. A aplicação concreta depende do órgão, da esfera federativa e das regras vigentes.",
+      "autor": "Mestre RPG",
+      "sistema": "Caçadores Caçados",
+      "edicao": "1ª edição — documentos e registros públicos",
+      "tipo": "suplemento",
+      "versao": 1,
+      "itens": [
+        {
+          "kind": "item",
+          "key": "carteira_identidade_nacional_cin",
+          "name": "Carteira de Identidade Nacional (CIN)",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento nacional de identificação civil em formato físico.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 0
+          },
+          "ordem": 0
+        },
+        {
+          "kind": "item",
+          "key": "carteira_identidade_nacional_digital",
+          "name": "CIN digital",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Versão digital da Carteira de Identidade Nacional disponível em serviço oficial.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 1
+          },
+          "ordem": 1
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_inscricao_cpf",
+          "name": "Comprovante de inscrição no CPF",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comprovante de inscrição da pessoa física no Cadastro de Pessoas Físicas.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 2
+          },
+          "ordem": 2
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_situacao_cadastral_cpf",
+          "name": "Comprovante de situação cadastral do CPF",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Consulta ou comprovante da situação cadastral de uma inscrição no CPF.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 3
+          },
+          "ordem": 3
+        },
+        {
+          "kind": "item",
+          "key": "carteira_nacional_habilitacao",
+          "name": "Carteira Nacional de Habilitação (CNH)",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra a habilitação de uma pessoa para conduzir veículos.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 4
+          },
+          "ordem": 4
+        },
+        {
+          "kind": "item",
+          "key": "cnh_digital",
+          "name": "CNH digital",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Versão digital da Carteira Nacional de Habilitação em aplicativo oficial.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 5
+          },
+          "ordem": 5
+        },
+        {
+          "kind": "item",
+          "key": "titulo_eleitor",
+          "name": "Título de eleitor",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de identificação eleitoral de uma pessoa.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 6
+          },
+          "ordem": 6
+        },
+        {
+          "kind": "item",
+          "key": "certidao_quitacao_eleitoral",
+          "name": "Certidão de quitação eleitoral",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão emitida pela Justiça Eleitoral sobre a situação de quitação eleitoral.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 7
+          },
+          "ordem": 7
+        },
+        {
+          "kind": "item",
+          "key": "passaporte_brasileiro",
+          "name": "Passaporte brasileiro",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de viagem emitido pela autoridade brasileira competente.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 8
+          },
+          "ordem": 8
+        },
+        {
+          "kind": "item",
+          "key": "certificado_militar",
+          "name": "Certificado militar",
+          "category": "Identificação e cadastros pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento relacionado à situação de alistamento ou serviço militar.",
+            "subcategoria": "Identificação e cadastros pessoais",
+            "ordem": 9
+          },
+          "ordem": 9
+        },
+        {
+          "kind": "item",
+          "key": "certidao_nascimento",
+          "name": "Certidão de nascimento",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão que reproduz os dados do registro civil de nascimento.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 10
+          },
+          "ordem": 10
+        },
+        {
+          "kind": "item",
+          "key": "certidao_casamento",
+          "name": "Certidão de casamento",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão referente ao registro civil de casamento.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 11
+          },
+          "ordem": 11
+        },
+        {
+          "kind": "item",
+          "key": "certidao_obito",
+          "name": "Certidão de óbito",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão referente ao registro civil de falecimento.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 12
+          },
+          "ordem": 12
+        },
+        {
+          "kind": "item",
+          "key": "certidao_inteiro_teor",
+          "name": "Certidão de inteiro teor",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Reprodução integral de um registro, conforme regras do órgão registrador.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 13
+          },
+          "ordem": 13
+        },
+        {
+          "kind": "item",
+          "key": "certidao_averbacao_divorcio",
+          "name": "Certidão com averbação de divórcio",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão de registro civil que apresenta anotação de divórcio, quando existente.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 14
+          },
+          "ordem": 14
+        },
+        {
+          "kind": "item",
+          "key": "escritura_uniao_estavel",
+          "name": "Escritura declaratória de união estável",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Instrumento público utilizado para formalizar declaração de união estável.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 15
+          },
+          "ordem": 15
+        },
+        {
+          "kind": "item",
+          "key": "termo_guarda",
+          "name": "Termo de guarda",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento referente à atribuição formal de guarda de criança ou adolescente.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 16
+          },
+          "ordem": 16
+        },
+        {
+          "kind": "item",
+          "key": "termo_tutela",
+          "name": "Termo de tutela",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento referente à nomeação ou formalização de tutela.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 17
+          },
+          "ordem": 17
+        },
+        {
+          "kind": "item",
+          "key": "termo_reconhecimento_filiacao",
+          "name": "Termo de reconhecimento de filiação",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento relacionado ao reconhecimento formal de vínculo de filiação.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 18
+          },
+          "ordem": 18
+        },
+        {
+          "kind": "item",
+          "key": "certidao_emancipacao",
+          "name": "Certidão ou registro de emancipação",
+          "category": "Registro civil e família",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra a emancipação, quando aplicável.",
+            "subcategoria": "Registro civil e família",
+            "ordem": 19
+          },
+          "ordem": 19
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_residencia",
+          "name": "Comprovante de residência",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento utilizado para informar ou comprovar endereço residencial.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 20
+          },
+          "ordem": 20
+        },
+        {
+          "kind": "item",
+          "key": "contrato_locacao_residencial",
+          "name": "Contrato de locação residencial",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Instrumento que registra condições acordadas para locação de imóvel residencial.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 21
+          },
+          "ordem": 21
+        },
+        {
+          "kind": "item",
+          "key": "escritura_publica_imovel",
+          "name": "Escritura pública de imóvel",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Instrumento público relacionado a negócio jurídico envolvendo imóvel.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 22
+          },
+          "ordem": 22
+        },
+        {
+          "kind": "item",
+          "key": "matricula_imovel",
+          "name": "Matrícula de imóvel",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro individual do imóvel mantido pelo cartório competente.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 23
+          },
+          "ordem": 23
+        },
+        {
+          "kind": "item",
+          "key": "certidao_onus_reais",
+          "name": "Certidão de ônus reais",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão que informa registros de ônus ou gravames sobre imóvel.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 24
+          },
+          "ordem": 24
+        },
+        {
+          "kind": "item",
+          "key": "cadastro_imobiliario_municipal",
+          "name": "Ficha de cadastro imobiliário municipal",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro cadastral de imóvel mantido pela administração municipal.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 25
+          },
+          "ordem": 25
+        },
+        {
+          "kind": "item",
+          "key": "guia_iptu",
+          "name": "Guia de IPTU",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento municipal de lançamento ou recolhimento do imposto predial e territorial urbano.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 26
+          },
+          "ordem": 26
+        },
+        {
+          "kind": "item",
+          "key": "alvara_construcao",
+          "name": "Alvará de construção",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Autorização administrativa municipal relacionada a obra ou construção.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 27
+          },
+          "ordem": 27
+        },
+        {
+          "kind": "item",
+          "key": "certificado_habite_se",
+          "name": "Certificado de conclusão de obra (habite-se)",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento municipal relacionado à conclusão e ocupação de uma edificação.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 28
+          },
+          "ordem": 28
+        },
+        {
+          "kind": "item",
+          "key": "planta_aprovada",
+          "name": "Planta de imóvel aprovada",
+          "category": "Residência e patrimônio",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Representação técnica de edificação acompanhada de aprovação administrativa, quando exigida.",
+            "subcategoria": "Residência e patrimônio",
+            "ordem": 29
+          },
+          "ordem": 29
+        },
+        {
+          "kind": "item",
+          "key": "ctps_digital",
+          "name": "Carteira de Trabalho Digital",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro digital de vínculos e informações da vida laboral.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 30
+          },
+          "ordem": 30
+        },
+        {
+          "kind": "item",
+          "key": "extrato_cnis",
+          "name": "Extrato de Contribuição (CNIS)",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Extrato com vínculos, remunerações e contribuições previdenciárias registradas.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 31
+          },
+          "ordem": 31
+        },
+        {
+          "kind": "item",
+          "key": "contrato_trabalho",
+          "name": "Contrato de trabalho",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra condições de vínculo entre trabalhador e empregador.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 32
+          },
+          "ordem": 32
+        },
+        {
+          "kind": "item",
+          "key": "holerite",
+          "name": "Holerite ou contracheque",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Demonstrativo periódico de remuneração e descontos de trabalhador.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 33
+          },
+          "ordem": 33
+        },
+        {
+          "kind": "item",
+          "key": "termo_rescisao_contrato_trabalho",
+          "name": "Termo de rescisão do contrato de trabalho",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra informações do encerramento de vínculo trabalhista.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 34
+          },
+          "ordem": 34
+        },
+        {
+          "kind": "item",
+          "key": "informe_rendimentos",
+          "name": "Informe de rendimentos",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Demonstrativo de rendimentos fornecido por fonte pagadora.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 35
+          },
+          "ordem": 35
+        },
+        {
+          "kind": "item",
+          "key": "carta_concessao_beneficio_inss",
+          "name": "Carta de concessão de benefício previdenciário",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comunicação administrativa sobre concessão de benefício previdenciário.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 36
+          },
+          "ordem": 36
+        },
+        {
+          "kind": "item",
+          "key": "extrato_pagamento_beneficio_previdenciario",
+          "name": "Extrato de pagamento de benefício",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de pagamentos relacionados a benefício previdenciário.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 37
+          },
+          "ordem": 37
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_contribuicao_previdenciaria",
+          "name": "Comprovante de contribuição previdenciária",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra recolhimento ou contribuição previdenciária.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 38
+          },
+          "ordem": 38
+        },
+        {
+          "kind": "item",
+          "key": "comunicado_decisao_beneficio",
+          "name": "Comunicado de decisão de benefício",
+          "category": "Trabalho e previdência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comunicação oficial sobre decisão em requerimento de benefício.",
+            "subcategoria": "Trabalho e previdência",
+            "ordem": 39
+          },
+          "ordem": 39
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_inscricao_cnpj",
+          "name": "Comprovante de inscrição no CNPJ",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comprovante de inscrição de pessoa jurídica no Cadastro Nacional da Pessoa Jurídica.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 40
+          },
+          "ordem": 40
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_situacao_cadastral_cnpj",
+          "name": "Comprovante de situação cadastral do CNPJ",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comprovante de situação cadastral de pessoa jurídica perante a Receita Federal.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 41
+          },
+          "ordem": 41
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_inscricao_estadual",
+          "name": "Comprovante de inscrição estadual",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento ou consulta de inscrição de contribuinte no cadastro estadual pertinente.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 42
+          },
+          "ordem": 42
+        },
+        {
+          "kind": "item",
+          "key": "nota_fiscal_eletronica",
+          "name": "Nota Fiscal Eletrônica (NF-e)",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento fiscal eletrônico relacionado a operação com mercadorias.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 43
+          },
+          "ordem": 43
+        },
+        {
+          "kind": "item",
+          "key": "nota_fiscal_servico_eletronica",
+          "name": "Nota Fiscal de Serviço Eletrônica (NFS-e)",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento fiscal eletrônico relacionado à prestação de serviços.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 44
+          },
+          "ordem": 44
+        },
+        {
+          "kind": "item",
+          "key": "declaracao_imposto_renda_pf",
+          "name": "Declaração de Imposto de Renda da Pessoa Física",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Declaração apresentada por pessoa física à administração tributária.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 45
+          },
+          "ordem": 45
+        },
+        {
+          "kind": "item",
+          "key": "recibo_entrega_declaracao_irpf",
+          "name": "Recibo de entrega da declaração de IRPF",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comprovante de transmissão de declaração de imposto de renda da pessoa física.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 46
+          },
+          "ordem": 46
+        },
+        {
+          "kind": "item",
+          "key": "guia_recolhimento_tributo",
+          "name": "Guia de recolhimento de tributo",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de arrecadação utilizado para pagamento de tributo ou encargo.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 47
+          },
+          "ordem": 47
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_pagamento_darf",
+          "name": "Comprovante de pagamento de DARF",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de pagamento realizado por meio de Documento de Arrecadação de Receitas Federais.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 48
+          },
+          "ordem": 48
+        },
+        {
+          "kind": "item",
+          "key": "certidao_regularidade_fiscal",
+          "name": "Certidão de regularidade fiscal",
+          "category": "Tributos e atividade econômica",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão emitida por autoridade tributária sobre situação fiscal consultada.",
+            "subcategoria": "Tributos e atividade econômica",
+            "ordem": 49
+          },
+          "ordem": 49
+        },
+        {
+          "kind": "item",
+          "key": "cartao_nacional_saude_cns",
+          "name": "Cartão Nacional de Saúde (CNS)",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Identificação da pessoa usuária no Sistema Único de Saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 50
+          },
+          "ordem": 50
+        },
+        {
+          "kind": "item",
+          "key": "carteira_vacinacao_fisica",
+          "name": "Carteira de vacinação",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro físico de vacinas e doses anotadas por serviço de saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 51
+          },
+          "ordem": 51
+        },
+        {
+          "kind": "item",
+          "key": "carteira_nacional_vacinacao_digital",
+          "name": "Carteira Nacional de Vacinação Digital",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro digital de vacinação disponibilizado por serviço oficial de saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 52
+          },
+          "ordem": 52
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_vacinacao",
+          "name": "Comprovante de vacinação",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comprovante de dose ou atendimento de vacinação emitido por serviço de saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 53
+          },
+          "ordem": 53
+        },
+        {
+          "kind": "item",
+          "key": "atestado_medico",
+          "name": "Atestado médico",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento emitido por profissional de saúde para registrar informação de atendimento ou condição clínica.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 54
+          },
+          "ordem": 54
+        },
+        {
+          "kind": "item",
+          "key": "laudo_medico",
+          "name": "Laudo médico",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento técnico de profissional habilitado com informações e conclusões clínicas.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 55
+          },
+          "ordem": 55
+        },
+        {
+          "kind": "item",
+          "key": "encaminhamento_saude",
+          "name": "Encaminhamento para serviço de saúde",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de referência para continuidade ou avaliação de atendimento em saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 56
+          },
+          "ordem": 56
+        },
+        {
+          "kind": "item",
+          "key": "ficha_atendimento_unidade_saude",
+          "name": "Ficha de atendimento em unidade de saúde",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro administrativo e assistencial de atendimento realizado em unidade de saúde.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 57
+          },
+          "ordem": 57
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_inscricao_cadunico",
+          "name": "Comprovante de inscrição no Cadastro Único",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que comprova inscrição de família no Cadastro Único para programas sociais.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 58
+          },
+          "ordem": 58
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_beneficio_assistencial",
+          "name": "Comprovante de benefício assistencial",
+          "category": "Saúde e assistência social",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro ou comunicação relativa a benefício da política de assistência social.",
+            "subcategoria": "Saúde e assistência social",
+            "ordem": 59
+          },
+          "ordem": 59
+        },
+        {
+          "kind": "item",
+          "key": "declaracao_matricula",
+          "name": "Declaração de matrícula",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento emitido por instituição de ensino para informar vínculo de matrícula.",
+            "subcategoria": "Educação e formação",
+            "ordem": 60
+          },
+          "ordem": 60
+        },
+        {
+          "kind": "item",
+          "key": "historico_escolar",
+          "name": "Histórico escolar",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro da trajetória escolar, componentes curriculares e resultados acadêmicos.",
+            "subcategoria": "Educação e formação",
+            "ordem": 61
+          },
+          "ordem": 61
+        },
+        {
+          "kind": "item",
+          "key": "boletim_escolar",
+          "name": "Boletim escolar",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Demonstrativo de resultados e frequência em período letivo.",
+            "subcategoria": "Educação e formação",
+            "ordem": 62
+          },
+          "ordem": 62
+        },
+        {
+          "kind": "item",
+          "key": "diploma",
+          "name": "Diploma",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de conclusão de curso ou grau acadêmico emitido por instituição competente.",
+            "subcategoria": "Educação e formação",
+            "ordem": 63
+          },
+          "ordem": 63
+        },
+        {
+          "kind": "item",
+          "key": "certificado_conclusao",
+          "name": "Certificado de conclusão",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que atesta a conclusão de etapa, curso ou atividade formativa.",
+            "subcategoria": "Educação e formação",
+            "ordem": 64
+          },
+          "ordem": 64
+        },
+        {
+          "kind": "item",
+          "key": "declaracao_frequencia",
+          "name": "Declaração de frequência escolar",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que informa frequência ou participação em atividades de ensino.",
+            "subcategoria": "Educação e formação",
+            "ordem": 65
+          },
+          "ordem": 65
+        },
+        {
+          "kind": "item",
+          "key": "ficha_matricula",
+          "name": "Ficha de matrícula escolar",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro administrativo de matrícula de estudante em instituição de ensino.",
+            "subcategoria": "Educação e formação",
+            "ordem": 66
+          },
+          "ordem": 66
+        },
+        {
+          "kind": "item",
+          "key": "certificado_curso_profissionalizante",
+          "name": "Certificado de curso profissionalizante",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra conclusão de formação profissional ou curso de qualificação.",
+            "subcategoria": "Educação e formação",
+            "ordem": 67
+          },
+          "ordem": 67
+        },
+        {
+          "kind": "item",
+          "key": "carteira_estudantil",
+          "name": "Carteira estudantil",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Identificação emitida por instituição ou entidade estudantil.",
+            "subcategoria": "Educação e formação",
+            "ordem": 68
+          },
+          "ordem": 68
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_inscricao_processo_seletivo",
+          "name": "Comprovante de inscrição em processo seletivo",
+          "category": "Educação e formação",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de inscrição de candidato em seleção ou exame educacional.",
+            "subcategoria": "Educação e formação",
+            "ordem": 69
+          },
+          "ordem": 69
+        },
+        {
+          "kind": "item",
+          "key": "requerimento_administrativo",
+          "name": "Requerimento administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Pedido formal apresentado por interessado a órgão ou entidade administrativa.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 70
+          },
+          "ordem": 70
+        },
+        {
+          "kind": "item",
+          "key": "comprovante_protocolo",
+          "name": "Comprovante de protocolo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recibo ou registro que comprova o recebimento de uma solicitação ou conjunto de documentos.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 71
+          },
+          "ordem": 71
+        },
+        {
+          "kind": "item",
+          "key": "ficha_atendimento_publico",
+          "name": "Ficha de atendimento ao público",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro básico de atendimento realizado por serviço público.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 72
+          },
+          "ordem": 72
+        },
+        {
+          "kind": "item",
+          "key": "capa_processo_administrativo",
+          "name": "Capa de processo administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Folha de identificação e organização de processo administrativo.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 73
+          },
+          "ordem": 73
+        },
+        {
+          "kind": "item",
+          "key": "despacho_administrativo",
+          "name": "Despacho administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de encaminhamento ou decisão intermediária em expediente administrativo.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 74
+          },
+          "ordem": 74
+        },
+        {
+          "kind": "item",
+          "key": "parecer_tecnico_administrativo",
+          "name": "Parecer técnico-administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Manifestação técnica utilizada para subsidiar análise administrativa.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 75
+          },
+          "ordem": 75
+        },
+        {
+          "kind": "item",
+          "key": "oficio_administrativo",
+          "name": "Ofício administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comunicação formal entre órgãos, entidades ou destinatários institucionais.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 76
+          },
+          "ordem": 76
+        },
+        {
+          "kind": "item",
+          "key": "memorando_administrativo",
+          "name": "Memorando administrativo",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comunicação interna utilizada em rotinas administrativas.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 77
+          },
+          "ordem": 77
+        },
+        {
+          "kind": "item",
+          "key": "ordem_servico_publico",
+          "name": "Ordem de serviço público",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que formaliza a execução ou encaminhamento de atividade de serviço público.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 78
+          },
+          "ordem": 78
+        },
+        {
+          "kind": "item",
+          "key": "alvara_funcionamento",
+          "name": "Alvará de funcionamento",
+          "category": "Atendimento e processos administrativos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento de autorização administrativa para funcionamento de estabelecimento, conforme regras locais.",
+            "subcategoria": "Atendimento e processos administrativos",
+            "ordem": 79
+          },
+          "ordem": 79
+        },
+        {
+          "kind": "item",
+          "key": "boletim_ocorrencia",
+          "name": "Boletim de ocorrência",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de comunicação de fato apresentada a uma autoridade policial.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 80
+          },
+          "ordem": 80
+        },
+        {
+          "kind": "item",
+          "key": "termo_declaracao",
+          "name": "Termo de declaração",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro formal de declarações prestadas em atendimento ou procedimento.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 81
+          },
+          "ordem": 81
+        },
+        {
+          "kind": "item",
+          "key": "termo_depoimento",
+          "name": "Termo de depoimento",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro formal de depoimento colhido por autoridade competente.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 82
+          },
+          "ordem": 82
+        },
+        {
+          "kind": "item",
+          "key": "auto_apreensao",
+          "name": "Auto de apreensão",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento que registra apreensão de objeto em procedimento oficial.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 83
+          },
+          "ordem": 83
+        },
+        {
+          "kind": "item",
+          "key": "auto_infracao",
+          "name": "Auto de infração",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro formal de infração identificada por autoridade fiscalizadora.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 84
+          },
+          "ordem": 84
+        },
+        {
+          "kind": "item",
+          "key": "intimacao_judicial",
+          "name": "Intimação judicial",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Comunicação formal expedida em contexto de processo judicial.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 85
+          },
+          "ordem": 85
+        },
+        {
+          "kind": "item",
+          "key": "mandado_judicial",
+          "name": "Mandado judicial",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ordem escrita expedida por autoridade judicial para cumprimento de diligência ou determinação.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 86
+          },
+          "ordem": 86
+        },
+        {
+          "kind": "item",
+          "key": "certidao_antecedentes_criminais",
+          "name": "Certidão de antecedentes criminais",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão emitida por autoridade competente sobre registros consultados em seus sistemas.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 87
+          },
+          "ordem": 87
+        },
+        {
+          "kind": "item",
+          "key": "certidao_distribuicao_processual",
+          "name": "Certidão de distribuição processual",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Certidão que informa a existência ou inexistência de processos distribuídos em consulta específica.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 88
+          },
+          "ordem": 88
+        },
+        {
+          "kind": "item",
+          "key": "laudo_pericial",
+          "name": "Laudo pericial",
+          "category": "Justiça, segurança e fiscalização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Documento técnico que registra análise e conclusões de perícia.",
+            "subcategoria": "Justiça, segurança e fiscalização",
+            "ordem": 89
+          },
+          "ordem": 89
+        },
+        {
+          "kind": "item",
+          "key": "diario_oficial",
+          "name": "Diário oficial",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Publicação periódica destinada à divulgação de atos e matérias oficiais.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 90
+          },
+          "ordem": 90
+        },
+        {
+          "kind": "item",
+          "key": "edital_publico",
+          "name": "Edital público",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Instrumento de divulgação de convocação, aviso, seleção ou procedimento público.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 91
+          },
+          "ordem": 91
+        },
+        {
+          "kind": "item",
+          "key": "ata_audiencia_publica",
+          "name": "Ata de audiência pública",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de reunião pública, manifestações e encaminhamentos apresentados.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 92
+          },
+          "ordem": 92
+        },
+        {
+          "kind": "item",
+          "key": "ata_sessao_legislativa",
+          "name": "Ata de sessão legislativa",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Registro de reunião ou sessão de órgão legislativo.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 93
+          },
+          "ordem": 93
+        },
+        {
+          "kind": "item",
+          "key": "projeto_lei",
+          "name": "Projeto de lei",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Proposta formal de texto legislativo submetida à tramitação.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 94
+          },
+          "ordem": 94
+        },
+        {
+          "kind": "item",
+          "key": "lei_municipal",
+          "name": "Lei municipal",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ato legislativo aprovado e publicado no âmbito municipal.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 95
+          },
+          "ordem": 95
+        },
+        {
+          "kind": "item",
+          "key": "decreto_municipal",
+          "name": "Decreto municipal",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ato normativo ou administrativo expedido pela autoridade municipal competente.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 96
+          },
+          "ordem": 96
+        },
+        {
+          "kind": "item",
+          "key": "portaria_administrativa",
+          "name": "Portaria administrativa",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ato formal de autoridade administrativa para disciplinar providência ou matéria de sua competência.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 97
+          },
+          "ordem": 97
+        },
+        {
+          "kind": "item",
+          "key": "relatorio_gestao_fiscal",
+          "name": "Relatório de Gestão Fiscal",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Relatório de transparência sobre limites e informações fiscais do ente público.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 98
+          },
+          "ordem": 98
+        },
+        {
+          "kind": "item",
+          "key": "lei_orcamentaria_anual_municipal",
+          "name": "Lei Orçamentária Anual municipal",
+          "category": "Governo, legislação e transparência",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Instrumento legal que estima receitas e fixa despesas do município para exercício determinado.",
+            "subcategoria": "Governo, legislação e transparência",
+            "ordem": 99
+          },
+          "ordem": 99
+        }
+      ]
     }
   ]
 }
