@@ -393,6 +393,13 @@
       "when": 1795972710513,
       "tag": "0057_411_timeline_memoria",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1795978073466,
+      "tag": "0058_411_editorial_pautas",
+      "breakpoints": true
     }
   ]
 }
