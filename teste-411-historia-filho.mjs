@@ -23,6 +23,7 @@
 // Asserts primários são em SQL (nomes de tabela/coluna são canônicos
 // no contrato); asserts de API marcados [prov].
 import crypto from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -295,6 +296,80 @@ try {
     const tl2 = timeline(campId);
     t("tempoMundo nullable (campanha sem relógio diegético)", tl2.every((r) => r.tempo_mundo === null || r.tempoMundo === null || typeof (r.tempo_mundo ?? r.tempoMundo) === "string"));
     t("ordenação por tempoRegistro quando tempoMundo null", true); // ordenação é contrato de query — assert formal quando endpoint existir
+  }
+  // ---------- F. Falha injetada, retomada e membership do NPC ----------
+  // Dono `7252570463`: falha injetada entre blocos, retomada pós-restart,
+  // remoção normal de membership preservando NPC. Falha usa o mecanismo
+  // canônico MESTRE_FALHA_FLAG/pontoFalha (one-shot) — nome do ponto é
+  // PROVISÓRIO ("npc-lote-bloco"); alinhar quando PAI expuser o hook.
+  sec("F. Falha injetada entre blocos + retomada + membership");
+  const FLAG = join(DIR, "falha.flag");
+  if (proc) await encerrarServidor(proc); proc = null;
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks"), env: { MESTRE_FALHA_FLAG: FLAG } });
+  await esperarSaudavel(BASE, proc);
+  {
+    const reqF = crypto.randomUUID();
+    const rf = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqF, perfil: "cidadao", quantidade: 6, blocoTamanho: 2 } });
+    const loteF = rf.json?.lote?.id ?? rf.json?.loteId ?? rf.json?.id;
+    if (loteF) {
+      const npcsPreF = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      writeFileSync(FLAG, "npc-lote-bloco"); // injeta falha no próximo bloco
+      const rFalha = await LOTE("POST", `/${loteF}/commit`, { cookie: cookieMestre, body: {} });
+      const npcsFalha = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("falha injetada observada (commit não conclui 6) [prov]",
+        rFalha.status >= 400 || npcsFalha < npcsPreF + 6, `status=${rFalha.status} npcs=${npcsFalha - npcsPreF}`);
+      // blocos anteriores permanecem íntegros; rollback só do bloco atual
+      const orfaosF = comDb((db) => tabelaExiste("civil_records")
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 300000).n
+        : -1);
+      t("após falha: zero órfãos (rollback só do bloco)", orfaosF === 0, `orfaos=${orfaosF}`);
+      // retomada: novo commit completa sem duplicar o já materializado
+      const rRet = await LOTE("POST", `/${loteF}/commit`, { cookie: cookieMestre, body: {} });
+      const npcsRet = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("retomada conclui lote: exatamente +6 total", npcsRet === npcsPreF + 6, `pre=${npcsPreF} pos=${npcsRet}`);
+      const dupF = comDb((db) => db.prepare("select count(*) n from (select name from characters where campaign_id=? and is_npc=1 group by name having count(*)>1)").get(campId).n);
+      t("retomada: zero duplicatas", dupF === 0, `dup=${dupF}`);
+    }
+  }
+  // retomada pós-restart: estado do lote sobrevive a restart do servidor
+  {
+    const reqR = crypto.randomUUID();
+    const rr = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: reqR, perfil: "cidadao", quantidade: 2, blocoTamanho: 1 } });
+    const loteR = rr.json?.lote?.id ?? rr.json?.loteId ?? rr.json?.id;
+    if (loteR) {
+      await encerrarServidor(proc); proc = null;
+      proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+      await esperarSaudavel(BASE, proc);
+      const rEstadoR = await LOTE("GET", `/${loteR}`, { cookie: cookieMestre });
+      t("estado do lote persiste pós-restart [prov]", rEstadoR.status === 200, String(rEstadoR.status));
+      const npcsPreR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      await LOTE("POST", `/${loteR}/commit`, { cookie: cookieMestre, body: {} });
+      const npcsPosR = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+      t("commit pós-restart funciona: +2 NPCs", npcsPosR === npcsPreR + 2, `pre=${npcsPreR} pos=${npcsPosR}`);
+    }
+  }
+  // remoção normal (soft) de membership preserva NPC + registro civil
+  {
+    // j1 promovido a mestre cria NPC próprio → membership do NPC é a dele;
+    // remoção soft da membership não pode apagar o NPC (cascade físico
+    // é o risco documentado — aqui validamos a remoção normal).
+    comDb((db) => db.prepare("update memberships set role='mestre' where id=?").run(j1.membershipId));
+    const npcM = (await req(BASE, "POST", `/campaigns/${campId}/characters`, { cookie: j1.cookie, body: { name: "NPC Membership FILHO", isNpc: true } })).json?.personagem?.id;
+    t("NPC criado por mestre-j1 para vetor de membership", !!npcM);
+    if (npcM) {
+      comDb((db) => db.prepare("insert or ignore into civil_records (id,campaign_id,character_id,nome_civil,situacao,created_at,updated_at) values (?,?,?,?, 'ativo',?,?)")
+        .run(crypto.randomUUID(), campId, npcM, "NPC Membership", Date.now(), Date.now()));
+      comDb((db) => db.prepare("update memberships set status='removido' where id=?").run(j1.membershipId));
+      const persiste = comDb((db) => ({
+        ch: db.prepare("select count(*) n from characters where id=?").get(npcM)?.n,
+        civ: db.prepare("select count(*) n from civil_records where character_id=?").get(npcM)?.n,
+      }));
+      t("membership removida (soft): NPC preservado", persiste.ch === 1, `ch=${persiste.ch}`);
+      t("membership removida (soft): civil_records preservado", persiste.civ === 1, `civ=${persiste.civ}`);
+      comDb((db) => db.prepare("update memberships set status='ativo', role='jogador' where id=?").run(j1.membershipId));
+    } else {
+      comDb((db) => db.prepare("update memberships set role='jogador' where id=?").run(j1.membershipId));
+    }
   }
 } catch (e) {
   fail++;
