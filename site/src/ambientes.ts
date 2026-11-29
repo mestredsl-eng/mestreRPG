@@ -173,6 +173,51 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     pagina: "https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/",
     tiposLugar: ["apartamento","moradia","residencial","bairro"]
   }
+  {
+    id: "tribunal-madeira",
+    titulo: "Interior de tribunal",
+    imagem: "https://images.pexels.com/photos/14766052/pexels-photo-14766052.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Christian Wasserfallen",
+    pagina: "https://www.pexels.com/photo/wooden-interior-of-a-courthouse-14766052/",
+    tiposLugar: ["justica","tribunal","forum","judiciario"]
+  },
+  {
+    id: "camara-legislativa",
+    titulo: "Câmara legislativa",
+    imagem: "https://images.pexels.com/photos/32266769/pexels-photo-32266769.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Héctor Berganza",
+    pagina: "https://www.pexels.com/photo/historic-legislative-assembly-chamber-interior-32266769/",
+    tiposLugar: ["camara","legislativo","governo","orgaos_publicos","audiencia"]
+  },
+  {
+    id: "estacao-metro",
+    titulo: "Passagem de estação de metrô",
+    imagem: "https://images.pexels.com/photos/7443603/pexels-photo-7443603.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Willian Santos",
+    pagina: "https://www.pexels.com/photo/underground-hallway-of-subway-station-7443603/",
+    tiposLugar: ["metro","estacao","transporte_publico","mobilidade","terminal"]
+  },
+  {
+    id: "corredor-escuro",
+    titulo: "Corredor institucional escuro",
+    imagem: "https://images.pexels.com/photos/9358725/pexels-photo-9358725.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Julio Agreda",
+    pagina: "https://www.pexels.com/photo/a-dark-hallway-of-a-building-9358725/",
+    tiposLugar: ["corredor","edificio","predio_publico","instituicao"]
+  },
+  {
+    id: "predio-abandonado-corredor",
+    titulo: "Interior de prédio abandonado",
+    imagem: "https://images.pexels.com/photos/1209962/pexels-photo-1209962.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Francesco Paggiaro",
+    pagina: "https://www.pexels.com/photo/empty-hallway-1209962/",
+    tiposLugar: ["predio","abandono","instalacao","edificio","exploracao"]
+  }
 ] as const;
 
 export const AMBIENTE_LOGIN = AMBIENTES_CAMPANHA[0]!;

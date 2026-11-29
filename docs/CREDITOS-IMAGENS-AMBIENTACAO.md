@@ -38,12 +38,22 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `garagem-estacionamento` | Referência visual para garagem/estacionamento | Jan van der Wolf | https://www.pexels.com/photo/empty-underground-parking-garage-with-arrows-29601851/ |
 | `predio-residencial` | Referência visual para apartamento/moradia | Emmanuel Codden | https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/ |
 
+## Terceira leva — justiça, governo e transporte
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `tribunal-madeira` | Referência visual: interior de tribunal | Christian Wasserfallen | https://www.pexels.com/photo/wooden-interior-of-a-courthouse-14766052/ |
+| `camara-legislativa` | Referência visual: câmara legislativa | Héctor Berganza | https://www.pexels.com/photo/historic-legislative-assembly-chamber-interior-32266769/ |
+| `estacao-metro` | Referência visual: passagem de estação de metrô | Willian Santos | https://www.pexels.com/photo/underground-hallway-of-subway-station-7443603/ |
+| `corredor-escuro` | Referência visual: corredor institucional escuro | Julio Agreda | https://www.pexels.com/photo/a-dark-hallway-of-a-building-9358725/ |
+| `predio-abandonado-corredor` | Referência visual: interior de prédio abandonado | Francesco Paggiaro | https://www.pexels.com/photo/empty-hallway-1209962/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo agora reúne 17 fotografias: seis da primeira leva e onze desta expansão.
+- O catálogo agora reúne 22 fotografias: seis da primeira leva, onze da segunda e cinco da terceira (justiça, governo, mobilidade e edifício abandonado).
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
