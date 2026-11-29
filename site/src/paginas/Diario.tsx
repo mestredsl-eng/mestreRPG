@@ -5,6 +5,7 @@ import { api, type Anotacao, type ArquivoBiblioteca, type CampanhaResumo, type M
 import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
 import EstadoVazio from "../EstadoVazio";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
+import { useNotificar } from "../Notificacoes";
 
 const CATEGORIAS = ["acontecimento", "pista", "npc", "local", "objetivo", "suspeita", "informacao", "lembrete", "livre", "segredo", "planejamento", "evento_futuro", "consequencia"];
 const VISIBILIDADES = [
@@ -15,6 +16,7 @@ const VISIBILIDADES = [
 ] as const;
 
 export default function Diario({ campaignId, campanha }: { campaignId: string; campanha: CampanhaResumo }) {
+  const { notificar } = useNotificar();
   const papel = campanha.meuPapel;
   const souMestre = papel === "mestre";
   const [aba, setAba] = useState<"diario" | "mestre">("diario");
@@ -75,11 +77,14 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
   useEffect(() => {
-    api.listarPersonagens(campaignId).then((r) => setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre))).catch(() => {});
+    // UX-1 (#132): espectador não consulta /characters — o servidor
+    // responde 403 sempre; mesmo padrão do Mesa.tsx (lista esvaziada).
+    if (papel === "espectador") setPersonagens([]);
+    else api.listarPersonagens(campaignId).then((r) => setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre))).catch(() => {});
     api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
     api.listarArquivos(campaignId).then((r) => setArquivos(r.arquivos.filter((a) => a.status === "aprovado"))).catch(() => {});
     api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
-  }, [campaignId, souMestre]);
+  }, [campaignId, souMestre, papel]);
 
   const abrirEdicao = (n: Anotacao | null) => {
     setEditando(n);
@@ -101,6 +106,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       if (editando) await api.atualizarAnotacao(campaignId, editando.id, dados);
       else await api.criarAnotacao(campaignId, dados);
       setEditando(null); setNovo(false);
+      // UX-3 (#132): confirmação explícita — a lista atualizar sozinha
+      // era feedback implícito e induzia duplo-submit em conexão lenta.
+      notificar(editando ? "Anotação atualizada." : "Anotação salva.", "sucesso");
       await carregar();
     } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao salvar"); }
   };
