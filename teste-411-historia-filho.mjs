@@ -215,14 +215,28 @@ try {
     } else {
       t("alteração em registro pendente → projeção segue proposto/restrita", false, `patch=${patchPendente.status} ev=${evAltPendente}`);
     }
-    // promoção: mestre valida pendente→ativo = evento civil.alterar NOVO
+    // mestre altera campo público SEM validar situação → continua
+    // pendente → civil.alterar projeta proposto/restrita (TG 7259841586)
+    const patchMestrePendente = await R("PATCH", `/civil/${regIdB}`, { cookie: cookieMestre, body: { nomeCivil: "Auto Declarado B Oficial" } });
+    const evAltMestre = comDb((db) => db.prepare(
+      "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at desc limit 1").get(campId, regIdB)?.id);
+    if (patchMestrePendente.status < 300 && evAltMestre && evAltMestre !== evAltPendente) {
+      const tlAllM = (await tlMestre()).json?.itens ?? [];
+      const rowAltM = tlAllM.find((r) => (r.fonteId ?? r.fonte_id) === evAltMestre);
+      t("mestre altera campo sem validar → projeção segue proposto/restrita",
+        rowAltM?.statusCanonico === "proposto" && rowAltM?.visibilidade === "restrita",
+        JSON.stringify(rowAltM).slice(0, 200));
+    }
+    // promoção formal: mestre valida pendente→ativo = evento
+    // 'civil.validar' NOVO (append-only) → confirmado/publica
     const patchPromo = await R("PATCH", `/civil/${regIdB}`, { cookie: cookieMestre, body: { situacao: "ativo" } });
     const evPromocao = comDb((db) => db.prepare(
-      "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at desc limit 1").get(campId, regIdB)?.id);
-    t("promoção pendente→ativo gera civil.alterar", patchPromo.status < 300 && !!evPromocao, `status=${patchPromo.status} ev=${evPromocao}`);
-    if (evPromocao) {
+      "select id, acao from civil_registry_events where campaign_id=? and entidade_id=? order by created_at desc limit 1").get(campId, regIdB));
+    t("promoção pendente→ativo emite civil.validar (evento explícito)",
+      patchPromo.status < 300 && evPromocao?.acao === "civil.validar", `status=${patchPromo.status} acao=${evPromocao?.acao}`);
+    if (evPromocao?.id) {
       const tlAll2 = (await tlMestre()).json?.itens ?? [];
-      const rowProm = tlAll2.find((r) => (r.fonteId ?? r.fonte_id) === evPromocao);
+      const rowProm = tlAll2.find((r) => (r.fonteId ?? r.fonte_id) === evPromocao.id);
       t("promoção nasce evento NOVO confirmado/publica (história preservada)",
         rowProm?.statusCanonico === "confirmado" && rowProm?.visibilidade === "publica",
         JSON.stringify(rowProm).slice(0, 200));
