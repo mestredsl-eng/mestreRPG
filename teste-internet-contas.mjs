@@ -281,6 +281,12 @@ try {
     cookie: C.cookieMestre, body: { characterId: npcId, nomePublico: "NPC" },
   });
   t("perfil/ativar de NPC com conta plantada → 403/404", perfilNpc.status === 403 || perfilNpc.status === 404, JSON.stringify(perfilNpc.json).slice(0, 200));
+  // vetor socket (INTER P2): entrar-internet com characterId de NPC → cb(false)
+  const sMestre = conectar(C.cookieMestre);
+  await pronto(sMestre);
+  const entrarNpc = await emitirCb(sMestre, "entrar-internet", { campaignId: campId, characterId: npcId });
+  t("socket entrar-internet de NPC → cb(false)", entrarNpc === false, JSON.stringify(entrarNpc));
+  sMestre.disconnect();
   {
     const w = abrirDb(BANCO);
     w.prepare("delete from internet_accounts where id=?").run(contaNpcPlantada);
