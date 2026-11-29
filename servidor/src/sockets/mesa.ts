@@ -1522,7 +1522,7 @@ function socket_handlers(
         // (auditoria de re-rolagens) + vínculo de disputa quando houver.
         faixa?: FaixaResultadoD10;
         tentativas?: TentativaAcaoD10[];
-        disputa?: { oponenteTesteId: string; vencedorTesteId: string; faixas: Record<string, FaixaResultadoD10> };
+        disputa?: { oponenteTesteId: string; vencedorTesteId: string; faixas: Record<string, FaixaResultadoD10>; margens: Record<string, number> };
       };
       type RollRealizada = {
         teste: typeof tests.$inferSelect; characterName?: string; papel: Papel;
@@ -1706,7 +1706,7 @@ function socket_handlers(
                   avaliacao: av.avaliacao, faixa: p.faixa, tentativas: p.tentativas,
                   disputa: {
                     oponenteTesteId: tRow.id === tTx.id ? opp.id : tTx.id,
-                    vencedorTesteId: rD.vencedorId, faixas: rD.faixas,
+                    vencedorTesteId: rD.vencedorId, faixas: rD.faixas, margens: rD.margens,
                   },
                 },
               });

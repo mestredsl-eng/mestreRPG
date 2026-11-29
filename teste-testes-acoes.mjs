@@ -150,9 +150,10 @@ try {
   t("rollIds distintos por participante", !!dA?.roll_id && !!dB?.roll_id && dA.roll_id !== dB.roll_id);
   const rollB = rollDb(dB.roll_id);
   const d10B = rollB ? JSON.parse(rollB.results).d10 : null;
-  t("roll do oponente carrega disputa+vencedor+faixas", !!d10B?.disputa && !!d10B.disputa.vencedorTesteId && !!d10B.disputa.faixas, JSON.stringify(d10B?.disputa).slice(0, 160));
+  t("roll do oponente carrega disputa+vencedor+faixas+margens", !!d10B?.disputa && !!d10B.disputa.vencedorTesteId && !!d10B.disputa.faixas && !!d10B.disputa.margens, JSON.stringify(d10B?.disputa).slice(0, 200));
   t("faixas das duas partes são canônicas", FAIXAS.has(d10B?.disputa?.faixas?.[dispA]) && FAIXAS.has(d10B?.disputa?.faixas?.[dispB]));
-  t("vencedor pertence ao par", d10B?.disputa?.vencedorTesteId === dispA || d10B?.disputa?.vencedorTesteId === dispB);
+  t("margens persistidas por participante (sucesso−falha)", typeof d10B?.disputa?.margens?.[dispA] === "number" && typeof d10B?.disputa?.margens?.[dispB] === "number");
+  t("vencedor pertence ao par e tem a maior margem", (d10B?.disputa?.vencedorTesteId === dispA || d10B?.disputa?.vencedorTesteId === dispB) && d10B.disputa.margens[d10B.disputa.vencedorTesteId] === Math.max(d10B.disputa.margens[dispA], d10B.disputa.margens[dispB]));
   // rolar o outro lado depois → jaRolado (idempotente, sem efeito duplo)
   r = await emitirCb(sockM, "mesa:teste:rolar", { testId: dispB });
   t("segundo rolar do par → jaRolado idempotente", r.ok === true && (r.jaRolado === true || r.status === "rolado"), JSON.stringify(r).slice(0, 140));

@@ -223,6 +223,10 @@ export interface TentativaAcaoD10 {
   restantes: ContagensPoolD10;
   sucesso: number;
   falha: number;
+  /** Margem do participante nesta tentativa: M = sucesso − falha
+   *  (cada dado restante vale exatamente ±1 — decisão Dono
+   *  `7251986545`/`7251999411`/`7252012057`). */
+  margem: number;
   /** "empate" marca tentativa interna empatada (S = F) — re-rolada. */
   faixa: OutcomeResolucaoD10;
 }
@@ -267,7 +271,7 @@ export function resolverAcaoD10(
     tentativas.push({
       tentativa: i, dados, avaliacao, contagens,
       cancelamento: r.cancelamento, restantes: r.restantes,
-      sucesso: r.sucesso, falha: r.falha, faixa: r.outcome,
+      sucesso: r.sucesso, falha: r.falha, margem: r.sucesso - r.falha, faixa: r.outcome,
     });
     if (r.outcome !== "empate") {
       return { tipo: "resolvido", faixa: r.outcome, dados, tentativas };
@@ -284,6 +288,8 @@ export interface ParticipanteDisputaD10 {
 export interface ResolucaoParticipanteD10 {
   id: string;
   faixa: FaixaResultadoD10;
+  /** Margem vencedora do participante (sucesso − falha pós-cancelamento). */
+  margem: number;
   /** Todas as tentativas deste participante (inclui as de rodadas
    *  re-roladas por empate de outro lado — auditoria integral). */
   tentativas: TentativaAcaoD10[];
@@ -293,7 +299,11 @@ export type ResolucaoDisputaD10 =
   | {
       tipo: "resolvido";
       vencedorId: string;
-      /** Ranking por faixa canônica (empate já resolvido por re-rolagem). */
+      /** Margem de cada participante na tentativa vencedora
+       *  (auditoria — quem vence é a maior margem, nunca a faixa). */
+      margens: Record<string, number>;
+      /** Faixa individual de cada lado — outcome sugerido do teste,
+       *  NÃO critério de vitória da disputa. */
       faixas: Record<string, FaixaResultadoD10>;
       participantes: ResolucaoParticipanteD10[];
       tentativas: number;
@@ -302,19 +312,17 @@ export type ResolucaoDisputaD10 =
   | { tipo: "invalido" }
   | { tipo: "limite" };
 
-/** Ordem canônica das faixas para comparação de disputa. */
-const ORDEM_FAIXA_D10: Record<FaixaResultadoD10, number> = {
-  erro_critico: 0, erro: 1, acerto: 2, acerto_critico: 3,
-};
-
 /**
- * Disputa multi-participante (adendo `7251847754`): cada participante
- * rola seu próprio pool; qualquer empate — interno (S=F) de um lado OU
- * faixas finais iguais — provoca re-rolagem INTEGRAL de TODOS os
- * participantes (mesma contagem de dados, pool novo completo). Efeitos
- * executam uma única vez com a tentativa vencedora; todas as tentativas
- * ficam auditáveis. Bound defensivo → "limite" (falha técnica, sem
- * vencedor e sem efeitos).
+ * Disputa multi-participante (adendo `7251847754` + margem Dono
+ * `7251986545`/`7251999411`/`7252012057` + correção `7252150880`):
+ * cada participante rola seu próprio pool; qualquer empate — interno
+ * (S=F) de um lado, margem zero, ou MARGENS IGUAIS entre participantes
+ * — provoca re-rolagem INTEGRAL de TODOS os participantes (mesma
+ * contagem de dados, pool novo completo). O vencedor é o participante
+ * de MAIOR margem M = sucesso − falha (pós-cancelamento); rótulos de
+ * faixa nunca decidem a disputa. Efeitos executam uma única vez com a
+ * tentativa vencedora; todas as tentativas ficam auditáveis. Bound
+ * defensivo → "limite" (falha técnica, sem vencedor e sem efeitos).
  */
 export function resolverDisputaD10(
   participantes: readonly ParticipanteDisputaD10[],
@@ -331,6 +339,7 @@ export function resolverDisputaD10(
   const tentativasPor = new Map<string, TentativaAcaoD10[]>(participantes.map((p) => [p.id, []]));
   for (let i = 1; i <= limite; i++) {
     const faixasAttempt = new Map<string, FaixaResultadoD10>();
+    const margensAttempt = new Map<string, number>();
     let empateInterno = false;
     for (const p of participantes) {
       const dados = sortear(counts.get(p.id)!);
@@ -340,30 +349,36 @@ export function resolverDisputaD10(
       tentativasPor.get(p.id)!.push({
         tentativa: i, dados, avaliacao, contagens,
         cancelamento: r.cancelamento, restantes: r.restantes,
-        sucesso: r.sucesso, falha: r.falha, faixa: r.outcome,
+        sucesso: r.sucesso, falha: r.falha, margem: r.sucesso - r.falha, faixa: r.outcome,
       });
       if (r.outcome === "empate") empateInterno = true;
-      else faixasAttempt.set(p.id, r.outcome);
+      else {
+        faixasAttempt.set(p.id, r.outcome);
+        margensAttempt.set(p.id, r.sucesso - r.falha);
+      }
     }
     if (empateInterno) continue; // re-rolagem integral de todos
-    // faixas finais desta tentativa — vencedor = maior ORDEM_FAIXA
+    // margens finais desta tentativa — vencedor = MAIOR margem;
+    // margens iguais (mesmo com faixas distintas) → re-rola todos.
     let vencedorId: string | null = null;
-    let melhor = -1;
+    let melhor = -Infinity;
     let empatado = false;
-    for (const [id, faixa] of faixasAttempt) {
-      const ordem = ORDEM_FAIXA_D10[faixa];
-      if (ordem > melhor) { melhor = ordem; vencedorId = id; empatado = false; }
-      else if (ordem === melhor) empatado = true;
+    for (const [id, margem] of margensAttempt) {
+      if (margem > melhor) { melhor = margem; vencedorId = id; empatado = false; }
+      else if (margem === melhor) empatado = true;
     }
-    if (empatado || vencedorId === null) continue; // empate de disputa → re-rola todos
+    if (empatado || vencedorId === null) continue; // empate de margem → re-rola todos
     const faixas: Record<string, FaixaResultadoD10> = {};
+    const margens: Record<string, number> = {};
     const lista: ResolucaoParticipanteD10[] = [];
     for (const p of participantes) {
       const faixa = faixasAttempt.get(p.id)!;
+      const margem = margensAttempt.get(p.id)!;
       faixas[p.id] = faixa;
-      lista.push({ id: p.id, faixa, tentativas: tentativasPor.get(p.id)! });
+      margens[p.id] = margem;
+      lista.push({ id: p.id, faixa, margem, tentativas: tentativasPor.get(p.id)! });
     }
-    return { tipo: "resolvido", vencedorId, faixas, participantes: lista, tentativas: i };
+    return { tipo: "resolvido", vencedorId, margens, faixas, participantes: lista, tentativas: i };
   }
   return { tipo: "limite" };
 }
