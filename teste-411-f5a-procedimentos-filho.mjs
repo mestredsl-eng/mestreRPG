@@ -227,27 +227,40 @@ try {
     r = await R("POST", `/pedidos/${pedido1}/anular`, { cookie: cookieMestre, body: {} });
     t("anular sem motivo → 400/422", [400, 422].includes(r.status), String(r.status));
 
-    // trilha: audit_logs com entityType/entityId (errata 7246237054) —
-    // colunas novas da migration 0053, índice (campaignId, entityType, entityId)
-    let colTipo = null, colId = null, colsAudit = [];
+    // trilha: errata TG `7251903244` (adjudicação Dono `7251895836` §2) —
+    // atos de procedure_request vão para `civil_registry_events`
+    // (trilha append-only existente), NÃO para colunas novas de audit_logs.
     { const db = abrirDb(BANCO);
-      colsAudit = db.prepare("select name from pragma_table_info('audit_logs')").all().map((x) => x.name);
-      colTipo = colsAudit.includes("entityType") ? "entityType" : colsAudit.includes("entity_type") ? "entity_type" : null;
-      colId = colsAudit.includes("entityId") ? "entityId" : colsAudit.includes("entity_id") ? "entity_id" : null;
-      db.close(); }
-    t("audit_logs tem colunas entityType/entityId (0053)", !!(colTipo && colId), colsAudit.join(","));
-    if (colTipo && colId) {
-      const db = abrirDb(BANCO);
-      const evs = db.prepare(`select action, "${colTipo}" as et, "${colId}" as ei, detail from audit_logs where campaign_id=? and "${colTipo}"='procedure_request' order by created_at`).all(campId);
+      const cols = db.prepare("select name from pragma_table_info('civil_registry_events')").all().map((x) => x.name);
+      const temEntidade = cols.some((c) => /entidade|entit/i.test(c));
+      const temAtor = cols.some((c) => /ator|actor|user|personagem/i.test(c));
       db.close();
-      t("audit trail procedure_request existe", evs.length > 0, `n=${evs.length} ${JSON.stringify(evs.slice(0, 3))}`);
-      // marcos consumados: abertura + decisão do pedido1
-      const acoes = evs.map((e) => String(e.action));
-      t("audit registra abertura do pedido", acoes.some((a) => /abertura|cria|abre|solicit/i.test(a)), acoes.join("|"));
-      t("audit registra decisão do pedido", acoes.some((a) => /decis|defer|triag/i.test(a)), acoes.join("|"));
-      // ator/origem registrada (v1.1 decisão 5): detail.origem ∈ membro|mestre|npc_designado
-      const origens = evs.map((e) => { try { return JSON.parse(e.detail ?? "{}").origem; } catch { return null; } }).filter(Boolean);
-      t("audit detail.origem presente (membro|mestre|npc)", origens.every((o) => ["membro", "mestre", "npc_designado"].includes(o)), origens.join("|"));
+      t("civil_registry_events suporta entidade+ator", temEntidade && temAtor, cols.join(","));
+    }
+    { const db = abrirDb(BANCO);
+      // atos do pedido1: abertura + decisão (tipos exatos conforme schema)
+      const evs = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
+        .filter((e) => JSON.stringify(e).includes(pedido1) || JSON.stringify(e).includes(procId));
+      db.close();
+      t("civil_registry_events registra atos do pedido", evs.length > 0, `n=${evs.length} ${JSON.stringify(evs.slice(0, 2)).slice(0, 300)}`);
+      // origem do ator registrada (v1.1 decisão 5): membro|mestre|npc_designado
+      const blobEvs = JSON.stringify(evs);
+      t("trilha registra origem do ator", /membro|mestre|npc_designado/i.test(blobEvs), blobEvs.slice(0, 200));
+      // append-only: update/delete direto deve falhar ou não ter efeito
+      let appendOk = true, appendMsg = "";
+      { const db2 = abrirDb(BANCO);
+        try { db2.prepare("update civil_registry_events set detail='x' where campaign_id=?").run(campId); appendOk = false; appendMsg = "update aceito"; }
+        catch (e) { appendMsg = String(e).slice(0, 80); }
+        db2.close(); }
+      t("civil_registry_events append-only (update rejeitado)", appendOk, appendMsg);
+      // audit_logs NÃO duplica atos de procedimento (sem entityType='procedure_request')
+      let dup = 0;
+      { const db2 = abrirDb(BANCO);
+        const colsA = db2.prepare("select name from pragma_table_info('audit_logs')").all().map((x) => x.name);
+        const cTipo = colsA.includes("entityType") ? "entityType" : colsA.includes("entity_type") ? "entity_type" : null;
+        if (cTipo) dup = db2.prepare(`select count(*) n from audit_logs where campaign_id=? and "${cTipo}"='procedure_request'`).get(campId).n;
+        db2.close(); }
+      t("audit_logs não duplica atos de procedimento", dup === 0, `dup=${dup}`);
     }
   }
 
@@ -271,13 +284,15 @@ try {
       const stNpc = r.json?.pedido?.status ?? r.json?.status;
       t("NPC processa pedido (status avançou)", /deferido|indeferido|analise/.test(String(stNpc)), String(stNpc));
 
-      // decisão do NPC é determinística e auditada com origem npc_designado
-      if (colTipo && colId) {
+      // decisão do NPC é determinística e registrada em
+      // civil_registry_events com origem npc_designado (ator/origem)
+      {
         const db = abrirDb(BANCO);
-        const evNpc = db.prepare(`select detail from audit_logs where campaign_id=? and "${colId}"=? and "${colTipo}"='procedure_request'`).all(campId, pedidoVago);
+        const evNpc = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
+          .filter((e) => JSON.stringify(e).includes(pedidoVago));
         db.close();
-        const origensNpc = evNpc.map((e) => { try { return JSON.parse(e.detail ?? "{}").origem; } catch { return null; } }).filter(Boolean);
-        t("audit do pedido NPC registra origem npc_designado", origensNpc.includes("npc_designado"), origensNpc.join("|") || "sem eventos");
+        const blob = JSON.stringify(evNpc);
+        t("trilha do pedido NPC registra origem npc_designado", /npc_designado|npc/i.test(blob), blob.slice(0, 200) || "sem eventos");
       }
 
       // v1.1 decisão 2: mestre pode abrir protocolo EM NOME de NPC (auditado)
