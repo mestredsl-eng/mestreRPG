@@ -1217,7 +1217,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                 const podeAgir = ehMestreAtual || ehDono;
                 return (
                   <div key={t.id} className="teste-card">
-                    <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
+                    <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
                     {(() => {
                       const lados = t.pool?.dadosLados ?? t.diceSides;
                       const pool = t.pool ?? (t.modifiers?.positivos != null ? { positivos: t.modifiers.positivos, negativos: t.modifiers.malus ?? 0, dadosLados: lados } : null);
@@ -1239,17 +1239,17 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                           })}>Rolar</button>
                         )}
                         {ehMestreAtual && (
-                          <select id={`out-${t.id}`} defaultValue="">
+                          <select id={`out-${t.id}`} defaultValue={t.outcomeSugerido ?? ""} key={`out-${t.id}-${t.outcomeSugerido ?? ""}`}>
                             <option value="" disabled>Decidir…</option>
-                            <option value="sucesso">Sucesso</option>
-                            <option value="parcial">Parcial</option>
-                            <option value="falha">Falha</option>
-                            <option value="falha_critica">Falha crítica</option>
+                            <option value="erro_critico">Erro crítico</option>
+                            <option value="erro">Erro</option>
+                            <option value="acerto">Acerto</option>
+                            <option value="acerto_critico">Acerto crítico</option>
                           </select>
                         )}
                         {ehMestreAtual && (
                           <>
-                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (opcional)" style={{ minWidth: 160 }} />
+                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir da faixa sugerida)" style={{ minWidth: 160 }} />
                             <button className="secundario" onClick={() => {
                               const sel = document.getElementById(`out-${t.id}`) as HTMLSelectElement;
                               if (!sel.value) return;
@@ -1388,7 +1388,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               {testesRecentes.map((t) => (
                 <tr key={t.id}>
                   <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
-                  <td><span className={`badge badge-${t.outcome === "sucesso" ? "aprovada" : t.outcome === "parcial" ? "devolvida" : "bloqueada"}`}>{t.outcome ?? t.status}</span></td>
+                  <td><span className={`badge badge-${t.outcome === "acerto" || t.outcome === "acerto_critico" ? "aprovada" : t.outcome === "erro" ? "devolvida" : "bloqueada"}`}>{t.outcome ?? t.status}</span></td>
                   <td>{t.outcomeNote ?? "—"}</td>
                 </tr>
               ))}
