@@ -82,6 +82,7 @@ function dadosComReservados(): Record<string, unknown> {
     __retrato: { arquivo: "retrato/kael.png", mime: "image/png" },
     __npcVisivel: { visivel: true },
     __arquivamento: { statusAnterior: "aprovada", em: "2026-01-01" },
+    __npc: { loteId: "lote-1", perfil: "cidadao", itemId: 7 },
   };
 }
 
