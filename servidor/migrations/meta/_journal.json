@@ -372,6 +372,13 @@
       "when": 1795934238105,
       "tag": "0054_testes_acoes",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1795950000000,
+      "tag": "0055_411_npc_lotes",
+      "breakpoints": true
     }
   ]
 }

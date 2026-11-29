@@ -1,0 +1,98 @@
+// Rotas do lote de NPCs (#411) — paths canônicos TG 725411-adendo:
+//   POST   /npc/lotes                 cria lote idempotente (requestId)
+//   POST   /npc/lotes/:id/commit      processa blocos do cursor
+//   POST   /npc/lotes/:id/cancelar    cancela preservando materializados
+//   GET    /npc/lotes                 lista lotes da campanha
+//   GET    /npc/lotes/:id             estado completo do lote
+// Mestre-only em todos os métodos — jogador nunca opera lote.
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { getDb } from "../db/index.js";
+import { npcLoteItens } from "../db/schema.js";
+import { requirePapel } from "../lib/permissoes.js";
+import { eq, sql } from "drizzle-orm";
+import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
+
+const db = getDb();
+export const npcLotesRouter = Router({ mergeParams: true });
+
+const campanhaId = (req: Request) => req.params.campaignId as string;
+const usuarioId = (req: Request) => req.usuario!.id;
+
+function erroHttp(res: Response, status: number, erro: string) {
+  res.status(status).json({ erro });
+}
+
+const criarSchema = z.object({
+  quantidade: z.number().int().min(1),
+  perfil: z.string().trim().min(1).max(60),
+  perfilVersion: z.number().int().min(1).optional(),
+  escopo: z.object({
+    territorios: z.array(z.string().min(1).max(80)).max(50).optional(),
+    orgaos: z.array(z.string().min(1).max(80)).max(50).optional(),
+  }).strict().optional(),
+  seed: z.string().trim().min(1).max(80).optional(),
+  blocoTamanho: z.number().int().min(1).optional(),
+  requestId: z.string().trim().min(1).max(120),
+}).strict();
+
+function loteJson(l: LoteSerializado) {
+  return {
+    id: l.id, status: l.status, perfil: l.perfil, perfilVersion: l.perfilVersion,
+    escopo: l.escopoJson, seed: l.seed,
+    totalPlanejado: l.totalPlanejado, blocoTamanho: l.blocoTamanho,
+    cursorBloco: l.cursorBloco, cursorItem: l.cursorItem,
+    processados: l.processados, falhas: l.falhas,
+    requestId: l.requestId, criadoPor: l.criadoPor,
+    createdAt: l.createdAt, updatedAt: l.updatedAt,
+  };
+}
+
+npcLotesRouter.post("/lotes", requirePapel("mestre"), async (req, res) => {
+  const body = criarSchema.safeParse(req.body);
+  if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
+  const r = await criarLote(campanhaId(req), usuarioId(req), body.data);
+  if (!r.ok) {
+    const status = r.codigo === "request_id_invalido" || r.codigo === "quantidade_invalida"
+      || r.codigo === "perfil_invalido" || r.codigo === "perfil_version_invalida"
+      || r.codigo === "escopo_invalido" || r.codigo === "bloco_tamanho_invalido" ? 400 : 500;
+    erroHttp(res, status, r.codigo); return;
+  }
+  res.status(r.valor.replay ? 200 : 201).json({ lote: loteJson(r.valor.lote), replay: r.valor.replay, previa: r.valor.previa });
+});
+
+npcLotesRouter.get("/lotes", requirePapel("mestre"), async (req, res) => {
+  const lotes = await listarLotes(campanhaId(req));
+  res.json({ lotes: lotes.map(loteJson) });
+});
+
+npcLotesRouter.get("/lotes/:loteId", requirePapel("mestre"), async (req, res) => {
+  const lote = await obterLote(campanhaId(req), req.params.loteId);
+  if (!lote) { erroHttp(res, 404, "Lote não encontrado"); return; }
+  const itens = await db.select({
+    statusItem: npcLoteItens.statusItem,
+    n: sql<number>`count(*)`,
+  }).from(npcLoteItens)
+    .where(eq(npcLoteItens.loteId, lote.id))
+    .groupBy(npcLoteItens.statusItem);
+  res.json({ lote: loteJson(lote), itens: itens.map((i) => ({ status: i.statusItem, total: Number(i.n) })) });
+});
+
+npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req, res) => {
+  const r = await commitarLote(campanhaId(req), req.params.loteId);
+  if (!r.ok) {
+    if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
+    if (r.codigo === "transicao_invalida") { erroHttp(res, 409, "transicao_invalida"); return; }
+    erroHttp(res, 500, r.codigo); return;
+  }
+  res.json({ lote: loteJson(r.valor.lote), concluido: r.valor.concluido });
+});
+
+npcLotesRouter.post("/lotes/:loteId/cancelar", requirePapel("mestre"), async (req, res) => {
+  const r = await cancelarLote(campanhaId(req), req.params.loteId);
+  if (!r.ok) {
+    if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
+    erroHttp(res, 409, r.codigo); return;
+  }
+  res.json({ lote: loteJson(r.valor.lote) });
+});
