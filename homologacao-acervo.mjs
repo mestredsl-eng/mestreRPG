@@ -4,6 +4,7 @@
 // backup automático, restauração, rollback, permissões, payloads inválidos
 // e compatibilidade com a biblioteca por campanha.
 // Banco 100% sintético via teste-base.mjs — nunca toca banco/mestre-rpg.db.
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir,
@@ -56,6 +57,32 @@ try {
 
   // ---------- 16) permissões (antecipado: não-admin não modifica) ----------
   let r = await apiJ("GET", "/api/biblioteca/livros");
+  // ---------- Suplemento X — catálogo civil de 100 itens ----------
+  const envS10 = JSON.parse(readFileSync(new URL("./acervo/suplementos/10-vida-civil-moradia-infraestrutura.v1.json", import.meta.url), "utf8"));
+  r = await apiM("POST", "/api/biblioteca/importar/previa", envS10);
+  const previaS10 = r.json?.livros?.[0];
+  ok("S10. prévia aceita 100 itens civis", r.status === 200 && r.json?.totalLivros === 1 && previaS10?.resumo?.itensNovos === 100, "status=" + r.status + " itensNovos=" + previaS10?.resumo?.itensNovos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS10, decisoes: { decisoes: [] } });
+  const idS10 = r.json?.resultados?.[0]?.bookId;
+  livrosTeste.push(idS10);
+  const livroS10 = idS10 ? await apiM("GET", "/api/biblioteca/livros/" + idS10) : { status: 0, json: null };
+  ok("S10a. importação cria livro e persiste 100 itens", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS10.status === 200 && livroS10.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS10.json?.itens?.length);
+  ok("S10b. itens preservam chaves distintas", livroS10.json?.itens?.length === 100 && new Set(livroS10.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
+
+  // ---------- Pacote completo v2: 10 livros / 390 itens ----------
+  const pacoteV2 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v2.json", import.meta.url), "utf8"));
+  const somaItensV2 = pacoteV2.livros.reduce((n, livro) => n + livro.itens.length, 0);
+  ok("S10c. pacote completo tem dez livros e 390 itens", pacoteV2.livros.length === 10 && somaItensV2 === 390, "livros=" + pacoteV2.livros.length + " itens=" + somaItensV2);
+  r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV2);
+  ok("S10d. prévia do pacote completo passa no schema", r.status === 200 && r.json?.totalLivros === 10, "status=" + r.status + " novos=" + r.json?.novos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV2, decisoes: { decisoes: [] } });
+  const resultadosV2 = r.json?.resultados ?? [];
+  livrosTeste.push(...resultadosV2.map((x) => x.bookId));
+  ok("S10e. importação do pacote completo cria/atualiza dez livros", r.status === 200 && resultadosV2.length === 10, "status=" + r.status + " resultados=" + resultadosV2.length);
+  const livrosPersistidosV2 = await Promise.all(resultadosV2.map((x) => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
+  const totalPersistidoV2 = livrosPersistidosV2.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
+  ok("S10f. round-trip persiste os 390 itens", livrosPersistidosV2.every((x) => x.status === 200) && totalPersistidoV2 === 390, "total=" + totalPersistidoV2);
+
   ok("16a. não-admin consulta acervo", r.status === 200, `status=${r.status}`);
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });
   ok("16b. não-admin não cria livro", r.status === 403, `status=${r.status}`);

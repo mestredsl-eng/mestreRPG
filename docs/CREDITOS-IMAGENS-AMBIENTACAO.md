@@ -1,6 +1,6 @@
 # Créditos — ambientação visual (Issue #132)
 
-Primeiro conjunto de fotografias usado como ambientação no login e nos cartões de campanha.
+Catálogo de fotografias para ambientação das telas, cartões de campanha e referência visual de tipos de lugar. As imagens ilustram categorias; não são mapas, endereços nem coordenadas.
 
 ## Licença
 
@@ -22,10 +22,28 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `floresta-nevoa` | Capa determinística de campanha | eberhard grossgasteiger | https://www.pexels.com/photo/misty-forest-of-tall-evergreen-trees-in-fog-37127518/ |
 | `catedral-noturna` | Capa determinística de campanha | Liana Laur | https://www.pexels.com/photo/gothic-revival-church-architecture-at-night-29494246/ |
 
+## Segunda leva — 11 ambientes cotidianos e institucionais
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `rua-chuvosa-noite` | Referência visual para rua/avenida urbana | Allen Boguslavsky | https://www.pexels.com/photo/downtown-urban-street-at-night-with-traffic-lights-30330591/ |
+| `hospital-corredor-cadeiras` | Referência visual para hospital/área clínica | Van Mailian | https://www.pexels.com/pt-br/foto/corredor-vazio-de-hospital-com-cadeiras-e-portas-abertas-36883075/ |
+| `hospital-corredor-equipamentos` | Referência visual para serviço de saúde/emergência | Juan Moccagatta | https://www.pexels.com/photo/empty-hospital-corridor-with-medical-equipment-36595248/ |
+| `bairro-aereo` | Referência visual para cidade/bairro residencial | Max Grakov | https://www.pexels.com/photo/aerial-view-of-residential-neighborhood-with-roads-33025687/ |
+| `vizinhanca-aerea` | Referência visual para quadras e moradia | Pavel Danilyuk | https://www.pexels.com/photo/aerial-shot-of-city-houses-and-buildings-7937310/ |
+| `fabrica-antiga` | Referência visual para instalação industrial | Robert Schwarz | https://www.pexels.com/photo/interior-of-an-abandoned-industrial-facility-40819906/ |
+| `galpao-abandonado` | Referência visual para galpão/armazém | Sergio Fdez | https://www.pexels.com/photo/abandoned-industrial-warehouse-with-debris-35584369/ |
+| `corredor-escola` | Referência visual para escola/educação | Caleb Oquendo | https://www.pexels.com/photo/empty-school-corridor-with-shiny-floor-35758721/ |
+| `quartel-bombeiros` | Referência visual para bombeiros/defesa civil | James Collington | https://www.pexels.com/photo/fire-truck-in-station-garage-interior-shot-30697913/ |
+| `garagem-estacionamento` | Referência visual para garagem/estacionamento | Jan van der Wolf | https://www.pexels.com/photo/empty-underground-parking-garage-with-arrows-29601851/ |
+| `predio-residencial` | Referência visual para apartamento/moradia | Emmanuel Codden | https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- A escolha da capa é determinística por ID da campanha; não altera estado de campanha, banco ou regras do jogo.
+- O catálogo agora reúne 17 fotografias: seis da primeira leva e onze desta expansão.
+- A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
+- As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.

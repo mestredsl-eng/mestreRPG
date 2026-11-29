@@ -15,6 +15,8 @@ export interface AmbienteVisual {
   posicao: string;
   autor: string;
   pagina: string;
+  /** Categorias de lugar para referência visual; nunca representam coordenadas ou rota. */
+  tiposLugar?: readonly string[];
 }
 
 export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
@@ -25,6 +27,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "Elina Volkova",
     pagina: "https://www.pexels.com/photo/fog-over-street-at-night-16154272/",
+    tiposLugar: ["rua","avenida","cidade"],
   },
   {
     id: "beco-noturno",
@@ -33,6 +36,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "Burak Argun",
     pagina: "https://www.pexels.com/photo/a-dark-narrow-alley-in-a-city-at-night-22880023/",
+    tiposLugar: ["beco","rua","cidade"],
   },
   {
     id: "hospital-abandonado",
@@ -41,6 +45,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 52%",
     autor: "Jack Gittoes",
     pagina: "https://www.pexels.com/photo/hallway-in-abandoned-hospital-4863123/",
+    tiposLugar: ["hospital","clinica","saude"],
   },
   {
     id: "igreja-abandonada",
@@ -49,6 +54,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 48%",
     autor: "Sonny Vermeer",
     pagina: "https://www.pexels.com/photo/abandoned-church-hall-20272755/",
+    tiposLugar: ["igreja","templo"],
   },
   {
     id: "floresta-nevoa",
@@ -57,6 +63,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "eberhard grossgasteiger",
     pagina: "https://www.pexels.com/photo/misty-forest-of-tall-evergreen-trees-in-fog-37127518/",
+    tiposLugar: ["floresta","parque","zona_rural"],
   },
   {
     id: "catedral-noturna",
@@ -65,17 +72,136 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 52%",
     autor: "Liana Laur",
     pagina: "https://www.pexels.com/photo/gothic-revival-church-architecture-at-night-29494246/",
+    tiposLugar: ["igreja","templo","monumento"],
   },
+  {
+    id: "rua-chuvosa-noite",
+    titulo: "Rua movimentada à noite",
+    imagem: "https://images.pexels.com/photos/30330591/pexels-photo-30330591.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 55%",
+    autor: "Allen Boguslavsky",
+    pagina: "https://www.pexels.com/photo/downtown-urban-street-at-night-with-traffic-lights-30330591/",
+    tiposLugar: ["rua","avenida","cidade","centro"]
+  },
+  {
+    id: "hospital-corredor-cadeiras",
+    titulo: "Corredor de hospital",
+    imagem: "https://images.pexels.com/photos/36883075/pexels-photo-36883075.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Van Mailian",
+    pagina: "https://www.pexels.com/pt-br/foto/corredor-vazio-de-hospital-com-cadeiras-e-portas-abertas-36883075/",
+    tiposLugar: ["hospital","clinica","saude"]
+  },
+  {
+    id: "hospital-corredor-equipamentos",
+    titulo: "Área clínica com equipamentos",
+    imagem: "https://images.pexels.com/photos/36595248/pexels-photo-36595248.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Juan Moccagatta",
+    pagina: "https://www.pexels.com/photo/empty-hospital-corridor-with-medical-equipment-36595248/",
+    tiposLugar: ["hospital","clinica","saude","emergencia"]
+  },
+  {
+    id: "bairro-aereo",
+    titulo: "Bairro visto de cima",
+    imagem: "https://images.pexels.com/photos/33025687/pexels-photo-33025687.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Max Grakov",
+    pagina: "https://www.pexels.com/photo/aerial-view-of-residential-neighborhood-with-roads-33025687/",
+    tiposLugar: ["bairro","cidade","residencial","territorio"]
+  },
+  {
+    id: "vizinhanca-aerea",
+    titulo: "Quadras residenciais",
+    imagem: "https://images.pexels.com/photos/7937310/pexels-photo-7937310.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Pavel Danilyuk",
+    pagina: "https://www.pexels.com/photo/aerial-shot-of-city-houses-and-buildings-7937310/",
+    tiposLugar: ["bairro","cidade","residencial","territorio"]
+  },
+  {
+    id: "fabrica-antiga",
+    titulo: "Interior de instalação industrial",
+    imagem: "https://images.pexels.com/photos/40819906/pexels-photo-40819906.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 48%",
+    autor: "Robert Schwarz",
+    pagina: "https://www.pexels.com/photo/interior-of-an-abandoned-industrial-facility-40819906/",
+    tiposLugar: ["fabrica","industria","instalacao","galpao"]
+  },
+  {
+    id: "galpao-abandonado",
+    titulo: "Galpão industrial",
+    imagem: "https://images.pexels.com/photos/35584369/pexels-photo-35584369.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Sergio Fdez",
+    pagina: "https://www.pexels.com/photo/abandoned-industrial-warehouse-with-debris-35584369/",
+    tiposLugar: ["galpao","armazem","industria","instalacao"]
+  },
+  {
+    id: "corredor-escola",
+    titulo: "Corredor de escola",
+    imagem: "https://images.pexels.com/photos/35758721/pexels-photo-35758721.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Caleb Oquendo",
+    pagina: "https://www.pexels.com/photo/empty-school-corridor-with-shiny-floor-35758721/",
+    tiposLugar: ["escola","universidade","educacao"]
+  },
+  {
+    id: "quartel-bombeiros",
+    titulo: "Garagem de bombeiros",
+    imagem: "https://images.pexels.com/photos/30697913/pexels-photo-30697913.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "James Collington",
+    pagina: "https://www.pexels.com/photo/fire-truck-in-station-garage-interior-shot-30697913/",
+    tiposLugar: ["bombeiros","defesa_civil","quartel","emergencia"]
+  },
+  {
+    id: "garagem-estacionamento",
+    titulo: "Garagem subterrânea",
+    imagem: "https://images.pexels.com/photos/29601851/pexels-photo-29601851.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jan van der Wolf",
+    pagina: "https://www.pexels.com/photo/empty-underground-parking-garage-with-arrows-29601851/",
+    tiposLugar: ["garagem","estacionamento","edificio"]
+  },
+  {
+    id: "predio-residencial",
+    titulo: "Edifício residencial",
+    imagem: "https://images.pexels.com/photos/2909671/pexels-photo-2909671.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 40%",
+    autor: "Emmanuel Codden",
+    pagina: "https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/",
+    tiposLugar: ["apartamento","moradia","residencial","bairro"]
+  }
 ] as const;
 
 export const AMBIENTE_LOGIN = AMBIENTES_CAMPANHA[0]!;
 
-/** Associa uma capa estável à campanha sem usar Math.random(). */
-export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
+function hashAmbiente(valor: string): number {
   let hash = 2166136261;
-  for (let i = 0; i < campanhaId.length; i += 1) {
-    hash ^= campanhaId.charCodeAt(i);
+  for (let i = 0; i < valor.length; i += 1) {
+    hash ^= valor.charCodeAt(i);
     hash = Math.imul(hash, 16777619) >>> 0;
   }
-  return AMBIENTES_CAMPANHA[hash % AMBIENTES_CAMPANHA.length]!;
+  return hash >>> 0;
+}
+
+/** Associa uma capa estável à campanha sem usar Math.random(). */
+export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
+  return AMBIENTES_CAMPANHA[hashAmbiente(campanhaId) % AMBIENTES_CAMPANHA.length]!;
+}
+
+/**
+ * Escolhe uma referência visual compatível com um tipo de lugar.
+ * A imagem é ilustrativa: não contém coordenadas, endereços ou geometria
+ * e jamais pode ser usada como fonte de rota ou localização física.
+ */
+export function ambienteParaLugar(tipos: readonly string[], referencia = ""): AmbienteVisual | null {
+  const procurados = new Set(tipos);
+  const candidatos = AMBIENTES_CAMPANHA.filter((ambiente) =>
+    ambiente.tiposLugar?.some((tipo) => procurados.has(tipo))
+  );
+  if (!candidatos.length) return null;
+  const chave = referencia + "|" + [...procurados].sort().join(",");
+  return candidatos[hashAmbiente(chave) % candidatos.length]!;
 }
