@@ -60,6 +60,10 @@ try {
   });
   t("mestre cria NPC", npc.status === 201 && npc.json?.personagem?.isNpc === true, `status=${npc.status} ${JSON.stringify(npc.json).slice(0, 200)}`);
   const idNpc = npc.json?.personagem?.id;
+  // Ciclo Dono #411: NPC nasce rascunho — a aprovação do mestre libera
+  // visibilidade pública e selo de pontos (validação estrita no PATCH).
+  const aprovNpc = await req(BASE, "PATCH", `/characters/${idNpc}`, { cookie: ids.cookieMestre, body: { status: "aprovada" } });
+  t("mestre aprova NPC rascunho", aprovNpc.status === 200, `status=${aprovNpc.status} ${JSON.stringify(aprovNpc.json).slice(0, 160)}`);
 
   const pj = await req(BASE, "POST", `/campaigns/${ids.camp}/characters`, {
     cookie: ids.j1.cookie, body: { name: "Herói", templateVersionId: verId },
@@ -302,6 +306,7 @@ try {
   });
   const idVit = npcVit.json?.personagem?.id;
   t("NPC de vitalidade criado", npcVit.status === 201 && !!idVit, `status=${npcVit.status}`);
+  await req(BASE, "PATCH", `/characters/${idVit}`, { cookie: ids.cookieMestre, body: { status: "aprovada" } });
   await req(BASE, "POST", `/characters/${idVit}/npc-visibilidade`, { cookie: ids.cookieMestre, body: { visivel: true } });
   // FOR=5 → HP máximo real 150, público 100 (for é privado p/ jogador).
   r = await req(BASE, "PATCH", `/characters/${idVit}`, { cookie: ids.cookieMestre, body: { data: { for: 5 } } });

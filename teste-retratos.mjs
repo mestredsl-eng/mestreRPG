@@ -159,6 +159,8 @@ try {
   const npc = await req(BASE, "POST", `/campaigns/${c.campId}/characters`, { cookie: cm, body: { name: "NPC Retrato", isNpc: true } });
   const npcId = npc.json?.personagem?.id;
   t("6a. NPC criado", npc.status === 200 || npc.status === 201, `status=${npc.status}`);
+  // Ciclo Dono #411: NPC nasce rascunho — aprovação libera visibilidade.
+  await req(BASE, "PATCH", `/characters/${npcId}`, { cookie: cm, body: { status: "aprovada" } });
   await req(BASE, "PUT", `/characters/${npcId}/retrato`, { cookie: cm, body: { retrato: { tipo: "galeria", id: "criatura-fantasma-01" } } });
   const imgNpcOculto = await raw(BASE, "GET", `/characters/${npcId}/retrato/imagem`, { cookie: cj1 });
   t("6b. NPC oculto: imagem → 403 para jogador", imgNpcOculto.status === 403, `status=${imgNpcOculto.status}`);

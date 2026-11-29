@@ -36,7 +36,7 @@ function registrarNoticiaMorteTx(
     createdAt: agora,
   }).run();
 }
-import { CHAVE_NPC_VISIVEL, npcFichaVisivel } from "../lib/npc-visibility.js";
+import { CHAVE_NPC_VISIVEL, npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, requireLeasePersonagem, getMembership, permissoesDe } from "../lib/permissoes.js";
 import {
@@ -314,7 +314,7 @@ async function personagemPublico(
       templateId: carregada.templateId,
       donoNome: dono?.displayName ?? dono?.username ?? null,
       isNpc: p.isNpc,
-      npcRevelado: p.isNpc ? npcFichaVisivel(p.data) : undefined,
+      npcRevelado: p.isNpc ? npcExpostoPublicamente(p) : undefined,
       retrato: retratoPublico(p),
       ehEu: ehDono,
       arquivadoDe: p.status === "arquivado" ? (metaArquivamento(p.data)?.statusAnterior ?? null) : null,
@@ -417,7 +417,8 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
       .innerJoin(users, eq(memberships.userId, users.id))
       .where(and(eq(characters.campaignId, campaignId), eq(characters.isNpc, true), filtroStatus));
     for (const r of npcs) {
-      if (npcFichaVisivel(r.personagem.data)) rows.push(r);
+      // NPC rascunho é privado mesmo com __npcVisivel (ciclo Dono #411).
+      if (npcExpostoPublicamente(r.personagem)) rows.push(r);
     }
   }
   res.json({
@@ -430,7 +431,7 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
       membershipId: r.personagem.membershipId,
       ehEu: r.membership.userId === req.usuario!.id,
       isNpc: r.personagem.isNpc,
-      npcRevelado: r.personagem.isNpc ? npcFichaVisivel(r.personagem.data) : undefined,
+      npcRevelado: r.personagem.isNpc ? npcExpostoPublicamente(r.personagem) : undefined,
       retrato: retratoPublico(r.personagem),
       arquivadoDe: r.personagem.status === "arquivado" ? (metaArquivamento(r.personagem.data)?.statusAnterior ?? null) : null,
       updatedAt: r.personagem.updatedAt,
@@ -509,11 +510,16 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   // Motor de regras da campanha (Etapa 5): pontos + pré-requisitos +
   // exclusividades + defeitos obrigatórios. Mestre pode ignorar via
   // ajuste administrativo? Na criação sempre valida (é o jogador criando).
+  // NPC é exceção (decisão Dono #411): nasce rascunho para o mestre
+  // preencher — regras dependentes do preenchimento final só são
+  // exigidas na transição para aprovada (PATCH), nunca no INSERT.
   const regras = await carregarRegras(req.params.campaignId);
-  const validacaoRegras = validarRegras(carregada.estrutura, validacao.dados, regras);
-  if (!validacaoRegras.ok) {
-    res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: validacaoRegras.erros } });
-    return;
+  if (!isNpc) {
+    const validacaoRegras = validarRegras(carregada.estrutura, validacao.dados, regras);
+    if (!validacaoRegras.ok) {
+      res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: validacaoRegras.erros } });
+      return;
+    }
   }
 
   // HP começa cheio na criação quando a campanha habilita Pontos de Vida.
@@ -533,19 +539,10 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
     });
     if (morteIni.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
   }
-  // NPC nasce aprovado e com pontos selados (ninguém disputa aprovação).
-  if (isNpc) {
-    dadosCriacao = comSeloPontos(dadosCriacao, { id: req.usuario!.id, nome: await nomeUsuario(req.usuario!.id) });
-    // #304: NPC aprovado não tem bypass — o resultado final da criação
-    // (após defaults normais já materializados) é validado em modo
-    // estrito, sem reaplicar padrões.
-    const carteirasTodas = new Set(todosCampos(carregada.estrutura).filter((c) => c.carteira).map((c) => c.id));
-    const validacaoEstrita = validarFicha(carregada.estrutura, dadosCriacao, { estrito: true, aplicarPadroes: false, carteirasSaldo: carteirasTodas });
-    if (!validacaoEstrita.ok) {
-      res.status(400).json({ erro: "NPC incompleto: campos obrigatórios ausentes", detalhes: { erros: validacaoEstrita.erros } });
-      return;
-    }
-  }
+  // NPC nasce RASCUNHO sem selo (decisão Dono #411 — ciclo de vida
+  // canônico): o mestre preenche a ficha em edição e só a transição
+  // para aprovada (PATCH) aplica validação estrita + selo de pontos,
+  // reutilizando a esteira existente sem bypass.
 
   const agora = new Date();
   const id = crypto.randomUUID();
@@ -557,7 +554,7 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
     name: body.data.name,
     data: dadosCriacao,
     overrides: {},
-    status: isNpc ? "aprovada" : "rascunho",
+    status: "rascunho",
     isNpc,
     createdAt: agora,
     updatedAt: agora,
@@ -584,7 +581,7 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
       createdAt: agora,
     });
   }
-  await audit(req, "personagem.criado", { characterId: id, name: body.data.name });
+  await audit(req, "personagem.criado", { characterId: id, name: body.data.name, isNpc });
   emitirCampanha(req.params.campaignId, "personagens:atualizados", { characterId: id });
 
   const [p] = await db.select().from(characters).where(eq(characters.id, id)).limit(1);
@@ -617,7 +614,7 @@ personagensRouter.get("/:characterId", async (req, res) => {
     if (acesso.erro === 403) {
       const [p] = await db.select().from(characters).where(eq(characters.id, req.params.characterId)).limit(1);
       const membership = p ? await getMembership(p.campaignId, req.usuario!.id) : null;
-      if (p && p.isNpc && membership?.status === "ativo" && npcFichaVisivel(p.data)) {
+      if (p && p.isNpc && membership?.status === "ativo" && npcExpostoPublicamente(p)) {
         // membershipId = membership do REQUISITANTE → ehDono=false:
         // campos "dono"/"dono_mestre" do NPC não vazam para o jogador.
         const resp = await personagemPublico(p, req.usuario!.id, membership.id, false);
@@ -1724,7 +1721,7 @@ async function acessoLeituraRetrato(req: Request) {
     if (acesso.erro === 403) {
       const [p] = await db.select().from(characters).where(eq(characters.id, req.params.characterId)).limit(1);
       const membership = p ? await getMembership(p.campaignId, req.usuario!.id) : null;
-      if (p && p.isNpc && membership?.status === "ativo" && npcFichaVisivel(p.data)) {
+      if (p && p.isNpc && membership?.status === "ativo" && npcExpostoPublicamente(p)) {
         return { personagem: p, somenteLeitura: true };
       }
     }
