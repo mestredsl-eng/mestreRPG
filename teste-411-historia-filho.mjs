@@ -188,6 +188,15 @@ try {
   // pausar/retomar/cancelar com estado explícito; cancelar não apaga
   // materializados; prévia determinística antes de confirmar.
   sec("C. Geração em lote — blocos, checkpoints, atomicidade");
+  // Schema canônico TG `7252404297`: npc_lotes (requestId UNIQUE por
+  // campanha, status rascunho|confirmado|processando|pausado|concluido|
+  // cancelado|falhou, perfilVersion, seed, totalPlanejado, blocoTamanho,
+  // cursorBloco/cursorItem, processados) + npc_lote_itens (chaveItem
+  // UNIQUE determinística, characterId/civilRecordId, statusItem).
+  const loteDb = (id) => tabelaExiste("npc_lotes")
+    ? comDb((db) => db.prepare("select * from npc_lotes where id=?").get(id)) : null;
+  const itensDb = (id) => tabelaExiste("npc_lote_itens")
+    ? comDb((db) => db.prepare("select * from npc_lote_itens where lote_id=? order by indice").all(id)) : [];
   const LOTE = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/npc/lote${p}`, o);
   const requestId = crypto.randomUUID();
   let loteId = null;
@@ -198,11 +207,16 @@ try {
     t("lote retorna id [prov]", !!loteId, JSON.stringify(r.json).slice(0, 160));
     const est = r.json?.lote ?? r.json ?? {};
     t("prévia determinística retornada [prov]", !!(r.json?.previa ?? est.previa), JSON.stringify(r.json).slice(0, 160));
-    t("lote expõe estado (total/versão/progresso) [prov]",
-      est.totalPlanejado != null || est.total != null || est.quantidade != null, JSON.stringify(est).slice(0, 200));
+    // estado canônico persistido em npc_lotes
+    const lb = loteDb(loteId);
+    t("npc_lotes persiste requestId+status+totalPlanejado", !!lb && lb.request_id === requestId && lb.total_planejado === 5, JSON.stringify(lb).slice(0, 200));
+    t("npc_lotes: blocoTamanho configurável + perfilVersion + seed", !!lb && lb.bloco_tamanho === 2 && !!lb.perfil_version && !!lb.seed, JSON.stringify(lb).slice(0, 200));
     const r2 = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId, perfil: "cidadao", quantidade: 5, blocoTamanho: 2, territorioId: null } });
     const loteId2 = r2.json?.lote?.id ?? r2.json?.loteId ?? r2.json?.id;
     t("mesmo requestId → mesmo lote (idempotente) [prov]", !loteId || loteId === loteId2, `${loteId} vs ${loteId2}`);
+    const dupReq = comDb((db) => tabelaExiste("npc_lotes")
+      ? db.prepare("select count(*) n from npc_lotes where campaign_id=? and request_id=?").get(campId, requestId).n : -1);
+    t("requestId UNIQUE por campanha: 1 linha só", dupReq === 1, `rows=${dupReq}`);
   }
   const npcsAntes = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
   if (loteId) {
@@ -216,6 +230,11 @@ try {
       ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.created_at>=? and cr.id is null").get(campId, Date.now() - 120000).n
       : -1);
     t("zero NPC sem civil_records (atomicidade por bloco)", orfaos === 0, `orfaos=${orfaos}`);
+    // itens do lote: 5 linhas materializadas com characterId+civilRecordId
+    const itens = itensDb(loteId);
+    t("npc_lote_itens: 5 itens materializados com vínculos", itens.length === 5 && itens.every((i) => i.status_item === "materializado" && i.character_id && i.civil_record_id), JSON.stringify(itens[0]).slice(0, 200));
+    const lbFim = loteDb(loteId);
+    t("npc_lotes final: status concluido + processados=5", !!lbFim && lbFim.status === "concluido" && lbFim.processados === 5, JSON.stringify(lbFim).slice(0, 200));
     const rEstado = await LOTE("GET", `/${loteId}`, { cookie: cookieMestre });
     const estFinal = rEstado.json?.lote ?? rEstado.json ?? {};
     t("lote expõe estado final explícito [prov]",
@@ -238,8 +257,14 @@ try {
       const npcsPosCancel = comDb((db) => db.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
       t("cancelar não apaga materializados", npcsPosCancel >= npcsPreCancel, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
       const rEstadoCanc = await LOTE("GET", `/${loteCanc}`, { cookie: cookieMestre });
-      t("lote cancelado expõe estado cancelado [prov]",
-        /cancel/i.test(String((rEstadoCanc.json?.lote ?? rEstadoCanc.json ?? {}).status ?? (rEstadoCanc.json?.lote ?? rEstadoCanc.json ?? {}).estado ?? "")), JSON.stringify(rEstadoCanc.json).slice(0, 160));
+      const lbCanc = loteDb(loteCanc);
+      // se o commit foi síncrono até o fim, cancel retorna 409 e o lote
+      // permanece 'concluido' — ambos os desfechos preservam materializados
+      const cancelou = rCanc.status === 200 || rCanc.status === 202;
+      t("cancelar: estado final coerente com a resposta [prov]",
+        cancelou ? /cancel/i.test(String(lbCanc?.status ?? "")) : (lbCanc?.status === "concluido" || /cancel/i.test(String(lbCanc?.status ?? ""))),
+        `http=${rCanc.status} db=${lbCanc?.status}`);
+      t("materializados preservados, nada além do planejado", npcsPosCancel >= npcsPreCancel && npcsPosCancel <= npcsPreCancel + 4, `pre=${npcsPreCancel} pos=${npcsPosCancel}`);
     }
     const rBad = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 0 } });
     t("quantidade=0 → 4xx [prov]", rBad.status >= 400 && rBad.status < 500, String(rBad.status));
