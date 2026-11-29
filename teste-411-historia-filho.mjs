@@ -23,6 +23,7 @@
 // Asserts primários são em SQL (nomes de tabela/coluna são canônicos
 // no contrato); asserts de API marcados [prov].
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -733,6 +734,47 @@ try {
     const patch = await req(BASE, "PATCH", `/campaigns/${campId}/internet/publicacoes/${pubNpcId}`, { cookie: j1.cookie, body: { titulo: "hackeado" } });
     t("PATCH em publicação NPC → 404 (imutável p/ rotas humanas)", patch.status === 404, String(patch.status));
   }
+
+  // ---------- K. Backfill administrativo (Dono 7258444251 item 2) ----------
+  // scripts/backfill-timeline-411.mjs: CLI manual, escopado por
+  // campanha, confirmação explícita, fora de boot/migrate. Vetores:
+  // gate sem --confirmar, reconstrução de mundo pré-#431, exclusão de
+  // civil.criar da memória, replay idempotente.
+  sec("K. Backfill CLI — reconstrução, gate, replay");
+  if (proc) { await encerrarServidor(proc); proc = null; }
+  const { fecharBanco: fechar2 } = await import("./servidor/dist/db/index.js").catch(() => ({}));
+  fechar2?.();
+  const CLI = join(process.cwd(), "scripts", "backfill-timeline-411.mjs");
+  const cli = (args) => spawnSync("node", [CLI, ...args], { encoding: "utf8", env: { ...process.env, MESTRE_BANCO: BANCO } });
+  const contK = (tab) => comDb((db) => db.prepare(`select count(*) n from ${tab} where campaign_id=?`).get(campId).n);
+  const esperadoEventos = contK("civil_registry_events");
+  // esperado de memória: eventos NÃO-criar cujo sujeito é NPC aprovado
+  const esperadoMemoria = comDb((db) => db.prepare(
+    `select count(*) n from civil_registry_events e
+     join characters ch on ch.id=e.character_id and ch.campaign_id=e.campaign_id
+     where e.campaign_id=? and e.acao<>'civil.criar' and ch.is_npc=1 and ch.status='aprovada'`).get(campId).n);
+  comDb((db) => {
+    db.prepare("delete from campaign_timeline where campaign_id=?").run(campId);
+    db.prepare("delete from npc_memoria where campaign_id=?").run(campId);
+  });
+  t("pré-backfill: projeção zerada (mundo pré-#431 simulado)", contK("campaign_timeline") === 0 && contK("npc_memoria") === 0,
+    `tl=${contK("campaign_timeline")} mem=${contK("npc_memoria")}`);
+  let rc = cli(["--campanha", campId]);
+  t("CLI sem --confirmar → exit 2 e nada escrito", rc.status === 2 && contK("campaign_timeline") === 0, `exit=${rc.status}`);
+  rc = cli(["--campanha", campId, "--banco", BANCO, "--confirmar"]);
+  t("CLI --confirmar exit 0", rc.status === 0, `exit=${rc.status} ${String(rc.stderr).slice(0, 160)}`);
+  t("timeline reconstruída = todos os eventos civis", contK("campaign_timeline") === esperadoEventos,
+    `tl=${contK("campaign_timeline")} esperado=${esperadoEventos}`);
+  t("memória reconstruída sem nascimento (criar excluído)", contK("npc_memoria") === esperadoMemoria,
+    `mem=${contK("npc_memoria")} esperado=${esperadoMemoria}`);
+  const memFonteCriar = comDb((db) => db.prepare(
+    `select count(*) n from npc_memoria m join civil_registry_events e on e.id=m.fonte_id
+     where m.campaign_id=? and e.acao='civil.criar'`).get(campId).n);
+  t("nenhuma memória aponta para evento civil.criar", memFonteCriar === 0, `n=${memFonteCriar}`);
+  rc = cli(["--campanha", campId, "--banco", BANCO, "--confirmar"]);
+  t("replay do backfill exit 0", rc.status === 0, `exit=${rc.status}`);
+  t("replay não duplica timeline nem memória", contK("campaign_timeline") === esperadoEventos && contK("npc_memoria") === esperadoMemoria,
+    `tl=${contK("campaign_timeline")} mem=${contK("npc_memoria")}`);
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção fatal:", e?.message ?? e);
