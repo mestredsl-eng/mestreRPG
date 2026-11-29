@@ -25,6 +25,7 @@ import {
   contatoBloqueadoEntre, decodificarCursor, mestreLeitorDaCampanha,
 } from "../lib/conta-internet.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
+import { fontesSegurasDasPublicacoes, orgaosEmissores } from "../lib/internet-fontes.js";
 
 const db = getDb();
 export const internetPublicaRouter = Router({ mergeParams: true });
@@ -385,6 +386,12 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       .where(inArray(characters.id, npcIds))
     : [];
   const npcNomePorId = new Map(npcs.map((n) => [n.id, n.name]));
+  // #411 editorial: selo institucional do comunicado + fontes tipadas
+  // como metadado seguro (tipo+rótulo+data — nunca conteúdo do ato).
+  const [fontesPorPub, orgaosPorId] = await Promise.all([
+    fontesSegurasDasPublicacoes(cid, visiveis.map((p) => p.id)),
+    orgaosEmissores(cid, visiveis.map((p) => p.orgaoEmissorId).filter((x): x is string => !!x)),
+  ]);
 
   res.json({
     publicacoes: visiveis.map((p) => ({
@@ -392,6 +399,8 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
         p.personagemId ? npcNomePorId.get(p.personagemId) ?? null : null),
       origem: p.origem, natureza: p.natureza, visibilidade: p.visibilidade,
+      orgaoEmissor: p.orgaoEmissorId ? (orgaosPorId.get(p.orgaoEmissorId) ?? null) : null,
+      fontes: fontesPorPub.get(p.id) ?? [],
       publicadoEm: p.publicadoEm, expiresAt: p.expiresAt, atualizadoEm: p.updatedAt,
     })),
     cursor: proximoCursor,
@@ -503,6 +512,12 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     }
   }
 
+  // #411 editorial: selo do órgão emissor + fontes tipadas seguras.
+  const [fontes, orgaos] = await Promise.all([
+    fontesSegurasDasPublicacoes(cid, [pub.id]),
+    orgaosEmissores(cid, pub.orgaoEmissorId ? [pub.orgaoEmissorId] : []),
+  ]);
+
   res.json({
     publicacao: {
       id: pub.id, tipo: pub.tipo, titulo: pub.titulo, corpo: pub.corpo,
@@ -510,6 +525,8 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
       autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
       autor: autorPublico(pub, conta, npcAutor?.name ?? null),
       personagemId: pub.personagemId,
+      orgaoEmissor: pub.orgaoEmissorId ? (orgaos.get(pub.orgaoEmissorId) ?? null) : null,
+      fontes: fontes.get(pub.id) ?? [],
       publicadoEm: pub.publicadoEm, expiresAt: pub.expiresAt, expirado, views,
       podeContatar,
       criadoEm: pub.createdAt, atualizadoEm: pub.updatedAt,

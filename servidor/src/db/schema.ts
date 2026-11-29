@@ -990,6 +990,14 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   natureza: text("natureza"),
   fonteRef: text("fonte_ref"),
   personagemId: text("personagem_id").references(() => characters.id),
+  // #411 editorial (Dono 7259422483 P1-2): órgão emissor institucional
+  // do comunicado — persistido, nunca inferido do vínculo na leitura.
+  orgaoEmissorId: text("orgao_emissor_id").references(() => publicOrgans.id, { onDelete: "set null" }),
+  // #411 editorial (TG 7259342819 §5): retificação aponta a publicação
+  // corrigida — self-FK lógica; aciclicidade validada na escrita
+  // (traversal completo, mesma campanha — Dono P2-6).
+  corrigePublicacaoId: text("corrige_publicacao_id")
+    .references((): any => internetPublicacoes.id, { onDelete: "set null" }),
   publicadoEm: integer("publicado_em", { mode: "timestamp_ms" }),
   // D11 (W6/W7): validade opcional de anuncio/classificado — estado
   // expirado é derivado na leitura, nunca por job/cron.
@@ -1009,6 +1017,54 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   index("internet_publicacoes_feed_idx").on(t.campaignId, t.tipo, t.status, t.publicadoEm),
   index("internet_publicacoes_autor_idx").on(t.autorContaId, t.status),
   index("internet_publicacoes_personagem_idx").on(t.personagemId),
+  index("internet_publicacoes_orgao_idx").on(t.orgaoEmissorId),
+  // Idempotência do executor NPC no BANCO (Dono P1-3/TG E3): uma
+  // publicação por (campanha, fonteRef) entre as de origem='npc' —
+  // replay devolve a existente, nunca duplica.
+  uniqueIndex("internet_publicacoes_npc_fonte_idx").on(t.campaignId, t.fonteRef)
+    .where(sql`origem = 'npc' AND fonte_ref IS NOT NULL`),
+]);
+
+// Vínculo tipado publicação↔fonte (1.1.3 editorial, #411 — TG
+// 7259342819 §5): N:N idempotente; fonteRef texto segue como resumo
+// legado de apresentação. No MVP só fonteTipo='civil_registry_event'.
+// Publicação NUNCA é fonte de outra publicação (mata rumor→fato).
+export const internetPublicacaoFontes = sqliteTable("internet_publicacao_fontes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  publicacaoId: text("publicacao_id").notNull().references(() => internetPublicacoes.id, { onDelete: "cascade" }),
+  fonteTipo: text("fonte_tipo").notNull(), // 'civil_registry_event' no MVP
+  fonteId: text("fonte_id").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("internet_pub_fontes_unica_idx").on(t.campaignId, t.publicacaoId, t.fonteTipo, t.fonteId),
+  index("internet_pub_fontes_pub_idx").on(t.publicacaoId),
+  index("internet_pub_fontes_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
+]);
+
+// Pauta editorial (1.1.3, #411 — TG 7259342819 + Dono 7259422483):
+// TRABALHO do NPC, nunca fato — não toca timeline/memória até a
+// publicação. Máquina de estados com CAS: aberta→em_apuracao→pronta
+// →publicada | descartada. Emissor = mestre, ação explícita; NPCs
+// não se auto-atribuem no MVP. UNIQUE(campaignId,eventoRef,
+// personagemId) = dedupe/replay; TETO_COBERTURAS=3 aplicado na tx.
+export const npcPautas = sqliteTable("npc_pautas", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  // Referência da fonte-fato: 'civil_registry_event:<eventoId>' —
+  // aponta o EVENTO-fonte, não a linha de timeline.
+  eventoRef: text("evento_ref").notNull(),
+  personagemId: text("personagem_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("aberta"), // aberta|em_apuracao|pronta|publicada|descartada
+  publicacaoId: text("publicacao_id").references(() => internetPublicacoes.id, { onDelete: "set null" }),
+  criadoPor: text("criado_por").references(() => users.id, { onDelete: "set null" }),
+  publicadaEm: integer("publicada_em", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("npc_pautas_dedupe_idx").on(t.campaignId, t.eventoRef, t.personagemId),
+  index("npc_pautas_status_idx").on(t.campaignId, t.status),
+  index("npc_pautas_evento_idx").on(t.campaignId, t.eventoRef),
 ]);
 
 // Denúncias de publicações (DP-2/DP-3): máquina

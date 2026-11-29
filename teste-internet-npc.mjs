@@ -138,7 +138,9 @@ try {
     t("linha: origem='npc', status='publicado'", row?.origem === "npc" && row?.status === "publicado", JSON.stringify(row));
     t("linha: natureza='reportagem' persistida (não só audit)", row?.natureza === "reportagem", String(row?.natureza));
     t("linha: autorContaId NULL + personagemId do NPC", row?.autor_conta_id === null && row?.personagem_id === npcJor, JSON.stringify(row));
-    t("linha: fonteRef prefixada npc:<char>:", String(row?.fonte_ref).startsWith(`npc:${npcJor}:`), String(row?.fonte_ref));
+    // #411 editorial: fonteRef é a chave estável crua do caller
+    // (idempotência UNIQUE parcial) — sem prefixo derivado.
+    t("linha: fonteRef persistida crua (chave de idempotência)", row?.fonte_ref === "npc_pauta:001", String(row?.fonte_ref));
     const audit = db.prepare("select action, actor_id, detail from audit_logs where action='internet.publicacao_npc'").get();
     t("audit_logs registra publicação NPC (actor NULL)", !!audit && audit.actor_id === null, JSON.stringify(audit));
     const det = JSON.parse(audit?.detail ?? "{}");
