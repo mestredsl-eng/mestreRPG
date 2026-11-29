@@ -412,7 +412,24 @@ try {
   ids.retratoTipo = inserirPersonagem("ATQ retrato tipo", { for: 5, __retrato: { tipo: "url", url: "https://externo.invalid/x.png" } });
   ids.npcMalformado = inserirPersonagem("ATQ npc malformado", { for: 5, isNpcFlag: true, __npcVisivel: { visivel: "sim" } });
   ids.npcOk = inserirPersonagem("ATQ npc ok", { for: 5, __npcVisivel: { visivel: true } });
+  // #411 P2-2 (Dono 7260067151): NPC dedicado p/ vetor de restore —
+  // personagem que existirá no domínio civil mas FALTARÁ no pacote
+  // substitutivo → timeline.personagem_id deve virar NULL sem abortar.
+  ids.npcOrfao = inserirPersonagem("ATQ npc órfão restore", { for: 5 }, 1);
+  const evOrfaoId = randomUUID();
+  const tlOrfaoId = randomUUID();
+  const agoraOrfao = Date.now();
+  dbw.prepare("insert into civil_registry_events (id,campaign_id,ator_id,character_id,acao,entidade,entidade_id,antes,depois,created_at) values (?,?,?,?,?,?,?,?,?,?)")
+    .run(evOrfaoId, campId, null, ids.npcOrfao, "orgao.nomear", "org_member", randomUUID(), null, JSON.stringify({ cargo: "guarda" }), agoraOrfao);
+  dbw.prepare("insert into campaign_timeline (id,campaign_id,fonte_tipo,fonte_id,entidade_tipo,entidade_id,personagem_id,tempo_mundo,ocorrido_em,status_canonico,visibilidade,created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(tlOrfaoId, campId, "civil_registry_event", evOrfaoId, "org_member", null, ids.npcOrfao, null, agoraOrfao, "confirmado", "publica", agoraOrfao);
+  dbw.prepare("insert into npc_memoria (id,campaign_id,character_id,fonte_tipo,fonte_id,canal,confianca,adquirido_em,desatualizado_em,created_at) values (?,?,?,?,?,?,?,?,?,?)")
+    .run(randomUUID(), campId, ids.npcOrfao, "civil_registry_event", evOrfaoId, "participou", "certeza", agoraOrfao, null, agoraOrfao);
   dbw2.close();
+  // dbw fica aberto durante todos os inserts — fechar antes do export
+  // p/ liberar o handle do SQLite (EPERM no Windows na limpeza, Dono
+  // 7260300134 §2: causa real, não flake).
+  dbw.close();
 
   // ---------- exporta o pacote "original" ----------
   const exp = await req(base, "GET", `/campaigns/${campId}/exportar`, { cookie: cookieMestre });
@@ -600,6 +617,32 @@ try {
   check(impSub.status === 200, `importar substituir status ${impSub.status}: ${JSON.stringify(impSub.json)?.slice(0, 300)}`);
   check(impSub.json?.saneamento?.origem === "externa", "substituir: saneamento externa");
   check(impSub.json?.saneamento?.totais?.selosRemovidos >= 1, "substituir: selo removido");
+
+  // ---------- #411 P2-2 (Dono 7260067151): restore substitutivo com
+  // personagem órfão — o pacote NÃO contém ids.npcOrfao, mas o domínio
+  // civil preservado o referencia em timeline/evento/memória.
+  // Restore deve concluir: evento e timeline preservados com ponteiro
+  // NULL; memória órfã descartada; FK íntegra. ----------
+  const pacoteOrfao = JSON.parse(JSON.stringify(pacoteOriginal));
+  pacoteOrfao.estado.characters = (pacoteOrfao.estado.characters ?? []).filter((c) => c.id !== ids.npcOrfao);
+  pacoteOrfao.estado.characterFields = (pacoteOrfao.estado.characterFields ?? []).filter((f) => f.characterId !== ids.npcOrfao);
+  const impOrfao = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteOrfao, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  check(impOrfao.status === 200, `importar órfão status ${impOrfao.status}: ${JSON.stringify(impOrfao.json)?.slice(0, 300)}`);
+  const orfao = comDb(banco, (db) => ({
+    evento: db.prepare("select character_id from civil_registry_events where id=?").get(evOrfaoId),
+    timeline: db.prepare("select personagem_id from campaign_timeline where id=?").get(tlOrfaoId),
+    memoria: db.prepare("select count(*) n from npc_memoria where character_id=?").get(ids.npcOrfao).n,
+    personagem: db.prepare("select count(*) n from characters where id=?").get(ids.npcOrfao).n,
+    fk: db.prepare("pragma foreign_key_check").all().length,
+  }));
+  check(orfao.evento?.character_id === null, "órfão: evento civil preservado com character_id NULL");
+  check(orfao.timeline?.personagem_id === null, "órfão: linha da timeline preservada com personagem_id NULL");
+  check(orfao.memoria === 0, "órfão: memória do personagem ausente descartada");
+  check(orfao.personagem === 0, "órfão: personagem realmente ausente do estado restaurado");
+  check(orfao.fk === 0, "órfão: PRAGMA foreign_key_check vazio");
 
   const personagemOrig = (nome) => comDb(banco, (db) => {
     const r = db.prepare("select id,data from characters where campaign_id=? and name=?").get(campId, nome);

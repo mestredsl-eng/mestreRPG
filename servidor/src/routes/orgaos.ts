@@ -245,6 +245,9 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
         campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
         organId: orgao.id, acao: "orgao.nomear", entidade: "org_member", entidadeId: id,
         depois: { cargo: b.data.cargo, membershipId: b.data.membershipId ?? null },
+        // Ato institucional público que nomeia o próprio NPC — evidência
+        // de exposição legítima (TG 7259841438 §2).
+        memoria: { evidencia: "exposicao_publica" },
       });
     });
   } catch (e) {
@@ -299,6 +302,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
           entidadeId: atual.id,
           antes: { cargo: atual.cargo, status: "ativo" },
           depois: { cargo: atual.cargo, status: "exonerado", motivo: b.data.motivo ?? null },
+          memoria: { evidencia: "exposicao_publica" },
         });
       } else if (!CARGOS_RESERVADOS.has(b.data.cargo)) {
         // sucessão sem titular é contraditória para cargo comum
@@ -318,6 +322,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
         campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
         organId: orgao.id, acao: "orgao.sucessao", entidade: "org_member", entidadeId: novoId,
         depois: { cargo: b.data.cargo, substitui: atual?.id ?? null, motivo: b.data.motivo ?? null },
+        memoria: { evidencia: "exposicao_publica" },
       });
     });
   } catch (e) {
@@ -354,6 +359,7 @@ orgaosRouter.post("/membros/:memberId/exonerar", requirePapel("mestre"), (req, r
         entidadeId: atual.id,
         antes: { cargo: atual.cargo, status: "ativo" },
         depois: { cargo: atual.cargo, status: b.data.status },
+        memoria: { evidencia: "exposicao_publica" },
       });
     });
   } catch (e) {

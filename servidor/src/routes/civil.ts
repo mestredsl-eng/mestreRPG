@@ -103,6 +103,8 @@ civilRouter.post("/", requirePapel("mestre", "jogador"), (req, res) => {
         campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
         acao: "civil.criar", entidade: "civil_record", entidadeId: id,
         depois: { nomeCivil: b.data.nomeCivil, situacao },
+        situacaoRegistro: { antes: null, depois: situacao },
+        camposRestritosAlterados: !!b.data.dadosRestritos && Object.keys(b.data.dadosRestritos).length > 0,
       });
     });
   } catch (e) {
@@ -149,10 +151,20 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
         };
         tx.update(civilRecords).set({ ...depois, updatedAt: agora })
           .where(eq(civilRecords.id, atual.id)).run();
+        // Promoção formal pendente→validado emite marcador de domínio
+        // 'civil.validar' (TG 7259841438) — civil.alterar nunca promove.
+        const promovendo = atual.situacao === "registro_pendente"
+          && !!depois.situacao && depois.situacao !== "registro_pendente";
         registrarEventoCivil(tx, {
           campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
-          acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
-          antes: civilPublico(atual), depois,
+          acao: promovendo ? "civil.validar" : "civil.alterar",
+          entidade: "civil_record", entidadeId: atual.id,
+          // antes carrega dadosRestritos para o diff do evento; a trilha
+          // é visível integral só ao mestre — não-mestre recebe projeção
+          // mínima {id,acao,createdAt}.
+          antes: { ...civilPublico(atual), dadosRestritos: atual.dadosRestritos }, depois,
+          situacaoRegistro: { antes: atual.situacao, depois: depois.situacao },
+          camposRestritosAlterados: d.dadosRestritos !== undefined,
         });
       } else {
         // titular: allowlist estrita — dadosRestritos + nomeSocial apenas
@@ -172,9 +184,12 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
           campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
           acao: "civil.alterar", entidade: "civil_record", entidadeId: atual.id,
           // evento do titular registra SÓ o que ele pode mudar — nunca
-          // vaza campos formais no diff
-          antes: { nomeSocial: atual.nomeSocial, dadosRestritos: atual.dadosRestritos },
+          // vaza campos formais no diff; situacaoRegistro declara que o
+          // titular nunca muda situação (TG 7259841438).
+          antes: { nomeSocial: atual.nomeSocial, dadosRestritos: atual.dadosRestritos, situacao: atual.situacao },
           depois,
+          situacaoRegistro: { antes: atual.situacao, depois: atual.situacao },
+          camposRestritosAlterados: b.data.dadosRestritos !== undefined,
         });
       }
     });

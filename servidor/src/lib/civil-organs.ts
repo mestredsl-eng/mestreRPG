@@ -10,6 +10,7 @@ import {
   characters, civilRecords, memberships, civilRegistryEvents,
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
+import { classificarEventoCivil, projetarTimeline, registrarMemoriaDoSujeitoNpc } from "./timeline.js";
 
 const db = getDb();
 
@@ -17,7 +18,7 @@ const db = getDb();
 
 export type AcaoEventoCivil =
   | "territorio.criar" | "territorio.alterar" | "territorio.excluir"
-  | "civil.criar" | "civil.alterar"
+  | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao";
 
@@ -33,10 +34,23 @@ export function registrarEventoCivil(
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
+    /** Transição formal de situação do registro civil (TG 7259841438):
+     *  declarada pelo emissor no ponto da mutação — o classificador
+     *  nunca infere de snapshots/ausência de chave. Obrigatória em
+     *  todo evento civil.*; ausente em org/território. */
+    situacaoRegistro?: { antes: string | null; depois: string | null };
+    /** Flag explícita: a mutação tocou dadosRestritos (declarada pelo
+     *  emissor — não comparação de subtree). */
+    camposRestritosAlterados?: boolean;
+    /** Opt-in de memória (TG 7259841438 §2): o emissor declara a
+     *  evidência de exposição/participação do NPC — helper não adivinha. */
+    memoria?: { evidencia: "exposicao_publica" | "participacao" };
   },
 ) {
+  const eventoId = crypto.randomUUID();
+  const agora = new Date();
   tx.insert(civilRegistryEvents).values({
-    id: crypto.randomUUID(),
+    id: eventoId,
     campaignId: e.campaignId,
     organId: e.organId ?? null,
     atorId: e.atorId ?? null,
@@ -48,8 +62,37 @@ export function registrarEventoCivil(
     // duplicava o encoding (antes/depois chegavam como string).
     antes: e.antes ?? null,
     depois: e.depois ?? null,
-    createdAt: new Date(),
+    createdAt: agora,
   }).run();
+  // Classificação canônica (TG 7259500815 + 7259841438): metadados
+  // declarados pelo emissor — situacaoRegistro + camposRestritosAlterados.
+  // Ponto único — nenhum caller classifica sozinho.
+  const classif = classificarEventoCivil({
+    acao: e.acao,
+    situacaoRegistro: e.situacaoRegistro ?? null,
+    camposRestritosAlterados: !!e.camposRestritosAlterados,
+  });
+  // Timeline compartilhada (#411, contrato TG): projeção na MESMA tx
+  // do evento — rollback do evento não deixa projeção órfã. audit_logs
+  // nunca entra; visibilidade/status vêm da classificação, não de
+  // hardcode.
+  projetarTimeline(tx, {
+    campaignId: e.campaignId,
+    fonteTipo: "civil_registry_event",
+    fonteId: eventoId,
+    entidadeTipo: e.entidade,
+    entidadeId: e.entidadeId,
+    personagemId: e.characterId ?? null,
+    ocorridoEm: agora,
+    statusCanonico: classif.statusCanonico,
+    visibilidade: classif.visibilidade,
+  });
+  // Memória NPC: opt-in do emissor (e.memoria) + whitelist de atos com
+  // participação comprovada + NPC aprovado + fonte pública — os três
+  // gates dentro de registrarMemoriaDoSujeitoNpc.
+  if (e.characterId && e.memoria) {
+    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, e.acao, e.memoria, classif.visibilidade, "civil_registry_event", eventoId, agora);
+  }
 }
 
 // ---------- Titularidade (personagem ↔ usuário via membership) ----------

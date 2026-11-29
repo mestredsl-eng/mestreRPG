@@ -12,6 +12,7 @@ import {
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
   territories, civilRecords, publicOrgans, orgMembers, civilRegistryEvents,
+  campaignTimeline, npcMemoria,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -439,6 +440,8 @@ type CivilRecordRow = typeof civilRecords.$inferSelect;
 type PublicOrganRow = typeof publicOrgans.$inferSelect;
 type OrgMemberRow = typeof orgMembers.$inferSelect;
 type CivilEventRow = typeof civilRegistryEvents.$inferSelect;
+type TimelineRow = typeof campaignTimeline.$inferSelect;
+type MemoriaRow = typeof npcMemoria.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
@@ -446,6 +449,8 @@ interface DominioCivilPreservado {
   publicOrgans: PublicOrganRow[];
   orgMembers: OrgMemberRow[];
   civilEvents: CivilEventRow[];
+  timeline: TimelineRow[];
+  memorias: MemoriaRow[];
   characterIds: string[];
   membershipIds: string[];
 }
@@ -457,6 +462,8 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     publicOrgans: tx.select().from(publicOrgans).where(eq(publicOrgans.campaignId, campaignId)).all(),
     orgMembers: tx.select().from(orgMembers).where(eq(orgMembers.campaignId, campaignId)).all(),
     civilEvents: tx.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all(),
+    timeline: tx.select().from(campaignTimeline).where(eq(campaignTimeline.campaignId, campaignId)).all(),
+    memorias: tx.select().from(npcMemoria).where(eq(npcMemoria.campaignId, campaignId)).all(),
     characterIds: tx.select({ id: characters.id }).from(characters)
       .where(eq(characters.campaignId, campaignId)).all().map((r) => r.id),
     membershipIds: tx.select({ id: memberships.id }).from(memberships)
@@ -502,11 +509,18 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     if (e.organId && !organIds.has(e.organId)) { /* vira NULL abaixo */ }
     if (e.characterId && !charIds.has(e.characterId)) { /* vira NULL abaixo */ }
   }
+  for (const t of d.timeline) {
+    if (t.campaignId !== campaignId) falha("campaign_timeline.campaign_id", t.campaignId);
+  }
+  for (const m of d.memorias) {
+    if (m.campaignId !== campaignId) falha("npc_memoria.campaign_id", m.campaignId);
+    if (!charIds.has(m.characterId)) falha("npc_memoria.character_id", m.characterId);
+  }
 }
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.civilRecords.length && !d.publicOrgans.length &&
-    !d.orgMembers.length && !d.civilEvents.length;
+    !d.orgMembers.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
   if (vazio) return;
 
   const charsPresentes = new Set(
@@ -583,6 +597,28 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     organId: e.organId && !organIds.has(e.organId) ? null : e.organId,
     characterId: e.characterId && !charsPresentes.has(e.characterId) ? null : e.characterId,
   })));
+
+  // Timeline/memória (1.1.3): projeções derivadas — preservadas;
+  // personagemId órfão vira NULL (mesma semântica de SET NULL que a FK
+  // aplicaria, mas a linha-mãe já foi limpa — Dono 7260067151 P2);
+  // memória de personagem ausente é descartada com warn
+  // (characterId é NOT NULL, não pode virar NULL como nos eventos).
+  let orfaosTimeline = 0;
+  const timelineOk = d.timeline.map((t) => {
+    const manter = !t.personagemId || charsPresentes.has(t.personagemId);
+    if (!manter) orfaosTimeline++;
+    return { ...t, personagemId: manter ? t.personagemId : null };
+  });
+  if (orfaosTimeline) {
+    console.warn(`restore: ${orfaosTimeline} linha(s) de campaign_timeline com personagem_id órfão → NULL (campanha ${campaignId})`);
+  }
+  inserir(tx, campaignTimeline, timelineOk);
+  const memoriasOk = d.memorias.filter((m) => charsPresentes.has(m.characterId));
+  const memoriasDescartadas = d.memorias.length - memoriasOk.length;
+  if (memoriasDescartadas) {
+    console.warn(`restore: ${memoriasDescartadas} memória(s) de NPC descartadas — personagem ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, npcMemoria, memoriasOk);
 }
 
 /**
@@ -811,6 +847,8 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // characters/memberships — eventos e vínculos primeiro, órgãos,
     // registros civis e territórios por último (territories é raiz,
     // self-ref parent_id). Linhas já capturadas no início da tx.
+    limpar(npcMemoria, eq(npcMemoria.campaignId, campaignId));
+    limpar(campaignTimeline, eq(campaignTimeline.campaignId, campaignId));
     limpar(civilRegistryEvents, eq(civilRegistryEvents.campaignId, campaignId));
     limpar(orgMembers, eq(orgMembers.campaignId, campaignId));
     limpar(publicOrgans, eq(publicOrgans.campaignId, campaignId));

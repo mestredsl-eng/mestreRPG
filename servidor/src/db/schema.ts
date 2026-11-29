@@ -1330,3 +1330,60 @@ export const civilRegistryEvents = sqliteTable("civil_registry_events", {
   index("civil_events_campaign_idx").on(t.campaignId, t.createdAt),
   index("civil_events_organ_idx").on(t.organId, t.createdAt),
 ]);
+
+// Timeline compartilhada da campanha (1.1.3, #411 — contrato TG
+// tg-411-timeline-memoria): PROJEÇÃO indexada das fontes verdadeiras,
+// nunca segunda fonte de verdade e nunca ingestão de audit_logs.
+// Só ponteiros + metadados de acesso — o conteúdo do fato vive na
+// fonte (fonteTipo/fonteId). UNIQUE(campaignId,fonteTipo,fonteId) dá
+// idempotência por construção (backfill/replay não duplicam).
+export const campaignTimeline = sqliteTable("campaign_timeline", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  fonteTipo: text("fonte_tipo").notNull(), // 'civil_registry_event' no MVP
+  fonteId: text("fonte_id").notNull(),
+  entidadeTipo: text("entidade_tipo"),
+  entidadeId: text("entidade_id"),
+  // Pessoa afetada pelo ato (TG #431 P2): dimensão consultável —
+  // "história do personagem/NPC" filtra direto, sem join externo.
+  personagemId: text("personagem_id").references(() => characters.id, { onDelete: "set null" }),
+  tempoMundo: text("tempo_mundo"), // 'YYYY-MM-DD' diegético ou NULL (sem relógio hoje)
+  // Data do evento-fonte (adjudicação TG 7259500815) — distinta de
+  // created_at (quando a projeção nasceu). Ordenação/cursor usam
+  // coalesce(ocorrido_em, created_at).
+  ocorridoEm: integer("ocorrido_em", { mode: "timestamp_ms" }),
+  statusCanonico: text("status_canonico").notNull(), // 'confirmado'|'proposto' no MVP
+  visibilidade: text("visibilidade").notNull(), // 'publica'|'restrita'|'privada'
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("timeline_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
+  index("timeline_campaign_idx").on(t.campaignId, t.createdAt),
+  index("timeline_ocorrido_idx").on(t.campaignId, t.ocorridoEm),
+  index("timeline_entidade_idx").on(t.campaignId, t.entidadeId),
+  index("timeline_personagem_idx").on(t.campaignId, t.personagemId),
+  index("timeline_visibilidade_idx").on(t.campaignId, t.visibilidade),
+]);
+
+// Memória individual de NPC (1.1.3, #411): aquisição lazy e canalizada
+// — NPCs de lote nascem SEM memória; cada linha exige canal plausível
+// e fonte real. Sem onisciência, sem retroatividade (adquiridoEm =
+// createdAt do evento-fonte), sem catch-up de servidor desligado.
+// desatualizadoEm NULL = vigente; invalidação nunca reescreve.
+export const npcMemoria = sqliteTable("npc_memoria", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  fonteTipo: text("fonte_tipo").notNull(),
+  fonteId: text("fonte_id").notNull(),
+  canal: text("canal").notNull(), // 'presenciou'|'participou'|'informado'|'investigou'
+  confianca: text("confianca").notNull().default("certeza"), // 'certeza'|'provavel'|'duvidoso'
+  adquiridoEm: integer("adquirido_em", { mode: "timestamp_ms" }).notNull(),
+  desatualizadoEm: integer("desatualizado_em", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+}, (t) => [
+  // UNIQUE garante dedupe no banco (não só SELECT+INSERT) — uma
+  // memória por NPC por evento-fonte, replay/backfill nunca duplica.
+  uniqueIndex("npc_memoria_fonte_unica_idx").on(t.campaignId, t.characterId, t.fonteTipo, t.fonteId),
+  index("npc_memoria_personagem_idx").on(t.campaignId, t.characterId),
+  index("npc_memoria_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
+]);

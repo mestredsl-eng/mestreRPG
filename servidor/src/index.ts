@@ -38,6 +38,7 @@ import { territoriosRouter } from "./routes/territorios.js";
 import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
+import { historiaRouter } from "./routes/historia.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -147,6 +148,8 @@ app.use("/api/campaigns/:campaignId/territorios", territoriosRouter);
 app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
 app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
+// 1.1.3 (#411): timeline compartilhada + memória NPC (contrato TG)
+app.use("/api/campaigns/:campaignId", historiaRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

@@ -24,10 +24,11 @@ import crypto from "node:crypto";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, civilRecords, civilRegistryEvents,
+  characters, civilRecords,
   memberships, npcLoteItens, npcLotes, sheetTemplates, sheetVersions,
   territories,
 } from "../db/schema.js";
+import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
 import { gerarFichaNpc } from "./npc-ficha.js";
@@ -501,13 +502,17 @@ export async function commitarLote(
             nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
             createdAt: agora, updatedAt: agora,
           }).run();
-          tx.insert(civilRegistryEvents).values({
-            id: crypto.randomUUID(), campaignId: cid, organId: null,
-            atorId: lote.criadoPor, characterId: charId,
+          // registrarEventoCivil projeta campaign_timeline na mesma
+          // tx (#411); civil.criar NUNCA gera npc_memoria — NPCs de
+          // lote nascem sem memória (adjudicação Dono 7258444251).
+          registrarEventoCivil(tx, {
+            campaignId: cid, atorId: lote.criadoPor, characterId: charId,
             acao: "civil.criar", entidade: "civil_record", entidadeId: civilId,
-            antes: null, depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
-            createdAt: agora,
-          }).run();
+            depois: { nomeCivil: nome, origem: "npc_lote", loteId: lote.id, indice: item.indice },
+            // Registro de lote nasce formal 'ativo' — declarado
+            // explicitamente (TG 7259841438 §1, checklist call sites).
+            situacaoRegistro: { antes: null, depois: "ativo" },
+          });
           const casItem = tx.update(npcLoteItens).set({
             characterId: charId, civilRecordId: civilId,
             statusItem: "materializado", erro: null, processadoEm: agora,
