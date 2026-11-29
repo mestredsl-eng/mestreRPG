@@ -46,6 +46,15 @@ export const BLOCOS_POR_COMMIT_PADRAO = 50;
 export const BLOCOS_POR_COMMIT_MAX = 500;
 const FATIA_ITENS_CRIACAO = 500;             // TG §5: ≤500 inserts por tx
 const LOCK_STALE_MS = 120_000;               // 'processando' órfão de crash
+// Status a partir dos quais um COMMIT pode clamar o lote. 'processando'
+// NÃO entra aqui — o branch stale-lock do claim é o único caminho para
+// retomar um lock órfão de crash (>LOCK_STALE_MS); incluí-lo tornaria
+// o CAS do lote sempre verdadeiro e dois commits correriam juntos
+// (P2 INTER 7257600953 / TG 7257670619).
+const STATUS_COMMITAVEIS = ["rascunho", "confirmado", "pausado", "falhou"] as const;
+// Status a partir dos quais um CANCELAMENTO é aceito — inclui
+// 'processando': cancelar durante commit é operação válida (o loop
+// aborta na revalidação do próximo bloco).
 const STATUS_CANCELAVEIS = ["rascunho", "confirmado", "processando", "pausado", "falhou"] as const;
 // 'preparando' NÃO é cancelável nem comittável: é o estado transitório
 // da criação dos itens — só sai para 'confirmado' após count===total
@@ -400,7 +409,7 @@ export async function commitarLote(
     .where(and(
       eq(npcLotes.id, lote.id), eq(npcLotes.campaignId, cid),
       or(
-        inArray(npcLotes.status, [...STATUS_CANCELAVEIS]),
+        inArray(npcLotes.status, [...STATUS_COMMITAVEIS]),
         and(eq(npcLotes.status, "processando"), lt(npcLotes.updatedAt, staleAntes)),
       ),
     )).run();
