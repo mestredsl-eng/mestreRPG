@@ -589,6 +589,98 @@ try {
     const rForjado = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, { cookie: cookieMestre, body: { tipo: "noticia", titulo: "forjado", corpo: "x", visibilidade: "campanha", personagemId: npcId, origem: "npc", autorContaId: null } });
     t("body forjado (personagemId/origem/autorContaId) → rejeitado", rForjado.status === 400, `status=${rForjado.status}`);
   }
+
+  // ---------- J. Executor interno NPC — serviço sem conta (#428) ----------
+  // Contrato TG `7256405131` + review #428: `publicarComoNpc` é serviço
+  // interno (lib/internet-npc.js), ator {tipo:'npc',characterId,
+  // campaignId} — NUNCA rota HTTP. Publicação nasce 'publicado' com
+  // personagemId + autorContaId NULL + origem='npc' + fonteRef
+  // prefixada npc:<char>:. natureza deve ser PERSISTIDA (item TG).
+  // Setup HTTP: NPCs de apoio + npcId aprovado (ciclo #423: aprovação
+  // sela — aqui simulada via SQL como nos demais seeds da suíte).
+  sec("J. Executor interno NPC — publicação diegética sem conta");
+  const npcSemProf = (await req(BASE, "POST", `/campaigns/${campId}/characters`, { cookie: cookieMestre, body: { name: "NPC Sem Prof", isNpc: true } })).json?.personagem?.id;
+  const npcRascunho = (await req(BASE, "POST", `/campaigns/${campId}/characters`, { cookie: cookieMestre, body: { name: "NPC Rascunho", isNpc: true } })).json?.personagem?.id;
+  t("NPCs de apoio criados (sem prof / rascunho)", !!(npcSemProf && npcRascunho), `semProf=${npcSemProf} rasc=${npcRascunho}`);
+  comDb((db) => {
+    db.prepare("update characters set status='aprovada' where id=?").run(npcId);
+    if (npcSemProf) db.prepare("update characters set status='aprovada' where id=?").run(npcSemProf);
+  });
+
+  await encerrarServidor(proc); proc = null;
+  process.env.MESTRE_BANCO = BANCO;
+  process.env.MESTRE_STATE_DIR = join(DIR, "banco", "state-externo");
+  process.env.MESTRE_BACKUPS = join(DIR, "bks");
+  const svc = await import("./servidor/dist/lib/internet-npc.js").catch(() => null);
+  t("serviço lib/internet-npc exporta publicarComoNpc", typeof svc?.publicarComoNpc === "function");
+
+  let pubNpcId = null, pubComId = null;
+  if (svc?.publicarComoNpc) {
+    const pub = svc.publicarComoNpc;
+    // --- elegibilidade negativa ---
+    let r = await pub({ campaignId: campId, characterId: charA, titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("personagem-jogador → personagem_inexistente_ou_nao_npc", r.ok === false && r.codigo === "personagem_inexistente_ou_nao_npc", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: crypto.randomUUID(), titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("personagem inexistente → rejeitado", r.ok === false && r.codigo === "personagem_inexistente_ou_nao_npc", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcRascunho, titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("NPC rascunho → npc_nao_aprovado", r.ok === false && r.codigo === "npc_nao_aprovado", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcSemProf, titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("notícia sem profissao:jornalista → profissao_jornalista_obrigatoria", r.ok === false && r.codigo === "profissao_jornalista_obrigatoria", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcSemProf, natureza: "comunicado", titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("comunicado sem vínculo oficial → vinculo_oficial_obrigatorio", r.ok === false && r.codigo === "vinculo_oficial_obrigatorio", JSON.stringify(r));
+    // --- validação de conteúdo ---
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "", corpo: "x", fonteRef: "f1" });
+    t("título vazio → titulo_invalido", r.ok === false && r.codigo === "titulo_invalido", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "corpo", fonteRef: "" });
+    t("fonteRef vazia → fonte_ref_obrigatoria", r.ok === false && r.codigo === "fonte_ref_obrigatoria", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "<script>alert(1)</script>", fonteRef: "f1" });
+    t("HTML no corpo → html_nao_permitido", r.ok === false && r.codigo === "html_nao_permitido", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "# Título proibido", fonteRef: "f1" });
+    t("heading fora do subconjunto → heading_fora_do_subconjunto", r.ok === false && r.codigo === "heading_fora_do_subconjunto", JSON.stringify(r));
+    // --- publicação positiva: notícia (jornalista) ---
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "Boletim NPC FILHO", corpo: "corpo diegetico do boletim", fonteRef: "npc_pauta:filho1" });
+    t("NPC jornalista publica notícia interna", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
+    pubNpcId = r.ok ? r.publicacaoId : null;
+    if (pubNpcId) {
+      const temNatureza = colunas("internet_publicacoes").includes("natureza");
+      const row = comDb((db) => db.prepare(`select origem,status,tipo,autor_conta_id,personagem_id,fonte_ref${temNatureza ? ",natureza" : ""} from internet_publicacoes where id=?`).get(pubNpcId));
+      t("linha: origem='npc' + status='publicado'", row?.origem === "npc" && row?.status === "publicado", JSON.stringify(row));
+      t("linha: autorContaId NULL + personagemId do NPC", row?.autor_conta_id == null && row?.personagem_id === npcId, `conta=${row?.autor_conta_id} pid=${row?.personagem_id}`);
+      t("linha: fonteRef prefixada npc:<char>:", String(row?.fonte_ref).startsWith(`npc:${npcId}:`), String(row?.fonte_ref));
+      const audit = comDb((db) => db.prepare("select actor_id, action from audit_logs where action='internet.publicacao_npc' order by created_at desc limit 1").get());
+      t("audit da publicação NPC gravada com actor NULL", audit?.actor_id == null && audit?.action === "internet.publicacao_npc", JSON.stringify(audit));
+    }
+    // --- publicação positiva: comunicado (vínculo orgao2 'porta-voz') ---
+    r = await pub({ campaignId: campId, characterId: npcId, natureza: "comunicado", titulo: "Comunicado NPC", corpo: "comunicado oficial", fonteRef: "orgao:edital:filho", orgaoId: orgao2 });
+    t("NPC com mandato publica comunicado", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
+    pubComId = r.ok ? r.publicacaoId : null;
+    if (pubComId) {
+      const temNat = colunas("internet_publicacoes").includes("natureza");
+      const row = comDb((db) => db.prepare(`select ${temNat ? "natureza," : ""}origem,personagem_id,autor_conta_id from internet_publicacoes where id=?`).get(pubComId));
+      t("comunicado: natureza persistida='comunicado' (item TG #428)", temNat && row?.natureza === "comunicado", temNat ? JSON.stringify(row) : "coluna natureza ausente");
+      t("comunicado: origem='npc' + autorContaId NULL", row?.origem === "npc" && row?.autor_conta_id == null, JSON.stringify(row));
+    }
+    // --- zero conta/usuário/sessão para NPC ---
+    const contas = comDb((db) => ({
+      acc: db.prepare("select count(*) n from internet_accounts where character_id in (?,?)").get(npcId, npcSemProf ?? "").n,
+      users: db.prepare("select count(*) n from users").get().n,
+    }));
+    t("executor não cria internet_accounts p/ NPCs", contas.acc === 0, `contas=${contas.acc}`);
+  }
+  // libera a trava do getDb() in-process antes de subir o servidor
+  const { fecharBanco } = await import("./servidor/dist/db/index.js").catch(() => ({}));
+  fecharBanco?.();
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  await esperarSaudavel(BASE, proc);
+  if (pubNpcId) {
+    // feed público: autoria diegética sem ids internos
+    const feed = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes?origem=npc`, { cookie: j1.cookie });
+    const item = feed.json?.publicacoes?.find((p) => p.id === pubNpcId);
+    t("feed lista publicação NPC com autor {modo:'npc'}", item?.autor?.modo === "npc", JSON.stringify(item?.autor ?? feed.json).slice(0, 160));
+    t("feed NPC expõe nome do personagem, sem ids internos", item?.autor?.nome != null && !("accountId" in (item?.autor ?? {})), JSON.stringify(item?.autor));
+    const patch = await req(BASE, "PATCH", `/campaigns/${campId}/internet/publicacoes/${pubNpcId}`, { cookie: j1.cookie, body: { titulo: "hackeado" } });
+    t("PATCH em publicação NPC → 404 (imutável p/ rotas humanas)", patch.status === 404, String(patch.status));
+  }
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção fatal:", e?.message ?? e);
