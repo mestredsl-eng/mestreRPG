@@ -1366,7 +1366,7 @@ try {
     });
     if (!ped?.ok || !ped?.id) return null;
     await emitirP("mesa:teste:rolar", { testId: ped.id });
-    await emitirP("mesa:teste:decidir", { testId: ped.id, outcome: "sucesso" });
+    await emitirP("mesa:teste:decidir", { testId: ped.id, outcome: "acerto", nota: "decisão de teste" });
     return ped.id;
   };
   const tMestreP = await mkTestePublico(charMestreId, "PERS-MESTRE-1");
@@ -2329,7 +2329,7 @@ try {
   if (testIdC) {
     const rRolC = await emitirS("mesa:teste:rolar", { testId: testIdC });
     t("teste privado rolado", rRolC?.ok === true, JSON.stringify(rRolC).slice(0, 120));
-    const rDecC = await emitirS("mesa:teste:decidir", { testId: testIdC, outcome: "sucesso", nota: "NOTA-PRIV-66" });
+    const rDecC = await emitirS("mesa:teste:decidir", { testId: testIdC, outcome: "acerto", nota: "NOTA-PRIV-66" });
     t("teste privado decidido c/ nota", rDecC?.ok === true, JSON.stringify(rDecC).slice(0, 120));
   }
   await emitirS("mesa:rolar", { sessionId: novoSid, visibilidade: "privada", motivo: "ROLL-PRIV-55", dados: [{ sides: 20, count: 1 }] });

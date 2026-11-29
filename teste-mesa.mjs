@@ -176,11 +176,11 @@ t("10d. teste não rola duas vezes", rollTeste2?.jaRolado === true || rollTeste2
 
 // ============ 11. Decisão do mestre ============
 const decJ = esperar(sockJ, "mesa:decisao", (d) => d.testId === TESTID);
-const dec = await emitirCb(sockA, "mesa:teste:decidir", { testId: TESTID, outcome: "parcial", nota: "Conseguiu parte das infos" });
+const dec = await emitirCb(sockA, "mesa:teste:decidir", { testId: TESTID, outcome: "acerto", nota: "Conseguiu parte das infos" });
 const decEv = await decJ;
-t("11. decisão do mestre", dec?.ok === true && decEv?.outcome === "parcial");
+t("11. decisão do mestre", dec?.ok === true && decEv?.outcome === "acerto");
 // jogador tenta decidir → erro
-const decNeg = await emitirCb(sockJ, "mesa:teste:decidir", { testId: TESTID, outcome: "sucesso" });
+const decNeg = await emitirCb(sockJ, "mesa:teste:decidir", { testId: TESTID, outcome: "erro" });
 t("11b. jogador não decide", decNeg?.ok === false);
 
 // ============ 12. Turnos ============

@@ -393,7 +393,7 @@ try {
   t("segundo teste privado solicitado na sessão A", pedir2?.ok === true, JSON.stringify(pedir2).slice(0, 140));
   await pgA.waitForTimeout(600);
   const decPriv = await pgA.evaluate((testId) => new Promise((res) => {
-    window.__mesaSocket.emit("mesa:teste:decidir", { testId, outcome: "sucesso", nota: "decisao-privada-A" }, res);
+    window.__mesaSocket.emit("mesa:teste:decidir", { testId, outcome: "acerto", nota: "decisao-privada-A" }, res);
   }), pedir2.id ?? reqIdTeste2);
   t("decisão privada da sessão A aceita", decPriv?.ok === true, JSON.stringify(decPriv).slice(0, 140));
   await pgA.waitForTimeout(800);

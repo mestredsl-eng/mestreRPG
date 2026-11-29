@@ -574,8 +574,14 @@ export const tests = sqliteTable("tests", {
   target: integer("target"), // mínimo de referência INTERNO — pode ficar oculto (§13.3)
   status: text("status").notNull().default("pendente"), // pendente|rolado|decidido|cancelado
   rollId: text("roll_id").references(() => rolls.id, { onDelete: "set null" }),
-  outcome: text("outcome"), // sucesso|parcial|falha|falha_critica|personalizado (§13.4)
-  outcomeNote: text("outcome_note"), // explicação narrativa do mestre
+  outcome: text("outcome"), // TEST-1: erro_critico|erro|acerto|acerto_critico (legado: sucesso|parcial|falha|falha_critica|personalizado — só leitura)
+  outcomeNote: text("outcome_note"), // explicação narrativa do mestre (obrigatória p/ override da sugestão)
+  // TEST-1 (#411): contexto de ação declarada, vínculo de disputa e
+  // faixa calculada pelo motor compartilhado (snapshot p/ auditoria).
+  acao: text("acao"),
+  acaoCategoria: text("acao_categoria"),
+  oponenteRef: text("oponente_ref"),
+  outcomeSugerido: text("outcome_sugerido"),
   visibility: text("visibility").notNull().default("publica"),
   requestId: text("request_id"), // idempotência do cliente
   createdAt: createdAt(),
