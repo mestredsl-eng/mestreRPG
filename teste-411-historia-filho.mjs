@@ -1058,6 +1058,27 @@ try {
   t("replay do backfill exit 0", rc.status === 0, `exit=${rc.status}`);
   t("replay não duplica timeline nem memória", contK("campaign_timeline") === esperadoEventos && contK("npc_memoria") === esperadoMemoria,
     `tl=${contK("campaign_timeline")} mem=${contK("npc_memoria")}`);
+  // P2 GerExec 7259754738: replay REPARA a projeção — corrompe
+  // status_canonico/visibilidade de todas as linhas e prova que o
+  // backfill as reconverge pela classificação canônica (não só
+  // ocorrido_em/entidade/personagem).
+  comDb((db) => db.prepare("update campaign_timeline set status_canonico='proposto', visibilidade='restrita' where campaign_id=?").run(campId));
+  rc = cli(["--campanha", campId, "--banco", BANCO, "--confirmar"]);
+  const amostra = comDb((db) => db.prepare(
+    `select t.fonte_id, t.status_canonico, t.visibilidade, e.acao, e.character_id, e.depois
+     from campaign_timeline t join civil_registry_events e on e.id=t.fonte_id
+     where t.campaign_id=? and t.fonte_tipo='civil_registry_event'`).all(campId));
+  const rowCriarMestre = amostra.find((r) => r.fonte_id === civilEventoId);
+  t("replay repara: civil.criar do mestre volta confirmado/publica",
+    rowCriarMestre?.status_canonico === "confirmado" && rowCriarMestre?.visibilidade === "publica",
+    JSON.stringify(rowCriarMestre).slice(0, 200));
+  const rowPendente = amostra.find((r) => r.acao === "civil.criar" && r.character_id === charB
+    && JSON.stringify(r.depois ?? "").includes("registro_pendente"));
+  if (rowPendente) {
+    t("replay repara: declaração pendente volta proposto/restrita",
+      rowPendente.status_canonico === "proposto" && rowPendente.visibilidade === "restrita",
+      JSON.stringify(rowPendente).slice(0, 200));
+  }
 } catch (e) {
   fail++;
   console.log("  FALHOU exceção fatal:", e?.message ?? e);
