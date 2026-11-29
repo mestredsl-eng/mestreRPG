@@ -15,6 +15,8 @@ export interface AmbienteVisual {
   posicao: string;
   autor: string;
   pagina: string;
+  /** Categorias de lugar para referência visual; nunca representam coordenadas ou rota. */
+  tiposLugar?: readonly string[];
 }
 
 export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
@@ -25,6 +27,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "Elina Volkova",
     pagina: "https://www.pexels.com/photo/fog-over-street-at-night-16154272/",
+    tiposLugar: ["rua","avenida","cidade"],
   },
   {
     id: "beco-noturno",
@@ -33,6 +36,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "Burak Argun",
     pagina: "https://www.pexels.com/photo/a-dark-narrow-alley-in-a-city-at-night-22880023/",
+    tiposLugar: ["beco","rua","cidade"],
   },
   {
     id: "hospital-abandonado",
@@ -41,6 +45,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 52%",
     autor: "Jack Gittoes",
     pagina: "https://www.pexels.com/photo/hallway-in-abandoned-hospital-4863123/",
+    tiposLugar: ["hospital","clinica","saude"],
   },
   {
     id: "igreja-abandonada",
@@ -49,6 +54,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 48%",
     autor: "Sonny Vermeer",
     pagina: "https://www.pexels.com/photo/abandoned-church-hall-20272755/",
+    tiposLugar: ["igreja","templo"],
   },
   {
     id: "floresta-nevoa",
@@ -57,6 +63,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "eberhard grossgasteiger",
     pagina: "https://www.pexels.com/photo/misty-forest-of-tall-evergreen-trees-in-fog-37127518/",
+    tiposLugar: ["floresta","parque","zona_rural"],
   },
   {
     id: "catedral-noturna",
@@ -65,17 +72,282 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 52%",
     autor: "Liana Laur",
     pagina: "https://www.pexels.com/photo/gothic-revival-church-architecture-at-night-29494246/",
+    tiposLugar: ["igreja","templo","monumento"],
   },
+  {
+    id: "rua-chuvosa-noite",
+    titulo: "Rua movimentada à noite",
+    imagem: "https://images.pexels.com/photos/30330591/pexels-photo-30330591.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 55%",
+    autor: "Allen Boguslavsky",
+    pagina: "https://www.pexels.com/photo/downtown-urban-street-at-night-with-traffic-lights-30330591/",
+    tiposLugar: ["rua","avenida","cidade","centro"]
+  },
+  {
+    id: "hospital-corredor-cadeiras",
+    titulo: "Corredor de hospital",
+    imagem: "https://images.pexels.com/photos/36883075/pexels-photo-36883075.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Van Mailian",
+    pagina: "https://www.pexels.com/pt-br/foto/corredor-vazio-de-hospital-com-cadeiras-e-portas-abertas-36883075/",
+    tiposLugar: ["hospital","clinica","saude"]
+  },
+  {
+    id: "hospital-corredor-equipamentos",
+    titulo: "Área clínica com equipamentos",
+    imagem: "https://images.pexels.com/photos/36595248/pexels-photo-36595248.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Juan Moccagatta",
+    pagina: "https://www.pexels.com/photo/empty-hospital-corridor-with-medical-equipment-36595248/",
+    tiposLugar: ["hospital","clinica","saude","emergencia"]
+  },
+  {
+    id: "bairro-aereo",
+    titulo: "Bairro visto de cima",
+    imagem: "https://images.pexels.com/photos/33025687/pexels-photo-33025687.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Max Grakov",
+    pagina: "https://www.pexels.com/photo/aerial-view-of-residential-neighborhood-with-roads-33025687/",
+    tiposLugar: ["bairro","cidade","residencial","territorio"]
+  },
+  {
+    id: "vizinhanca-aerea",
+    titulo: "Quadras residenciais",
+    imagem: "https://images.pexels.com/photos/7937310/pexels-photo-7937310.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Pavel Danilyuk",
+    pagina: "https://www.pexels.com/photo/aerial-shot-of-city-houses-and-buildings-7937310/",
+    tiposLugar: ["bairro","cidade","residencial","territorio"]
+  },
+  {
+    id: "fabrica-antiga",
+    titulo: "Interior de instalação industrial",
+    imagem: "https://images.pexels.com/photos/40819906/pexels-photo-40819906.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 48%",
+    autor: "Robert Schwarz",
+    pagina: "https://www.pexels.com/photo/interior-of-an-abandoned-industrial-facility-40819906/",
+    tiposLugar: ["fabrica","industria","instalacao","galpao"]
+  },
+  {
+    id: "galpao-abandonado",
+    titulo: "Galpão industrial",
+    imagem: "https://images.pexels.com/photos/35584369/pexels-photo-35584369.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Sergio Fdez",
+    pagina: "https://www.pexels.com/photo/abandoned-industrial-warehouse-with-debris-35584369/",
+    tiposLugar: ["galpao","armazem","industria","instalacao"]
+  },
+  {
+    id: "corredor-escola",
+    titulo: "Corredor de escola",
+    imagem: "https://images.pexels.com/photos/35758721/pexels-photo-35758721.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Caleb Oquendo",
+    pagina: "https://www.pexels.com/photo/empty-school-corridor-with-shiny-floor-35758721/",
+    tiposLugar: ["escola","universidade","educacao"]
+  },
+  {
+    id: "quartel-bombeiros",
+    titulo: "Garagem de bombeiros",
+    imagem: "https://images.pexels.com/photos/30697913/pexels-photo-30697913.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "James Collington",
+    pagina: "https://www.pexels.com/photo/fire-truck-in-station-garage-interior-shot-30697913/",
+    tiposLugar: ["bombeiros","defesa_civil","quartel","emergencia"]
+  },
+  {
+    id: "garagem-estacionamento",
+    titulo: "Garagem subterrânea",
+    imagem: "https://images.pexels.com/photos/29601851/pexels-photo-29601851.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jan van der Wolf",
+    pagina: "https://www.pexels.com/photo/empty-underground-parking-garage-with-arrows-29601851/",
+    tiposLugar: ["garagem","estacionamento","edificio"]
+  },
+  {
+    id: "predio-residencial",
+    titulo: "Edifício residencial",
+    imagem: "https://images.pexels.com/photos/2909671/pexels-photo-2909671.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 40%",
+    autor: "Emmanuel Codden",
+    pagina: "https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/",
+    tiposLugar: ["apartamento","moradia","residencial","bairro"]
+  },
+  {
+    id: "tribunal-madeira",
+    titulo: "Interior de tribunal",
+    imagem: "https://images.pexels.com/photos/14766052/pexels-photo-14766052.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Christian Wasserfallen",
+    pagina: "https://www.pexels.com/photo/wooden-interior-of-a-courthouse-14766052/",
+    tiposLugar: ["justica","tribunal","forum","judiciario"]
+  },
+  {
+    id: "camara-legislativa",
+    titulo: "Câmara legislativa",
+    imagem: "https://images.pexels.com/photos/32266769/pexels-photo-32266769.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Héctor Berganza",
+    pagina: "https://www.pexels.com/photo/historic-legislative-assembly-chamber-interior-32266769/",
+    tiposLugar: ["camara","legislativo","governo","orgaos_publicos","audiencia"]
+  },
+  {
+    id: "estacao-metro",
+    titulo: "Passagem de estação de metrô",
+    imagem: "https://images.pexels.com/photos/7443603/pexels-photo-7443603.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Willian Santos",
+    pagina: "https://www.pexels.com/photo/underground-hallway-of-subway-station-7443603/",
+    tiposLugar: ["metro","estacao","transporte_publico","mobilidade","terminal"]
+  },
+  {
+    id: "corredor-escuro",
+    titulo: "Corredor institucional escuro",
+    imagem: "https://images.pexels.com/photos/9358725/pexels-photo-9358725.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Julio Agreda",
+    pagina: "https://www.pexels.com/photo/a-dark-hallway-of-a-building-9358725/",
+    tiposLugar: ["corredor","edificio","predio_publico","instituicao"]
+  },
+  {
+    id: "predio-abandonado-corredor",
+    titulo: "Interior de prédio abandonado",
+    imagem: "https://images.pexels.com/photos/1209962/pexels-photo-1209962.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Francesco Paggiaro",
+    pagina: "https://www.pexels.com/photo/empty-hallway-1209962/",
+    tiposLugar: ["predio","abandono","instalacao","edificio","exploracao"]
+
+  },
+  {
+    id: "delegacia-moderna",
+    titulo: "Fachada de delegacia moderna",
+    imagem: "https://images.pexels.com/photos/35429950/pexels-photo-35429950/free-photo-of-modern-police-station-in-iceland-with-clock.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Zak Mir",
+    pagina: "https://www.pexels.com/photo/modern-police-station-in-iceland-with-clock-35429950/",
+    tiposLugar: ["policia","delegacia","seguranca_publica","orgao_publico","governo"]
+  },
+  {
+    id: "prefeitura-fachada",
+    titulo: "Fachada de prefeitura",
+    imagem: "https://images.pexels.com/photos/7486749/pexels-photo-7486749.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Atypeek Dgn",
+    pagina: "https://www.pexels.com/photo/city-hall-building-7486749/",
+    tiposLugar: ["prefeitura","governo_municipal","orgaos_publicos","governo","edificio_publico"]
+  },
+  {
+    id: "mercado-corredor",
+    titulo: "Corredor de supermercado",
+    imagem: "https://images.pexels.com/photos/7451936/pexels-photo-7451936.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Nothing Ahead",
+    pagina: "https://www.pexels.com/photo/empty-hall-in-modern-supermarket-7451936/",
+    tiposLugar: ["mercado","supermercado","comercio","abastecimento","varejo"]
+  },
+  {
+    id: "farmacia-interior-historico",
+    titulo: "Interior de farmácia",
+    imagem: "https://images.pexels.com/photos/8667531/pexels-photo-8667531.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "cottonbro studio",
+    pagina: "https://www.pexels.com/photo/interior-of-a-vintage-pharmacy-8667531/",
+    tiposLugar: ["farmacia","drogaria","comercio","saude","atendimento"]
+  },
+  {
+    id: "terminal-onibus-noite",
+    titulo: "Terminal de ônibus ao anoitecer",
+    imagem: "https://images.pexels.com/photos/30164057/pexels-photo-30164057/free-photo-of-urban-bus-station-at-dusk-with-modern-architecture.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Yender Fonseca",
+    pagina: "https://www.pexels.com/photo/urban-bus-station-at-dusk-with-modern-architecture-30164057/",
+    tiposLugar: ["onibus","terminal","transporte_publico","mobilidade","estacao"]
+  },
+  {
+    id: "correios-caixas-postais",
+    titulo: "Caixas postais de agência",
+    imagem: "https://images.pexels.com/photos/12032762/pexels-photo-12032762.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "David McElwee",
+    pagina: "https://www.pexels.com/photo/room-with-lockers-12032762/",
+    tiposLugar: ["correios","agencia_postal","servico_postal","edificio_publico","atendimento"]
+
+  },
+  {
+    id: "banco-caixa-eletronico",
+    titulo: "Autoatendimento bancário",
+    imagem: "https://images.pexels.com/photos/36328523/pexels-photo-36328523.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Alec Adriano",
+    pagina: "https://www.pexels.com/photo/modern-atm-machine-in-quiet-bank-lobby-36328523/",
+    tiposLugar: ["banco","agencia_bancaria","financeiro","caixa_eletronico","servicos_financeiros"]
+  },
+  {
+    id: "restaurante-mesas",
+    titulo: "Salão de restaurante",
+    imagem: "https://images.pexels.com/photos/12835289/pexels-photo-12835289.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jonathan Cooper",
+    pagina: "https://www.pexels.com/photo/photo-of-a-dining-room-in-a-bar-12835289/",
+    tiposLugar: ["restaurante","bar","alimentacao","comercio","hospitalidade"]
+  },
+  {
+    id: "estacao-ferroviaria",
+    titulo: "Estação ferroviária",
+    imagem: "https://images.pexels.com/photos/18324737/pexels-photo-18324737.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 55%",
+    autor: "Emmanuel Codden",
+    pagina: "https://www.pexels.com/photo/platform-on-train-station-18324737/",
+    tiposLugar: ["trem","ferrovia","estacao","transporte_publico","mobilidade","terminal"]
+  },
+  {
+    id: "hotel-recepcao",
+    titulo: "Recepção de hotel",
+    imagem: "https://images.pexels.com/photos/14025913/pexels-photo-14025913.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Quang Nguyen Vinh",
+    pagina: "https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/",
+    tiposLugar: ["hotel","hospedagem","turismo","recepcao","comercio"]
+  },
+  {
+    id: "terminal-aeroporto",
+    titulo: "Terminal de aeroporto",
+    imagem: "https://images.pexels.com/photos/36376791/pexels-photo-36376791.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "David Gan",
+    pagina: "https://www.pexels.com/photo/serene-view-of-airport-terminal-interior-36376791/",
+    tiposLugar: ["aeroporto","aviacao","terminal","transporte_aereo","mobilidade"]
+  }
 ] as const;
 
 export const AMBIENTE_LOGIN = AMBIENTES_CAMPANHA[0]!;
 
-/** Associa uma capa estável à campanha sem usar Math.random(). */
-export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
+function hashAmbiente(valor: string): number {
   let hash = 2166136261;
-  for (let i = 0; i < campanhaId.length; i += 1) {
-    hash ^= campanhaId.charCodeAt(i);
+  for (let i = 0; i < valor.length; i += 1) {
+    hash ^= valor.charCodeAt(i);
     hash = Math.imul(hash, 16777619) >>> 0;
   }
-  return AMBIENTES_CAMPANHA[hash % AMBIENTES_CAMPANHA.length]!;
+  return hash >>> 0;
+}
+
+/** Associa uma capa estável à campanha sem usar Math.random(). */
+export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
+  return AMBIENTES_CAMPANHA[hashAmbiente(campanhaId) % AMBIENTES_CAMPANHA.length]!;
+}
+
+/**
+ * Escolhe uma referência visual compatível com um tipo de lugar.
+ * A imagem é ilustrativa: não contém coordenadas, endereços ou geometria
+ * e jamais pode ser usada como fonte de rota ou localização física.
+ */
+export function ambienteParaLugar(tipos: readonly string[], referencia = ""): AmbienteVisual | null {
+  const procurados = new Set(tipos);
+  const candidatos = AMBIENTES_CAMPANHA.filter((ambiente) =>
+    ambiente.tiposLugar?.some((tipo) => procurados.has(tipo))
+  );
+  if (!candidatos.length) return null;
+  const chave = referencia + "|" + [...procurados].sort().join(",");
+  return candidatos[hashAmbiente(chave) % candidatos.length]!;
 }

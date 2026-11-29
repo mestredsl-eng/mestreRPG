@@ -1,0 +1,1317 @@
+{
+  "formato": "mestre-rpg-biblioteca",
+  "versao": 1,
+  "livros": [
+    {
+      "titulo": "Suplemento X — Vida Cotidiana, Moradia e Infraestrutura",
+      "descricao": "Catálogo civil complementar para campanhas contemporâneas: mobiliário, eletrodomésticos, utensílios, limpeza, comércio, escritório, espaços públicos, infraestrutura, abastecimento, higiene e mobilidade cotidiana. As entradas são descritivas e não criam regras paralelas: custos, peso, disponibilidade e efeitos ficam configuráveis pela campanha. Pesos e preços não foram preenchidos neste lote por não haver referência específica validada para cada unidade.",
+      "autor": "Mestre RPG",
+      "sistema": "Caçadores Caçados",
+      "edicao": "1ª edição — catálogo civil",
+      "tipo": "suplemento",
+      "versao": 1,
+      "itens": [
+        {
+          "kind": "item",
+          "key": "sofa_2_lugares",
+          "name": "Sofá de dois lugares",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estofado residencial compacto para sala, com dois assentos.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 0
+          },
+          "ordem": 0
+        },
+        {
+          "kind": "item",
+          "key": "sofa_3_lugares",
+          "name": "Sofá de três lugares",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estofado residencial para sala, com três assentos.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 1
+          },
+          "ordem": 1
+        },
+        {
+          "kind": "item",
+          "key": "cama_solteiro",
+          "name": "Cama de solteiro",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura residencial para colchão de uma pessoa.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 2
+          },
+          "ordem": 2
+        },
+        {
+          "kind": "item",
+          "key": "cama_casal",
+          "name": "Cama de casal",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura residencial para colchão de casal.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 3
+          },
+          "ordem": 3
+        },
+        {
+          "kind": "item",
+          "key": "colchao_espuma",
+          "name": "Colchão de espuma",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Colchão residencial de espuma, em tamanho a definir.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 4
+          },
+          "ordem": 4
+        },
+        {
+          "kind": "item",
+          "key": "guarda_roupa_2_portas",
+          "name": "Guarda-roupa de duas portas",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Móvel para guardar roupas e objetos pessoais.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 5
+          },
+          "ordem": 5
+        },
+        {
+          "kind": "item",
+          "key": "comoda_4_gavetas",
+          "name": "Cômoda de quatro gavetas",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Móvel baixo para roupas, documentos e objetos domésticos.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 6
+          },
+          "ordem": 6
+        },
+        {
+          "kind": "item",
+          "key": "mesa_jantar_4_lugares",
+          "name": "Mesa de jantar para quatro pessoas",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mesa residencial para refeições, com quatro lugares.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 7
+          },
+          "ordem": 7
+        },
+        {
+          "kind": "item",
+          "key": "cadeira_madeira",
+          "name": "Cadeira de madeira",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Assento residencial simples, sem mecanismo especial.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 8
+          },
+          "ordem": 8
+        },
+        {
+          "kind": "item",
+          "key": "escrivaninha_simples",
+          "name": "Escrivaninha simples",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mesa de trabalho ou estudo para uso doméstico.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 9
+          },
+          "ordem": 9
+        },
+        {
+          "kind": "item",
+          "key": "geladeira_domestica",
+          "name": "Geladeira doméstica",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Refrigerador residencial para conservação de alimentos.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 10
+          },
+          "ordem": 10
+        },
+        {
+          "kind": "item",
+          "key": "fogao_4_bocas",
+          "name": "Fogão de quatro bocas",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Fogão doméstico com quatro queimadores e forno.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 11
+          },
+          "ordem": 11
+        },
+        {
+          "kind": "item",
+          "key": "microondas_domestico",
+          "name": "Micro-ondas doméstico",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Eletrodoméstico para aquecer e preparar alimentos.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 12
+          },
+          "ordem": 12
+        },
+        {
+          "kind": "item",
+          "key": "maquina_lavar_12kg",
+          "name": "Máquina de lavar roupas",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Lavadora residencial de capacidade aproximada de 12 kg.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 13
+          },
+          "ordem": 13
+        },
+        {
+          "kind": "item",
+          "key": "secadora_roupas",
+          "name": "Secadora de roupas",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Eletrodoméstico para secagem de roupas.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 14
+          },
+          "ordem": 14
+        },
+        {
+          "kind": "item",
+          "key": "ventilador_coluna",
+          "name": "Ventilador de coluna",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ventilador doméstico móvel, com altura regulável.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 15
+          },
+          "ordem": 15
+        },
+        {
+          "kind": "item",
+          "key": "ar_condicionado_split",
+          "name": "Ar-condicionado split",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Unidade residencial de climatização; capacidade depende do modelo.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 16
+          },
+          "ordem": 16
+        },
+        {
+          "kind": "item",
+          "key": "chuveiro_eletrico",
+          "name": "Chuveiro elétrico",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ducha residencial elétrica para banho.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 17
+          },
+          "ordem": 17
+        },
+        {
+          "kind": "item",
+          "key": "ferro_passar",
+          "name": "Ferro de passar roupas",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Eletrodoméstico portátil para passar tecidos.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 18
+          },
+          "ordem": 18
+        },
+        {
+          "kind": "item",
+          "key": "aspirador_po",
+          "name": "Aspirador de pó",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Aparelho doméstico para limpeza de pisos e estofados.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 19
+          },
+          "ordem": 19
+        },
+        {
+          "kind": "item",
+          "key": "liquidificador_domestico",
+          "name": "Liquidificador doméstico",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Eletrodoméstico de bancada para misturar e triturar alimentos.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 20
+          },
+          "ordem": 20
+        },
+        {
+          "kind": "item",
+          "key": "cafeteira_filtro",
+          "name": "Cafeteira de filtro",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Aparelho doméstico para preparar café coado.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 21
+          },
+          "ordem": 21
+        },
+        {
+          "kind": "item",
+          "key": "torradeira_eletrica",
+          "name": "Torradeira elétrica",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Eletrodoméstico para tostar fatias de pão.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 22
+          },
+          "ordem": 22
+        },
+        {
+          "kind": "item",
+          "key": "purificador_agua",
+          "name": "Purificador de água",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento doméstico para filtrar água de consumo.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 23
+          },
+          "ordem": 23
+        },
+        {
+          "kind": "item",
+          "key": "tv_smart_43",
+          "name": "Televisor de 43 polegadas",
+          "category": "Eletrodomésticos e eletrônicos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Televisor residencial de tela plana, tamanho aproximado de 43 polegadas.",
+            "subcategoria": "Eletrodomésticos e eletrônicos domésticos",
+            "ordem": 24
+          },
+          "ordem": 24
+        },
+        {
+          "kind": "item",
+          "key": "jogo_panelas_5_pecas",
+          "name": "Jogo de panelas",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto doméstico de panelas de tamanhos variados.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 25
+          },
+          "ordem": 25
+        },
+        {
+          "kind": "item",
+          "key": "frigideira_antiaderente",
+          "name": "Frigideira antiaderente",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Utensílio de cozinha para fritar e refogar alimentos.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 26
+          },
+          "ordem": 26
+        },
+        {
+          "kind": "item",
+          "key": "jogo_pratos_6",
+          "name": "Jogo de pratos",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto de seis pratos para refeições.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 27
+          },
+          "ordem": 27
+        },
+        {
+          "kind": "item",
+          "key": "talheres_24_pecas",
+          "name": "Jogo de talheres",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto doméstico de talheres, com peças para várias pessoas.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 28
+          },
+          "ordem": 28
+        },
+        {
+          "kind": "item",
+          "key": "jogo_copos_6",
+          "name": "Jogo de copos",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto de seis copos para uso doméstico.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 29
+          },
+          "ordem": 29
+        },
+        {
+          "kind": "item",
+          "key": "garrafa_termica_1l",
+          "name": "Garrafa térmica de um litro",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente reutilizável para conservar bebidas quentes ou frias.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 30
+          },
+          "ordem": 30
+        },
+        {
+          "kind": "item",
+          "key": "forma_assadeira",
+          "name": "Forma para assar",
+          "category": "Cozinha e utensílios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Utensílio de cozinha para forno.",
+            "subcategoria": "Cozinha e utensílios",
+            "ordem": 31
+          },
+          "ordem": 31
+        },
+        {
+          "kind": "item",
+          "key": "jogo_cama_casal",
+          "name": "Jogo de cama de casal",
+          "category": "Moradia, mobiliário e enxoval",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto de lençóis e fronhas para cama de casal.",
+            "subcategoria": "Moradia, mobiliário e enxoval",
+            "ordem": 32
+          },
+          "ordem": 32
+        },
+        {
+          "kind": "item",
+          "key": "kit_toalhas_banho",
+          "name": "Kit de toalhas de banho",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto de toalhas para higiene pessoal.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 33
+          },
+          "ordem": 33
+        },
+        {
+          "kind": "item",
+          "key": "vassoura_domestica",
+          "name": "Vassoura doméstica",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta manual para varrer pisos.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 34
+          },
+          "ordem": 34
+        },
+        {
+          "kind": "item",
+          "key": "rodo_domestico",
+          "name": "Rodo doméstico",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Utensílio para puxar água e auxiliar na limpeza de pisos.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 35
+          },
+          "ordem": 35
+        },
+        {
+          "kind": "item",
+          "key": "balde_15l",
+          "name": "Balde de quinze litros",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente plástico de uso doméstico, capacidade aproximada de 15 litros.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 36
+          },
+          "ordem": 36
+        },
+        {
+          "kind": "item",
+          "key": "lixeira_domestica_20l",
+          "name": "Lixeira doméstica",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente para resíduos domésticos, capacidade aproximada de 20 litros.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 37
+          },
+          "ordem": 37
+        },
+        {
+          "kind": "item",
+          "key": "detergente_louca_500ml",
+          "name": "Detergente para louça",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto de limpeza doméstica em embalagem de 500 ml.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 38
+          },
+          "ordem": 38
+        },
+        {
+          "kind": "item",
+          "key": "sabao_po_1kg",
+          "name": "Sabão em pó",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto para lavagem de roupas, pacote de um quilograma.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 39
+          },
+          "ordem": 39
+        },
+        {
+          "kind": "item",
+          "key": "cadeira_escritorio",
+          "name": "Cadeira de escritório",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Assento de trabalho com ajuste básico de altura.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 40
+          },
+          "ordem": 40
+        },
+        {
+          "kind": "item",
+          "key": "mesa_escritorio",
+          "name": "Mesa de escritório",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mesa de trabalho para computador e documentos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 41
+          },
+          "ordem": 41
+        },
+        {
+          "kind": "item",
+          "key": "arquivo_aco_4_gavetas",
+          "name": "Arquivo de aço",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Armário de escritório com quatro gavetas para documentos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 42
+          },
+          "ordem": 42
+        },
+        {
+          "kind": "item",
+          "key": "balcao_atendimento",
+          "name": "Balcão de atendimento",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Móvel para recepção, atendimento ao público ou caixa.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 43
+          },
+          "ordem": 43
+        },
+        {
+          "kind": "item",
+          "key": "gondola_comercial",
+          "name": "Gôndola comercial",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura de prateleiras para exposição de mercadorias.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 44
+          },
+          "ordem": 44
+        },
+        {
+          "kind": "item",
+          "key": "caixa_registradora_simples",
+          "name": "Caixa registradora",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento de caixa para registrar vendas e pagamentos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 45
+          },
+          "ordem": 45
+        },
+        {
+          "kind": "item",
+          "key": "terminal_ponto_venda",
+          "name": "Terminal de ponto de venda",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Terminal eletrônico usado em operações comerciais.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 46
+          },
+          "ordem": 46
+        },
+        {
+          "kind": "item",
+          "key": "impressora_termica_cupom",
+          "name": "Impressora térmica de cupom",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Impressora de recibos e comprovantes para balcões comerciais.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 47
+          },
+          "ordem": 47
+        },
+        {
+          "kind": "item",
+          "key": "leitor_codigo_barras",
+          "name": "Leitor de código de barras",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Leitor óptico para identificação de produtos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 48
+          },
+          "ordem": 48
+        },
+        {
+          "kind": "item",
+          "key": "balanca_comercial",
+          "name": "Balança comercial",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Balança para pesagem de produtos em estabelecimentos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 49
+          },
+          "ordem": 49
+        },
+        {
+          "kind": "item",
+          "key": "cofre_pequeno",
+          "name": "Cofre pequeno",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Compartimento metálico para guardar numerário e pequenos documentos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 50
+          },
+          "ordem": 50
+        },
+        {
+          "kind": "item",
+          "key": "carrinho_supermercado",
+          "name": "Carrinho de supermercado",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Carrinho com rodas para transportar compras em loja.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 51
+          },
+          "ordem": 51
+        },
+        {
+          "kind": "item",
+          "key": "cesta_compras",
+          "name": "Cesta de compras",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Cesta manual para transportar pequenas compras.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 52
+          },
+          "ordem": 52
+        },
+        {
+          "kind": "item",
+          "key": "expositor_vitrine",
+          "name": "Expositor de vitrine",
+          "category": "Comércio e escritório",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Móvel ou estrutura de exposição para produtos e objetos.",
+            "subcategoria": "Comércio e escritório",
+            "ordem": 53
+          },
+          "ordem": 53
+        },
+        {
+          "kind": "item",
+          "key": "abrigo_onibus",
+          "name": "Abrigo de ponto de ônibus",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura de proteção para passageiros em ponto de transporte coletivo.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 54
+          },
+          "ordem": 54
+        },
+        {
+          "kind": "item",
+          "key": "banco_praca",
+          "name": "Banco de praça",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Assento fixo para espaços públicos.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 55
+          },
+          "ordem": 55
+        },
+        {
+          "kind": "item",
+          "key": "lixeira_publica",
+          "name": "Lixeira pública",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente de coleta de resíduos em áreas de circulação.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 56
+          },
+          "ordem": 56
+        },
+        {
+          "kind": "item",
+          "key": "cone_sinalizacao",
+          "name": "Cone de sinalização",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Dispositivo móvel para demarcar áreas e orientar circulação.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 57
+          },
+          "ordem": 57
+        },
+        {
+          "kind": "item",
+          "key": "placa_sinalizacao",
+          "name": "Placa de sinalização",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Placa informativa ou de orientação para espaços públicos.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 58
+          },
+          "ordem": 58
+        },
+        {
+          "kind": "item",
+          "key": "cavalete_sinalizacao",
+          "name": "Cavalete de sinalização",
+          "category": "Praças e espaços públicos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura móvel para alertar sobre bloqueios ou serviços.",
+            "subcategoria": "Praças e espaços públicos",
+            "ordem": 59
+          },
+          "ordem": 59
+        },
+        {
+          "kind": "item",
+          "key": "poste_iluminacao_led",
+          "name": "Poste de iluminação LED",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Poste e luminária destinados à iluminação de vias e áreas públicas.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 60
+          },
+          "ordem": 60
+        },
+        {
+          "kind": "item",
+          "key": "semaforo_veicular",
+          "name": "Semáforo veicular",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento de controle visual do fluxo de trânsito.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 61
+          },
+          "ordem": 61
+        },
+        {
+          "kind": "item",
+          "key": "hidrante_publico",
+          "name": "Hidrante público",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ponto fixo de abastecimento de água para equipes de combate a incêndio.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 62
+          },
+          "ordem": 62
+        },
+        {
+          "kind": "item",
+          "key": "container_residuos",
+          "name": "Contêiner de resíduos",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente de grande capacidade para coleta pública de resíduos.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 63
+          },
+          "ordem": 63
+        },
+        {
+          "kind": "item",
+          "key": "rampa_acessibilidade",
+          "name": "Rampa de acessibilidade",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Elemento de infraestrutura para vencer desníveis em rota acessível.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 64
+          },
+          "ordem": 64
+        },
+        {
+          "kind": "item",
+          "key": "extintor_abc",
+          "name": "Extintor de incêndio ABC",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento portátil de combate inicial a incêndios de classes compatíveis.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 65
+          },
+          "ordem": 65
+        },
+        {
+          "kind": "item",
+          "key": "bebedouro_publico",
+          "name": "Bebedouro público",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento de fornecimento de água potável em espaço coletivo.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 66
+          },
+          "ordem": 66
+        },
+        {
+          "kind": "item",
+          "key": "telefone_publico",
+          "name": "Telefone público",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Terminal de telefonia de uso coletivo, quando existente no cenário.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 67
+          },
+          "ordem": 67
+        },
+        {
+          "kind": "item",
+          "key": "sanitario_publico_modular",
+          "name": "Módulo sanitário público",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Estrutura sanitária de uso coletivo instalada em área pública.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 68
+          },
+          "ordem": 68
+        },
+        {
+          "kind": "item",
+          "key": "barreira_viaria",
+          "name": "Barreira viária móvel",
+          "category": "Infraestrutura e serviços",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Barreira física para organizar ou restringir temporariamente a circulação.",
+            "subcategoria": "Infraestrutura e serviços",
+            "ordem": 69
+          },
+          "ordem": 69
+        },
+        {
+          "kind": "item",
+          "key": "cesta_basica",
+          "name": "Cesta básica",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto de gêneros alimentícios essenciais, conforme composição local.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 70
+          },
+          "ordem": 70
+        },
+        {
+          "kind": "item",
+          "key": "pacote_arroz_5kg",
+          "name": "Arroz em pacote de cinco quilos",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Alimento básico em embalagem de cinco quilogramas.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 71
+          },
+          "ordem": 71
+        },
+        {
+          "kind": "item",
+          "key": "pacote_feijao_1kg",
+          "name": "Feijão em pacote de um quilo",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Alimento básico em embalagem de um quilograma.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 72
+          },
+          "ordem": 72
+        },
+        {
+          "kind": "item",
+          "key": "oleo_vegetal_900ml",
+          "name": "Óleo vegetal",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Óleo de cozinha em embalagem de aproximadamente 900 ml.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 73
+          },
+          "ordem": 73
+        },
+        {
+          "kind": "item",
+          "key": "cafe_moido_500g",
+          "name": "Café moído",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Café torrado e moído, pacote de aproximadamente 500 g.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 74
+          },
+          "ordem": 74
+        },
+        {
+          "kind": "item",
+          "key": "leite_uht_1l",
+          "name": "Leite UHT",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Leite em embalagem longa vida de um litro.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 75
+          },
+          "ordem": 75
+        },
+        {
+          "kind": "item",
+          "key": "bandeja_ovos_12",
+          "name": "Bandeja com doze ovos",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ovos para consumo em embalagem de doze unidades.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 76
+          },
+          "ordem": 76
+        },
+        {
+          "kind": "item",
+          "key": "pao_frances_kg",
+          "name": "Pão francês",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Pão de consumo diário, registrado por quilograma.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 77
+          },
+          "ordem": 77
+        },
+        {
+          "kind": "item",
+          "key": "botijao_glp_13kg",
+          "name": "Botijão de gás de cozinha",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente de GLP com carga nominal de 13 kg; situação do casco deve ser definida na compra.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 78
+          },
+          "ordem": 78
+        },
+        {
+          "kind": "item",
+          "key": "agua_galao_20l",
+          "name": "Galão de água de vinte litros",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Recipiente retornável com água potável, capacidade aproximada de 20 litros.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 79
+          },
+          "ordem": 79
+        },
+        {
+          "kind": "item",
+          "key": "marmita_refeicao",
+          "name": "Marmita de refeição",
+          "category": "Alimentos e abastecimento",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Refeição pronta acondicionada para transporte ou consumo.",
+            "subcategoria": "Alimentos e abastecimento",
+            "ordem": 80
+          },
+          "ordem": 80
+        },
+        {
+          "kind": "item",
+          "key": "kit_higiene_pessoal",
+          "name": "Kit de higiene pessoal",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Conjunto básico de itens de higiene para uma pessoa.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 81
+          },
+          "ordem": 81
+        },
+        {
+          "kind": "item",
+          "key": "papel_higienico_12rolos",
+          "name": "Papel higiênico",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Pacote doméstico com doze rolos.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 82
+          },
+          "ordem": 82
+        },
+        {
+          "kind": "item",
+          "key": "sabonete_6_unidades",
+          "name": "Pacote de sabonetes",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Pacote com seis unidades de sabonete.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 83
+          },
+          "ordem": 83
+        },
+        {
+          "kind": "item",
+          "key": "pasta_dentes_90g",
+          "name": "Creme dental",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Creme dental em tubo de aproximadamente 90 g.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 84
+          },
+          "ordem": 84
+        },
+        {
+          "kind": "item",
+          "key": "escova_dentes",
+          "name": "Escova de dentes",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Escova manual para higiene bucal.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 85
+          },
+          "ordem": 85
+        },
+        {
+          "kind": "item",
+          "key": "esponja_louca",
+          "name": "Esponja de louça",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Esponja doméstica para limpeza de utensílios.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 86
+          },
+          "ordem": 86
+        },
+        {
+          "kind": "item",
+          "key": "sabao_liquido_roupas",
+          "name": "Sabão líquido para roupas",
+          "category": "Limpeza e organização",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto de limpeza para lavagem de roupas.",
+            "subcategoria": "Limpeza e organização",
+            "ordem": 87
+          },
+          "ordem": 87
+        },
+        {
+          "kind": "item",
+          "key": "absorventes_pacote",
+          "name": "Pacote de absorventes",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto de higiene pessoal em embalagem comercial.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 88
+          },
+          "ordem": 88
+        },
+        {
+          "kind": "item",
+          "key": "fraldas_descartaveis",
+          "name": "Pacote de fraldas descartáveis",
+          "category": "Higiene e consumo pessoal",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Fraldas para bebês ou pessoas que necessitam desse produto.",
+            "subcategoria": "Higiene e consumo pessoal",
+            "ordem": 89
+          },
+          "ordem": 89
+        },
+        {
+          "kind": "item",
+          "key": "mochila_escolar",
+          "name": "Mochila escolar",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mochila para transportar livros, cadernos e materiais escolares.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 90
+          },
+          "ordem": 90
+        },
+        {
+          "kind": "item",
+          "key": "mochila_urbana",
+          "name": "Mochila urbana",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mochila cotidiana para objetos pessoais e pequenos equipamentos.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 91
+          },
+          "ordem": 91
+        },
+        {
+          "kind": "item",
+          "key": "guarda_chuva_resistente",
+          "name": "Guarda-chuva resistente",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto portátil para proteção contra chuva.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 92
+          },
+          "ordem": 92
+        },
+        {
+          "kind": "item",
+          "key": "mala_viagem_media",
+          "name": "Mala de viagem média",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Mala para transporte de roupas e objetos pessoais.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 93
+          },
+          "ordem": 93
+        },
+        {
+          "kind": "item",
+          "key": "bicicleta_urbana",
+          "name": "Bicicleta urbana",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Bicicleta de uso cotidiano em vias e ciclovias.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 94
+          },
+          "ordem": 94
+        },
+        {
+          "kind": "item",
+          "key": "capacete_ciclismo",
+          "name": "Capacete de ciclismo",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Equipamento de proteção individual para condução de bicicleta.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 95
+          },
+          "ordem": 95
+        },
+        {
+          "kind": "item",
+          "key": "carrinho_bebe",
+          "name": "Carrinho de bebê",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Carrinho dobrável para transporte de criança pequena.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 96
+          },
+          "ordem": 96
+        },
+        {
+          "kind": "item",
+          "key": "roupa_casual",
+          "name": "Conjunto de roupa casual",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Vestuário comum para uso cotidiano; peças específicas a definir.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 97
+          },
+          "ordem": 97
+        },
+        {
+          "kind": "item",
+          "key": "roupa_social",
+          "name": "Conjunto de roupa social",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Vestuário formal para trabalho, cerimônias ou ocasiões oficiais.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 98
+          },
+          "ordem": 98
+        },
+        {
+          "kind": "item",
+          "key": "sapato_casual",
+          "name": "Par de sapatos casuais",
+          "category": "Mobilidade e objetos pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Calçado cotidiano para circulação em ambientes urbanos.",
+            "subcategoria": "Mobilidade e objetos pessoais",
+            "ordem": 99
+          },
+          "ordem": 99
+        }
+      ]
+    }
+  ]
+}
