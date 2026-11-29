@@ -98,31 +98,84 @@ try {
   t("NAV-19 ambas null → 201", r.status === 201 || r.status === 200, String(r.status));
   const lugSemCoord = ids(r, "lugar", "place");
 
-  // NAV-04 lugar oculto — não aparece p/ jogador, 404 no detalhe
+  // NAV-04/25 lugar "privado" — decisão Dono 7251254289: lugar privado
+  // é VISÍVEL no Mundo/Mapa p/ toda a campanha; proteção acontece na
+  // entrada e nos dados internos, não escondendo existência/localização.
   r = await R("GET", "/lugares", { cookie: j1.cookie });
   const listaJ = r.json?.lugares ?? r.json?.places ?? [];
-  t("NAV-04 oculto ausente da lista do jogador", !listaJ.some((l) => l.id === lugOculto), `n=${listaJ.length}`);
+  t("NAV-25 privado VISÍVEL na lista do jogador", listaJ.some((l) => l.id === lugOculto), `n=${listaJ.length}`);
   r = await R("GET", `/lugares/${lugOculto}`, { cookie: j1.cookie });
-  t("NAV-04 detalhe oculto → 404 (não 403)", r.status === 404, String(r.status));
+  t("NAV-25 detalhe privado → 200 p/ jogador", r.status === 200, String(r.status));
+  { const blob = JSON.stringify(r.json ?? {});
+    // projeção não vaza notas internas nem dados de ocupantes/moradores
+    t("NAV-25 detalhe privado sem notas/dados internos", !/notas|moradores|ocupantes|visitas|rotinas/i.test(blob), blob.slice(0, 200)); }
   r = await R("GET", `/lugares/${lugOculto}`, { cookie: cookieMestre });
-  t("NAV-04 detalhe oculto p/ mestre → 200", r.status === 200, String(r.status));
-  r = await R("GET", "/lugares", { cookie: j1.cookie });
-  const nomesJ = JSON.stringify(r.json);
-  t("NAV-04 sem contagem do oculto", !nomesJ.includes("Porão Secreto NAV"), nomesJ.slice(0, 150));
+  t("NAV-25 detalhe privado p/ mestre → 200", r.status === 200, String(r.status));
+  // busca/listagem não pode ocultar locais privados
+  r = await R("GET", "/lugares?busca=Secreto", { cookie: j1.cookie });
+  const buscaJ = r.json?.lugares ?? r.json?.places ?? [];
+  t("NAV-25 busca encontra lugar privado", buscaJ.some((l) => l.id === lugOculto) || r.status === 404 || r.status === 400, `status=${r.status} n=${buscaJ.length}`);
 
-  // NAV-16 leitura pública p/ espectador
+  // NAV-16 leitura pública p/ espectador — mesma regra: vê o lugar,
+  // não vê dados internos
   r = await R("GET", "/lugares", { cookie: cookieEsp });
   t("NAV-16 espectador lista lugares → 200", r.status === 200, String(r.status));
   const listaE = r.json?.lugares ?? r.json?.places ?? [];
-  t("NAV-16 espectador vê só públicos", listaE.every((l) => l.publico !== false), `n=${listaE.length}`);
+  t("NAV-16 espectador vê lugares privados também", listaE.some((l) => l.id === lugOculto), `n=${listaE.length}`);
   r = await R("GET", `/lugares/${lugOculto}`, { cookie: cookieEsp });
-  t("NAV-16 espectador detalhe oculto → 404", r.status === 404, String(r.status));
+  t("NAV-16 espectador detalhe privado → 200 sem dados internos", r.status === 200 && !/notas|moradores|ocupantes/i.test(JSON.stringify(r.json ?? {})), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   // escrita lugares: só mestre
   r = await R("POST", "/lugares", { cookie: j1.cookie, body: { tipo: "poi", nome: "Lugar do jogador", publico: true } });
   t("escrita lugar jogador → 403", r.status === 403, String(r.status));
   r = await R("POST", "/lugares", { cookie: cookieEsp, body: { tipo: "poi", nome: "Lugar esp", publico: true } });
   t("escrita lugar espectador → 403", r.status === 403, String(r.status));
+
+  // ---------- Bloco A2 — visibilidade ≠ autorização de entrada ----------
+  // Dono 7251254289: todo lugar cadastrado aparece no mapa; a regra de
+  // acesso (livre|condicionado|restrito) e a hierarquia de áreas são
+  // avaliadas no DESTINO, nunca herdadas do prédio inteiro.
+  sec("A2 — acesso e hierarquia (Dono 7251254289)");
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Bar Privado NAV", privado: true, regraAcesso: "condicionado", requisitosEntrada: "maior de idade" , publico: false } });
+  const lugBar = ids(r, "lugar", "place");
+  t("bar privado criado", !!lugBar, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "residencia", nome: "Casa Restrita NAV", regraAcesso: "restrito", publico: false } });
+  const lugCasa = ids(r, "lugar", "place");
+  t("residência restrita criada", !!lugCasa, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "predio", nome: "Edificio NAV", regraAcesso: "livre", publico: false } });
+  const lugPredio = ids(r, "lugar", "place");
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "unidade", nome: "Apto 302 NAV", unidadeDe: lugPredio, regraAcesso: "restrito", publico: false } });
+  const lugUnidade = ids(r, "lugar", "place");
+  t("prédio + unidade restrita criados", !!(lugPredio && lugUnidade), `predio=${lugPredio} unidade=${lugUnidade}`);
+
+  // todos visíveis p/ jogador e espectador (lista + detalhe)
+  for (const [rot, lug] of [["bar", lugBar], ["casa", lugCasa], ["predio", lugPredio], ["unidade", lugUnidade]]) {
+    if (!lug) { t(`NAV-26 ${rot} existe p/ asserts`, false, "id null"); continue; }
+    const lj = await R("GET", "/lugares", { cookie: j1.cookie });
+    const le = await R("GET", "/lugares", { cookie: cookieEsp });
+    const dj = await R("GET", `/lugares/${lug}`, { cookie: j1.cookie });
+    t(`NAV-26 ${rot} visível p/ jogador (lista+detalhe)`, (lj.json?.lugares ?? lj.json?.places ?? []).some((l) => l.id === lug) && dj.status === 200, `lista=${(lj.json?.lugares ?? lj.json?.places ?? []).length} det=${dj.status}`);
+    t(`NAV-26 ${rot} visível p/ espectador`, (le.json?.lugares ?? le.json?.places ?? []).some((l) => l.id === lug), `n=${(le.json?.lugares ?? le.json?.places ?? []).length}`);
+  }
+  // regra de acesso declarada no lugar (campo canônico — TG definirá nome;
+  // aceito qualquer um dos sinônimos do contrato)
+  if (lugBar) {
+    const dj = await R("GET", `/lugares/${lugBar}`, { cookie: j1.cookie });
+    const blob = JSON.stringify(dj.json ?? {});
+    t("NAV-26 bar expõe regra de acesso", /condicionado|regraAcesso|acesso|requisitosEntrada/i.test(blob), blob.slice(0, 200));
+  }
+  // entrada: jogador tenta "entrar" em lugar restrito sem autorização.
+  // endpoint canônico ainda não fixado pelo TG — sonda tolerante:
+  // se existir ação de entrada, deve negar; se o lugar for apenas
+  // referência geográfica, o assert de regra acima já cobre o MVP.
+  if (lugCasa) {
+    const cand = await Promise.all([
+      R("POST", `/lugares/${lugCasa}/entrar`, { cookie: j1.cookie, body: {} }),
+      R("POST", `/lugares/${lugCasa}/acesso`, { cookie: j1.cookie, body: {} }),
+    ]);
+    const negou = cand.every((x) => x.status === 404 || x.status === 405 || x.status >= 400);
+    t("NAV-26 entrada em residência restrita negada/sem rota solta", negou, cand.map((x) => x.status).join(","));
+  }
 
   // ---------- Bloco B — localização / fixação ----------
   sec("B — localização e fixação (NAV-05/15/21)");
