@@ -323,7 +323,7 @@ function NovoPersonagem({ modelos, souMestre, aoCriar, aoCancelar }: {
         <button type="submit" disabled={enviando}>{enviando ? "Criando…" : "Criar e preencher"}</button>
         <button type="button" className="secundario" onClick={aoCancelar}>Cancelar</button>
       </div>
-      <p className="meta">{isNpc ? "O NPC nasce aprovado, com pontos selados — só você poderá editá-lo." : "O personagem será criado como rascunho — você pode salvar e continuar depois."}</p>
+      <p className="meta">{isNpc ? "O NPC nasce como rascunho privado — você preenche a ficha e aprova quando concluir." : "O personagem será criado como rascunho — você pode salvar e continuar depois."}</p>
     </form>
   );
 }
@@ -615,7 +615,7 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
           {souMestre && !emEdicao && arquivado && (
             <button className="secundario" onClick={() => setConfirmando("restaurar")}>Restaurar</button>
           )}
-          {souMestre && personagem.isNpc && !emEdicao && (
+          {souMestre && personagem.isNpc && !emEdicao && personagem.status !== "rascunho" && (
             <button
               className="secundario"
               disabled={operando}
@@ -632,6 +632,9 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
                 }
               }}
             >{personagem.npcRevelado ? "Ocultar ficha dos jogadores" : "Exibir ficha para jogadores"}</button>
+          )}
+          {souMestre && personagem.isNpc && !emEdicao && personagem.status === "rascunho" && (
+            <p className="meta">NPC em rascunho — privado até a aprovação. A visibilidade para jogadores só pode ser definida depois de aprovar.</p>
           )}
           {!emEdicao && podeExcluir && (
             <button className="perigo" onClick={() => setConfirmando("excluir")}>Excluir</button>

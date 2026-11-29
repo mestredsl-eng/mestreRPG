@@ -302,8 +302,13 @@ try {
     const rI = await emitir(sockJ, "mesa:teste:rolar", { testId: tidI });
     t("incapacitado bloqueia jogador", rI?.ok === false && /bloqueada/i.test(rI?.erro ?? ""), JSON.stringify(rI));
     t("incapacitado segue pendente", testeRow(tidI)?.status === "pendente");
+    // TEST-1: penalidade de vitalidade zerou o pool (4−4=0) — pool
+    // efetivo-zero é entrada inválida do motor D10 (pendente de
+    // documentação formal Dono/TG). O teste segue pendente e o mestre
+    // ainda pode decidir manualmente pelo fluxo clássico.
     const rIM = await emitir(sockM, "mesa:teste:rolar", { testId: tidI });
-    t("mestre rola com exceção", rIM?.ok === true && rIM?.vitalidade?.excecaoMestre === true, JSON.stringify(rIM).slice(0, 200));
+    t("mestre: pool zerado por penalidade → pool_vazio", rIM?.ok === false && rIM?.codigo === "pool_vazio", JSON.stringify(rIM).slice(0, 200));
+    t("pool zerado: teste segue pendente", testeRow(tidI)?.status === "pendente");
   }
 
   sec("11. jaRolado exige autorização ATUAL — corrida pré-commit");

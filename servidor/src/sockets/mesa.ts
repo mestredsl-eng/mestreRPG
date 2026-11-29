@@ -14,7 +14,11 @@ import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type Re
 import { registrarUsoD10 } from "../lib/sangue.js";
 import { resumoVitalidade } from "../lib/vida.js";
 import { calcularIniciativa, INICIATIVA_DADOS_MAX, type ResultadoIniciativa } from "../lib/iniciativa.js";
-import { avaliarD10, type AvaliacaoDadoD10 } from "../lib/d10.js";
+import {
+  avaliarD10, resolverAcaoD10, resolverDisputaD10,
+  FAIXAS_RESULTADO_D10, CATEGORIAS_ACAO_D10,
+  type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
+} from "../lib/d10.js";
 import { npcFichaVisivel } from "../lib/npc-visibility.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
@@ -1081,13 +1085,19 @@ function socket_handlers(
       campoId?: string; elementoKey?: string; skillRef?: unknown; bonus?: number; malus?: number;
       dadosLados?: number; dadosCount?: number; minimo?: number;
       visibilidade?: "publica" | "privada"; requestId?: string;
+      acao?: string; acaoCategoria?: string; oponenteRef?: string;
     }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.sessionId || !payload.characterId) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       if (!consumirOuRecusar(socket, "testePedir", cb)) return;
       const ctx = await resolverCtx(socket, payload.sessionId);
       if ("erro" in ctx) { cb?.({ ok: false, erro: ctx.erro }); return; }
-      if (ctx.papel !== "mestre") { cb?.({ ok: false, erro: "Só o mestre solicita testes" }); return; }
+      // TEST-1 (L1): jogador declara a própria ação — capacidade real da
+      // ficha obrigatória, campos mecânicos proibidos, visibilidade
+      // pública fixa e personagem da própria membership. Espectador
+      // segue sem solicitar testes.
+      if (ctx.papel !== "mestre" && ctx.papel !== "jogador") { cb?.({ ok: false, erro: "Só mestre ou jogador solicitam testes" }); return; }
+      const ehPedidoJogador = ctx.papel === "jogador";
       // validação runtime: o tipo TypeScript não protege contra valores
       // arbitrários — somente campo AUSENTE (undefined) assume o padrão
       // "publica"; null, "", "mestre", "secreta", desconhecidos, números
@@ -1105,6 +1115,53 @@ function socket_handlers(
       if (char.status === "arquivado") { cb?.({ ok: false, erro: "Personagem arquivado — restaure-o para criar novos testes" }); return; }
       const [membroDono] = await db.select().from(memberships).where(eq(memberships.id, char.membershipId)).limit(1);
       if (!membroDono) { cb?.({ ok: false, erro: "Dono não encontrado" }); return; }
+
+      // ---------- TEST-1 — contexto de ação e restrições por papel ----------
+      // `acao` é o rótulo narrativo da tentativa; `acaoCategoria` usa o
+      // seed canônico (ruleset pode estender depois — nunca catálogo no
+      // cliente). `oponenteRef` vincula disputa (testId de outro teste
+      // pendente da mesma sessão) — somente o mestre monta confrontos.
+      const acaoTxt = typeof payload.acao === "string" ? payload.acao.trim().slice(0, 200) : "";
+      const acaoCategoriaTxt = typeof payload.acaoCategoria === "string" ? payload.acaoCategoria.trim() : "";
+      if (acaoCategoriaTxt && !(CATEGORIAS_ACAO_D10 as readonly string[]).includes(acaoCategoriaTxt)) {
+        cb?.({ ok: false, erro: "Categoria de ação inválida" });
+        return;
+      }
+      if (ehPedidoJogador) {
+        // somente o próprio personagem — NPC/alheio nunca é declarado
+        // por jogador (capacidade tem que ser da ficha dele)
+        if (char.membershipId !== ctx.membership.id) {
+          cb?.({ ok: false, erro: "Ação só pode ser declarada para o próprio personagem" });
+          return;
+        }
+        // capacidade real da ficha é obrigatória — sem campoId/elemento
+        // não há o que testar (skillRef manual é exclusivo do mestre)
+        if (!payload.campoId) {
+          cb?.({ ok: false, erro: "Ação exige uma capacidade da ficha (campoId)" });
+          return;
+        }
+        if (!acaoTxt) {
+          cb?.({ ok: false, erro: "Ação declarada é obrigatória" });
+          return;
+        }
+        // mecânica é do servidor/mestre: dificuldade, pool, dados e
+        // disputa NUNCA vêm do cliente; visibilidade é pública fixa
+        const proibido =
+          payload.minimo !== undefined || payload.bonus !== undefined ||
+          payload.malus !== undefined || payload.dadosLados !== undefined ||
+          payload.dadosCount !== undefined || payload.skillRef !== undefined ||
+          payload.oponenteRef !== undefined ||
+          (payload.visibilidade !== undefined && payload.visibilidade !== "publica");
+        if (proibido) {
+          cb?.({ ok: false, erro: "Campos de mecânica não podem ser enviados pelo jogador" });
+          return;
+        }
+      } else {
+        if (acaoTxt.length > 200) { cb?.({ ok: false, erro: "Ação muito longa" }); return; }
+        if (payload.oponenteRef !== undefined && typeof payload.oponenteRef !== "string") {
+          cb?.({ ok: false, erro: "Oponente inválido" }); return;
+        }
+      }
 
       // dados calculados no servidor: campoId → valor numérico da ficha; senão dadosCount explícito.
       // Testes de ficha (atributo/habilidade/ataque) são sempre D10 — o cliente não escolhe o dado.
@@ -1280,6 +1337,26 @@ function socket_handlers(
       const negativos = Math.max(0, Math.round(payload.malus ?? 0));
       let count = Math.min(Math.max(0, positivos - negativos), 30);
 
+      // Vínculo de disputa (TEST-1): oponente = teste PENDENTE da mesma
+      // sessão/campanha, personagem diferente, ainda sem vínculo — o
+      // par é resolvido junto na rolagem (re-rolagem integral em empate).
+      let oponenteRefFinal: string | null = null;
+      if (!ehPedidoJogador && typeof payload.oponenteRef === "string" && payload.oponenteRef) {
+        // disputa é mecânica D10 — fora dela não há classes para resolver
+        if (dadosLados !== 10) {
+          cb?.({ ok: false, erro: "Disputa exige testes D10" });
+          return;
+        }
+        const [opp] = await db.select().from(tests)
+          .where(and(eq(tests.id, payload.oponenteRef), eq(tests.campaignId, ctx.sessao.campaignId), eq(tests.sessionId, ctx.sessao.id)))
+          .limit(1);
+        if (!opp || opp.status !== "pendente" || opp.characterId === char.id || opp.oponenteRef || opp.diceSides !== 10) {
+          cb?.({ ok: false, erro: "Oponente inválido para disputa" });
+          return;
+        }
+        oponenteRefFinal = opp.id;
+      }
+
       // pausa determinística (teste) + revalidação da barreira após a
       // autorização e antes da mutação — operação em voo é cancelada
       await pausaTesteEmit(JSON.stringify(payload));
@@ -1296,6 +1373,9 @@ function socket_handlers(
           status: "pendente",
           visibility: visReq,
           requestId: payload.requestId ?? null,
+          acao: acaoTxt || null,
+          acaoCategoria: acaoCategoriaTxt || null,
+          oponenteRef: oponenteRefFinal,
           createdAt: agora, updatedAt: agora,
         });
       } catch (e) {
@@ -1320,6 +1400,8 @@ function socket_handlers(
         requestedByName: nomeAutor, rotulo: rotuloExibicao ?? payload.rotulo ?? null,
         skillRef: skillRefFinal, // referência autoritativa; mínimo NÃO vai
         status: "pendente", createdAt: agora,
+        acao: acaoTxt || null, acaoCategoria: acaoCategoriaTxt || null,
+        oponenteRef: oponenteRefFinal,
         // visibilidade explícita e coerente em TODOS os payloads —
         // o cliente nunca precisa adivinhar o contrato
         visibility: visReq,
@@ -1360,7 +1442,9 @@ function socket_handlers(
 
       await registrarChat(io, {
         campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id, authorId: u.id,
-        kind: "teste", content: `${nomeAutor} solicitou teste para ${nomeChar}${(rotuloExibicao ?? payload.rotulo) ? ` (${rotuloExibicao ?? payload.rotulo})` : ""}`,
+        kind: "teste", content: acaoTxt
+          ? `${nomeAutor} declarou ação para ${nomeChar}: "${acaoTxt}"${(rotuloExibicao ?? payload.rotulo) ? ` (${rotuloExibicao ?? payload.rotulo})` : ""}`
+          : `${nomeAutor} solicitou teste para ${nomeChar}${(rotuloExibicao ?? payload.rotulo) ? ` (${rotuloExibicao ?? payload.rotulo})` : ""}`,
         visibility: visReq,
         recipients: visReq === "privada" ? [membroDono.userId] : undefined,
       });
@@ -1430,11 +1514,28 @@ function socket_handlers(
       // personagem/dono, regras (fingerprint) e dados de vitalidade.
       // Apenas um concorrente transiciona pendente→rolado; o perdedor
       // recebe a resposta idempotente do estado já gravado.
+      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean };
+      type D10Roll = {
+        minimo: number; lancados: number; sucessos: number; falhas: number;
+        avaliacao?: AvaliacaoDadoD10[];
+        // TEST-1: faixa calculada pelo motor + todas as tentativas
+        // (auditoria de re-rolagens) + vínculo de disputa quando houver.
+        faixa?: FaixaResultadoD10;
+        tentativas?: TentativaAcaoD10[];
+        disputa?: { oponenteTesteId: string; vencedorTesteId: string; faixas: Record<string, FaixaResultadoD10>; margens: Record<string, number> };
+      };
+      type RollRealizada = {
+        teste: typeof tests.$inferSelect; characterName?: string; papel: Papel;
+        donoUserId?: string; rollId: string;
+        resultados: number[]; total: number; countFinal: number;
+        vitalidade: VitalidadeRoll | null; d10: D10Roll | null;
+        disputaTesteId: string | null;
+        requestIdPersistido: string | null;
+        dadosComSangue: Record<string, unknown> | null;
+        sangue?: { custo: number; saldoResultante: number };
+      };
       type TxTesteRolar =
-        | { tipo: "ok"; rollId: string; teste: typeof tests.$inferSelect; characterName?: string;
-            papel: Papel; donoUserId?: string; resultados: number[]; total: number;
-            countFinal: number; vitalidade: VitalidadeRoll | null; d10: D10Roll | null;
-            sangue?: { custo: number; saldoResultante: number } }
+        | { tipo: "ok"; rolagens: RollRealizada[] }
         | { tipo: "jaRolado"; status: string }
         | { tipo: "naoEncontrado" } | { tipo: "semPermissao" } | { tipo: "donoPerdido" }
         | { tipo: "arquivado" } | { tipo: "visibilidade" }
@@ -1443,9 +1544,9 @@ function socket_handlers(
         | { tipo: "regrasMudaram" }
         | { tipo: "poderNaoAdquirido" }
         | { tipo: "sangueInsuficiente"; custo: number }
-        | { tipo: "cobrancaErro"; erro: string };
-      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean };
-      type D10Roll = { minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: AvaliacaoDadoD10[] };
+        | { tipo: "cobrancaErro"; erro: string }
+        | { tipo: "poolVazio" } | { tipo: "limiteDesempate" }
+        | { tipo: "confirmacaoPendente" } | { tipo: "disputaMestre" } | { tipo: "oponenteInvalido" };
       let txRes: TxTesteRolar;
       try {
         txRes = db.transaction((tx): TxTesteRolar => {
@@ -1491,127 +1592,266 @@ function socket_handlers(
           // confirmação baseado em autorização obsoleta.
           if (tTx.status !== "pendente") return { tipo: "jaRolado", status: tTx.status };
 
+          // TEST-1 L1: ação declarada por jogador (teste com `acao`)
+          // permanece pendente até o mestre confirmar — a confirmação é
+          // a própria rolagem executada por ele (papel relido sob a tx,
+          // nunca do payload). Testes de ficha legados pedidos por
+          // jogador sem `acao` seguem o fluxo clássico (dono rola).
+          const [mReqTx] = tx.select({ role: memberships.role }).from(memberships)
+            .where(and(eq(memberships.campaignId, tTx.campaignId), eq(memberships.userId, tTx.requestedBy), eq(memberships.status, "ativo")))
+            .limit(1).all();
+          if (mReqTx?.role === "jogador" && papelTx !== "mestre" && tTx.acao) return { tipo: "confirmacaoPendente" };
+
           const regrasTx = carregarRegrasSincrono(tx, tTx.campaignId);
           if (!regrasTx || impressaoDigitalRegras(regrasTx) !== fingerprintRegras) return { tipo: "regrasMudaram" };
 
           // Vitalidade recalculada com dados FRESCOS do personagem — o
           // jogador não pode ignorar a penalidade e o mestre mantém a
-          // exceção de ação bloqueada.
-          let vitalidade: VitalidadeRoll | null = null;
-          let countFinal = tTx.diceCount;
-          if (cTx) {
-            const vit = resumoVitalidade(regrasTx.config.vitalidade, (cTx.data ?? {}) as Record<string, unknown>);
-            if (vit) {
-              if (vit.bloqueiaAcoes && papelTx !== "mestre") {
-                return { tipo: "bloqueado", nomePersonagem: cTx.name, nomeVitalidade: vit.nome };
-              }
-              countFinal = Math.max(0, tTx.diceCount - vit.penalidadeDados);
-              vitalidade = {
-                nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
-                dadosOriginais: tTx.diceCount, dadosFinais: countFinal,
-                excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
-              };
+          // exceção de ação bloqueada. Mesmo cálculo reutilizado para o
+          // oponente da disputa.
+          const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
+            const vit = resumoVitalidade(regrasTx!.config.vitalidade, (cRow.data ?? {}) as Record<string, unknown>);
+            if (!vit) return { countFinal: tRow.diceCount, vitalidade: null as VitalidadeRoll | null };
+            if (vit.bloqueiaAcoes && papelTx !== "mestre") {
+              return { bloqueado: { nomePersonagem: cRow.name, nomeVitalidade: vit.nome } };
             }
+            const countFinal = Math.max(0, tRow.diceCount - vit.penalidadeDados);
+            return {
+              countFinal,
+              vitalidade: {
+                nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
+                dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
+                excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
+              } as VitalidadeRoll,
+            };
+          };
+          const vitA = vitalidadeDe(tTx, cTx);
+          if ("bloqueado" in vitA && vitA.bloqueado) {
+            return { tipo: "bloqueado", nomePersonagem: vitA.bloqueado.nomePersonagem, nomeVitalidade: vitA.bloqueado.nomeVitalidade };
+          }
+          const countFinal = vitA.countFinal;
+          const vitalidade = vitA.vitalidade;
+
+          // DETECÇÃO DE DISPUTA (TEST-1/adendo): vínculo direto
+          // (este teste aponta oponenteRef) ou inverso (outro teste
+          // pendente da sessão aponta para cá). Confronto é orquestração
+          // narrativa do mestre e exige D10 nos DOIS lados.
+          let tOpp: typeof tests.$inferSelect | null = null;
+          if (tTx.oponenteRef) {
+            const [cand] = tx.select().from(tests).where(eq(tests.id, tTx.oponenteRef)).limit(1).all();
+            if (cand) tOpp = cand;
+          } else {
+            const [cand] = tx.select().from(tests)
+              .where(and(
+                eq(tests.campaignId, tTx.campaignId),
+                eq(tests.sessionId, tTx.sessionId!),
+                eq(tests.oponenteRef, tTx.id),
+                eq(tests.status, "pendente"),
+              )).limit(1).all();
+            if (cand) tOpp = cand;
+          }
+          let disputa: {
+            tOpp: typeof tests.$inferSelect;
+            cOpp: typeof characters.$inferSelect;
+            countOpp: number;
+            vitOpp: VitalidadeRoll | null;
+            mdOppUserId?: string;
+          } | null = null;
+          if (tOpp) {
+            if (papelTx !== "mestre") return { tipo: "disputaMestre" };
+            if (
+              tOpp.id === tTx.id || tOpp.campaignId !== tTx.campaignId ||
+              tOpp.sessionId !== tTx.sessionId || tOpp.status !== "pendente" ||
+              tOpp.characterId === tTx.characterId ||
+              tTx.diceSides !== 10 || tOpp.diceSides !== 10
+            ) return { tipo: "oponenteInvalido" };
+            const [cOpp] = tx.select().from(characters).where(eq(characters.id, tOpp.characterId)).limit(1).all();
+            if (!cOpp || cOpp.campaignId !== tTx.campaignId || cOpp.status === "arquivado") {
+              return { tipo: "oponenteInvalido" };
+            }
+            const vitB = vitalidadeDe(tOpp, cOpp);
+            if ("bloqueado" in vitB) return { tipo: "oponenteInvalido" };
+            const [mdOpp] = tx.select().from(memberships)
+              .where(and(eq(memberships.id, cOpp.membershipId), eq(memberships.campaignId, tTx.campaignId), eq(memberships.status, "ativo")))
+              .limit(1).all();
+            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, mdOppUserId: mdOpp?.userId };
           }
 
-          const resultados = rolarLados(tTx.diceSides, countFinal);
-          const total = resultados.reduce((a, b) => a + b, 0);
+          // ---------- TEST-1 — resolução dos dados ----------
+          // D10 passa pelo motor compartilhado (cancelamento canônico +
+          // 4 faixas + re-rolagem integral em empate). Pool efetivo zero
+          // é entrada inválida — nunca loop infinito; bound defensivo é
+          // falha técnica recuperável que mantém o teste pendente.
+          const minimo = regrasTx.config.dados?.d10SucessoMinimo ?? 6;
+          const resolvidos = new Map<string, { resultados: number[]; total: number; d10: D10Roll | null }>();
+          if (disputa) {
+            const { tOpp: opp, countOpp } = disputa;
+            if (countFinal <= 0 || countOpp <= 0) return { tipo: "poolVazio" };
+            const rD = resolverDisputaD10(
+              [{ id: tTx.id, count: countFinal }, { id: opp.id, count: countOpp }],
+              minimo, (n) => rolarLados(10, n),
+            );
+            if (rD.tipo === "pool_vazio") return { tipo: "poolVazio" };
+            if (rD.tipo === "limite") return { tipo: "limiteDesempate" };
+            if (rD.tipo !== "resolvido") return { tipo: "oponenteInvalido" };
+            for (const tRow of [tTx, opp] as const) {
+              const p = rD.participantes.find((x) => x.id === tRow.id)!;
+              const ult = p.tentativas[p.tentativas.length - 1];
+              const av = avaliarD10(ult.dados, minimo);
+              resolvidos.set(tRow.id, {
+                resultados: ult.dados,
+                total: ult.dados.reduce((a, b) => a + b, 0),
+                d10: {
+                  minimo, lancados: ult.dados.length, sucessos: av.sucessos, falhas: av.falhas,
+                  avaliacao: av.avaliacao, faixa: p.faixa, tentativas: p.tentativas,
+                  disputa: {
+                    oponenteTesteId: tRow.id === tTx.id ? opp.id : tTx.id,
+                    vencedorTesteId: rD.vencedorId, faixas: rD.faixas, margens: rD.margens,
+                  },
+                },
+              });
+            }
+          } else if (tTx.diceSides === 10) {
+            if (countFinal <= 0) return { tipo: "poolVazio" };
+            const r = resolverAcaoD10(countFinal, minimo, (n) => rolarLados(10, n));
+            if (r.tipo === "pool_vazio") return { tipo: "poolVazio" };
+            if (r.tipo === "limite") return { tipo: "limiteDesempate" };
+            const av = avaliarD10(r.dados, minimo);
+            resolvidos.set(tTx.id, {
+              resultados: r.dados,
+              total: r.dados.reduce((a, b) => a + b, 0),
+              d10: {
+                minimo, lancados: r.dados.length, sucessos: av.sucessos, falhas: av.falhas,
+                avaliacao: av.avaliacao, faixa: r.faixa, tentativas: r.tentativas,
+              },
+            });
+          } else {
+            const res = rolarLados(tTx.diceSides, countFinal);
+            resolvidos.set(tTx.id, { resultados: res, total: res.reduce((a, b) => a + b, 0), d10: null });
+          }
 
           // R6.2 — cobrança de Sangue (Issue #186, contrato
           // #7055515759 item 7): se a rolagem usa um Poder com custo
           // configurado, o débito acontece na MESMA transação do roll +
           // transição pendente→rolado. usoId `d10:<testId>` é
           // idempotente no ledger — retry/concorrência nunca debita
-          // duas vezes; jaRolado retorna antes daqui.
-          // P2-2: para detectar campo ligado a Poder sem identidade de
-          // elemento, resolve o CampoDef da estrutura da ficha — somente
-          // quando Sangue está habilitado e o skillRef não traz
-          // elementoKey (selecao_nivel já se identifica sozinha).
-          let campoSelD10: CampoDef | null = null;
-          const refSkill = tTx.skillRef && typeof tTx.skillRef === "object" && !Array.isArray(tTx.skillRef)
-            ? tTx.skillRef as Record<string, unknown> : null;
-          const refCampoId = typeof refSkill?.campoId === "string" ? refSkill.campoId : "";
-          const refElementoKey = typeof refSkill?.elementoKey === "string" ? refSkill.elementoKey : "";
-          // campoSel carregado para AMBOS os caminhos (escalar e
-          // selecao_nivel) — necessário para detectar campo ligado a
-          // Poder quando a key some do ruleset entre pedido e rolagem
-          // (fail-closed, nunca tipo:"livre").
-          if (
-            regrasTx.config.sangue?.habilitado === true &&
-            refCampoId && cTx.templateVersionId
-          ) {
-            const [verD10] = tx.select({ structure: sheetVersions.structure })
-              .from(sheetVersions).where(eq(sheetVersions.id, cTx.templateVersionId)).limit(1).all();
-            const parseD10 = verD10 ? estruturaFichaSchema.safeParse(verD10.structure) : null;
-            if (parseD10?.success) {
-              campoSelD10 = mapaCampos(parseD10.data).get(refCampoId) ?? null;
+          // duas vezes; jaRolado retorna antes daqui. Em disputa, cada
+          // lado cobra sobre o PRÓPRIO personagem (mesma regra, sem
+          // bônus oculto — NPC resolve pela mesma via).
+          const cobrarSangue = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
+            // P2-2: campo ligado a Poder sem identidade de elemento
+            // resolve o CampoDef da estrutura — somente quando Sangue
+            // está habilitado (selecao_nivel se identifica sozinha).
+            let campoSel: CampoDef | null = null;
+            const refSkill = tRow.skillRef && typeof tRow.skillRef === "object" && !Array.isArray(tRow.skillRef)
+              ? tRow.skillRef as Record<string, unknown> : null;
+            const refCampoId = typeof refSkill?.campoId === "string" ? refSkill.campoId : "";
+            if (regrasTx!.config.sangue?.habilitado === true && refCampoId && cRow.templateVersionId) {
+              const [verD10] = tx.select({ structure: sheetVersions.structure })
+                .from(sheetVersions).where(eq(sheetVersions.id, cRow.templateVersionId)).limit(1).all();
+              const parseD10 = verD10 ? estruturaFichaSchema.safeParse(verD10.structure) : null;
+              if (parseD10?.success) {
+                campoSel = mapaCampos(parseD10.data).get(refCampoId) ?? null;
+              }
             }
-          }
-          const cobranca = resolverCobrancaSangueD10(
-            tTx.skillRef,
-            (cTx.data ?? {}) as Record<string, unknown>,
-            regrasTx,
-            campoSelD10,
-          );
-          if (cobranca.tipo === "erro") {
-            if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" };
-            if (cobranca.erro === "poder_nao_identificado") return { tipo: "cobrancaErro", erro: "poder_nao_identificado" };
-            if (cobranca.erro === "test_id_invalido") return { tipo: "cobrancaErro", erro: "test_id_invalido" };
-            return { tipo: "cobrancaErro", erro: "custo_invalido" };
-          }
-          let dadosComSangue: Record<string, unknown> | null = null;
-          let sangueInfo: { custo: number; saldoResultante: number } | undefined;
-          if (cobranca.tipo === "debitar") {
+            const cobranca = resolverCobrancaSangueD10(
+              tRow.skillRef,
+              (cRow.data ?? {}) as Record<string, unknown>,
+              regrasTx!,
+              campoSel,
+            );
+            if (cobranca.tipo === "erro") {
+              if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const };
+              if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado" };
+              if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido" };
+              return { tipo: "erro" as const, erro: "custo_invalido" };
+            }
+            if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const };
             // o ledger C2 só aceita ids UUID — testId fora do formato é
             // fail-closed (nunca debita com identidade ambígua)
-            if (!UUID_TESTE_RE.test(tTx.id)) return { tipo: "cobrancaErro", erro: "test_id_invalido" };
-            const resSangue = registrarUsoD10((cTx.data ?? {}) as Record<string, unknown>, {
-              personagemId: cTx.id,
-              testId: tTx.id,
+            if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido" };
+            const resSangue = registrarUsoD10((cRow.data ?? {}) as Record<string, unknown>, {
+              personagemId: cRow.id,
+              testId: tRow.id,
               custo: cobranca.custo,
               autorId: u.id,
               autorNome: autorNomeSangue,
-              motivo: `Teste D10 (${tTx.id})`,
+              motivo: `Teste D10 (${tRow.id})`,
               requestId: payload.requestId ?? null,
             });
             if (!resSangue.ok) {
               if (resSangue.codigo === "saldo_insuficiente") {
                 // Não exponha o saldo calculado no ACK: a origem da capacidade pode ser um campo privado da ficha.
-                return { tipo: "sangueInsuficiente", custo: cobranca.custo };
+                return { tipo: "sangueInsuficiente" as const, custo: cobranca.custo };
               }
-              return { tipo: "cobrancaErro", erro: resSangue.codigo };
+              return { tipo: "erro" as const, erro: resSangue.codigo };
             }
-            dadosComSangue = resSangue.dados;
-            sangueInfo = { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo };
-          }
-
-          // Desafio D10: sucessos/falhas calculados no servidor com a meta
-          // da campanha — o navegador não pode alterar o mínimo.
-          let d10: D10Roll | null = null;
-          if (tTx.diceSides === 10) {
-            const minimo = regrasTx.config.dados?.d10SucessoMinimo ?? 6;
-            const av = avaliarD10(resultados, minimo);
-            d10 = { minimo, lancados: resultados.length, sucessos: av.sucessos, falhas: av.falhas, avaliacao: av.avaliacao };
-          }
-
-          tx.insert(rolls).values({
-            id: rollId, campaignId: tTx.campaignId, sessionId: tTx.sessionId,
-            characterId: tTx.characterId, userId: u.id,
-            dice: [{ sides: tTx.diceSides, count: countFinal }] as never,
-            results: { dados: resultados, total, soma: total, vitalidade, d10, campo: campoDoSkillRef(tTx.skillRef) } as never,
-            reason: `teste:${tTx.id}`, visibility: tTx.visibility,
-            requestId: requestIdPersistido, createdAt: agora,
-          }).run();
-          tx.update(tests).set({ status: "rolado", rollId, updatedAt: agora }).where(eq(tests.id, tTx.id)).run();
-          if (dadosComSangue) {
-            tx.update(characters).set({ data: dadosComSangue, updatedAt: agora }).where(eq(characters.id, cTx.id)).run();
-          }
-
-          return {
-            tipo: "ok", rollId, teste: tTx, characterName: cTx.name, papel: papelTx,
-            donoUserId: mdTx?.userId, resultados, total, countFinal, vitalidade, d10,
-            ...(sangueInfo ? { sangue: sangueInfo } : {}),
+            return { tipo: "debitar" as const, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
           };
+          const erroCobranca = (r: ReturnType<typeof cobrarSangue>): TxTesteRolar | null => {
+            if (r.tipo === "poderNaoAdquirido") return { tipo: "poderNaoAdquirido" };
+            if (r.tipo === "sangueInsuficiente") return { tipo: "sangueInsuficiente", custo: r.custo };
+            if (r.tipo === "erro") return { tipo: "cobrancaErro", erro: r.erro };
+            return null;
+          };
+
+          const alvos: {
+            tRow: typeof tests.$inferSelect; cRow: typeof characters.$inferSelect;
+            countFinal: number; vitalidade: VitalidadeRoll | null;
+            donoUserId?: string; principal: boolean;
+          }[] = [
+            { tRow: tTx, cRow: cTx, countFinal, vitalidade, donoUserId: mdTx?.userId, principal: true },
+          ];
+          if (disputa) {
+            alvos.push({
+              tRow: disputa.tOpp, cRow: disputa.cOpp, countFinal: disputa.countOpp,
+              vitalidade: disputa.vitOpp, donoUserId: disputa.mdOppUserId, principal: false,
+            });
+          }
+
+          const rolagens: RollRealizada[] = [];
+          for (const alvo of alvos) {
+            const res = resolvidos.get(alvo.tRow.id)!;
+            const cob = cobrarSangue(alvo.tRow, alvo.cRow);
+            const erroCob = erroCobranca(cob);
+            if (erroCob) return erroCob;
+            const rollIdParte = alvo.principal ? rollId : randomUUID();
+            const reqIdParte = alvo.principal
+              ? requestIdPersistido
+              : (payload.requestId ? `teste:${alvo.tRow.id}:${payload.requestId}` : null);
+            tx.insert(rolls).values({
+              id: rollIdParte, campaignId: alvo.tRow.campaignId, sessionId: alvo.tRow.sessionId,
+              characterId: alvo.tRow.characterId, userId: u.id,
+              dice: [{ sides: alvo.tRow.diceSides, count: alvo.countFinal }] as never,
+              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
+              reason: `teste:${alvo.tRow.id}`, visibility: alvo.tRow.visibility,
+              requestId: reqIdParte, createdAt: agora,
+            }).run();
+            // outcomeSugerido = faixa calculada pelo motor (snapshot
+            // auditável — o decidir exige justificativa para divergir).
+            tx.update(tests).set({
+              status: "rolado", rollId: rollIdParte,
+              outcomeSugerido: res.d10?.faixa ?? null,
+              updatedAt: agora,
+            }).where(eq(tests.id, alvo.tRow.id)).run();
+            let dadosComSangue: Record<string, unknown> | null = null;
+            let sangueInfo: RollRealizada["sangue"];
+            if (cob.tipo === "debitar") {
+              dadosComSangue = cob.dados;
+              sangueInfo = cob.info;
+              tx.update(characters).set({ data: cob.dados, updatedAt: agora }).where(eq(characters.id, alvo.cRow.id)).run();
+            }
+            rolagens.push({
+              teste: alvo.tRow, characterName: alvo.cRow.name, papel: papelTx,
+              donoUserId: alvo.donoUserId, rollId: rollIdParte,
+              resultados: res.resultados, total: res.total, countFinal: alvo.countFinal,
+              vitalidade: alvo.vitalidade, d10: res.d10,
+              disputaTesteId: disputa ? (alvo.principal ? disputa.tOpp.id : tTx.id) : null,
+              requestIdPersistido: reqIdParte,
+              dadosComSangue, sangue: sangueInfo,
+            });
+          }
+          return { tipo: "ok", rolagens };
         });
       } catch (e) {
         // UNIQUE só pode vir de rolls_request_idx (campaign_id,
@@ -1663,61 +1903,95 @@ function socket_handlers(
         cb?.({ ok: false, erro: `Cobrança de Sangue recusada (${txRes.erro})` });
         return;
       }
+      if (txRes.tipo === "poolVazio") {
+        cb?.({ ok: false, erro: "Pool de dados vazio — a ação não pode ser resolvida", codigo: "pool_vazio" });
+        return;
+      }
+      if (txRes.tipo === "limiteDesempate") {
+        // falha técnica interna recuperável: nada foi gravado, o teste
+        // segue pendente e uma nova tentativa continua o fluxo — nunca
+        // empate como resultado e nunca decisão manual forçada
+        cb?.({ ok: false, erro: "Falha técnica na resolução das tentativas — teste permanece pendente", codigo: "limite_desempate" });
+        return;
+      }
+      if (txRes.tipo === "confirmacaoPendente") {
+        cb?.({ ok: false, erro: "Ação declarada por jogador aguarda confirmação do mestre" });
+        return;
+      }
+      if (txRes.tipo === "disputaMestre") {
+        cb?.({ ok: false, erro: "Disputa só pode ser resolvida pelo mestre" });
+        return;
+      }
+      if (txRes.tipo === "oponenteInvalido") {
+        cb?.({ ok: false, erro: "Oponente da disputa inválido ou indisponível" });
+        return;
+      }
 
       // ---------- FASE 3 — pós-commit assíncrono ----------
       // Somente agora o roll existe de forma durável: nenhum socket ou
       // broadcast pode anunciar rolagem revertida pela transação.
-      const { teste: tTx, resultados, total, countFinal, vitalidade, d10 } = txRes;
-      const payloadRoll = {
-        id: rollId, testId: tTx.id, sessionId: tTx.sessionId,
-        characterId: tTx.characterId, characterName: txRes.characterName,
-        userId: u.id, rolador: await nomeUsuario(u.id),
-        papel: txRes.papel, solicitante: await nomeUsuario(tTx.requestedBy),
-        campo: campoDoSkillRef(tTx.skillRef),
-        dados: resultados, total, lados: tTx.diceSides, count: countFinal,
-        dadosOriginais: tTx.diceCount, vitalidade, d10,
-        alvo: tTx.target, // só mestres recebem via filtro abaixo
-        visibility: tTx.visibility, createdAt: agora,
-      };
-      // `alvo` (dificuldade) só existe no objeto dos mestres — sala,
-      // dono e qualquer outro destinatário recebem o payload SEM o
-      // campo (não null, não placeholder: a propriedade não existe)
-      const { alvo: _alvoReservado, ...payloadRollSemAlvo } = payloadRoll;
-      // fail-closed: SOMENTE "publica" vai à sala coletiva — "privada"
-      // vai só a dono+mestres; "mestre"/"secreta"/desconhecida vão
-      // exclusivamente aos mestres atuais (nunca à sala, nunca ao dono)
-      const classeRoll = classeVisibilidadeTeste(tTx.visibility);
-      if (classeRoll === "publica") {
-        io.to(`sessao:${tTx.sessionId}`).emit("mesa:rolagem", { ...payloadRollSemAlvo, visibility: "publica" });
+      // Em disputa há UMA RollRealizada por participante — efeitos já
+      // aconteceram uma única vez dentro da tx; aqui só se emite.
+      const roladorNome = await nomeUsuario(u.id);
+      for (const r of txRes.rolagens) {
+        const tRow = r.teste;
+        const payloadRoll = {
+          id: r.rollId, testId: tRow.id, sessionId: tRow.sessionId,
+          characterId: tRow.characterId, characterName: r.characterName,
+          userId: u.id, rolador: roladorNome,
+          papel: r.papel, solicitante: await nomeUsuario(tRow.requestedBy),
+          campo: campoDoSkillRef(tRow.skillRef),
+          acao: tRow.acao ?? null, acaoCategoria: tRow.acaoCategoria ?? null,
+          dados: r.resultados, total: r.total, lados: tRow.diceSides, count: r.countFinal,
+          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, d10: r.d10,
+          alvo: tRow.target, // só mestres recebem via filtro abaixo
+          visibility: tRow.visibility, createdAt: agora,
+        };
+        // `alvo` (dificuldade) só existe no objeto dos mestres — sala,
+        // dono e qualquer outro destinatário recebem o payload SEM o
+        // campo (não null, não placeholder: a propriedade não existe)
+        const { alvo: _alvoReservado, ...payloadRollSemAlvo } = payloadRoll;
+        // fail-closed: SOMENTE "publica" vai à sala coletiva — "privada"
+        // vai só a dono+mestres; "mestre"/"secreta"/desconhecida vão
+        // exclusivamente aos mestres atuais (nunca à sala, nunca ao dono)
+        const classeRoll = classeVisibilidadeTeste(tRow.visibility);
+        if (classeRoll === "publica") {
+          io.to(`sessao:${tRow.sessionId}`).emit("mesa:rolagem", { ...payloadRollSemAlvo, visibility: "publica" });
+        }
+        // emissões privadas revalidam membership ativa no instante do envio;
+        // o dono recebe o resultado SEM a dificuldade — somente quando o
+        // teste é explicitamente "privada" (ou "publica", sanitizada)
+        if (r.donoUserId && classeRoll !== "mestre") {
+          await emitirPrivadoCampanha(tRow.campaignId, [r.donoUserId], "mesa:rolagem", payloadRollSemAlvo);
+        }
+        const mestres = await mestresDaCampanha(tRow.campaignId);
+        await emitirPrivadoCampanha(tRow.campaignId, mestres, "mesa:rolagem", payloadRoll, ["mestre"]);
       }
-      // emissões privadas revalidam membership ativa no instante do envio;
-      // o dono recebe o resultado SEM a dificuldade — somente quando o
-      // teste é explicitamente "privada" (ou "publica", sanitizada)
-      if (txRes.donoUserId && classeRoll !== "mestre") {
-        await emitirPrivadoCampanha(tTx.campaignId, [txRes.donoUserId], "mesa:rolagem", payloadRollSemAlvo);
-      }
-      const mestres = await mestresDaCampanha(tTx.campaignId);
-      await emitirPrivadoCampanha(tTx.campaignId, mestres, "mesa:rolagem", payloadRoll, ["mestre"]);
 
       // gancho determinístico PÓS-COMMIT: rolls e tests já foram
       // escritos na mesma transação — o lease do handler DEVE cobrir
       // até o fim, inclusive o registrarChat (que reutiliza o mesmo
       // lease ALS)
       await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
-      agendarAutosave(tTx.campaignId);
+      const principal = txRes.rolagens[0];
+      agendarAutosave(principal.teste.campaignId);
       // R6.2: débito de Sangue alterou characters.data — mesmo contrato
       // do endpoint individual de XP (pós-commit, nunca antes).
-      if (txRes.sangue) {
-        emitirCampanha(tTx.campaignId, "personagens:atualizados", { characterId: tTx.characterId });
+      for (const r of txRes.rolagens) {
+        if (r.sangue) {
+          emitirCampanha(r.teste.campaignId, "personagens:atualizados", { characterId: r.teste.characterId });
+        }
+        const tRow = r.teste;
+        const classeRoll = classeVisibilidadeTeste(tRow.visibility);
+        await registrarChat(io, {
+          campaignId: tRow.campaignId, sessionId: tRow.sessionId!, authorId: u.id,
+          kind: "rolagem",
+          content: `${roladorNome} rolou ${r.vitalidade ? `${r.vitalidade.dadosOriginais}d${tRow.diceSides} → vitalidade ${r.vitalidade.nome} (−${r.vitalidade.penalidadeDados}) → ${r.countFinal}d${tRow.diceSides}` : `${tRow.diceCount}d${tRow.diceSides}`} → ${r.resultados.length ? r.resultados.join(", ") : "(sem dados)"} = ${r.total}${r.d10 ? ` · D10: ${r.d10.sucessos}/${r.d10.lancados} sucessos (mín ${r.d10.minimo})${r.d10.faixa ? ` · ${r.d10.faixa}` : ""}` : ""}${r.disputaTesteId ? " · disputa" : ""}`,
+          visibility: visibilidadeChatDoTeste(tRow.visibility),
+          recipients: classeRoll === "privada" && r.donoUserId ? [r.donoUserId] : undefined,
+        });
       }
-      await registrarChat(io, {
-        campaignId: tTx.campaignId, sessionId: tTx.sessionId, authorId: u.id,
-        kind: "rolagem",
-        content: `${await nomeUsuario(u.id)} rolou ${vitalidade ? `${vitalidade.dadosOriginais}d${tTx.diceSides} → vitalidade ${vitalidade.nome} (−${vitalidade.penalidadeDados}) → ${countFinal}d${tTx.diceSides}` : `${tTx.diceCount}d${tTx.diceSides}`} → ${resultados.length ? resultados.join(", ") : "(sem dados)"} = ${total}${d10 ? ` · D10: ${d10.sucessos}/${d10.lancados} sucessos (mín ${d10.minimo})` : ""}`,
-        visibility: visibilidadeChatDoTeste(tTx.visibility),
-        recipients: classeRoll === "privada" && txRes.donoUserId ? [txRes.donoUserId] : undefined,
-      });
-      cb?.({ ok: true, id: rollId, dados: resultados, total, count: countFinal, dadosOriginais: tTx.diceCount, vitalidade, d10 });
+      cb?.({ ok: true, id: principal.rollId, dados: principal.resultados, total: principal.total, count: principal.countFinal, dadosOriginais: principal.teste.diceCount, vitalidade: principal.vitalidade, d10: principal.d10 });
     });
 
     // ---------- rolagem livre ----------
@@ -1827,17 +2101,30 @@ function socket_handlers(
       const [teste] = await db.select().from(tests).where(eq(tests.id, payload.testId)).limit(1);
       if (!teste || !teste.sessionId || teste.sessionId !== ref.sessionId) { cb?.({ ok: false, erro: "Teste não encontrado" }); return; }
       if (ctx.papel !== "mestre") { cb?.({ ok: false, erro: "Só o mestre decide" }); return; }
-      const outcomes = ["sucesso", "parcial", "falha", "falha_critica", "personalizado"];
-      if (!outcomes.includes(payload.outcome)) { cb?.({ ok: false, erro: "Resultado inválido" }); return; }
+      // TEST-1: outcomes novos são EXATAMENTE as quatro faixas
+      // canônicas — parcial/personalizado/sucesso/falha/falha_critica
+      // legado só existem em registros históricos (nunca novas saídas).
+      if (!(FAIXAS_RESULTADO_D10 as readonly string[]).includes(payload.outcome)) {
+        cb?.({ ok: false, erro: "Resultado inválido" });
+        return;
+      }
+      // coerência com o motor: a faixa calculada na rolagem é a sugestão
+      // autoritativa — divergir dela exige justificativa narrativa
+      // (outcomeNote), preservando a trilha de auditoria (spec §13.4).
+      const notaDecisao = typeof payload.nota === "string" && payload.nota.trim() ? payload.nota.trim().slice(0, 2000) : null;
+      if (teste.outcomeSugerido && teste.outcomeSugerido !== payload.outcome && !notaDecisao) {
+        cb?.({ ok: false, erro: "Resultado diverge do calculado pelo motor — justificativa obrigatória" });
+        return;
+      }
       await pausaTesteEmit(JSON.stringify(payload));
-      await db.update(tests).set({ status: "decidido", outcome: payload.outcome, outcomeNote: payload.nota?.slice(0, 2000) ?? null, updatedAt: new Date() }).where(eq(tests.id, teste.id));
+      await db.update(tests).set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: new Date() }).where(eq(tests.id, teste.id));
       // gancho determinístico PÓS-PRIMEIRA-GRAVAÇÃO: tests já foi
       // atualizado — o lease cobre emissões e registrarChat finais
       await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
       const [char] = await db.select().from(characters).where(eq(characters.id, teste.characterId)).limit(1);
       const decisao = {
         testId: teste.id, sessionId: teste.sessionId, characterId: teste.characterId,
-        characterName: char?.name, outcome: payload.outcome, nota: payload.nota ?? null,
+        characterName: char?.name, outcome: payload.outcome, nota: notaDecisao,
         decididoPor: await nomeUsuario(u.id), visibility: teste.visibility,
       };
       // fail-closed: só "publica" vai à sala; "privada" só a
@@ -1860,7 +2147,7 @@ function socket_handlers(
       }
       await registrarChat(io, {
         campaignId: teste.campaignId, sessionId: teste.sessionId, authorId: u.id,
-        kind: "decisao", content: `Decisão: ${payload.outcome}${payload.nota ? ` — ${payload.nota}` : ""}`,
+        kind: "decisao", content: `Decisão: ${payload.outcome}${notaDecisao ? ` — ${notaDecisao}` : ""}`,
         // a nota narrativa segue a mesma classificação do teste —
         // decisão reservada NUNCA vira mensagem pública
         visibility: visibilidadeChatDoTeste(teste.visibility),

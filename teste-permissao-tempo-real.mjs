@@ -1074,7 +1074,7 @@ try {
       () => emitirCb(sM, "mesa:teste:rolar", { testId: idTestePW, requestId: "pw-roll-1" }),
       (pre) => pre.includes("pw-roll-1"));
     await cicloPW("Z8/teste-decidir", m14.cookie,
-      () => emitirCb(sM, "mesa:teste:decidir", { testId: idTestePW, outcome: "sucesso", nota: "PW-dec" }),
+      () => emitirCb(sM, "mesa:teste:decidir", { testId: idTestePW, outcome: "acerto", nota: "PW-dec" }),
       (pre) => pre.includes("PW-dec"));
   }
   fs.rmSync(flagPausa, { force: true });
@@ -1276,7 +1276,7 @@ try {
   t("AD/donoB: rolagem pública recebida e sem alvo", rollsDe(sB, tADpub?.id).length > 0 && rollsDe(sB, tADpub?.id).every((p) => !("alvo" in p)));
   t("AD/espectador: rolagem pública recebida e sem alvo", rollsDe(sEsp2, tADpub?.id).length > 0 && rollsDe(sEsp2, tADpub?.id).every((p) => !("alvo" in p)));
   // decisão do mestre no teste privado: dono recebe, demais não; sem alvo
-  const dAD = await emitirCb(sM, "mesa:teste:decidir", { testId: tAD?.id, outcome: "sucesso", nota: "AD-dec" });
+  const dAD = await emitirCb(sM, "mesa:teste:decidir", { testId: tAD?.id, outcome: "acerto", nota: "AD-dec" });
   t("AD: mestre decidiu o teste privado", dAD?.ok === true, JSON.stringify(dAD).slice(0, 100));
   await dormir(400);
   const decDe = (s) => capDe(s).decisao.filter((p) => p.testId === tAD?.id);
@@ -1523,7 +1523,7 @@ try {
         ? rolagemPorTeste(sEsp2, idT).length > 0 && rolagemPorTeste(sEsp2, idT).every((p) => !("alvo" in p))
         : rolagemPorTeste(sEsp2, idT).length === 0);
     // decisão com nota marcadora
-    const rDec = await emitirCb(sM, "mesa:teste:decidir", { testId: idT, outcome: "sucesso", nota: `AI-nota-${vis}` });
+    const rDec = await emitirCb(sM, "mesa:teste:decidir", { testId: idT, outcome: "acerto", nota: `AI-nota-${vis}` });
     t(`AI/${vis}: decisão executada`, rDec?.ok === true, JSON.stringify(rDec).slice(0, 80));
     await dormir(250);
     t(`AI/${vis}/mestre: decisão recebida`, decisaoPorTeste(sM, idT).length > 0);

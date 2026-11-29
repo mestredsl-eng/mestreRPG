@@ -47,7 +47,7 @@ export async function gateInternetDoPersonagem(p: typeof characters.$inferSelect
  *  Usado na inscrição realtime e na revalidação antes de cada entrega. */
 export async function personagemElegivelInternet(characterId: string): Promise<boolean> {
   const [p] = await db.select().from(characters).where(eq(characters.id, characterId)).limit(1);
-  if (!p || p.status === "arquivado") return false;
+  if (!p || p.status === "arquivado" || p.isNpc) return false;
   return (await gateInternetDoPersonagem(p)).elegivel;
 }
 
@@ -61,7 +61,7 @@ export async function personagemAutorizadoInternet(characterId: string, userId: 
   const [p] = await db.select().from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
     .limit(1);
-  if (!p || p.status === "arquivado") return false;
+  if (!p || p.status === "arquivado" || p.isNpc) return false;
 
   const [m] = await db.select({ role: memberships.role }).from(memberships)
     .where(and(

@@ -1436,6 +1436,9 @@ export interface TesteMesa {
   rollId: string | null;
   outcome: string | null;
   outcomeNote: string | null;
+  outcomeSugerido?: string | null;
+  acao?: string | null;
+  acaoCategoria?: string | null;
   visibility: string;
   createdAt: string;
 }

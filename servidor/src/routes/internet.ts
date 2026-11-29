@@ -98,6 +98,9 @@ internetRouter.post("/account", requirePapel("mestre", "jogador"), async (req, r
     erroHttp(res, 403, "Conta não autorizada"); return;
   }
   if (personagem.status === "arquivado") { erroHttp(res, 409, "Personagem arquivado"); return; }
+  // NPC nunca possui conta Internet (Dono #411): mesmo sendo "dono"
+  // via membership compartilhada, a rota humana rejeita is_npc.
+  if (personagem.isNpc) { erroHttp(res, 403, "Personagens NPC não podem possuir conta Internet"); return; }
   const [existente] = await db.select({ id: internetAccounts.id }).from(internetAccounts)
     .where(eq(internetAccounts.characterId, personagem.id)).limit(1);
   if (existente) { erroHttp(res, 409, "Personagem já possui conta", { contaId: existente.id }); return; }
@@ -142,7 +145,8 @@ internetRouter.get("/account", async (req, res) => {
   if (!dono || dono.status !== "ativo" || dono.userId !== req.usuario!.id) {
     erroHttp(res, 403, "Conta não autorizada"); return;
   }
-  const [conta] = await db.select().from(internetAccounts)
+  // NPC não possui conta — resposta honesta é null, nunca a linha.
+  const [conta] = personagem.isNpc ? [undefined] : await db.select().from(internetAccounts)
     .where(and(eq(internetAccounts.characterId, personagem.id), eq(internetAccounts.campaignId, cid))).limit(1);
   res.json({ conta: conta ? contaPublica(conta) : null });
 });
@@ -157,6 +161,7 @@ internetRouter.get("/accounts", requirePapel("mestre", "jogador"), async (req, r
       eq(internetAccounts.campaignId, campanhaId(req)),
       eq(internetAccounts.status, "ativa"),
       ne(characters.status, "arquivado"),
+      eq(characters.isNpc, false),
     ));
   res.json({ contas: rows.map((r) => contaPublica(r.conta)) });
 });
