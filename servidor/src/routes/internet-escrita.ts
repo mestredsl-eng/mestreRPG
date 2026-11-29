@@ -36,6 +36,7 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { emitirUsuario } from "../lib/io.js";
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { carregarRegrasSincrono, extrairEscolhas } from "../lib/regras.js";
+import { ehJornalistaD8 } from "../lib/jornalista.js";
 
 const db = getDb();
 export const internetEscritaRouter = Router({ mergeParams: true });
@@ -910,32 +911,6 @@ const denunciaSchema = z.object({
   denunciaGrave: z.boolean().optional(),
 }).strict();
 
-/** Gate D8 (NEWS-04/05): personagem-jogador só publica `noticia` se o
- *  ruleset ativo da campanha validar `profissao:jornalista` — valor em
- *  campo regraKind='profissao' resolvido por extrairEscolhas contra a
- *  definição ativa (nunca label/body do cliente). Fail-closed: ruleset
- *  ausente, estrutura inválida ou elemento removido ⇒ sem gate.
- *  Mestre publica independentemente (decisão C) — o bypass é do
- *  chamador, não desta função. `post_perfil` não exige (conteúdo de
- *  perfil, não matéria jornalística). */
-async function ehJornalistaD8(cid: string, characterId: string): Promise<boolean> {
-  const [personagem] = await db.select().from(characters)
-    .where(and(eq(characters.id, characterId), eq(characters.campaignId, cid)))
-    .limit(1);
-  if (!personagem) return false;
-  if (!personagem?.templateVersionId) return false;
-  const [ver] = await db.select().from(sheetVersions)
-    .where(eq(sheetVersions.id, personagem.templateVersionId)).limit(1);
-  const parse = ver ? estruturaFichaSchema.safeParse(ver.structure) : null;
-  if (!parse?.success) return false;
-  const regras = carregarRegrasSincrono(db, cid);
-  if (!regras) return false;
-  const dados = (personagem.data ?? {}) as Record<string, unknown>;
-  return extrairEscolhas(parse.data, dados, regras).some(
-    (e) => e.selecionado && e.elemento?.kind === "profissao" && e.elemento.key === "jornalista",
-  );
-}
-
 async function publicacaoPorId(cid: string, id: string) {
   const [p] = await db.select().from(internetPublicacoes)
     .where(and(eq(internetPublicacoes.id, id), eq(internetPublicacoes.campaignId, cid)))
@@ -1040,7 +1015,7 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
   // (a notícia de morte é imutável — não vaza que a linha é especial).
   // D6/A12: origem='importado' também é read-only para TODOS,
   // inclusive mestre — conteúdo importado nunca vira editável.
-  if (!pub || pub.origem === "sistema" || pub.origem === "importado" || pub.status === "removido") {
+  if (!pub || pub.origem === "sistema" || pub.origem === "importado" || pub.origem === "npc" || pub.status === "removido") {
     erroHttp(res, 404, "Publicação não encontrada"); return;
   }
   const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
@@ -1175,7 +1150,7 @@ internetEscritaRouter.post("/publicacoes/:id/denunciar", requirePapel("mestre", 
   // local do denunciante (denuncianteContaId/Ref) e a máquina
   // DP-2/DP-3 funciona igual; nunca expõe o autor inexistente.
   if (!pub || pub.status !== "publicado" || pub.origem === "sistema"
-    || (!pub.autorContaId && pub.origem !== "importado")) {
+    || (!pub.autorContaId && pub.origem !== "importado" && pub.origem !== "npc")) {
     erroHttp(res, 404, "Publicação não encontrada"); return;
   }
   const minhas = await contasDoUsuario(cid, req.usuario!.id);

@@ -17,7 +17,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { internetAccounts, internetPages, internetPublicacoes, internetSites } from "../db/schema.js";
+import { characters, internetAccounts, internetPages, internetPublicacoes, internetSites } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import {
@@ -294,7 +294,11 @@ async function visivelParaLeitor(
 
 const queryPublicacoesSchema = z.object({
   tipo: z.enum(["noticia", "post_perfil", "anuncio", "classificado"]).optional(),
-  origem: z.enum(["usuario", "sistema"]).optional(),
+  origem: z.enum(["usuario", "sistema", "npc"]).optional(),
+  // #411: natureza editorial canônica (contrato Internet-viva) —
+  // filtro público; NULL (legado) só aparece sem filtro ou com
+  // valor explícito não-nulo nunca casa (eq exclui NULL corretamente).
+  natureza: z.enum(["fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao"]).optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 }).strict();
@@ -302,10 +306,14 @@ const queryPublicacoesSchema = z.object({
 function autorPublico(
   pub: typeof internetPublicacoes.$inferSelect,
   conta: typeof internetAccounts.$inferSelect | undefined,
+  npcNome?: string | null,
 ) {
   // DP-6/anonimato: nesta fatia só identificado|pseudonimo.
   // pseudonimo expõe pseudoNome, NUNCA o handle real; sistema → null.
   if (pub.origem === "sistema") return null;
+  // #411: autoria diegética de NPC — sem conta; expõe o nome do
+  // personagem (público na campanha), nunca ids internos.
+  if (pub.origem === "npc") return { modo: "npc" as const, nome: npcNome ?? null };
   // DP-6/W6-W8: anônimo nunca resolve identidade — o modo é público,
   // a conta por trás não sai em nenhuma superfície de leitura.
   if (pub.autorModo === "anonimo") return { modo: "anonimo" as const };
@@ -325,7 +333,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
 
   const query = queryPublicacoesSchema.safeParse(req.query);
   if (!query.success) { erroHttp(res, 400, "Parâmetros inválidos"); return; }
-  const { tipo, origem, cursor: cursorRaw, limit = 20 } = query.data;
+  const { tipo, origem, natureza, cursor: cursorRaw, limit = 20 } = query.data;
   const cursor = cursorRaw ? decodificarCursor(cursorRaw) : null;
   if (cursorRaw && !cursor) { erroHttp(res, 400, "Cursor inválido"); return; }
 
@@ -340,6 +348,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   ];
   if (tipo) conds.push(eq(internetPublicacoes.tipo, tipo));
   if (origem) conds.push(eq(internetPublicacoes.origem, origem));
+  if (natureza) conds.push(eq(internetPublicacoes.natureza, natureza));
   if (cursor) {
     conds.push(or(
       lt(internetPublicacoes.publicadoEm, cursor.createdAt),
@@ -369,12 +378,20 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
     ? await db.select().from(internetAccounts).where(inArray(internetAccounts.id, contaIds))
     : [];
   const contaPorId = new Map(contas.map((c) => [c.id, c]));
+  // #411: nomes dos NPCs autores (lote único — sem N+1).
+  const npcIds = [...new Set(visiveis.filter((p) => p.origem === "npc" && p.personagemId).map((p) => p.personagemId!))];
+  const npcs = npcIds.length
+    ? await db.select({ id: characters.id, name: characters.name }).from(characters)
+      .where(inArray(characters.id, npcIds))
+    : [];
+  const npcNomePorId = new Map(npcs.map((n) => [n.id, n.name]));
 
   res.json({
     publicacoes: visiveis.map((p) => ({
       id: p.id, tipo: p.tipo, titulo: p.titulo,
-      autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined),
-      origem: p.origem, visibilidade: p.visibilidade,
+      autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
+        p.personagemId ? npcNomePorId.get(p.personagemId) ?? null : null),
+      origem: p.origem, natureza: p.natureza, visibilidade: p.visibilidade,
       publicadoEm: p.publicadoEm, expiresAt: p.expiresAt, atualizadoEm: p.updatedAt,
     })),
     cursor: proximoCursor,
@@ -435,6 +452,10 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
   const [conta] = pub.autorContaId
     ? await db.select().from(internetAccounts).where(eq(internetAccounts.id, pub.autorContaId)).limit(1)
     : [undefined];
+  // #411: nome do NPC autor (sem conta) — uma consulta pontual.
+  const [npcAutor] = pub.origem === "npc" && pub.personagemId
+    ? await db.select({ name: characters.name }).from(characters).where(eq(characters.id, pub.personagemId)).limit(1)
+    : [undefined];
 
   // D11: estado derivado na leitura — nunca persistido nem job.
   const expirado = !!pub.expiresAt && pub.expiresAt.getTime() <= Date.now();
@@ -486,8 +507,8 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     publicacao: {
       id: pub.id, tipo: pub.tipo, titulo: pub.titulo, corpo: pub.corpo,
       formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
-      autorModo: pub.autorModo, origem: pub.origem,
-      autor: autorPublico(pub, conta),
+      autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
+      autor: autorPublico(pub, conta, npcAutor?.name ?? null),
       personagemId: pub.personagemId,
       publicadoEm: pub.publicadoEm, expiresAt: pub.expiresAt, expirado, views,
       podeContatar,
