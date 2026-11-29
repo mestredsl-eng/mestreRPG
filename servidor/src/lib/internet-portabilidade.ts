@@ -83,7 +83,10 @@ const publicacaoPacoteSchema = z.object({
   autorRef: idSchema.nullable().optional(),
   personagemRef: idSchema.nullable().optional(),
   anonRef: idSchema.nullable().optional(),
-  origem: z.enum(["usuario", "sistema", "importado"]),
+  origem: z.enum(["usuario", "sistema", "importado", "npc"]),
+  // #411: natureza editorial canônica — metadado do conteúdo, viaja
+  // no pacote; NULL = legado/anterior ao campo.
+  natureza: z.enum(["fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao"]).nullable().optional(),
   publicadoEm: instante,
   expiresAt: instante,
   retiradoEm: instante,
@@ -196,7 +199,8 @@ export async function exportarDominioPublico(campaignId: string, nomeCampanha = 
           autorRef: anonimo ? null : refAutor(p.autorContaId),
           personagemRef: anonimo ? null : refPersonagem(p.personagemId),
           anonRef: anonimo ? refAnon(anonKey) : null,
-          origem: p.origem as "usuario" | "sistema" | "importado",
+          origem: p.origem as "usuario" | "sistema" | "importado" | "npc",
+          natureza: (p.natureza ?? null) as "fato" | "reportagem" | "comunicado" | "opiniao" | "rumor" | "correcao" | null,
           publicadoEm: iso(p.publicadoEm), expiresAt: iso(p.expiresAt),
           retiradoEm: iso(p.retiradoEm), retiradoMotivo: p.retiradoMotivo,
           version: p.version,

@@ -374,6 +374,13 @@
       "breakpoints": true
     },
     {
+      "idx": 55,
+      "version": "6",
+      "when": 1795962123983,
+      "tag": "0055_411_publicacao_natureza",
+      "breakpoints": true
+    },
+    {
       "idx": 56,
       "version": "6",
       "when": 1795970000000,
