@@ -4,6 +4,7 @@
 // backup automático, restauração, rollback, permissões, payloads inválidos
 // e compatibilidade com a biblioteca por campanha.
 // Banco 100% sintético via teste-base.mjs — nunca toca banco/mestre-rpg.db.
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir,
@@ -57,6 +58,72 @@ try {
   // ---------- 16) permissões (antecipado: não-admin não modifica) ----------
   let r = await apiJ("GET", "/api/biblioteca/livros");
   ok("16a. não-admin consulta acervo", r.status === 200, `status=${r.status}`);
+  // ---------- Suplemento X — catálogo civil de 100 itens ----------
+  const envS10 = JSON.parse(readFileSync(new URL("./acervo/suplementos/10-vida-civil-moradia-infraestrutura.v1.json", import.meta.url), "utf8"));
+  r = await apiM("POST", "/api/biblioteca/importar/previa", envS10);
+  const previaS10 = r.json?.livros?.[0];
+  ok("S10. prévia aceita 100 itens civis", r.status === 200 && r.json?.totalLivros === 1 && previaS10?.resumo?.itensNovos === 100, "status=" + r.status + " itensNovos=" + previaS10?.resumo?.itensNovos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS10, decisoes: { decisoes: [] } });
+  const idS10 = r.json?.resultados?.[0]?.bookId;
+  livrosTeste.push(idS10);
+  const livroS10 = idS10 ? await apiM("GET", "/api/biblioteca/livros/" + idS10) : { status: 0, json: null };
+  ok("S10a. importação cria livro e persiste 100 itens", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS10.status === 200 && livroS10.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS10.json?.itens?.length);
+  ok("S10b. itens preservam chaves distintas", livroS10.json?.itens?.length === 100 && new Set(livroS10.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
+  const categoriasS10 = new Set(envS10.livros[0].itens.map((i) => i.category));
+  ok("S10b.1. suplemento mantém dez categorias temáticas", categoriasS10.size === 10, "categorias=" + categoriasS10.size);
+  ok("S10b.2. categoria e subcategoria permanecem sincronizadas", envS10.livros[0].itens.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  const categoriaPorChaveS10 = new Map(envS10.livros[0].itens.map((i) => [i.key, i.category]));
+  ok("S10b.3. itens civis estão classificados no grupo correto",
+    categoriaPorChaveS10.get("tv_smart_43") === "Eletrodomésticos e eletrônicos domésticos" &&
+    categoriaPorChaveS10.get("garrafa_termica_1l") === "Cozinha e utensílios" &&
+    categoriaPorChaveS10.get("jogo_cama_casal") === "Moradia, mobiliário e enxoval" &&
+    categoriaPorChaveS10.get("carrinho_supermercado") === "Comércio e escritório" &&
+    categoriaPorChaveS10.get("esponja_louca") === "Limpeza e organização" &&
+    categoriaPorChaveS10.get("marmita_refeicao") === "Alimentos e abastecimento");
+
+  // ---------- Suplemento XI — documentos e registros públicos ----------
+  const envS11 = JSON.parse(readFileSync(new URL("./acervo/suplementos/11-documentos-registros-processos-publicos.v1.json", import.meta.url), "utf8"));
+  const itensS11 = envS11.livros?.[0]?.itens ?? [];
+  r = await apiM("POST", "/api/biblioteca/importar/previa", envS11);
+  const previaS11 = r.json?.livros?.[0];
+  ok("S11. prévia aceita 100 documentos públicos", r.status === 200 && r.json?.totalLivros === 1 && previaS11?.resumo?.itensNovos === 100, "status=" + r.status + " itensNovos=" + previaS11?.resumo?.itensNovos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS11, decisoes: { decisoes: [] } });
+  const idS11 = r.json?.resultados?.[0]?.bookId;
+  livrosTeste.push(idS11);
+  const livroS11 = idS11 ? await apiM("GET", "/api/biblioteca/livros/" + idS11) : { status: 0, json: null };
+  ok("S11a. importação cria livro e persiste 100 documentos", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS11.status === 200 && livroS11.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS11.json?.itens?.length);
+  ok("S11b. documentos preservam cem chaves distintas", livroS11.json?.itens?.length === 100 && new Set(livroS11.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
+  const contagemCategoriasS11 = itensS11.reduce((contagem, item) => {
+    contagem.set(item.category, (contagem.get(item.category) ?? 0) + 1);
+    return contagem;
+  }, new Map());
+  ok("S11b.1. suplemento mantém dez categorias com dez itens cada",
+    contagemCategoriasS11.size === 10 && [...contagemCategoriasS11.values()].every((total) => total === 10),
+    "categorias=" + contagemCategoriasS11.size + " distribuicao=" + [...contagemCategoriasS11.values()].join(","));
+  ok("S11b.2. categoria e subcategoria permanecem sincronizadas", itensS11.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  ok("S11b.3. pacote não contém modelos, autenticações ou dados pessoais", itensS11.every((i) => !/modelo oficial|qr.?code|assinatura digital|cpf [0-9]|nome completo:/i.test(i.definition?.descricao ?? "")));
+
+  // ---------- Pacote completo v2: 11 livros / 490 itens ----------
+  const pacoteV2 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v2.json", import.meta.url), "utf8"));
+  const somaItensV2 = pacoteV2.livros.reduce((n, livro) => n + livro.itens.length, 0);
+  const suplementoXv2 = pacoteV2.livros.find((livro) => livro.titulo === envS10.livros[0].titulo);
+  const suplementoXv2Itens = suplementoXv2?.itens ?? [];
+  const suplementoXIiv2 = pacoteV2.livros.find((livro) => livro.titulo === envS11.livros[0].titulo);
+  ok("S10c. pacote completo tem onze livros e 490 itens", pacoteV2.livros.length === 11 && somaItensV2 === 490, "livros=" + pacoteV2.livros.length + " itens=" + somaItensV2);
+  ok("S10c.1. pacote v2 preserva a mesma classificação do suplemento X isolado",
+    !!suplementoXv2 && JSON.stringify(suplementoXv2Itens) === JSON.stringify(envS10.livros[0].itens));
+  ok("S11c. pacote v2 preserva os cem documentos do suplemento XI isolado",
+    !!suplementoXIiv2 && JSON.stringify(suplementoXIiv2.itens) === JSON.stringify(envS11.livros[0].itens));
+  r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV2);
+  ok("S10d. prévia do pacote completo passa no schema", r.status === 200 && r.json?.totalLivros === 11, "status=" + r.status + " novos=" + r.json?.novos);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV2, decisoes: { decisoes: [] } });
+  const resultadosV2 = r.json?.resultados ?? [];
+  livrosTeste.push(...resultadosV2.map((x) => x.bookId));
+  ok("S10e. importação do pacote completo cria/atualiza onze livros", r.status === 200 && resultadosV2.length === 11, "status=" + r.status + " resultados=" + resultadosV2.length);
+  const livrosPersistidosV2 = await Promise.all(resultadosV2.map((x) => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
+  const totalPersistidoV2 = livrosPersistidosV2.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
+  ok("S10f. round-trip persiste os 490 itens", livrosPersistidosV2.every((x) => x.status === 200) && totalPersistidoV2 === 490, "total=" + totalPersistidoV2);
+
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });
   ok("16b. não-admin não cria livro", r.status === 403, `status=${r.status}`);
   r = await apiJ("POST", "/api/biblioteca/importar/previa", envelopeDe([{ titulo: "x", itens: [] }]));
