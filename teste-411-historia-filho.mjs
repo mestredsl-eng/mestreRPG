@@ -584,6 +584,10 @@ try {
       const contasNpc = comDb((db) => db.prepare("select count(*) n from internet_accounts where character_id=?").get(npcId)?.n ?? 0);
       t("após tentativas HTTP, NPC continua sem internet_accounts", contasNpc === 0, `contas=${contasNpc}`);
     }
+    // TG `7256405131` §3: personagemId/origem/autorContaId são
+    // server-side only — body nunca aceita. Schema strict → 400.
+    const rForjado = await req(BASE, "POST", `/campaigns/${campId}/internet/publicacoes`, { cookie: cookieMestre, body: { tipo: "noticia", titulo: "forjado", corpo: "x", visibilidade: "campanha", personagemId: npcId, origem: "npc", autorContaId: null } });
+    t("body forjado (personagemId/origem/autorContaId) → rejeitado", rForjado.status === 400, `status=${rForjado.status}`);
   }
 } catch (e) {
   fail++;
