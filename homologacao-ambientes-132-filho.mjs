@@ -3,7 +3,7 @@
 // campanha (FNV-1a — reimplementado aqui p/ conferir o src esperado),
 // lazy loading, fallback onError, crédito do fotógrafo e mobile 390.
 import { chromium } from "playwright";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor } from "./teste-base.mjs";
@@ -23,10 +23,15 @@ const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } els
 const sec = (n) => console.log("\n== " + n + " ==");
 
 // FNV-1a 32-bit — mesma função de site/src/ambientes.ts
-const IDS = ["rua-na-neblina","beco-noturno","hospital-abandonado","igreja-abandonada","floresta-nevoa","catedral-noturna"];
-const URLS = [
-  "photos/16154272","photos/22880023","photos/4863123","photos/20272755","photos/37127518","photos/29494246",
-];
+// O catálogo cresce a cada leva visual (#422: 33 refs) — deriva os photo ids
+// direto do fonte para não quebrar a cada ampliação.
+const fonte = readFileSync(new URL("./site/src/ambientes.ts", import.meta.url), "utf8");
+const IDS = [...fonte.matchAll(/id: "([^"]+)"/g)].map((m) => m[1]);
+const URLS = [...fonte.matchAll(/photos\/(\d+)/g)].map((m) => `photos/${m[1]}`);
+if (!URLS.length || URLS.length !== IDS.length) {
+  console.error(`catalogo ambientes.ts inconsistente: ${IDS.length} ids / ${URLS.length} fotos`);
+  process.exit(1);
+}
 function ambienteEsperado(id) {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
