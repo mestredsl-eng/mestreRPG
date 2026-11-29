@@ -1,0 +1,1967 @@
+{
+  "formato": "mestre-rpg-biblioteca",
+  "versao": 1,
+  "livros": [
+    {
+      "titulo": "Suplemento XII — Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário",
+      "descricao": "Expansão descritiva para o cotidiano contemporâneo de Caçadores & Caçados: telefonia móvel, informática pessoal, vestuário, objetos pessoais, papelaria, ferramentas domésticas, organização, higiene, lazer e mobilidade. Não cria regras paralelas, preços, pesos, pré-requisitos ou efeitos automáticos; esses dados permanecem sob configuração e validação da campanha.",
+      "autor": "Mestre RPG",
+      "sistema": "Caçadores Caçados",
+      "edicao": "1ª edição — catálogo de vida cotidiana",
+      "tipo": "suplemento",
+      "versao": 1,
+      "itens": [
+        {
+          "kind": "item",
+          "key": "smartphone_basico_de_uso_diario",
+          "name": "Smartphone básico de uso diário",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 0
+          },
+          "ordem": 0
+        },
+        {
+          "kind": "item",
+          "key": "smartphone_intermediario",
+          "name": "Smartphone intermediário",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 1
+          },
+          "ordem": 1
+        },
+        {
+          "kind": "item",
+          "key": "smartphone_avancado",
+          "name": "Smartphone avançado",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 2
+          },
+          "ordem": 2
+        },
+        {
+          "kind": "item",
+          "key": "celular_basico_com_teclado_fisico",
+          "name": "Celular básico com teclado físico",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 3
+          },
+          "ordem": 3
+        },
+        {
+          "kind": "item",
+          "key": "chip_sim_pre_pago",
+          "name": "Chip SIM pré-pago",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 4
+          },
+          "ordem": 4
+        },
+        {
+          "kind": "item",
+          "key": "carregador_usb_c_de_parede",
+          "name": "Carregador USB-C de parede",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 5
+          },
+          "ordem": 5
+        },
+        {
+          "kind": "item",
+          "key": "carregador_veicular_usb",
+          "name": "Carregador veicular USB",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 6
+          },
+          "ordem": 6
+        },
+        {
+          "kind": "item",
+          "key": "cabo_usb_c_de_carregamento",
+          "name": "Cabo USB-C de carregamento",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 7
+          },
+          "ordem": 7
+        },
+        {
+          "kind": "item",
+          "key": "fone_de_ouvido_com_fio",
+          "name": "Fone de ouvido com fio",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 8
+          },
+          "ordem": 8
+        },
+        {
+          "kind": "item",
+          "key": "fone_de_ouvido_bluetooth",
+          "name": "Fone de ouvido Bluetooth",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 9
+          },
+          "ordem": 9
+        },
+        {
+          "kind": "item",
+          "key": "capa_protetora_para_smartphone",
+          "name": "Capa protetora para smartphone",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 10
+          },
+          "ordem": 10
+        },
+        {
+          "kind": "item",
+          "key": "pelicula_de_vidro_temperado_para_smartphone",
+          "name": "Película de vidro temperado para smartphone",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 11
+          },
+          "ordem": 11
+        },
+        {
+          "kind": "item",
+          "key": "suporte_veicular_para_smartphone",
+          "name": "Suporte veicular para smartphone",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 12
+          },
+          "ordem": 12
+        },
+        {
+          "kind": "item",
+          "key": "cartao_microsd_de_128_gb",
+          "name": "Cartão microSD de 128 GB",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 13
+          },
+          "ordem": 13
+        },
+        {
+          "kind": "item",
+          "key": "carregador_sem_fio_por_inducao",
+          "name": "Carregador sem fio por indução",
+          "category": "Telefonia móvel e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+            "subcategoria": "Telefonia móvel e acessórios",
+            "ordem": 14
+          },
+          "ordem": 14
+        },
+        {
+          "kind": "item",
+          "key": "mouse_usb_com_fio",
+          "name": "Mouse USB com fio",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 0
+          },
+          "ordem": 15
+        },
+        {
+          "kind": "item",
+          "key": "mouse_sem_fio",
+          "name": "Mouse sem fio",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 1
+          },
+          "ordem": 16
+        },
+        {
+          "kind": "item",
+          "key": "teclado_usb",
+          "name": "Teclado USB",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 2
+          },
+          "ordem": 17
+        },
+        {
+          "kind": "item",
+          "key": "teclado_sem_fio",
+          "name": "Teclado sem fio",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 3
+          },
+          "ordem": 18
+        },
+        {
+          "kind": "item",
+          "key": "webcam_hd",
+          "name": "Webcam HD",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 4
+          },
+          "ordem": 19
+        },
+        {
+          "kind": "item",
+          "key": "headset_usb_com_microfone",
+          "name": "Headset USB com microfone",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 5
+          },
+          "ordem": 20
+        },
+        {
+          "kind": "item",
+          "key": "monitor_led_de_24_polegadas",
+          "name": "Monitor LED de 24 polegadas",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 6
+          },
+          "ordem": 21
+        },
+        {
+          "kind": "item",
+          "key": "impressora_multifuncional_domestica",
+          "name": "Impressora multifuncional doméstica",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 7
+          },
+          "ordem": 22
+        },
+        {
+          "kind": "item",
+          "key": "pen_drive_de_64_gb",
+          "name": "Pen drive de 64 GB",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 8
+          },
+          "ordem": 23
+        },
+        {
+          "kind": "item",
+          "key": "disco_rigido_externo_de_1_tb",
+          "name": "Disco rígido externo de 1 TB",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 9
+          },
+          "ordem": 24
+        },
+        {
+          "kind": "item",
+          "key": "adaptador_usb_c_multiportas",
+          "name": "Adaptador USB-C multiportas",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 10
+          },
+          "ordem": 25
+        },
+        {
+          "kind": "item",
+          "key": "leitor_de_cartoes_usb",
+          "name": "Leitor de cartões USB",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 11
+          },
+          "ordem": 26
+        },
+        {
+          "kind": "item",
+          "key": "base_refrigeradora_para_notebook",
+          "name": "Base refrigeradora para notebook",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 12
+          },
+          "ordem": 27
+        },
+        {
+          "kind": "item",
+          "key": "mochila_acolchoada_para_notebook",
+          "name": "Mochila acolchoada para notebook",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 13
+          },
+          "ordem": 28
+        },
+        {
+          "kind": "item",
+          "key": "hub_usb_de_quatro_portas",
+          "name": "Hub USB de quatro portas",
+          "category": "Computação pessoal e periféricos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Periférico ou acessório para uso, conexão, entrada, saída ou armazenamento em computadores pessoais.",
+            "subcategoria": "Computação pessoal e periféricos",
+            "ordem": 14
+          },
+          "ordem": 29
+        },
+        {
+          "kind": "item",
+          "key": "camiseta_basica_de_algodao",
+          "name": "Camiseta básica de algodão",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 0
+          },
+          "ordem": 30
+        },
+        {
+          "kind": "item",
+          "key": "camisa_casual_de_manga_curta",
+          "name": "Camisa casual de manga curta",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 1
+          },
+          "ordem": 31
+        },
+        {
+          "kind": "item",
+          "key": "camisa_social_de_manga_longa",
+          "name": "Camisa social de manga longa",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 2
+          },
+          "ordem": 32
+        },
+        {
+          "kind": "item",
+          "key": "calca_jeans",
+          "name": "Calça jeans",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 3
+          },
+          "ordem": 33
+        },
+        {
+          "kind": "item",
+          "key": "calca_de_sarja",
+          "name": "Calça de sarja",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 4
+          },
+          "ordem": 34
+        },
+        {
+          "kind": "item",
+          "key": "bermuda_jeans",
+          "name": "Bermuda jeans",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 5
+          },
+          "ordem": 35
+        },
+        {
+          "kind": "item",
+          "key": "short_esportivo",
+          "name": "Short esportivo",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 6
+          },
+          "ordem": 36
+        },
+        {
+          "kind": "item",
+          "key": "blusa_de_moletom",
+          "name": "Blusa de moletom",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 7
+          },
+          "ordem": 37
+        },
+        {
+          "kind": "item",
+          "key": "jaqueta_casual",
+          "name": "Jaqueta casual",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 8
+          },
+          "ordem": 38
+        },
+        {
+          "kind": "item",
+          "key": "capa_de_chuva_pessoal",
+          "name": "Capa de chuva pessoal",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 9
+          },
+          "ordem": 39
+        },
+        {
+          "kind": "item",
+          "key": "pijama_de_duas_pecas",
+          "name": "Pijama de duas peças",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 10
+          },
+          "ordem": 40
+        },
+        {
+          "kind": "item",
+          "key": "pacote_de_tres_pares_de_meias",
+          "name": "Pacote de três pares de meias",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 11
+          },
+          "ordem": 41
+        },
+        {
+          "kind": "item",
+          "key": "pacote_de_cuecas",
+          "name": "Pacote de cuecas",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 12
+          },
+          "ordem": 42
+        },
+        {
+          "kind": "item",
+          "key": "pacote_de_roupas_intimas_femininas",
+          "name": "Pacote de roupas íntimas femininas",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 13
+          },
+          "ordem": 43
+        },
+        {
+          "kind": "item",
+          "key": "uniforme_escolar_basico",
+          "name": "Uniforme escolar básico",
+          "category": "Vestuário cotidiano",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Peça de vestuário para uso cotidiano, escolar, casual ou profissional, conforme o contexto da personagem.",
+            "subcategoria": "Vestuário cotidiano",
+            "ordem": 14
+          },
+          "ordem": 44
+        },
+        {
+          "kind": "item",
+          "key": "carteira_de_couro",
+          "name": "Carteira de couro",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 0
+          },
+          "ordem": 45
+        },
+        {
+          "kind": "item",
+          "key": "porta_cartoes",
+          "name": "Porta-cartões",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 1
+          },
+          "ordem": 46
+        },
+        {
+          "kind": "item",
+          "key": "bolsa_transversal_pequena",
+          "name": "Bolsa transversal pequena",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 2
+          },
+          "ordem": 47
+        },
+        {
+          "kind": "item",
+          "key": "bolsa_de_ombro",
+          "name": "Bolsa de ombro",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 3
+          },
+          "ordem": 48
+        },
+        {
+          "kind": "item",
+          "key": "pochete",
+          "name": "Pochete",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 4
+          },
+          "ordem": 49
+        },
+        {
+          "kind": "item",
+          "key": "mala_de_mao_compacta",
+          "name": "Mala de mão compacta",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 5
+          },
+          "ordem": 50
+        },
+        {
+          "kind": "item",
+          "key": "necessaire_de_viagem",
+          "name": "Nécessaire de viagem",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 6
+          },
+          "ordem": 51
+        },
+        {
+          "kind": "item",
+          "key": "porta_documentos_pessoal",
+          "name": "Porta-documentos pessoal",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 7
+          },
+          "ordem": 52
+        },
+        {
+          "kind": "item",
+          "key": "oculos_de_sol",
+          "name": "Óculos de sol",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 8
+          },
+          "ordem": 53
+        },
+        {
+          "kind": "item",
+          "key": "estojo_para_oculos",
+          "name": "Estojo para óculos",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 9
+          },
+          "ordem": 54
+        },
+        {
+          "kind": "item",
+          "key": "relogio_de_pulso_analogico",
+          "name": "Relógio de pulso analógico",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 10
+          },
+          "ordem": 55
+        },
+        {
+          "kind": "item",
+          "key": "relogio_digital_de_pulso",
+          "name": "Relógio digital de pulso",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 11
+          },
+          "ordem": 56
+        },
+        {
+          "kind": "item",
+          "key": "bone_com_aba",
+          "name": "Boné com aba",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 12
+          },
+          "ordem": 57
+        },
+        {
+          "kind": "item",
+          "key": "chapeu_de_tecido",
+          "name": "Chapéu de tecido",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 13
+          },
+          "ordem": 58
+        },
+        {
+          "kind": "item",
+          "key": "garrafa_squeeze_reutilizavel",
+          "name": "Garrafa squeeze reutilizável",
+          "category": "Objetos pessoais e acessórios",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de uso pessoal destinado a transportar, organizar, guardar ou complementar pertences individuais.",
+            "subcategoria": "Objetos pessoais e acessórios",
+            "ordem": 14
+          },
+          "ordem": 59
+        },
+        {
+          "kind": "item",
+          "key": "caderno_universitario_de_200_folhas",
+          "name": "Caderno universitário de 200 folhas",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 0
+          },
+          "ordem": 60
+        },
+        {
+          "kind": "item",
+          "key": "caderno_brochura_de_96_folhas",
+          "name": "Caderno brochura de 96 folhas",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 1
+          },
+          "ordem": 61
+        },
+        {
+          "kind": "item",
+          "key": "bloco_de_notas_adesivas",
+          "name": "Bloco de notas adesivas",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 2
+          },
+          "ordem": 62
+        },
+        {
+          "kind": "item",
+          "key": "caneta_esferografica_azul",
+          "name": "Caneta esferográfica azul",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 3
+          },
+          "ordem": 63
+        },
+        {
+          "kind": "item",
+          "key": "caneta_esferografica_preta",
+          "name": "Caneta esferográfica preta",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 4
+          },
+          "ordem": 64
+        },
+        {
+          "kind": "item",
+          "key": "lapiseira_0_7_mm",
+          "name": "Lapiseira 0,7 mm",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 5
+          },
+          "ordem": 65
+        },
+        {
+          "kind": "item",
+          "key": "lapis_grafite_hb",
+          "name": "Lápis grafite HB",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 6
+          },
+          "ordem": 66
+        },
+        {
+          "kind": "item",
+          "key": "borracha_escolar",
+          "name": "Borracha escolar",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 7
+          },
+          "ordem": 67
+        },
+        {
+          "kind": "item",
+          "key": "apontador_com_deposito",
+          "name": "Apontador com depósito",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 8
+          },
+          "ordem": 68
+        },
+        {
+          "kind": "item",
+          "key": "conjunto_de_marca_textos",
+          "name": "Conjunto de marca-textos",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 9
+          },
+          "ordem": 69
+        },
+        {
+          "kind": "item",
+          "key": "regua_de_30_centimetros",
+          "name": "Régua de 30 centímetros",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 10
+          },
+          "ordem": 70
+        },
+        {
+          "kind": "item",
+          "key": "tesoura_escolar",
+          "name": "Tesoura escolar",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 11
+          },
+          "ordem": 71
+        },
+        {
+          "kind": "item",
+          "key": "cola_em_bastao",
+          "name": "Cola em bastão",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 12
+          },
+          "ordem": 72
+        },
+        {
+          "kind": "item",
+          "key": "fita_adesiva_transparente",
+          "name": "Fita adesiva transparente",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 13
+          },
+          "ordem": 73
+        },
+        {
+          "kind": "item",
+          "key": "fichario_universitario",
+          "name": "Fichário universitário",
+          "category": "Material escolar e papelaria",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Material de escrita, anotação, organização e apoio a atividades escolares ou administrativas.",
+            "subcategoria": "Material escolar e papelaria",
+            "ordem": 14
+          },
+          "ordem": 74
+        },
+        {
+          "kind": "item",
+          "key": "martelo_de_unha",
+          "name": "Martelo de unha",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 0
+          },
+          "ordem": 75
+        },
+        {
+          "kind": "item",
+          "key": "chave_de_fenda",
+          "name": "Chave de fenda",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 1
+          },
+          "ordem": 76
+        },
+        {
+          "kind": "item",
+          "key": "chave_phillips",
+          "name": "Chave Phillips",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 2
+          },
+          "ordem": 77
+        },
+        {
+          "kind": "item",
+          "key": "alicate_universal",
+          "name": "Alicate universal",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 3
+          },
+          "ordem": 78
+        },
+        {
+          "kind": "item",
+          "key": "chave_inglesa_ajustavel",
+          "name": "Chave inglesa ajustável",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 4
+          },
+          "ordem": 79
+        },
+        {
+          "kind": "item",
+          "key": "trena_de_cinco_metros",
+          "name": "Trena de cinco metros",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 5
+          },
+          "ordem": 80
+        },
+        {
+          "kind": "item",
+          "key": "nivel_de_bolha_pequeno",
+          "name": "Nível de bolha pequeno",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 6
+          },
+          "ordem": 81
+        },
+        {
+          "kind": "item",
+          "key": "serrote_manual",
+          "name": "Serrote manual",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 7
+          },
+          "ordem": 82
+        },
+        {
+          "kind": "item",
+          "key": "escada_domestica_dobravel",
+          "name": "Escada doméstica dobrável",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 8
+          },
+          "ordem": 83
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_chaves_allen",
+          "name": "Jogo de chaves Allen",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 9
+          },
+          "ordem": 84
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_bits_para_parafusadeira",
+          "name": "Jogo de bits para parafusadeira",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 10
+          },
+          "ordem": 85
+        },
+        {
+          "kind": "item",
+          "key": "caixa_de_parafusos_sortidos",
+          "name": "Caixa de parafusos sortidos",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 11
+          },
+          "ordem": 86
+        },
+        {
+          "kind": "item",
+          "key": "buchas_de_parede_sortidas",
+          "name": "Buchas de parede sortidas",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 12
+          },
+          "ordem": 87
+        },
+        {
+          "kind": "item",
+          "key": "fita_isolante_eletrica",
+          "name": "Fita isolante elétrica",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 13
+          },
+          "ordem": 88
+        },
+        {
+          "kind": "item",
+          "key": "fita_veda_rosca",
+          "name": "Fita veda-rosca",
+          "category": "Ferramentas e reparos domésticos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Ferramenta ou insumo manual para manutenção e pequenos reparos domésticos; uso conforme compatibilidade e segurança.",
+            "subcategoria": "Ferramentas e reparos domésticos",
+            "ordem": 14
+          },
+          "ordem": 89
+        },
+        {
+          "kind": "item",
+          "key": "travesseiro_de_fibra",
+          "name": "Travesseiro de fibra",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 0
+          },
+          "ordem": 90
+        },
+        {
+          "kind": "item",
+          "key": "fronha_de_algodao",
+          "name": "Fronha de algodão",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 1
+          },
+          "ordem": 91
+        },
+        {
+          "kind": "item",
+          "key": "cobertor_de_solteiro",
+          "name": "Cobertor de solteiro",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 2
+          },
+          "ordem": 92
+        },
+        {
+          "kind": "item",
+          "key": "manta_para_sofa",
+          "name": "Manta para sofá",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 3
+          },
+          "ordem": 93
+        },
+        {
+          "kind": "item",
+          "key": "cortina_para_janela",
+          "name": "Cortina para janela",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 4
+          },
+          "ordem": 94
+        },
+        {
+          "kind": "item",
+          "key": "tapete_de_entrada",
+          "name": "Tapete de entrada",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 5
+          },
+          "ordem": 95
+        },
+        {
+          "kind": "item",
+          "key": "capacho_de_borracha",
+          "name": "Capacho de borracha",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 6
+          },
+          "ordem": 96
+        },
+        {
+          "kind": "item",
+          "key": "cesto_para_roupas",
+          "name": "Cesto para roupas",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 7
+          },
+          "ordem": 97
+        },
+        {
+          "kind": "item",
+          "key": "pacote_de_cabides_plasticos",
+          "name": "Pacote de cabides plásticos",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 8
+          },
+          "ordem": 98
+        },
+        {
+          "kind": "item",
+          "key": "varal_de_chao_dobravel",
+          "name": "Varal de chão dobrável",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 9
+          },
+          "ordem": 99
+        },
+        {
+          "kind": "item",
+          "key": "pacote_de_pregadores_de_roupa",
+          "name": "Pacote de pregadores de roupa",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 10
+          },
+          "ordem": 100
+        },
+        {
+          "kind": "item",
+          "key": "tabua_de_passar_roupa",
+          "name": "Tábua de passar roupa",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 11
+          },
+          "ordem": 101
+        },
+        {
+          "kind": "item",
+          "key": "capa_para_tabua_de_passar",
+          "name": "Capa para tábua de passar",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 12
+          },
+          "ordem": 102
+        },
+        {
+          "kind": "item",
+          "key": "pano_de_microfibra_para_limpeza",
+          "name": "Pano de microfibra para limpeza",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 13
+          },
+          "ordem": 103
+        },
+        {
+          "kind": "item",
+          "key": "caixa_organizadora_plastica",
+          "name": "Caixa organizadora plástica",
+          "category": "Casa, organização e lavanderia",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto doméstico para organização, descanso, conservação e tarefas rotineiras de lavanderia.",
+            "subcategoria": "Casa, organização e lavanderia",
+            "ordem": 14
+          },
+          "ordem": 104
+        },
+        {
+          "kind": "item",
+          "key": "shampoo_de_uso_diario",
+          "name": "Shampoo de uso diário",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 0
+          },
+          "ordem": 105
+        },
+        {
+          "kind": "item",
+          "key": "condicionador_capilar",
+          "name": "Condicionador capilar",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 1
+          },
+          "ordem": 106
+        },
+        {
+          "kind": "item",
+          "key": "desodorante_aerosol",
+          "name": "Desodorante aerosol",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 2
+          },
+          "ordem": 107
+        },
+        {
+          "kind": "item",
+          "key": "locao_hidratante_corporal",
+          "name": "Loção hidratante corporal",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 3
+          },
+          "ordem": 108
+        },
+        {
+          "kind": "item",
+          "key": "protetor_solar",
+          "name": "Protetor solar",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 4
+          },
+          "ordem": 109
+        },
+        {
+          "kind": "item",
+          "key": "aparelho_de_barbear_descartavel",
+          "name": "Aparelho de barbear descartável",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 5
+          },
+          "ordem": 110
+        },
+        {
+          "kind": "item",
+          "key": "creme_de_barbear",
+          "name": "Creme de barbear",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 6
+          },
+          "ordem": 111
+        },
+        {
+          "kind": "item",
+          "key": "escova_de_cabelo",
+          "name": "Escova de cabelo",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 7
+          },
+          "ordem": 112
+        },
+        {
+          "kind": "item",
+          "key": "pente_de_cabelo",
+          "name": "Pente de cabelo",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 8
+          },
+          "ordem": 113
+        },
+        {
+          "kind": "item",
+          "key": "cortador_de_unhas",
+          "name": "Cortador de unhas",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 9
+          },
+          "ordem": 114
+        },
+        {
+          "kind": "item",
+          "key": "tesoura_de_unhas",
+          "name": "Tesoura de unhas",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 10
+          },
+          "ordem": 115
+        },
+        {
+          "kind": "item",
+          "key": "hastes_flexiveis_de_algodao",
+          "name": "Hastes flexíveis de algodão",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 11
+          },
+          "ordem": 116
+        },
+        {
+          "kind": "item",
+          "key": "algodao_em_bolas",
+          "name": "Algodão em bolas",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 12
+          },
+          "ordem": 117
+        },
+        {
+          "kind": "item",
+          "key": "fio_dental",
+          "name": "Fio dental",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 13
+          },
+          "ordem": 118
+        },
+        {
+          "kind": "item",
+          "key": "perfume_pessoal",
+          "name": "Perfume pessoal",
+          "category": "Higiene e cuidados pessoais",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Produto ou utensílio de higiene e cuidado pessoal, utilizado conforme indicação e condição individual.",
+            "subcategoria": "Higiene e cuidados pessoais",
+            "ordem": 14
+          },
+          "ordem": 119
+        },
+        {
+          "kind": "item",
+          "key": "baralho_tradicional",
+          "name": "Baralho tradicional",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 0
+          },
+          "ordem": 120
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_domino",
+          "name": "Jogo de dominó",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 1
+          },
+          "ordem": 121
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_xadrez",
+          "name": "Jogo de xadrez",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 2
+          },
+          "ordem": 122
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_damas",
+          "name": "Jogo de damas",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 3
+          },
+          "ordem": 123
+        },
+        {
+          "kind": "item",
+          "key": "quebra_cabeca_de_500_pecas",
+          "name": "Quebra-cabeça de 500 peças",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 4
+          },
+          "ordem": 124
+        },
+        {
+          "kind": "item",
+          "key": "cubo_magico",
+          "name": "Cubo mágico",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 5
+          },
+          "ordem": 125
+        },
+        {
+          "kind": "item",
+          "key": "jogo_de_tabuleiro_familiar",
+          "name": "Jogo de tabuleiro familiar",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 6
+          },
+          "ordem": 126
+        },
+        {
+          "kind": "item",
+          "key": "livro_de_ficcao_de_bolso",
+          "name": "Livro de ficção de bolso",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 7
+          },
+          "ordem": 127
+        },
+        {
+          "kind": "item",
+          "key": "revista_de_passatempo",
+          "name": "Revista de passatempo",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 8
+          },
+          "ordem": 128
+        },
+        {
+          "kind": "item",
+          "key": "caderno_de_desenho",
+          "name": "Caderno de desenho",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 9
+          },
+          "ordem": 129
+        },
+        {
+          "kind": "item",
+          "key": "patins_recreativos",
+          "name": "Patins recreativos",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 10
+          },
+          "ordem": 130
+        },
+        {
+          "kind": "item",
+          "key": "skate_recreativo",
+          "name": "Skate recreativo",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 11
+          },
+          "ordem": 131
+        },
+        {
+          "kind": "item",
+          "key": "vara_de_pesca_recreativa",
+          "name": "Vara de pesca recreativa",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 12
+          },
+          "ordem": 132
+        },
+        {
+          "kind": "item",
+          "key": "carretilha_de_pesca",
+          "name": "Carretilha de pesca",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 13
+          },
+          "ordem": 133
+        },
+        {
+          "kind": "item",
+          "key": "par_de_raquetes_de_badminton",
+          "name": "Par de raquetes de badminton",
+          "category": "Lazer, jogos e passatempos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Artigo de lazer, jogo ou passatempo para atividades recreativas individuais ou coletivas.",
+            "subcategoria": "Lazer, jogos e passatempos",
+            "ordem": 14
+          },
+          "ordem": 134
+        },
+        {
+          "kind": "item",
+          "key": "cadeado_tipo_u_para_bicicleta",
+          "name": "Cadeado tipo U para bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 0
+          },
+          "ordem": 135
+        },
+        {
+          "kind": "item",
+          "key": "cadeado_de_corrente_para_bicicleta",
+          "name": "Cadeado de corrente para bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 1
+          },
+          "ordem": 136
+        },
+        {
+          "kind": "item",
+          "key": "bomba_manual_para_pneus_de_bicicleta",
+          "name": "Bomba manual para pneus de bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 2
+          },
+          "ordem": 137
+        },
+        {
+          "kind": "item",
+          "key": "kit_de_reparo_para_camara_de_bicicleta",
+          "name": "Kit de reparo para câmara de bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 3
+          },
+          "ordem": 138
+        },
+        {
+          "kind": "item",
+          "key": "campainha_para_bicicleta",
+          "name": "Campainha para bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 4
+          },
+          "ordem": 139
+        },
+        {
+          "kind": "item",
+          "key": "luz_traseira_recarregavel_para_bicicleta",
+          "name": "Luz traseira recarregável para bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 5
+          },
+          "ordem": 140
+        },
+        {
+          "kind": "item",
+          "key": "espelho_retrovisor_para_bicicleta",
+          "name": "Espelho retrovisor para bicicleta",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 6
+          },
+          "ordem": 141
+        },
+        {
+          "kind": "item",
+          "key": "triangulo_de_sinalizacao_veicular",
+          "name": "Triângulo de sinalização veicular",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 7
+          },
+          "ordem": 142
+        },
+        {
+          "kind": "item",
+          "key": "cabo_auxiliar_de_partida_para_automovel",
+          "name": "Cabo auxiliar de partida para automóvel",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 8
+          },
+          "ordem": 143
+        },
+        {
+          "kind": "item",
+          "key": "compressor_de_ar_portatil_para_pneus",
+          "name": "Compressor de ar portátil para pneus",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 9
+          },
+          "ordem": 144
+        },
+        {
+          "kind": "item",
+          "key": "organizador_de_porta_malas",
+          "name": "Organizador de porta-malas",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 10
+          },
+          "ordem": 145
+        },
+        {
+          "kind": "item",
+          "key": "protetor_solar_para_para_brisa",
+          "name": "Protetor solar para para-brisa",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 11
+          },
+          "ordem": 146
+        },
+        {
+          "kind": "item",
+          "key": "almofada_de_pescoco_para_viagem",
+          "name": "Almofada de pescoço para viagem",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 12
+          },
+          "ordem": 147
+        },
+        {
+          "kind": "item",
+          "key": "balanca_portatil_para_bagagem",
+          "name": "Balança portátil para bagagem",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 13
+          },
+          "ordem": 148
+        },
+        {
+          "kind": "item",
+          "key": "cadeado_para_bagagem",
+          "name": "Cadeado para bagagem",
+          "category": "Mobilidade cotidiana e viagem",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Acessório de apoio à mobilidade, conservação de equipamentos e organização de deslocamentos ou viagens.",
+            "subcategoria": "Mobilidade cotidiana e viagem",
+            "ordem": 14
+          },
+          "ordem": 149
+        }
+      ]
+    }
+  ]
+}
