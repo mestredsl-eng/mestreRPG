@@ -242,7 +242,7 @@ try {
     // órfãos restritos aos NPCs DESTE lote (data.loteId) — NPCs de seed
     // avulsos não têm civil_records por desenho
     const orfaos = comDb((db) => tabelaExiste("civil_records")
-      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteId}%`).n
+      ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.id in (select character_id from npc_lote_itens where lote_id=?) and cr.id is null").get(campId, loteId).n
       : -1);
     t("zero NPC do lote sem civil_records (atomicidade por bloco)", orfaos === 0, `orfaos=${orfaos}`);
     // itens do lote: 5 linhas materializadas com characterId+civilRecordId
@@ -285,6 +285,21 @@ try {
     t("quantidade=0 → 4xx [prov]", rBad.status >= 400 && rBad.status < 500, String(rBad.status));
     const rJog = await LOTE("POST", "", { cookie: j1.cookie, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1 } });
     t("jogador gera lote → 403 [prov]", rJog.status === 403, String(rJog.status));
+    // contrato `3ea3b1ce`: perfil é CHAVE do catálogo NPC_PERFIS
+    // (cidadao|comerciante|autoridade), escopo fail-closed até vínculo
+    // canônico, perfilVersion deve casar com a versão do catálogo.
+    const rPerf = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "inexistente", quantidade: 1 } });
+    t("perfil fora do catálogo → 400 perfil_desconhecido", rPerf.status === 400 && /perfil_desconhecido/.test(JSON.stringify(rPerf.json)), `${rPerf.status} ${JSON.stringify(rPerf.json).slice(0, 120)}`);
+    const rEsc = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, escopo: { territorios: ["x"] } } });
+    t("escopo territorial → 400 escopo_nao_suportado (fail-closed)", rEsc.status === 400 && /escopo_nao_suportado/.test(JSON.stringify(rEsc.json)), `${rEsc.status} ${JSON.stringify(rEsc.json).slice(0, 120)}`);
+    const rVer = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, perfilVersion: 99 } });
+    t("perfilVersion incompatível → 4xx", rVer.status >= 400 && rVer.status < 500, `${rVer.status} ${JSON.stringify(rVer.json).slice(0, 120)}`);
+    // NPCs de lote agora têm ficha real (templateVersionId) — gate D8
+    // alcançável para perfis de ofício (P3-2 INTER resolvido)
+    const npcLote = tabelaExiste("npc_lote_itens")
+      ? comDb((db) => db.prepare("select ch.template_version_id, ch.status from npc_lote_itens i join characters ch on ch.id=i.character_id where i.lote_id=? and i.status_item='materializado' limit 1").get(loteId))
+      : null;
+    t("NPC de lote: ficha real (templateVersionId) + aprovada", !!npcLote?.template_version_id && npcLote?.status === "aprovada", JSON.stringify(npcLote));
   }
   // volume funcional: lote de 100 sem duplicar nem órfãos
   {
@@ -301,7 +316,7 @@ try {
       // NÃO violam contrato — name não é UNIQUE. A idempotência real é
       // por chaveItem/character_id, assertada abaixo.
       const orfaosVol = comDb((db) => tabelaExiste("civil_records")
-        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteVol}%`).n
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.id in (select character_id from npc_lote_itens where lote_id=?) and cr.id is null").get(campId, loteVol).n
         : -1);
       t("lote 100: zero órfãos de civil_records", orfaosVol === 0, `orfaos=${orfaosVol}`);
       // nomes: espaço 40×24=960 → colisões são esperadas (birthday) e NÃO
@@ -367,7 +382,7 @@ try {
         rFalha.status >= 400 || npcsFalha < npcsPreF + 6, `status=${rFalha.status} npcs=${npcsFalha - npcsPreF}`);
       // blocos anteriores permanecem íntegros; rollback só do bloco atual
       const orfaosF = comDb((db) => tabelaExiste("civil_records")
-        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.data like ? and cr.id is null").get(campId, `%${loteF}%`).n
+        ? db.prepare("select count(*) n from characters ch left join civil_records cr on cr.character_id=ch.id and cr.campaign_id=ch.campaign_id where ch.campaign_id=? and ch.is_npc=1 and ch.id in (select character_id from npc_lote_itens where lote_id=?) and cr.id is null").get(campId, loteF).n
         : -1);
       t("após falha: zero órfãos (rollback só do bloco)", orfaosF === 0, `orfaos=${orfaosF}`);
       // retomada: novo commit completa sem duplicar o já materializado
