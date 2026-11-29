@@ -351,21 +351,29 @@ try {
     JSON.stringify(tlValidar));
   // Dono 7260059292: evento LEGADO sem situacao no payload não pode ser
   // reclassificado pelo estado ATUAL do registro — o backfill reconstrói
-  // a situação em ordem cronológica do stream. Simula o legado removendo
-  // situacao de antes/depois do 1º civil.alterar (do titular, pendente).
+  // a situação em ordem cronológica do stream. P1-2 tornou a trilha
+  // append-only (UPDATE direto aborta) — o "legado" agora é um evento
+  // SINTÉTICO inserido (INSERT segue livre) na posição do 1º civil.alterar,
+  // com antes/depois SEM situacao — mesmo payload que o UPDATE simulava.
   const evLegado = comDb(BANCO, (db) => db.prepare(
-    "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at asc, rowid asc limit 1",
+    "select id, created_at from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at asc, rowid asc limit 1",
   ).get(campId, civilId)?.id);
   t("evento legado (1º civil.alterar do titular) localizado", !!evLegado, String(evLegado));
   if (evLegado) {
+    const legadoId = "legado-sem-situacao-411";
     const w4 = abrirDb(BANCO);
     try {
-      w4.prepare("update civil_registry_events set antes=json_remove(antes,'$.situacao'), depois=json_remove(depois,'$.situacao') where id=?").run(evLegado);
+      const ref = w4.prepare("select created_at from civil_registry_events where id=?").get(evLegado);
+      w4.prepare(
+        "insert into civil_registry_events (id,campaign_id,ator_id,character_id,acao,entidade,entidade_id,antes,depois,created_at) values (?,?,?,?,?,?,?,?,?,?)",
+      ).run(legadoId, campId, null, null, "civil.alterar", "civil_record", civilId,
+        JSON.stringify({ nomeSocial: "Legado Simulado" }), JSON.stringify({ nomeSocial: "Legado Simulado 2" }),
+        ref.created_at - 1); // imediatamente antes do 1º alterar real
     } finally { w4.close(); }
     const b4 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
     const linLegado = comDb(BANCO, (db) => db.prepare(
       "select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?",
-    ).get(campId, evLegado));
+    ).get(campId, legadoId));
     t("backfill temporal: edição pendente legada segue proposto/restrita (não promovida pelo estado atual)",
       b4.status === 0 && linLegado?.status_canonico === "proposto" && linLegado?.visibilidade === "restrita",
       JSON.stringify({ linLegado, stdout: b4.stdout?.slice(0, 160) }));
