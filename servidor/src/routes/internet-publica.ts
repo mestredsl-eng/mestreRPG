@@ -295,6 +295,10 @@ async function visivelParaLeitor(
 const queryPublicacoesSchema = z.object({
   tipo: z.enum(["noticia", "post_perfil", "anuncio", "classificado"]).optional(),
   origem: z.enum(["usuario", "sistema", "npc"]).optional(),
+  // #411: natureza editorial canônica (contrato Internet-viva) —
+  // filtro público; NULL (legado) só aparece sem filtro ou com
+  // valor explícito não-nulo nunca casa (eq exclui NULL corretamente).
+  natureza: z.enum(["fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao"]).optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 }).strict();
@@ -329,7 +333,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
 
   const query = queryPublicacoesSchema.safeParse(req.query);
   if (!query.success) { erroHttp(res, 400, "Parâmetros inválidos"); return; }
-  const { tipo, origem, cursor: cursorRaw, limit = 20 } = query.data;
+  const { tipo, origem, natureza, cursor: cursorRaw, limit = 20 } = query.data;
   const cursor = cursorRaw ? decodificarCursor(cursorRaw) : null;
   if (cursorRaw && !cursor) { erroHttp(res, 400, "Cursor inválido"); return; }
 
@@ -344,6 +348,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   ];
   if (tipo) conds.push(eq(internetPublicacoes.tipo, tipo));
   if (origem) conds.push(eq(internetPublicacoes.origem, origem));
+  if (natureza) conds.push(eq(internetPublicacoes.natureza, natureza));
   if (cursor) {
     conds.push(or(
       lt(internetPublicacoes.publicadoEm, cursor.createdAt),
@@ -386,7 +391,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       id: p.id, tipo: p.tipo, titulo: p.titulo,
       autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
         p.personagemId ? npcNomePorId.get(p.personagemId) ?? null : null),
-      origem: p.origem, visibilidade: p.visibilidade,
+      origem: p.origem, natureza: p.natureza, visibilidade: p.visibilidade,
       publicadoEm: p.publicadoEm, expiresAt: p.expiresAt, atualizadoEm: p.updatedAt,
     })),
     cursor: proximoCursor,
@@ -502,7 +507,7 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     publicacao: {
       id: pub.id, tipo: pub.tipo, titulo: pub.titulo, corpo: pub.corpo,
       formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
-      autorModo: pub.autorModo, origem: pub.origem,
+      autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
       autor: autorPublico(pub, conta, npcAutor?.name ?? null),
       personagemId: pub.personagemId,
       publicadoEm: pub.publicadoEm, expiresAt: pub.expiresAt, expirado, views,

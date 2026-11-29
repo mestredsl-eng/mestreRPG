@@ -115,6 +115,8 @@ try {
   t("esquema proibido → esquema_nao_permitido", r.ok === false && r.codigo === "esquema_nao_permitido", JSON.stringify(r));
   r = await pub({ campaignId: campId, characterId: npcJor, titulo: "T", corpo: "# Título proibido", fonteRef: "f1" });
   t("heading fora do subconjunto → heading_fora_do_subconjunto", r.ok === false && r.codigo === "heading_fora_do_subconjunto", JSON.stringify(r));
+  r = await pub({ campaignId: campId, characterId: npcJor, natureza: "fato", titulo: "T", corpo: "x", fonteRef: "f1" });
+  t("natureza fora do MVP (fato) → natureza_invalida", r.ok === false && r.codigo === "natureza_invalida", JSON.stringify(r));
 
   sec("Elegibilidade do ator NPC");
   r = await pub({ campaignId: campId, characterId: pjJor, titulo: "T", corpo: "corpo", fonteRef: "f1" });
@@ -132,8 +134,9 @@ try {
   const pubNoticia = r.publicacaoId;
   {
     const db = abrirDb(BANCO);
-    const row = db.prepare("select origem,status,tipo,autor_conta_id,personagem_id,fonte_ref,publicado_em from internet_publicacoes where id=?").get(pubNoticia);
+    const row = db.prepare("select origem,status,tipo,natureza,autor_conta_id,personagem_id,fonte_ref,publicado_em from internet_publicacoes where id=?").get(pubNoticia);
     t("linha: origem='npc', status='publicado'", row?.origem === "npc" && row?.status === "publicado", JSON.stringify(row));
+    t("linha: natureza='reportagem' persistida (não só audit)", row?.natureza === "reportagem", String(row?.natureza));
     t("linha: autorContaId NULL + personagemId do NPC", row?.autor_conta_id === null && row?.personagem_id === npcJor, JSON.stringify(row));
     t("linha: fonteRef prefixada npc:<char>:", String(row?.fonte_ref).startsWith(`npc:${npcJor}:`), String(row?.fonte_ref));
     const audit = db.prepare("select action, actor_id, detail from audit_logs where action='internet.publicacao_npc'").get();
@@ -163,8 +166,8 @@ try {
   t("cargo 'vice' (reservado) NÃO autoriza porta-voz", r.ok === false && r.codigo === "vinculo_oficial_obrigatorio", JSON.stringify(r));
   {
     const db = abrirDb(BANCO);
-    const row = db.prepare("select origem,personagem_id from internet_publicacoes where id=?").get(pubComunicado);
-    t("comunicado gravado como origem='npc'", row?.origem === "npc" && row?.personagem_id === npcCom, JSON.stringify(row));
+    const row = db.prepare("select origem,natureza,personagem_id from internet_publicacoes where id=?").get(pubComunicado);
+    t("comunicado gravado como origem='npc' + natureza='comunicado'", row?.origem === "npc" && row?.natureza === "comunicado" && row?.personagem_id === npcCom, JSON.stringify(row));
     db.close();
   }
 
@@ -188,10 +191,14 @@ try {
   t("feed NÃO vaza ids internos do autor", itemN && !("autorContaId" in itemN) && !("accountId" in (itemN.autor ?? {})), JSON.stringify(itemN?.autor));
   const itemC = feed.json?.publicacoes?.find((p) => p.id === pubComunicado);
   t("comunicado NPC também no feed com autoria npc", itemC?.autor?.modo === "npc" && itemC?.autor?.nome === "Voz do Povo", JSON.stringify(itemC?.autor));
+  t("feed expõe natureza (reportagem×comunicado distinguíveis)", itemN?.natureza === "reportagem" && itemC?.natureza === "comunicado", `${itemN?.natureza}/${itemC?.natureza}`);
+  const feedCom = await R("GET", "/internet/publicacoes?tipo=noticia&natureza=comunicado", { cookie: j1.cookie });
+  t("filtro ?natureza=comunicado isola comunicados", feedCom.json?.publicacoes?.length === 1 && feedCom.json.publicacoes[0].id === pubComunicado, JSON.stringify(feedCom.json).slice(0, 160));
 
   const det = await R("GET", `/internet/publicacoes/${pubNoticia}`, { cookie: j1.cookie });
   const detPub = det.json?.publicacao ?? det.json;
   t("detalhe: autoria npc + personagemId", det.status === 200 && detPub?.autor?.modo === "npc" && detPub?.personagemId === npcJor, JSON.stringify(det.json).slice(0, 200));
+  t("detalhe expõe natureza='reportagem'", detPub?.natureza === "reportagem", String(detPub?.natureza));
 
   sec("Guardas de escrita — NPC imutável por rotas humanas");
   const patch = await R("PATCH", `/internet/publicacoes/${pubNoticia}`, { cookie: j1.cookie, body: { titulo: "hackeado" } });

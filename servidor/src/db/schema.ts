@@ -984,6 +984,10 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   // "mesmo anônimo" num reexport sem reidentificar (A3/A18).
   autorAnonRef: text("autor_anon_ref"),
   origem: text("origem").notNull().default("usuario"), // usuario|sistema|importado|npc (#411: NPC sem conta)
+  // #411 (Dono adjudicação): natureza editorial CANÔNICA do contrato
+  // Internet-viva — fato|reportagem|comunicado|opiniao|rumor|correcao.
+  // NULL = legado/anterior ao campo (sem backfill especulativo).
+  natureza: text("natureza"),
   fonteRef: text("fonte_ref"),
   personagemId: text("personagem_id").references(() => characters.id),
   publicadoEm: integer("publicado_em", { mode: "timestamp_ms" }),

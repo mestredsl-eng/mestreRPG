@@ -21,12 +21,19 @@ import { ehJornalistaD8 } from "./jornalista.js";
 
 const db = getDb();
 
-export type NaturezaPublicacaoNpc = "noticia" | "comunicado";
+// Natureza editorial canônica do contrato Internet-viva (Dono
+// adjudicação): domínio completo aberto, mas o MVP do executor só
+// produz 'reportagem' (notícia) e 'comunicado' (órgão).
+export const NATUREZAS_PUBLICACAO = [
+  "fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao",
+] as const;
+export type NaturezaPublicacao = (typeof NATUREZAS_PUBLICACAO)[number];
+export type NaturezaPublicacaoNpc = "reportagem" | "comunicado";
 
 export interface PublicacaoNpcInput {
   campaignId: string;
   characterId: string;          // personagem NPC autor (is_npc=1)
-  natureza?: NaturezaPublicacaoNpc; // default 'noticia'
+  natureza?: NaturezaPublicacaoNpc; // default 'reportagem'
   titulo: string;
   corpo: string;
   fonteRef: string;             // proveniência obrigatória (ex.: 'npc_pauta:…', 'civil_event:…')
@@ -73,7 +80,10 @@ async function vinculoOficialAtivo(cid: string, characterId: string, orgaoId?: s
  *  (o executor deduplica por npc_pautas.eventoRef antes de chamar). */
 export async function publicarComoNpc(input: PublicacaoNpcInput): Promise<ResultadoPublicacaoNpc> {
   const { campaignId: cid, characterId } = input;
-  const natureza = input.natureza ?? "noticia";
+  const natureza = input.natureza ?? "reportagem";
+  if (natureza !== "reportagem" && natureza !== "comunicado") {
+    return { ok: false, codigo: "natureza_invalida" };
+  }
   const titulo = input.titulo?.trim();
   const corpo = input.corpo ?? "";
   const fonteRef = input.fonteRef?.trim();
@@ -92,9 +102,9 @@ export async function publicarComoNpc(input: PublicacaoNpcInput): Promise<Result
     return { ok: false, codigo: "npc_nao_aprovado" };
   }
 
-  // gate de ofício — notícia exige profissão canônica; comunicado exige
-  // mandato oficial ativo (porta-voz). Sem flags paralelas.
-  if (natureza === "noticia") {
+  // gate de ofício — reportagem exige profissão canônica; comunicado
+  // exige mandato oficial ativo (porta-voz). Sem flags paralelas.
+  if (natureza === "reportagem") {
     if (!(await ehJornalistaD8(cid, characterId))) {
       return { ok: false, codigo: "profissao_jornalista_obrigatoria" };
     }
@@ -118,7 +128,7 @@ export async function publicarComoNpc(input: PublicacaoNpcInput): Promise<Result
       titulo, corpo, formato: "markdown-subset",
       status: "publicado", visibilidade: "campanha",
       autorModo: "identificado", pseudoNome: null,
-      autorContaId: null, origem: "npc",
+      autorContaId: null, origem: "npc", natureza,
       fonteRef: `npc:${characterId}:${fonteRef}`,
       personagemId: characterId,
       publicadoEm: agora, expiresAt: null,
