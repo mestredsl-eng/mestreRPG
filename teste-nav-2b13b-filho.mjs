@@ -73,7 +73,7 @@ try {
 
   // ---------- Bloco A — CRUD lugares ----------
   sec("A — CRUD de lugares (NAV-01/02/04/19/20)");
-  let r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "orgao", organId: orgPol, territoryId: terr, nome: "Posto Policial", publico: true } });
+  let r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "orgao", organId: orgPol, territoryId: terr, nome: "Posto Policial", acesso: "livre" } });
   t("NAV-01 lugar tipo órgão → 201", r.status === 201 || r.status === 200, String(r.status));
   const lugOrg = ids(r, "lugar", "place");
   { const db = abrirDb(BANCO);
@@ -81,20 +81,22 @@ try {
     db.close();
     t("NAV-01 órgão não duplicado", orgAntes === 1, `n=${orgAntes}`); }
 
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Praca Central NAV", territoryId: terr, publico: true } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Praca Central NAV", territoryId: terr, acesso: "livre" } });
   t("NAV-02 POI independente → 201", r.status === 201 || r.status === 200, String(r.status));
   const lugPraca = ids(r, "lugar", "place");
 
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Porão Secreto NAV", publico: false } });
+  // rev3: `publico` deixou de existir — lugar "privado" = `acesso` restrito
+  // mas VISÍVEL no mapa p/ toda a campanha; `data` interno é mestre-only.
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Porão Secreto NAV", acesso: "restrito", data: { notas: "esconderijo do mestre", moradores: [" Fulano "], rotinas: "troca de turno 22h" } } });
   const lugOculto = ids(r, "lugar", "place");
-  t("lugar privado criado", !!lugOculto, JSON.stringify(r.json).slice(0, 120));
+  t("lugar acesso=restrito criado", !!lugOculto, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   // NAV-19 coordenadas
   r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Coord parcial", posX: 0.5 } });
   t("NAV-19 posX sem posY → 400", r.status === 400, String(r.status));
   r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Coord fora", posX: 1.2, posY: 0.3 } });
   t("NAV-19 coords fora de [0,1] → 400", r.status === 400, String(r.status));
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Sem coord", posX: null, posY: null, publico: true } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Sem coord", posX: null, posY: null, acesso: "livre" } });
   t("NAV-19 ambas null → 201", r.status === 201 || r.status === 200, String(r.status));
   const lugSemCoord = ids(r, "lugar", "place");
 
@@ -126,9 +128,9 @@ try {
   t("NAV-16 espectador detalhe privado → 200 sem dados internos", r.status === 200 && !/notas|moradores|ocupantes/i.test(JSON.stringify(r.json ?? {})), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   // escrita lugares: só mestre
-  r = await R("POST", "/lugares", { cookie: j1.cookie, body: { tipo: "poi", nome: "Lugar do jogador", publico: true } });
+  r = await R("POST", "/lugares", { cookie: j1.cookie, body: { tipo: "poi", nome: "Lugar do jogador", acesso: "livre" } });
   t("escrita lugar jogador → 403", r.status === 403, String(r.status));
-  r = await R("POST", "/lugares", { cookie: cookieEsp, body: { tipo: "poi", nome: "Lugar esp", publico: true } });
+  r = await R("POST", "/lugares", { cookie: cookieEsp, body: { tipo: "poi", nome: "Lugar esp", acesso: "livre" } });
   t("escrita lugar espectador → 403", r.status === 403, String(r.status));
 
   // ---------- Bloco A2 — visibilidade ≠ autorização de entrada ----------
@@ -136,15 +138,18 @@ try {
   // acesso (livre|condicionado|restrito) e a hierarquia de áreas são
   // avaliadas no DESTINO, nunca herdadas do prédio inteiro.
   sec("A2 — acesso e hierarquia (Dono 7251254289)");
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Bar Privado NAV", privado: true, regraAcesso: "condicionado", requisitosEntrada: "maior de idade" , publico: false } });
+  // rev3 canônico: `acesso` ∈ livre|condicionado|restrito; `parentId`
+  // self-ref p/ hierarquia; `data.acessoRegra` é texto PÚBLICO;
+  // `data` restante é mestre-only.
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Bar Privado NAV", acesso: "condicionado", data: { acessoRegra: "somente maiores de 18h", notas: "código da senha: 7741" } } });
   const lugBar = ids(r, "lugar", "place");
   t("bar privado criado", !!lugBar, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "residencia", nome: "Casa Restrita NAV", regraAcesso: "restrito", publico: false } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "residencia", nome: "Casa Restrita NAV", acesso: "restrito" } });
   const lugCasa = ids(r, "lugar", "place");
   t("residência restrita criada", !!lugCasa, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "predio", nome: "Edificio NAV", regraAcesso: "livre", publico: false } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "predio", nome: "Edificio NAV", acesso: "livre" } });
   const lugPredio = ids(r, "lugar", "place");
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "unidade", nome: "Apto 302 NAV", unidadeDe: lugPredio, regraAcesso: "restrito", publico: false } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "unidade", nome: "Apto 302 NAV", parentId: lugPredio, acesso: "restrito" } });
   const lugUnidade = ids(r, "lugar", "place");
   t("prédio + unidade restrita criados", !!(lugPredio && lugUnidade), `predio=${lugPredio} unidade=${lugUnidade}`);
 
@@ -157,24 +162,56 @@ try {
     t(`NAV-26 ${rot} visível p/ jogador (lista+detalhe)`, (lj.json?.lugares ?? lj.json?.places ?? []).some((l) => l.id === lug) && dj.status === 200, `lista=${(lj.json?.lugares ?? lj.json?.places ?? []).length} det=${dj.status}`);
     t(`NAV-26 ${rot} visível p/ espectador`, (le.json?.lugares ?? le.json?.places ?? []).some((l) => l.id === lug), `n=${(le.json?.lugares ?? le.json?.places ?? []).length}`);
   }
-  // regra de acesso declarada no lugar (campo canônico — TG definirá nome;
-  // aceito qualquer um dos sinônimos do contrato)
+  // rev3 TM-20: projeção pública = id/nome/tipo/territoryId/parentId/
+  // acesso/posX/posY/mapaFileId(arquivoVisivel)/createdAt. `data` interno
+  // (notas, senha, moradores, rotinas) NUNCA vaza p/ jogador/espectador;
+  // `acessoRegra` É pública (informação do portão).
   if (lugBar) {
     const dj = await R("GET", `/lugares/${lugBar}`, { cookie: j1.cookie });
     const blob = JSON.stringify(dj.json ?? {});
-    t("NAV-26 bar expõe regra de acesso", /condicionado|regraAcesso|acesso|requisitosEntrada/i.test(blob), blob.slice(0, 200));
+    t("NAV-26 acesso=condicionado exposto", /"acesso"\s*:\s*"condicionado"/.test(blob), blob.slice(0, 200));
+    t("NAV-26 acessoRegra pública presente", blob.includes("somente maiores de 18h"), blob.slice(0, 200));
+    t("NAV-26 data interno NÃO vaza (senha/notas)", !blob.includes("7741") && !blob.includes("esconderijo"), blob.slice(0, 200));
+    const dm = await R("GET", `/lugares/${lugBar}`, { cookie: cookieMestre });
+    t("NAV-26 mestre vê data interno", JSON.stringify(dm.json ?? {}).includes("7741"), JSON.stringify(dm.json).slice(0, 160));
   }
-  // entrada: jogador tenta "entrar" em lugar restrito sem autorização.
-  // endpoint canônico ainda não fixado pelo TG — sonda tolerante:
-  // se existir ação de entrada, deve negar; se o lugar for apenas
-  // referência geográfica, o assert de regra acima já cobre o MVP.
+
+  // NAV-25 hierarquia: parentId inválido/ciclo/cross-campaign → 400
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "unidade", nome: "Orfã NAV", parentId: crypto.randomUUID(), acesso: "livre" } });
+  t("NAV-25 parentId inexistente → 400/404", [400, 404].includes(r.status), String(r.status));
+  if (lugPredio && lugUnidade) {
+    r = await R("PATCH", `/lugares/${lugPredio}`, { cookie: cookieMestre, body: { parentId: lugUnidade } });
+    t("NAV-25 ciclo parentId A→B→A → 400", r.status === 400, String(r.status));
+  }
+  // unidade restrita dentro de prédio livre: acesso próprio, não herdado
+  if (lugUnidade) {
+    const dj = await R("GET", `/lugares/${lugUnidade}`, { cookie: j1.cookie });
+    const blob = JSON.stringify(dj.json ?? {});
+    t("NAV-25 unidade visível com acesso próprio restrito", dj.status === 200 && /"acesso"\s*:\s*"restrito"/.test(blob) && /parentId/.test(blob), `${dj.status} ${blob.slice(0, 200)}`);
+  }
+  // acesso inválido no body → rejeitado (zod strict)
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Acesso inválido", acesso: "secreto" } });
+  t("NAV-25 acesso fora do enum → 400", r.status === 400, String(r.status));
+
+  // entrada: rev3 — pedido a lugar restrito é criado normalmente;
+  // o `acesso` do destino é informação p/ decisão do mestre e grava
+  // snapshot `acessoDestino` no travel_request. NPC-guarda = refinamento.
   if (lugCasa) {
-    const cand = await Promise.all([
-      R("POST", `/lugares/${lugCasa}/entrar`, { cookie: j1.cookie, body: {} }),
-      R("POST", `/lugares/${lugCasa}/acesso`, { cookie: j1.cookie, body: {} }),
-    ]);
-    const negou = cand.every((x) => x.status === 404 || x.status === 405 || x.status >= 400);
-    t("NAV-26 entrada em residência restrita negada/sem rota solta", negou, cand.map((x) => x.status).join(","));
+    // char dedicado p/ não sujar o estado dos blocos seguintes
+    // (charJ1 precisa seguir "sem local" p/ o vetor NAV-05)
+    const charNav26 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Nav26 FILHO" } })).json?.personagem?.id;
+    await R("POST", `/personagens/${charNav26}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+    r = await R("POST", `/personagens/${charNav26}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugCasa, modo: "caminhada" } });
+    // pode já haver pedido pendente — 409 também é aceitável;
+    // o que NÃO pode é nascer "autorizado/concluído"
+    const blob = JSON.stringify(r.json ?? {});
+    t("NAV-26 pedido p/ lugar restrito não nasce autorizado", r.status === 409 || !/"status"\s*:\s*"(autorizado|concluido|concluído)"/.test(blob), `${r.status} ${blob.slice(0, 140)}`);
+    const did = ids(r, "deslocamento", "travelRequest", "request");
+    if (did) {
+      const row = q1("select data, modo from travel_requests where id=?", did);
+      const blobT = JSON.stringify(row ?? {});
+      t("NAV-26 travel_request grava acessoDestino snapshot", /restrito|acessoDestino/i.test(blobT), blobT.slice(0, 160));
+    }
   }
 
   // ---------- Bloco B — localização / fixação ----------
@@ -212,7 +249,7 @@ try {
   // ---------- Bloco C — deslocamentos ----------
   sec("C — deslocamentos (NAV-03/06/07/08/11/12/13/14/16)");
   // novo lugar público destino
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Terminal NAV", territoryId: terr, publico: true } });
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Terminal NAV", territoryId: terr, acesso: "livre" } });
   const lugTerminal = ids(r, "lugar", "place");
 
   // NAV-03/11 caminhada sem gate Internet
@@ -342,12 +379,12 @@ try {
     const orgB = (await req(BASE, "POST", `/campaigns/${camp2Id}/orgaos`, { cookie: cookieMestre, body: { nome: "Orgao B", tipo: "outro" } })).json?.orgao?.id;
     const charB = (await req(BASE, "POST", `/campaigns/${camp2Id}/characters`, { cookie: j1.cookie, body: { name: "Char B NAV" } })).json?.personagem?.id;
     // lugar na campanha B
-    const lugB = (await req(BASE, "POST", `/campaigns/${camp2Id}/lugares`, { cookie: cookieMestre, body: { tipo: "poi", nome: "Lugar B", publico: true } })).json;
+    const lugB = (await req(BASE, "POST", `/campaigns/${camp2Id}/lugares`, { cookie: cookieMestre, body: { tipo: "poi", nome: "Lugar B", acesso: "livre" } })).json;
     const lugBId = lugB?.lugar?.id ?? lugB?.place?.id ?? lugB?.id;
     // refs cruzadas como M da A
-    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "orgao", organId: orgB, nome: "Ref cruzada org", publico: true } });
+    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "orgao", organId: orgB, nome: "Ref cruzada org", acesso: "livre" } });
     t("NAV-17 organId de B → 4xx", r.status >= 400, String(r.status));
-    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Ref cruzada ter", territoryId: terrB, publico: true } });
+    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Ref cruzada ter", territoryId: terrB, acesso: "livre" } });
     t("NAV-17 territoryId de B → 4xx", r.status >= 400, String(r.status));
     if (lugBId) {
       r = await R("POST", `/personagens/${charJ5}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugBId, modo: "caminhada" } });
@@ -367,7 +404,7 @@ try {
     }
     db.close(); }
   for (const [k, fid] of Object.entries(fileIds)) {
-    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: `Mapa ${k}`, mapaFileId: fid, publico: true } });
+    r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: `Mapa ${k}`, mapaFileId: fid, acesso: "livre" } });
     const lid = ids(r, "lugar", "place");
     if (lid) {
       r = await R("GET", `/lugares/${lid}`, { cookie: j1.cookie });
