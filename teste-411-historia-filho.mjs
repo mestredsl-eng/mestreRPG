@@ -719,6 +719,19 @@ try {
       } else {
         t("comunicado com 2 vínculos ativos → rejeitado por ambiguidade", rc.status >= 400, `status=${rc.status}`);
         t("rejeição de ambiguidade não deixa publicação órfã", pubsAntes() === antesCom, `delta=${pubsAntes() - antesCom}`);
+        // com órgão explícito (intenção do chamador, revalidada na tx)
+        // o comunicado deve passar e persistir orgao_emissor_id
+        const rc2 = await publicarPauta(pauta5, { natureza: "comunicado", orgaoId: orgao2, titulo: "Comunicado orgao2" });
+        if (rc2.status < 300) {
+          const pid2 = rc2.json?.publicacao?.id ?? rc2.json?.publicacaoId ?? rc2.json?.id;
+          const row2 = tabelaExiste("internet_publicacoes")
+            ? comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pid2)) : null;
+          const emissor2 = row2 ? (row2.orgao_emissor_id ?? row2.orgao_id ?? row2.emissor_orgao_id ?? null) : null;
+          t("comunicado c/ órgão explícito → orgao_emissor_id=orgao2 persistido",
+            emissor2 === orgao2, `status=${rc2.status} emissor=${emissor2}`);
+        } else {
+          t("comunicado c/ orgaoId explícito válido → aceito", false, `status=${rc2.status} ${JSON.stringify(rc2.json).slice(0, 120)}`);
+        }
       }
     }
 
