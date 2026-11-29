@@ -118,7 +118,7 @@ try {
   ok("S12b.1. dez categorias mantêm quinze itens cada", distribuicaoS12.size === 10 && [...distribuicaoS12.values()].every((n) => n === 15));
   ok("S12b.2. categoria e subcategoria permanecem sincronizadas", itensS12.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
   ok("S12b.3. smartphones e acessórios comuns estão presentes", ["smartphone_basico_de_uso_diario","smartphone_intermediario","smartphone_avancado","carregador_usb_c_de_parede","fone_de_ouvido_bluetooth"].every((k) => itensS12.some((i) => i.key === k)));
-  ok("S12b.4. nomes do suplemento são únicos", new Set(itensS12.map((i) => i.name.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase())).size === 150);
+  ok("S12b.4. nomes do suplemento são únicos", new Set(itensS12.map((i) => i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase())).size === 150);
 
 
   // ---------- Pacote completo v2: 11 livros / 490 itens ----------
@@ -148,8 +148,8 @@ try {
   const suplementoXIIv3 = pacoteV3.livros.find((livro) => livro.titulo === envS12.livros[0].titulo);
   ok("S12c. pacote v3 tem doze livros e 640 itens", pacoteV3.livros.length === 12 && somaItensV3 === 640);
   ok("S12c.1. pacote v3 preserva os 150 itens do suplemento XII", !!suplementoXIIv3 && JSON.stringify(suplementoXIIv3.itens) === JSON.stringify(envS12.livros[0].itens));
-  const nomesAntigos = new Set(pacoteV2.livros.flatMap((l) => l.itens.map((i) => i.name.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
-  ok("S12c.2. itens novos não duplicam nomes antigos", itensS12.every((i) => !nomesAntigos.has(i.name.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
+  const nomesAntigos = new Set(pacoteV2.livros.flatMap((l) => l.itens.map((i) => i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
+  ok("S12c.2. itens novos não duplicam nomes antigos", itensS12.every((i) => !nomesAntigos.has(i.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())));
   r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV3);
   ok("S12d. prévia do pacote v3 passa no schema", r.status === 200 && r.json?.totalLivros === 12, "status=" + r.status);
   r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV3, decisoes: { decisoes: [] } });
