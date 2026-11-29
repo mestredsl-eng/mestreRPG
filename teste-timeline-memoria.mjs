@@ -182,7 +182,7 @@ try {
 
   // Ato orgânico sobre OUTRA pessoa não cria memória em NPC nenhum
   r = await R("POST", `/orgaos/${orgaoId}/membros`, {
-    cookie: cookieMestre, body: { characterId: pj1, cargo: "escrivão" },
+    cookie: cookieMestre, body: { characterId: pj1, membershipId: j1.membershipId, cargo: "escrivão" },
   });
   t("nomeação do PJ (não-NPC) no mesmo órgão → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
   for (const [i, npc] of nps.entries()) {
