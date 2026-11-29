@@ -1,10 +1,13 @@
 // TDD FILHO — F5a Motor de Procedimentos Públicos (#411, contrato TG
-// `7245946549`, migration 0053). Suíte escrita contra o CONTRATO antes
-// da implementação: baseline deve falhar (404) até o PAI entregar.
+// v1.2 canônico `7264334383` por adjudicação Dono `7264200443` §3,
+// migration 0062). Suíte escrita contra o CONTRATO antes da
+// implementação: baseline deve falhar (404) até o PAI entregar.
 // Vetores FILHO: escopo por papel, sigilo de campos `restrito`,
 // anti-duplicidade 409, ciclo protocolo→triagem→decisão, recurso
 // ligado, cancelar/anular auditado, NPC designado em posto vago,
-// cross-campaign e enumerstador.
+// cross-campaign, enumerstador, trilha `procedimento.*` em
+// civil_registry_events (append-only, snapshots sem dados do
+// requerente), taxa pendente sem ledger, projeção timeline.
 import crypto from "node:crypto";
 import { join } from "node:path";
 import {
@@ -227,26 +230,50 @@ try {
     r = await R("POST", `/pedidos/${pedido1}/anular`, { cookie: cookieMestre, body: {} });
     t("anular sem motivo → 400/422", [400, 422].includes(r.status), String(r.status));
 
-    // trilha: errata TG `7251903244` (adjudicação Dono `7251895836` §2) —
-    // atos de procedure_request vão para `civil_registry_events`
-    // (trilha append-only existente), NÃO para colunas novas de audit_logs.
+    // Trilha v1.2 canônica (TG `7264334383`, adjudicação Dono
+    // `7264200443` §3): trilha ÚNICA = civil_registry_events, acoes
+    // sob namespace `procedimento.*`, entidade='procedure_request',
+    // organId obrigatório, snapshots completos SEM dados do
+    // requerente, atorId=userId (NPC designado: characterId + atorId
+    // NULL), audit_logs SOMENTE segurança/infra, PROIBIDA tabela
+    // procedure_events ou coluna paralela de histórico.
     { const db = abrirDb(BANCO);
       const cols = db.prepare("select name from pragma_table_info('civil_registry_events')").all().map((x) => x.name);
-      const temEntidade = cols.some((c) => /entidade|entit/i.test(c));
-      const temAtor = cols.some((c) => /ator|actor|user|personagem/i.test(c));
       db.close();
-      t("civil_registry_events suporta entidade+ator", temEntidade && temAtor, cols.join(","));
+      t("civil_registry_events tem colunas do contrato (acao/entidade/entidade_id/organ_id/ator_id/character_id/antes/depois)",
+        ["acao","entidade","entidade_id","organ_id","ator_id","character_id","antes","depois"].every((c) => cols.includes(c)), cols.join(","));
+    }
+    // PROIBIÇÃO v1.2: sem tabela procedure_events nem coluna paralela
+    { const db = abrirDb(BANCO);
+      const tabs = db.prepare("select name from sqlite_master where type='table'").all().map((x) => x.name);
+      t("não existe tabela procedure_events (trilha paralela proibida)",
+        !tabs.some((n) => /procedure_events|procedure_event/i.test(n)), tabs.filter((n) => /proc/i.test(n)).join(","));
+      const colsPed = db.prepare("select name from pragma_table_info('procedure_requests')").all().map((x) => x.name);
+      t("procedure_requests sem coluna paralela de trilha",
+        !colsPed.some((n) => /historico|trilha|eventos|log/i.test(n)), colsPed.join(","));
+      db.close();
     }
     { const db = abrirDb(BANCO);
-      // atos do pedido1: abertura + decisão (tipos exatos conforme schema)
       const evs = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
-        .filter((e) => JSON.stringify(e).includes(pedido1) || JSON.stringify(e).includes(procId));
+        .filter((e) => e.entidade_id === pedido1 || e.entidade_id === pedido2 || JSON.stringify(e).includes(pedido1) || JSON.stringify(e).includes(pedido2));
       db.close();
-      t("civil_registry_events registra atos do pedido", evs.length > 0, `n=${evs.length} ${JSON.stringify(evs.slice(0, 2)).slice(0, 300)}`);
-      // origem do ator registrada (v1.1 decisão 5): membro|mestre|npc_designado
-      const blobEvs = JSON.stringify(evs);
-      t("trilha registra origem do ator", /membro|mestre|npc_designado/i.test(blobEvs), blobEvs.slice(0, 200));
-      // append-only: update E delete direto devem falhar
+      t("civil_registry_events registra atos do pedido", evs.length > 0, `n=${evs.length}`);
+      // namespace canônico procedimento.*
+      const acoesPed = new Set(evs.map((e) => String(e.acao)));
+      t("acoes sob namespace procedimento.*", [...acoesPed].every((a) => /^procedimento\./.test(a)) && acoesPed.size > 0, [...acoesPed].join("|"));
+      t("entidade='procedure_request' nos eventos", evs.every((e) => e.entidade === "procedure_request"), [...new Set(evs.map((e) => e.entidade))].join(","));
+      t("organ_id preenchido (órgão do procedimento obrigatório)", evs.every((e) => e.organ_id === orgao || e.organ_id), `org=${orgao}`);
+      // snapshots completos SEM dados do requerente: shape {status,
+      // protocolo, procedureId, characterId, motivo?, resultado?} —
+      // nunca 'dados', nunca valores declarados (renda 3200 etc.)
+      const blobSnap = JSON.stringify(evs.map((e) => ({ a: e.antes, d: e.depois })));
+      t("snapshots não vazam dados do requerente", !/rendaDeclarada|3200|1500/.test(blobSnap), blobSnap.slice(0, 240));
+      t("snapshots carregam shape de domínio (status/protocolo)", /status|protocolo/.test(blobSnap), blobSnap.slice(0, 200));
+      // ator: atos humanos têm ator_id (userId); nenhum evento com
+      // character_id de NPC designado aqui (será checado na seção NPC)
+      const comAtor = evs.filter((e) => e.ator_id || e.character_id);
+      t("eventos distinguem ator (ator_id/character_id)", comAtor.length === evs.length && evs.length > 0, `comAtor=${comAtor.length}/${evs.length}`);
+      // append-only real (#435): update E delete direto devem falhar
       let appendOk = true, appendMsg = "";
       { const db2 = abrirDb(BANCO);
         try { db2.prepare("update civil_registry_events set depois='x' where campaign_id=?").run(campId); appendOk = false; appendMsg = "update aceito"; }
@@ -255,27 +282,46 @@ try {
         catch (e) { appendMsg += " | delete: " + String(e).slice(0, 60); }
         db2.close(); }
       t("civil_registry_events append-only (update+delete rejeitados)", appendOk, appendMsg);
-      // QG-1 Q3: cobertura de TODOS os atos — abertura, triagem, decisão,
-      // recurso, cancelamento, anulação — nos eventos do escopo criado
+      // cobertura de TODOS os atos do ciclo (v1.2 §8 aceite):
+      // abrir, triagem, decidir, recorrer, cancelar, anular
       { const db2 = abrirDb(BANCO);
-        const todos = db2.prepare("select acao, entidade, entidade_id, ator_id, character_id from civil_registry_events where campaign_id=?").all(campId);
+        const todos = db2.prepare("select acao, entidade_id from civil_registry_events where campaign_id=?").all(campId);
         db2.close();
-        // universo de pedidos criados nesta suíte (mestre vê todos)
         const uni = await R("GET", "/pedidos", { cookie: cookieMestre });
-        const idsPedidos = new Set([pedido1, pedido2, aberto?.id, ...(uni.json?.pedidos ?? uni.json?.requests ?? []).map((p) => p.id)].filter(Boolean));
-        const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id) || idsPedidos.has(e.entidadeId) || JSON.stringify(e).includes(procId));
+        const idsPedidos = new Set([pedido1, pedido2, aberto?.id, recurso, ...(uni.json?.pedidos ?? uni.json?.requests ?? []).map((p) => p.id)].filter(Boolean));
+        const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id));
         const acoes = new Set(doEscopo.map((e) => String(e.acao)));
-        const cobre = (re) => [...acoes].some((a) => re.test(a));
-        t("trilha cobre abertura", cobre(/cria|abertura|abre|solicit/i), [...acoes].join("|"));
-        t("trilha cobre triagem", cobre(/triag/i), [...acoes].join("|"));
-        t("trilha cobre decisão", cobre(/decis|defer|INDEFER/i), [...acoes].join("|"));
-        t("trilha cobre recurso", cobre(/recurso/i), [...acoes].join("|"));
-        t("trilha cobre cancelamento", cobre(/cancel/i), [...acoes].join("|"));
-        t("trilha cobre anulação", cobre(/anul/i), [...acoes].join("|"));
-        // separação de ator: eventos do escopo têm ator_id ou character_id
-        // preenchidos conforme o papel (jogador/mestre/NPC)
-        const comAtor = doEscopo.filter((e) => e.ator_id || e.character_id);
-        t("eventos distinguem ator (ator_id/character_id)", comAtor.length === doEscopo.length && doEscopo.length > 0, `comAtor=${comAtor.length}/${doEscopo.length}`);
+        const cobre = (verbo) => acoes.has(`procedimento.${verbo}`) || [...acoes].some((a) => a.includes(verbo));
+        t("trilha cobre procedimento.abrir", cobre("abrir") || cobre("abre"), [...acoes].join("|"));
+        t("trilha cobre procedimento.triar", cobre("triar"), [...acoes].join("|"));
+        t("trilha cobre procedimento.decidir", cobre("decidir"), [...acoes].join("|"));
+        t("trilha cobre procedimento.recorrer", cobre("recorrer") || cobre("recurso"), [...acoes].join("|"));
+        t("trilha cobre procedimento.cancelar", cobre("cancelar"), [...acoes].join("|"));
+        t("trilha cobre procedimento.anular", cobre("anular"), [...acoes].join("|"));
+        // exatamente 1 evento por ato: nenhum par duplicado mesmo
+        // (acao,entidade_id) com created_at idêntico — tolerante a
+        // timestamps distintos; o contrato exige 1 evento por ato,
+        // então pares (acao,id) repetidos só se justifica por atos
+        // repetidos reais. Assert mínimo: sem duplicata exata.
+        const chaves = doEscopo.map((e) => `${e.acao}|${e.entidade_id}`);
+        const dups = chaves.filter((k, i) => chaves.indexOf(k) !== i);
+        t("sem evento duplicado exato por (acao,pedido)", dups.length === 0, dups.slice(0, 3).join(","));
+      }
+      // projeção timeline: todo insert em civil_registry_events
+      // projeta em campaign_timeline pelo hook existente (#431) —
+      // sem código novo. Atos procedimento.* devem aparecer com
+      // visibilidade publica|restrita e statusCanonico confirmado.
+      { const db2 = abrirDb(BANCO);
+        const colsT = db2.prepare("select name from pragma_table_info('campaign_timeline')").all().map((x) => x.name);
+        if (colsT.includes("fonte_tipo") && colsT.includes("fonte_id")) {
+          const fonteIds = new Set(evs.map((e) => e.id));
+          const tl = db2.prepare("select * from campaign_timeline where campaign_id=?").all(campId)
+            .filter((x) => fonteIds.has(x.fonte_id));
+          db2.close();
+          t("timeline projeta eventos procedimento.*", tl.length > 0, `n=${tl.length}`);
+          t("timeline visibilidade canonica (publica|restrita)",
+            tl.every((x) => ["publica", "restrita"].includes(x.visibilidade)), tl.map((x) => x.visibilidade).join(","));
+        } else { db2.close(); t("campaign_timeline existe p/ projeção", false, "schema ausente"); }
       }
       // audit_logs NÃO duplica atos de procedimento (sem entityType='procedure_request')
       let dup = 0;
@@ -309,14 +355,18 @@ try {
       t("NPC processa pedido (status avançou)", /deferido|indeferido|analise/.test(String(stNpc)), String(stNpc));
 
       // decisão do NPC é determinística e registrada em
-      // civil_registry_events com origem npc_designado (ator/origem)
+      // civil_registry_events: character_id do NPC + ator_id NULL
+      // (ato sem conta — precedente origem='npc' editorial, v1.2)
       {
         const db = abrirDb(BANCO);
         const evNpc = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
-          .filter((e) => JSON.stringify(e).includes(pedidoVago));
+          .filter((e) => e.entidade_id === pedidoVago || JSON.stringify(e).includes(pedidoVago));
         db.close();
         const blob = JSON.stringify(evNpc);
-        t("trilha do pedido NPC registra origem npc_designado", /npc_designado|npc/i.test(blob), blob.slice(0, 200) || "sem eventos");
+        t("trilha do pedido NPC registra ato (procedimento.*)", evNpc.length > 0 && /procedimento\./.test(blob), blob.slice(0, 200) || "sem eventos");
+        t("NPC designado: character_id=npc e ator_id NULL",
+          evNpc.length > 0 && evNpc.some((e) => e.character_id === npc && !e.ator_id),
+          evNpc.map((e) => `c=${e.character_id} a=${e.ator_id}`).join(" | ").slice(0, 200));
       }
 
       // v1.1 decisão 2: mestre pode abrir protocolo EM NOME de NPC (auditado)
@@ -325,6 +375,30 @@ try {
       t("mestre abre pedido em nome de NPC → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
     } else t("procedimento do órgão vago criado", false, "procVago null");
   } else t("seeds órgão vago + NPC", false, `orgao=${orgaoVago} npc=${npc}`);
+
+  sec("Taxa pendente — não movimenta ledger (v1.2 §4, gate FILHO)");
+  // taxaCents registra como pending SEM mover money_transactions
+  // (débito/crédito SUSPENSO até F6). Prova: contagem de
+  // money_transactions idêntica antes/depois de abrir pedido com taxa.
+  {
+    const procTaxa = (await R("POST", "/procedures", { cookie: cookieMestre, body: { ...procBody, organId: orgao, nome: "Proc Taxa F5a", taxaCents: 500 } })).json?.procedimento?.id ?? (await R("GET", "/procedures", { cookie: cookieMestre })).json?.procedimentos?.find((p) => p.nome === "Proc Taxa F5a")?.id;
+    t("procedimento com taxaCents criado", !!procTaxa);
+    if (procTaxa) {
+      const contaLedger = () => { const db = abrirDb(BANCO); const n = db.prepare("select count(*) n from money_transactions").get().n; db.close(); return n; };
+      const antesLedger = contaLedger();
+      r = await R("POST", `/procedures/${procTaxa}/pedidos`, { cookie: j2.cookie, body: { characterId: charJ2, dados: { nomeCivil: "Cidadao Dois F5a" } } });
+      const pedidoTaxa = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
+      t("pedido com taxa abre → 2xx", r.status >= 200 && r.status < 300, String(r.status));
+      const depoisLedger = contaLedger();
+      t("taxa pendente NÃO movimenta money_transactions", depoisLedger === antesLedger, `antes=${antesLedger} depois=${depoisLedger}`);
+      // se o pedido expõe taxaStatus/taxa, deve indicar pendente (não pago)
+      if (pedidoTaxa) {
+        r = await R("GET", `/pedidos/${pedidoTaxa}`, { cookie: j2.cookie });
+        const blobTaxa = JSON.stringify(r.json);
+        t("taxa registrada como pendente (não paga)", /pendente|pending/i.test(blobTaxa) || !/pago|paid/i.test(blobTaxa), blobTaxa.slice(0, 160));
+      }
+    }
+  }
 
   sec("Cross-campaign e enumerstador");
   if (camp2Id && procId) {
