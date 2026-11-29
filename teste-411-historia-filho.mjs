@@ -299,12 +299,21 @@ try {
     t("perfilVersion incompatível → 4xx", rVer.status >= 400 && rVer.status < 500, `${rVer.status} ${JSON.stringify(rVer.json).slice(0, 120)}`);
     const rBloco = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 1, blocoTamanho: 2 } });
     t("blocoTamanho fora de [10,1000] → 400 bloco_tamanho_invalido", rBloco.status === 400 && /bloco_tamanho_invalido/.test(JSON.stringify(rBloco.json)), `${rBloco.status} ${JSON.stringify(rBloco.json).slice(0, 120)}`);
+    // catálogo v4: só cidadao|profissional têm gerador real — os demais
+    // (comerciante/autoridade/…) estão em NPC_PERFIS_PLANEJADOS e DEVEM
+    // ser rejeitados como desconhecidos
+    const rCom = await LOTE("POST", "", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "comerciante", quantidade: 1 } });
+    t("perfil planejado (comerciante) → 400 perfil_desconhecido", rCom.status === 400 && /perfil_desconhecido/.test(JSON.stringify(rCom.json)), `${rCom.status} ${JSON.stringify(rCom.json).slice(0, 120)}`);
     // NPCs de lote agora têm ficha real (templateVersionId) — gate D8
     // alcançável para perfis de ofício (P3-2 INTER resolvido)
     const npcLote = tabelaExiste("npc_lote_itens")
-      ? comDb((db) => db.prepare("select ch.template_version_id, ch.status from npc_lote_itens i join characters ch on ch.id=i.character_id where i.lote_id=? and i.status_item='materializado' limit 1").get(loteId))
+      ? comDb((db) => db.prepare("select ch.template_version_id, ch.status, ch.data from npc_lote_itens i join characters ch on ch.id=i.character_id where i.lote_id=? and i.status_item='materializado' limit 1").get(loteId))
       : null;
     t("NPC de lote: ficha real (templateVersionId) + aprovada", !!npcLote?.template_version_id && npcLote?.status === "aprovada", JSON.stringify(npcLote));
+    // pipeline canônico de aprovação (Dono blocker): validarFicha →
+    // validarRegras → comSeloPontos — selo __pontos presente na ficha
+    const selo = npcLote?.data ? JSON.parse(npcLote.data)?.__pontos?.selo : null;
+    t("NPC de lote: selo de pontos aplicado (pipeline canônico)", !!selo?.em && !!selo?.autorId, JSON.stringify(selo));
   }
   // volume funcional: lote de 100 sem duplicar nem órfãos
   {
