@@ -176,6 +176,90 @@ try {
     }
   }
 
+  // ---------- A2. Classificação canônica + privacidade + paginação ----------
+  // Adjudicação TG 7259500815 (Dono 7259421940): civil.criar do
+  // titular nasce 'registro_pendente' → projeção 'proposto'+'restrita';
+  // promoção pendente→ativo é evento NOVO confirmado/publica; diff que
+  // toca dadosRestritos → 'restrita' mesmo confirmado; não-mestre nunca
+  // vê restrita; sentinelas de dadosRestritos não vazam; cursor opaco
+  // ocorrido_em DESC; memória 404 p/ não-NPC.
+  sec("A2. Classificação canônica — proposto/restrita/promoção/sentinela/página");
+  const tlMestre = async (q = "") => req(BASE, "GET", `/campaigns/${campId}/timeline${q}`, { cookie: cookieMestre });
+  const tlJogador = async (q = "") => req(BASE, "GET", `/campaigns/${campId}/timeline${q}`, { cookie: j1.cookie });
+  // auto-declaração do titular (j2) → registro_pendente
+  const regB = await R("POST", "/civil", { cookie: j2.cookie, body: { characterId: charB, nomeCivil: "Auto Declarado B", dadosRestritos: { telefone: "SENTINELA-FONE-777" } } });
+  const regIdB = regB.json?.registro?.id;
+  const evPendente = comDb((db) => db.prepare(
+    "select id from civil_registry_events where campaign_id=? and character_id=? and acao='civil.criar' order by created_at desc limit 1").get(campId, charB)?.id);
+  t("auto-declaração civil do titular criada", regB.status < 300 && !!(regIdB && evPendente), `status=${regB.status}`);
+  if (regIdB && evPendente) {
+    const tlAll = (await tlMestre()).json?.itens ?? [];
+    const rowPendente = tlAll.find((r) => r.fonteId === evPendente || r.fonte_id === evPendente);
+    t("declaração pendente → statusCanonico='proposto' + visibilidade='restrita'",
+      rowPendente?.statusCanonico === "proposto" && rowPendente?.visibilidade === "restrita",
+      JSON.stringify(rowPendente).slice(0, 200));
+    const tlJog = (await tlJogador()).json?.itens ?? [];
+    t("não-mestre NÃO vê evento restrito na timeline", !tlJog.some((r) => (r.fonteId ?? r.fonte_id) === evPendente), `n=${tlJog.length}`);
+    // promoção: mestre valida pendente→ativo = evento civil.alterar NOVO
+    const patchPromo = await R("PATCH", `/civil/${regIdB}`, { cookie: cookieMestre, body: { situacao: "ativo" } });
+    const evPromocao = comDb((db) => db.prepare(
+      "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at desc limit 1").get(campId, regIdB)?.id);
+    t("promoção pendente→ativo gera civil.alterar", patchPromo.status < 300 && !!evPromocao, `status=${patchPromo.status} ev=${evPromocao}`);
+    if (evPromocao) {
+      const tlAll2 = (await tlMestre()).json?.itens ?? [];
+      const rowProm = tlAll2.find((r) => (r.fonteId ?? r.fonte_id) === evPromocao);
+      t("promoção nasce evento NOVO confirmado/publica (história preservada)",
+        rowProm?.statusCanonico === "confirmado" && rowProm?.visibilidade === "publica",
+        JSON.stringify(rowProm).slice(0, 200));
+    }
+  }
+  // sentinela em dadosRestritos: alteração do titular que toca o
+  // subtree → projeção 'restrita'; conteúdo NUNCA aparece na resposta
+  const regIdA = civil.json?.registro?.id;
+  if (regIdA) {
+    const antes = await tlMestre();
+    const patchSent = await R("PATCH", `/civil/${regIdA}`, { cookie: cookieMestre, body: { dadosRestritos: { documento: "SENTINELA-DOC-000" } } });
+    t("PATCH dadosRestritos aceito", patchSent.status < 300, `status=${patchSent.status}`);
+    const tlM2 = await tlMestre();
+    const bodyM = JSON.stringify(tlM2.json ?? {});
+    t("sentinela NÃO vaza na resposta da timeline (mestre)", !bodyM.includes("SENTINELA"), "");
+    const tlJ2 = await tlJogador();
+    const bodyJ = JSON.stringify(tlJ2.json ?? {});
+    t("sentinela NÃO vaza na resposta da timeline (jogador)", !bodyJ.includes("SENTINELA"), "");
+    const itensJ = tlJ2.json?.itens ?? [];
+    t("jogador só recebe visibilidade='publica'", itensJ.every((r) => r.visibilidade === "publica" || r.visibilidade == null), `n=${itensJ.length}`);
+    // a linha do evento existe p/ mestre como 'restrita'
+    const rowRestrita = (tlM2.json?.itens ?? []).filter((r) => r.visibilidade === "restrita");
+    t("evento com diff em dadosRestritos projetado 'restrita'", rowRestrita.length >= 1, `n=${rowRestrita.length}`);
+  }
+  // paginação: cursor opaco, ordem decrescente, sem sobreposição
+  {
+    const p1 = await tlMestre("?limite=2");
+    const it1 = p1.json?.itens ?? [];
+    const cur = p1.json?.nextCursor;
+    t("timeline paginada: nextCursor presente quando há mais", p1.status === 200 && (it1.length < 2 || !!cur), `status=${p1.status} cur=${!!cur}`);
+    if (cur) {
+      const p2 = await tlMestre(`?limite=2&cursor=${encodeURIComponent(cur)}`);
+      const it2 = p2.json?.itens ?? [];
+      const ids1 = new Set(it1.map((r) => r.id)), ids2 = new Set(it2.map((r) => r.id));
+      t("página 2 via cursor não sobrepõe página 1", ![...ids2].some((id) => ids1.has(id)), `p1=${ids1.size} p2=${ids2.size}`);
+      const chave = (r) => { const v = r.ocorridoEm ?? r.createdAt; const n = typeof v === "number" ? v : Date.parse(v); return Number.isFinite(n) ? n : 0; };
+      t("ordem decrescente por ocorrido_em/created_at", it1.every((r, i) => i === 0 || chave(it1[i - 1]) >= chave(r)),
+        JSON.stringify(it1.map(chave)));
+    }
+    const bad = await tlMestre("?cursor=cursor-invalido!!!");
+    t("cursor malformado → 400", bad.status === 400, `status=${bad.status}`);
+  }
+  // memória: 404 uniforme p/ não-NPC e cross-campaign
+  {
+    const mCharA = await req(BASE, "GET", `/campaigns/${campId}/npcs/${charA}/memoria`, { cookie: cookieMestre });
+    t("memória de personagem-jogador → 404 (só NPC)", mCharA.status === 404, `status=${mCharA.status}`);
+    const mInex = await req(BASE, "GET", `/campaigns/${campId}/npcs/${crypto.randomUUID()}/memoria`, { cookie: cookieMestre });
+    t("memória de personagem inexistente → 404", mInex.status === 404, `status=${mInex.status}`);
+    const mJog = await req(BASE, "GET", `/campaigns/${campId}/npcs/${npcId}/memoria`, { cookie: j1.cookie });
+    t("memória NPC consultada por jogador → 403/404", mJog.status === 403 || mJog.status === 404, `status=${mJog.status}`);
+  }
+
   // ---------- B. npc_memoria — canais, sigilo, não-onisciência ----------
   sec("B. Memória NPC — aquisição por canal plausível");
   t("tabela npc_memoria existe", tabelaExiste("npc_memoria"));
