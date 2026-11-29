@@ -439,7 +439,7 @@ try {
 
   // (a) A migration é testada em SQLite descartável com esquema mínimo —
   // o banco do servidor já migrado não permite re-exercitar o backfill.
-  const MIG_SQL = readFileSync(join(process.cwd(), "servidor/migrations/0059_411_cargo_legado_backfill.sql"), "utf8");
+  const MIG_SQL = readFileSync(join(process.cwd(), "servidor/migrations/0060_411_cargo_legado_backfill.sql"), "utf8");
   const MIG_STMTS = MIG_SQL.split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
   const mkCargoDb = () => {
     const d = new Database(":memory:");
@@ -547,6 +547,33 @@ try {
     const visiveisMestre = new Set((r.json.membros ?? []).map((m) => m.characterId));
     t("S2: mestre vê TODOS os status (administração)", statusNpc.every((st) => visiveisMestre.has(ids[st])) && visiveisMestre.has(charFut),
       JSON.stringify([...visiveisMestre].length));
+
+    // Dono 7261716699 — isolamento defensivo: linhas org_members
+    // corrompidas/cruzadas (legado/import) NÃO podem vazar personagem
+    // de outra campanha na projeção, nem para o mestre.
+    const charCamp2 = crypto.randomUUID();
+    const dbIso = abrirDb(BANCO);
+    dbIso.prepare("insert into characters (id,campaign_id,membership_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+      .run(charCamp2, camp2Id, memCamp2, "Char Campanha Dois", "{}", "{}", "aprovada", 0, agoraI, agoraI);
+    // (a) membership do órgão aponta campanha errada
+    dbIso.prepare("insert into org_members (id,campaign_id,organ_id,character_id,membership_id,cargo,inicio,fim,status,created_at,updated_at) values (?,?,?,?,NULL,'vice',?,NULL,'ativo',?,?)")
+      .run(crypto.randomUUID(), camp2Id, orgaoS2, charJ1, agoraI, agoraI, agoraI);
+    // (b) personagem de OUTRA campanha pendurado no órgão desta
+    dbIso.prepare("insert into org_members (id,campaign_id,organ_id,character_id,membership_id,cargo,inicio,fim,status,created_at,updated_at) values (?,?,?,?,NULL,'substituto',?,NULL,'ativo',?,?)")
+      .run(crypto.randomUUID(), campId, orgaoS2, charCamp2, agoraI, agoraI, agoraI);
+    dbIso.close();
+    for (const [quem, cookie] of [["mestre", cookieMestre], ["jogador", j1.cookie]]) {
+      r = await R("GET", `/orgaos/${orgaoS2}`, { cookie });
+      const chars = new Set((r.json.membros ?? []).map((m) => m.characterId));
+      t(`isolamento: org_members.campaignId divergente oculto (${quem})`, !chars.has(charJ1), `n=${chars.size}`);
+      t(`isolamento: characterId de outra campanha oculto (${quem})`, !chars.has(charCamp2), `n=${chars.size}`);
+    }
+    // limpeza do fixture corrompido — o validador de restore (corretamente)
+    // rejeita domínio civil inconsistente; as linhas já provaram o vetor.
+    const dbIsoClean = abrirDb(BANCO);
+    dbIsoClean.prepare("delete from org_members where organ_id=? and character_id in (?,?)").run(orgaoS2, charJ1, charCamp2);
+    dbIsoClean.prepare("delete from characters where id=?").run(charCamp2);
+    dbIsoClean.close();
   }
 
   // ---------- Restore (domínio preservado, padrão internet) ----------

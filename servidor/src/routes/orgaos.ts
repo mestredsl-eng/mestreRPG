@@ -90,7 +90,14 @@ function membrosAtivos(organId: string, cid: string) {
     personagemStatus: characters.status,
   }).from(orgMembers)
     .innerJoin(characters, eq(orgMembers.characterId, characters.id))
-    .where(and(eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo")))
+    // Isolamento defensivo (Dono 7261716699): a validação do writer não
+    // prova igualdade de campanha em linhas legadas/importadas — os DOIS
+    // lados do join exigem campaignId = cid. Linha cruzada nunca serializa
+    // nome/estado de personagem fora do escopo, nem para o mestre.
+    .where(and(
+      eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo"),
+      eq(orgMembers.campaignId, cid), eq(characters.campaignId, cid),
+    ))
     // P2 (auditoria SELECT *): teto defensivo — um órgão com >500
     // ocupantes ativos simultâneos é configuração patológica.
     .limit(500)
@@ -293,13 +300,13 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
         const [ocupado] = tx.select({ id: orgMembers.id }).from(orgMembers)
           .where(and(
             eq(orgMembers.organId, orgao.id), eq(orgMembers.cargo, b.data.cargo),
-            eq(orgMembers.status, "ativo"),
+            eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid),
           )).limit(1).all();
         if (ocupado) throw Object.assign(new Error("cargo_ocupado"), { status: 409 });
       }
       const [pessoaJa] = tx.select({ id: orgMembers.id }).from(orgMembers)
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
-          eq(orgMembers.status, "ativo"))).limit(1).all();
+          eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       const inicio = new Date(b.data.inicio ?? agora.getTime());
       tx.insert(orgMembers).values({
@@ -386,7 +393,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
       });
       const [pessoaJa] = tx.select({ id: orgMembers.id }).from(orgMembers)
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
-          eq(orgMembers.status, "ativo"))).limit(1).all();
+          eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       tx.insert(orgMembers).values({
         id: novoId, campaignId: cid, organId: orgao.id, characterId: titular.character.id,

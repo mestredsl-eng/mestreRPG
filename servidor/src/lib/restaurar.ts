@@ -7,7 +7,7 @@ import {
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  users, internetPublicacoes,
+  users, internetPublicacoes, internetPublicacaoFontes, npcPautas,
   internetAccounts, internetContacts, internetConversations,
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
@@ -155,6 +155,8 @@ type MensagemInternet = typeof internetMessages.$inferSelect;
 type SiteInternet = typeof internetSites.$inferSelect;
 type PaginaInternet = typeof internetPages.$inferSelect;
 type PublicacaoInternet = typeof internetPublicacoes.$inferSelect;
+type PublicacaoFonte = typeof internetPublicacaoFontes.$inferSelect;
+type NpcPauta = typeof npcPautas.$inferSelect;
 type DenunciaInternet = typeof internetDenuncias.$inferSelect;
 type PerfilInternet = typeof internetPerfis.$inferSelect;
 type PatrocinioInternet = typeof internetPatrocinios.$inferSelect;
@@ -171,6 +173,10 @@ interface DominioInternetPreservado {
   sites: SiteInternet[];
   paginas: PaginaInternet[];
   publicacoes: PublicacaoInternet[];
+  // #411 editorial: vínculos tipados e pautas — preservados junto ao
+  // domínio Internet (referenciam publicacoes/characters da campanha).
+  fontes: PublicacaoFonte[];
+  pautas: NpcPauta[];
   denuncias: DenunciaInternet[];
   perfis: PerfilInternet[];
   patrocinios: PatrocinioInternet[];
@@ -195,6 +201,8 @@ function capturarDominioInternet(tx: Tx, campaignId: string): DominioInternetPre
     sites: tx.select().from(internetSites).where(eq(internetSites.campaignId, campaignId)).all(),
     paginas: tx.select().from(internetPages).where(eq(internetPages.campaignId, campaignId)).all(),
     publicacoes: tx.select().from(internetPublicacoes).where(eq(internetPublicacoes.campaignId, campaignId)).all(),
+    fontes: tx.select().from(internetPublicacaoFontes).where(eq(internetPublicacaoFontes.campaignId, campaignId)).all(),
+    pautas: tx.select().from(npcPautas).where(eq(npcPautas.campaignId, campaignId)).all(),
     denuncias: tx.select().from(internetDenuncias).where(eq(internetDenuncias.campaignId, campaignId)).all(),
     perfis: tx.select().from(internetPerfis).where(eq(internetPerfis.campaignId, campaignId)).all(),
     patrocinios: tx.select().from(internetPatrocinios).where(eq(internetPatrocinios.campaignId, campaignId)).all(),
@@ -212,7 +220,10 @@ function capturarDominioInternet(tx: Tx, campaignId: string): DominioInternetPre
  *  capturado precisa resolver DENTRO dos conjuntos da campanha-alvo —
  *  qualquer inconsistência lança erro e provoca rollback integral da
  *  transação; nunca filtrar, apagar ou reparar silenciosamente. */
-function validarIntegridadeDominioInternet(d: DominioInternetPreservado, campaignId: string) {
+function validarIntegridadeDominioInternet(
+  d: DominioInternetPreservado, campaignId: string,
+  organIds: ReadonlySet<string>,
+) {
   function falha(aresta: string, id: string): never {
     // detalhe rico só no log do servidor — a mensagem ao cliente é
     // genérica para não confirmar existência de id estrangeiro
@@ -267,6 +278,25 @@ function validarIntegridadeDominioInternet(d: DominioInternetPreservado, campaig
     if (p.campaignId !== campaignId) falha("internet_publicacoes.campaign_id", p.campaignId);
     if (p.autorContaId && !contaIds.has(p.autorContaId)) falha("internet_publicacoes.autor_conta_id", p.autorContaId);
     if (p.personagemId && !charIds.has(p.personagemId)) falha("internet_publicacoes.personagem_id", p.personagemId);
+    // #411 editorial: órgão emissor e retificação resolvem DENTRO dos
+    // conjuntos capturados da campanha — divergência aborta a tx.
+    if (p.orgaoEmissorId && !organIds.has(p.orgaoEmissorId)) {
+      falha("internet_publicacoes.orgao_emissor_id", p.orgaoEmissorId);
+    }
+    if (p.corrigePublicacaoId && !pubIds.has(p.corrigePublicacaoId)) {
+      falha("internet_publicacoes.corrige_publicacao_id", p.corrigePublicacaoId);
+    }
+  }
+  // Arestas do domínio editorial (#411): fontes→publicação da campanha;
+  // pautas→personagem e→publicação (quando vinculada) da campanha.
+  for (const f of d.fontes) {
+    if (f.campaignId !== campaignId) falha("internet_publicacao_fontes.campaign_id", f.campaignId);
+    if (!pubIds.has(f.publicacaoId)) falha("internet_publicacao_fontes.publicacao_id", f.publicacaoId);
+  }
+  for (const p of d.pautas) {
+    if (p.campaignId !== campaignId) falha("npc_pautas.campaign_id", p.campaignId);
+    if (!charIds.has(p.personagemId)) falha("npc_pautas.personagem_id", p.personagemId);
+    if (p.publicacaoId && !pubIds.has(p.publicacaoId)) falha("npc_pautas.publicacao_id", p.publicacaoId);
   }
   for (const n of d.denuncias) {
     if (n.campaignId !== campaignId) falha("internet_denuncias.campaign_id", n.campaignId);
@@ -306,7 +336,7 @@ function restaurarDominioInternet(tx: Tx, campaignId: string, d: DominioInternet
   const vazio = !d.contas.length && !d.contatos.length && !d.conversas.length &&
     !d.mensagens.length && !d.sites.length && !d.paginas.length &&
     !d.publicacoes.length && !d.denuncias.length && !d.perfis.length && !d.patrocinios.length &&
-    !d.seguidores.length;
+    !d.seguidores.length && !d.fontes.length && !d.pautas.length;
   if (vazio) return;
 
   const charsPresentes = new Set(
@@ -326,6 +356,9 @@ function restaurarDominioInternet(tx: Tx, campaignId: string, d: DominioInternet
   const idsReferenciados = new Set<string>();
   for (const c of d.contas) idsReferenciados.add(c.characterId);
   for (const p of d.publicacoes) if (p.personagemId) idsReferenciados.add(p.personagemId);
+  // #411: pautas também ancora o personagem NPC autor quando ele não
+  // veio no pacote (mesma regra das notícias de sistema).
+  for (const p of d.pautas) idsReferenciados.add(p.personagemId);
 
   const contas = d.contas.map((c) => ({ ...c }));
   for (const charId of idsReferenciados) {
@@ -370,8 +403,10 @@ function restaurarDominioInternet(tx: Tx, campaignId: string, d: DominioInternet
   inserir(tx, internetMessages, d.mensagens);
   inserir(tx, internetSites, d.sites);
   inserir(tx, internetPages, d.paginas);
-  inserir(tx, internetPublicacoes, d.publicacoes);
-  inserir(tx, internetDenuncias, d.denuncias);
+  // publicacoes/denuncias/fontes/pautas NÃO entram aqui: orgao_emissor_id
+  // referencia public_organs, recriado no domínio civil DEPOIS — a
+  // família de publicações é reinserida por restaurarPublicacoesInternet.
+
 
   // Perfis (W9/W10): NÃO entram em idsReferenciados — perfil é
   // conteúdo vivo do personagem, não tombstone (TG 7232390928 crit.4).
@@ -422,6 +457,20 @@ function restaurarDominioInternet(tx: Tx, campaignId: string, d: DominioInternet
     }
     inserir(tx, internetPatrocinios, acordosOk);
   }
+}
+
+/** Recria a família de publicações Internet preservada — chamada
+ *  DEPOIS de restaurarDominioCivil porque orgao_emissor_id referencia
+ *  public_organs (órgãos já recriados neste ponto). Ordem interna:
+ *  publicacoes → fontes tipadas → pautas → denuncias. */
+function restaurarPublicacoesInternet(tx: Tx, campaignId: string, d: DominioInternetPreservado) {
+  const vazio = !d.publicacoes.length && !d.denuncias.length &&
+    !d.fontes.length && !d.pautas.length;
+  if (vazio) return;
+  inserir(tx, internetPublicacoes, d.publicacoes);
+  inserir(tx, internetPublicacaoFontes, d.fontes);
+  inserir(tx, npcPautas, d.pautas);
+  inserir(tx, internetDenuncias, d.denuncias);
 }
 
 // ---- Domínio civil/órgãos/território (1.1.3 fatia 1, #411) ----
@@ -789,15 +838,20 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Domínio Internet ANTES de qualquer delete: o pacote não o carrega
     // (P9/D6) — captura integral para recriação preservada ao final.
     const dominioInternet = capturarDominioInternet(tx, campaignId);
-    // P1: arestas precisam resolver DENTRO da campanha — id global de
-    // outra campanha não é prova de pertencimento. Inconsistência
-    // lança erro → rollback integral, sem filtro/reparo silencioso.
-    validarIntegridadeDominioInternet(dominioInternet, campaignId);
     // Domínio civil/órgãos/território (1.1.3 fatia 1, #411): também
     // fora do pacote EstadoCampanha — captura + validação fail-closed
     // antes de qualquer delete.
     const dominioCivil = capturarDominioCivil(tx, campaignId);
     validarIntegridadeDominioCivil(dominioCivil, campaignId);
+    // P1: arestas precisam resolver DENTRO da campanha — id global de
+    // outra campanha não é prova de pertencimento. Inconsistência
+    // lança erro → rollback integral, sem filtro/reparo silencioso.
+    // organIds do domínio civil validam orgao_emissor_id das
+    // publicações (#411 editorial).
+    validarIntegridadeDominioInternet(
+      dominioInternet, campaignId,
+      new Set(dominioCivil.publicOrgans.map((o) => o.id)),
+    );
     // filhos primeiro
     limpar(tests, eq(tests.campaignId, campaignId));
     limpar(rolls, eq(rolls.campaignId, campaignId));
@@ -830,8 +884,11 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // início da tx e serão recriadas preservadas após inserirEstado —
     // a limpeza existe só para a reinserção com os mesmos IDs e para
     // o delete em cascata de characters não perder a ordem FK.
-    // Ordem filhas→pais.
+    // Ordem filhas→pais. #411 editorial: fontes e pautas referenciam
+    // publicacoes — limpas antes dela (capturadas no início da tx).
     limpar(internetDenuncias, eq(internetDenuncias.campaignId, campaignId));
+    limpar(internetPublicacaoFontes, eq(internetPublicacaoFontes.campaignId, campaignId));
+    limpar(npcPautas, eq(npcPautas.campaignId, campaignId));
     limpar(internetPublicacoes, eq(internetPublicacoes.campaignId, campaignId));
     limpar(internetMessages, eq(internetMessages.campaignId, campaignId));
     // participantes não têm campaign_id — resolve via conversas da campanha
@@ -889,6 +946,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // characters/memberships do pacote já estão no lugar para resolver
     // civil_records/org_members; FKs opcionais ausentes viram NULL.
     restaurarDominioCivil(tx, campaignId, dominioCivil);
+    // Publicações Internet por último do domínio: órgãos emissores
+    // (#411) já existem — FK orgao_emissor_id resolve de verdade.
+    restaurarPublicacoesInternet(tx, campaignId, dominioInternet);
   });
 
   // ---- arquivos físicos: lixeira dos substituídos + gravação dos importados ----

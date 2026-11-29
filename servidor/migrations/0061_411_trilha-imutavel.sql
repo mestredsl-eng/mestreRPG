@@ -1,4 +1,4 @@
--- 0060_411_trilha-imutavel — P1-2 (#411, desenho corrigido TG+GerExec 7260932015)
+-- 0061_411_trilha-imutavel — P1-2 (#411, desenho corrigido TG+GerExec 7260932015)
 --
 -- Trilha civil append-only de verdade:
 --  1. trilha_controle: singleton (CHECK id=1) com flag bypass — lida por
