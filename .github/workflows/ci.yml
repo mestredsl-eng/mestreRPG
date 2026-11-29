@@ -276,6 +276,7 @@ jobs:
             teste-trava-instancia.mjs
             teste-p10c-gates.mjs
             teste-docs-operacao.mjs
+            homologacao-acervo.mjs
           )
           for s in "${arquivos[@]}"; do
             if [ ! -f "$s" ]; then
