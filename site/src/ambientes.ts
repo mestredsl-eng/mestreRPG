@@ -217,6 +217,61 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     autor: "Francesco Paggiaro",
     pagina: "https://www.pexels.com/photo/empty-hallway-1209962/",
     tiposLugar: ["predio","abandono","instalacao","edificio","exploracao"]
+
+  },
+  {
+    id: "delegacia-moderna",
+    titulo: "Fachada de delegacia moderna",
+    imagem: "https://images.pexels.com/photos/35429950/pexels-photo-35429950/free-photo-of-modern-police-station-in-iceland-with-clock.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Zak Mir",
+    pagina: "https://www.pexels.com/photo/modern-police-station-in-iceland-with-clock-35429950/",
+    tiposLugar: ["policia","delegacia","seguranca_publica","orgao_publico","governo"]
+  },
+  {
+    id: "prefeitura-fachada",
+    titulo: "Fachada de prefeitura",
+    imagem: "https://images.pexels.com/photos/7486749/pexels-photo-7486749.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Atypeek Dgn",
+    pagina: "https://www.pexels.com/photo/city-hall-building-7486749/",
+    tiposLugar: ["prefeitura","governo_municipal","orgaos_publicos","governo","edificio_publico"]
+  },
+  {
+    id: "mercado-corredor",
+    titulo: "Corredor de supermercado",
+    imagem: "https://images.pexels.com/photos/7451936/pexels-photo-7451936.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Nothing Ahead",
+    pagina: "https://www.pexels.com/photo/empty-hall-in-modern-supermarket-7451936/",
+    tiposLugar: ["mercado","supermercado","comercio","abastecimento","varejo"]
+  },
+  {
+    id: "farmacia-interior-historico",
+    titulo: "Interior de farmácia",
+    imagem: "https://images.pexels.com/photos/8667531/pexels-photo-8667531.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "cottonbro studio",
+    pagina: "https://www.pexels.com/photo/interior-of-a-vintage-pharmacy-8667531/",
+    tiposLugar: ["farmacia","drogaria","comercio","saude","atendimento"]
+  },
+  {
+    id: "terminal-onibus-noite",
+    titulo: "Terminal de ônibus ao anoitecer",
+    imagem: "https://images.pexels.com/photos/30164057/pexels-photo-30164057/free-photo-of-urban-bus-station-at-dusk-with-modern-architecture.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "Yender Fonseca",
+    pagina: "https://www.pexels.com/photo/urban-bus-station-at-dusk-with-modern-architecture-30164057/",
+    tiposLugar: ["onibus","terminal","transporte_publico","mobilidade","estacao"]
+  },
+  {
+    id: "correios-caixas-postais",
+    titulo: "Caixas postais de agência",
+    imagem: "https://images.pexels.com/photos/12032762/pexels-photo-12032762.jpeg?auto=compress&dpr=1&h=750&w=1260",
+    posicao: "50% 50%",
+    autor: "David McElwee",
+    pagina: "https://www.pexels.com/photo/room-with-lockers-12032762/",
+    tiposLugar: ["correios","agencia_postal","servico_postal","edificio_publico","atendimento"]
   }
 ] as const;
 
