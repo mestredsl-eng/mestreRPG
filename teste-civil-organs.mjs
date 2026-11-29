@@ -93,6 +93,44 @@ try {
   r = await R("GET", "/civil?q=Cidadao", { cookie: j2.cookie });
   t("busca retorna só campos públicos", r.status === 200 && r.json.registros.every((x) => !("dadosRestritos" in x)), JSON.stringify(r.json).slice(0, 160));
 
+  // P2: dataNascimento = calendário real (leap completo: div4 exceto 100 salvo 400)
+  const charData = novoPersonagem(j1.membershipId, "Teste Data Nasc");
+  const charD1 = novoPersonagem(j1.membershipId, "Data Bissexta");
+  const charD2 = novoPersonagem(j1.membershipId, "Data Seculo Biss");
+  const charD3 = novoPersonagem(j1.membershipId, "Data Ano Parcial");
+  for (const [rotulo, charId, data, esperado] of [
+    ["dia inexistente 2025-02-31", charData, "2025-02-31", 400],
+    ["mês inválido 2025-99-99", charData, "2025-99-99", 400],
+    ["dia 0", charData, "2025-01-00", 400],
+    ["31 em abril", charData, "2025-04-31", 400],
+    ["bissexto real 2024-02-29", charD1, "2024-02-29", 201],
+    ["século não-bissexto 1900-02-29", charData, "1900-02-29", 400],
+    ["século bissexto 2000-02-29", charD2, "2000-02-29", 201],
+    ["ano parcial YYYY", charD3, "1990", 201],
+  ]) {
+    r = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charId, nomeCivil: `Data ${rotulo}`, dataNascimento: data } });
+    t(`dataNascimento ${rotulo} → ${esperado}`, r.status === esperado, `${r.status} ${JSON.stringify(r.json)}`);
+  }
+  // PATCH exercita o mesmo validador sem colidir na unicidade
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { dataNascimento: "2023-02-29" } });
+  t("PATCH dataNascimento 2023-02-29 (não-bissexto) → 400", r.status === 400, `${r.status} ${JSON.stringify(r.json)}`);
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { dataNascimento: "2024-02-29" } });
+  t("PATCH dataNascimento 2024-02-29 (bissexto) → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json)}`);
+
+  // P2: paginação /civil — keyset id + limite + cursor inválido + LIKE escapado
+  r = await R("GET", "/civil?limite=1", { cookie: j2.cookie });
+  t("/civil limite=1 → 1 registro + proximoCursor", r.status === 200 && r.json.registros.length === 1 && typeof r.json.proximoCursor === "string", JSON.stringify(r.json).slice(0, 160));
+  const idPag1 = r.json.registros[0]?.id;
+  const cur1 = r.json.proximoCursor;
+  r = await R("GET", `/civil?limite=1&cursor=${encodeURIComponent(cur1)}`, { cookie: j2.cookie });
+  t("/civil página 2 via cursor → registro seguinte, sem overlap",
+    r.status === 200 && r.json.registros.length === 1 && r.json.registros[0].id !== idPag1,
+    JSON.stringify(r.json).slice(0, 160));
+  r = await R("GET", "/civil?cursor=!!!invalido!!!", { cookie: j2.cookie });
+  t("/civil cursor inválido → 400", r.status === 400 && r.json?.erro === "cursor_invalido", `${r.status} ${JSON.stringify(r.json)}`);
+  r = await R("GET", "/civil?q=%25", { cookie: j2.cookie }); // q="%" literal — curinga escapado não casa nada
+  t("/civil q='%' escapado → 0 registros (não casa tudo)", r.status === 200 && r.json.registros.length === 0, JSON.stringify(r.json).slice(0, 160));
+
   // ---------- Órgãos ----------
   sec("Órgãos — CRUD + diretório + membros + sucessão");
   r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Prefeitura de Valduvia", tipo: "prefeitura", sigla: "PMV", territoryId: terrFilho } });
@@ -123,10 +161,18 @@ try {
   r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: "char-x", cargo: "x" } });
   t("personagem inexistente → 404", r.status === 404);
 
+  // P2: sucessão exige substituiMembroId — pego o id do mandato ativo
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const mandatoPrefeito = (r.json.membros ?? []).find((m) => m.cargo === "prefeito" && m.status === "ativo");
+  const mandatoVice = (r.json.membros ?? []).find((m) => m.cargo === "vice" && m.status === "ativo");
+  t("mandatos ativos localizados p/ vetores de sucessão", !!mandatoPrefeito?.id && !!mandatoVice?.id, JSON.stringify(r.json.membros?.map((m) => [m.cargo, m.id])));
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2, membershipId: j2.membershipId } });
+  t("sucessão sem substituiMembroId → 400 substitui_obrigatorio", r.status === 400 && r.json?.erro === "substitui_obrigatorio", `${r.status} ${JSON.stringify(r.json)}`);
+
   // sucessão com charJ2: ele já é 'vice' ativo no órgão → unique
   // parcial org_member_pessoa_ativa_idx proíbe 2 cargos ativos → 409
   // (correto: a pessoa não acumula mandatos no mesmo órgão)
-  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2, membershipId: j2.membershipId, motivo: "fim de mandato" } });
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2, membershipId: j2.membershipId, motivo: "fim de mandato", substituiMembroId: mandatoPrefeito.id } });
   t("sucessão p/ quem já tem cargo ativo → 409", r.status === 409, JSON.stringify(r.json));
   // sucessão limpa com personagem novo — P1-1: jogador exige
   // membershipId = characters.membershipId (dono real da ficha)
@@ -136,11 +182,31 @@ try {
   t("prefeito original ainda único ativo", prefeitos.length === 1 && prefeitos[0].characterId === charJ1, JSON.stringify(prefeitos));
 
   // sucessão limpa com personagem novo
-  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2b, membershipId: j2.membershipId, motivo: "reeleito" } });
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ2b, membershipId: j2.membershipId, motivo: "reeleito", substituiMembroId: mandatoPrefeito.id } });
   t("sucessão com personagem novo → 201", r.status === 201, JSON.stringify(r.json));
   r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
   const prefeitos2 = (r.json.membros ?? []).filter((m) => m.cargo === "prefeito");
   t("prefeito trocou para sucessor", prefeitos2.length === 1 && prefeitos2[0].characterId === charJ2b, JSON.stringify(prefeitos2));
+
+  // P2: organId nos eventos do próprio órgão + snapshots completos
+  {
+    const dbP = abrirDb(BANCO);
+    const evCriar = dbP.prepare("select organ_id, depois from civil_registry_events where campaign_id=? and acao='orgao.criar' and entidade_id=?").get(campId, orgaoId);
+    let dCriar = typeof evCriar?.depois === "string" ? JSON.parse(evCriar.depois) : evCriar?.depois;
+    if (typeof dCriar === "string") dCriar = JSON.parse(dCriar);
+    t("orgao.criar: organId + snapshot completo (sigla/data/status)", evCriar?.organ_id === orgaoId && dCriar?.sigla === "PMV" && "data" in (dCriar ?? {}) && dCriar?.status === "ativo", JSON.stringify(evCriar).slice(0, 200));
+    const evNomear = dbP.prepare("select depois from civil_registry_events where campaign_id=? and acao='orgao.nomear' and character_id=? order by created_at desc limit 1").get(campId, charNpc);
+    let dNomear = typeof evNomear?.depois === "string" ? JSON.parse(evNomear.depois) : evNomear?.depois;
+    if (typeof dNomear === "string") dNomear = JSON.parse(dNomear);
+    t("orgao.nomear: depois = mandato completo (status/inicio/fim)", dNomear?.status === "ativo" && "inicio" in (dNomear ?? {}) && "fim" in (dNomear ?? {}) && dNomear?.cargo === "guarda", JSON.stringify(dNomear).slice(0, 200));
+    const evSuc = dbP.prepare("select depois, antes from civil_registry_events where campaign_id=? and acao='orgao.sucessao' order by created_at desc limit 1").get(campId);
+    let dSuc = typeof evSuc?.depois === "string" ? JSON.parse(evSuc.depois) : evSuc?.depois;
+    let aSuc = typeof evSuc?.antes === "string" ? JSON.parse(evSuc.antes) : evSuc?.antes;
+    if (typeof dSuc === "string") dSuc = JSON.parse(dSuc);
+    if (typeof aSuc === "string") aSuc = JSON.parse(aSuc);
+    t("orgao.sucessao: substituiMembroId explícito + snapshots de mandato", dSuc?.substituiMembroId === mandatoPrefeito.id && aSuc?.cargo === "prefeito" && "inicio" in (aSuc ?? {}), JSON.stringify(dSuc).slice(0, 200));
+    dbP.close();
+  }
 
   // eventos do órgão: após P1-1, j2 É membro real do órgão (vice
   // charJ2 + prefeito charJ2b com membershipId=j2.membershipId) —
@@ -174,6 +240,16 @@ try {
   t("titular c/ organId que não é dele → 404", r.status === 404, String(r.status));
   r = await R("GET", "/civil/eventos", { cookie: j1.cookie });
   t("sem escopo → 404", r.status === 404, String(r.status));
+
+  // P2: paginação /civil/eventos — keyset (createdAt,id) + limite
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}&limite=1`, { cookie: cookieMestre });
+  t("/eventos limite=1 → 1 evento + proximoCursor", r.status === 200 && r.json.eventos.length === 1 && typeof r.json.proximoCursor === "string", JSON.stringify(r.json).slice(0, 160));
+  const evPag1 = r.json.eventos[0]?.id;
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}&limite=1&cursor=${encodeURIComponent(r.json.proximoCursor)}`, { cookie: cookieMestre });
+  t("/eventos página 2 via cursor → evento seguinte, sem overlap",
+    r.status === 200 && r.json.eventos.length === 1 && r.json.eventos[0].id !== evPag1, JSON.stringify(r.json).slice(0, 160));
+  r = await R("GET", `/civil/eventos?organId=${orgaoId}&cursor=@@@`, { cookie: cookieMestre });
+  t("/eventos cursor inválido → 400", r.status === 400 && r.json?.erro === "cursor_invalido", `${r.status} ${JSON.stringify(r.json)}`);
 
   // exonerar avulso
   r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
@@ -212,13 +288,34 @@ try {
   r = await R("POST", `/orgaos/${orgaoId}/membros`, { cookie: cookieMestre, body: { characterId: charJ3, membershipId: j1.membershipId, cargo: "zelador" } });
   t("jogador c/ membershipId = dono da ficha → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json)}`);
   // mesma regra na sucessão — validada ANTES de fechar o mandato atual
-  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ4 } });
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const mandatoPref2 = (r.json.membros ?? []).find((m) => m.cargo === "prefeito" && m.status === "ativo");
+  const mandatoVice2 = (r.json.membros ?? []).find((m) => m.cargo === "vice" && m.status === "ativo");
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ4, substituiMembroId: mandatoPref2.id } });
   t("sucessão jogador sem membershipId → 422", r.status === 422 && r.json?.erro === "membership_incompativel", `${r.status} ${JSON.stringify(r.json)}`);
-  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ4, membershipId: j2.membershipId } });
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ4, membershipId: j2.membershipId, substituiMembroId: mandatoPref2.id } });
   t("sucessão membership divergente → 422", r.status === 422 && r.json?.erro === "membership_incompativel", `${r.status} ${JSON.stringify(r.json)}`);
   r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
   const prefeitosApos422 = (r.json.membros ?? []).filter((m) => m.cargo === "prefeito" && m.status === "ativo");
   t("422s não fecharam mandato: prefeito segue charJ2b", prefeitosApos422.length === 1 && prefeitosApos422[0].characterId === charJ2b, JSON.stringify(prefeitosApos422));
+
+  // P2: substituiMembroId — escopo e compatibilidade de cargo
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "prefeito", characterId: charJ4, membershipId: j1.membershipId, substituiMembroId: crypto.randomUUID() } });
+  t("substituiMembroId inexistente → 404 vinculo_inexistente", r.status === 404 && r.json?.erro === "vinculo_inexistente", `${r.status} ${JSON.stringify(r.json)}`);
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "guarda", characterId: charJ4, membershipId: j1.membershipId, substituiMembroId: mandatoPref2.id } });
+  t("cargo incompatível (prefeito→guarda) → 409", r.status === 409 && r.json?.erro === "cargo_sucessao_incompativel", `${r.status} ${JSON.stringify(r.json)}`);
+  // cadeia reserva→cargo: o 'vice' (charJ2) pode ser sucedido por
+  // mandato de cargo comum — prova do elo vice→titular adjudicado
+  const charJ5 = novoPersonagem(j1.membershipId, "Vice Assumiu");
+  r = await R("POST", `/orgaos/${orgaoId}/sucessao`, { cookie: cookieMestre, body: { cargo: "motorista", characterId: charJ5, membershipId: j1.membershipId, substituiMembroId: mandatoVice2.id, motivo: "vice assume" } });
+  t("cadeia reserva→cargo: vice sucedido por motorista → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json)}`);
+  r = await R("GET", `/orgaos/${orgaoId}`, { cookie: cookieMestre });
+  const aposCadeia = r.json.membros ?? [];
+  t("vice fechado + motorista ativo; prefeito intacto",
+    !aposCadeia.some((m) => m.cargo === "vice" && m.status === "ativo")
+      && aposCadeia.some((m) => m.cargo === "motorista" && m.characterId === charJ5 && m.status === "ativo")
+      && aposCadeia.some((m) => m.cargo === "prefeito" && m.characterId === charJ2b && m.status === "ativo"),
+    JSON.stringify(aposCadeia.map((m) => [m.cargo, m.characterId, m.status])));
   // membership inexistente no escopo: cross-campaign e inativa → 404
   let memCamp2 = null, memInativo = null;
   {
@@ -276,11 +373,15 @@ try {
   t("detalhe não-membro: podeVerHistorico=false", r.json.podeVerHistorico === false, JSON.stringify(r.json).slice(0, 160));
   const memPub = (r.json.membros ?? [])[0] ?? {};
   t("membro público sem membershipId/id", !("membershipId" in memPub) && !("id" in memPub) && !!memPub.characterId && !!memPub.nome, JSON.stringify(Object.keys(memPub)));
+  // P2: nome público canônico — charJ1 tem civil ativo c/ nomeSocial "Cid"
+  t("membro público usa nome canônico (nomeSocial civil)", memPub.nome === "Cid", `nome=${memPub.nome}`);
   t("órgão público sem 'data' no detalhe", !("data" in (r.json.orgao ?? {})), JSON.stringify(Object.keys(r.json.orgao ?? {})));
   r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: j1.cookie });
   t("integrante ativo: podeVerHistorico=true", r.json.podeVerHistorico === true);
   r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: cookieMestre });
-  t("mestre: podeVerHistorico=true + membro integral c/ membershipId", r.json.podeVerHistorico === true && "membershipId" in ((r.json.membros ?? [])[0] ?? {}), JSON.stringify(Object.keys((r.json.membros ?? [])[0] ?? {})));
+  const memMest = (r.json.membros ?? [])[0] ?? {};
+  t("mestre: podeVerHistorico=true + membro integral c/ membershipId", r.json.podeVerHistorico === true && "membershipId" in memMest, JSON.stringify(Object.keys(memMest)));
+  t("mestre vê nome da ficha + nomePublico canônico (alerta de divergência)", memMest.nome === "Cidadao Um" && memMest.nomePublico === "Cid", JSON.stringify({ nome: memMest.nome, nomePublico: memMest.nomePublico }));
 
   // eventos: não-mestre recebe SÓ {id, acao, createdAt}; mestre integral
   r = await R("GET", `/civil/eventos?organId=${orgaoZ}`, { cookie: j1.cookie });
@@ -321,6 +422,7 @@ try {
   let antesDel = typeof evDel?.antes === "string" ? JSON.parse(evDel.antes) : evDel?.antes;
   if (typeof antesDel === "string") antesDel = JSON.parse(antesDel); // coluna guarda JSON-duplo
   t("evento territorio.excluir persistido com antes", !!evDel && antesDel?.nome === "Tmp Pai", JSON.stringify(evDel));
+  t("territorio.excluir: antes = snapshot completo c/ data (P2)", "data" in (antesDel ?? {}) && "slug" in (antesDel ?? {}), JSON.stringify(antesDel).slice(0, 160));
   dbF4.close();
   r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: cookieMestre });
   t("excluir de novo → 404", r.status === 404, String(r.status));

@@ -2,12 +2,12 @@
 // hierárquicas por parentId. Mundo da campanha — escrita só mestre;
 // leitura por qualquer membro ativo (diretório).
 import { Router, type Request, type Response } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { territories } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
-import { registrarEventoCivil, territorioCreateSchema, territorioPatchSchema } from "../lib/civil-organs.js";
+import { registrarEventoCivil, territorioCreateSchema, territorioPatchSchema, territorioSnapshot } from "../lib/civil-organs.js";
 
 const db = getDb();
 export const territoriosRouter = Router({ mergeParams: true });
@@ -19,8 +19,13 @@ const erro = (res: Response, status: number, mensagem: string) => res.status(sta
 territoriosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const parentId = typeof req.query.parentId === "string" ? req.query.parentId : undefined;
+  // P2 (auditoria SELECT *): a árvore é renderizada inteira pela UI —
+  // teto defensivo 500 (configuração patológica acima disso) + ordem
+  // determinística por nome para paginação futura estável.
   const rows = db.select().from(territories)
     .where(eq(territories.campaignId, cid))
+    .orderBy(asc(territories.nome), asc(territories.id))
+    .limit(500)
     .all();
   // parentId filtra filhos diretos; ausente = lista plana completa
   const filtrado = parentId === undefined ? rows : rows.filter((r) => r.parentId === parentId);
@@ -52,7 +57,10 @@ territoriosRouter.post("/", requirePapel("mestre"), (req, res) => {
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
         acao: "territorio.criar", entidade: "territory", entidadeId: id,
-        depois: { nome: b.data.nome, slug: b.data.slug, parentId: b.data.parentId ?? null },
+        depois: territorioSnapshot({
+          nome: b.data.nome, slug: b.data.slug, parentId: b.data.parentId ?? null,
+          tipo: b.data.tipo ?? null, data: b.data.data ?? {},
+        }),
       });
     });
   } catch (e) {
@@ -93,19 +101,22 @@ territoriosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
           cursor = p.parentId;
         }
       }
-      const depois = {
+      const estadoNovo = {
+        ...atual,
         nome: b.data.nome ?? atual.nome,
         parentId: b.data.parentId === undefined ? atual.parentId : b.data.parentId,
         tipo: b.data.tipo === undefined ? atual.tipo : b.data.tipo,
         data: b.data.data ?? atual.data,
       };
-      tx.update(territories).set({ ...depois, updatedAt: agora })
-        .where(eq(territories.id, atual.id)).run();
+      tx.update(territories).set({
+        nome: estadoNovo.nome, parentId: estadoNovo.parentId,
+        tipo: estadoNovo.tipo, data: estadoNovo.data, updatedAt: agora,
+      }).where(eq(territories.id, atual.id)).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
         acao: "territorio.alterar", entidade: "territory", entidadeId: atual.id,
-        antes: { nome: atual.nome, parentId: atual.parentId, tipo: atual.tipo },
-        depois,
+        // P2: snapshot completo — inclui data (zoneamento/urbanismo).
+        antes: territorioSnapshot(atual), depois: territorioSnapshot(estadoNovo),
       });
     });
   } catch (e) {
@@ -133,7 +144,7 @@ territoriosRouter.delete("/:id", requirePapel("mestre"), (req, res) => {
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
         acao: "territorio.excluir", entidade: "territory", entidadeId: atual.id,
-        antes: { nome: atual.nome, slug: atual.slug, parentId: atual.parentId, tipo: atual.tipo },
+        antes: territorioSnapshot(atual),
       });
     });
   } catch (e) {

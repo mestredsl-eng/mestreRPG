@@ -114,7 +114,9 @@ try {
     await p.waitForTimeout(500);
     const conf2 = p.locator(".modal, [role='dialog']").last();
     const txtConf = await conf2.innerText();
-    t("impacto conta descendentes e órgão", /descendente/.test(txtConf) && /órgão/.test(txtConf), txtConf.slice(0, 240));
+    // P3 (TG 7260852877): a confirmação conta FILHOS DIRETOS (só eles
+    // viram raízes via SET NULL) — não todos os descendentes.
+    t("impacto conta filhos diretos e órgão", /1 filho\(s\) direto\(s\) virarão raízes/.test(txtConf) && /órgão/.test(txtConf), txtConf.slice(0, 240));
     await conf2.getByRole("button", { name: "Cancelar" }).click();
     await p.waitForTimeout(400);
     t("cancelar mantém território", await cartao.getByText("Reino E2E").count() >= 1);

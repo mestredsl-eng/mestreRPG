@@ -5,11 +5,12 @@
 // documento institucional — mestre/órgão alteram). Eventos em
 // civil_registry_events na mesma tx de cada mutação.
 import { Router, type Request, type Response } from "express";
-import { and, eq, like, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { characters, civilRecords, civilRegistryEvents, memberships, orgMembers, publicOrgans } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
+import { codificarCursor, decodificarCursor } from "../lib/conta-internet.js";
 import {
   civilCompleto, civilCreateSchema, civilPatchMestreSchema, civilPatchTitularSchema,
   civilPublico, personagemDoUsuario, personagemDoUsuarioNaTx, registrarEventoCivil,
@@ -22,6 +23,35 @@ civilRouter.use(requireAuth);
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
 const isMestre = (req: Request) => req.membership?.role === "mestre";
+
+// P2 (TG 7260852877): listagens públicas com cursor opaco + limite
+// server-side — /civil keyset por id (imutável/estável); /eventos
+// keyset (createdAt,id) DESC como nas rotas Internet. limite default
+// 50, teto 500.
+const LIMITE_PADRAO = 50;
+const LIMITE_MAX = 500;
+function limiteDe(req: Request): number {
+  return Math.min(LIMITE_MAX, Math.max(1, Number(req.query.limite) || LIMITE_PADRAO));
+}
+/** Cursor opaco keyset por id: base64url do próprio id. */
+function codificarCursorId(id: string): string {
+  return Buffer.from(id, "utf8").toString("base64url");
+}
+function decodificarCursorId(cursor: string): string | null {
+  try {
+    const s = Buffer.from(cursor, "base64url").toString("utf8");
+    // round-trip canônico: base64url do Node ignora chars fora do
+    // alfabeto — '!!!x!!!' decodificaria para lixo sem erro.
+    if (s.length === 0 || s.length > 100 || codificarCursorId(s) !== cursor) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+/** Escapa curingas do LIKE do SQLite (\ % _) — q nunca é padrão. */
+function escaparLike(q: string): string {
+  return q.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
 
 function registroDoPersonagem(cid: string, characterId: string) {
   const [r] = db.select().from(civilRecords)
@@ -43,18 +73,35 @@ civilRouter.get("/personagens/:characterId", requirePapel("mestre", "jogador"), 
   res.json({ registro: veCompleto ? civilCompleto(registro) : civilPublico(registro) });
 });
 
-/** GET /civil?q= — busca por nome civil/social (só campos públicos na
- *  saída — registro restrito não vaza existência por dados internos). */
+/** GET /civil?q=&limite=&cursor= — busca por nome civil/social paginada
+ *  (P2 TG 7260852877): keyset por id ASC, limite default 50/teto 500,
+ *  q como LIKE escapado server-side. Só campos públicos na saída —
+ *  registro restrito não vaza existência por dados internos. */
 civilRouter.get("/", requirePapel("mestre", "jogador"), (req, res) => {
   const cid = campanhaId(req);
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const limite = limiteDe(req);
+  const cursorRaw = typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : null;
+  const cursor = cursorRaw ? decodificarCursorId(cursorRaw) : null;
+  if (cursorRaw && !cursor) return erro(res, 400, "cursor_invalido");
+  const padrao = q ? `%${escaparLike(q)}%` : null;
   const rows = db.select().from(civilRecords)
     .where(and(
       eq(civilRecords.campaignId, cid),
-      q ? or(like(civilRecords.nomeCivil, `%${q}%`), like(civilRecords.nomeSocial, `%${q}%`)) : undefined,
+      cursor ? gt(civilRecords.id, cursor) : undefined,
+      padrao ? or(
+        sql`${civilRecords.nomeCivil} LIKE ${padrao} ESCAPE '\\'`,
+        sql`${civilRecords.nomeSocial} LIKE ${padrao} ESCAPE '\\'`,
+      ) : undefined,
     ))
+    .orderBy(asc(civilRecords.id))
+    .limit(limite + 1) // +1 detecta próxima página sem COUNT
     .all();
-  res.json({ registros: rows.map((r) => civilPublico(r)) });
+  const pagina = rows.slice(0, limite);
+  const proximoCursor = rows.length > limite && pagina.length
+    ? codificarCursorId(pagina[pagina.length - 1].id)
+    : null;
+  res.json({ registros: pagina.map((r) => civilPublico(r)), proximoCursor });
 });
 
 /** POST /civil — mestre cria para qualquer personagem; jogador cria
@@ -102,7 +149,15 @@ civilRouter.post("/", requirePapel("mestre", "jogador"), (req, res) => {
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id, characterId: b.data.characterId,
         acao: "civil.criar", entidade: "civil_record", entidadeId: id,
-        depois: { nomeCivil: b.data.nomeCivil, situacao },
+        // P2: snapshot completo dos campos públicos de domínio (sem
+        // dadosRestritos — a flag camposRestritosAlterados declara).
+        depois: {
+          nomeCivil: b.data.nomeCivil, nomeSocial: b.data.nomeSocial ?? null,
+          dataNascimento: b.data.dataNascimento ?? null,
+          sexo: b.data.sexo ?? null, genero: b.data.genero ?? null,
+          estadoCivil: b.data.estadoCivil ?? null,
+          nacionalidade: b.data.nacionalidade ?? null, situacao,
+        },
         situacaoRegistro: { antes: null, depois: situacao },
         camposRestritosAlterados: !!b.data.dadosRestritos && Object.keys(b.data.dadosRestritos).length > 0,
       });
@@ -240,19 +295,40 @@ civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
       .limit(1).all();
     if (!char) return erro(res, 404, "escopo_invalido");
   }
+  // P2 (TG 7260852877): mesma paginação de /civil — keyset
+  // (createdAt,id) DESC, trilha mais recente primeiro.
+  const limite = limiteDe(req);
+  const cursorRaw = typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : null;
+  const cursor = cursorRaw ? decodificarCursor(cursorRaw) : null;
+  if (cursorRaw && !cursor) return erro(res, 400, "cursor_invalido");
   const rows = db.select().from(civilRegistryEvents)
     .where(and(
       eq(civilRegistryEvents.campaignId, cid),
       organId ? eq(civilRegistryEvents.organId, organId) : undefined,
       characterId ? eq(civilRegistryEvents.characterId, characterId) : undefined,
+      cursor ? or(
+        lt(civilRegistryEvents.createdAt, cursor.createdAt),
+        and(
+          eq(civilRegistryEvents.createdAt, cursor.createdAt),
+          lt(civilRegistryEvents.id, cursor.messageId),
+        ),
+      ) : undefined,
     ))
+    .orderBy(desc(civilRegistryEvents.createdAt), desc(civilRegistryEvents.id))
+    .limit(limite + 1)
     .all();
+  const pagina = rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const proximoCursor = rows.length > limite && ultimo
+    ? codificarCursor(ultimo.createdAt, ultimo.id)
+    : null;
   // F3 (adjudicação TG #411): membro não-mestre recebe timeline mínima —
   // atorId/antes/depois/entidadeId podem vazar ids internos e dados de
   // terceiros; timeline rica para membros exige desenho próprio.
   res.json({
     eventos: mestre
-      ? rows
-      : rows.map((e) => ({ id: e.id, acao: e.acao, createdAt: e.createdAt })),
+      ? pagina
+      : pagina.map((e) => ({ id: e.id, acao: e.acao, createdAt: e.createdAt })),
+    proximoCursor,
   });
 });

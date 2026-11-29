@@ -198,13 +198,13 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
     }
   };
 
-  // impacto da exclusão: filhos diretos+indiretos perdem vínculo? Não —
-  // filhos viram raízes (parentId null), órgãos perdem sede.
+  // impacto da exclusão (P3 TG 7260852877): ON DELETE SET NULL afeta
+  // SÓ os filhos diretos — eles viram raízes; netos+ mantêm o pai
+  // (que passa a ser raiz). Órgãos da sede perdem territoryId.
   const impactoExclusao = (t: Territorio) => {
-    const desc = descendentesDe(t.id);
-    desc.delete(t.id);
+    const filhosDiretos = (filhosDe.get(t.id) ?? []).length;
     const nOrgaos = orgaos.filter((o) => o.territoryId === t.id).length;
-    return { descendentes: desc.size, orgaos: nOrgaos };
+    return { filhosDiretos, orgaos: nOrgaos };
   };
 
   const renderNo = (t: Territorio, prof: number): React.ReactNode => {
@@ -360,7 +360,8 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
             titulo={`Excluir ${excluindo.nome}?`}
             mensagem={
               `O território "${excluindo.nome}" será removido permanentemente. ` +
-              `${imp.descendentes} território(s) descendente(s) ficarão sem pai (viram raízes)` +
+              `${imp.filhosDiretos} filho(s) direto(s) virarão raízes` +
+              ` (demais descendentes mantêm a hierarquia sob o novo pai)` +
               `${imp.orgaos > 0 ? ` e ${imp.orgaos} órgão(s) perderão a sede` : ""}. ` +
               `A ação fica registrada no histórico civil.`
             }

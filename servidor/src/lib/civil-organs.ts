@@ -208,9 +208,72 @@ export function civilCompleto(r: typeof civilRecords.$inferSelect) {
   return { ...civilPublico(r), dadosRestritos: r.dadosRestritos ?? {} };
 }
 
+// ---------- Nome público canônico + snapshots de domínio (P2, TG 7260852877) ----------
+
+/** Nome público canônico do ocupante em qualquer serialização pública
+ *  (diretório, detalhe, timeline futura, imprensa, seletor do mestre):
+ *  registro civil situacao='ativo' → nomeSocial ?? nomeCivil ?? nome da
+ *  ficha; qualquer outro caso (sem registro/pendente/falecido) →
+ *  characters.name. dadosRestritos nunca entra — o helper não o recebe. */
+export function nomePublicoCanonico(
+  civil: Pick<typeof civilRecords.$inferSelect, "nomeCivil" | "nomeSocial" | "situacao"> | null | undefined,
+  nomePersonagem: string,
+): string {
+  if (civil?.situacao === "ativo") {
+    return civil.nomeSocial ?? civil.nomeCivil ?? nomePersonagem;
+  }
+  return nomePersonagem;
+}
+
+/** Snapshots completos e sanitizados p/ civil_registry_events — regra
+ *  P2 (TG 7260852877): antes/depois = TODOS os campos de domínio da
+ *  entidade (shape do serializador da entidade, sem dadosRestritos/PII),
+ *  nunca row crua nem diff parcial. Vale daqui pra frente; eventos
+ *  legados append-only não são reescritos. */
+export function territorioSnapshot(t: {
+  nome: string; slug: string; parentId: string | null;
+  tipo: string | null; data: unknown;
+}) {
+  return { nome: t.nome, slug: t.slug, parentId: t.parentId, tipo: t.tipo, data: t.data };
+}
+export function orgaoSnapshot(o: {
+  nome: string; tipo: string; sigla: string | null;
+  territoryId: string | null; data: unknown; status: string;
+}) {
+  return {
+    nome: o.nome, tipo: o.tipo, sigla: o.sigla,
+    territoryId: o.territoryId, data: o.data, status: o.status,
+  };
+}
+export function mandatoSnapshot(m: {
+  cargo: string; membershipId: string | null;
+  status: string; inicio: Date; fim: Date | null;
+}) {
+  return {
+    cargo: m.cargo, membershipId: m.membershipId,
+    status: m.status, inicio: m.inicio, fim: m.fim,
+  };
+}
+
 // ---------- Schemas zod ----------
 
-const dataNascimentoSchema = z.string().regex(/^(\d{4}|\d{4}-\d{2}-\d{2})$/, "formato YYYY ou YYYY-MM-DD");
+// P2 (TG 7260852877): calendário real — 'YYYY' parcial segue aceito;
+// 'YYYY-MM-DD' valida mês 1–12 e dia conforme mês + ano bissexto
+// (div 4, exceto 100 salvo 400). Rejeita 2025-02-31, 2025-99-99, dia 0.
+const DATA_NASC_RE = /^(\d{4})(?:-(\d{2})-(\d{2}))?$/;
+function dataNascimentoValida(d: string): boolean {
+  const m = DATA_NASC_RE.exec(d);
+  if (!m) return false;
+  if (m[2] === undefined) return true; // ano apenas
+  const ano = Number(m[1]);
+  const mes = Number(m[2]);
+  const dia = Number(m[3]);
+  if (mes < 1 || mes > 12 || dia < 1) return false;
+  const bissexto = ano % 4 === 0 && (ano % 100 !== 0 || ano % 400 === 0);
+  const diasNoMes = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes - 1];
+  return dia <= diasNoMes;
+}
+const dataNascimentoSchema = z.string().refine(dataNascimentoValida, "data de nascimento inválida");
 
 export const civilCreateSchema = z.object({
   characterId: z.string().min(1),
@@ -261,13 +324,19 @@ export const CARGOS_RESERVADOS = new Set(["vice", "substituto"]);
 export const membroCreateSchema = z.object({
   characterId: z.string().min(1),
   membershipId: z.string().nullish(), // NULL = NPC puro do órgão
-  cargo: z.string().min(1).max(100),
+  // P3 (TG 7260852877): trim + caixa canônica na escrita — 'Prefeito' e
+  // 'prefeito ' são o mesmo cargo p/ os índices semânticos.
+  cargo: z.string().trim().min(1).max(100).toLowerCase(),
   inicio: z.number().int().positive().optional(), // epoch-ms; default agora
 });
 
 export const sucessaoSchema = z.object({
-  cargo: z.string().min(1).max(100),
+  cargo: z.string().trim().min(1).max(100).toLowerCase(),
   characterId: z.string().min(1), // novo ocupante
   membershipId: z.string().nullish(),
+  // P2 (TG 7260852877): mandato substituído — SEMPRE obrigatório
+  // (nullish aqui só p/ emitir o código substitui_obrigatorio na rota,
+  // não o genérico dados_invalidos).
+  substituiMembroId: z.string().nullish(),
   motivo: z.string().max(500).optional(),
 });
