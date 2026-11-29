@@ -405,7 +405,14 @@
       "idx": 59,
       "version": "6",
       "when": 1795978970315,
-      "tag": "0059_411_cargo_legado_backfill",
+      "tag": "0059_411_editorial_pautas",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1795978970317,
+      "tag": "0060_411_cargo_legado_backfill",
       "breakpoints": true
     }
   ]

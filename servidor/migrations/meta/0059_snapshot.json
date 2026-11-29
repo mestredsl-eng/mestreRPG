@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d2e68ba9-9201-4cd1-a60a-fa51bd4215ce",
+  "id": "fcdde43a-5fc4-4c54-8432-280fa36edf82",
   "prevId": "e4c5fa9b-4f74-4e06-a799-1c5b71af184a",
   "tables": {
     "admin_principal": {
@@ -4070,6 +4070,112 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "internet_publicacao_fontes": {
+      "name": "internet_publicacao_fontes",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "publicacao_id": {
+          "name": "publicacao_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fonte_tipo": {
+          "name": "fonte_tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fonte_id": {
+          "name": "fonte_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "internet_pub_fontes_unica_idx": {
+          "name": "internet_pub_fontes_unica_idx",
+          "columns": [
+            "campaign_id",
+            "publicacao_id",
+            "fonte_tipo",
+            "fonte_id"
+          ],
+          "isUnique": true
+        },
+        "internet_pub_fontes_pub_idx": {
+          "name": "internet_pub_fontes_pub_idx",
+          "columns": [
+            "publicacao_id"
+          ],
+          "isUnique": false
+        },
+        "internet_pub_fontes_fonte_idx": {
+          "name": "internet_pub_fontes_fonte_idx",
+          "columns": [
+            "campaign_id",
+            "fonte_tipo",
+            "fonte_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "internet_publicacao_fontes_campaign_id_campaigns_id_fk": {
+          "name": "internet_publicacao_fontes_campaign_id_campaigns_id_fk",
+          "tableFrom": "internet_publicacao_fontes",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "internet_publicacao_fontes_publicacao_id_internet_publicacoes_id_fk": {
+          "name": "internet_publicacao_fontes_publicacao_id_internet_publicacoes_id_fk",
+          "tableFrom": "internet_publicacao_fontes",
+          "tableTo": "internet_publicacoes",
+          "columnsFrom": [
+            "publicacao_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "internet_publicacoes": {
       "name": "internet_publicacoes",
       "columns": {
@@ -4190,6 +4296,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "orgao_emissor_id": {
+          "name": "orgao_emissor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "corrige_publicacao_id": {
+          "name": "corrige_publicacao_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "publicado_em": {
           "name": "publicado_em",
           "type": "integer",
@@ -4290,6 +4410,22 @@
             "personagem_id"
           ],
           "isUnique": false
+        },
+        "internet_publicacoes_orgao_idx": {
+          "name": "internet_publicacoes_orgao_idx",
+          "columns": [
+            "orgao_emissor_id"
+          ],
+          "isUnique": false
+        },
+        "internet_publicacoes_npc_fonte_idx": {
+          "name": "internet_publicacoes_npc_fonte_idx",
+          "columns": [
+            "campaign_id",
+            "fonte_ref"
+          ],
+          "isUnique": true,
+          "where": "origem = 'npc' AND fonte_ref IS NOT NULL"
         }
       },
       "foreignKeys": {
@@ -4330,6 +4466,32 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "internet_publicacoes_orgao_emissor_id_public_organs_id_fk": {
+          "name": "internet_publicacoes_orgao_emissor_id_public_organs_id_fk",
+          "tableFrom": "internet_publicacoes",
+          "tableTo": "public_organs",
+          "columnsFrom": [
+            "orgao_emissor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "internet_publicacoes_corrige_publicacao_id_internet_publicacoes_id_fk": {
+          "name": "internet_publicacoes_corrige_publicacao_id_internet_publicacoes_id_fk",
+          "tableFrom": "internet_publicacoes",
+          "tableTo": "internet_publicacoes",
+          "columnsFrom": [
+            "corrige_publicacao_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -6203,6 +6365,166 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "npc_pautas": {
+      "name": "npc_pautas",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "evento_ref": {
+          "name": "evento_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "personagem_id": {
+          "name": "personagem_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'aberta'"
+        },
+        "publicacao_id": {
+          "name": "publicacao_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "criado_por": {
+          "name": "criado_por",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "publicada_em": {
+          "name": "publicada_em",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "npc_pautas_dedupe_idx": {
+          "name": "npc_pautas_dedupe_idx",
+          "columns": [
+            "campaign_id",
+            "evento_ref",
+            "personagem_id"
+          ],
+          "isUnique": true
+        },
+        "npc_pautas_status_idx": {
+          "name": "npc_pautas_status_idx",
+          "columns": [
+            "campaign_id",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "npc_pautas_evento_idx": {
+          "name": "npc_pautas_evento_idx",
+          "columns": [
+            "campaign_id",
+            "evento_ref"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "npc_pautas_campaign_id_campaigns_id_fk": {
+          "name": "npc_pautas_campaign_id_campaigns_id_fk",
+          "tableFrom": "npc_pautas",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "npc_pautas_personagem_id_characters_id_fk": {
+          "name": "npc_pautas_personagem_id_characters_id_fk",
+          "tableFrom": "npc_pautas",
+          "tableTo": "characters",
+          "columnsFrom": [
+            "personagem_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "npc_pautas_publicacao_id_internet_publicacoes_id_fk": {
+          "name": "npc_pautas_publicacao_id_internet_publicacoes_id_fk",
+          "tableFrom": "npc_pautas",
+          "tableTo": "internet_publicacoes",
+          "columnsFrom": [
+            "publicacao_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "npc_pautas_criado_por_users_id_fk": {
+          "name": "npc_pautas_criado_por_users_id_fk",
+          "tableFrom": "npc_pautas",
+          "tableTo": "users",
+          "columnsFrom": [
+            "criado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
