@@ -69,11 +69,25 @@ try {
   const livroS10 = idS10 ? await apiM("GET", "/api/biblioteca/livros/" + idS10) : { status: 0, json: null };
   ok("S10a. importação cria livro e persiste 100 itens", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS10.status === 200 && livroS10.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS10.json?.itens?.length);
   ok("S10b. itens preservam chaves distintas", livroS10.json?.itens?.length === 100 && new Set(livroS10.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
+  const categoriasS10 = new Set(envS10.livros[0].itens.map((i) => i.category));
+  ok("S10b.1. suplemento mantém dez categorias temáticas", categoriasS10.size === 10, "categorias=" + categoriasS10.size);
+  ok("S10b.2. categoria e subcategoria permanecem sincronizadas", envS10.livros[0].itens.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  const categoriaPorChaveS10 = new Map(envS10.livros[0].itens.map((i) => [i.key, i.category]));
+  ok("S10b.3. itens civis estão classificados no grupo correto",
+    categoriaPorChaveS10.get("tv_smart_43") === "Eletrodomésticos e eletrônicos domésticos" &&
+    categoriaPorChaveS10.get("garrafa_termica_1l") === "Cozinha e utensílios" &&
+    categoriaPorChaveS10.get("jogo_cama_casal") === "Moradia, mobiliário e enxoval" &&
+    categoriaPorChaveS10.get("carrinho_supermercado") === "Comércio e escritório" &&
+    categoriaPorChaveS10.get("esponja_louca") === "Limpeza e organização" &&
+    categoriaPorChaveS10.get("marmita_refeicao") === "Alimentos e abastecimento");
 
   // ---------- Pacote completo v2: 10 livros / 390 itens ----------
   const pacoteV2 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v2.json", import.meta.url), "utf8"));
   const somaItensV2 = pacoteV2.livros.reduce((n, livro) => n + livro.itens.length, 0);
+  const suplementoXv2 = pacoteV2.livros.find((livro) => livro.titulo === envS10.livros[0].titulo);
   ok("S10c. pacote completo tem dez livros e 390 itens", pacoteV2.livros.length === 10 && somaItensV2 === 390, "livros=" + pacoteV2.livros.length + " itens=" + somaItensV2);
+  ok("S10c.1. pacote v2 preserva a mesma classificação do suplemento isolado",
+    !!suplementoXv2 && JSON.stringify(suplementoXv2.itens) === JSON.stringify(envS10.livros[0].itens));
   r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV2);
   ok("S10d. prévia do pacote completo passa no schema", r.status === 200 && r.json?.totalLivros === 10, "status=" + r.status + " novos=" + r.json?.novos);
   r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV2, decisoes: { decisoes: [] } });
