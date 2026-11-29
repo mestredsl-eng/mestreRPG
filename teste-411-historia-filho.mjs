@@ -161,6 +161,19 @@ try {
     t("visibilidade herdada é do enum canônico", tl.every((r) => ["publica", "restrita", "privada"].includes(r.visibilidade)));
     t("statusCanonico do enum canônico", tl.every((r) => ["confirmado", "mecanico", "proposto"].includes(r.status_canonico ?? r.statusCanonico)));
     t("audit_logs NUNCA aparece como fonte narrativa", !tl.some((r) => /audit/i.test(String(r.fonte_tipo ?? r.fonteTipo ?? ""))));
+    // TG P2 (#431 @566b538): personagem_id consultável — "história do
+    // personagem/NPC" sem join externo. orgao.nomear carrega characterId.
+    if ("personagem_id" in (tl[0] ?? {})) {
+      const tlNpc = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and personagem_id=?").all(campId, npcId));
+      t("timeline projeta personagem_id do ato (nomeação do NPC)", tlNpc.length >= 1, `n=${tlNpc.length}`);
+      const tlHttp = await req(BASE, "GET", `/campaigns/${campId}/timeline?personagemId=${npcId}`, { cookie: cookieMestre });
+      t("GET /timeline?personagemId filtra história do NPC", tlHttp.status === 200 && (tlHttp.json?.itens?.length ?? 0) >= 1,
+        `status=${tlHttp.status} n=${tlHttp.json?.itens?.length}`);
+      const tlJog = await req(BASE, "GET", `/campaigns/${campId}/timeline?personagemId=${npcId}`, { cookie: j1.cookie });
+      t("jogador consulta ?personagemId (escopo publica)", tlJog.status === 200, `status=${tlJog.status}`);
+    } else {
+      t("timeline projeta personagem_id do ato (nomeação do NPC)", false, "coluna personagem_id ausente");
+    }
   }
 
   // ---------- B. npc_memoria — canais, sigilo, não-onisciência ----------
