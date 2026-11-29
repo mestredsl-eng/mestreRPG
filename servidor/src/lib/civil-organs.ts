@@ -10,6 +10,7 @@ import {
   characters, civilRecords, memberships, civilRegistryEvents,
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
+import { projetarTimeline, registrarMemoriaDoSujeitoNpc } from "./timeline.js";
 
 const db = getDb();
 
@@ -35,8 +36,10 @@ export function registrarEventoCivil(
     depois?: unknown;
   },
 ) {
+  const eventoId = crypto.randomUUID();
+  const agora = new Date();
   tx.insert(civilRegistryEvents).values({
-    id: crypto.randomUUID(),
+    id: eventoId,
     campaignId: e.campaignId,
     organId: e.organId ?? null,
     atorId: e.atorId ?? null,
@@ -48,8 +51,24 @@ export function registrarEventoCivil(
     // duplicava o encoding (antes/depois chegavam como string).
     antes: e.antes ?? null,
     depois: e.depois ?? null,
-    createdAt: new Date(),
+    createdAt: agora,
   }).run();
+  // Timeline compartilhada (#411, contrato TG): projeção na MESMA tx
+  // do evento — rollback do evento não deixa projeção órfã. Ato de
+  // órgão/civil é registro público confirmado; audit_logs nunca entra.
+  projetarTimeline(tx, {
+    campaignId: e.campaignId,
+    fonteTipo: "civil_registry_event",
+    fonteId: eventoId,
+    entidadeTipo: e.entidade,
+    entidadeId: e.entidadeId,
+    statusCanonico: "confirmado",
+    visibilidade: "publica",
+  });
+  // Memória NPC (MVP): só o sujeito do ato quando é NPC aprovado.
+  if (e.characterId) {
+    registrarMemoriaDoSujeitoNpc(tx, e.campaignId, e.characterId, "civil_registry_event", eventoId, agora);
+  }
 }
 
 // ---------- Titularidade (personagem ↔ usuário via membership) ----------
