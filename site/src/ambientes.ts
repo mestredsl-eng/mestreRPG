@@ -172,7 +172,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     autor: "Emmanuel Codden",
     pagina: "https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/",
     tiposLugar: ["apartamento","moradia","residencial","bairro"]
-  }
+  },
   {
     id: "tribunal-madeira",
     titulo: "Interior de tribunal",
