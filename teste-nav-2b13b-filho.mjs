@@ -441,6 +441,109 @@ try {
   // verificamos que lugares/deslocamentos participam do pacote)
   r = await req(BASE, "GET", "/admin/servidor/backups", { cookie: cookieMestre });
   t("NAV-22 endpoint de backups responde", r.status === 200, String(r.status));
+
+  // ---------- NAV-27 — Condução integrada ao motor D10 (Dono 7264161326) ----------
+  // Contrato: dirigir pode exigir teste do motor TEST-1/#425 quando a
+  // ação é incerta/relevante — NUNCA rolagem inútil em deslocamento
+  // banal/garantido. Servidor deriva ficha/competência (jogador não
+  // envia pool/outcome); NPC motorista segue a mesma regra com
+  // competências reais; replay não duplica decisão; veículo alheio
+  // segue bloqueado (NAV-13). Sem perícia/motor paralelo.
+  sec("F — Condução (NAV-27)");
+  {
+    // helper: cria char + veículo próprio + lugar destino dedicado
+    const novoMotorista = async (nome, donoCookie) => {
+      const ch = (await R("POST", "/characters", { cookie: donoCookie, body: { name: nome } })).json?.personagem?.id;
+      if (!ch) return null;
+      const vid = crypto.randomUUID(); const agora = Date.now();
+      { const db = abrirDb(BANCO);
+        db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+          .run(vid, ch, campId, `Veiculo ${nome}`, "carro", "propriedade", "{}", agora, agora);
+        db.close(); }
+      await R("POST", `/personagens/${ch}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+      return { ch, vid };
+    };
+    const cond = await novoMotorista("Condutor Humano", j1.cookie);
+    const condNpc = await novoMotorista("Condutor NPC", cookieMestre);
+    t("NAV-27 condutores + veículos semeados", !!(cond?.ch && condNpc?.ch), `h=${cond?.ch} n=${condNpc?.ch}`);
+    const lugEstrada = (await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "estrada", nome: "Estrada NAV27", territoryId: terr, acesso: "livre" } })).json?.lugar?.id
+      ?? (await R("GET", "/lugares", { cookie: cookieMestre })).json?.lugares?.find((l) => l.nome === "Estrada NAV27")?.id;
+
+    // F1 — deslocamento veicular banal/garantido: NÃO exige teste
+    if (cond && lugEstrada) {
+      r = await R("POST", `/personagens/${cond.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada, modo: "veiculo_proprio", vehicleId: cond.vid, contexto: { risco: "nenhum" } } });
+      const dCond = ids(r, "deslocamento", "travelRequest", "request");
+      if (dCond) {
+        const row = q1("select data, status from travel_requests where id=?", dCond);
+        const blob = JSON.stringify(row ?? {});
+        t("NAV-27 deslocamento sem risco não exige teste de condução",
+          !/conducao|dirigir|teste_id|testId/i.test(blob) || /"teste[^\"]*"\s*:\s*null/.test(blob), blob.slice(0, 200));
+      } else {
+        t("NAV-27 deslocamento veicular criado p/ cenário sem-risco", r.status === 201 || r.status === 200, `status=${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      }
+    }
+
+    // F2 — situação de risco: pedido deve referenciar teste do motor
+    // (campo explícito 'conducao' ou derivado server-side do modo)
+    if (cond && lugEstrada) {
+      // cancela pendente anterior se houver, depois pede com risco
+      const pend = q1("select id from travel_requests where campaign_id=? and character_id=? and status in ('pendente','autorizado','em_andamento') order by created_at desc limit 1", campId, cond.ch);
+      if (pend) await R("POST", `/deslocamentos/${pend.id}/cancelar`, { cookie: cookieMestre }).catch(() => {});
+      r = await R("POST", `/personagens/${cond.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada, modo: "veiculo_proprio", vehicleId: cond.vid, contexto: { risco: "alto", condicoes: "chuva_noturna" } } });
+      const dRisk = ids(r, "deslocamento", "travelRequest", "request");
+      t("NAV-27 deslocamento de risco criado ou sinaliza teste exigido",
+        r.status === 201 || r.status === 200 || r.status === 409 || r.status === 428 || r.status === 400, `status=${r.status}`);
+      if (dRisk) {
+        const row = q1("select data from travel_requests where id=?", dRisk);
+        const blob = JSON.stringify(row ?? {});
+        // ou o pedido já nasce vinculado a um teste, ou a resposta o exige
+        t("NAV-27 risco vincula teste de condução (motor D10, não paralelo)",
+          /conducao|teste/i.test(blob) || /teste|conducao/i.test(JSON.stringify(r.json)), blob.slice(0, 200));
+      }
+    }
+
+    // F3 — cliente NÃO forja outcome/pool do teste de condução
+    if (cond && lugEstrada) {
+      const pend2 = q1("select id from travel_requests where campaign_id=? and character_id=? and status in ('pendente','autorizado','em_andamento') order by created_at desc limit 1", campId, cond.ch);
+      if (pend2) {
+        r = await R("POST", `/deslocamentos/${pend2.id}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar", resultadoConducao: "sucesso_critico", pool: "forjado", outcome: "sucesso" } });
+        const blob = JSON.stringify(r.json ?? {});
+        const row = q1("select data from travel_requests where id=?", pend2.id);
+        const blobDb = JSON.stringify(row ?? {});
+        t("NAV-27 outcome forjado no decidir ignorado/rejeitado",
+          !/sucesso_critico|"pool"\s*:\s*"forjado"/.test(blobDb) || r.status >= 400, `${r.status} ${blob.slice(0, 140)}`);
+      }
+    }
+
+    // F4 — NPC motorista: mesma regra, competências reais, sem conta
+    if (condNpc && lugEstrada) {
+      r = await R("POST", `/personagens/${condNpc.ch}/deslocamento`, { cookie: cookieMestre, body: { toPlaceId: lugEstrada, modo: "veiculo_proprio", vehicleId: condNpc.vid, contexto: { risco: "alto" } } });
+      t("NAV-27 NPC motorista pode pedir deslocamento veicular", r.status === 201 || r.status === 200 || r.status === 409, `status=${r.status}`);
+      const dNpc27 = ids(r, "deslocamento", "travelRequest", "request");
+      if (dNpc27) {
+        const row = q1("select data from travel_requests where id=?", dNpc27);
+        t("NAV-27 condução de NPC usa competência real (sem pool forjado)",
+          !/pool|outcome/i.test(JSON.stringify(row ?? {})), JSON.stringify(row).slice(0, 160));
+      }
+    }
+
+    // F5 — replay/idempotência: repetir o mesmo pedido de condução não
+    // duplica teste nem decisão
+    if (cond && lugEstrada) {
+      const antes = qn("select count(*) n from travel_requests where campaign_id=? and character_id=?", campId, cond.ch);
+      const [x1, x2] = await Promise.all([
+        R("POST", `/personagens/${cond.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada, modo: "veiculo_proprio", vehicleId: cond.vid, contexto: { risco: "alto" }, idempotencyKey: "nav27-replay" } }),
+        R("POST", `/personagens/${cond.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada, modo: "veiculo_proprio", vehicleId: cond.vid, contexto: { risco: "alto" }, idempotencyKey: "nav27-replay" } }),
+      ]);
+      const depois = qn("select count(*) n from travel_requests where campaign_id=? and character_id=?", campId, cond.ch);
+      t("NAV-27 replay concorrente de condução não duplica pedido",
+        depois - antes <= 1 && [x1.status, x2.status].every((s) => s < 500), `delta=${depois - antes} st=${x1.status}/${x2.status}`);
+    }
+
+    // F6 — veículo alheio segue bloqueado mesmo com contexto de risco
+    r = await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada ?? lugTerminal, modo: "veiculo_proprio", vehicleId: veicAlheio, contexto: { risco: "alto" } } });
+    t("NAV-27 veículo alheio + risco → segue 403/404", [403, 404].includes(r.status), String(r.status));
+  }
 } finally {
   if (proc) await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
