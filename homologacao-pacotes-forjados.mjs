@@ -321,7 +321,7 @@ try {
     t("V/mestre: rolagem privada aparece", (await nRoll(pgM)) > nRollM0);
     t("V/jogadorB: rolagem privada NÃO aparece", (await nRoll(pgB)) === nRollB0);
     t("V/espectador: rolagem privada NÃO aparece", (await nRoll(pgE)) === nRollE0);
-    const rDec = await emitirReal(pgM, "mesa:teste:decidir", { testId: idTestePrivA, outcome: "sucesso", nota: "PF-nota-real-priv" });
+    const rDec = await emitirReal(pgM, "mesa:teste:decidir", { testId: idTestePrivA, outcome: "acerto", nota: "PF-nota-real-priv" });
     t("V: mestre decidiu teste privado", rDec?.ok === true, JSON.stringify(rDec).slice(0, 120));
     await dormir(800);
     t("V/donoA: decisão privada do próprio teste visível (nota integral)", await temTexto(pgA, "PF-nota-real-priv"));

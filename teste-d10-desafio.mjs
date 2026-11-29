@@ -181,14 +181,14 @@ let testId;
 // ---------- 7. mestre decide com nota narrativa ----------
 {
   // usa o primeiro desafio (já rolado)
-  const r = await emitirCb(sockM, "mesa:teste:decidir", { testId, outcome: "sucesso", nota: "A descrição narra a façanha" });
+  const r = await emitirCb(sockM, "mesa:teste:decidir", { testId, outcome: "acerto", nota: "A descrição narra a façanha" });
   ok("mestre decide", r?.ok === true);
   const ev = captJ.decisao.find((d) => d.testId === testId);
-  ok("jogador recebeu decisão", !!ev && ev.outcome === "sucesso", JSON.stringify(ev));
+  ok("jogador recebeu decisão", !!ev && ev.outcome === "acerto", JSON.stringify(ev));
   const row = db.prepare("select status,outcome,outcome_note from tests where id=?").get(testId);
-  ok("banco: decidido c/ nota", row?.status === "decidido" && row?.outcome === "sucesso" && row?.outcome_note === "A descrição narra a façanha", JSON.stringify(row));
+  ok("banco: decidido c/ nota", row?.status === "decidido" && row?.outcome === "acerto" && row?.outcome_note === "A descrição narra a façanha", JSON.stringify(row));
   // jogador não decide
-  const r2 = await emitirCb(sockJ, "mesa:teste:decidir", { testId, outcome: "falha" });
+  const r2 = await emitirCb(sockJ, "mesa:teste:decidir", { testId, outcome: "erro" });
   ok("jogador não decide", r2?.ok === false, JSON.stringify(r2));
 }
 
