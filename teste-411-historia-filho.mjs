@@ -679,7 +679,7 @@ try {
   // ---------- H1. Máquina de pautas — contrato TG 7259342819 ----------
   // Ação explícita do mestre: POST /npc/pautas {eventoRef,personagemId};
   // eventoRef='civil_registry_event:<id>'; máquina
-  // aberta→em_apuração→pronta→publicada|descartada com CAS;
+  // aberta→em_apuracao→pronta→publicada|descartada com CAS;
   // UNIQUE(campaignId,eventoRef,personagemId) + TETO 3 coberturas/
   // evento; publicar é atômico (gate NaTx + fontes + memória
   // 'investigou' + status). SEM sweeper/tick — freeze total offline.
@@ -724,9 +724,11 @@ try {
     const pautaId = pautaIdDe(rp.json);
     t("mestre cria pauta sobre fato civil público", rp.status < 300 && !!pautaId && pautaStatus(pautaId) === "aberta",
       `status=${rp.status} pauta=${pautaId} st=${pautaStatus(pautaId)}`);
+    // probePost (linha ~699) já criou a pauta de npcId+eventoRef →
+    // rp/rp2 são replays: mesmo id, zero linhas novas.
     const rp2 = await criarPauta(npcId);
     t("replay da mesma pauta → mesma linha, sem duplicar",
-      pautaIdDe(rp2.json) === pautaId && nPautasAntes() === antesN + 1, `id2=${pautaIdDe(rp2.json)} n=${nPautasAntes()}`);
+      pautaIdDe(rp2.json) === pautaId && nPautasAntes() === antesN, `id2=${pautaIdDe(rp2.json)} n=${nPautasAntes()}`);
 
     // --- NPCs adicionais p/ teto de cobertura ---
     // TG: TETO_COBERTURAS=3 pautas ativas por evento, NPCs distintos.
@@ -751,19 +753,19 @@ try {
     // --- máquina de estados / CAS ---
     let ra = await avancar(pautaId, "publicada");
     t("pulo aberta→publicada rejeitado", ra.status >= 400, `status=${ra.status}`);
-    ra = await avancar(pautaId, "em_apuração");
-    t("aberta→em_apuração ok", ra.status < 300 && pautaStatus(pautaId) === "em_apuração", `status=${ra.status} st=${pautaStatus(pautaId)}`);
-    ra = await avancar(pautaId, "em_apuração");
+    ra = await avancar(pautaId, "em_apuracao");
+    t("aberta→em_apuracao ok", ra.status < 300 && pautaStatus(pautaId) === "em_apuracao", `status=${ra.status} st=${pautaStatus(pautaId)}`);
+    ra = await avancar(pautaId, "em_apuracao");
     t("transição repetida rejeitada (CAS)", ra.status >= 400, `status=${ra.status}`);
     ra = await avancar(pautaId, "pronta");
-    t("em_apuração→pronta ok", ra.status < 300 && pautaStatus(pautaId) === "pronta", `status=${ra.status}`);
+    t("em_apuracao→pronta ok", ra.status < 300 && pautaStatus(pautaId) === "pronta", `status=${ra.status}`);
 
     // --- publicação atômica ---
     const pubsAntes = () => comDb((db) => tabelaExiste("internet_publicacoes")
       ? db.prepare("select count(*) n from internet_publicacoes where campaign_id=? and origem='npc'").get(campId).n : 0);
     const pAntes = pubsAntes();
     rp = await publicarPauta(pautaId, { titulo: "Reportagem FILHO", corpo: "cobertura do fato civil" });
-    const pubPautaId = rp.json?.publicacao?.id ?? rp.json?.publicacaoId ?? rp.json?.id;
+    const pubPautaId = rp.json?.pauta?.publicacaoId ?? rp.json?.publicacao?.id ?? rp.json?.publicacaoId ?? rp.json?.id;
     t("publicar pauta pronta → publicação origem='npc'", rp.status < 300 && !!pubPautaId, `status=${rp.status} ${JSON.stringify(rp.json).slice(0, 140)}`);
     t("pauta → status 'publicada'", pautaStatus(pautaId) === "publicada", `st=${pautaStatus(pautaId)}`);
     if (pubPautaId && tabelaExiste("internet_publicacoes")) {
@@ -795,14 +797,27 @@ try {
     t("republicar pauta já publicada → idempotente (sem 2ª publicação)",
       pubsAntes() === pubCount1, `antes=${pubCount1} depois=${pubsAntes()}`);
 
+    // evento civil fresco por bloco — charA/charB já têm registro
+    // (POST /civil é 1:1) e reuso retornaria 409 silenciosamente.
+    const novoEventoCivil = async (nome) => {
+      const ch = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: nome, isNpc: true } })).json?.personagem?.id;
+      if (!ch) return null;
+      comDb((db) => db.prepare("update characters set status='aprovada' where id=?").run(ch));
+      const cr = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: ch, nomeCivil: nome } });
+      if (cr.status >= 300) return null;
+      return comDb((db) => db.prepare(
+        "select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1"
+      ).get(campId, ch)?.id ?? null);
+    };
+
     // --- concorrência: 2 publicar simultâneos na mesma pauta pronta ---
     // (pauta nova no mesmo evento é barrada pelo teto; usa evento2)
-    const civil2 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charB, nomeCivil: "Pessoa B Dois" } });
-    const ev2 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charB)?.id);
-    if (civil2.status < 300 && ev2) {
+    const ev2 = await novoEventoCivil("Pessoa Ev Concorrencia");
+    const civil2Ok = !!ev2;
+    if (civil2Ok) {
       const rp3 = await criarPauta(npcId, `civil_registry_event:${ev2}`);
       const pauta3 = pautaIdDe(rp3.json);
-      await avancar(pauta3, "em_apuração"); await avancar(pauta3, "pronta");
+      await avancar(pauta3, "em_apuracao"); await avancar(pauta3, "pronta");
       const antesConc = pubsAntes();
       const [c1, c2] = await Promise.all([publicarPauta(pauta3), publicarPauta(pauta3)]);
       t("2 publicar concorrentes → exatamente 1 publicação nova",
@@ -810,12 +825,11 @@ try {
     }
 
     // --- TOCTOU (Dono §1): gate revalidado DENTRO da tx ---
-    const civil3 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Pessoa A Tres" } });
-    const ev3 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charA)?.id);
-    if (civil3.status < 300 && ev3) {
+    const ev3 = await novoEventoCivil("Pessoa Ev Toctou");
+    if (ev3) {
       const rp4 = await criarPauta(npcId, `civil_registry_event:${ev3}`);
       const pauta4 = pautaIdDe(rp4.json);
-      await avancar(pauta4, "em_apuração"); await avancar(pauta4, "pronta");
+      await avancar(pauta4, "em_apuracao"); await avancar(pauta4, "pronta");
       // remove a profissão DEPOIS de pronta, ANTES de publicar
       const dataSalva = comDb((db) => db.prepare("select data from characters where id=?").get(npcId).data) ?? "{}";
       comDb((db) => { const d = JSON.parse(dataSalva); delete d.prof; db.prepare("update characters set data=? where id=?").run(JSON.stringify(d), npcId); });
@@ -830,16 +844,15 @@ try {
     // --- comunicado com 2 vínculos ativos → ambiguidade (Dono §2) ---
     // npcId tem 'guarda'@orgao + 'porta-voz'@orgao2 ativos. Evento
     // dedicado p/ não esbarrar no teto de coberturas do eventoRef.
-    const civil4 = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charB, nomeCivil: "Pessoa B Quatro" } });
-    const ev4 = comDb((db) => db.prepare("select id from civil_registry_events where campaign_id=? and character_id=? order by created_at desc limit 1").get(campId, charB)?.id);
-    const rp5 = civil4.status < 300 && ev4 ? await criarPauta(npcId, `civil_registry_event:${ev4}`) : { status: 0, json: {} };
+    const ev4 = await novoEventoCivil("Pessoa Ev Comunicado");
+    const rp5 = ev4 ? await criarPauta(npcId, `civil_registry_event:${ev4}`) : { status: 0, json: {} };
     const pauta5 = pautaIdDe(rp5.json);
     if (pauta5) {
-      await avancar(pauta5, "em_apuração"); await avancar(pauta5, "pronta");
+      await avancar(pauta5, "em_apuracao"); await avancar(pauta5, "pronta");
       const antesCom = pubsAntes();
-      const rc = await publicarPauta(pauta5, { natureza: "comunicado", titulo: "Comunicado ambíguo" });
+      const rc = await publicarPauta(pauta5, { natureza: "comunicado", titulo: "Comunicado ambíguo", corpo: "texto do comunicado ambiguo" });
       if (rc.status < 300) {
-        const pidCom = rc.json?.publicacao?.id ?? rc.json?.publicacaoId ?? rc.json?.id;
+        const pidCom = rc.json?.pauta?.publicacaoId ?? rc.json?.publicacao?.id ?? rc.json?.publicacaoId ?? rc.json?.id;
         const orgCol = tabelaExiste("internet_publicacoes")
           ? comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pidCom)) : null;
         const emissor = orgCol ? (orgCol.orgao_id ?? orgCol.orgao_emissor_id ?? orgCol.emissor_orgao_id ?? null) : null;
@@ -850,9 +863,9 @@ try {
         t("rejeição de ambiguidade não deixa publicação órfã", pubsAntes() === antesCom, `delta=${pubsAntes() - antesCom}`);
         // com órgão explícito (intenção do chamador, revalidada na tx)
         // o comunicado deve passar e persistir orgao_emissor_id
-        const rc2 = await publicarPauta(pauta5, { natureza: "comunicado", orgaoId: orgao2, titulo: "Comunicado orgao2" });
+        const rc2 = await publicarPauta(pauta5, { natureza: "comunicado", orgaoId: orgao2, titulo: "Comunicado orgao2", corpo: "texto do comunicado do orgao2" });
         if (rc2.status < 300) {
-          const pid2 = rc2.json?.publicacao?.id ?? rc2.json?.publicacaoId ?? rc2.json?.id;
+          const pid2 = rc2.json?.pauta?.publicacaoId ?? rc2.json?.publicacao?.id ?? rc2.json?.publicacaoId ?? rc2.json?.id;
           const row2 = tabelaExiste("internet_publicacoes")
             ? comDb((db) => db.prepare("select * from internet_publicacoes where id=?").get(pid2)) : null;
           const emissor2 = row2 ? (row2.orgao_emissor_id ?? row2.orgao_id ?? row2.emissor_orgao_id ?? null) : null;
@@ -865,11 +878,22 @@ try {
     }
 
     // --- invariante: civil.criar NUNCA gera pauta automática ---
-    const pautasCriar = tabelaExiste("npc_pautas") && colEvento ? comDb((db) => db.prepare(
-      `select count(*) n from npc_pautas p join civil_registry_events e
-       on 'civil_registry_event:'||e.id = p.${colEvento}
-       where p.campaign_id=? and e.acao='civil.criar'`).get(campId).n) : 0;
-    t("nenhuma pauta gerada automaticamente por civil.criar", pautasCriar === 0, `n=${pautasCriar}`);
+    // Evento civil.criar FRESCO (nenhuma pauta manual o referencia):
+    // se o executor/sweeper auto-gerasse pauta, ela apontaria p/ este id.
+    const npcFresco = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: "NPC Civil Criar Fresh", isNpc: true } })).json?.personagem?.id;
+    if (npcFresco) comDb((db) => db.prepare("update characters set status='aprovada' where id=?").run(npcFresco));
+    const civilFresh = await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: npcFresco ?? charB, nomeCivil: "Pessoa Fresh Criar" } });
+    const evFresh = npcFresco ? comDb((db) => db.prepare(
+      "select id from civil_registry_events where campaign_id=? and character_id=? and acao='civil.criar' order by created_at desc limit 1"
+    ).get(campId, npcFresco)?.id) : null;
+    if (civilFresh.status < 300 && evFresh && colEvento) {
+      const pautasFresh = comDb((db) => db.prepare(
+        `select count(*) n from npc_pautas where campaign_id=? and ${colEvento}=?`
+      ).get(campId, `civil_registry_event:${evFresh}`).n);
+      t("nenhuma pauta gerada automaticamente por civil.criar", pautasFresh === 0, `n=${pautasFresh}`);
+    } else {
+      t("evento civil.criar fresco criado p/ invariante", false, `status=${civilFresh.status} ev=${evFresh}`);
+    }
 
     // --- trilha administrativa das transições (Dono §5) ---
     if (tabelaExiste("audit_logs")) {
@@ -931,7 +955,8 @@ try {
   // interno (lib/internet-npc.js), ator {tipo:'npc',characterId,
   // campaignId} — NUNCA rota HTTP. Publicação nasce 'publicado' com
   // personagemId + autorContaId NULL + origem='npc' + fonteRef
-  // prefixada npc:<char>:. natureza deve ser PERSISTIDA (item TG).
+  // persistida verbatim (chave de idempotência; fluxo de pautas usa
+  // 'npc_pauta:<id>'). natureza deve ser PERSISTIDA (item TG).
   // Setup HTTP: NPCs de apoio + npcId aprovado (ciclo #423: aprovação
   // sela — aqui simulada via SQL como nos demais seeds da suíte).
   sec("J. Executor interno NPC — publicação diegética sem conta");
@@ -982,7 +1007,7 @@ try {
       const row = comDb((db) => db.prepare(`select origem,status,tipo,autor_conta_id,personagem_id,fonte_ref${temNatureza ? ",natureza" : ""} from internet_publicacoes where id=?`).get(pubNpcId));
       t("linha: origem='npc' + status='publicado'", row?.origem === "npc" && row?.status === "publicado", JSON.stringify(row));
       t("linha: autorContaId NULL + personagemId do NPC", row?.autor_conta_id == null && row?.personagem_id === npcId, `conta=${row?.autor_conta_id} pid=${row?.personagem_id}`);
-      t("linha: fonteRef prefixada npc:<char>:", String(row?.fonte_ref).startsWith(`npc:${npcId}:`), String(row?.fonte_ref));
+      t("linha: fonteRef persistida verbatim (chave de idempotência do chamador)", String(row?.fonte_ref) === "npc_pauta:filho1", String(row?.fonte_ref));
       const audit = comDb((db) => db.prepare("select actor_id, action from audit_logs where action='internet.publicacao_npc' order by created_at desc limit 1").get());
       t("audit da publicação NPC gravada com actor NULL", audit?.actor_id == null && audit?.action === "internet.publicacao_npc", JSON.stringify(audit));
     }
