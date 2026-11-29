@@ -4,8 +4,9 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 
 ## Pacote completo
 
-- [pacote-completo-cacadores-cacados.v1.json](./pacote-completo-cacadores-cacados.v1.json) — **um único arquivo com os nove livros**, pronto para importar no Acervo.
+- [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v1.json) — **um único arquivo com os dez livros**, pronto para importar no Acervo.
 - [Pasta de suplementos](./suplementos/) — JSONs individuais para baixar, revisar e evoluir separadamente.
+- [Suplemento X — Vida Cotidiana, Moradia e Infraestrutura](./suplementos/10-vida-civil-moradia-infraestrutura.v1.json) — 100 objetos civis do cotidiano, pronto para importar isoladamente.
 - [Referências de preços, pesos e critérios](./REFERENCIAS-PRECOS-PESOS-2026.md) — metodologia e fontes consultadas.
 
 ## Conteúdo
@@ -21,11 +22,12 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 | VII | Medicina, Investigação e Resgate Avançado | 30 |
 | VIII | Profissões, Artes, Esportes e Animais | 31 |
 | IX | Tecnologia Profissional e Segurança Eletrônica | 29 |
-| **Total** | **9 livros** | **290** |
+| X | Vida Cotidiana, Moradia e Infraestrutura | 100 |
+| **Total** | **10 livros** | **390** |
 
 ## Dados econômicos e físicos — revisão de novembro de 2026
 
-Todos os 290 itens têm peso aproximado em kg, valor de referência em reais quando há base defensável, faixa estimada de mercado e unidade de compra. Os dados ficam dentro de `definition`:
+Os 290 itens dos suplementos I–IX mantêm os dados físicos e econômicos já documentados. O suplemento X acrescenta 100 objetos civis descritivos; peso e preço ficam em aberto até haver referência específica e unidade de compra definida. Os dados ficam dentro de `definition`:
 
 - `weight`: massa em kg da unidade indicada.
 - `valueCents`: preço de referência em centavos de BRL; omitido quando não existe preço civil/institucional comparável e confiável.
@@ -50,8 +52,8 @@ Os requisitos usam as chaves realmente existentes no dump da ficha. Exemplos:
 
 ## Importação
 
-No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v1.json`, confira a prévia dos nove livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
+No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v2.json`, confira a prévia dos dez livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
 
 ## Origem do conteúdo
 
-Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros.
+Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. O Suplemento X é descritivo e não atribui peso, preço, pré-requisito ou efeito mecânico sem referência verificável e configuração do Mestre.
