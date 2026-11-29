@@ -349,6 +349,32 @@ try {
   t("backfill: projeção de civil.validar = confirmado/publica",
     !!tlValidar && tlValidar.status_canonico === "confirmado" && tlValidar.visibilidade === "publica",
     JSON.stringify(tlValidar));
+  // Dono 7260059292: evento LEGADO sem situacao no payload não pode ser
+  // reclassificado pelo estado ATUAL do registro — o backfill reconstrói
+  // a situação em ordem cronológica do stream. Simula o legado removendo
+  // situacao de antes/depois do 1º civil.alterar (do titular, pendente).
+  const evLegado = comDb(BANCO, (db) => db.prepare(
+    "select id from civil_registry_events where campaign_id=? and entidade_id=? and acao='civil.alterar' order by created_at asc, rowid asc limit 1",
+  ).get(campId, civilId)?.id);
+  t("evento legado (1º civil.alterar do titular) localizado", !!evLegado, String(evLegado));
+  if (evLegado) {
+    const w4 = abrirDb(BANCO);
+    try {
+      w4.prepare("update civil_registry_events set antes=json_remove(antes,'$.situacao'), depois=json_remove(depois,'$.situacao') where id=?").run(evLegado);
+    } finally { w4.close(); }
+    const b4 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
+    const linLegado = comDb(BANCO, (db) => db.prepare(
+      "select status_canonico, visibilidade from campaign_timeline where campaign_id=? and fonte_id=?",
+    ).get(campId, evLegado));
+    t("backfill temporal: edição pendente legada segue proposto/restrita (não promovida pelo estado atual)",
+      b4.status === 0 && linLegado?.status_canonico === "proposto" && linLegado?.visibilidade === "restrita",
+      JSON.stringify({ linLegado, stdout: b4.stdout?.slice(0, 160) }));
+    const linValidar = comDb(BANCO, (db) => db.prepare(
+      "select t.status_canonico, t.visibilidade from campaign_timeline t join civil_registry_events e on e.id=t.fonte_id where t.campaign_id=? and e.acao='civil.validar' limit 1",
+    ).get(campId));
+    t("backfill temporal: civil.validar segue confirmado/publica",
+      linValidar?.status_canonico === "confirmado" && linValidar?.visibilidade === "publica", JSON.stringify(linValidar));
+  }
   // replay → zero duplicatas (UNIQUE no banco)
   const b2 = spawnSync("node", [SCRIPT, "--campanha", campId, "--banco", BANCO, "--confirmar"], { encoding: "utf8" });
   const pos2 = contagens();

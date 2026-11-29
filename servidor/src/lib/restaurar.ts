@@ -598,10 +598,21 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     characterId: e.characterId && !charsPresentes.has(e.characterId) ? null : e.characterId,
   })));
 
-  // Timeline/memória (1.1.3): projeções derivadas — preservadas
-  // verbatim; memória de personagem ausente é descartada com warn
+  // Timeline/memória (1.1.3): projeções derivadas — preservadas;
+  // personagemId órfão vira NULL (mesma semântica de SET NULL que a FK
+  // aplicaria, mas a linha-mãe já foi limpa — Dono 7260067151 P2);
+  // memória de personagem ausente é descartada com warn
   // (characterId é NOT NULL, não pode virar NULL como nos eventos).
-  inserir(tx, campaignTimeline, d.timeline);
+  let orfaosTimeline = 0;
+  const timelineOk = d.timeline.map((t) => {
+    const manter = !t.personagemId || charsPresentes.has(t.personagemId);
+    if (!manter) orfaosTimeline++;
+    return { ...t, personagemId: manter ? t.personagemId : null };
+  });
+  if (orfaosTimeline) {
+    console.warn(`restore: ${orfaosTimeline} linha(s) de campaign_timeline com personagem_id órfão → NULL (campanha ${campaignId})`);
+  }
+  inserir(tx, campaignTimeline, timelineOk);
   const memoriasOk = d.memorias.filter((m) => charsPresentes.has(m.characterId));
   const memoriasDescartadas = d.memorias.length - memoriasOk.length;
   if (memoriasDescartadas) {

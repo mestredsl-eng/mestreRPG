@@ -5,7 +5,7 @@
 // Servidor desligado = mundo congelado: nada aqui roda por timer.
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { campaignTimeline, civilRecords, civilRegistryEvents, characters } from "../db/schema.js";
+import { campaignTimeline, civilRegistryEvents, characters } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 import { registrarMemoriaNpc } from "./npc-memoria.js";
 
@@ -29,6 +29,9 @@ export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
  *  - org/território (sem situacaoRegistro) → 'confirmado';
  *  - civil.* SEM situacaoRegistro → fail-closed 'restrita' (emissor
  *    não declarou → não vai ao feed público por acidente);
+ *  - civil.* com depois desconhecido (null) → fail-closed 'restrita'
+ *    (estado não reconstruível — Dono 7260059292: nunca público por
+ *    inferência do estado atual);
  *  - visibilidade='restrita' quando proposto OU
  *    camposRestritosAlterados. */
 export function classificarEventoCivil(e: {
@@ -41,8 +44,9 @@ export function classificarEventoCivil(e: {
   const proposto = !!sr && sr.depois === "registro_pendente"
     && (e.acao === "civil.criar" || e.acao === "civil.alterar");
   const statusCanonico: StatusCanonicoTimeline = proposto ? "proposto" : "confirmado";
+  const estadoDesconhecido = ehCivil && sr !== null && sr.depois == null;
   const visibilidade: VisibilidadeTimeline =
-    proposto || e.camposRestritosAlterados || (ehCivil && !sr) ? "restrita" : "publica";
+    proposto || e.camposRestritosAlterados || (ehCivil && !sr) || estadoDesconhecido ? "restrita" : "publica";
   return { statusCanonico, visibilidade };
 }
 
@@ -124,26 +128,36 @@ export function projetarTimeline(
 export function backfillTimelineCivil(campaignId?: string): { projetados: number; memorias: number } {
   let projetados = 0;
   let memorias = 0;
-  const eventos = campaignId
+  // Reconstrução temporal da situação (Dono 7260059292 P2): eventos
+  // processados em ordem cronológica determinística; a situação de cada
+  // registro civil é HERDADA do stream (depois.situacao → antes.situacao
+  // → última situação conhecida do mesmo registro). A situação ATUAL
+  // do registro nunca é usada como verdade retroativa — evento sem
+  // estado reconstruível fica fail-closed 'restrita' no classificador.
+  const eventos = (campaignId
     ? db.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all()
-    : db.select().from(civilRegistryEvents).all();
-  // Situação atual dos registros civis — fallback p/ eventos cujo
-  // payload persistido não carrega situacao (ex.: civil.criar de lote,
-  // PATCH titular antigo). TG 7259841438 §3.
-  const registros = db.select({ id: civilRecords.id, situacao: civilRecords.situacao }).from(civilRecords).all();
-  const situacaoAtual = new Map(registros.map((r) => [r.id, r.situacao]));
+    : db.select().from(civilRegistryEvents).all()
+  ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  const situacaoConhecida = new Map<string, string>();
   for (const ev of eventos) {
     db.transaction((tx) => {
-      // Deriva situacaoRegistro dos payloads persistidos: depois.situacao
-      // → antes.situacao (campo não tocado) → situação atual do registro.
       const antes = (ev.antes ?? {}) as Record<string, unknown>;
       const depois = (ev.depois ?? {}) as Record<string, unknown>;
-      const sitAntes = typeof antes.situacao === "string" ? antes.situacao : null;
-      const sitDepois = typeof depois.situacao === "string" ? depois.situacao
-        : sitAntes ?? (ev.entidade === "civil_record" ? situacaoAtual.get(ev.entidadeId) ?? null : null);
-      const situacaoRegistro = ev.acao.startsWith("civil.")
-        ? { antes: sitAntes, depois: sitDepois }
-        : null;
+      const str = (v: unknown) => (typeof v === "string" ? v : null);
+      let situacaoRegistro: { antes: string | null; depois: string | null } | null = null;
+      if (ev.acao.startsWith("civil.")) {
+        const sitAntes = ev.acao === "civil.criar"
+          ? null
+          : str(antes.situacao) ?? situacaoConhecida.get(ev.entidadeId) ?? null;
+        // depois.situacao explícito vence; ausente = campo não tocado
+        // (herda o antes). civil.criar de lote sem situação no payload:
+        // origem 'npc_lote' comprova nascimento 'ativo' (Dono §).
+        const sitDepois = ev.acao === "civil.criar"
+          ? str(depois.situacao) ?? (depois.origem === "npc_lote" ? "ativo" : null)
+          : str(depois.situacao) ?? sitAntes;
+        if (sitDepois) situacaoConhecida.set(ev.entidadeId, sitDepois);
+        situacaoRegistro = { antes: sitAntes, depois: sitDepois };
+      }
       const camposRestritosAlterados = canon(antes.dadosRestritos ?? null) !== canon(depois.dadosRestritos ?? null);
       const classif = classificarEventoCivil({ acao: ev.acao, situacaoRegistro, camposRestritosAlterados });
       projetarTimeline(tx, {
