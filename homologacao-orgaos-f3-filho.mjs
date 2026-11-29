@@ -174,6 +174,97 @@ try {
     await ca.screenshot({ path: join(SHOTS, "orgaos-mestre-390.png"), fullPage: true });
     await ctx.close();
   }
+
+  // ---------- P3 leitura (Dono 7264205135): breadcrumb, filtro extinto,
+  // latest-request-wins ----------
+  sec("P3 — breadcrumb territorial + filtro extinto + corrida A/B");
+  {
+    // hierarquia Capital › Centro › Bairro + órgão no bairro + órgão extinto
+    const centro = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Centro FILHO", slug: "centro-filho", tipo: "distrito", parentId: terr } })).json?.territorio?.id;
+    const bairro = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Bairro FILHO", slug: "bairro-filho", tipo: "bairro", parentId: centro } })).json?.territorio?.id;
+    const orgNest = (await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Orgao Aninhado FILHO", tipo: "outro", sigla: "ONF", territoryId: bairro } })).json?.orgao?.id;
+    const orgExt = (await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Orgao Extinto FILHO", tipo: "outro", sigla: "OEF" } })).json?.orgao?.id;
+    if (orgExt) { const db = abrirDb(BANCO); db.prepare("update public_organs set status='extinto' where id=?").run(orgExt); db.close(); }
+    t("P3 seeds: hierarquia + órgão extinto", !!(centro && bairro && orgNest && orgExt));
+
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addCookies([{ name: "mestre_rpg_session", value: J2.split("=")[1], url: BASE }]);
+    const p = await ctx.newPage();
+    const erros = []; p.on("pageerror", (e) => erros.push(String(e)));
+    await abrirAbaOrgaos(p);
+    const ca = cartao(p);
+
+    // breadcrumb: detalhe do órgão aninhado mostra a cadeia territorial
+    await ca.getByRole("button", { name: /Orgao Aninhado FILHO/ }).click();
+    await p.waitForTimeout(900);
+    const det = ca.locator("section.cartao-detalhe-orgao");
+    const txtDet = await det.innerText().catch(() => "");
+    t("P3 breadcrumb territorial multi-nível no detalhe",
+      /Capital FILHO/.test(txtDet) && /Centro FILHO/.test(txtDet) && /Bairro FILHO/.test(txtDet), txtDet.slice(0, 200));
+    // lista também pode carregar breadcrumb — aceita qualquer um dos dois
+    const txtLista = await ca.innerText().catch(() => "");
+    t("P3 breadcrumb presente na UI (detalhe ou lista)",
+      (/Capital FILHO/.test(txtDet) && /Centro FILHO/.test(txtDet)) || (/Centro FILHO/.test(txtLista) && /Bairro FILHO/.test(txtLista)), "");
+
+    // filtro extinto: órgão extinto some do padrão e aparece no filtro
+    const itensAntes = await ca.locator(".orgao-item").count();
+    t("P3 órgão extinto fora da visão padrão", !(await ca.getByText("Orgao Extinto FILHO").count()), `itens=${itensAntes}`);
+    const selFiltro = ca.locator("select").first();
+    const temFiltroStatus = await selFiltro.count() > 0 && await selFiltro.locator("option", { hasText: /extinto/i }).count() > 0;
+    if (temFiltroStatus) {
+      await selFiltro.selectOption({ label: /extinto/i });
+      await p.waitForTimeout(800);
+      t("P3 filtro extinto lista só extintos", await ca.getByText("Orgao Extinto FILHO").count() >= 1 && !(await ca.getByText("Zeladoria FILHO").count()), "");
+      await selFiltro.selectOption({ label: /ativo/i }).catch(async () => { await selFiltro.selectOption({ index: 0 }); });
+      await p.waitForTimeout(600);
+    } else {
+      // fallback: se não há <select>, procura controle de status por botão/tab
+      const btnExt = ca.getByRole("button", { name: /extinto/i });
+      if (await btnExt.count() > 0) {
+        await btnExt.first().click(); await p.waitForTimeout(800);
+        t("P3 filtro extinto lista só extintos", await ca.getByText("Orgao Extinto FILHO").count() >= 1, "btn");
+      } else {
+        t("P3 filtro extinto implementado (controle status)", false, "nenhum controle encontrado");
+      }
+    }
+
+    // latest-request-wins: intercepta /orgaos — retém a 1ª resposta de
+    // busca "Zeladoria", deixa a 2ª ("Brigada") passar, libera a 1ª por
+    // último → DOM deve mostrar Brigada, nunca Zeladoria.
+    let segurar = null, contador = 0;
+    await p.route("**/orgaos**", async (route) => {
+      const url = route.request().url();
+      if (!url.includes("/orgaos") || route.request().method() !== "GET") return route.continue();
+      contador++;
+      if (contador === 1 && segurar === null) {
+        segurar = route; // retém a resposta da busca A
+        return; // NÃO continua — cliente fica pendente
+      }
+      return route.continue();
+    });
+    const busca = ca.locator("input[type='search'], input[placeholder*='usc'], input").first();
+    if (await busca.count() > 0) {
+      await busca.fill("Zeladoria");
+      await p.waitForTimeout(1400); // dispara debounce → request A retida
+      await busca.fill("Brigada");
+      await p.waitForTimeout(1400); // request B passa e renderiza
+      // libera a resposta atrasada de A — NÃO pode sobrescrever B
+      if (segurar) { try { await segurar.continue(); } catch {} segurar = null; }
+      await p.waitForTimeout(900);
+      const itensFinais = await ca.locator(".orgao-item").allInnerTexts();
+      t("P3 latest-request-wins: resposta atrasada de A não sobrescreve B",
+        itensFinais.some((s) => s.includes("Brigada")) && !itensFinais.some((s) => s.includes("Zeladoria")),
+        JSON.stringify(itensFinais).slice(0, 200));
+      // falha tardia de A também não pode derrubar a lista de B
+      await busca.fill(""); await p.waitForTimeout(1200);
+      t("P3 limpar busca restaura lista após corrida", await ca.locator(".orgao-item").count() >= 3, `n=${await ca.locator(".orgao-item").count()}`);
+    } else {
+      t("P3 campo de busca presente p/ vetor de corrida", false, "input não achado");
+    }
+    await p.unroute("**/orgaos**");
+    t("P3 zero pageerror na seção", erros.length === 0, erros.join("|"));
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   await encerrarServidor(proc);
