@@ -436,13 +436,22 @@ try {
       t("NPC para vetor de purge criado", false, "criação falhou");
     }
   }
-  // ---------- H. Internet viva por NPCs (contrato TG `7252889404`) ----------
-  // Três planos separados: autoria diegética (internet_accounts por
-  // characterId, criada SÓ pelo servidor), autenticação humana (NPC nunca
-  // tem users/credencial/sessão), autorização via executor interno.
-  // Pipeline: fato público → npc_pautas (idempotente por eventoRef) →
-  // tick → publicação origem='npc' + natureza + fontes validadas pelo
-  // knowledge gate → npc_memoria dos leitores elegíveis.
+  // ---------- H. Internet viva por NPCs ----------
+  // ADJUDICAÇÃO DONO `7256285558` §3 (retifica TG `7252889404`):
+  //   NPC NÃO possui conta — sem users, memberships próprias,
+  //   internet_accounts, senha, credencial ou sessão. Autoria diegética
+  //   = internet_publicacoes.personagemId do NPC + autorContaId=NULL +
+  //   origem='npc' (enum/filtro estendido de forma auditável). Executor
+  //   interno server-side usa ator tipado {tipo:'npc',characterId,
+  //   campaignId} — nunca rota HTTP autenticada como humano, nunca bypass
+  //   de invariantes (visibilidade, versionamento, moderação, cotas).
+  //   Rotas humanas de conta/ação DEVEM rejeitar characters.isNpc=true
+  //   (hoje NPC herda membershipId do mestre → risco real a guardar).
+  // Pipeline: fato público confirmado → npc_pautas (idempotente por
+  // evento+ângulo/canal, Dono §4 — uma ocorrência pode ter coberturas
+  // distintas limitadas, nunca spam) → tick → publicação origem='npc' +
+  // natureza + fontes validadas pelo knowledge gate → npc_memoria dos
+  // leitores elegíveis. Rumor nunca vira fato canônico.
   sec("H. Internet viva NPC — pauta, autoria, proveniência, não-onisciência");
   const colunas = (tab) => tabelaExiste(tab)
     ? comDb((db) => db.prepare(`pragma table_info(${tab})`).all().map((c) => c.name)) : [];
@@ -491,22 +500,38 @@ try {
       await new Promise((r) => setTimeout(r, 3000));
     }
   }
-  t("npc_pautas populada por fato público (idempotente por eventoRef)", pautaRows.length >= 1, `rows=${pautaRows.length}`);
+  t("npc_pautas populada por fato público", pautaRows.length >= 1, `rows=${pautaRows.length}`);
+  // Dono §4: eventoRef sozinho NÃO pode ser UNIQUE global — a mesma
+  // ocorrência pode gerar coberturas distintas (outro jornalista, órgão
+  // ou site elegível). A unicidade correta é por cobertura
+  // (evento_ref + autor/ângulo/canal). Assert: nenhuma DUPLICATA
+  // idêntica de cobertura; repetições de evento_ref só passam se
+  // diferirem em alguma dimensão de cobertura.
   if (pautaRows.length) {
-    const refs = pautaRows.map((p) => p.evento_ref ?? p.eventoRef);
-    t("eventoRef único por pauta (sem duplicar verdade)", new Set(refs).size === refs.length, JSON.stringify(refs).slice(0, 160));
+    const dims = ["personagem_id", "autor_personagem_id", "autor_id", "angulo", "canal", "site_id", "orgao_id"];
+    const presentes = dims.filter((d) => pautaRows.some((p) => p[d] !== undefined));
+    const chave = (p) => [p.evento_ref ?? p.eventoRef, ...presentes.map((d) => p[d] ?? "")].join("|");
+    const chaves = pautaRows.map(chave);
+    t("sem pauta duplicada para a mesma cobertura (evento+autor/ângulo/canal)", new Set(chaves).size === chaves.length,
+      `rows=${pautaRows.length} dims=${presentes.join(",") || "nenhuma"} dup=${chaves.length - new Set(chaves).size}`);
+    // multiplicidade limitada e determinística: mesmo evento não pode
+    // gerar cobertura ilimitada — teto de sanidade [prov: valor a fixar
+    // pelo TG; uso 8 como guarda anti-spam]
+    const porEvento = {};
+    for (const p of pautaRows) { const k = p.evento_ref ?? p.eventoRef; porEvento[k] = (porEvento[k] ?? 0) + 1; }
+    const maxPorEvento = Math.max(0, ...Object.values(porEvento));
+    t("coberturas por evento limitadas (anti-spam, teto sadio)", maxPorEvento <= 8, `max=${maxPorEvento}`);
   }
 
-  // publicação resultante: origem='npc', natureza canônica, autoria =
-  // conta diegética do NPC (internet_accounts.characterId), nunca users
+  // publicação resultante (Dono `7256285558` §3): origem='npc',
+  // personagem_id = NPC autor, autorContaId=NULL — NPC NÃO tem conta
   const pubsNpc = comDb((db) => tabelaExiste("internet_publicacoes")
     ? db.prepare("select * from internet_publicacoes where campaign_id=? and origem='npc'").all(campId) : []);
   t("publicação com origem='npc' existe após pipeline [prov]", pubsNpc.length >= 1, `n=${pubsNpc.length}`);
   if (pubsNpc.length) {
     const pub0 = pubsNpc[0];
     t("publicação NPC: personagem_id = NPC autor", !!pub0.personagem_id, `pid=${pub0.personagem_id}`);
-    const contaNpc = comDb((db) => db.prepare("select * from internet_accounts where id=?").get(pub0.autor_conta_id));
-    t("autorContaId resolve p/ internet_accounts do NPC (conta diegética server-side)", !!contaNpc, `conta=${pub0.autor_conta_id}`);
+    t("publicação NPC: autor_conta_id NULL (sem conta diegética)", pub0.autor_conta_id == null, `conta=${pub0.autor_conta_id}`);
     t("natureza ∈ enum canônico", ["fato", "reportagem", "comunicado", "opiniao", "rumor", "correcao"].includes(pub0.natureza ?? "fato"), `nat=${pub0.natureza}`);
     if (tabelaExiste("internet_publicacao_fontes")) {
       const fontes = comDb((db) => db.prepare("select * from internet_publicacao_fontes where publicacao_id=?").all(pub0.id));
@@ -526,6 +551,38 @@ try {
     if (rumorPub && tabelaExiste("campaign_timeline")) {
       const tlR2 = comDb((db) => db.prepare("select * from campaign_timeline where campaign_id=? and fonte_id=?").all(campId, rumorPub.id));
       t("publicação rumor não indexa como fato confirmado", tlR2.every((r) => (r.status_canonico ?? r.statusCanonico) !== "confirmado"), JSON.stringify(tlR2.map((r) => r.status_canonico)).slice(0, 120));
+    }
+  }
+  // invariante global da adjudicação: TODA publicação origem='npc' tem
+  // autor_conta_id NULL e personagem_id apontando p/ characters.isNpc
+  if (pubsNpc.length) {
+    const ruins = pubsNpc.filter((p) => p.autor_conta_id != null);
+    t("todas as publicações NPC têm autor_conta_id NULL", ruins.length === 0, `comConta=${ruins.length}`);
+    if (tabelaExiste("internet_accounts")) {
+      const comContaNpc = comDb((db) => db.prepare("select count(*) n from internet_accounts where character_id=?").get(npcId)?.n ?? 0);
+      t("NPC não possui linha em internet_accounts", comContaNpc === 0, `contas=${comContaNpc}`);
+    }
+  }
+
+  // ---------- I. Guarda de conta humana × isNpc (Dono `7256285558` §3) ----------
+  // NPC herda membershipId do mestre → hoje as rotas humanas ACEITAM
+  // characterId de NPC. O PAI deve rejeitar isNpc=true em TODA rota de
+  // conta/ação humana (account, publicar, mensagem, DM…). Estes vetores
+  // falham até a guarda existir — regressão permanente depois.
+  sec("I. Guarda isNpc — rotas humanas rejeitam personagem NPC");
+  {
+    // NPC é elegível (perícia+dispositivo injetados na seção H) e seu
+    // membershipId pertence ao MESTRE → hoje POST /internet/account
+    // passa titularidade+gate e criaria conta para o NPC (bug real).
+    const rConta = await req(BASE, "POST", `/campaigns/${campId}/internet/account`, { cookie: cookieMestre, body: { characterId: npcId, handle: "npc.invasor" } });
+    t("POST /internet/account com characterId NPC → rejeitado (4xx)", [400, 403, 404, 409, 422].includes(rConta.status), `status=${rConta.status} ${JSON.stringify(rConta.json).slice(0, 100)}`);
+    // jogador comum também não pode (titularidade já barra — guarda de
+    // regressão)
+    const rContaJ = await req(BASE, "POST", `/campaigns/${campId}/internet/account`, { cookie: j1.cookie, body: { characterId: npcId, handle: "npc.invasor2" } });
+    t("POST /internet/account NPC por não-titular → rejeitado", [400, 403, 404, 409, 422].includes(rContaJ.status), `status=${rContaJ.status}`);
+    if (tabelaExiste("internet_accounts")) {
+      const contasNpc = comDb((db) => db.prepare("select count(*) n from internet_accounts where character_id=?").get(npcId)?.n ?? 0);
+      t("após tentativas HTTP, NPC continua sem internet_accounts", contasNpc === 0, `contas=${contasNpc}`);
     }
   }
 } catch (e) {
