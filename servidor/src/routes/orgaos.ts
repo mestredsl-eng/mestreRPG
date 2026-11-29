@@ -5,16 +5,17 @@
 // tx com 2 eventos (orgao.exonerar + orgao.sucessao).
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, memberships, orgMembers, publicOrgans, territories,
+  characters, civilRecords, memberships, orgMembers, publicOrgans, territories,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import {
-  CARGOS_RESERVADOS, membroCreateSchema, orgaoCreateSchema, orgaoPatchSchema,
-  registrarEventoCivil, sucessaoSchema, validarTitularidadeMembroNaTx,
+  CARGOS_RESERVADOS, mandatoSnapshot, membroCreateSchema, nomePublicoCanonico,
+  orgaoCreateSchema, orgaoPatchSchema, orgaoSnapshot, registrarEventoCivil,
+  sucessaoSchema, validarTitularidadeMembroNaTx,
 } from "../lib/civil-organs.js";
 
 const db = getDb();
@@ -26,7 +27,11 @@ const erro = (res: Response, status: number, mensagem: string) => res.status(sta
 const isMestre = (req: Request) => req.membership?.role === "mestre";
 
 type OrgaoRow = typeof publicOrgans.$inferSelect;
-type MembroRow = ReturnType<typeof membrosAtivos>[number];
+type MembroRow = {
+  id: string; characterId: string; membershipId: string | null; cargo: string;
+  inicio: Date; status: string; nome: string; isNpc: boolean; nomePublico: string;
+  personagemStatus: string;
+};
 
 // F3 (adjudicação TG #411): diretório público ≠ payload integral.
 // `data` é configuração institucional do mestre — só ele recebe;
@@ -40,7 +45,7 @@ function orgaoPublico(o: OrgaoRow) {
 function membroPublico(m: MembroRow) {
   return {
     characterId: m.characterId, cargo: m.cargo, inicio: m.inicio,
-    status: m.status, nome: m.nome, isNpc: m.isNpc,
+    status: m.status, nome: m.nomePublico ?? m.nome, isNpc: m.isNpc,
   };
 }
 
@@ -58,6 +63,17 @@ function podeVerHistoricoDoOrgao(cid: string, organId: string, userId: string): 
   return !!v;
 }
 
+/** Ocupante visível na projeção pública do órgão (S2/S3 Dono
+ *  7261497112): personagem arquivado nunca ocupa vaga pública; NPC só
+ *  expõe mandato quando aprovado/reaberto; início futuro não é posse
+ *  vigente. Mestre recebe a lista integral para administrar. */
+function ocupanteVisivelPublico(m: MembroRow): boolean {
+  const agora = Date.now();
+  if (m.personagemStatus === "arquivado") return false;
+  if (m.isNpc && m.personagemStatus !== "aprovada" && m.personagemStatus !== "reaberta") return false;
+  return m.inicio.getTime() <= agora;
+}
+
 function orgaoDaCampanha(cid: string, id: string) {
   const [o] = db.select().from(publicOrgans)
     .where(and(eq(publicOrgans.id, id), eq(publicOrgans.campaignId, cid)))
@@ -65,37 +81,74 @@ function orgaoDaCampanha(cid: string, id: string) {
   return o ?? null;
 }
 
-function membrosAtivos(organId: string) {
-  return db.select({
+function membrosAtivos(organId: string, cid: string) {
+  const rows = db.select({
     id: orgMembers.id, characterId: orgMembers.characterId,
     membershipId: orgMembers.membershipId, cargo: orgMembers.cargo,
     inicio: orgMembers.inicio, status: orgMembers.status,
     nome: characters.name, isNpc: characters.isNpc,
+    personagemStatus: characters.status,
   }).from(orgMembers)
     .innerJoin(characters, eq(orgMembers.characterId, characters.id))
-    .where(and(eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo")))
+    // Isolamento defensivo (Dono 7261716699): a validação do writer não
+    // prova igualdade de campanha em linhas legadas/importadas — os DOIS
+    // lados do join exigem campaignId = cid. Linha cruzada nunca serializa
+    // nome/estado de personagem fora do escopo, nem para o mestre.
+    .where(and(
+      eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo"),
+      eq(orgMembers.campaignId, cid), eq(characters.campaignId, cid),
+    ))
+    // P2 (auditoria SELECT *): teto defensivo — um órgão com >500
+    // ocupantes ativos simultâneos é configuração patológica.
+    .limit(500)
     .all();
+  if (!rows.length) return [] as MembroRow[];
+  // P2 (TG 7260852877): nome público canônico — registro civil ativo
+  // expõe nomeSocial/nomeCivil; demais casos caem na ficha. O mestre
+  // recebe `nome` (ficha) + `nomePublico` (canônico) p/ o alerta de
+  // divergência do seletor de ocupante.
+  const civis = db.select({
+    characterId: civilRecords.characterId,
+    nomeCivil: civilRecords.nomeCivil, nomeSocial: civilRecords.nomeSocial,
+    situacao: civilRecords.situacao,
+  }).from(civilRecords)
+    .where(and(
+      eq(civilRecords.campaignId, cid),
+      inArray(civilRecords.characterId, rows.map((r) => r.characterId)),
+    )).all();
+  const mapa = new Map(civis.map((cv) => [cv.characterId, cv]));
+  return rows.map((m) => ({
+    ...m,
+    nomePublico: nomePublicoCanonico(mapa.get(m.characterId), m.nome),
+  }));
 }
 
 // ---------- Diretório (leitura pública da campanha) ----------
 
-/** GET /orgaos — filtros territoryId/tipo/q; ordenado por nome. */
+/** GET /orgaos — filtros territoryId/tipo/q; ordenado por nome.
+ *  P2 (TG 7260852877, auditoria SELECT *): q é LIKE escapado no SQL
+ *  (nunca filtro em memória sobre a tabela inteira) e limite server-
+ *  side — órgãos são entidades de configuração, teto 500. */
 orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const { territoryId, tipo, q } = req.query as Record<string, string | undefined>;
-  let rows = db.select().from(publicOrgans)
+  const limite = Math.min(500, Math.max(1, Number(req.query.limite) || 500));
+  const qEsc = typeof q === "string" && q.trim()
+    ? `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    : null;
+  const rows = db.select().from(publicOrgans)
     .where(and(
       eq(publicOrgans.campaignId, cid),
       territoryId ? eq(publicOrgans.territoryId, territoryId) : undefined,
       tipo ? eq(publicOrgans.tipo, tipo) : undefined,
+      qEsc ? or(
+        sql`${publicOrgans.nome} LIKE ${qEsc} ESCAPE '\\'`,
+        sql`${publicOrgans.sigla} LIKE ${qEsc} ESCAPE '\\'`,
+      ) : undefined,
     ))
     .orderBy(publicOrgans.nome)
+    .limit(limite)
     .all();
-  if (q) {
-    const needle = q.toLowerCase();
-    rows = rows.filter((o) =>
-      o.nome.toLowerCase().includes(needle) || (o.sigla ?? "").toLowerCase().includes(needle));
-  }
   const mestre = isMestre(req);
   res.json({ orgaos: rows.map((o) => (mestre ? o : orgaoPublico(o))) });
 });
@@ -109,11 +162,18 @@ orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, 
     ? db.select({ id: territories.id, nome: territories.nome }).from(territories)
         .where(eq(territories.id, o.territoryId)).limit(1).all()
     : [null];
-  const membros = membrosAtivos(o.id);
+  const membros = membrosAtivos(o.id, cid);
   res.json({
     orgao: mestre ? o : orgaoPublico(o),
     territorio: territorio ?? null,
-    membros: mestre ? membros : membros.map(membroPublico),
+    // S2 (Dono 7261497112): projeção pública nunca expõe NPC fora do ciclo
+    // aprovado — rascunho/aguardando_aprovacao/devolvida/bloqueada/arquivado
+    // ficam restritos ao mestre (administração). S3: mandato com inicio
+    // futuro não é ocupação vigente — some da projeção pública até entrar
+    // em exercício (escrita já rejeita inicio futuro, fail-closed).
+    membros: mestre
+      ? membros
+      : membros.filter(ocupanteVisivelPublico).map(membroPublico),
     podeVerHistorico: mestre || podeVerHistoricoDoOrgao(cid, o.id, req.usuario!.id),
   });
 });
@@ -141,8 +201,13 @@ orgaosRouter.post("/", requirePapel("mestre"), (req, res) => {
       }).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
+        organId: id, // P2: o evento do próprio órgão carrega organId
         acao: "orgao.criar", entidade: "public_organ", entidadeId: id,
-        depois: { nome: b.data.nome, tipo: b.data.tipo, territoryId: b.data.territoryId ?? null },
+        depois: orgaoSnapshot({
+          nome: b.data.nome, tipo: b.data.tipo, sigla: b.data.sigla ?? null,
+          territoryId: b.data.territoryId ?? null, data: b.data.data ?? {},
+          status: "ativo",
+        }),
       });
     });
   } catch (e) {
@@ -170,20 +235,23 @@ orgaosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
           .limit(1).all();
         if (!t) throw Object.assign(new Error("territorio_inexistente"), { status: 404 });
       }
-      const depois = {
+      const estadoNovo = {
+        ...atual,
         nome: b.data.nome ?? atual.nome,
         tipo: b.data.tipo ?? atual.tipo,
         sigla: b.data.sigla === undefined ? atual.sigla : b.data.sigla,
         territoryId: b.data.territoryId === undefined ? atual.territoryId : b.data.territoryId,
         data: b.data.data ?? atual.data,
       };
-      tx.update(publicOrgans).set({ ...depois, updatedAt: agora })
-        .where(eq(publicOrgans.id, atual.id)).run();
+      tx.update(publicOrgans).set({
+        nome: estadoNovo.nome, tipo: estadoNovo.tipo, sigla: estadoNovo.sigla,
+        territoryId: estadoNovo.territoryId, data: estadoNovo.data, updatedAt: agora,
+      }).where(eq(publicOrgans.id, atual.id)).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
+        organId: atual.id, // P2: evento do próprio órgão carrega organId
         acao: "orgao.alterar", entidade: "public_organ", entidadeId: atual.id,
-        antes: { nome: atual.nome, tipo: atual.tipo, territoryId: atual.territoryId },
-        depois,
+        antes: orgaoSnapshot(atual), depois: orgaoSnapshot(estadoNovo),
       });
     });
   } catch (e) {
@@ -208,6 +276,14 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
     .limit(1).all();
   if (!orgao) return erro(res, 404, "orgao_inexistente");
   const agora = new Date();
+  // S3 (Dono 7261497112): sem estado de mandato programado — início
+  // futuro é rejeitado fail-closed (não antecipa posse nem reserva
+  // cargo como se já estivesse em exercício). Fronteira: inicio == agora
+  // passa; rejeição acontece antes da tx → nenhum mandato fecha nem
+  // evento é gravado.
+  if (b.data.inicio != null && b.data.inicio > agora.getTime()) {
+    return erro(res, 422, "inicio_futuro");
+  }
   const id = crypto.randomUUID();
   try {
     db.transaction((tx) => {
@@ -224,24 +300,30 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
         const [ocupado] = tx.select({ id: orgMembers.id }).from(orgMembers)
           .where(and(
             eq(orgMembers.organId, orgao.id), eq(orgMembers.cargo, b.data.cargo),
-            eq(orgMembers.status, "ativo"),
+            eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid),
           )).limit(1).all();
         if (ocupado) throw Object.assign(new Error("cargo_ocupado"), { status: 409 });
       }
       const [pessoaJa] = tx.select({ id: orgMembers.id }).from(orgMembers)
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
-          eq(orgMembers.status, "ativo"))).limit(1).all();
+          eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
+      const inicio = new Date(b.data.inicio ?? agora.getTime());
       tx.insert(orgMembers).values({
         id, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
         membershipId: titular.membershipId, cargo: b.data.cargo,
-        inicio: new Date(b.data.inicio ?? agora.getTime()), fim: null,
+        inicio, fim: null,
         status: "ativo", createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
         organId: orgao.id, acao: "orgao.nomear", entidade: "org_member", entidadeId: id,
-        depois: { cargo: b.data.cargo, membershipId: titular.membershipId },
+        // P2: snapshot completo do mandato (cargo/membership/status/
+        // inicio/fim) — não só {cargo,status}.
+        depois: {
+          cargo: b.data.cargo, membershipId: titular.membershipId,
+          status: "ativo", inicio, fim: null,
+        },
         // Ato institucional público que nomeia o próprio NPC — evidência
         // de exposição legítima (TG 7259841438 §2).
         memoria: { evidencia: "exposicao_publica" },
@@ -259,13 +341,16 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
   res.status(201).json({ membro: { id } });
 });
 
-/** POST /orgaos/:id/sucessao — troca atômica: fecha o mandato ativo do
- *  cargo (fim=agora, status='exonerado') e abre o novo na MESMA tx;
- *  2 eventos civis. Cargo reservado não precisa de ocupante prévio. */
+/** POST /orgaos/:id/sucessao — troca atômica: fecha o mandato
+ *  EXPLICITAMENTE indicado por substituiMembroId (P2 TG 7260852877 —
+ *  sempre obrigatório, sem exceção; elimina o limit(1) ambíguo: dois
+ *  vices ativos → o chamador diz qual morre) e abre o novo na MESMA
+ *  tx; 2 eventos civis com snapshots completos de mandato. */
 orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
   const cid = campanhaId(req);
   const b = sucessaoSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
+  if (!b.data.substituiMembroId) return erro(res, 400, "substitui_obrigatorio");
   const [orgao] = db.select({ id: publicOrgans.id }).from(publicOrgans)
     .where(and(eq(publicOrgans.id, req.params.id), eq(publicOrgans.campaignId, cid)))
     .limit(1).all();
@@ -280,31 +365,35 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
       if (!titular.ok) {
         throw Object.assign(new Error(titular.codigo), { status: titular.status });
       }
-      // ocupante atual do cargo (se houver e não for cargo reservado)
-      const [atual] = tx.select().from(orgMembers)
+      // mandato substituído: explícito — existe, é DESTE órgão, está
+      // ativo e seu cargo é compatível com a sucessão (mesmo cargo ou
+      // cadeia reserva→titular: vice/substituto pode suceder qualquer
+      // mandato; mandato comum só sucede o mesmo cargo).
+      const [alvo] = tx.select().from(orgMembers)
         .where(and(
-          eq(orgMembers.organId, orgao.id), eq(orgMembers.cargo, b.data.cargo),
-          eq(orgMembers.status, "ativo"),
+          eq(orgMembers.id, b.data.substituiMembroId!),
+          eq(orgMembers.campaignId, cid),
         )).limit(1).all();
-      if (atual) {
-        tx.update(orgMembers).set({
-          fim: agora, status: "exonerado", updatedAt: agora,
-        }).where(eq(orgMembers.id, atual.id)).run();
-        registrarEventoCivil(tx, {
-          campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
-          organId: orgao.id, acao: "orgao.exonerar", entidade: "org_member",
-          entidadeId: atual.id,
-          antes: { cargo: atual.cargo, status: "ativo" },
-          depois: { cargo: atual.cargo, status: "exonerado", motivo: b.data.motivo ?? null },
-          memoria: { evidencia: "exposicao_publica" },
-        });
-      } else if (!CARGOS_RESERVADOS.has(b.data.cargo)) {
-        // sucessão sem titular é contraditória para cargo comum
-        throw Object.assign(new Error("cargo_vago"), { status: 409 });
+      if (!alvo || alvo.organId !== orgao.id || alvo.status !== "ativo") {
+        throw Object.assign(new Error("vinculo_inexistente"), { status: 404 });
       }
+      if (alvo.cargo !== b.data.cargo && !CARGOS_RESERVADOS.has(alvo.cargo)) {
+        throw Object.assign(new Error("cargo_sucessao_incompativel"), { status: 409 });
+      }
+      tx.update(orgMembers).set({
+        fim: agora, status: "exonerado", updatedAt: agora,
+      }).where(eq(orgMembers.id, alvo.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: alvo.characterId,
+        organId: orgao.id, acao: "orgao.exonerar", entidade: "org_member",
+        entidadeId: alvo.id,
+        antes: mandatoSnapshot(alvo),
+        depois: { ...mandatoSnapshot(alvo), status: "exonerado", fim: agora, motivo: b.data.motivo ?? null },
+        memoria: { evidencia: "exposicao_publica" },
+      });
       const [pessoaJa] = tx.select({ id: orgMembers.id }).from(orgMembers)
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
-          eq(orgMembers.status, "ativo"))).limit(1).all();
+          eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       tx.insert(orgMembers).values({
         id: novoId, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
@@ -315,7 +404,16 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
         organId: orgao.id, acao: "orgao.sucessao", entidade: "org_member", entidadeId: novoId,
-        depois: { cargo: b.data.cargo, substitui: atual?.id ?? null, motivo: b.data.motivo ?? null },
+        antes: mandatoSnapshot(alvo),
+        depois: {
+          cargo: b.data.cargo, membershipId: titular.membershipId,
+          status: "ativo", inicio: agora, fim: null,
+          motivo: b.data.motivo ?? null,
+          // mandato substituído explícito (input substituiMembroId =
+          // org_members.id validado; `substitui` mantido p/ leitura
+          // histórica do campo).
+          substituiMembroId: alvo.id, substitui: alvo.id,
+        },
         memoria: { evidencia: "exposicao_publica" },
       });
     });
@@ -352,8 +450,8 @@ orgaosRouter.post("/membros/:memberId/exonerar", requirePapel("mestre"), (req, r
         campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
         organId: atual.organId, acao: "orgao.exonerar", entidade: "org_member",
         entidadeId: atual.id,
-        antes: { cargo: atual.cargo, status: "ativo" },
-        depois: { cargo: atual.cargo, status: b.data.status },
+        antes: mandatoSnapshot(atual),
+        depois: { ...mandatoSnapshot(atual), status: b.data.status, fim: agora },
         memoria: { evidencia: "exposicao_publica" },
       });
     });
