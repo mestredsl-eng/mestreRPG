@@ -48,6 +48,8 @@ import { mapaCampos, validarFicha, type CampoDef, type EstruturaFicha } from "./
 //   __npcVisivel  npc-visibility.ts (CHAVE_NPC_VISIVEL)
 //   __arquivamento personagens.ts / restaurar.ts    — metadado de
 //                 arquivamento (status anterior)
+//   __npc           npc-lotes.ts / npc-perfis.ts    — metadado de
+//                 proveniência de NPC de lote
 // NÃO incluído: "__leaseCampanhaHandler" (permissoes.ts) — vive em
 // res.locals, nunca em characters.data. Qualquer outro "__*" em data
 // é tratado como chave reservada DESCONHECIDA → bloqueia a prévia.
@@ -60,6 +62,7 @@ export const CHAVES_RESERVADAS_REVINCULACAO: ReadonlySet<string> = new Set([
   "__retrato",
   "__npcVisivel",
   "__arquivamento",
+  "__npc",
 ]);
 
 /** Sufixo da chave sintética de saldo inicial de carteira
