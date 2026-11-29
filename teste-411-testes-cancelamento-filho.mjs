@@ -11,6 +11,11 @@
 //     F>S erro(_critico se EC>0), S=F empate → RE-ROLAGEM integral
 //     automática (adendo TG `7251847754`, decisão Dono `7251785047`) —
 //     empate nunca chega ao mestre.
+//   - Margem (Dono `7251999411`+`7252012057`): M = S − F; cada dado
+//     restante vale exatamente ±1 — crítico NÃO vale em dobro.
+//     Cancelamentos ocorrem dentro do próprio pool antes da comparação.
+//   - Disputa multi-participante: compara MARGENS (não faixas) —
+//     Q2 resolvido pelo Dono; empate de margem → re-rolagem de todos.
 //
 // A suíte é unitária e PURA: importa o motor de lib/ do servidor.
 // Baseline esperado: FALHA enquanto o PAI não entregar o resolver
@@ -191,6 +196,50 @@ if (resolver) {
   for (const [ec, ac, an, en, esp] of casos) {
     const r = chamar(ec, ac, an, en);
     t(`${ec}EC/${ac}AC/${an}AN/${en}EN → ${esp}`, out(r) === esp, `outcome=${out(r)} raw=${JSON.stringify(r).slice(0, 140)}`);
+  }
+
+  sec("C4b — margem M = S − F; crítico vale ±1, nunca em dobro");
+  // vetores obrigatórios Dono 7251999411/7252012057 — dado único
+  const margemDe = (r) => {
+    const n = norm(r);
+    const S = n.ac + n.an, F = n.ec + n.en;
+    const m = r?.margem ?? r?.margin ?? r?.M ?? (r?.S !== undefined || r?.F !== undefined ? (r.S ?? S) - (r.F ?? F) : S - F);
+    return { S, F, M: m };
+  };
+  const vetoresMargem = [
+    [0, 1, 0, 0, 1, 0, 1, "acerto_critico"],  // 1 AC → S=1 F=0 M=+1
+    [0, 0, 1, 0, 1, 0, 1, "acerto"],          // 1 AN → S=1 F=0 M=+1
+    [1, 0, 0, 0, 0, 1, -1, "erro_critico"],   // 1 EC → S=0 F=1 M=−1
+    [0, 0, 0, 1, 0, 1, -1, "erro"],           // 1 EN → S=0 F=1 M=−1
+  ];
+  for (const [ec, ac, an, en, S, F, M, faixa] of vetoresMargem) {
+    const r = chamar(ec, ac, an, en);
+    const mg = margemDe(r);
+    t(`${ec}${ac}${an}${en} → S=${S} F=${F} M=${M}`, mg.S === S && mg.F === F && mg.M === M, `got S=${mg.S} F=${mg.F} M=${mg.M} raw=${JSON.stringify(r).slice(0, 140)}`);
+    t(`${ec}${ac}${an}${en} → faixa ${faixa}`, out(r) === faixa, String(out(r)));
+  }
+  // cancelamento dentro do pool ANTES da margem:
+  // 1EC+1AC+1EN → p2: AC remove EN → resta EC+AC → S=1 F=1 M=0 → empate→reroll
+  {
+    const r = chamar(1, 1, 0, 1);
+    const rem = rest(r); const mg = margemDe(r);
+    t("1EC+1AC+1EN → EC+AC restam, M=0", rem.ec === 1 && rem.ac === 1 && rem.en === 0 && mg.M === 0, JSON.stringify(r));
+    t("1EC+1AC+1EN → empate de margem → re-rolagem", /empate|reroll|re_?roll|rerolar/i.test(String(out(r) ?? JSON.stringify(r))), String(out(r)));
+  }
+  // 2EC+1AC → p/ F=2 S=1 M=−1 → erro_critico (crítico não vale −2)
+  {
+    const r = chamar(2, 1, 0, 0);
+    const mg = margemDe(r);
+    t("2EC+1AC → M=−1 (não −3)", mg.M === -1, `M=${mg.M}`);
+    t("2EC+1AC → erro_critico", out(r) === "erro_critico", String(out(r)));
+  }
+  // 1EC+2AC+1EN → p1 sem AN; p2: AC remove EN (a=2,f=1→f=0) → resta EC+2AC
+  // → S=2 F=1 M=+1 → acerto_critico
+  {
+    const r = chamar(1, 2, 0, 1);
+    const rem = rest(r); const mg = margemDe(r);
+    t("1EC+2AC+1EN → EC+2AC, M=+1", rem.ec === 1 && rem.ac === 2 && rem.en === 0 && mg.M === 1, JSON.stringify(r));
+    t("1EC+2AC+1EN → acerto_critico", out(r) === "acerto_critico", String(out(r)));
   }
 
   sec("C5 — vocabulário: nada fora das 4 faixas");
