@@ -40,7 +40,27 @@ try {
   const charFunc = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Funcionario F5a" } })).json?.personagem?.id;
   // funcionário: j1 vinculado ao órgão com cargo aceito pelo procedimento
   await R("POST", `/orgaos/${orgao}/membros`, { cookie: cookieMestre, body: { characterId: charFunc, membershipId: j1.membershipId, cargo: "atendente" } });
-  t("seeds base", !!(orgao && charJ1 && charJ2 && charFunc));
+  // j3: membro do órgão com cargo FORA de cargosAceitos (v1.1 decisão 1:
+  // competência = org_members.cargo ∩ procedures.data.cargosAceitos)
+  const uidJ3 = crypto.randomUUID();
+  const agoraSeed = Date.now();
+  { const db = abrirDb(BANCO);
+    db.prepare("insert into users (id,username,display_name,password_hash,is_admin,status,created_at,updated_at) values (?,?,?,?,0,'ativo',?,?)")
+      .run(uidJ3, "f5a_j3", "J3 F5a", await hashSenha("senha-jogador-123"), agoraSeed, agoraSeed);
+    db.prepare("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)")
+      .run(crypto.randomUUID(), campId, uidJ3, agoraSeed, agoraSeed, agoraSeed);
+    db.close(); }
+  const j3 = { cookie: sessao(BANCO, uidJ3) };
+  const charJ3 = (await R("POST", "/characters", { cookie: j3.cookie, body: { name: "J3 F5a" } })).json?.personagem?.id;
+  // membershipId do j3: consulta direta (mesmo padrão do espectador)
+  let membJ3Id = null;
+  { const db = abrirDb(BANCO);
+    membJ3Id = db.prepare("select id from memberships where campaign_id=? and user_id=?").get(campId, uidJ3)?.id;
+    db.close(); }
+  if (orgao && charJ3 && membJ3Id) {
+    await R("POST", `/orgaos/${orgao}/membros`, { cookie: cookieMestre, body: { characterId: charJ3, membershipId: membJ3Id, cargo: "porteiro" } });
+  }
+  t("seeds base", !!(orgao && charJ1 && charJ2 && charFunc && charJ3 && membJ3Id));
 
   // procedimento com requisitos (campo restrito) + cargosAceitos
   const procBody = {
@@ -82,7 +102,8 @@ try {
     const pedido1 = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
     const protocolo = r.json?.pedido?.protocolo ?? r.json?.protocolo;
     t("pedido retorna id", !!pedido1, JSON.stringify(r.json).slice(0, 160));
-    t("protocolo sequencial YYYY-####", /^\d{4}-\d{4}$/.test(String(protocolo)), String(protocolo));
+    // v1.1 decisão 4: protocolo AAAA-NNNN, sequência por (campanha, órgão, ano)
+    t("protocolo AAAA-NNNN", /^\d{4}-\d{4}$/.test(String(protocolo)), String(protocolo));
 
     // anti-duplicidade: mesmo personagem + procedimento em andamento → 409
     r = await R("POST", `/procedures/${procId}/pedidos`, { cookie: j1.cookie, body: { characterId: charJ1, dados: { nomeCivil: "Cidadao F5a" } } });
@@ -92,6 +113,9 @@ try {
     r = await R("POST", `/procedures/${procId}/pedidos`, { cookie: j2.cookie, body: { characterId: charJ2, dados: { nomeCivil: "Cidadao Dois" } } });
     t("outro requerente abre pedido → 2xx", r.status >= 200 && r.status < 300, String(r.status));
     const pedido2 = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
+    const protocolo2 = r.json?.pedido?.protocolo ?? r.json?.protocolo;
+    // sequência por (campanha, órgão, ano): mesmo órgão incrementa
+    t("protocolo mesmo órgão incrementa", /^\d{4}-\d{4}$/.test(String(protocolo2)) && Number(String(protocolo2).split("-")[1]) === Number(String(protocolo).split("-")[1]) + 1, `${protocolo} → ${protocolo2}`);
 
     // personagem alheio: j1 tenta abrir pedido em nome de charJ2 → 403/404
     r = await R("POST", `/procedures/${procId}/pedidos`, { cookie: j1.cookie, body: { characterId: charJ2, dados: {} } });
@@ -146,10 +170,9 @@ try {
     t("funcionário lê pedido do órgão → 200", r.status === 200, String(r.status));
 
     sec("Triagem e decisão — ciclo de vida");
-    // jogador (não funcionário de cargo) tenta triar → deve falhar
-    // (j2 não é membro do órgão)
-    r = await R("POST", `/pedidos/${pedido1}/triagem`, { cookie: j2.cookie, body: { acao: "aceitar" } });
-    t("não-funcionário triagem → 403/404", [403, 404].includes(r.status), String(r.status));
+    // membro do órgão SEM cargo aceito tenta triar → deve falhar
+    r = await R("POST", `/pedidos/${pedido1}/triagem`, { cookie: j3.cookie, body: { acao: "aceitar" } });
+    t("membro sem cargoAceito triagem → 403/404", [403, 404].includes(r.status), String(r.status));
 
     // funcionário triagem aceita → em_analise
     r = await R("POST", `/pedidos/${pedido1}/triagem`, { cookie: j1.cookie, body: { acao: "aceitar" } });
@@ -204,11 +227,27 @@ try {
     r = await R("POST", `/pedidos/${pedido1}/anular`, { cookie: cookieMestre, body: {} });
     t("anular sem motivo → 400/422", [400, 422].includes(r.status), String(r.status));
 
-    // trilha: audit_logs contém marcos do pedido
+    // trilha: audit_logs com entityType/entityId (errata 7246237054) —
+    // colunas novas da migration 0053, índice (campaignId, entityType, entityId)
+    let colTipo = null, colId = null, colsAudit = [];
     { const db = abrirDb(BANCO);
-      const evs = db.prepare("select acao, entidade from audit_logs where campaign_id=? and entidade like '%procedure%' order by created_at").all(campId);
+      colsAudit = db.prepare("select name from pragma_table_info('audit_logs')").all().map((x) => x.name);
+      colTipo = colsAudit.includes("entityType") ? "entityType" : colsAudit.includes("entity_type") ? "entity_type" : null;
+      colId = colsAudit.includes("entityId") ? "entityId" : colsAudit.includes("entity_id") ? "entity_id" : null;
+      db.close(); }
+    t("audit_logs tem colunas entityType/entityId (0053)", !!(colTipo && colId), colsAudit.join(","));
+    if (colTipo && colId) {
+      const db = abrirDb(BANCO);
+      const evs = db.prepare(`select action, "${colTipo}" as et, "${colId}" as ei, detail from audit_logs where campaign_id=? and "${colTipo}"='procedure_request' order by created_at`).all(campId);
       db.close();
-      t("audit trail de procedimentos existe", evs.length > 0, `n=${evs.length} ${JSON.stringify(evs.slice(0, 3))}`);
+      t("audit trail procedure_request existe", evs.length > 0, `n=${evs.length} ${JSON.stringify(evs.slice(0, 3))}`);
+      // marcos consumados: abertura + decisão do pedido1
+      const acoes = evs.map((e) => String(e.action));
+      t("audit registra abertura do pedido", acoes.some((a) => /abertura|cria|abre|solicit/i.test(a)), acoes.join("|"));
+      t("audit registra decisão do pedido", acoes.some((a) => /decis|defer|triag/i.test(a)), acoes.join("|"));
+      // ator/origem registrada (v1.1 decisão 5): detail.origem ∈ membro|mestre|npc_designado
+      const origens = evs.map((e) => { try { return JSON.parse(e.detail ?? "{}").origem; } catch { return null; } }).filter(Boolean);
+      t("audit detail.origem presente (membro|mestre|npc)", origens.every((o) => ["membro", "mestre", "npc_designado"].includes(o)), origens.join("|"));
     }
   }
 
@@ -222,12 +261,29 @@ try {
     if (procVago) {
       r = await R("POST", `/procedures/${procVago}/pedidos`, { cookie: j2.cookie, body: { characterId: charJ2, dados: { nomeCivil: "Cidadao Dois F5a", rendaDeclarada: 1500 } } });
       const pedidoVago = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
+      const protocoloVago = r.json?.pedido?.protocolo ?? r.json?.protocolo;
       t("pedido em órgão de posto vago/NPC → 2xx", r.status >= 200 && r.status < 300, String(r.status));
+      // sequência é por (campanha, órgão, ano): órgão novo recomeça em -0001
+      t("protocolo novo órgão recomeça sequência", /^\d{4}-0001$/.test(String(protocoloVago)), String(protocoloVago));
       // NPC decide por regra (requisitos ok + sem taxa → deferido)
       await new Promise((s) => setTimeout(s, 300));
       r = await R("GET", `/pedidos/${pedidoVago}`, { cookie: cookieMestre });
       const stNpc = r.json?.pedido?.status ?? r.json?.status;
       t("NPC processa pedido (status avançou)", /deferido|indeferido|analise/.test(String(stNpc)), String(stNpc));
+
+      // decisão do NPC é determinística e auditada com origem npc_designado
+      if (colTipo && colId) {
+        const db = abrirDb(BANCO);
+        const evNpc = db.prepare(`select detail from audit_logs where campaign_id=? and "${colId}"=? and "${colTipo}"='procedure_request'`).all(campId, pedidoVago);
+        db.close();
+        const origensNpc = evNpc.map((e) => { try { return JSON.parse(e.detail ?? "{}").origem; } catch { return null; } }).filter(Boolean);
+        t("audit do pedido NPC registra origem npc_designado", origensNpc.includes("npc_designado"), origensNpc.join("|") || "sem eventos");
+      }
+
+      // v1.1 decisão 2: mestre pode abrir protocolo EM NOME de NPC (auditado)
+      const procVago2 = procVago; // mesmo procedimento, NPC como requerente
+      r = await R("POST", `/procedures/${procVago2}/pedidos`, { cookie: cookieMestre, body: { characterId: npc, dados: { nomeCivil: "NPC Atendente F5a" } } });
+      t("mestre abre pedido em nome de NPC → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
     } else t("procedimento do órgão vago criado", false, "procVago null");
   } else t("seeds órgão vago + NPC", false, `orgao=${orgaoVago} npc=${npc}`);
 
