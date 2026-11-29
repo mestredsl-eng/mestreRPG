@@ -1031,11 +1031,14 @@ try {
   const cli = (args) => spawnSync("node", [CLI, ...args], { encoding: "utf8", env: { ...process.env, MESTRE_BANCO: BANCO } });
   const contK = (tab) => comDb((db) => db.prepare(`select count(*) n from ${tab} where campaign_id=?`).get(campId).n);
   const esperadoEventos = contK("civil_registry_events");
-  // esperado de memória: eventos NÃO-criar cujo sujeito é NPC aprovado
+  // esperado de memória: whitelist de participação comprovada
+  // (Dono 7259707450 P1-2 / TG 7259841586) — só orgao.nomear/exonerar/
+  // sucessao sobre NPC aprovado geram memória; civil.* nunca.
   const esperadoMemoria = comDb((db) => db.prepare(
     `select count(*) n from civil_registry_events e
      join characters ch on ch.id=e.character_id and ch.campaign_id=e.campaign_id
-     where e.campaign_id=? and e.acao<>'civil.criar' and ch.is_npc=1 and ch.status='aprovada'`).get(campId).n);
+     where e.campaign_id=? and e.acao in ('orgao.nomear','orgao.exonerar','orgao.sucessao')
+       and ch.is_npc=1 and ch.status='aprovada'`).get(campId).n);
   comDb((db) => {
     db.prepare("delete from campaign_timeline where campaign_id=?").run(campId);
     db.prepare("delete from npc_memoria where campaign_id=?").run(campId);
@@ -1048,7 +1051,7 @@ try {
   t("CLI --confirmar exit 0", rc.status === 0, `exit=${rc.status} ${String(rc.stderr).slice(0, 160)}`);
   t("timeline reconstruída = todos os eventos civis", contK("campaign_timeline") === esperadoEventos,
     `tl=${contK("campaign_timeline")} esperado=${esperadoEventos}`);
-  t("memória reconstruída sem nascimento (criar excluído)", contK("npc_memoria") === esperadoMemoria,
+  t("memória reconstruída só c/ participação comprovada (whitelist)", contK("npc_memoria") === esperadoMemoria,
     `mem=${contK("npc_memoria")} esperado=${esperadoMemoria}`);
   const memFonteCriar = comDb((db) => db.prepare(
     `select count(*) n from npc_memoria m join civil_registry_events e on e.id=m.fonte_id
