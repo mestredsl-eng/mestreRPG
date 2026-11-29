@@ -30,6 +30,7 @@ type OrgaoRow = typeof publicOrgans.$inferSelect;
 type MembroRow = {
   id: string; characterId: string; membershipId: string | null; cargo: string;
   inicio: Date; status: string; nome: string; isNpc: boolean; nomePublico: string;
+  personagemStatus: string;
 };
 
 // F3 (adjudicação TG #411): diretório público ≠ payload integral.
@@ -62,6 +63,17 @@ function podeVerHistoricoDoOrgao(cid: string, organId: string, userId: string): 
   return !!v;
 }
 
+/** Ocupante visível na projeção pública do órgão (S2/S3 Dono
+ *  7261497112): personagem arquivado nunca ocupa vaga pública; NPC só
+ *  expõe mandato quando aprovado/reaberto; início futuro não é posse
+ *  vigente. Mestre recebe a lista integral para administrar. */
+function ocupanteVisivelPublico(m: MembroRow): boolean {
+  const agora = Date.now();
+  if (m.personagemStatus === "arquivado") return false;
+  if (m.isNpc && m.personagemStatus !== "aprovada" && m.personagemStatus !== "reaberta") return false;
+  return m.inicio.getTime() <= agora;
+}
+
 function orgaoDaCampanha(cid: string, id: string) {
   const [o] = db.select().from(publicOrgans)
     .where(and(eq(publicOrgans.id, id), eq(publicOrgans.campaignId, cid)))
@@ -75,6 +87,7 @@ function membrosAtivos(organId: string, cid: string) {
     membershipId: orgMembers.membershipId, cargo: orgMembers.cargo,
     inicio: orgMembers.inicio, status: orgMembers.status,
     nome: characters.name, isNpc: characters.isNpc,
+    personagemStatus: characters.status,
   }).from(orgMembers)
     .innerJoin(characters, eq(orgMembers.characterId, characters.id))
     .where(and(eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo")))
@@ -146,7 +159,14 @@ orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, 
   res.json({
     orgao: mestre ? o : orgaoPublico(o),
     territorio: territorio ?? null,
-    membros: mestre ? membros : membros.map(membroPublico),
+    // S2 (Dono 7261497112): projeção pública nunca expõe NPC fora do ciclo
+    // aprovado — rascunho/aguardando_aprovacao/devolvida/bloqueada/arquivado
+    // ficam restritos ao mestre (administração). S3: mandato com inicio
+    // futuro não é ocupação vigente — some da projeção pública até entrar
+    // em exercício (escrita já rejeita inicio futuro, fail-closed).
+    membros: mestre
+      ? membros
+      : membros.filter(ocupanteVisivelPublico).map(membroPublico),
     podeVerHistorico: mestre || podeVerHistoricoDoOrgao(cid, o.id, req.usuario!.id),
   });
 });
@@ -249,6 +269,14 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
     .limit(1).all();
   if (!orgao) return erro(res, 404, "orgao_inexistente");
   const agora = new Date();
+  // S3 (Dono 7261497112): sem estado de mandato programado — início
+  // futuro é rejeitado fail-closed (não antecipa posse nem reserva
+  // cargo como se já estivesse em exercício). Fronteira: inicio == agora
+  // passa; rejeição acontece antes da tx → nenhum mandato fecha nem
+  // evento é gravado.
+  if (b.data.inicio != null && b.data.inicio > agora.getTime()) {
+    return erro(res, 422, "inicio_futuro");
+  }
   const id = crypto.randomUUID();
   try {
     db.transaction((tx) => {
