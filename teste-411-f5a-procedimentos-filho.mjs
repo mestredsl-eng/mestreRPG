@@ -246,13 +246,37 @@ try {
       // origem do ator registrada (v1.1 decisão 5): membro|mestre|npc_designado
       const blobEvs = JSON.stringify(evs);
       t("trilha registra origem do ator", /membro|mestre|npc_designado/i.test(blobEvs), blobEvs.slice(0, 200));
-      // append-only: update/delete direto deve falhar ou não ter efeito
+      // append-only: update E delete direto devem falhar
       let appendOk = true, appendMsg = "";
       { const db2 = abrirDb(BANCO);
-        try { db2.prepare("update civil_registry_events set detail='x' where campaign_id=?").run(campId); appendOk = false; appendMsg = "update aceito"; }
-        catch (e) { appendMsg = String(e).slice(0, 80); }
+        try { db2.prepare("update civil_registry_events set depois='x' where campaign_id=?").run(campId); appendOk = false; appendMsg = "update aceito"; }
+        catch (e) { appendMsg = "update: " + String(e).slice(0, 60); }
+        try { db2.prepare("delete from civil_registry_events where campaign_id=?").run(campId); appendOk = false; appendMsg += " | delete aceito"; }
+        catch (e) { appendMsg += " | delete: " + String(e).slice(0, 60); }
         db2.close(); }
-      t("civil_registry_events append-only (update rejeitado)", appendOk, appendMsg);
+      t("civil_registry_events append-only (update+delete rejeitados)", appendOk, appendMsg);
+      // QG-1 Q3: cobertura de TODOS os atos — abertura, triagem, decisão,
+      // recurso, cancelamento, anulação — nos eventos do escopo criado
+      { const db2 = abrirDb(BANCO);
+        const todos = db2.prepare("select acao, entidade, entidade_id, ator_id, character_id from civil_registry_events where campaign_id=?").all(campId);
+        db2.close();
+        // universo de pedidos criados nesta suíte (mestre vê todos)
+        const uni = await R("GET", "/pedidos", { cookie: cookieMestre });
+        const idsPedidos = new Set([pedido1, pedido2, aberto?.id, ...(uni.json?.pedidos ?? uni.json?.requests ?? []).map((p) => p.id)].filter(Boolean));
+        const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id) || idsPedidos.has(e.entidadeId) || JSON.stringify(e).includes(procId));
+        const acoes = new Set(doEscopo.map((e) => String(e.acao)));
+        const cobre = (re) => [...acoes].some((a) => re.test(a));
+        t("trilha cobre abertura", cobre(/cria|abertura|abre|solicit/i), [...acoes].join("|"));
+        t("trilha cobre triagem", cobre(/triag/i), [...acoes].join("|"));
+        t("trilha cobre decisão", cobre(/decis|defer|INDEFER/i), [...acoes].join("|"));
+        t("trilha cobre recurso", cobre(/recurso/i), [...acoes].join("|"));
+        t("trilha cobre cancelamento", cobre(/cancel/i), [...acoes].join("|"));
+        t("trilha cobre anulação", cobre(/anul/i), [...acoes].join("|"));
+        // separação de ator: eventos do escopo têm ator_id ou character_id
+        // preenchidos conforme o papel (jogador/mestre/NPC)
+        const comAtor = doEscopo.filter((e) => e.ator_id || e.character_id);
+        t("eventos distinguem ator (ator_id/character_id)", comAtor.length === doEscopo.length && doEscopo.length > 0, `comAtor=${comAtor.length}/${doEscopo.length}`);
+      }
       // audit_logs NÃO duplica atos de procedimento (sem entityType='procedure_request')
       let dup = 0;
       { const db2 = abrirDb(BANCO);
