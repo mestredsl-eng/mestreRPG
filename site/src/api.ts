@@ -711,6 +711,12 @@ export const api = {
     return requisicao<{ membros: MembroOrgao[]; nextCursor: string | null }>(
       `/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/membros${sufixo}`);
   },
+  // Criação/edição de órgão público (Dono 7269375695) — escrita só
+  // mestre; o servidor revalida tipo/sigla/território na campanha.
+  orgaoCriar: (cid: string, dados: OrgaoInput) =>
+    requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, { method: "POST", body: JSON.stringify(dados) }),
+  orgaoAtualizar: (cid: string, orgaoId: string, dados: Partial<OrgaoInput>) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`, { method: "PATCH", body: JSON.stringify(dados) }),
   // F4 — gestão territorial (escrita só mestre; servidor é a barreira).
   territorioCriar: (cid: string, dados: TerritorioInput) =>
     requisicao<{ territorio: { id: string } }>(`/campaigns/${cid}/territorios`, { method: "POST", body: JSON.stringify(dados) }),
@@ -1990,6 +1996,16 @@ export interface TerritorioInput {
   slug?: string;
   parentId?: string | null;
   tipo?: string | null;
+  data?: Record<string, unknown>;
+}
+
+/** Payload de criação/edição de órgão público — espelha
+ *  orgaoCreateSchema/orgaoPatchSchema do servidor (Dono 7269375695). */
+export interface OrgaoInput {
+  nome: string;
+  tipo: string;
+  sigla?: string | null;
+  territoryId?: string | null;
   data?: Record<string, unknown>;
 }
 

@@ -1,15 +1,17 @@
-// Diretório de Órgãos Públicos (1.1.3 F3, #411): leitura da campanha —
-// busca por nome/sigla, filtro por tipo e território; detalhe com
-// cargos ocupados e histórico lazy (só mestre/integro ativo — o
-// servidor projeta e revalida; UI nunca exibe JSON bruto nem ids
-// internos). Escrita continua exclusiva do Mestre em outras fatias.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Diretório de Órgãos Públicos (1.1.3 F3+CRUD, #411): leitura da
+// campanha — busca por nome/sigla, filtro por tipo e território;
+// detalhe com cargos ocupados e histórico lazy (só mestre/integro
+// ativo — o servidor projeta e revalida; UI nunca exibe JSON bruto
+// nem ids internos). Criação/edição só mestre (Dono 7269375695) —
+// UI esconde controles; o servidor é a barreira real.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  api,
-  type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoResumo, type Territorio,
+  api, ApiError,
+  type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
+import { Modal } from "../Modal";
 
 const TIPOS_ORGAO: [string, string][] = [
   ["prefeitura", "Prefeitura"],
@@ -42,6 +44,15 @@ interface Props {
   souMestre: boolean;
 }
 
+interface FormOrgao {
+  modo: "criar" | "editar";
+  alvo: OrgaoResumo | null;
+  nome: string;
+  tipo: string;
+  sigla: string;
+  territoryId: string; // "" = sem sede
+}
+
 export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
   const [orgaos, setOrgaos] = useState<OrgaoResumo[] | null>(null);
@@ -51,6 +62,12 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territoryId, setTerritoryId] = useState("");
   const [status, setStatus] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  // CRUD mestre (Dono 7269375695): form modal criar/editar + guarda
+  // de duplo envio; detalhe recarrega via `versaoDetalhe`.
+  const [form, setForm] = useState<FormOrgao | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [erroForm, setErroForm] = useState<string | null>(null);
+  const [versaoDetalhe, setVersaoDetalhe] = useState(0);
   // Latest-request-wins (Dono 7264205135): só a geração vigente pode
   // gravar estado — resposta antiga não sobrescreve lista/erro nem
   // escreve após unmount/troca de campanha.
@@ -87,6 +104,55 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     return () => clearTimeout(t);
   }, [carregar]);
 
+  // ---------- ações mestre (Dono 7269375695) ----------
+  const abrirCriar = () => {
+    setErroForm(null);
+    setForm({ modo: "criar", alvo: null, nome: "", tipo: "", sigla: "", territoryId: "" });
+  };
+  const abrirEditar = (o: OrgaoResumo) => {
+    setErroForm(null);
+    setForm({
+      modo: "editar", alvo: o, nome: o.nome, tipo: o.tipo,
+      sigla: o.sigla ?? "", territoryId: o.territoryId ?? "",
+    });
+  };
+
+  const salvarOrgao = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!form || ocupado) return;
+    setOcupado(true);
+    setErroForm(null);
+    try {
+      const dados: OrgaoInput = {
+        nome: form.nome.trim(),
+        tipo: form.tipo,
+        sigla: form.sigla.trim() || null,
+        territoryId: form.territoryId || null,
+      };
+      if (form.modo === "criar") {
+        const r = await api.orgaoCriar(campaignId, dados);
+        setForm(null);
+        setSelecionado(r.orgao.id); // abre o detalhe do órgão recém-criado
+        setVersaoDetalhe((v) => v + 1);
+      } else if (form.alvo) {
+        await api.orgaoAtualizar(campaignId, form.alvo.id, dados);
+        setForm(null);
+        setVersaoDetalhe((v) => v + 1); // detalhe aberto recarrega
+      }
+      await carregar();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) {
+        setErroForm("Dados inválidos — verifique nome, tipo e sede territorial.");
+      } else if (err instanceof ApiError && err.status === 404) {
+        setErroForm("Território ou órgão não encontrado nesta campanha.");
+      } else {
+        setErroForm(err instanceof Error ? err.message : "Erro ao salvar órgão.");
+      }
+    } finally {
+      setOcupado(false);
+    }
+  };
+
   // Trilha territorial (Dono 7264205135 item 1): cadeia parentId em
   // memória — sem chamada extra; guarda contra parent ausente e ciclo
   // defensivo; fallback para o nome terminal quando a cadeia quebra.
@@ -112,13 +178,25 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   const nomeTerritorio = (id: string | null) =>
     id ? territorios.find((t) => t.id === id)?.nome ?? "—" : "—";
 
+  // Sede territorial com caminho hierárquico (Dono 7269375695 §2) —
+  // homônimos em ramos distintos não se confundem.
+  const opcoesSede = useMemo(
+    () => territorios.map((t) => ({ id: t.id, rotulo: caminhoTerritorio(t.id) })),
+    [territorios, caminhoTerritorio],
+  );
+
   return (
     <section className="cartao">
-      <h2>Órgãos públicos</h2>
-      <p className="meta">
-        Diretório institucional da campanha — leitura para todos os participantes.
-        {souMestre ? " Você vê a configuração completa (inclui dados internos)." : ""}
-      </p>
+      <div className="linha-entre">
+        <div>
+          <h2>Órgãos públicos</h2>
+          <p className="meta">
+            Diretório institucional da campanha — leitura para todos os participantes.
+            {souMestre ? " Você vê a configuração completa e pode cadastrar/editar órgãos." : ""}
+          </p>
+        </div>
+        {souMestre && <button type="button" className="mini" onClick={abrirCriar}>+ Novo órgão público</button>}
+      </div>
 
       <div className="linha filtros-lista">
         <input
@@ -174,19 +252,82 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           key={selecionado}
           campaignId={campaignId}
           orgaoId={selecionado}
+          souMestre={souMestre}
           caminhoTerritorio={caminhoTerritorio}
           aoFechar={() => setSelecionado(null)}
+          aoEditar={abrirEditar}
+          versao={versaoDetalhe}
         />
+      )}
+
+      {/* Formulário criar/editar órgão (só mestre — Dono 7269375695) */}
+      {form && (
+        <Modal
+          titulo={form.modo === "criar" ? "Novo órgão público" : `Editar ${form.alvo?.nome ?? "órgão"}`}
+          aoFechar={() => setForm(null)}
+          ocupado={ocupado}
+          acoes={<>
+            <button type="button" className="secundario" onClick={() => setForm(null)} disabled={ocupado}>Cancelar</button>
+            <button type="submit" form="form-orgao" className="primario" disabled={ocupado}>
+              {ocupado ? "Salvando…" : form.modo === "criar" ? "Criar" : "Salvar"}
+            </button>
+          </>}
+        >
+          <form id="form-orgao" className="formulario" onSubmit={salvarOrgao}>
+            {erroForm && <p className="erro" role="alert">{erroForm}</p>}
+            <label>Nome
+              <input
+                value={form.nome}
+                onChange={(e) => setForm((f) => f ? { ...f, nome: e.target.value } : f)}
+                required minLength={1} maxLength={200}
+                placeholder="Prefeitura de New York City"
+              />
+            </label>
+            <label>Tipo
+              <select
+                value={form.tipo}
+                onChange={(e) => setForm((f) => f ? { ...f, tipo: e.target.value } : f)}
+                required
+              >
+                <option value="" disabled>Selecione…</option>
+                {TIPOS_ORGAO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            <label>Sigla
+              <input
+                value={form.sigla}
+                onChange={(e) => setForm((f) => f ? { ...f, sigla: e.target.value } : f)}
+                maxLength={20}
+                placeholder="Opcional — ex.: PMC, PC"
+              />
+            </label>
+            <label>Sede territorial
+              <select
+                value={form.territoryId}
+                onChange={(e) => setForm((f) => f ? { ...f, territoryId: e.target.value } : f)}
+              >
+                <option value="">— Sem sede —</option>
+                {opcoesSede.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
+              </select>
+            </label>
+            <p className="meta">
+              A sede é um vínculo territorial existente — o órgão não vira território.
+            </p>
+          </form>
+        </Modal>
       )}
     </section>
   );
 }
 
-function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
+function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFechar, aoEditar, versao }: {
   campaignId: string;
   orgaoId: string;
+  souMestre: boolean;
   caminhoTerritorio: (id: string | null) => string;
   aoFechar: () => void;
+  aoEditar: (o: OrgaoResumo) => void;
+  versao: number;
 }) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -215,7 +356,7 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
     } finally {
       setCarregando(false);
     }
-  }, [campaignId, orgaoId]);
+  }, [campaignId, orgaoId, versao]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -252,7 +393,12 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
     <section className="cartao cartao-detalhe-orgao" aria-label="Detalhe do órgão">
       <div className="linha-entre">
         <h3>{detalhe?.orgao.nome ?? "Órgão"}</h3>
-        <button type="button" className="secundario" onClick={aoFechar}>Fechar</button>
+        <span className="linha">
+          {souMestre && detalhe && (
+            <button type="button" className="mini secundario" onClick={() => aoEditar(detalhe.orgao)}>Editar</button>
+          )}
+          <button type="button" className="secundario" onClick={aoFechar}>Fechar</button>
+        </span>
       </div>
 
       {carregando && <EstadoCarregando>Carregando detalhe…</EstadoCarregando>}
