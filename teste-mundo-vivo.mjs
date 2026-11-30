@@ -204,8 +204,8 @@ try {
   rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
     { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-cmd-1" } });
   const av1 = rv.json;
-  t("avanço 1h de mundo → 200 com mundoNovo", rv.status === 200 && rv.json?.mundoNovo > rv.json?.mundoAnterior, JSON.stringify(rv.json).slice(0, 160));
-  t("salto = exatamente +1h de mundo", rv.json && rv.json.mundoNovo - rv.json.mundoAnterior === 3600_000, JSON.stringify(rv.json));
+  t("avanço 1h de mundo → 200 com mundoDepois", rv.status === 200 && rv.json?.mundoDepois > rv.json?.mundoAntes, JSON.stringify(rv.json).slice(0, 160));
+  t("salto = exatamente +1h de mundo", rv.json && rv.json.mundoDepois - rv.json.mundoAntes === 3600_000, JSON.stringify(rv.json));
 
   // pós-commit: data_alvo que maturou DENTRO do salto liquidou na hora
   t("data_alvo dentro do salto → liquidado ordenado", estadoDe(alvoCedo.acordo, CID) === "liquidado", `estado=${estadoDe(alvoCedo.acordo, CID)}`);
@@ -213,13 +213,20 @@ try {
     JSON.stringify({ pag: saldoDe(alvoCedo.pagadorAcc), ben: saldoDe(alvoCedo.beneficiarioAcc) }));
   t("data_alvo além do salto → segue 'aceito'", estadoDe(alvoTarde.acordo, CID) === "aceito", `estado=${estadoDe(alvoTarde.acordo, CID)}`);
 
+  // GET /relogio — leitura pura para a UI do Mestre (spec §6)
+  rv = await req(BASE, "GET", `/campaigns/${CID}/relogio`, { cookie: M });
+  t("GET /relogio → mundoAgora/acumuladoMs/vivo", rv.status === 200 && typeof rv.json?.mundoAgora === "number" && rv.json?.vivo === true,
+    `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
+  rv = await req(BASE, "GET", `/campaigns/${CIDB}/relogio`, { cookie: M });
+  t("GET /relogio campanha congelada → vivo=false", rv.status === 200 && rv.json?.vivo === false, `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
+
   // idempotência: mesmo comandoId → mesmo resultado, sem novo comando
   const cmdsAntes = relogioCmds(CID);
   const saldoAntes = saldoDe(alvoCedo.pagadorAcc);
   rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
     { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-cmd-1" } });
-  t("replay comandoId → 200 mesmo resultado gravado",
-    rv.status === 200 && rv.json?.mundoNovo === av1?.mundoNovo && rv.json?.mundoAnterior === av1?.mundoAnterior,
+  t("replay comandoId → 200 resultado gravado + replay=true",
+    rv.status === 200 && rv.json?.replay === true && rv.json?.mundoDepois === av1?.mundoDepois && rv.json?.mundoAntes === av1?.mundoAntes,
     `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
   t("replay não duplica comando nem liquida de novo",
     relogioCmds(CID) === cmdsAntes && saldoDe(alvoCedo.pagadorAcc) === saldoAntes,

@@ -186,12 +186,31 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   res.json({ campanha: campanhaPublica(atualizada) });
 });
 
-// ---------- Avanço manual do tempo de mundo (contrato TG 7271009273 §4) ----------
-// Ação deliberada e auditada do Mestre: acumulado += duracao_ms.
-// NÃO reativa pausa/concluída (exige mundoVivoAtivoNaTx) e não é tick
-// automático. Idempotente por comandoId. Após o commit, acordos
-// data_alvo que maturaram DENTRO do salto liquidam ordenados por
-// em_mundo asc, cada um em tx própria (CAS+requestId — zero duplicata).
+// ---------- Relógio lógico de mundo (contrato TG 7271009273) ----------
+// GET: leitura pura para a UI do Mestre — {mundoAgora, acumuladoMs, vivo}.
+campanhasRouter.get("/:campaignId/relogio", requirePapel("mestre"), async (req, res) => {
+  const cid = req.params.campaignId;
+  const r = await db.transaction((tx) => {
+    const agoraMs = Date.now();
+    const [linha] = tx.select().from(campaignRelogioMundo)
+      .where(eq(campaignRelogioMundo.campaignId, cid)).limit(1).all();
+    const seg = linha?.vivo && linha.segmentoInicioMs != null
+      ? Math.max(0, agoraMs - linha.segmentoInicioMs) : 0;
+    return {
+      mundoAgora: (linha?.acumuladoMs ?? 0) + seg,
+      acumuladoMs: linha?.acumuladoMs ?? 0,
+      vivo: !!linha?.vivo,
+    };
+  });
+  res.json(r);
+});
+
+// Avanço manual do tempo de mundo (contrato §4): ação deliberada e
+// auditada do Mestre — acumulado += duracao_ms. NÃO reativa
+// pausa/concluída (exige mundoVivoAtivoNaTx) e não é tick automático.
+// Idempotente por comandoId. Após o commit, acordos data_alvo que
+// maturaram DENTRO do salto liquidam ordenados por em_mundo asc,
+// cada um em tx própria (CAS+requestId — zero duplicata).
 const avancarRelogioSchema = z.object({
   tipo: z.enum(["proximo_dia", "periodo"]),
   periodo: z.object({
@@ -255,7 +274,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
         },
         createdAt: new Date(agoraMs),
       }).run();
-      const resultado = { ok: true, mundoAnterior: mundoAntes, mundoNovo: mundoDepois, duracaoMs };
+      const resultado = { ok: true, mundoAntes, mundoDepois, duracaoMs, replay: false };
       tx.insert(relogioComandos).values({
         id: crypto.randomUUID(), campaignId: cid, comandoId: body.data.comandoId,
         tipo: body.data.tipo, duracaoMs,
@@ -269,7 +288,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     throw e;
   }
 
-  if (r.replay) { res.status(200).json(r.resultado); return; }
+  if (r.replay) { res.status(200).json({ ...(r.resultado as object), replay: true }); return; }
 
   // Pós-commit: data_alvo que maturaram DENTRO do salto, ordenados por
   // em_mundo asc — cada um em tx própria (CAS+requestId, zero duplicata).
@@ -294,7 +313,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     } catch { /* transitório — próximo gatilho retenta */ }
   }
   if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});
-  res.status(200).json({ ok: true, mundoAnterior: r.mundoAntes, mundoNovo: r.mundoDepois, duracaoMs });
+  res.status(200).json({ ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs, replay: false });
 });
 
 // ---- Participantes ----
