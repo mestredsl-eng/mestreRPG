@@ -1356,6 +1356,68 @@ export const orgMembers = sqliteTable("org_members", {
   index("org_members_character_idx").on(t.characterId),
 ]);
 
+// Motor de Procedimentos Públicos Comuns (1.1.3 fatia F5a, #411 —
+// contrato TG v1.2 `7264334383` + adendo v1.2.1 `7272511934`, GO Dono
+// `7278526383`): `procedures` = serviço oferecido pelo órgão (catálogo,
+// sem trilha civil); `procedure_requests` = protocolo do cidadão/NPC.
+// Trilha ÚNICA = civil_registry_events (7 verbos procedimento.*,
+// entidade='procedure_request') — PROIBIDA tabela procedure_events ou
+// coluna paralela de histórico. Taxa registra pendente sem ledger (F6).
+export const procedures = sqliteTable("procedures", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  tipo: text("tipo").notNull(), // certidao|registro|licenca|atendimento|outro (livre)
+  nome: text("nome").notNull(),
+  descricao: text("descricao"),
+  requisitos: text("requisitos", { mode: "json" }).notNull().default([]), // [{campo,rotulo,restrito?}]
+  taxaCents: integer("taxa_cents").notNull().default(0),
+  prazoDias: integer("prazo_dias"), // declarado, nunca simulado
+  status: text("status").notNull().default("ativo"), // ativo|suspenso|extinto
+  data: text("data", { mode: "json" }).notNull().default({}), // cargosAceitos[], presencial…
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("procedures_campaign_idx").on(t.campaignId),
+  index("procedures_organ_idx").on(t.organId),
+]);
+
+export const procedureRequests = sqliteTable("procedure_requests", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  procedureId: text("procedure_id").notNull().references(() => procedures.id, { onDelete: "cascade" }),
+  // Desnormalizado do procedures.organId — escopo do funcionário e dos
+  // eventos civil (organ_id obrigatório) sem join extra.
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  // NULL = requerente NPC puro (sem conta); vínculo usuário quando há.
+  membershipId: text("membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  // protocolo|triagem|em_analise|aguardando_complemento|deferido|
+  // indeferido|cancelado|recurso — 'recurso' marca a sub-instância.
+  status: text("status").notNull().default("protocolo"),
+  protocolo: text("protocolo").notNull(), // AAAA-NNNN sequencial por (campanha, órgão, ano)
+  dados: text("dados", { mode: "json" }).notNull().default({}), // respostas do requerente — sigilo por papel
+  resultado: text("resultado", { mode: "json" }), // deferido: documento/efeito; indeferido: motivo
+  taxaCents: integer("taxa_cents").notNull().default(0), // snapshot da taxa vigente na abertura
+  taxaStatus: text("taxa_status").notNull().default("pendente"), // pendente|isenta — NUNCA ledger em F5a
+  decididoPor: text("decidido_por").references(() => users.id, { onDelete: "set null" }), // NULL = NPC designado
+  decididoEm: integer("decidido_em", { mode: "timestamp_ms" }),
+  motivo: text("motivo"), // motivo de indeferimento/devolução/recurso/anulação
+  recursoDe: text("recurso_de"), // self-ref ao pedido contestado (soft, mesmo padrão da trilha)
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("proc_req_protocolo_idx").on(t.campaignId, t.organId, t.protocolo),
+  // Anti-duplicidade (contrato v1.1 §8): 1 pedido em andamento por
+  // (procedureId, characterId); deferido/indeferido/cancelado liberam.
+  uniqueIndex("proc_req_andamento_idx").on(t.procedureId, t.characterId)
+    .where(sql`status IN ('protocolo','triagem','em_analise','aguardando_complemento','recurso')`),
+  index("proc_req_campaign_idx").on(t.campaignId, t.status),
+  index("proc_req_procedure_idx").on(t.procedureId),
+  index("proc_req_character_idx").on(t.characterId),
+  index("proc_req_organ_idx").on(t.organId, t.status),
+]);
+
 // Lote de geração de NPCs (#411, contrato TG 7252404297 + paths
 // 725411xxxx): operação lógica com checkpoint — NUNCA uma transação
 // única para o lote inteiro. Cada bloco de `blocoTamanho` itens é uma

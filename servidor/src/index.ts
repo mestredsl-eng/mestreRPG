@@ -40,6 +40,7 @@ import { orgaosRouter } from "./routes/orgaos.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
 import { npcPautasRouter } from "./routes/npc-pautas.js";
 import { historiaRouter } from "./routes/historia.js";
+import { procedimentosRouter } from "./routes/procedimentos.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -152,6 +153,8 @@ app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
 app.use("/api/campaigns/:campaignId/npc", npcPautasRouter);
 // 1.1.3 (#411): timeline compartilhada + memória NPC (contrato TG)
 app.use("/api/campaigns/:campaignId", historiaRouter);
+// F5a (#411): procedimentos públicos — catálogo + pedidos + 7 verbos
+app.use("/api/campaigns/:campaignId", procedimentosRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

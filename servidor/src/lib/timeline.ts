@@ -40,6 +40,13 @@ export function classificarEventoCivil(e: {
   camposRestritosAlterados?: boolean;
 }): { statusCanonico: StatusCanonicoTimeline; visibilidade: VisibilidadeTimeline } {
   const sr = e.situacaoRegistro ?? null;
+  // F5a fail-closed (adendo TG v1.2.1 `7272511934` §1): TODO ato
+  // procedimento.* é confirmado/restrita em F5a — a allowlist de atos
+  // públicos está VAZIA; promoção futura exige adjudicação por acao.
+  // Sem este branch o default 'publica' vazaria protocolo civil.
+  if (e.acao.startsWith("procedimento.")) {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).
