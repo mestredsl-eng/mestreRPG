@@ -1,7 +1,10 @@
 // TDD FILHO — F5a Motor de Procedimentos Públicos (#411, contrato TG
-// v1.2 canônico `7264334383` por adjudicação Dono `7264200443` §3,
-// migration 0062). Suíte escrita contra o CONTRATO antes da
-// implementação: baseline deve falhar (404) até o PAI entregar.
+// v1.2 canônico `7264334383` + adendo v1.2.1 `7272511934` —
+// classificação fail-closed `restrita`, 7 verbos, entidade só
+// `procedure_request`; errata `7272749848` realinhada). Migration:
+// número livre no journal no merge (≥0063 hoje). Suíte escrita
+// contra o CONTRATO antes da implementação: baseline deve falhar
+// (404) até o PAI entregar.
 // Vetores FILHO: escopo por papel, sigilo de campos `restrito`,
 // anti-duplicidade 409, ciclo protocolo→triagem→decisão, recurso
 // ligado, cancelar/anular auditado, NPC designado em posto vago,
@@ -81,10 +84,6 @@ try {
   t("mestre cria procedimento → 2xx", r.status >= 200 && r.status < 300, String(r.status));
   const procId = r.json?.procedimento?.id ?? r.json?.procedure?.id ?? r.json?.id;
   t("procedimento retorna id", !!procId, JSON.stringify(r.json).slice(0, 120));
-  // ato de alteração (procedimento.alterar — PATCH prazo) p/ cobertura
-  // dos 8 verbos canônicos da trilha v1.2 (`7272496447` §2)
-  if (procId) await R("PATCH", `/procedures/${procId}`, { cookie: cookieMestre, body: { prazoDias: 7 } });
-
   sec("Criação — permissões e validação");
   r = await R("POST", "/procedures", { cookie: j1.cookie, body: procBody });
   t("jogador cria procedimento → 403", r.status === 403, String(r.status));
@@ -208,11 +207,19 @@ try {
     r = await R("POST", `/pedidos/${pedido2}/decidir`, { cookie: j1.cookie, body: { decisao: "indeferido", motivo: "documento ilegivel" } });
     t("pedido2 indeferido", r.status >= 200 && r.status < 300, String(r.status));
 
-    // recurso pelo requerente j2 → sub-pedido ligado
+    // recurso pelo requerente j2 → sub-pedido ligado (ato recorrer)
     r = await R("POST", `/pedidos/${pedido2}/recurso`, { cookie: j2.cookie, body: { motivo: "documento estava legivel" } });
     t("requerente abre recurso → 2xx", r.status >= 200 && r.status < 300, String(r.status));
     const recurso = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
     t("recurso é sub-pedido ligado", !!recurso && recurso !== pedido2, `recurso=${recurso} pedido2=${pedido2}`);
+    // triar/devolver/decidir no sub-pedido de recurso p/ cobrir os
+    // 7 verbos canônicos (devolver = devolução p/ complemento)
+    if (recurso) {
+      r = await R("POST", `/pedidos/${recurso}/triagem`, { cookie: j1.cookie, body: { acao: "devolver" } });
+      t("triagem devolve recurso p/ complemento → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+      r = await R("POST", `/pedidos/${recurso}/decidir`, { cookie: j1.cookie, body: { decisao: "deferido", resultado: { documento: "CERT-REC-1" } } });
+      t("recurso decidido deferido → 2xx", r.status >= 200 && r.status < 300, `${r.status}`);
+    }
 
     // cancelar: pedido em andamento do j1 (o reaberto pós-decisão)
     // identificar o pedido mais recente de j1
@@ -258,9 +265,9 @@ try {
       db.close();
     }
     { const db = abrirDb(BANCO);
-      // escopo: eventos do procedimento (criar/alterar → entidade
-      // 'procedure', entidade_id=procId) + dos pedidos (atos →
-      // 'procedure_request'). v1.2 canônica `7272496447`.
+      // escopo v1.2.1: SÓ entidade='procedure_request' — catálogo
+      // `procedures` não emite civil_registry_events no MVP
+      // (CRUD de catálogo = configuração do órgão).
       const idsEscopo = [procId, pedido1, pedido2, aberto?.id, recurso].filter(Boolean);
       const evs = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
         .filter((e) => idsEscopo.includes(e.entidade_id)
@@ -270,13 +277,15 @@ try {
       // namespace canônico procedimento.* — 8 verbos exatos da spec
       const acoesPed = new Set(evs.map((e) => String(e.acao)));
       t("acoes sob namespace procedimento.*", [...acoesPed].every((a) => /^procedimento\./.test(a)) && acoesPed.size > 0, [...acoesPed].join("|"));
-      t("entidade='procedure_request' nos atos de pedido", evs.filter((e) => e.entidade_id !== procId).every((e) => e.entidade === "procedure_request"), [...new Set(evs.map((e) => e.entidade))].join(","));
-      t("entidade='procedure' nos atos do serviço", evs.filter((e) => e.entidade_id === procId).every((e) => e.entidade === "procedure"), [...new Set(evs.map((e) => e.entidade))].join(","));
+      t("entidade='procedure_request' em TODOS os atos do escopo",
+        evs.every((e) => e.entidade === "procedure_request"), [...new Set(evs.map((e) => e.entidade))].join(","));
+      t("zero eventos com entidade='procedure' (catálogo não emite trilha civil)",
+        !evs.some((e) => e.entidade === "procedure"), [...new Set(evs.map((e) => e.entidade))].join(","));
       t("organ_id preenchido (órgão do procedimento obrigatório, nunca NULL)", evs.every((e) => e.organ_id === orgao || e.organ_id), `org=${orgao}`);
-      // snapshots sanitizados v1.2 §2: antes/depois SOMENTE
-      // {status, protocolo, motivo?, decisao?} — nunca `dados` do
-      // requerente nem `resultado` integral
-      const ALLOW_SNAP = new Set(["status", "protocolo", "motivo", "decisao"]);
+      // snapshots sanitizados v1.2 canônico: shape de domínio do
+      // pedido {status,protocolo,procedureId,characterId,motivo?,
+      // resultado?} — nunca `dados` do requerente
+      const ALLOW_SNAP = new Set(["status", "protocolo", "procedureId", "characterId", "motivo", "resultado"]);
       let snapOk = true, snapMsg = "", chavesVistas = new Set();
       for (const e of evs) {
         for (const col of ["antes", "depois"]) {
@@ -290,7 +299,7 @@ try {
           } catch { /* não-JSON: formato scalar tolerado */ }
         }
       }
-      t("snapshots sanitizados: só {status,protocolo,motivo,decisao}", snapOk, snapMsg || [...chavesVistas].join(","));
+      t("snapshots sanitizados: shape canônico do pedido", snapOk, snapMsg || [...chavesVistas].join(","));
       const blobSnap = JSON.stringify(evs.map((e) => ({ a: e.antes, d: e.depois })));
       t("snapshots não vazam dados do requerente", !/rendaDeclarada|3200|1500|dados/.test(blobSnap), blobSnap.slice(0, 240));
       // ator: atos humanos têm ator_id (userId); nenhum evento com
@@ -315,8 +324,9 @@ try {
         const idsPedidos = new Set([pedido1, pedido2, aberto?.id, recurso, ...(uni.json?.pedidos ?? uni.json?.requests ?? []).map((p) => p.id)].filter(Boolean));
         const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id) || e.entidade_id === procId);
         const acoes = new Set(doEscopo.map((e) => String(e.acao)));
-        // 8 verbos canônicos EXATOS da spec v1.2 `7272496447` §2
-        const VERBOS = ["criar", "alterar", "pedido_abrir", "triagem", "decisao", "recurso", "cancelar", "anular"];
+        // 7 verbos canônicos EXATOS v1.2 (`7264334383`) — só atos de
+        // pedido; catálogo procedures não emite evento civil
+        const VERBOS = ["abrir", "triar", "devolver", "decidir", "recorrer", "cancelar", "anular"];
         for (const v of VERBOS) {
           t(`trilha cobre procedimento.${v}`, acoes.has(`procedimento.${v}`), [...acoes].join("|"));
         }
@@ -331,7 +341,7 @@ try {
       }
       // projeção timeline: todo insert em civil_registry_events
       // projeta em campaign_timeline pelo hook existente (#431).
-      // v1.2 `7272496447` §3: atos procedimento.* projetam como
+      // v1.2.1 `7272511934` §1: atos procedimento.* projetam como
       // 'restrita' SEMPRE em F5a (fail-closed branch antes do
       // default) — nunca 'publica'.
       { const db2 = abrirDb(BANCO);
@@ -367,7 +377,7 @@ try {
   // TODO verbo procedimento.* → confirmado/restrita mesmo sem
   // situacaoRegistro/camposRestritos (default seria 'publica' — o
   // branch explícito é obrigatório). Roda mesmo com rotas 404.
-  for (const v of ["criar", "alterar", "pedido_abrir", "triagem", "decisao", "recurso", "cancelar", "anular"]) {
+  for (const v of ["abrir", "triar", "devolver", "decidir", "recorrer", "cancelar", "anular"]) {
     const cl = classificarEventoCivil({ acao: `procedimento.${v}` });
     t(`classificarEventoCivil procedimento.${v} → confirmado/restrita`,
       cl.statusCanonico === "confirmado" && cl.visibilidade === "restrita",
