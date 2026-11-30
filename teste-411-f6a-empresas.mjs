@@ -168,6 +168,48 @@ try {
   t("transferência em extinta → 409", r.status === 409, String(r.status));
   t("saldo preservado após extinção", (await saldoEmp()) === 525000);
 
+  // ---------- contraparte extinta (Dono 7290120969 §1) ----------
+  sec("Contraparte extinta — qualquer perna, qualquer direção");
+  // emp2 segue ativa; cria conta nela e foncia via personagem
+  const contaEmp2 = (await RC("POST", `/${emp2}/contas`, { cookie: cookieMestre, body: { type: "banco", name: "Conta Emp2", balanceReais: 100 } })).json?.id;
+  t("conta da empresa ativa criada", !!contaEmp2);
+  r = await RC("POST", `/${emp2}/financeiro/transferir`, {
+    cookie: cookieMestre,
+    body: { origemAccountId: contaChar, destinoAccountId: contaEmp2, valor: 50, requestId: "f6a-fomento-e2" },
+  });
+  t("empresa ativa recebe de personagem → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+  // ativa → extinta (contaEmp pertence à empId já extinta)
+  r = await RC("POST", `/${emp2}/financeiro/transferir`, {
+    cookie: cookieMestre,
+    body: { origemAccountId: contaEmp2, destinoAccountId: contaEmp, valor: 10, requestId: "f6a-ativa-p-extinta" },
+  });
+  t("ativa → contraparte extinta → 409 empresa_extinta", r.status === 409 && r.json?.erro === "empresa_extinta", `${r.status} ${JSON.stringify(r.json)}`);
+  // extinta → ativa (origem é conta da empresa extinta)
+  r = await RC("POST", `/${emp2}/financeiro/transferir`, {
+    cookie: cookieMestre,
+    body: { origemAccountId: contaEmp, destinoAccountId: contaEmp2, valor: 10, requestId: "f6a-extinta-p-ativa" },
+  });
+  t("extinta → ativa → 409 empresa_extinta", r.status === 409 && r.json?.erro === "empresa_extinta", `${r.status} ${JSON.stringify(r.json)}`);
+  // empresa↔empresa ambas ativas
+  const emp3 = (await RC("POST", "", { cookie: cookieMestre, body: { name: "Terceira F6a" } })).json?.id;
+  const contaEmp3 = (await RC("POST", `/${emp3}/contas`, { cookie: cookieMestre, body: { type: "banco", name: "Conta Emp3" } })).json?.id;
+  r = await RC("POST", `/${emp2}/financeiro/transferir`, {
+    cookie: cookieMestre,
+    body: { origemAccountId: contaEmp2, destinoAccountId: contaEmp3, valor: 25, requestId: "f6a-e2-e3" },
+  });
+  t("empresa↔empresa ambas ativas → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+
+  // ---------- DDL efetivo: shops.company_id ON DELETE SET NULL ----------
+  sec("DDL — shops.company_id materializa SET NULL");
+  const fkLoja = (() => {
+    const d = new Database(BANCO);
+    const rows = d.prepare("pragma foreign_key_list('shops')").all();
+    d.close();
+    return rows.find((x) => x.table === "companies");
+  })();
+  t("FK shops.company_id → companies ON DELETE SET NULL",
+    fkLoja?.on_delete === "SET NULL", JSON.stringify(fkLoja));
+
   // ---------- relatório derivado do ledger ----------
   sec("Relatório — derivado do ledger, sem tabela paralela");
   r = await RC("GET", `/${empId}/financeiro/resumo`, { cookie: cookieMestre });

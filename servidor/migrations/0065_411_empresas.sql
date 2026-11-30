@@ -24,5 +24,5 @@ ALTER TABLE `financial_accounts` ADD `company_id` text REFERENCES companies(id);
 CREATE INDEX `fin_accounts_company_idx` ON `financial_accounts` (`company_id`);--> statement-breakpoint
 ALTER TABLE `money_transactions` ADD `company_id` text REFERENCES companies(id);--> statement-breakpoint
 CREATE INDEX `money_tx_company_idx` ON `money_transactions` (`company_id`);--> statement-breakpoint
-ALTER TABLE `shops` ADD `company_id` text REFERENCES companies(id);--> statement-breakpoint
+ALTER TABLE `shops` ADD `company_id` text REFERENCES companies(id) ON DELETE SET NULL;--> statement-breakpoint
 CREATE INDEX `shops_company_idx` ON `shops` (`company_id`);

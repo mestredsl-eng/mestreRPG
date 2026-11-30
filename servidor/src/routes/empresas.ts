@@ -285,6 +285,17 @@ empresasRouter.post("/:id/financeiro/transferir", async (req, res) => {
       ];
       if (!o || !d) throw new Error("conta_sumiu");
       if (o.currency !== d.currency) throw new Error("moedas_divergentes");
+      // Titular único é invariante de aplicação: conta corrompida com
+      // 2+ titulares falha fechado antes de mover saldo (Dono 7290120969 §2).
+      if (!titularUnico(o) || !titularUnico(d)) throw new Error("titular_invalido");
+      // Qualquer empresa titular de qualquer perna extinta bloqueia a
+      // operação — não só a empresa da rota (Dono 7290120969 §1).
+      const companyIds = [...new Set([o.companyId, d.companyId].filter((x): x is string => x !== null))];
+      if (companyIds.length) {
+        const extintas = tx.select({ id: companies.id }).from(companies)
+          .where(and(inArray(companies.id, companyIds), eq(companies.status, "extinto"))).all();
+        if (extintas.length) throw new Error("empresa_extinta");
+      }
       // Personagem arquivado bloqueia a perna (mesma regra do patrimônio).
       const charIds = [...new Set([o.characterId, d.characterId].filter((x): x is string => x !== null))];
       const arquivados = charIds.length ? tx.select({ id: characters.id }).from(characters)
@@ -320,6 +331,8 @@ empresasRouter.post("/:id/financeiro/transferir", async (req, res) => {
     if (msg.includes("conta_sumiu")) { erro(res, 404, { erro: "Conta não encontrada" }); return; }
     if (msg.includes("moedas_divergentes")) { erro(res, 400, { erro: "Moedas diferentes" }); return; }
     if (msg.includes("personagem_arquivado")) { erro(res, 409, { erro: "Personagem arquivado" }); return; }
+    if (msg.includes("titular_invalido")) { erro(res, 409, { erro: "Conta com titular inválido" }); return; }
+    if (msg.includes("empresa_extinta")) { erro(res, 409, { erro: "empresa_extinta" }); return; }
     throw err;
   }
   if (saldoInsuficiente) { erro(res, 400, { erro: "Saldo insuficiente na conta de origem" }); return; }
