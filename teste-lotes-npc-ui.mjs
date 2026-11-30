@@ -89,6 +89,30 @@ try {
     await lote2.getByRole("button", { name: "Cancelar" }).click();
     await p.waitForTimeout(1200);
     ok("M1. lote cancelado aparece Cancelado", await secao.getByText(/Cancelado/).count() >= 1);
+
+    // M1c: retry de criação com falha de rede reutiliza o MESMO requestId
+    // (idempotência — Dono 7281921186 §3). Intercepta o POST: 1ª tentativa
+    // aborta (simula timeout), 2ª continua e registra o requestId.
+    await secao.getByRole("button", { name: "Novo lote" }).click();
+    await secao.getByLabel("Quantidade de NPCs").fill("7");
+    const reqIds = [];
+    let falharProximo = true;
+    await p.route("**/api/campaigns/*/npc/lotes", async (route, req) => {
+      if (req.method() !== "POST") return route.continue();
+      reqIds.push(JSON.parse(req.postData() ?? "{}").requestId);
+      if (falharProximo) { falharProximo = false; return route.abort(); }
+      return route.continue();
+    });
+    await secao.getByRole("button", { name: "Criar lote" }).click();
+    await p.waitForTimeout(1200);
+    ok("M1c. 1ª tentativa falhou e formulário segue aberto", reqIds.length === 1 && await secao.getByRole("button", { name: "Criar lote" }).count() === 1);
+    await secao.getByRole("button", { name: "Criar lote" }).click();
+    await p.waitForTimeout(1500);
+    await p.unroute("**/api/campaigns/*/npc/lotes");
+    ok("M1c. retry enviou requestId idêntico", reqIds.length === 2 && reqIds[0] === reqIds[1], JSON.stringify(reqIds));
+    const nLotesReq = comDb(BANCO, (db) => db.prepare("select count(*) n from npc_lotes where campaign_id=? and request_id=?").get(campId, reqIds[1] ?? "").n);
+    ok("M1c. um único lote para o requestId", nLotesReq === 1, `lotes=${nLotesReq}`);
+    ok("M1c. lote 0/7 aparece uma vez", await secao.locator("li", { hasText: "0/7 NPCs" }).count() === 1);
     await cx.close();
   }
 

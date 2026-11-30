@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type NpcLote } from "./api";
 
 const PERFIS = [
@@ -29,6 +29,10 @@ export default function LotesNpc({ campaignId }: { campaignId: string }) {
   const [perfil, setPerfil] = useState("cidadao");
   const [blocoTamanho, setBlocoTamanho] = useState("500");
   const [diretorioPadrao, setDiretorioPadrao] = useState("catalogo");
+  // requestId estável por tentativa de criação: retry (falha de rede,
+  // duplo clique, timeout) com os mesmos parâmetros repete o MESMO id →
+  // o backend devolve o lote original em vez de duplicar NPCs.
+  const reqRef = useRef<{ id: string; fp: string } | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -45,14 +49,19 @@ export default function LotesNpc({ campaignId }: { campaignId: string }) {
 
   const criar = async () => {
     setOcupado("criar"); setErro(null);
+    const dados = {
+      quantidade: Number(quantidade),
+      perfil,
+      blocoTamanho: Number(blocoTamanho) || undefined,
+      diretorioPadrao: diretorioPadrao as "catalogo" | "todos_publicos" | "todos_privados",
+    };
+    const fp = JSON.stringify(dados);
+    if (!reqRef.current || reqRef.current.fp !== fp) {
+      reqRef.current = { id: crypto.randomUUID(), fp };
+    }
     try {
-      await api.criarLoteNpc(campaignId, {
-        quantidade: Number(quantidade),
-        perfil,
-        blocoTamanho: Number(blocoTamanho) || undefined,
-        diretorioPadrao: diretorioPadrao as "catalogo" | "todos_publicos" | "todos_privados",
-        requestId: crypto.randomUUID(),
-      });
+      await api.criarLoteNpc(campaignId, { ...dados, requestId: reqRef.current.id });
+      reqRef.current = null;
       setAberto(false);
       await carregar();
     } catch (e) {
