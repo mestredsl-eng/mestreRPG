@@ -17,8 +17,9 @@
 //    mandato vigente, órgão emissor único) rodam DENTRO da tx de
 //    escrita — TOCTOU fechado, um único caminho para publicarComoNpc
 //    e para o executor de pautas;
-//  - fonte tipada obrigatória quando informada: resolvida e persistida
-//    em internet_publicacao_fontes dentro da mesma tx;
+//  - fonte tipada OBRIGATÓRIA (Dono P1 7264445133): resolvida e
+//    persistida em internet_publicacao_fontes dentro da mesma tx —
+//    reportagem/comunicado nunca publicam sem fato verificável;
 //  - idempotência no serviço: UNIQUE(campaignId,fonteRef) parcial
 //    WHERE origem='npc' + replay devolve a publicação existente;
 //  - corrige_publicacao_id: mesma campanha + aciclicidade por
@@ -53,10 +54,12 @@ export interface PublicacaoNpcInput {
   corpo: string;
   fonteRef: string;             // chave estável de idempotência (ex.: 'npc_pauta:<id>')
   orgaoId?: string;             // só p/ comunicado: intenção do emissor — revalidada na tx
-  /** Referência de fonte tipada (campanha implícita = campaignId).
-   *  Quando presente, resolvida+validada na tx e persistida em
-   *  internet_publicacao_fontes. Nunca aceite string livre como prova. */
-  fonte?: FonteTipada;
+  /** Referência de fonte tipada OBRIGATÓRIA (campanha implícita =
+   *  campaignId) — Dono P1 proveniência `7264445133`: reportagem e
+   *  comunicado nunca publicam sem fato verificável; `fonteRef` é só
+   *  chave de idempotência, nunca prova. Resolvida+validada na tx e
+   *  persistida em internet_publicacao_fontes. */
+  fonte: FonteTipada;
   /** Retificação: publicação corrigida (mesma campanha, acíclica). */
   corrigePublicacaoId?: string;
   /** Edição editorial do mestre (Dono P1-4): quando o texto vem do
@@ -233,12 +236,14 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
   const gate = validarGateNpcNaTx(tx, cid, characterId, natureza, input.orgaoId);
   if (!gate.ok) return { ok: false, codigo: gate.codigo };
 
-  // Fonte tipada: resolve visibilidade dentro da tx; inexistente/
-  // privada/pendente/outra campanha rejeita. Publicação nunca é fonte.
-  if (input.fonte) {
-    const r = resolverFontePublicaNaTx(tx, cid, input.fonte);
-    if (!r.ok) return { ok: false, codigo: r.codigo };
-  }
+  // Fonte tipada OBRIGATÓRIA no núcleo (Dono P1 `7264445133`) —
+  // defesa em profundidade: nenhum caller publica reportagem/comunicado
+  // sem fato verificável. Resolve visibilidade dentro da tx;
+  // inexistente/privada/pendente/outra campanha rejeita. Publicação
+  // nunca é fonte.
+  if (!input.fonte) return { ok: false, codigo: "fonte_obrigatoria" };
+  const fonteResolvida = resolverFontePublicaNaTx(tx, cid, input.fonte);
+  if (!fonteResolvida.ok) return { ok: false, codigo: fonteResolvida.codigo };
 
   const agora = new Date();
   const id = crypto.randomUUID();
@@ -262,14 +267,12 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
     createdAt: agora, updatedAt: agora,
   }).run();
 
-  // Vínculo tipado gravado pelo próprio serviço quando a fonte validou.
-  if (input.fonte) {
-    tx.insert(internetPublicacaoFontes).values({
-      id: crypto.randomUUID(), campaignId: cid, publicacaoId: id,
-      fonteTipo: input.fonte.fonteTipo, fonteId: input.fonte.fonteId,
-      createdAt: agora,
-    }).onConflictDoNothing().run();
-  }
+  // Vínculo tipado gravado pelo próprio serviço — fonte validada acima.
+  tx.insert(internetPublicacaoFontes).values({
+    id: crypto.randomUUID(), campaignId: cid, publicacaoId: id,
+    fonteTipo: input.fonte.fonteTipo, fonteId: input.fonte.fonteId,
+    createdAt: agora,
+  }).onConflictDoNothing().run();
 
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId: cid, guildId: null,
@@ -277,7 +280,7 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
     detail: {
       publicacaoId: id, characterId, natureza, fonteRef, tipo: "noticia",
       orgaoEmissorId: gate.orgaoEmissorId,
-      fonte: input.fonte ?? null,
+      fonte: input.fonte,
       corrigePublicacaoId: input.corrigePublicacaoId ?? null,
       // Dono P1-4: texto do mestre marcado como edição editorial — o
       // NPC é autor da publicação, mas o conhecimento não é atribuído

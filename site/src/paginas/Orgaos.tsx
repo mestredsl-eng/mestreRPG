@@ -194,12 +194,22 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [eventos, setEventos] = useState<CivilEvento[] | null>(null);
   const [eventosErro, setEventosErro] = useState<string | null>(null);
+  // Ocupantes paginados (keyset — #411): o detalhe traz a 1ª página;
+  // "Carregar mais" acumula as seguintes sem materializar o quadro todo.
+  const [extras, setExtras] = useState<MembroOrgao[]>([]);
+  const [cursorProx, setCursorProx] = useState<string | null>(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const [erroMais, setErroMais] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
     setErro(null);
     try {
-      setDetalhe(await api.orgaoDetalhe(campaignId, orgaoId));
+      const d = await api.orgaoDetalhe(campaignId, orgaoId);
+      setDetalhe(d);
+      setExtras([]);
+      setCursorProx(d.membrosCursor ?? null);
+      setErroMais(null);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao carregar órgão.");
     } finally {
@@ -223,6 +233,21 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
     if (historicoAberto && eventos === null && !eventosErro) void carregarEventos();
   }, [historicoAberto, eventos, eventosErro, carregarEventos]);
 
+  const carregarMais = useCallback(async () => {
+    if (!cursorProx || carregandoMais) return;
+    setCarregandoMais(true);
+    setErroMais(null);
+    try {
+      const r = await api.orgaoMembros(campaignId, orgaoId, { cursor: cursorProx });
+      setExtras((prev) => [...prev, ...r.membros]);
+      setCursorProx(r.nextCursor);
+    } catch (e) {
+      setErroMais(e instanceof Error ? e.message : "Falha ao carregar mais ocupantes.");
+    } finally {
+      setCarregandoMais(false);
+    }
+  }, [campaignId, orgaoId, cursorProx, carregandoMais]);
+
   return (
     <section className="cartao cartao-detalhe-orgao" aria-label="Detalhe do órgão">
       <div className="linha-entre">
@@ -243,16 +268,19 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
           </dl>
 
           <h4>Cargos ocupados</h4>
-          {detalhe.membros.length === 0 ? (
+          {[...detalhe.membros, ...extras].length === 0 ? (
             <EstadoVazio icone="vazio-lista">Nenhum ocupante ativo.</EstadoVazio>
           ) : (
+            <>
             <table className="tabela tabela-responsiva">
               <thead>
                 <tr><th>Cargo</th><th>Ocupante</th><th>Início</th></tr>
               </thead>
               <tbody>
-                {detalhe.membros.map((m: MembroOrgao) => (
-                  <tr key={`${m.characterId}-${m.cargo}`}>
+                {[...detalhe.membros, ...extras].map((m: MembroOrgao, idx: number) => (
+                  // characterId pode não existir na projeção pública —
+                  // a chave é local/estável, sem expor UUID interno.
+                  <tr key={`${idx}-${m.cargo}-${m.nome}-${String(m.inicio)}`}>
                     <td>{m.cargo}</td>
                     <td>
                       {m.nome}
@@ -263,6 +291,13 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
                 ))}
               </tbody>
             </table>
+            {cursorProx && (
+              <button type="button" className="secundario" disabled={carregandoMais} onClick={() => void carregarMais()}>
+                {carregandoMais ? "Carregando…" : "Carregar mais ocupantes"}
+              </button>
+            )}
+            {erroMais && <p className="erro">{erroMais}</p>}
+            </>
           )}
 
           {detalhe.podeVerHistorico && (

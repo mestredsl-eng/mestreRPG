@@ -5,7 +5,7 @@
 // tx com 2 eventos (orgao.exonerar + orgao.sucessao).
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, civilRecords, memberships, orgMembers, publicOrgans, territories,
@@ -43,10 +43,38 @@ function orgaoPublico(o: OrgaoRow) {
   };
 }
 function membroPublico(m: MembroRow) {
+  // Minimização (Dono 7264519978): characterId é UUID interno — a
+  // projeção pública não o expõe (a UI usa chave local, sem navegação
+  // que o exija). Mestre recebe a linha integral para administração.
   return {
-    characterId: m.characterId, cargo: m.cargo, inicio: m.inicio,
+    cargo: m.cargo, inicio: m.inicio,
     status: m.status, nome: m.nomePublico ?? m.nome, isNpc: m.isNpc,
   };
+}
+
+// Paginação keyset dos ocupantes (Dono 7264519978): ordem estável
+// (inicio, org_members.id); cursor opaco base64 "<ms>|<id>" — mesmo
+// padrão da /timeline. Sem materializar milhares de vínculos de uma vez.
+const MEMBROS_LIMITE_PADRAO = 100;
+const MEMBROS_LIMITE_MAX = 500;
+
+function codificarCursorMembros(inicioMs: number, id: string): string {
+  return Buffer.from(`${inicioMs}|${id}`, "utf8").toString("base64");
+}
+function decodificarCursorMembros(raw: string): { ms: number; id: string } | null {
+  const dec = Buffer.from(raw, "base64").toString("utf8");
+  const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
+  return m ? { ms: Number(m[1]), id: m[2] } : null;
+}
+function limiteMembrosReq(req: Request): number {
+  return Math.min(MEMBROS_LIMITE_MAX, Math.max(1, Number(req.query.limite) || MEMBROS_LIMITE_PADRAO));
+}
+function cursorMembrosReq(req: Request, res: Response): { ms: number; id: string } | null | undefined {
+  const raw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+  if (!raw) return null;
+  const c = decodificarCursorMembros(raw);
+  if (!c) { erro(res, 400, "cursor_invalido"); return undefined; }
+  return c;
 }
 
 /** Histórico do órgão: mestre sempre; não-mestre só com vínculo ativo
@@ -81,7 +109,10 @@ function orgaoDaCampanha(cid: string, id: string) {
   return o ?? null;
 }
 
-function membrosAtivos(organId: string, cid: string) {
+function membrosAtivos(
+  organId: string, cid: string,
+  cursor: { ms: number; id: string } | null, limite: number,
+) {
   const rows = db.select({
     id: orgMembers.id, characterId: orgMembers.characterId,
     membershipId: orgMembers.membershipId, cargo: orgMembers.cargo,
@@ -97,12 +128,22 @@ function membrosAtivos(organId: string, cid: string) {
     .where(and(
       eq(orgMembers.organId, organId), eq(orgMembers.status, "ativo"),
       eq(orgMembers.campaignId, cid), eq(characters.campaignId, cid),
+      cursor
+        ? or(
+            gt(orgMembers.inicio, new Date(cursor.ms)),
+            and(eq(orgMembers.inicio, new Date(cursor.ms)), gt(orgMembers.id, cursor.id)),
+          )
+        : undefined,
     ))
-    // P2 (auditoria SELECT *): teto defensivo — um órgão com >500
-    // ocupantes ativos simultâneos é configuração patológica.
-    .limit(500)
+    .orderBy(asc(orgMembers.inicio), asc(orgMembers.id))
+    .limit(limite + 1) // +1 detecta próxima página sem COUNT
     .all();
-  if (!rows.length) return [] as MembroRow[];
+  const pagina = rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = rows.length > limite && ultimo
+    ? codificarCursorMembros(ultimo.inicio.getTime(), ultimo.id)
+    : null;
+  if (!pagina.length) return { membros: [] as (MembroRow & { nomePublico: string })[], nextCursor };
   // P2 (TG 7260852877): nome público canônico — registro civil ativo
   // expõe nomeSocial/nomeCivil; demais casos caem na ficha. O mestre
   // recebe `nome` (ficha) + `nomePublico` (canônico) p/ o alerta de
@@ -114,13 +155,16 @@ function membrosAtivos(organId: string, cid: string) {
   }).from(civilRecords)
     .where(and(
       eq(civilRecords.campaignId, cid),
-      inArray(civilRecords.characterId, rows.map((r) => r.characterId)),
+      inArray(civilRecords.characterId, pagina.map((r) => r.characterId)),
     )).all();
   const mapa = new Map(civis.map((cv) => [cv.characterId, cv]));
-  return rows.map((m) => ({
-    ...m,
-    nomePublico: nomePublicoCanonico(mapa.get(m.characterId), m.nome),
-  }));
+  return {
+    membros: pagina.map((m) => ({
+      ...m,
+      nomePublico: nomePublicoCanonico(mapa.get(m.characterId), m.nome),
+    })),
+    nextCursor,
+  };
 }
 
 // ---------- Diretório (leitura pública da campanha) ----------
@@ -153,6 +197,24 @@ orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res
   res.json({ orgaos: rows.map((o) => (mestre ? o : orgaoPublico(o))) });
 });
 
+// GET /orgaos/:id/membros — páginas seguintes do quadro de ocupantes
+// (Dono 7264519978): mesma projeção S2/S3 do detalhe; cursor keyset.
+orgaosRouter.get("/:id/membros", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
+  const cid = campanhaId(req);
+  const o = orgaoDaCampanha(cid, req.params.id);
+  if (!o) return erro(res, 404, "orgao_inexistente");
+  const mestre = isMestre(req);
+  const cursor = cursorMembrosReq(req, res);
+  if (cursor === undefined) return;
+  const { membros, nextCursor } = membrosAtivos(o.id, cid, cursor, limiteMembrosReq(req));
+  res.json({
+    membros: mestre
+      ? membros
+      : membros.filter(ocupanteVisivelPublico).map(membroPublico),
+    nextCursor,
+  });
+});
+
 orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const o = orgaoDaCampanha(cid, req.params.id);
@@ -162,7 +224,9 @@ orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, 
     ? db.select({ id: territories.id, nome: territories.nome }).from(territories)
         .where(eq(territories.id, o.territoryId)).limit(1).all()
     : [null];
-  const membros = membrosAtivos(o.id, cid);
+  const cursor = cursorMembrosReq(req, res);
+  if (cursor === undefined) return;
+  const { membros, nextCursor } = membrosAtivos(o.id, cid, cursor, limiteMembrosReq(req));
   res.json({
     orgao: mestre ? o : orgaoPublico(o),
     territorio: territorio ?? null,
@@ -171,9 +235,12 @@ orgaosRouter.get("/:id", requirePapel("mestre", "jogador", "espectador"), (req, 
     // ficam restritos ao mestre (administração). S3: mandato com inicio
     // futuro não é ocupação vigente — some da projeção pública até entrar
     // em exercício (escrita já rejeita inicio futuro, fail-closed).
+    // Paginação keyset (7264519978): `membrosCursor` aponta a próxima
+    // página em GET /orgaos/:id/membros — nunca materializa milhares.
     membros: mestre
       ? membros
       : membros.filter(ocupanteVisivelPublico).map(membroPublico),
+    membrosCursor: nextCursor,
     podeVerHistorico: mestre || podeVerHistoricoDoOrgao(cid, o.id, req.usuario!.id),
   });
 });

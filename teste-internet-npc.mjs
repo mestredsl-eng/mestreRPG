@@ -93,6 +93,20 @@ try {
     db.close();
   }
 
+  // Fonte tipada válida exigida pelo serviço (Dono 7264445133): evento
+  // civil confirmado+público na timeline — publicação NPC sem fonte
+  // tipada é rejeitada no núcleo.
+  const evOkFonte = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO); const agora = Date.now();
+    db.prepare("insert into civil_registry_events (id,campaign_id,acao,entidade,entidade_id,depois,created_at) values (?,?,?,?,?,?,?)")
+      .run(evOkFonte, campId, "civil.criar", "civil_record", crypto.randomUUID(), "{}", agora);
+    db.prepare("insert into campaign_timeline (id,campaign_id,fonte_tipo,fonte_id,status_canonico,visibilidade,created_at) values (?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, "civil_registry_event", evOkFonte, "confirmado", "publica", agora);
+    db.close();
+  }
+  const FONTE_OK = { fonteTipo: "civil_registry_event", fonteId: evOkFonte };
+
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
   // ================= FASE B — serviço in-process =================
@@ -129,7 +143,7 @@ try {
   t("notícia sem profissao:jornalista → profissao_jornalista_obrigatoria", r.ok === false && r.codigo === "profissao_jornalista_obrigatoria", JSON.stringify(r));
 
   sec("Publicação notícia (jornalista)");
-  r = await pub({ campaignId: campId, characterId: npcJor, titulo: "Câmara aprova verba", corpo: "A Câmara aprovou...", fonteRef: "npc_pauta:001" });
+  r = await pub({ campaignId: campId, characterId: npcJor, titulo: "Câmara aprova verba", corpo: "A Câmara aprovou...", fonteRef: "npc_pauta:001", fonte: FONTE_OK });
   t("NPC jornalista publica notícia", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
   const pubNoticia = r.publicacaoId;
   {
@@ -157,7 +171,7 @@ try {
   }
 
   sec("Publicação comunicado (órgão)");
-  r = await pub({ campaignId: campId, characterId: npcCom, natureza: "comunicado", titulo: "Edital 01", corpo: "Fica o órgão notificado...", fonteRef: "orgao:edital:01", orgaoId: organId });
+  r = await pub({ campaignId: campId, characterId: npcCom, natureza: "comunicado", titulo: "Edital 01", corpo: "Fica o órgão notificado...", fonteRef: "orgao:edital:01", orgaoId: organId, fonte: FONTE_OK });
   t("NPC com mandato publica comunicado", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
   const pubComunicado = r.publicacaoId;
   r = await pub({ campaignId: campId, characterId: npcJor, natureza: "comunicado", titulo: "X", corpo: "y", fonteRef: "f", orgaoId: organId });
@@ -199,7 +213,13 @@ try {
 
   const det = await R("GET", `/internet/publicacoes/${pubNoticia}`, { cookie: j1.cookie });
   const detPub = det.json?.publicacao ?? det.json;
-  t("detalhe: autoria npc + personagemId", det.status === 200 && detPub?.autor?.modo === "npc" && detPub?.personagemId === npcJor, JSON.stringify(det.json).slice(0, 200));
+  t("detalhe: autoria npc pública sem personagemId p/ leitor comum (Dono 7264512987)",
+    det.status === 200 && detPub?.autor?.modo === "npc" && detPub?.autor?.nome === "Repórter NPC" && detPub?.personagemId === undefined,
+    JSON.stringify(det.json).slice(0, 200));
+  const detMestre = await R("GET", `/internet/publicacoes/${pubNoticia}`, { cookie: cookieMestre });
+  t("detalhe p/ mestre mantém personagemId (auditoria)",
+    detMestre.status === 200 && detMestre.json?.publicacao?.personagemId === npcJor,
+    JSON.stringify(detMestre.json?.publicacao).slice(0, 200));
   t("detalhe expõe natureza='reportagem'", detPub?.natureza === "reportagem", String(detPub?.natureza));
 
   sec("Guardas de escrita — NPC imutável por rotas humanas");

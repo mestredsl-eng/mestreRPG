@@ -308,6 +308,9 @@ jobs:
         run: node teste-ficha-roundtrip-292.mjs
       - name: Regressão E2E ciclo de campanha, convites e membros (Issue #291)
         run: node teste-ciclo-campanha.mjs
+      - name: Homologação multiplayer da mesa e decisão D10 atômica (TEST-1)
+        run: node homologacao-mesa.mjs
+
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
     runs-on: windows-latest

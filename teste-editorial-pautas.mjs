@@ -300,7 +300,7 @@ try {
     campaignId: campId, characterId: npcJor, titulo: "T", corpo: "corpo ok",
     fonteRef: "svc:sem-fonte",
   });
-  t("sem fonte → publica (fonte é opcional no serviço, exigida pelo executor)", r2.ok === true, JSON.stringify(r2));
+  t("sem fonte → rejeitado no núcleo (Dono 7264445133: fonte tipada obrigatória)", r2.ok === false && r2.codigo === "fonte_obrigatoria", JSON.stringify(r2));
   r2 = await publicarComoNpc({
     campaignId: campId, characterId: npcJor, titulo: "T", corpo: "corpo ok",
     fonteRef: "svc:fonte-invalida", fonte: { fonteTipo: "internet_publicacao", fonteId: pubId },
@@ -362,6 +362,7 @@ try {
     campaignId: campId, characterId: npcJor, titulo: "Corrige", corpo: "texto corrigido",
     fonteRef: "svc:corrige-ok",
     corrigePublicacaoId: crypto.randomUUID(),
+    fonte: { fonteTipo: "civil_registry_event", fonteId: ev1.id },
   });
   t("alvo de correção inexistente → correcao_alvo_inexistente", r2.ok === false && r2.codigo === "correcao_alvo_inexistente", JSON.stringify(r2));
   // ciclo plantado via SQL: X→Y→Z→X
@@ -379,12 +380,14 @@ try {
   r2 = await publicarComoNpc({
     campaignId: campId, characterId: npcJor, titulo: "Nova", corpo: "texto",
     fonteRef: "svc:corrige-ciclo", corrigePublicacaoId: cycX,
+    fonte: { fonteTipo: "civil_registry_event", fonteId: ev1.id },
   });
   t("vínculo apontando p/ cadeia cíclica → correcao_ciclica (3+ nós)", r2.ok === false && r2.codigo === "correcao_ciclica", JSON.stringify(r2));
   // cadeia sadia: nova correção de pubA (que não tem corrige) → ok
   r2 = await publicarComoNpc({
     campaignId: campId, characterId: npcJor, titulo: "Corrige base", corpo: "texto corrigido",
     fonteRef: "svc:corrige-base", corrigePublicacaoId: pubA,
+    fonte: { fonteTipo: "civil_registry_event", fonteId: ev1.id },
   });
   t("correção em cadeia sadia → publica com corrige_publicacao_id", r2.ok === true, JSON.stringify(r2));
   {

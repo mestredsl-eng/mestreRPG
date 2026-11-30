@@ -383,7 +383,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   const npcIds = [...new Set(visiveis.filter((p) => p.origem === "npc" && p.personagemId).map((p) => p.personagemId!))];
   const npcs = npcIds.length
     ? await db.select({ id: characters.id, name: characters.name }).from(characters)
-      .where(inArray(characters.id, npcIds))
+      .where(and(inArray(characters.id, npcIds), eq(characters.campaignId, cid)))
     : [];
   const npcNomePorId = new Map(npcs.map((n) => [n.id, n.name]));
   // #411 editorial: selo institucional do comunicado + fontes tipadas
@@ -463,7 +463,8 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     : [undefined];
   // #411: nome do NPC autor (sem conta) — uma consulta pontual.
   const [npcAutor] = pub.origem === "npc" && pub.personagemId
-    ? await db.select({ name: characters.name }).from(characters).where(eq(characters.id, pub.personagemId)).limit(1)
+    ? await db.select({ name: characters.name }).from(characters)
+      .where(and(eq(characters.id, pub.personagemId), eq(characters.campaignId, cid))).limit(1)
     : [undefined];
 
   // D11: estado derivado na leitura — nunca persistido nem job.
@@ -524,7 +525,12 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
       formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
       autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
       autor: autorPublico(pub, conta, npcAutor?.name ?? null),
-      personagemId: pub.personagemId,
+      // Minimização (Dono 7264512987): personagemId é UUID interno —
+      // leitores comuns recebem apenas quando a publicação é de
+      // origem='sistema' (vínculo público contratual §4, ex.: notícia de
+      // morte); autoria npc/identificado já tem representação pública
+      // sem ponteiro técnico. Privilegiados (mestre/autor) veem tudo.
+      ...(privilegiado || pub.origem === "sistema" ? { personagemId: pub.personagemId } : {}),
       orgaoEmissor: pub.orgaoEmissorId ? (orgaos.get(pub.orgaoEmissorId) ?? null) : null,
       fontes: fontes.get(pub.id) ?? [],
       publicadoEm: pub.publicadoEm, expiresAt: pub.expiresAt, expirado, views,
