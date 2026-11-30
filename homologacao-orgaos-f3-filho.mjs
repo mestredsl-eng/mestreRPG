@@ -323,15 +323,21 @@ try {
         // diretório atualiza SEM reload manual
         t("G órgão criado aparece no diretório sem reload",
           await ca.getByText("Prefeitura FILHO").count() >= 1, `itens=${await ca.locator(".orgao-item").count()}`);
-        // detalhe mostra caminho territorial
-        const itemNovo = ca.getByRole("button", { name: /Prefeitura FILHO/ }).first();
-        if (await itemNovo.count() >= 1) {
-          await itemNovo.click();
-          await p.waitForTimeout(900);
-          const det = ca.locator("section.cartao-detalhe-orgao");
+        // diretório mostra o caminho territorial completo no item (aceite Dono)
+        const itemNovo = ca.locator(".orgao-item", { hasText: "Prefeitura FILHO" }).first();
+        t("G item criado clicável no diretório", await itemNovo.count() >= 1, `n=${await itemNovo.count()}`);
+        const txtItem = await itemNovo.innerText().catch(() => "");
+        t("G item exibe caminho territorial Capital›Centro›Bairro",
+          /Capital FILHO/.test(txtItem) && /Centro FILHO/.test(txtItem) && /Bairro FILHO/.test(txtItem), txtItem.slice(0, 200));
+        // após criar, o detalhe do novo órgão auto-abre (setSelecionado no submit)
+        const det = ca.locator("section.cartao-detalhe-orgao");
+        const okDet = await det.getByText(/Território|Prefeitura FILHO/).first()
+          .waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+        t("G detalhe do órgão criado abre automaticamente", okDet);
+        if (okDet) {
           const txt = await det.innerText().catch(() => "");
-          t("G detalhe do novo órgão mostra sede/breadcrumb",
-            /Bairro FILHO|Centro FILHO|Capital FILHO/.test(txt), txt.slice(0, 160));
+          t("G detalhe mostra caminho territorial da sede",
+            /Bairro FILHO/.test(txt), txt.slice(0, 200));
         }
       }
       // cancelamento: reabrir form e cancelar não cria nada
