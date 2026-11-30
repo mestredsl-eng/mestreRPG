@@ -156,6 +156,55 @@ try {
     todos.some((e) => e.id === empJ2 && e.status === "desligado") && todos.some((e) => e.id === empJ2b && e.status === "ativo"),
     `n=${todos.length}`);
 
+  // ---------- Dono 7294056534 §1-§3 ----------
+  sec("Revisão Dono — membership validada, idempotência, concorrência");
+  const charJ3 = novoPersonagem(j2.membershipId, "Func J3 F6b");
+  const charJ4 = novoPersonagem(j2.membershipId, "Func J4 F6b");
+  // §1: membership bloqueada → rejeita (não confia no FK do personagem)
+  (() => {
+    const d = abrirDb(BANCO);
+    d.prepare("update memberships set status='bloqueado' where id=?").run(j2.membershipId);
+    d.close();
+  })();
+  r = await RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: { characterId: charJ3, cargo: "auxiliar" } });
+  t("membership bloqueada → 403 membership_inativa", r.status === 403 && r.json?.erro === "membership_inativa", `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+  (() => {
+    const d = abrirDb(BANCO);
+    d.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
+    d.close();
+  })();
+  // §2: requestId — replay idêntico devolve resultado; divergente → 409
+  const bodyIdem = { characterId: charJ3, cargo: "auxiliar", salaryCents: 100000, periodicidade: "mensal", requestId: "adm-req-1" };
+  r = await RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: bodyIdem });
+  t("admissão com requestId → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+  const empIdem = r.json?.id;
+  r = await RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: bodyIdem });
+  t("retry mesmo requestId+payload → 200 replay mesmo id",
+    r.status === 200 && r.json?.replay === true && r.json?.id === empIdem, `${r.status} ${JSON.stringify(r.json).slice(0,140)}`);
+  r = await RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: { ...bodyIdem, cargo: "gerente" } });
+  t("mesmo requestId payload divergente → 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+  const nCharJ3 = (() => {
+    const d = abrirDb(BANCO);
+    const n = d.prepare("select count(*) n from employments where company_id=? and character_id=?").get(empA, charJ3).n;
+    d.close();
+    return n;
+  })();
+  t("requestId não duplicou vínculo", nCharJ3 === 1, `n=${nCharJ3}`);
+  // §3: duas admissões simultâneas do mesmo par → uma só linha, sem ambiguidade
+  const [r1, r2] = await Promise.all([
+    RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: { characterId: charJ4, cargo: "corrida" } }),
+    RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: { characterId: charJ4, cargo: "corrida" } }),
+  ]);
+  const stCorrida = [r1.status, r2.status].sort();
+  t("corrida mesmo par → {201,409} sem ambiguidade", stCorrida[0] === 201 && stCorrida[1] === 409, `st=${stCorrida}`);
+  const nCharJ4 = (() => {
+    const d = abrirDb(BANCO);
+    const n = d.prepare("select count(*) n from employments where company_id=? and character_id=? and status='ativo'").get(empA, charJ4).n;
+    d.close();
+    return n;
+  })();
+  t("corrida deixou exatamente 1 vínculo ativo", nCharJ4 === 1, `n=${nCharJ4}`);
+
   // ---------- cross-campaign ----------
   sec("Isolamento — cross-campaign 404");
   const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Camp F6b B" } });
@@ -167,6 +216,22 @@ try {
     t("admissão cross-campaign → 404", r.status === 404, String(r.status));
     r = await req(BASE, "POST", `/campaigns/${camp2Id}/companies/${empA}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId } });
     t("gestor cross-campaign → 404", r.status === 404, String(r.status));
+    // §1: personagem de campanha A apontando membership de campanha B → 403
+    const charCross = (() => {
+      const d = abrirDb(BANCO);
+      const userId = d.prepare("select user_id from memberships where id=?").get(j1.membershipId).user_id;
+      const memId = crypto.randomUUID();
+      const agora = Date.now();
+      d.prepare("insert into memberships (id,campaign_id,user_id,role,permissions,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+        .run(memId, camp2Id, userId, "jogador", "{}", "ativo", agora, agora);
+      const charId = crypto.randomUUID();
+      d.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+        .run(charId, campId, memId, null, "Cross Mem F6b", "{}", "{}", "aprovada", 0, agora, agora);
+      d.close();
+      return charId;
+    })();
+    r = await RC("POST", `/${empA}/employees`, { cookie: cookieMestre, body: { characterId: charCross, cargo: "invasor" } });
+    t("membership de outra campanha → 403 membership_inativa", r.status === 403 && r.json?.erro === "membership_inativa", `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
   }
 
   // ---------- gestores ----------

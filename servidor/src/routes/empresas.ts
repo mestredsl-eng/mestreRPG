@@ -9,6 +9,7 @@
 // mesmo requestId base (:out/:in) — padrão do ledger existente.
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
@@ -391,6 +392,10 @@ const empregadoCreateSchema = z.object({
   membershipId: z.string().optional(), // validado contra o personagem; NPC ignora
   salaryCents: z.number().int().nonnegative().nullable().optional(),
   periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
+  // Idempotência da admissão (Dono 7294056534 §2, padrão xp_lotes):
+  // opcional; quando presente, retry idêntico devolve o vínculo
+  // gravado e chave com payload divergente → 409.
+  requestId: z.string().trim().min(1).max(100).optional(),
 });
 const empregadoPatchSchema = z.object({
   cargo: z.string().min(1).max(80).optional(),
@@ -420,9 +425,32 @@ empresasRouter.get("/:id/employees", async (req, res) => {
   res.json({ employees: lista });
 });
 
+/** Hash canônico do payload+ator da admissão — distingue retry
+ *  idêntico de requestId reutilizado com conteúdo divergente
+ *  (mesmo molde de xp-lote.ts). Escopo da chave: campanha+empresa
+ *  (employment_request_idx); o ator entra no hash para que dois
+ *  gestores não colidam silenciosamente na mesma chave. */
+function hashAdmissao(atorMembershipId: string, d: {
+  characterId: string; cargo: string;
+  salaryCents?: number | null; periodicidade?: string | null; membershipId?: string;
+}): string {
+  const canon = JSON.stringify({
+    ator: atorMembershipId,
+    characterId: d.characterId,
+    cargo: d.cargo,
+    salaryCents: d.salaryCents ?? null,
+    periodicidade: d.periodicidade ?? null,
+    membershipId: d.membershipId ?? null,
+  });
+  return createHash("sha256").update(canon).digest("hex");
+}
+
 /** POST /:id/employees — admitir. Jogador (personagem de membership
- *  ativa) pode ser admitido por gestor ou mestre; NPC exige MESTRE
- *  (membershipId NULL). UNIQUE parcial → 409 vínculo ativo existente. */
+ *  ATIVA na mesma campanha — verificado, não confiado ao FK do
+ *  personagem) pode ser admitido por gestor ou mestre; NPC exige
+ *  MESTRE e grava membershipId NULL (Dono 7294056534 §1).
+ *  Guard transacional + UNIQUE parcial → 409 vínculo ativo (§3);
+ *  requestId → replay/divergente (§2). */
 empresasRouter.post("/:id/employees", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
   const e = ac.empresa;
@@ -430,37 +458,87 @@ empresasRouter.post("/:id/employees", async (req, res) => {
   const b = empregadoCreateSchema.safeParse(req.body ?? {});
   if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
   const cid = campanhaId(req);
+  const d = b.data;
   const [personagem] = await db.select().from(characters)
-    .where(and(eq(characters.id, b.data.characterId), eq(characters.campaignId, cid))).limit(1);
+    .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid))).limit(1);
   if (!personagem) { erro(res, 404, { erro: "Personagem não encontrado" }); return; }
   const ehNpc = !!personagem.isNpc;
   if (ehNpc && ac.membership.role !== "mestre") { erro(res, 403, { erro: "Admissão de NPC é exclusiva do Mestre" }); return; }
   // membershipId derivado do personagem — nunca do body (anti-fraude:
-  // cliente não escolhe o vínculo de filiação).
-  const membershipId = ehNpc ? null : personagem.membershipId;
-  if (b.data.membershipId && b.data.membershipId !== membershipId) {
+  // cliente não escolhe o vínculo de filiação). NPC → NULL e exige
+  // ator mestre (já garantido acima). Não-NPC → membership do
+  // personagem deve existir, ser da MESMA campanha e estar ativa.
+  let membershipId: string | null = null;
+  if (!ehNpc) {
+    if (!personagem.membershipId) { erro(res, 403, { erro: "membership_inativa" }); return; }
+    const [mem] = await db.select({ id: memberships.id, campaignId: memberships.campaignId, status: memberships.status })
+      .from(memberships).where(eq(memberships.id, personagem.membershipId)).limit(1);
+    if (!mem || mem.campaignId !== cid || mem.status !== "ativo") {
+      erro(res, 403, { erro: "membership_inativa" }); return;
+    }
+    membershipId = mem.id;
+  }
+  if (d.membershipId && d.membershipId !== membershipId) {
     erro(res, 400, { erro: "membershipId diverge do personagem" }); return;
   }
-  const incoerente = salarioCoerente(b.data.salaryCents ?? null, b.data.periodicidade ?? null);
+  const incoerente = salarioCoerente(d.salaryCents ?? null, d.periodicidade ?? null);
   if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
-  const id = crypto.randomUUID();
+
+  const payloadHash = d.requestId ? hashAdmissao(ac.membership.id, d) : null;
   const agora = new Date();
+  let resultado: { id: string; replay: boolean };
   try {
-    db.insert(employments).values({
-      id, campaignId: cid, companyId: e.id, characterId: personagem.id,
-      membershipId, cargo: b.data.cargo,
-      salaryCents: b.data.salaryCents ?? null, periodicidade: b.data.periodicidade ?? null,
-      inicio: agora, status: "ativo", createdAt: agora, updatedAt: agora,
-    }).run();
+    resultado = db.transaction((tx) => {
+      // Idempotência (§2): requestId já gravado para (campanha, empresa)?
+      if (d.requestId) {
+        const existente = tx.select().from(employments)
+          .where(and(
+            eq(employments.campaignId, cid),
+            eq(employments.companyId, e.id),
+            eq(employments.requestId, d.requestId),
+          )).limit(1).get();
+        if (existente) {
+          if (existente.payloadHash === payloadHash) return { id: existente.id, replay: true };
+          throw new Error("requestid_divergente");
+        }
+      }
+      // Guard transacional (§3): vínculo ativo do par dentro da tx —
+      // duas admissões simultâneas serializam aqui; a UNIQUE parcial
+      // permanece como última defesa.
+      const ativo = tx.select({ id: employments.id }).from(employments)
+        .where(and(
+          eq(employments.companyId, e.id),
+          eq(employments.characterId, personagem.id),
+          eq(employments.status, "ativo"),
+        )).limit(1).get();
+      if (ativo) throw new Error("vinculo_ativo_existente");
+      const id = crypto.randomUUID();
+      tx.insert(employments).values({
+        id, campaignId: cid, companyId: e.id, characterId: personagem.id,
+        membershipId, cargo: d.cargo,
+        salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
+        inicio: agora, status: "ativo", requestId: d.requestId ?? null,
+        payloadHash, createdAt: agora, updatedAt: agora,
+      }).run();
+      return { id, replay: false };
+    });
   } catch (err) {
-    if (String(err).includes("UNIQUE")) { erro(res, 409, { erro: "vinculo_ativo_existente" }); return; }
+    const msg = String(err);
+    if (msg.includes("requestid_divergente")) { erro(res, 409, { erro: "requestId reutilizado com payload divergente" }); return; }
+    if (msg.includes("vinculo_ativo_existente") || msg.includes("UNIQUE")) {
+      erro(res, 409, { erro: "vinculo_ativo_existente" }); return;
+    }
     throw err;
   }
+  if (resultado.replay) {
+    res.status(200).json({ id: resultado.id, replay: true });
+    return;
+  }
   await audit(req, "empresa.empregado.admitido", {
-    companyId: e.id, employmentId: id, characterId: personagem.id, cargo: b.data.cargo,
-    salaryCents: b.data.salaryCents ?? null, periodicidade: b.data.periodicidade ?? null, npc: ehNpc,
+    companyId: e.id, employmentId: resultado.id, characterId: personagem.id, cargo: d.cargo,
+    salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null, npc: ehNpc,
   });
-  res.status(201).json({ id });
+  res.status(201).json({ id: resultado.id });
 });
 
 /** PATCH /:id/employees/:empId — alteração contratual ATÔMICA e

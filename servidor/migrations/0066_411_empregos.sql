@@ -1,10 +1,9 @@
--- F6b (#411): vínculo empregatício + gestores de empresa — contrato TG
--- 7293371618 (GO Dono 7293743967). employments molde org_members
--- (membershipId NULL=NPC, UNIQUE parcial um vínculo ativo por
--- empresa/personagem, desligamento lógico sem delete); company_managers
--- molde shop_managers (gestor|proprietario, poderes idênticos na fatia).
--- Domínio privado: trilha só em audit_logs, zero civil_registry_events.
-
+-- #411 F6b (Issue #132/#411, contrato TG 7293371618, GO Dono 7293743967)
+-- Vínculos empregatícios: employments (characterId + membershipId
+-- opcional=NPC) e company_managers (gestor|proprietario, mesmo poder).
+-- UNIQUE parcial garante 1 vínculo ativo por (empresa,personagem);
+-- employment_request_idx dá idempotência por requestId (Dono
+-- 7294056534). F6d (folha via relógio de mundo) fora desta fatia.
 CREATE TABLE `company_managers` (
 	`id` text PRIMARY KEY NOT NULL,
 	`company_id` text NOT NULL,
@@ -31,6 +30,8 @@ CREATE TABLE `employments` (
 	`inicio` integer NOT NULL,
 	`fim` integer,
 	`status` text DEFAULT 'ativo' NOT NULL,
+	`request_id` text,
+	`payload_hash` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -40,5 +41,6 @@ CREATE TABLE `employments` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `employment_ativo_unico_idx` ON `employments` (`company_id`,`character_id`) WHERE status = 'ativo';--> statement-breakpoint
+CREATE UNIQUE INDEX `employment_request_idx` ON `employments` (`campaign_id`,`company_id`,`request_id`);--> statement-breakpoint
 CREATE INDEX `employments_company_idx` ON `employments` (`company_id`,`status`);--> statement-breakpoint
 CREATE INDEX `employments_character_idx` ON `employments` (`character_id`);

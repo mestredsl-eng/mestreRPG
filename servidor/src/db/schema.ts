@@ -794,11 +794,18 @@ export const employments = sqliteTable("employments", {
   inicio: integer("inicio", { mode: "timestamp_ms" }).notNull(),
   fim: integer("fim", { mode: "timestamp_ms" }), // NULL = vínculo atual
   status: text("status").notNull().default("ativo"), // ativo|desligado
+  // Idempotência da admissão (Dono 7294056534 §2): requestId opcional
+  // escopado por (campaignId, companyId) + payloadHash cobrindo
+  // payload+ator — retry idêntico devolve o vínculo gravado; mesma
+  // chave com payload divergente → 409. Padrão xp_lotes.
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
   uniqueIndex("employment_ativo_unico_idx").on(t.companyId, t.characterId)
     .where(sql`status = 'ativo'`),
+  uniqueIndex("employment_request_idx").on(t.campaignId, t.companyId, t.requestId),
   index("employments_company_idx").on(t.companyId, t.status),
   index("employments_character_idx").on(t.characterId),
 ]);

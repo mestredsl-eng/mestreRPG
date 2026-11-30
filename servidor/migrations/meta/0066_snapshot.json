@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b7d2e348-c9a5-46de-8089-d68d57137e0e",
+  "id": "0e1c08a5-ca84-4588-bf55-b4ebe6397186",
   "prevId": "4cb4b702-8151-48d0-aa0c-2d7e0e052b9c",
   "tables": {
     "admin_principal": {
@@ -1894,6 +1894,20 @@
           "autoincrement": false,
           "default": "'ativo'"
         },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "payload_hash": {
+          "name": "payload_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1918,6 +1932,15 @@
           ],
           "isUnique": true,
           "where": "status = 'ativo'"
+        },
+        "employment_request_idx": {
+          "name": "employment_request_idx",
+          "columns": [
+            "campaign_id",
+            "company_id",
+            "request_id"
+          ],
+          "isUnique": true
         },
         "employments_company_idx": {
           "name": "employments_company_idx",
