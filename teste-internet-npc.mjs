@@ -199,7 +199,13 @@ try {
 
   const det = await R("GET", `/internet/publicacoes/${pubNoticia}`, { cookie: j1.cookie });
   const detPub = det.json?.publicacao ?? det.json;
-  t("detalhe: autoria npc + personagemId", det.status === 200 && detPub?.autor?.modo === "npc" && detPub?.personagemId === npcJor, JSON.stringify(det.json).slice(0, 200));
+  t("detalhe: autoria npc pública sem personagemId p/ leitor comum (Dono 7264512987)",
+    det.status === 200 && detPub?.autor?.modo === "npc" && detPub?.autor?.nome === "Repórter NPC" && detPub?.personagemId === undefined,
+    JSON.stringify(det.json).slice(0, 200));
+  const detMestre = await R("GET", `/internet/publicacoes/${pubNoticia}`, { cookie: cookieMestre });
+  t("detalhe p/ mestre mantém personagemId (auditoria)",
+    detMestre.status === 200 && detMestre.json?.publicacao?.personagemId === npcJor,
+    JSON.stringify(detMestre.json?.publicacao).slice(0, 200));
   t("detalhe expõe natureza='reportagem'", detPub?.natureza === "reportagem", String(detPub?.natureza));
 
   sec("Guardas de escrita — NPC imutável por rotas humanas");

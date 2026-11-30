@@ -112,7 +112,13 @@ try {
   r = await R("GET", "/timeline", { cookie: j1.cookie });
   const tlJog = r.json?.itens ?? [];
   t("jogador vê civil.criar público do NPC na timeline",
-    tlJog.some((i) => i.personagemId === nps[0].character_id && i.visibilidade === "publica"), JSON.stringify(tlJog.map((i) => i.entidadeId)).slice(0, 200));
+    tlJog.filter((i) => i.fonte?.acao === "civil.criar" && i.visibilidade === "publica").length >= 2,
+    JSON.stringify(tlJog.map((i) => [i.fonte?.acao, i.visibilidade])).slice(0, 200));
+  // minimização (Dono 7264512987): não-mestre não recebe UUIDs internos
+  t("projeção não-mestre sem fonteId/entidadeId/personagemId nem ids da fonte",
+    tlJog.every((i) => !("fonteId" in i) && !("entidadeId" in i) && !("personagemId" in i)
+      && !(i.fonte && ("id" in i.fonte || "entidadeId" in i.fonte))),
+    JSON.stringify(tlJog[0]).slice(0, 200));
   t("jogador NÃO vê nenhum item restrita/proposto",
     tlJog.every((i) => i.visibilidade === "publica" && i.statusCanonico !== "proposto"), JSON.stringify(tlJog.map((i) => [i.statusCanonico, i.visibilidade])).slice(0, 240));
 
@@ -241,8 +247,13 @@ try {
   // jogador passa a ver o histórico público do registro validado
   r = await R("GET", "/timeline", { cookie: j1.cookie });
   t("jogador vê eventos públicos do registro JÁ VALIDADO (promoção + edições)",
-    r.status === 200 && r.json?.itens?.some((i) => i.entidadeId === civilId && i.statusCanonico === "confirmado"),
-    `${r.status} ${JSON.stringify(r.json?.itens?.map((i) => [i.entidadeId === civilId, i.statusCanonico])).slice(0, 200)}`);
+    r.status === 200 && r.json?.itens?.some((i) => i.fonte?.acao === "civil.validar" && i.statusCanonico === "confirmado"),
+    `${r.status} ${JSON.stringify(r.json?.itens?.map((i) => [i.fonte?.acao, i.statusCanonico])).slice(0, 200)}`);
+  t("jogador: minimização — nenhum UUID interno em itens/fonte",
+    r.status === 200 && (r.json?.itens ?? []).every((i) =>
+      !("fonteId" in i) && !("entidadeId" in i) && !("personagemId" in i)
+      && !(i.fonte && ("id" in i.fonte || "entidadeId" in i.fonte))),
+    JSON.stringify(r.json?.itens?.[0]).slice(0, 200));
 
   sec("Paginação por cursor — ordem ocorrido_em DESC, id DESC (TG 7259500815 §3)");
   const coletar = async (cookie, limite, entidadeId = null) => {
