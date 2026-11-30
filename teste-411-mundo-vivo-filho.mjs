@@ -1,11 +1,16 @@
 // 1.1.3 — TDD FILHO: ciclo de vida Mundo Vivo (#411).
-// Contrato TG `7269851733` (veredito Dono `7269631131`):
-//   mundoVivoAtivo = campaigns.status='andamento' ∧ ∃ sessions.status='ativa'
-//   ∧ processo ligado. Congelar ≠ pausar clock; sem catch-up; terminal
-//   (concluida/arquivada) nunca revive; fail-closed em dados ambíguos.
-// Vetor observável: retomada de npc_lotes — lote `processando` não avança
-// sem mundo ativo; cada célula da matriz usa lote FRESCO (lote drenado
-// mediria terminal, não o gate).
+// Contrato adjudicado em camadas:
+//  - TG `7269851733`: predicado único mundoVivoAtivo p/ processos
+//    AUTÔNOMOS (sweep, simulação). Congelar ≠ pausar clock.
+//  - TG CHANGES REQUESTED + Dono `7270145872`/`7270733752`: lote NPC é
+//    AUTORIA MANUAL do mestre — NÃO é bloqueado por mundoVivoAtivo,
+//    nem em preparacao/pausada/concluida. O predicado rege só o que
+//    acontece sozinho.
+//  - Aceite financeiro: só `imediato` liquida, com gate atômico
+//    mundoVivoAtivoNaTx; `data_alvo` nunca no aceite (suspenso até
+//    relógio lógico — coberto na suíte de patrocínio).
+// Esta suíte guarda a adjudicação "lote = autoria" e a matriz de
+// não-gate; vetores financeiros vivem em teste-internet-patrocinio.
 import crypto from "node:crypto";
 import { join } from "node:path";
 import {
@@ -42,69 +47,64 @@ try {
   const { campId, cookieMestre } = c;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
-  // lote fresco por tentativa: commit único mede o gate, não o dreno
   const loteFrescoECommit = async () => {
     const rl = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 4, blocoTamanho: 10 } });
     const lid = rl.json?.lote?.id ?? rl.json?.loteId ?? rl.json?.id;
-    // criação do lote também é escrita de mundo — rejeição aqui já é
-    // fail-closed válido; retorno carrega o status do request que falhou
     if (!lid) return { rc: rl, avancou: false, proc: -1, erro: `POST lote ${rl.status}` };
     const rc = await R("POST", `/npc/lotes/${lid}/commit`, { cookie: cookieMestre, body: {} });
     return { lid, rc, avancou: processados(lid) > 0, proc: processados(lid) };
   };
 
-  sec("A. Matriz mundoVivoAtivo × 1º avanço de lote NPC");
+  sec("A. Adjudicação — lote NPC é AUTORIA MANUAL: avança em qualquer estado");
+  // Dono literal: "não colocar mundoVivoAtivo como bloqueio dessa
+  // ferramenta". Matriz espera AVANÇO em TODAS as células — regressão
+  // seria reintroduzir gate de mundo no commit de lote.
   const matriz = [
-    ["preparacao", "ativa", false],
-    ["andamento", "ativa", true],
-    ["andamento", "pausada", false],
-    ["andamento", "encerrada", false],
-    ["andamento", null, false],
-    ["pausada", "ativa", false],
-    ["concluida", "ativa", false],
-    ["arquivada", "ativa", false],
+    ["preparacao", "ativa"],
+    ["andamento", "ativa"],
+    ["andamento", "pausada"],
+    ["andamento", "encerrada"],
+    ["andamento", null],
+    ["pausada", "ativa"],
+    ["concluida", "ativa"],
+    ["arquivada", "ativa"],
   ];
-  for (const [stCamp, stMesa, esperadoAvanca] of matriz) {
+  for (const [stCamp, stMesa] of matriz) {
     setStatusCamp(campId, stCamp);
     if (stMesa === null) semMesa(campId); else mesaStatus(campId, stMesa);
     const { rc, avancou, proc, erro } = await loteFrescoECommit();
-    t(`matriz ${stCamp}+mesa:${stMesa ?? "nenhuma"} → ${esperadoAvanca ? "AVANÇA" : "CONGELA"}`,
-      avancou === esperadoAvanca,
-      `${erro ?? `status=${rc.status} proc=${proc} avancou=${avancou}`} esperado=${esperadoAvanca}`);
+    t(`autoria manual ${stCamp}+mesa:${stMesa ?? "nenhuma"} → AVANÇA`,
+      avancou === true,
+      `${erro ?? `status=${rc.status} proc=${proc} avancou=${avancou}`}`);
   }
 
-  sec("B. TDD — congelamento sem catch-up e retomada do cursor");
+  sec("B. Autoria preserva cursor/limiteBlocos — sem catch-up indevido");
   setStatusCamp(campId, "andamento"); mesaStatus(campId, "ativa");
-  // lote com 2 blocos: commit limitado a 1 bloco/request (limiteBlocos é
-  // parâmetro do COMMIT, não do create)
   const rl = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { requestId: crypto.randomUUID(), perfil: "cidadao", quantidade: 20, blocoTamanho: 10 } });
   const lid = rl.json?.lote?.id ?? rl.json?.loteId ?? rl.json?.id;
-  t("lote multi-bloco criado", !!lid, `${rl.status} ${JSON.stringify(rl.json ?? {}).slice(0, 140)}`);
-  const commit1 = () => R("POST", `/npc/lotes/${lid}/commit`, { cookie: cookieMestre, body: { limiteBlocos: 1 } });
+  t("lote multi-bloco criado", !!lid, `${rl.status}`);
   if (lid) {
-    const c1 = await commit1();
+    const c1 = await R("POST", `/npc/lotes/${lid}/commit`, { cookie: cookieMestre, body: { limiteBlocos: 1 } });
     const p1 = processados(lid);
-    t("mundo ativo: 1º commit processa 1 bloco (proc=10)", p1 === 10, `proc=${p1} status=${c1.status} ${JSON.stringify(c1.json ?? {}).slice(0, 100)}`);
+    t("1º commit processa 1 bloco (proc=10)", p1 === 10, `proc=${p1} status=${c1.status}`);
     const cursor = p1;
+    // pausa do MUNDO não congela autoria — mas o lote só avança por
+    // comando explícito; sem commit não há avanço (não é catch-up)
     setStatusCamp(campId, "pausada");
-    await commit1();
-    t("campanha pausada: commit NÃO avança (sem catch-up)", processados(lid) === cursor, `proc=${processados(lid)}`);
-    setStatusCamp(campId, "andamento");
-    await commit1();
-    const p3 = processados(lid);
-    t("retomada: avança do cursor congelado (proc=20)", p3 === 20, `cursor=${cursor} proc=${p3}`);
+    const semCommit = processados(lid);
+    t("sem commit → zero avanço passivo (não é processo autônomo)", semCommit === cursor, `proc=${semCommit}`);
+    await R("POST", `/npc/lotes/${lid}/commit`, { cookie: cookieMestre, body: { limiteBlocos: 1 } });
+    t("commit explícito em mundo pausado → avança do cursor (autoria)", processados(lid) === 20, `proc=${processados(lid)}`);
   }
 
-  sec("C. TDD — status terminal: erro explícito fail-closed");
-  for (const st of ["concluida", "arquivada"]) {
-    setStatusCamp(campId, st); mesaStatus(campId, "ativa");
-    const { rc, avancou, proc, erro } = await loteFrescoECommit();
-    const corpo = JSON.stringify(rc?.json ?? {});
-    t(`${st}: lote NÃO avança`, !avancou, `proc=${proc} ${corpo.slice(0, 100)}`);
-    t(`${st}: resposta fail-closed (4xx ou flag mundo)`,
-      (rc && rc.status >= 400) || /mundo|encerrad|inativ/i.test(corpo),
-      `status=${rc?.status} corpo=${corpo.slice(0, 120)}`);
-  }
+  sec("C. Observação — autoria em campanha terminal");
+  // concluida/arquivada: comando explícito do mestre ainda materializa
+  // NPCs (ferramenta de autoria, não simulação). Registrado como
+  // comportamento adjudicado — se TG/Dono quiserem gate terminal para
+  // autoria, vira contrato novo.
+  setStatusCamp(campId, "concluida"); mesaStatus(campId, "ativa");
+  const { avancou } = await loteFrescoECommit();
+  t("OBS: lote conclui mesmo em campanha concluida (autoria manual)", avancou === true, `avancou=${avancou}`);
   setStatusCamp(campId, "andamento");
 } finally {
   if (proc) await encerrarServidor(proc);
