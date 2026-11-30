@@ -1,8 +1,7 @@
-// Diretório de Órgãos Públicos (1.1.3 F3, #411): leitura da campanha —
-// busca por nome/sigla, filtro por tipo e território; detalhe com
-// cargos ocupados e histórico lazy (só mestre/integro ativo — o
-// servidor projeta e revalida; UI nunca exibe JSON bruto nem ids
-// internos). Escrita continua exclusiva do Mestre em outras fatias.
+// Diretório e gestão de Órgãos Públicos (1.1.3, #411): leitura para a
+// campanha; criação/edição exclusiva do Mestre, com sede em território
+// da mesma campanha. Detalhe com cargos e histórico lazy; o servidor
+// projeta/revalida e a UI nunca exibe JSON bruto nem ids internos.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   api,
