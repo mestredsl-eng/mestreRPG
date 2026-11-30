@@ -48,7 +48,8 @@ try {
     // shell: navegação principal presente e utilizável
     const nav = p.locator("nav").first();
     t(`${rotulo} shell: nav principal visível`, await nav.count() >= 1);
-    const botoesNav = await nav.locator("button").allInnerTexts().catch(() => []);
+    // nav visível: topo (desktop) OU inferior (mobile) — getByRole ignora ocultos
+    const botoesNav = await p.getByRole("button").allInnerTexts().catch(() => []);
     t(`${rotulo} shell: itens Painel/Campanhas/Conta`,
       botoesNav.some((b) => /painel/i.test(b)) && botoesNav.some((b) => /campanha/i.test(b)),
       JSON.stringify(botoesNav).slice(0, 120));
@@ -58,7 +59,7 @@ try {
     await p.screenshot({ path: join(SHOTS, `${LABEL}-painel-${rotulo}.png`), fullPage: true });
 
     // campanhas: lista + abrir detalhe
-    await nav.getByRole("button", { name: /campanha/i }).first().click();
+    await p.getByRole("button", { name: /^campanhas$/i }).first().click();
     await p.waitForTimeout(1200);
     t(`${rotulo} campanhas: conteúdo renderiza`, await p.locator("body").innerText().then((s) => s.length > 100));
     const overflowCamp = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -66,7 +67,7 @@ try {
     await p.screenshot({ path: join(SHOTS, `${LABEL}-campanhas-${rotulo}.png`), fullPage: true });
 
     // abre a campanha seed → detalhe com abas
-    const cartaoCamp = p.locator(".cartao-campanha, [class*=campanha]").filter({ hasText: "Campanha Visao FILHO" }).first();
+    const cartaoCamp = p.locator(".cartao-campanha").filter({ hasText: "Campanha Visao FILHO" }).first();
     if (await cartaoCamp.count() >= 1) {
       await cartaoCamp.click();
       await p.waitForTimeout(1500);
@@ -78,7 +79,7 @@ try {
       t(`${rotulo} campanha detalhe: sem overflow horizontal`, overflowDet <= 2, `overflow=${overflowDet}px`);
       await p.screenshot({ path: join(SHOTS, `${LABEL}-campanha-detalhe-${rotulo}.png`), fullPage: true });
       // regressoes de fluxo: voltar p/ lista e p/ painel
-      await nav.getByRole("button", { name: /painel/i }).first().click().catch(() => null);
+      await p.getByRole("button", { name: /^painel$/i }).first().click().catch(() => null);
       await p.waitForTimeout(800);
       t(`${rotulo} regressoes: volta ao painel`, await p.getByText(/campanha/i).count() >= 1);
     } else {
