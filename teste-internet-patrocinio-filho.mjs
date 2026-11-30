@@ -39,6 +39,13 @@ try {
   });
   const J1 = C.jogadores.j1.cookie, J2 = C.jogadores.j2.cookie, J3 = C.jogadores.j3.cookie, M = C.cookieMestre;
   const campId = C.campId;
+  // Mundo Vivo (TG 7269851733 / adendo 7270062882): liquidação financeira
+  // exige mundo ativo — campanha 'andamento' + sessão de mesa 'ativa'.
+  comDb((db) => {
+    db.prepare("update campaigns set status='andamento' where id=?").run(campId);
+    db.prepare("insert into sessions (id,campaign_id,number,status,created_at,updated_at) values (?,?,1,'ativa',?,?)")
+      .run(crypto.randomUUID(), campId, Date.now(), Date.now());
+  });
   // elegibilidade internet
   {
     const db = abrirDb(BANCO); const agora = Date.now();
@@ -159,7 +166,10 @@ try {
     }
   }
 
-  sec("P5. data_alvo — liquidação lazy/sweeper");
+  sec("P5. data_alvo — SUSPENSO até relógio lógico (Dono adendo + PR #448)");
+  // Novo contrato: data_alvo não liquida por sweep/aceite/GET — aguarda
+  // relógio de campanha + migração (pendente contrato TG). Vencida ou
+  // futura, com mundo vivo ou inativo, permanece 'aceito' sem débito.
   {
     const passado = new Date(Date.now() - 1000).toISOString();
     const rProp = await apiI(campId, J1, "POST", "/patrocinios", { characterId: ch1, beneficiarioCharacterId: ch2, pagadorAccountId: finId.pagador, amountCents: 700, condicao: { tipo: "data_alvo", em: passado } });
@@ -168,13 +178,11 @@ try {
     const antesPag = saldo(finId.pagador), antesBen = saldo(finId.benef);
     const rAceita = await apiI(campId, J2, "POST", `/patrocinios/${ac4}/aceitar`, { beneficiarioAccountId: finId.benef });
     t("aceitar data_alvo vencida → 200", rAceita.status === 200, `status=${rAceita.status}`);
-    // leitura do detalhe deve disparar liquidação lazy (condição satisfeita)
     await apiI(campId, J1, "GET", `/patrocinios/${ac4}`);
     const estado = comDb((db) => db.prepare("select estado from internet_patrocinios where id=?").get(ac4)?.estado);
-    t("data_alvo vencida liquida (no aceite ou lazy read)", estado === "liquidado", `estado=${estado}`);
-    if (estado === "liquidado") {
-      t("700 centavos movidos uma única vez", saldo(finId.pagador) === antesPag - 700 && saldo(finId.benef) === antesBen + 700, `pag=${saldo(finId.pagador)} esperado=${antesPag - 700} ben=${saldo(finId.benef)} esperado=${antesBen + 700}`);
-    }
+    t("data_alvo vencida SUSPENSA: permanece aceito (sem relógio lógico)", estado === "aceito", `estado=${estado}`);
+    t("zero débito enquanto suspenso", saldo(finId.pagador) === antesPag && saldo(finId.benef) === antesBen,
+      `pag=${saldo(finId.pagador)} ben=${saldo(finId.benef)}`);
   }
 
   sec("P5b. Dono adendo — GET NUNCA muta ledger (leitura fail-closed)");
