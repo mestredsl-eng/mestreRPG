@@ -223,6 +223,45 @@ try {
     t("lote retomado comita normalmente", r.status === 200 && r.json?.concluido === true, String(r.status));
   }
 
+  sec("Teto de população NPC — truncamento, 409 e retomada (TG 7271543397)");
+  const popBase = comDb(BANCO, (d) => d.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+  const TETO = popBase + 12; // sobra exatamente 12 vagas para o lote-teto
+  const definirTeto = (v) => {
+    const dbw = abrirDb(BANCO);
+    try {
+      if (v == null) dbw.prepare("delete from server_settings where key='npc_populacao_teto'").run();
+      else dbw.prepare("insert into server_settings(key,value,updated_at) values('npc_populacao_teto',?,?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at").run(String(v), Date.now());
+    } finally { dbw.close(); }
+  };
+  definirTeto(TETO);
+  r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 20, perfil: "cidadao", blocoTamanho: 10, requestId: "lote-teto" } });
+  const loteTeto = r.json?.lote;
+  t("lote-teto criado abaixo do teto", r.status === 201 && !!loteTeto?.id, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("POST", `/npc/lotes/${loteTeto.id}/commit`, { cookie: cookieMestre });
+  t("commit que atinge o teto → 409 populacao_teto {teto,populacaoAtual}",
+    r.status === 409 && r.json?.erro === "populacao_teto" && r.json?.teto === TETO && r.json?.populacaoAtual === TETO,
+    `${r.status} ${JSON.stringify(r.json)}`);
+  const popApos = comDb(BANCO, (d) => d.prepare("select count(*) n from characters where campaign_id=? and is_npc=1").get(campId).n);
+  t("população para EXATAMENTE no teto (nunca ultrapassa)", popApos === TETO, `${popApos} vs ${TETO}`);
+  {
+    const st = comDb(BANCO, (d) => ({
+      status: d.prepare("select status from npc_lotes where id=?").get(loteTeto.id).status,
+      mat: d.prepare("select count(*) n from npc_lote_itens i join npc_lotes l on l.id=i.lote_id where l.request_id='lote-teto' and i.status_item='materializado'").get().n,
+      pend: d.prepare("select count(*) n from npc_lote_itens i join npc_lotes l on l.id=i.lote_id where l.request_id='lote-teto' and i.status_item='pendente'").get().n,
+      audit: d.prepare("select count(*) n from audit_logs where campaign_id=? and action='npc_lote.populacao_teto'").get(campId).n,
+    }));
+    t("lote 'pausado' + 12 materializados/8 pendentes + audit do motivo",
+      st.status === "pausado" && st.mat === 12 && st.pend === 8 && st.audit >= 1, JSON.stringify(st));
+  }
+  r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 5, perfil: "cidadao", requestId: "lote-teto-2" } });
+  t("criarLote com população no teto → 409 populacao_teto", r.status === 409 && r.json?.erro === "populacao_teto" && r.json?.populacaoAtual === TETO, `${r.status} ${JSON.stringify(r.json)}`);
+  // teto sobe → retomada conclui o restante (config não retroage: quem
+  // já nasceu fica; só novos commits respeitam o novo limite)
+  definirTeto(TETO + 20);
+  r = await R("POST", `/npc/lotes/${loteTeto.id}/commit`, { cookie: cookieMestre });
+  t("retomada com teto maior → concluido", r.status === 200 && r.json?.concluido === true, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  definirTeto(null);
+
   sec("Ruleset congelado — fingerprint divergente aborta o lote");
   r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 10, perfil: "cidadao", blocoTamanho: 10, requestId: "lote-fp" } });
   const loteFp = r.json?.lote;
@@ -249,7 +288,7 @@ try {
   r = await req(BASE, "GET", `/campaigns/${campB}/npc/lotes/${lote5.id}`, { cookie: cookieMestre });
   t("lote de outra campanha → 404", r.status === 404, String(r.status));
   r = await R("GET", "/npc/lotes", { cookie: cookieMestre });
-  t("lista lotes da campanha", r.status === 200 && r.json?.lotes?.length === 10, JSON.stringify(r.json).slice(0, 160));
+  t("lista lotes da campanha", r.status === 200 && r.json?.lotes?.length === 11, JSON.stringify(r.json).slice(0, 160));
   r = await R("GET", "/npc/lotes", { cookie: j1.cookie });
   t("jogador não lista lotes → 403", r.status === 403, String(r.status));
 
