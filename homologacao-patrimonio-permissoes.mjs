@@ -75,7 +75,12 @@ async function irCampanha(page) {
 }
 async function abrirPersonagem(page, nome) {
   await page.locator(".abas button", { hasText: "Personagens" }).first().click();
-  await page.locator("tr.clicavel", { hasText: nome }).first().click();
+  // hasText é substring: "PJ Um" também casa "PJ Um B". A lista ordena por
+  // updatedAt DESC com desempate por id — quando os timestamps empatam a
+  // ordem é ~aleatória e .first() abria o personagem errado (inventário
+  // vazio → ações granulares ausentes). :text-is casa o texto exato do
+  // nome (nó de texto do td) sem confundir com "PJ Um B".
+  await page.locator("tr.clicavel").filter({ has: page.locator(`:text-is("${nome}")`) }).first().click();
   // O detalhe carrega a ficha e o Patrimônio de forma assíncrona.
   await secaoPatrimonio(page).getByRole("tab", { name: "Inventário", exact: true }).waitFor({ timeout: 15000 });
 }
