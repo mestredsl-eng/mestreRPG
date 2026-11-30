@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type CampoDef, type ConfigPoderes, type ConfigSangue, type ElementoVinculavel, type MetadadoPoder, type EstruturaFicha, type PoolPontos, type ResultadoPontos, type SimulacaoResultado, type VidaResumo } from "./api";
+import { api, type CampoDef, type ConfigPoderes, type ElementoVinculavel, type MetadadoPoder, type EstruturaFicha, type PoolPontos, type ResultadoPontos, type SimulacaoResultado, type VidaResumo } from "./api";
 import { apiSangue, type SangueLeitura } from "./api-sangue";
 import { AjudaPopover } from "./Modal";
 import ProgressaoXp from "./ProgressaoXp";
@@ -68,9 +68,6 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   // O widget de saldo/recuperação é montado junto a ESSE campo, não
   // como painel separado. null = não montar (sem permissão/config).
   const [sangueCampoId, setSangueCampoId] = useState<string | null>(null);
-  // config.sangue completa do ruleset — custos por Poder para a prévia
-  // da ativação narrativa (o servidor continua sendo a autoridade).
-  const [sangueCfg, setSangueCfg] = useState<ConfigSangue | null>(null);
   // Leitura autoritativa do saldo (GET /sangue) — só buscada quando o
   // usuário pode ativar Poder; null = desconhecido (UI não bloqueia,
   // o servidor rejeita fail-closed).
@@ -151,7 +148,6 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
       .then((regras) => {
         const cfg = regras?.config?.sangue;
         if (!vivo || !cfg) return;
-        setSangueCfg(cfg.habilitado === true ? cfg : null);
         if (cfg.habilitado === true && typeof cfg.campoCapacidadeId === "string" && cfg.campoCapacidadeId) {
           setSangueCampoId(cfg.campoCapacidadeId);
         }
@@ -235,15 +231,17 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
       && (biblioteca?.poder ?? []).find((e) => e.key === key)?.exigeTeste !== true
     );
     if (chaves.length === 0) return null;
-    // Prévia de custo (Issue #186 §4): custo vem de config.sangue.poderes
-    // da campanha; sem entrada = gratuito. O saldo exibido é o do GET
-    // autoritativo — desconhecido (null) nunca bloqueia a UI.
+    // Prévia de custo (decisão Dono 7267569340): cada ativação de
+    // Poder custa exatamente 1 PS — fixo, nunca configurável. O
+    // servidor continua sendo a autoridade; o saldo exibido é o do
+    // GET autoritativo — desconhecido (null) nunca bloqueia a UI.
     const saldoAtual = sangueLeitura?.estado === "ok" ? sangueLeitura.saldo : null;
+    const CUSTO_PODER = 1;
     return (
       <div className="linha ficha-poder-acoes" role="group" aria-label={`Usar Poderes de ${campo.label}`} style={{ flexWrap: "wrap", marginTop: "0.35rem" }}>
         {chaves.map((key) => {
           const nome = (biblioteca?.poder ?? []).find((e) => e.key === key)?.name ?? key;
-          const custo = sangueCfg?.poderes?.[key]?.custo ?? 0;
+          const custo = CUSTO_PODER;
           const insuficiente = saldoAtual !== null && custo > saldoAtual;
           return <AtivacaoPoderNarrativa
             key={key}

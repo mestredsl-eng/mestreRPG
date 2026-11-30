@@ -186,7 +186,10 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
 });
 
 // ---------- Relógio lógico de mundo (contrato TG 7271009273) ----------
-// GET: leitura pura para a UI do Mestre — {mundoAgora, acumuladoMs, vivo}.
+// GET: leitura pura para a UI do Mestre — {mundoAgora, acumuladoMs, vivo,
+// revisaoPendente}. `revisaoPendente` (spec TG 7279270130 §2) = COUNT de
+// acordos data_alvo aceitos cuja migração ficou 'revisao_pendente' —
+// leitura pura na mesma tx, sem endpoint novo.
 campanhasRouter.get("/:campaignId/relogio", requirePapel("mestre"), async (req, res) => {
   const cid = req.params.campaignId;
   const r = await db.transaction((tx) => {
@@ -195,10 +198,18 @@ campanhasRouter.get("/:campaignId/relogio", requirePapel("mestre"), async (req, 
       .where(eq(campaignRelogioMundo.campaignId, cid)).limit(1).all();
     const seg = linha?.vivo && linha.segmentoInicioMs != null
       ? Math.max(0, agoraMs - linha.segmentoInicioMs) : 0;
+    const [rev] = tx.select({ n: sql<number>`count(*)` }).from(internetPatrocinios)
+      .where(and(
+        eq(internetPatrocinios.campaignId, cid),
+        eq(internetPatrocinios.condicaoTipo, "data_alvo"),
+        eq(internetPatrocinios.estado, "aceito"),
+        eq(internetPatrocinios.migracaoEstado, "revisao_pendente"),
+      )).all();
     return {
       mundoAgora: (linha?.acumuladoMs ?? 0) + seg,
       acumuladoMs: linha?.acumuladoMs ?? 0,
       vivo: !!linha?.vivo,
+      revisaoPendente: rev?.n ?? 0,
     };
   });
   res.json(r);

@@ -79,10 +79,14 @@ try {
     const painel = page.locator(".painel-sangue");
     ok("UI. painel Pontos de Sangue visível ao mestre", await painel.count() === 1);
     const avisoEscopo = await painel.textContent();
-    ok("UI. aviso de escopo descreve valores configuráveis e runtime",
-      avisoEscopo.includes("custos por Poder")
+    ok("UI. aviso de escopo descreve valores configuráveis, custo fixo e runtime",
+      avisoEscopo.includes("não configurável")
       && avisoEscopo.includes("quantidades de recuperação")
       && avisoEscopo.includes("runtime"));
+    ok("UI. custo fixo de 1 PS por ativação documentado",
+      avisoEscopo.includes("1 Ponto de Sangue"));
+    ok("UI. editor de custo por Poder removido (custo não configurável)",
+      await painel.locator('input[aria-label^="Custo de Sangue do Poder"]').count() === 0);
     ok("UI. config antiga ausente → habilitado desmarcado",
       await painel.locator('input[aria-label="Habilitar Pontos de Sangue"]').isChecked() === false);
 
@@ -130,10 +134,6 @@ try {
     await painel.locator("#sangue-campo-qualidade").selectOption("qualidade_sangue");
     await painel.locator('input[aria-label="Coeficiente do bônus de qualidade"]').fill("0.5");
 
-    // Custos dos Poderes (2 e 0 — zero é válido)
-    await painel.locator('input[aria-label="Custo de Sangue do Poder Chicote Sanguíneo"]').fill("2");
-    await painel.locator('input[aria-label="Custo de Sangue do Poder Sede de Sangue"]').fill("0");
-
     // Ações de recuperação
     await painel.locator('input[aria-label="Habilitar ação Descansar"]').check();
     await painel.locator('input[aria-label="Quantidade de Sangue — Descansar"]').fill("3");
@@ -174,52 +174,15 @@ try {
     ok("API. campoNaturezaId", s?.campoNaturezaId === "natureza");
     ok("API. naturezas Vampiro", s?.naturezas?.Vampiro?.metaHumanoComPoder === true
       && s?.naturezas?.Vampiro?.recuperacao === "descansar");
-    ok("API. poderes custo", s?.poderes?.chicote_sanguineo?.custo === 2);
+    ok("API. poderes legado limpo (custo fixo não configurável)", s?.poderes !== undefined && Object.keys(s?.poderes ?? {}).length === 0, JSON.stringify(s?.poderes));
     ok("API. acoes descansar", s?.recuperacaoSangue?.acoes?.descansar?.habilitada === true
       && s?.recuperacaoSangue?.acoes?.descansar?.quantidade === 3);
     ok("API. acoes alimentar", s?.recuperacaoSangue?.acoes?.alimentar?.habilitada === true
       && s?.recuperacaoSangue?.acoes?.alimentar?.quantidade === 1);
     ok("API. natureza Humano→alimentar", s?.naturezas?.Humano?.recuperacao === "alimentar");
     ok("API. natureza sem ação", s?.naturezas?.Desconhecida !== undefined && !("recuperacao" in (s?.naturezas?.Desconhecida ?? {})));
-    ok("API. poder custo zero válido", s?.poderes?.sede_sanguis?.custo === 0);
     ok("API. recuperacaoSangue", s?.recuperacaoSangue?.habilitado === true);
     ok("API. pontos preservados", JSON.stringify(r.json?.config?.pontos) === JSON.stringify(pontosAntes ?? r.json?.config?.pontos));
-  }
-
-  // ---------- 3a. P3: custo inválido não pode apagar config silenciosamente ----------
-  {
-    const { ctx, page } = await novaPagina(cookie);
-    await abrirRegrasSangue(page);
-    const painel = page.locator(".painel-sangue");
-    const endpoint = `/campaigns/${campId}/regras/config`;
-    let putsConfig = 0;
-    page.on("request", (request) => {
-      if (request.method() === "PUT" && request.url().includes(endpoint)) putsConfig += 1;
-    });
-
-    const custo = painel.locator('input[aria-label="Custo de Sangue do Poder Chicote Sanguíneo"]');
-    await custo.fill("-1");
-    await painel.getByRole("button", { name: "Salvar Pontos de Sangue" }).click();
-    await painel.locator(".erro").waitFor({ timeout: 5000 });
-    const erroCusto = await painel.locator(".erro").textContent();
-    ok("P3. custo negativo identifica o Poder e explica a regra",
-      /Chicote Sanguíneo/.test(erroCusto) && /maior ou igual a zero/.test(erroCusto), erroCusto);
-    ok("P3. custo inválido não envia PUT", putsConfig === 0, `PUTs=${putsConfig}`);
-
-    const antesZero = await req(BASE, "GET", `/campaigns/${campId}/regras`, { cookie });
-    ok("P3. custo anterior permanece após tentativa inválida",
-      antesZero.json?.config?.sangue?.poderes?.chicote_sanguineo?.custo === 2);
-
-    const respostaPut = page.waitForResponse((response) =>
-      response.request().method() === "PUT" && response.url().includes(endpoint), { timeout: 10000 });
-    await custo.fill("0");
-    await painel.getByRole("button", { name: "Salvar Pontos de Sangue" }).click();
-    const resposta = await respostaPut;
-    ok("P3. custo zero é aceito e salva", resposta.ok(), `HTTP ${resposta.status()}`);
-    ok("P3. custo zero persiste sem ser tratado como vazio",
-      (await req(BASE, "GET", `/campaigns/${campId}/regras`, { cookie }))
-        .json?.config?.sangue?.poderes?.chicote_sanguineo?.custo === 0);
-    await ctx.close();
   }
 
   // ---------- 3b. P2: esvaziar seções-objeto realmente limpa (merge parcial) ----------
@@ -239,12 +202,11 @@ try {
     const dicaVinculo = await painel.locator(".meta", { hasText: "não podem ser removidos" }).count();
     ok("P2. dica de vínculo não-removível visível", dicaVinculo >= 1);
 
-    // Esvazia naturezas (3 linhas), custos de Poder e recuperação
+    // Esvazia naturezas (3 linhas) e recuperação — o mapa legado
+    // `poderes` sai sempre {} (custo fixo, não configurável).
     for (let i = 0; i < 3; i++) {
       await painel.locator(".sangue-natureza").first().locator("button", { hasText: "✕" }).click();
     }
-    await painel.locator('input[aria-label="Custo de Sangue do Poder Chicote Sanguíneo"]').fill("");
-    await painel.locator('input[aria-label="Custo de Sangue do Poder Sede de Sangue"]').fill("");
     await painel.locator('input[aria-label="Habilitar sinalizador de recuperação"]').uncheck();
     await painel.locator('input[aria-label="Habilitar ação Descansar"]').uncheck();
     await painel.locator('input[aria-label="Habilitar ação Alimentar-se"]').uncheck();
