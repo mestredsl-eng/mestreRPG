@@ -1046,6 +1046,21 @@ try {
     t("N9c GET é leitura pura → segue aceito", det3.json?.acordo?.estado === "aceito", `estado=${det3.json?.acordo?.estado}`);
     t("N9d saldo intacto após GET", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
 
+    // N9e (Dono 7270733752): aceite de data_alvo JÁ VENCIDO em mundo
+    // vivo NÃO liquida — elegibilidade por tipo: só 'imediato' liquida
+    // no aceite. Propor futuro, forçar alvo ao passado, aceitar.
+    const prop9e = await API("POST", "/patrocinios", j1.cookie, { characterId: charJ2, beneficiarioCharacterId: charJ4, pagadorAccountId: accPagador, amountCents: 800, condicao: { tipo: "data_alvo", em: futuro }, requestId: "prop-n9e-0001" });
+    const acordo9e = prop9e.json?.acordo?.id;
+    const dbG = abrirDb(BANCO);
+    dbG.prepare("update internet_patrocinios set condicao_json=? where id=?")
+      .run(JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 1000).toISOString() }), acordo9e);
+    dbG.close();
+    const ace9e = await API("POST", `/patrocinios/${acordo9e}/aceitar`, j2.cookie, { beneficiarioAccountId: accBenef });
+    t("N9e aceite data_alvo vencido → 200 liquidado=false", ace9e.status === 200 && ace9e.json?.liquidado === false, `status=${ace9e.status} body=${JSON.stringify(ace9e.json).slice(0,120)}`);
+    const det9e = await API("GET", `/patrocinios/${acordo9e}`, j2.cookie);
+    t("N9f data_alvo aceito permanece 'aceito' (não liquidado)", det9e.json?.acordo?.estado === "aceito", `estado=${det9e.json?.acordo?.estado}`);
+    t("N9g saldos intactos após aceite data_alvo", saldo(accPagador) === 45000 && saldo(accBenef) === 6000, `pag=${saldo(accPagador)} ben=${saldo(accBenef)}`);
+
     // N10: cancelar — proposta e aceite
     const prop4 = await API("POST", "/patrocinios", j1.cookie, { characterId: charJ2, beneficiarioCharacterId: charJ4, pagadorAccountId: accPagador, amountCents: 700, condicao: { tipo: "imediato" }, requestId: "prop-n10-0001" });
     const acordo4 = prop4.json?.acordo?.id;

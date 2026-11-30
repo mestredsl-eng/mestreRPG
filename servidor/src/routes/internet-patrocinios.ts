@@ -556,11 +556,14 @@ internetPatrociniosRouter.post("/patrocinios/:id/aceitar", limitePatrocinios, as
         acordoId: acordo.id, beneficiarioAccountId: contaDestino.id,
       });
       // `imediato`: liquida na mesma tx — aceite+pagamento atômicos.
-      // Mas só com Mundo Vivo ativo (Dono 7270363828 §5): o aceite
-      // explícito não contorna pausa/encerramento — sem mundo vivo o
-      // acordo fica 'aceito' e a perna financeira aguarda a retomada.
+      // Elegibilidade por TIPO (Dono 7270733752): só 'imediato' pode
+      // liquidar no aceite — 'data_alvo' NUNCA, mesmo com alvo já
+      // vencido em relógio real (suspenso até relógio lógico +
+      // migração, Dono 7270363828). E só com Mundo Vivo ativo: ação
+      // explícita não contorna pausa/encerramento — sem mundo vivo o
+      // acordo fica 'aceito' e a perna aguarda a retomada.
       const fresco = { ...acordo, estado: "aceito" as const, beneficiarioAccountId: contaDestino.id };
-      liquidou = mundoVivoAtivoNaTx(tx, cid)
+      liquidou = acordo.condicaoTipo === "imediato" && mundoVivoAtivoNaTx(tx, cid)
         ? liquidarAcordoTx(tx, fresco, req.usuario!.id, cid, new Date())
         : false;
     });

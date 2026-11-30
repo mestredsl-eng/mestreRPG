@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, ativarMundoVivo, comDb, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -36,8 +36,6 @@ try {
   const { campId, cookieMestre, jogadores, novoPersonagem } = c;
   const j1 = jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
-  // commit de lote NPC exige Mundo Vivo ativo (Dono 7269631131)
-  await ativarMundoVivo(BASE, cookieMestre, campId);
 
   sec("Evento civil → projeção campaign_timeline");
   const pj1 = novoPersonagem(j1.membershipId, "Civil Timeline");

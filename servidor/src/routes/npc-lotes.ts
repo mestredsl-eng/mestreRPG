@@ -90,7 +90,7 @@ npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req,
   const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos);
   if (!r.ok) {
     if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
-    if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas" || r.codigo === "mundo_inativo") { erroHttp(res, 409, r.codigo); return; }
+    if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas") { erroHttp(res, 409, r.codigo); return; }
     if (r.codigo === "perfil_incompativel" || r.codigo === "ficha_indisponivel" || r.codigo === "sem_membership" || r.codigo === "limite_blocos_invalido") { erroHttp(res, 400, r.codigo); return; }
     erroHttp(res, 500, r.codigo); return;
   }

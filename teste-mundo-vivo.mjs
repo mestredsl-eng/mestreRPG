@@ -37,43 +37,28 @@ try {
     (await R("POST", "/npc/lotes", { cookie: M, body: { quantidade, perfil: "cidadao", requestId, ...extra } }));
   const commit = (loteId, body = {}) => R("POST", `/npc/lotes/${loteId}/commit`, { cookie: M, body });
 
-  // ================= A. Matriz campanha × mesa no commit de lote =================
-  sec("A. lote NPC — matriz de congelamento");
+  // ================= A. Commit de lote = autoria manual =================
+  // Dono 7270145872 / TG 7270400960 P1-1: commit por comando explícito
+  // do Mestre é configuração, NÃO simulação autônoma — mundoVivoAtivo
+  // NÃO pode bloquear a ferramenta. Vetores provam que o commit
+  // funciona com o mundo congelado e que o cursor/limite de blocos
+  // seguem íntegros (sem catch-up é propriedade do lote, não do mundo).
+  sec("A. lote NPC — commit manual com mundo congelado");
   let lote1 = (await criarLote(10, "mv-l1", { blocoTamanho: 10 })).json?.lote?.id;
   t("fixture: lote criado em preparacao", !!lote1);
 
   let r = await commit(lote1);
-  t("preparacao sem mesa → 409 mundo_inativo", r.status === 409 && r.json?.erro === "mundo_inativo", `${r.status} ${JSON.stringify(r.json)}`);
+  t("preparacao sem mesa → commit manual FUNCIONA (autoria)", r.status === 200 && r.json?.concluido === true, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
 
-  await statusCamp("andamento");
-  r = await commit(lote1);
-  t("andamento SEM sessão de mesa → 409", r.status === 409 && r.json?.erro === "mundo_inativo", `${r.status} ${JSON.stringify(r.json)}`);
-
-  const sess = (await R("POST", "/sessoes", { cookie: M, body: { nome: "Mesa MV" } })).json?.sessao;
-  t("fixture: sessão de mesa ativa", !!sess?.id);
-  r = await commit(lote1);
-  t("andamento + mesa ativa → commit conclui", r.status === 200 && r.json?.concluido === true, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
-
-  // Congelamento NO MEIO do commit: lote de 20 em blocos de 10,
-  // limiteBlocos=1 → 'pausado' com cursor; mundo congela; retoma
-  // do cursor — sem refazer nem pular (sem catch-up).
+  // Lote de 20 em blocos de 10, limiteBlocos=1 → 'pausado' com cursor;
+  // campanha pausada (mundo congelado) → commit AINDA avança do cursor.
   let lote2 = (await criarLote(20, "mv-l2", { blocoTamanho: 10, seed: "mv-seed" })).json?.lote?.id;
   r = await commit(lote2, { limiteBlocos: 1 });
   t("1º commit parcial → pausado, 10 processados", r.status === 200 && r.json?.pausado === true && r.json?.lote?.processados === 10, JSON.stringify(r.json).slice(0, 200));
 
   await statusCamp("pausada");
   r = await commit(lote2);
-  t("campanha pausada no meio → 409, cursor preservado", r.status === 409 && r.json?.erro === "mundo_inativo", `${r.status}`);
-  {
-    const w = abrirDb(BANCO);
-    const l = w.prepare("select status, processados, cursor_bloco from npc_lotes where id=?").get(lote2);
-    w.close();
-    t("lote segue 'pausado' com cursor intacto", l?.status === "pausado" && l?.processados === 10, JSON.stringify(l));
-  }
-
-  await statusCamp("andamento");
-  r = await commit(lote2);
-  t("retomada → conclui do cursor (20 total, sem catch-up)", r.status === 200 && r.json?.concluido === true && r.json?.lote?.processados === 20, JSON.stringify(r.json).slice(0, 200));
+  t("campanha pausada → commit manual segue do cursor", r.status === 200 && r.json?.concluido === true && r.json?.lote?.processados === 20, JSON.stringify(r.json).slice(0, 200));
   {
     const w = abrirDb(BANCO);
     const chars = w.prepare("select count(*) n from characters where campaign_id=? and is_npc=1 and data like ?").get(CID, `%${lote2}%`);
@@ -82,32 +67,9 @@ try {
     t("20 NPCs materializados, zero pendente/erro", chars?.n === 20 && itens.every((i) => i.status_item === "materializado"), JSON.stringify({ chars: chars?.n, itens }));
   }
 
-  // Mesa pausada/encerrada também congela
-  let lote3 = (await criarLote(10, "mv-l3", { blocoTamanho: 10 })).json?.lote?.id;
-  await R("PATCH", `/sessoes/${sess.id}`, { cookie: M, body: { status: "pausada" } });
-  r = await commit(lote3);
-  t("mesa pausada → 409", r.status === 409 && r.json?.erro === "mundo_inativo", `${r.status}`);
-  await R("PATCH", `/sessoes/${sess.id}`, { cookie: M, body: { status: "ativa" } });
-  r = await commit(lote3);
-  t("mesa retomada → commit ok", r.status === 200 && r.json?.concluido === true, `${r.status}`);
-
-  let lote4 = (await criarLote(10, "mv-l4", { blocoTamanho: 10 })).json?.lote?.id;
-  await R("PATCH", `/sessoes/${sess.id}`, { cookie: M, body: { status: "encerrada" } });
-  r = await commit(lote4);
-  t("mesa encerrada → 409", r.status === 409 && r.json?.erro === "mundo_inativo", `${r.status}`);
-
-  // Estados terminais da campanha
-  await statusCamp("concluida");
-  r = await commit(lote4);
-  t("campanha concluida → 409 (terminal)", r.status === 409, `${r.status}`);
-  await statusCamp("arquivada");
-  r = await commit(lote4);
-  t("campanha arquivada → 409 (terminal)", r.status === 409, `${r.status}`);
-
-  // ================= B. Sweep de patrocínios =================
   sec("B. patrocínio — sweep respeita mundo vivo");
-  // Reativa mundo na campanha A (a sessão anterior foi encerrada na
-  // matriz); campanha B fica congelada por não ter mesa ativa.
+  // Campanha A: 'andamento' + sessão ativa = mundo vivo. Campanha B
+  // (criada na seção C) fica congelada — preparacao sem mesa ativa.
   await statusCamp("andamento");
   await R("POST", "/sessoes", { cookie: M, body: { nome: "Mesa MV 2" } });
 
@@ -193,6 +155,10 @@ try {
   t("data_alvo vencido em mundo VIVO segue 'aceito' (suspenso até relógio lógico)",
     estadoDe(aData.acordo, CID) === "aceito", `estado=${estadoDe(aData.acordo, CID)}`);
   t("data_alvo: saldo intacto", saldoDe(aData.pagadorAcc) === 50000 && saldoDe(aData.beneficiarioAcc) === 0);
+
+  // O vetor do aceite de data_alvo vencido (Dono 7270733752) vive em
+  // teste-internet-publicacoes.mjs (seção N9e) — lá os personagens têm
+  // conta Internet elegível e o gate de titularidade é exercitável.
 } finally {
   if (proc) await encerrarServidor(proc);
   limparDir(DIR);

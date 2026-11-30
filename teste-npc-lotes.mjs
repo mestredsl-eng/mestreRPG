@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, ativarMundoVivo, comDb, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -31,9 +31,6 @@ try {
   const { campId, cookieMestre, jogadores } = c;
   const j1 = jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
-  // Mundo Vivo ativo (Dono 7269631131): commit de lote é simulação —
-  // sem 'andamento' + mesa 'ativa' devolve 409 mundo_inativo.
-  await ativarMundoVivo(BASE, cookieMestre, campId);
 
   sec("Catálogo + Criação — validação, idempotência e prévia");
   // catálogo público v1 restrito aos perfis com gerador real (TG §3):
