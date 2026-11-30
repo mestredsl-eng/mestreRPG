@@ -18,9 +18,11 @@ const db = getDb();
 
 export type AcaoEventoCivil =
   | "territorio.criar" | "territorio.alterar" | "territorio.excluir"
+  | "territorio.rebaixar" // filho direto perdeu parentId na exclusão do pai (TG 7269128655)
   | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
-  | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao";
+  | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao"
+  | "orgao.perder_sede"; // órgão perdeu territoryId na exclusão do território-sede (TG 7269128655)
 
 export function registrarEventoCivil(
   tx: Tx,

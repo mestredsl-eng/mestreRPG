@@ -411,6 +411,10 @@ try {
   const tmpFilho = r.json.territorio.id;
   r = await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Órgão Tmp", tipo: "outro", territoryId: tmpPai } });
   const orgaoTmp = r.json.orgao.id;
+  // NPC de lote com origem territorial — __npc.territorioId é fato
+  // histórico (TG 7269128655): a exclusão NÃO o muta, só audita.
+  const charNpcTerr = novoPersonagem(membMestre, "NPC Origem Tmp", { __npc: { origem: "lote", territorioId: tmpPai } });
+  { const db = abrirDb(BANCO); db.prepare("update characters set is_npc=1 where id=?").run(charNpcTerr); db.close(); }
   r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: j1.cookie });
   t("jogador não exclui território → 403", r.status === 403, String(r.status));
   r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: cookieMestre });
@@ -423,19 +427,39 @@ try {
   r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: cookieMestre });
   // evento territorio.excluir tem characterId NULL — busco via banco abaixo
   const dbF4 = abrirDb(BANCO);
-  const evDel = dbF4.prepare("select acao, antes from civil_registry_events where campaign_id=? and entidade_id=? and acao='territorio.excluir'").get(campId, tmpPai);
-  let antesDel = typeof evDel?.antes === "string" ? JSON.parse(evDel.antes) : evDel?.antes;
-  if (typeof antesDel === "string") antesDel = JSON.parse(antesDel); // coluna guarda JSON-duplo
+  const parseJsonDuplo = (v) => { let x = typeof v === "string" ? JSON.parse(v) : v; if (typeof x === "string") x = JSON.parse(x); return x; };
+  const evDel = dbF4.prepare("select acao, antes, depois from civil_registry_events where campaign_id=? and entidade_id=? and acao='territorio.excluir'").get(campId, tmpPai);
+  const antesDel = parseJsonDuplo(evDel?.antes);
+  const depDel = parseJsonDuplo(evDel?.depois);
   t("evento territorio.excluir persistido com antes", !!evDel && antesDel?.nome === "Tmp Pai", JSON.stringify(evDel));
   t("territorio.excluir: antes = snapshot completo c/ data (P2)", "data" in (antesDel ?? {}) && "slug" in (antesDel ?? {}), JSON.stringify(antesDel).slice(0, 160));
+  // TG 7269128655 — trilha explícita por efeito colateral na mesma tx
+  t("excluir.depois: contadores filhos/órgãos + npcsOrigem", depDel?.filhosRebaixados === 1 && depDel?.orgaosSemSede === 1
+    && depDel?.npcsOrigem?.count === 1 && depDel?.npcsOrigem?.ids?.includes(charNpcTerr) && depDel?.npcsOrigem?.truncado === false,
+    JSON.stringify(depDel).slice(0, 200));
+  const evReb = dbF4.prepare("select acao, entidade, entidade_id, antes, depois from civil_registry_events where campaign_id=? and acao='territorio.rebaixar' and entidade_id=?").get(campId, tmpFilho);
+  const depReb = parseJsonDuplo(evReb?.depois);
+  const antReb = parseJsonDuplo(evReb?.antes);
+  t("territorio.rebaixar por filho direto (parentId→null, motivo, paiExcluidoId)",
+    evReb?.entidade === "territory" && depReb?.parentId === null && depReb?.motivo === "territorio_pai_excluido" && depReb?.paiExcluidoId === tmpPai && antReb?.parentId === tmpPai,
+    JSON.stringify({ dep: depReb, ant: antReb }).slice(0, 240));
+  const evSede = dbF4.prepare("select acao, entidade, entidade_id, organ_id, antes, depois from civil_registry_events where campaign_id=? and acao='orgao.perder_sede' and entidade_id=?").get(campId, orgaoTmp);
+  const depSede = parseJsonDuplo(evSede?.depois);
+  const antSede = parseJsonDuplo(evSede?.antes);
+  t("orgao.perder_sede por órgão (territoryId→null, organId preenchido)",
+    evSede?.entidade === "public_organ" && evSede?.organ_id === orgaoTmp && depSede?.territoryId === null && depSede?.motivo === "territorio_sede_excluido" && antSede?.territoryId === tmpPai,
+    JSON.stringify({ dep: depSede, ant: antSede }).slice(0, 240));
+  const npcTerrRow = dbF4.prepare("select data from characters where id=?").get(charNpcTerr);
+  const npcTerrData = parseJsonDuplo(npcTerrRow?.data);
+  t("__npc.territorioId preservado — referência histórica não mutada", npcTerrData?.__npc?.territorioId === tmpPai, JSON.stringify(npcTerrData?.__npc));
   dbF4.close();
   r = await R("DELETE", `/territorios/${tmpPai}`, { cookie: cookieMestre });
   t("excluir de novo → 404", r.status === 404, String(r.status));
   r = await req(BASE, "DELETE", `/campaigns/${camp2Id}/territorios/${tmpFilho}`, { cookie: cookieMestre });
   t("excluir território de outra campanha → 404", r.status === 404, String(r.status));
-  // limpeza: remove o filho tmp e o órgão tmp p/ não inflar contagens
+  // limpeza: remove o filho tmp, o órgão tmp e o NPC fixture
   await R("DELETE", `/territorios/${tmpFilho}`, { cookie: cookieMestre });
-  { const db = abrirDb(BANCO); db.prepare("delete from public_organs where id=?").run(orgaoTmp); db.close(); }
+  { const db = abrirDb(BANCO); db.prepare("delete from public_organs where id=?").run(orgaoTmp); db.prepare("delete from characters where id=?").run(charNpcTerr); db.close(); }
 
   // ---------- P2b — backfill cargo legado + S2/S3 (Dono 7261497112) ----------
   sec("P2b — migration 0059 cargo canônico (scratch) + S2 NPC não aprovado + S3 início futuro");
