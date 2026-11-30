@@ -2675,3 +2675,13 @@ textarea:focus-visible,
   .ficha-indice-rotulo { font-size: 12px; color: var(--texto-suave, #9aa0a6); }
   .ficha-indice .secundario { padding: 4px 10px; font-size: 13px; }
 }
+
+/* ---- #411 relógio de mundo (spec TG 7279270130) — card "Mundo" ---- */
+.relogio-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.relogio-periodo {
+  display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--borda, #2a2f3f);
+}
+.relogio-periodo label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.relogio-periodo input { width: 6rem; }
