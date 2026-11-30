@@ -357,11 +357,13 @@ export const itemTemplates = sqliteTable("item_templates", {
 // especie | banco | cartao_debito | cartao_credito | pre_pago | pix | outro
 export const financialAccounts = sqliteTable("financial_accounts", {
   id: id(),
-  // Titular da conta: exatamente um de characterId/shopId (invariante de
-  // aplicação — o schema não usa CHECK). characterId nullable desde 1.1.0
-  // para contas de estabelecimento (Issue #286).
+  // Titular da conta: exatamente um de characterId/shopId/companyId
+  // (invariante de aplicação — o schema não usa CHECK). characterId
+  // nullable desde 1.1.0 para contas de estabelecimento (Issue #286);
+  // companyId desde F6a (1.1.3, GO Dono 7289393257).
   characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
   shopId: text("shop_id").references(() => shops.id),
+  companyId: text("company_id").references(() => companies.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   type: text("type").notNull(),
   name: text("name").notNull(),
@@ -375,7 +377,10 @@ export const financialAccounts = sqliteTable("financial_accounts", {
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("fin_accounts_char_idx").on(t.characterId)]);
+}, (t) => [
+  index("fin_accounts_char_idx").on(t.characterId),
+  index("fin_accounts_company_idx").on(t.companyId),
+]);
 
 // Veículos do personagem (Etapa 6, spec §6)
 export const vehicles = sqliteTable("vehicles", {
@@ -403,11 +408,13 @@ export const vehicles = sqliteTable("vehicles", {
 // Dinheiro fictício e transações (inclui "PIX fictício" — spec §9.3)
 export const moneyTransactions = sqliteTable("money_transactions", {
   id: id(),
-  // Titular da movimentação: characterId (conta de personagem) ou shopId
-  // (conta de estabelecimento). shopId é preenchido em AMBAS as pernas de
-  // uma operação que envolve loja, para consultas do caixa por loja.
+  // Titular da movimentação: characterId (conta de personagem), shopId
+  // (conta de estabelecimento) ou companyId (conta de empresa — F6a).
+  // Cada perna de uma transferência registra o SEU titular; o mesmo
+  // requestId base liga as duas pernas (sufixos :out/:in).
   characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
   shopId: text("shop_id").references(() => shops.id),
+  companyId: text("company_id").references(() => companies.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   // tipo: saldo_inicial|entrada|saida|pix_ficticio|ajuste_mestre|transferencia
   kind: text("kind").notNull(),
@@ -432,6 +439,7 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   createdAt: createdAt(),
 }, (t) => [
   index("money_tx_char_idx").on(t.characterId),
+  index("money_tx_company_idx").on(t.companyId),
   uniqueIndex("money_tx_request_idx").on(t.campaignId, t.requestId),
 ]);
 
@@ -739,10 +747,32 @@ export const shops = sqliteTable("shops", {
   location: text("location"), // descrição livre do estabelecimento
   description: text("description"),
   isOpen: integer("is_open", { mode: "boolean" }).notNull().default(true),
+  // Propriedade (F6a): NULL = loja independente; set = empresa dona (1:N).
+  companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("shops_campaign_idx").on(t.campaignId)]);
+}, (t) => [
+  index("shops_campaign_idx").on(t.campaignId),
+  index("shops_company_idx").on(t.companyId),
+]);
+
+// Empresa do setor privado (1.1.3 F6a, #411 — GO Dono 7289393257):
+// organização diegética EMPREGADORA, distinta de shop (ponto de venda)
+// e de public_organs (domínio público — nunca fundir). shops.companyId
+// é 1:N: uma empresa possui várias lojas; loja sem empresa segue válida.
+// Extinção é estado lógico (status), nunca delete físico com histórico.
+export const companies = sqliteTable("companies", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  category: text("category"), // livre: comercio|industria|servicos|…
+  description: text("description"),
+  status: text("status").notNull().default("ativo"), // ativo|extinto
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("companies_campaign_idx").on(t.campaignId)]);
 
 // Gestores da loja: memberships (usuários) com papel de gestão. O mestre
 // da campanha sempre tem bypass; gestor é jogador não-mestre explicitamente
