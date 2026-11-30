@@ -75,8 +75,13 @@ try {
   if (await cartao.count() >= 1) { await cartao.click(); await pm.waitForTimeout(1500); }
   else { await pm.getByText("Campanha Relogio FILHO").first().click().catch(() => null); await pm.waitForTimeout(1200); }
   const linhasMundoM = await textoMundo(pm);
-  t("mestre vê indicação de tempo de mundo na tela da campanha",
+  t("mestre vê card/seção 'Mundo' na tela da campanha (spec §3)",
     linhasMundoM.length > 0, JSON.stringify(linhasMundoM.slice(0, 8)));
+  // spec §3: tempo de mundo exibido como DURAÇÃO legível ("42d 7h"/"3h 20min"),
+  // nunca data/calendário — mundoAgora é ms acumulado, não epoch.
+  const duracaoOk = linhasMundoM.some((l) => /\d+\s*(d|dia|dias|h|hr|hora|horas|min)/i.test(l));
+  t("tempo de mundo formatado como duração legível (não data)", duracaoOk,
+    JSON.stringify(linhasMundoM.slice(0, 8)));
   t("zero pageerror (mestre)", errosM.length === 0, errosM.join("|").slice(0, 160));
 
   sec("B. Controle de avanço — somente mestre");
@@ -95,6 +100,12 @@ try {
     t("avanço via UI incrementa mundoAgora", depois > antes, `antes=${antes} depois=${depois}`);
     const linhasDepois = await textoMundo(pm);
     t("exibição atualiza após avanço", linhasDepois.length > 0);
+    // spec §3: período acima do teto → erro inline (não crash silencioso)
+    const over = await R("POST", "/relogio/avancar", {
+      cookie: cookieMestre,
+      body: { tipo: "periodo", periodo: { dias: 31 }, comandoId: crypto.randomUUID() },
+    });
+    t("período acima do teto 30d → 400 (contrato API)", over.status === 400, `${over.status}`);
   }
   await pm.context().close();
 
@@ -120,6 +131,23 @@ try {
   const camp2Id = camp2Res.json?.campanha?.id;
   const relPausado = await req(BASE, "GET", `/campaigns/${camp2Id}/relogio`, { cookie: cookieMestre });
   t("setup: campanha sem mundo ativo → vivo=false", relPausado.status === 200 && relPausado.json?.vivo === false, JSON.stringify(relPausado.json));
+  // spec §3: com vivo=false o botão de avanço deve estar desabilitado
+  // (servidor também rejeita 409 — UI só reflete).
+  const pp = await novaPagina(camp2.cookieMestre);
+  await pp.goto(BASE, { waitUntil: "networkidle" });
+  await pp.waitForTimeout(1000);
+  await pp.getByRole("button", { name: /^campanhas$/i }).first().click();
+  await pp.waitForTimeout(900);
+  const cartaoP = pp.locator(".cartao-campanha").filter({ hasText: "Campanha Relogio Pausada" }).first();
+  if (await cartaoP.count() >= 1) { await cartaoP.click(); await pp.waitForTimeout(1500); }
+  const btnAvancoPausado = pp.getByRole("button", { name: /avançar|avanco|próximo dia|proximo dia|tempo/i }).first();
+  const existe = await btnAvancoPausado.count();
+  if (existe >= 1) {
+    const desabilitado = await btnAvancoPausado.isDisabled().catch(() => null);
+    t("mundo congelado: controle de avanço desabilitado ou ausente", desabilitado === true || desabilitado === null,
+      `disabled=${desabilitado}`);
+  } else t("mundo congelado: controle de avanço ausente/desabilitado", true, "sem botão");
+  await pp.context().close();
 } finally {
   if (browser) await browser.close().catch(() => {});
   if (proc) await encerrarServidor(proc).catch(() => {});
