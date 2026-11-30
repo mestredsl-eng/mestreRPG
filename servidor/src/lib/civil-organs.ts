@@ -64,6 +64,9 @@ export function registrarEventoCivil(
     // duplicava o encoding (antes/depois chegavam como string).
     antes: e.antes ?? null,
     depois: e.depois ?? null,
+    // Evidência declarada persiste no evento (TG 7271524221 §B) — fonte
+    // fiel para backfill/projeções futuras; legado fica NULL de propósito.
+    memoriaEvidencia: e.memoria?.evidencia ?? null,
     createdAt: agora,
   }).run();
   // Classificação canônica (TG 7259500815 + 7259841438): metadados
