@@ -391,10 +391,23 @@ try {
     }, res);
   }), { sessId: idSessA, charId: c.personagemMestre, rid: reqIdTeste2 });
   t("segundo teste privado solicitado na sessão A", pedir2?.ok === true, JSON.stringify(pedir2).slice(0, 140));
+  // TEST-1 (#436): decidir só consome teste 'rolado' — o fluxo canônico
+  // é pedir → rolar → decidir; a faixa do motor é o outcome sugerido.
+  const testId2 = pedir2.id ?? reqIdTeste2;
+  const rolar2 = await pgA.evaluate((testId) => new Promise((res) => {
+    window.__mesaSocket.emit("mesa:teste:rolar", { testId, requestId: crypto.randomUUID() }, res);
+  }), testId2);
+  t("rolagem do segundo teste privado autorizada", rolar2?.ok === true, JSON.stringify(rolar2).slice(0, 140));
+  const sug2 = comDb(BANCO, (db) => {
+    const row = db.prepare("select status, outcome_sugerido from tests where id=?").get(testId2);
+    return row ? { status: row.status, faixa: row.outcome_sugerido } : null;
+  });
+  t("segundo teste rolado no banco (status=rolado)", sug2?.status === "rolado", JSON.stringify(sug2));
+  const outcome2 = sug2?.faixa ?? "acerto";
   await pgA.waitForTimeout(600);
-  const decPriv = await pgA.evaluate((testId) => new Promise((res) => {
-    window.__mesaSocket.emit("mesa:teste:decidir", { testId, outcome: "acerto", nota: "decisao-privada-A" }, res);
-  }), pedir2.id ?? reqIdTeste2);
+  const decPriv = await pgA.evaluate(({ testId, outcome }) => new Promise((res) => {
+    window.__mesaSocket.emit("mesa:teste:decidir", { testId, outcome, nota: "decisao-privada-A" }, res);
+  }), { testId: testId2, outcome: outcome2 });
   t("decisão privada da sessão A aceita", decPriv?.ok === true, JSON.stringify(decPriv).slice(0, 140));
   await pgA.waitForTimeout(800);
   t("sessão A registra a decisão (nota visível)",
