@@ -5,7 +5,7 @@ import { getDb, CAMINHOS } from "../db/index.js";
 import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
-  financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders,
+  financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   users, internetPublicacoes, internetPublicacaoFontes, npcPautas,
   internetAccounts, internetContacts, internetConversations,
@@ -780,6 +780,9 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, inventoryEntries, dados.inventoryEntries);
   inserir(tx, equipmentEntries, dados.equipmentEntries);
   inserir(tx, vehicles, dados.vehicles);
+  // companies antes de shops/financialAccounts/moneyTransactions:
+  // shops.companyId e os holders companyId são FK delas (F6a, #411).
+  inserir(tx, companies, dados.companies);
   // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas
   inserir(tx, shops, dados.shops);
   inserir(tx, shopManagers, dados.shopManagers);
@@ -868,6 +871,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(shopOffers, eq(shopOffers.campaignId, campaignId));
     limpar(shopManagers, eq(shopManagers.campaignId, campaignId));
     limpar(shops, eq(shops.campaignId, campaignId));
+    // companies depois das filhas que a referenciam (shops.companyId,
+    // financial_accounts/money_transactions.companyId — F6a).
+    limpar(companies, eq(companies.campaignId, campaignId));
     limpar(vehicles, eq(vehicles.campaignId, campaignId));
     if (charIds.length) {
       limpar(equipmentEntries, inArray(equipmentEntries.characterId, charIds));

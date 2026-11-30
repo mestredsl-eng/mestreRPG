@@ -297,10 +297,12 @@ try {
     });
 
     // Normalização: remove colunas novas do rebuild 0036 (shop_id) e
-    // ordena chaves — comparação exata dos campos legados.
+    // da migration 0065 F6a (company_id) e ordena chaves — comparação
+    // exata dos campos legados.
     const norm = (row) => {
       const r = { ...row };
       delete r.shop_id;
+      delete r.company_id;
       return JSON.stringify(r, Object.keys(r).sort());
     };
     const BASE109 = {};

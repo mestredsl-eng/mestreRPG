@@ -1,0 +1,341 @@
+// Empresas do setor privado (1.1.3 F6a, #411 — GO Dono 7289393257,
+// corte TG 7289170282). Entidade própria campaign-scoped: NÃO estende
+// shops (ponto de venda, shops.companyId 1:N), public_organs (domínio
+// público) nem guilds (orgs globais de usuários). F6a é MESTRE-ONLY:
+// CRUD, associação de lojas e movimentação de contas pela autoridade
+// do Mestre.company_managers/contratação/vagas/salário = F6b-d.
+// Titular financeiro: exatamente um de characterId|shopId|companyId
+// por conta; cada perna de transferência registra o SEU titular com o
+// mesmo requestId base (:out/:in) — padrão do ledger existente.
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { and, eq, inArray, or } from "drizzle-orm";
+import { getDb } from "../db/index.js";
+import {
+  campaigns, characters, companies, financialAccounts, moneyTransactions, shops,
+} from "../db/schema.js";
+import { requireAuth } from "../middleware/auth.js";
+import { requirePapel } from "../lib/permissoes.js";
+import { carregarRegras } from "../lib/regras.js";
+import { audit } from "../lib/audit.js";
+
+const db = getDb();
+export const empresasRouter = Router({ mergeParams: true });
+empresasRouter.use(requireAuth);
+empresasRouter.use(requirePapel("mestre"));
+
+const campanhaId = (req: Request) => req.params.campaignId as string;
+const erro = (res: Response, status: number, corpo: unknown) => res.status(status).json(corpo);
+
+type EmpresaRow = typeof companies.$inferSelect;
+type ContaRow = typeof financialAccounts.$inferSelect;
+
+async function empresaDaCampanha(companyId: string, cid: string): Promise<EmpresaRow | null> {
+  const [e] = await db.select().from(companies)
+    .where(and(eq(companies.id, companyId), eq(companies.campaignId, cid))).limit(1);
+  return e ?? null;
+}
+
+/** Titular único por conta: exatamente um de characterId|shopId|companyId. */
+function titularUnico(c: { characterId: string | null; shopId: string | null; companyId: string | null }) {
+  return [c.characterId, c.shopId, c.companyId].filter((x) => x !== null).length === 1;
+}
+
+const empresaCreateSchema = z.object({
+  name: z.string().min(1).max(160),
+  category: z.string().max(60).optional(),
+  description: z.string().max(2000).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+const empresaPatchSchema = z.object({
+  name: z.string().min(1).max(160).optional(),
+  category: z.string().max(60).nullable().optional(),
+  description: z.string().max(2000).nullable().optional(),
+  status: z.enum(["ativo", "extinto"]).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+const contaEmpresaSchema = z.object({
+  type: z.string().min(1).max(40),
+  name: z.string().min(1).max(120),
+  balanceReais: z.number().finite().optional(),
+  currency: z.string().max(10).optional(),
+});
+const transferirSchema = z.object({
+  origemAccountId: z.string().min(1),
+  destinoAccountId: z.string().min(1),
+  valor: z.number().positive(),
+  descricao: z.string().max(500).optional(),
+  requestId: z.string().min(1).max(120),
+});
+
+/** Empresa extinta é estado lógico: bloqueia NOVAS obrigações
+ *  (associação de loja, conta, transferência), nunca leitura/histórico. */
+function empresaExtinta(res: Response, e: EmpresaRow) {
+  if (e.status === "extinto") { erro(res, 409, { erro: "empresa_extinta" }); return true; }
+  return false;
+}
+
+// ---------- CRUD mestre-only ----------
+
+empresasRouter.get("/", async (req, res) => {
+  const cid = campanhaId(req);
+  const lista = await db.select().from(companies).where(eq(companies.campaignId, cid));
+  res.json({ empresas: lista });
+});
+
+empresasRouter.post("/", async (req, res) => {
+  const cid = campanhaId(req);
+  const b = empresaCreateSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const id = crypto.randomUUID();
+  const agora = new Date();
+  await db.insert(companies).values({
+    id, campaignId: cid, name: b.data.name, category: b.data.category ?? null,
+    description: b.data.description ?? null, data: b.data.data ?? {},
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  await audit(req, "empresa.criada", { companyId: id, name: b.data.name });
+  res.status(201).json({ id });
+});
+
+empresasRouter.get("/:id", async (req, res) => {
+  const e = await empresaDaCampanha(req.params.id, campanhaId(req));
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const lojas = await db.select({
+    id: shops.id, name: shops.name, category: shops.category, isOpen: shops.isOpen,
+  }).from(shops).where(eq(shops.companyId, e.id));
+  const contas = await db.select().from(financialAccounts).where(eq(financialAccounts.companyId, e.id));
+  res.json({ empresa: e, lojas, contas });
+});
+
+empresasRouter.patch("/:id", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const b = empresaPatchSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const d = b.data;
+  await db.update(companies).set({
+    name: d.name ?? e.name,
+    category: d.category === undefined ? e.category : d.category,
+    description: d.description === undefined ? e.description : d.description,
+    status: d.status ?? e.status,
+    data: d.data ?? e.data,
+    updatedAt: new Date(),
+  }).where(eq(companies.id, e.id)).run();
+  await audit(req, "empresa.atualizada", { companyId: e.id, status: d.status ?? e.status });
+  res.json({ ok: true });
+});
+
+// ---------- lojas (propriedade 1:N) ----------
+
+empresasRouter.put("/:id/lojas/:shopId", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  if (empresaExtinta(res, e)) return;
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, cid))).limit(1);
+  if (!loja) { erro(res, 404, { erro: "Loja não encontrada" }); return; }
+  if (loja.companyId && loja.companyId !== e.id) {
+    erro(res, 409, { erro: "loja_ja_proprietaria" }); return;
+  }
+  if (loja.companyId === e.id) { res.json({ ok: true, replay: true }); return; }
+  await db.update(shops).set({ companyId: e.id, updatedAt: new Date() })
+    .where(eq(shops.id, loja.id)).run();
+  await audit(req, "empresa.loja.associada", { companyId: e.id, shopId: loja.id });
+  res.json({ ok: true });
+});
+
+empresasRouter.delete("/:id/lojas/:shopId", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, cid))).limit(1);
+  if (!loja || loja.companyId !== e.id) { erro(res, 404, { erro: "Loja não associada a esta empresa" }); return; }
+  await db.update(shops).set({ companyId: null, updatedAt: new Date() })
+    .where(eq(shops.id, loja.id)).run();
+  await audit(req, "empresa.loja.desassociada", { companyId: e.id, shopId: loja.id });
+  res.json({ ok: true });
+});
+
+// ---------- contas financeiras da empresa ----------
+
+empresasRouter.post("/:id/contas", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  if (empresaExtinta(res, e)) return;
+  const b = contaEmpresaSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const regras = await carregarRegras(cid);
+  const cfg = regras.config.financeiro;
+  const casas = cfg.casasDecimais;
+  const saldoInicial = Math.round((b.data.balanceReais ?? 0) * 10 ** casas);
+  const moeda = b.data.currency ?? cfg.moedaPrincipal;
+  if (!cfg.moedas.some((m) => m.codigo === moeda) && moeda !== cfg.moedaPrincipal) {
+    erro(res, 400, { erro: `Moeda "${moeda}" não configurada na campanha` }); return;
+  }
+  const pisoInicial = cfg.permitirSaldoNegativo ? -Infinity : 0;
+  if (saldoInicial < pisoInicial) {
+    erro(res, 400, { erro: "Saldo inicial negativo não permitido nesta campanha" }); return;
+  }
+  const id = crypto.randomUUID();
+  const agora = new Date();
+  db.transaction((tx) => {
+    tx.insert(financialAccounts).values({
+      id, characterId: null, shopId: null, companyId: e.id, campaignId: cid,
+      type: b.data.type, name: b.data.name, currency: moeda,
+      balanceCents: saldoInicial, data: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    if (saldoInicial !== 0) {
+      tx.insert(moneyTransactions).values({
+        id: crypto.randomUUID(), characterId: null, shopId: null, companyId: e.id,
+        campaignId: cid, kind: "saldo_inicial",
+        amount: saldoInicial / 10 ** casas, currency: moeda, account: b.data.type,
+        accountId: id, amountCents: saldoInicial,
+        balanceBeforeCents: 0, balanceAfterCents: saldoInicial,
+        description: "Saldo inicial", createdBy: req.usuario!.id, createdAt: agora,
+      }).run();
+    }
+  });
+  await audit(req, "empresa.conta.criada", { companyId: e.id, accountId: id });
+  res.status(201).json({ id });
+});
+
+empresasRouter.get("/:id/contas", async (req, res) => {
+  const e = await empresaDaCampanha(req.params.id, campanhaId(req));
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const lista = await db.select().from(financialAccounts).where(eq(financialAccounts.companyId, e.id));
+  res.json({ contas: lista });
+});
+
+/** Relatório inicial (Dono §6): derivado do ledger — entradas, saídas e
+ *  saldo por conta da empresa. Sem tabela paralela, sem misturar com o
+ *  caixa das lojas (loja tem contas próprias via shopId). */
+empresasRouter.get("/:id/financeiro/resumo", async (req, res) => {
+  const e = await empresaDaCampanha(req.params.id, campanhaId(req));
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const contas = await db.select().from(financialAccounts).where(eq(financialAccounts.companyId, e.id));
+  const contaIds = contas.map((c) => c.id);
+  const movs = contaIds.length ? await db.select({
+    amountCents: moneyTransactions.amountCents,
+    kind: moneyTransactions.kind,
+    accountId: moneyTransactions.accountId,
+  }).from(moneyTransactions).where(and(
+    eq(moneyTransactions.campaignId, e.campaignId),
+    or(...contaIds.map((id) => eq(moneyTransactions.accountId, id))),
+  )) : [];
+  let entradas = 0, saidas = 0;
+  for (const m of movs) {
+    const c = m.amountCents ?? 0;
+    if (c > 0) entradas += c; else saidas += -c;
+  }
+  res.json({
+    empresaId: e.id,
+    contas: contas.map((c) => ({ id: c.id, name: c.name, type: c.type, currency: c.currency, balanceCents: c.balanceCents })),
+    resumo: { entradasCents: entradas, saidasCents: saidas, saldoCents: contas.reduce((s, c) => s + c.balanceCents, 0) },
+  });
+});
+
+// ---------- transferência empresa ↔ personagem/loja/outra empresa ----------
+
+/** POST /companies/:id/financeiro/transferir — duas pernas no mesmo tx,
+ *  mesmo requestId base (:out/:in). Exige que PELO MENOS uma perna seja
+ *  conta desta empresa; ambas as contas na mesma campanha; titular
+ *  arquivado bloqueia (molde patrimonio.ts). */
+empresasRouter.post("/:id/financeiro/transferir", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  if (empresaExtinta(res, e)) return;
+  const b = transferirSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const config = await carregarRegras(cid);
+  const cfg = config.config.financeiro;
+  const casas = cfg.casasDecimais;
+
+  const [origem, destino] = await Promise.all([
+    db.select().from(financialAccounts).where(eq(financialAccounts.id, b.data.origemAccountId)).limit(1),
+    db.select().from(financialAccounts).where(eq(financialAccounts.id, b.data.destinoAccountId)).limit(1),
+  ]).then(([o, d]) => [o[0], d[0]] as const);
+  if (!origem || !destino) { erro(res, 404, { erro: "Conta não encontrada" }); return; }
+  if (origem.campaignId !== cid || destino.campaignId !== cid) {
+    erro(res, 400, { erro: "Conta fora da campanha" }); return;
+  }
+  if (origem.id === destino.id) { erro(res, 400, { erro: "Origem e destino iguais" }); return; }
+  const envolveEmpresa = origem.companyId === e.id || destino.companyId === e.id;
+  if (!envolveEmpresa) { erro(res, 400, { erro: "Transferência deve envolver conta desta empresa" }); return; }
+  if (origem.currency !== destino.currency) {
+    erro(res, 400, { erro: "Moedas diferentes — conversão entre contas ainda não suportada" }); return;
+  }
+
+  const cents = Math.round(b.data.valor * 10 ** casas);
+  if (cents <= 0) { erro(res, 400, { erro: "Valor inválido" }); return; }
+  const requestId = b.data.requestId;
+  const agora = new Date();
+  let saldoInsuficiente = false;
+
+  try {
+    db.transaction((tx) => {
+      const [o, d] = [
+        tx.select().from(financialAccounts).where(eq(financialAccounts.id, origem.id)).limit(1).get(),
+        tx.select().from(financialAccounts).where(eq(financialAccounts.id, destino.id)).limit(1).get(),
+      ];
+      if (!o || !d) throw new Error("conta_sumiu");
+      if (o.currency !== d.currency) throw new Error("moedas_divergentes");
+      // Titular único é invariante de aplicação: conta corrompida com
+      // 2+ titulares falha fechado antes de mover saldo (Dono 7290120969 §2).
+      if (!titularUnico(o) || !titularUnico(d)) throw new Error("titular_invalido");
+      // Qualquer empresa titular de qualquer perna extinta bloqueia a
+      // operação — não só a empresa da rota (Dono 7290120969 §1).
+      const companyIds = [...new Set([o.companyId, d.companyId].filter((x): x is string => x !== null))];
+      if (companyIds.length) {
+        const extintas = tx.select({ id: companies.id }).from(companies)
+          .where(and(inArray(companies.id, companyIds), eq(companies.status, "extinto"))).all();
+        if (extintas.length) throw new Error("empresa_extinta");
+      }
+      // Personagem arquivado bloqueia a perna (mesma regra do patrimônio).
+      const charIds = [...new Set([o.characterId, d.characterId].filter((x): x is string => x !== null))];
+      const arquivados = charIds.length ? tx.select({ id: characters.id }).from(characters)
+        .where(and(inArray(characters.id, charIds), eq(characters.status, "arquivado"))).all() : [];
+      if (arquivados.length) throw new Error("personagem_arquivado");
+
+      const novoOrigem = o.balanceCents - cents;
+      const piso = cfg.permitirSaldoNegativo ? -Infinity : -(o.type === "cartao_credito" ? (o.creditLimitCents ?? 0) : 0);
+      if (novoOrigem < piso) { saldoInsuficiente = true; return; }
+      const novoDestino = d.balanceCents + cents;
+      const campos = (c: ContaRow) => ({ characterId: c.characterId, shopId: c.shopId, companyId: c.companyId });
+
+      tx.insert(moneyTransactions).values({
+        id: crypto.randomUUID(), ...campos(o), campaignId: o.campaignId,
+        kind: "transferencia", amount: -cents / 10 ** casas, currency: o.currency, account: o.type,
+        accountId: o.id, amountCents: -cents, balanceBeforeCents: o.balanceCents, balanceAfterCents: novoOrigem,
+        counterparty: d.name, description: b.data.descricao ?? null,
+        requestId: `${requestId}:out`, createdBy: req.usuario!.id, createdAt: agora,
+      }).run();
+      tx.update(financialAccounts).set({ balanceCents: novoOrigem, updatedAt: agora }).where(eq(financialAccounts.id, o.id)).run();
+      tx.insert(moneyTransactions).values({
+        id: crypto.randomUUID(), ...campos(d), campaignId: d.campaignId,
+        kind: "transferencia", amount: cents / 10 ** casas, currency: d.currency, account: d.type,
+        accountId: d.id, amountCents: cents, balanceBeforeCents: d.balanceCents, balanceAfterCents: novoDestino,
+        counterparty: o.name, description: b.data.descricao ?? null,
+        requestId: `${requestId}:in`, createdBy: req.usuario!.id, createdAt: agora,
+      }).run();
+      tx.update(financialAccounts).set({ balanceCents: novoDestino, updatedAt: agora }).where(eq(financialAccounts.id, d.id)).run();
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("UNIQUE")) { erro(res, 409, { erro: "Operação já registrada (requestId duplicado)" }); return; }
+    if (msg.includes("conta_sumiu")) { erro(res, 404, { erro: "Conta não encontrada" }); return; }
+    if (msg.includes("moedas_divergentes")) { erro(res, 400, { erro: "Moedas diferentes" }); return; }
+    if (msg.includes("personagem_arquivado")) { erro(res, 409, { erro: "Personagem arquivado" }); return; }
+    if (msg.includes("titular_invalido")) { erro(res, 409, { erro: "Conta com titular inválido" }); return; }
+    if (msg.includes("empresa_extinta")) { erro(res, 409, { erro: "empresa_extinta" }); return; }
+    throw err;
+  }
+  if (saldoInsuficiente) { erro(res, 400, { erro: "Saldo insuficiente na conta de origem" }); return; }
+  await audit(req, "empresa.financeiro.transferencia", { companyId: e.id, de: origem.id, para: destino.id, cents });
+  res.status(201).json({ ok: true });
+});

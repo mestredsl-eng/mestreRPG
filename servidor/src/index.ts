@@ -37,6 +37,7 @@ import { internetLiveRouter } from "./routes/internet-live.js";
 import { territoriosRouter } from "./routes/territorios.js";
 import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
+import { empresasRouter } from "./routes/empresas.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
 import { npcPautasRouter } from "./routes/npc-pautas.js";
 import { diretorioRouter } from "./routes/diretorio.js";
@@ -150,6 +151,7 @@ app.use("/api/campaigns/:campaignId/internet", internetPublicaRouter);
 app.use("/api/campaigns/:campaignId/territorios", territoriosRouter);
 app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
+app.use("/api/campaigns/:campaignId/companies", empresasRouter);
 app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
 app.use("/api/campaigns/:campaignId/npc", npcPautasRouter);
 // Diretório público de habitantes NPC (TG 7272581748) — projeção
