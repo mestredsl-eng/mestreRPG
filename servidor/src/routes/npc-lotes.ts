@@ -93,7 +93,7 @@ npcLotesRouter.get("/lotes/:loteId", requirePapel("mestre"), async (req, res) =>
 npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req, res) => {
   const body = commitSchema.safeParse(req.body ?? {});
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
-  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos);
+  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos, usuarioId(req));
   if (!r.ok) {
     if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
     if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas") { erroHttp(res, 409, r.codigo); return; }

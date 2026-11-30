@@ -445,6 +445,7 @@ export async function commitarLote(
   cid: string,
   loteId: string,
   limiteBlocos: number = BLOCOS_POR_COMMIT_PADRAO,
+  atorId: string | null = null,
 ): Promise<ResultadoLote<{ lote: LoteSerializado; concluido: boolean; pausado: boolean }>> {
   if (!Number.isInteger(limiteBlocos) || limiteBlocos < 1 || limiteBlocos > BLOCOS_POR_COMMIT_MAX) {
     return { ok: false, codigo: "limite_blocos_invalido" };
@@ -637,7 +638,7 @@ export async function commitarLote(
     await db.update(npcLotes).set({ status: "pausado", updatedAt: new Date() })
       .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
     await db.insert(auditLogs).values({
-      id: crypto.randomUUID(), actorId: null, campaignId: cid, guildId: null,
+      id: crypto.randomUUID(), actorId: atorId, campaignId: cid, guildId: null,
       action: "npc_lote.populacao_teto",
       detail: { loteId: lote.id, teto: tetoAbort?.teto ?? null, populacaoAtual: tetoAbort?.populacaoAtual ?? null },
       createdAt: new Date(),
@@ -663,7 +664,7 @@ export async function commitarLote(
   if (tetoTrunc && final!.status === "pausado") {
     const popFinal = await populacaoNpcAtual(cid);
     await db.insert(auditLogs).values({
-      id: crypto.randomUUID(), actorId: null, campaignId: cid, guildId: null,
+      id: crypto.randomUUID(), actorId: atorId, campaignId: cid, guildId: null,
       action: "npc_lote.populacao_teto",
       detail: { loteId: lote.id, teto: tetoTrunc.teto, populacaoAtual: popFinal, motivo: "bloco_truncado" },
       createdAt: new Date(),
