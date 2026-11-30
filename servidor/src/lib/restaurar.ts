@@ -6,6 +6,7 @@ import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
+  employments, companyManagers,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   users, internetPublicacoes, internetPublicacaoFontes, npcPautas,
   internetAccounts, internetContacts, internetConversations,
@@ -783,6 +784,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // companies antes de shops/financialAccounts/moneyTransactions:
   // shops.companyId e os holders companyId são FK delas (F6a, #411).
   inserir(tx, companies, dados.companies);
+  // F6b (#411): employments/company_managers referenciam companies +
+  // characters/memberships — depois dos pais, antes das filhas de loja.
+  inserir(tx, employments, dados.employments);
+  inserir(tx, companyManagers, dados.companyManagers);
   // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas
   inserir(tx, shops, dados.shops);
   inserir(tx, shopManagers, dados.shopManagers);
@@ -871,6 +876,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(shopOffers, eq(shopOffers.campaignId, campaignId));
     limpar(shopManagers, eq(shopManagers.campaignId, campaignId));
     limpar(shops, eq(shops.campaignId, campaignId));
+    // F6b: filhas de companies/memberships/characters antes dos pais.
+    limpar(employments, eq(employments.campaignId, campaignId));
+    limpar(companyManagers, eq(companyManagers.campaignId, campaignId));
     // companies depois das filhas que a referenciam (shops.companyId,
     // financial_accounts/money_transactions.companyId — F6a).
     limpar(companies, eq(companies.campaignId, campaignId));

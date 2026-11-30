@@ -774,6 +774,57 @@ export const companies = sqliteTable("companies", {
   updatedAt: updatedAt(),
 }, (t) => [index("companies_campaign_idx").on(t.campaignId)]);
 
+// Vínculo empregatício (1.1.3 F6b, #411 — contrato TG 7293371618):
+// molde org_members, domínio PRIVADO — zero civil_registry_events,
+// trilha só em audit_logs. membershipId NULL = funcionário NPC
+// (admissão manual pelo mestre). salaryCents+periodicidade nullables
+// EM CONJUNTO (regra de coerência na camada de app); alteração
+// contratual é prospectiva — F6d consome só ciclos futuros.
+// Desligamento = status 'desligado' + fim, nunca delete físico;
+// readmissão cria NOVO registro (UNIQUE parcial só cobre ativos).
+export const employments = sqliteTable("employments", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  membershipId: text("membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  cargo: text("cargo").notNull(),
+  salaryCents: integer("salary_cents"), // NULL = sem remuneração fixa
+  periodicidade: text("periodicidade"), // semanal|quinzenal|mensal — NULL junto de salaryCents
+  inicio: integer("inicio", { mode: "timestamp_ms" }).notNull(),
+  fim: integer("fim", { mode: "timestamp_ms" }), // NULL = vínculo atual
+  status: text("status").notNull().default("ativo"), // ativo|desligado
+  // Idempotência da admissão (Dono 7294056534 §2): requestId opcional
+  // escopado por (campaignId, companyId) + payloadHash cobrindo
+  // payload+ator — retry idêntico devolve o vínculo gravado; mesma
+  // chave com payload divergente → 409. Padrão xp_lotes.
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("employment_ativo_unico_idx").on(t.companyId, t.characterId)
+    .where(sql`status = 'ativo'`),
+  uniqueIndex("employment_request_idx").on(t.campaignId, t.companyId, t.requestId),
+  index("employments_company_idx").on(t.companyId, t.status),
+  index("employments_character_idx").on(t.characterId),
+]);
+
+// Gestores da empresa (F6b): molde shop_managers. role gestor|proprietario
+// com poderes IDÊNTICOS nesta fatia (contrato §2). Vínculo/remoção
+// exclusivamente pelo mestre — ninguém se autopromove.
+export const companyManagers = sqliteTable("company_managers", {
+  id: id(),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  membershipId: text("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  role: text("role").notNull().default("gestor"), // gestor|proprietario
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("company_manager_unico_idx").on(t.companyId, t.membershipId),
+  index("company_manager_membership_idx").on(t.membershipId),
+]);
+
 // Gestores da loja: memberships (usuários) com papel de gestão. O mestre
 // da campanha sempre tem bypass; gestor é jogador não-mestre explicitamente
 // vinculado à loja.
