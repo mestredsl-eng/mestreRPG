@@ -274,6 +274,12 @@ export const api = {
   revogarConvite: (campaignId: string, invitationId: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${campaignId}/invitations/${invitationId}`, { method: "PATCH", body: JSON.stringify({ action: "revogar" }) }),
 
+  // Relógio lógico de mundo (#411, spec TG 7279270130) — somente mestre
+  obterRelogio: (id: string) =>
+    requisicao<{ mundoAgora: number; acumuladoMs: number; vivo: boolean; revisaoPendente?: number }>(`/campaigns/${id}/relogio`),
+  avancarRelogio: (id: string, dados: { tipo: "proximo_dia" | "periodo"; periodo?: { horas?: number; dias?: number }; comandoId: string }) =>
+    requisicao<{ ok?: boolean; mundoAntes: number; mundoDepois: number; duracaoMs: number; replay?: boolean }>(`/campaigns/${id}/relogio/avancar`, { method: "POST", body: JSON.stringify(dados) }),
+
   // Convites públicos (Etapa 3)
   validarConvite: (codigo: string) =>
     requisicao<{ convite: ConviteInfo }>(`/convites/${encodeURIComponent(codigo)}`),

@@ -13,6 +13,7 @@ import Diario from "./Diario";
 import Historico from "./Historico";
 import Arquivos from "./Arquivos";
 import Orgaos from "./Orgaos";
+import RelogioMundo from "../RelogioMundo";
 import TerritorioPagina from "./Territorio";
 import IconeInterface, { type NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
@@ -281,6 +282,7 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
 
       {aba === "info" && (
         <div role="tabpanel" id="painel-info" aria-labelledby="aba-info">
+        {souMestre && <RelogioMundo campaignId={id} />}
         <section className="cartao">
           {!editando ? (
             <>
