@@ -118,7 +118,7 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
       {/* Protótipo #132 §3 — cabeçalho de página + CTA primário. */}
       <header className="pagina-cabecalho">
         <div>
-          <h1>Campanhas</h1>
+          <h1>Minhas campanhas</h1>
           <p className="pagina-subtitulo">
             {carregando && campanhas.length === 0
               ? "Carregando suas campanhas…"
@@ -131,6 +131,8 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
           <button className="primario" onClick={() => setCriando((v) => !v)}>{criando ? "Fechar" : "Nova campanha"}</button>
         </div>
       </header>
+
+      {erro && !criando && campanhas.length > 0 && <p className="erro" role="alert">{erro}</p>}
 
       {criando && (
         <section className="cartao">

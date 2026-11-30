@@ -10,7 +10,6 @@ export type NomeIconeInterface =
   | "admin"
   | "conta"
   | "sair"
-  | "mais"
   | "informacoes"
   | "mesa"
   | "personagens"
@@ -81,13 +80,6 @@ const desenhos: Record<NomeIconeInterface, ReactNode> = {
     <>
       <path d="M10 17l5-5-5-5M15 12H3" />
       <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
-    </>
-  ),
-  mais: (
-    <>
-      <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
     </>
   ),
   // Abas de campanha (Issue #233) — traço 1.7, cantos arredondados,

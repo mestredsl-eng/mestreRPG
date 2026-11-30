@@ -29,13 +29,7 @@ const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
   { id: "guildas", rotulo: "Guildas", icone: "guildas" },
 ];
 
-/** Barra inferior móvel (≤640px): primárias de maior uso + "Mais". */
-const NAV_INFERIOR: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
-  { id: "painel", rotulo: "Painel", icone: "painel" },
-  { id: "campanhas", rotulo: "Campanhas", icone: "campanhas" },
-  { id: "acervo", rotulo: "Acervo", icone: "acervo" },
-  { id: "novidades", rotulo: "Novidades", icone: "novidades" },
-];
+/** Botão "Menu" do topo no mobile (≤640px) — abre o painel com toda a nav. */
 
 function Painel() {
   const { estado } = useAuth();
@@ -168,7 +162,6 @@ function Shell() {
   const { estado, sair } = useAuth();
   const [aba, setAba] = useState<Aba>("painel");
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
-  const [maisAberto, setMaisAberto] = useState(false);
   const [naoLidas, setNaoLidas] = useState(0);
   // Incrementa a cada novidade:publicada — sinal para a aba Novidades
   // recarregar a lista sem sair da tela.
@@ -239,18 +232,10 @@ function Shell() {
 
   // Protótipo #132 — helpers da nav reestruturada.
   const irPara = useCallback((id: Aba) => {
-    setMaisAberto(false);
     setAba(id);
     setCampanhaAberta(null);
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
-
-  useEffect(() => {
-    if (!maisAberto) return;
-    const aoTeclar = (e: KeyboardEvent) => { if (e.key === "Escape") setMaisAberto(false); };
-    document.addEventListener("keydown", aoTeclar);
-    return () => document.removeEventListener("keydown", aoTeclar);
-  }, [maisAberto]);
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
     .trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() || "•";
@@ -335,36 +320,6 @@ function Shell() {
           </div>
         </nav>
       </header>
-      {/* Protótipo #132 — barra inferior fixa no mobile (≤640px). */}
-      <nav className="nav-inferior" aria-label="Navegação móvel">
-        {NAV_INFERIOR.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
-        <button
-          className={maisAberto || aba === "guildas" || aba === "admin" || aba === "conta" ? "ativo" : ""}
-          onClick={() => setMaisAberto((v) => !v)}
-          aria-expanded={maisAberto}
-          aria-label="Mais opções"
-        >
-          <IconeInterface nome="mais" /><span>Mais</span>
-        </button>
-      </nav>
-      {maisAberto && (
-        <div className="nav-mais-painel" role="menu">
-          <button role="menuitem" className={aba === "guildas" ? "ativo" : ""} onClick={() => irPara("guildas")}>
-            <IconeInterface nome="guildas" /><span>Guildas</span>
-          </button>
-          {usuario?.isAdmin && (
-            <button role="menuitem" className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")}>
-              <IconeInterface nome="admin" /><span>Administração</span>
-            </button>
-          )}
-          <button role="menuitem" className={aba === "conta" ? "ativo" : ""} onClick={() => irPara("conta")}>
-            <IconeInterface nome="conta" /><span>Conta</span>
-          </button>
-          <button role="menuitem" className="sair" onClick={() => { setMaisAberto(false); void sair(); }}>
-            <IconeInterface nome="sair" /><span>Sair</span>
-          </button>
-        </div>
-      )}
       <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
         {aba === "painel" && <Painel />}

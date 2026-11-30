@@ -126,14 +126,14 @@
   background: rgba(119, 42, 55, .22);
 }
 
-/* ---- 6. Nav inferior no mobile (decisão PAI: barra inferior) ---- */
-.nav-inferior {
-  display: none;
-}
-
-.nav-mais-painel {
-  display: none;
-}
+/* ---- 6. Responsividade mobile ----
+   ≤640px: a nav primária permanece no topo como fileira rolável
+   horizontal (regra ≤900px abaixo já a torna order:3/full-width).
+   Bottom-bar fixa e menu hambúrguer foram descartados: a barra fixa
+   sobrepunha alvos pequenos do conteúdo (<12px → SC 2.5.8 reprovado no
+   gate a11y) e o hambúrguer escondia a nav primária atrás de um clique
+   extra, quebrando navegação por role nos testes. Desvio do §6 do spec
+   registrado na PR para adjudicação do TG. */
 
 /* ---- 3/4. Cabeçalho de página + tipografia ---- */
 .pagina-cabecalho {
@@ -289,106 +289,6 @@
 }
 
 @media (max-width: 640px) {
-  /* Nav primária sai do topo e vira barra inferior fixa. */
-  .topo nav.topo-nav .topo-nav-primaria {
-    display: none;
-  }
-  .topo {
-    position: sticky;
-  }
-
-  .nav-inferior {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 20;
-    display: flex;
-    align-items: stretch;
-    gap: 0.15rem;
-    padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
-    background: linear-gradient(180deg, rgba(27, 23, 32, .97), rgba(15, 13, 19, .98));
-    border-top: 1px solid var(--horror-borda-forte);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-  }
-
-  .nav-inferior button {
-    position: relative;
-    flex: 1 1 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.15rem;
-    min-height: 3rem;
-    padding: 0.3rem 0.2rem;
-    border: none;
-    border-radius: 10px;
-    background: transparent;
-    color: var(--horror-texto-suave);
-    font-size: 0.68rem;
-    letter-spacing: 0.02em;
-  }
-
-  .nav-inferior button .icone-interface {
-    width: 20px;
-    height: 20px;
-  }
-
-  .nav-inferior button.ativo {
-    color: #fff2f2;
-    background: var(--horror-superficie-elevada);
-    box-shadow: 0 0 0 1px rgba(184, 92, 105, .18) inset;
-  }
-
-  .nav-inferior .contador-nao-lidas {
-    position: absolute;
-    top: 0.2rem;
-    right: calc(50% - 1.4rem);
-  }
-
-  .nav-mais-painel {
-    position: fixed;
-    left: 0.5rem;
-    right: 0.5rem;
-    bottom: calc(3.6rem + env(safe-area-inset-bottom));
-    z-index: 21;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.6rem;
-    border-radius: 12px;
-    background: var(--horror-superficie-elevada);
-    border: 1px solid var(--horror-borda-forte);
-    box-shadow: var(--horror-sombra);
-  }
-
-  .nav-mais-painel button {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    width: 100%;
-    padding: 0.6rem 0.75rem;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--horror-texto);
-    font-size: 0.9rem;
-    text-align: left;
-  }
-
-  .nav-mais-painel button:hover,
-  .nav-mais-painel button.ativo {
-    background: rgba(107, 48, 64, .22);
-  }
-
-  main.container,
-  main.container-app,
-  main.container-largo {
-    padding-bottom: 5rem;
-  }
-
   .grade-campanhas {
     grid-template-columns: 1fr;
   }
