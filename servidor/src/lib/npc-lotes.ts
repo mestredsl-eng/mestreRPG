@@ -29,6 +29,7 @@ import {
   territories,
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
+import { mundoVivoAtivo, mundoVivoAtivoNaTx } from "./mundo-vivo.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
 import { gerarFichaNpc } from "./npc-ficha.js";
@@ -399,6 +400,10 @@ export async function commitarLote(
   if (lote.status === "concluido" || lote.status === "cancelado" || lote.status === "preparando") {
     return { ok: false, codigo: "transicao_invalida" };
   }
+  // Mundo Vivo (Dono 7269631131 / TG 7269851733): lote é simulação do
+  // mundo — sem campanha 'andamento' + mesa 'ativa' o commit não
+  // avança; retomada segue do cursor persistido, sem catch-up.
+  if (!(await mundoVivoAtivo(cid))) return { ok: false, codigo: "mundo_inativo" };
   const membershipId = await membershipParaNpc(cid, lote.criadoPor);
   if (!membershipId) return { ok: false, codigo: "sem_membership" };
 
@@ -454,6 +459,11 @@ export async function commitarLote(
         if (!loteTx || loteTx.status === "cancelado" || loteTx.status === "concluido") {
           throw new LoteAbortado(loteTx?.status ?? "ausente");
         }
+        // Congelamento no meio do commit (campanha pausada / mesa
+        // encerrada entre blocos): aborta sem escrever NPC novo; o
+        // lote vai a 'pausado' e retoma do cursor quando o mundo
+        // reativar — nunca compensa o tempo parado.
+        if (!mundoVivoAtivoNaTx(tx, cid)) throw new LoteAbortado("mundo_inativo");
         // seleção de pendentes DENTRO da tx — worker concorrente que já
         // commitou enxerga o estado novo e não duplica inserts
         const itens = tx.select().from(npcLoteItens)

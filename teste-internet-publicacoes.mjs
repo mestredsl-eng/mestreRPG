@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -103,6 +103,9 @@ try {
   });
   const campId = C.campId;
   fixtureGate(BANCO, campId);
+  // liquidação de patrocínio (sweep + lazy) exige Mundo Vivo ativo
+  // (Dono 7269631131): 'andamento' + mesa 'ativa'
+  await ativarMundoVivo(BASE, C.cookieMestre, campId);
   const charJ1 = C.novoPersonagem(C.jogadores.j1.membershipId, "Ada Foca", { comp: 1, prof: "jornalista" });
   const charJ2 = C.novoPersonagem(C.jogadores.j2.membershipId, "Beto Foca", { comp: 1, prof: "medico" });
   const charJ3 = C.novoPersonagem(C.jogadores.j3.membershipId, "Cida Foca", { comp: 1, prof: "medico" });

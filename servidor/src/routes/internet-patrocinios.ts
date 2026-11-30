@@ -50,6 +50,7 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { titularDePersonagemNaTx, type Tx } from "../lib/titularidade.js";
+import { mundoVivoAtivo } from "../lib/mundo-vivo.js";
 
 const db = getDb();
 export const internetPatrociniosRouter = Router({ mergeParams: true });
@@ -301,9 +302,21 @@ export async function processarLiquidacoesPendentes(): Promise<number> {
   const agora = new Date();
   const pendentes = await db.select().from(internetPatrocinios)
     .where(eq(internetPatrocinios.estado, "aceito"));
+  // Mundo Vivo (Dono 7269631131 / TG 7269851733): liquidação move
+  // recursos do mundo — campanha fora de 'andamento' ou sem mesa
+  // ativa congela o sweep; os acordos seguem 'aceito' e liquidam na
+  // retomada (estado persistido, sem catch-up). Checagem por campanha,
+  // uma vez por sweep.
+  const campanhasVivas = new Map<string, boolean>();
+  const ehViva = async (cid: string) => {
+    let v = campanhasVivas.get(cid);
+    if (v === undefined) { v = await mundoVivoAtivo(cid); campanhasVivas.set(cid, v); }
+    return v;
+  };
   const campanhas = new Set<string>();
   for (const a of pendentes) {
     if (!condicaoSatisfeita(a, agora)) continue;
+    if (!(await ehViva(a.campaignId))) continue;
     try {
       const resultado = db.transaction((tx): boolean => {
         const [fresco] = tx.select().from(internetPatrocinios)
@@ -453,11 +466,14 @@ internetPatrociniosRouter.get("/patrocinios", async (req, res) => {
     ))
     .orderBy(desc(internetPatrocinios.createdAt)).limit(100);
   // Lazy settlement: acordos aceitos com condição satisfeita tentam
-  // liquidar aqui (leitura dos envolvidos dispara o gatilho).
+  // liquidar aqui (leitura dos envolvidos dispara o gatilho) — mas só
+  // com o Mundo Vivo ativo (Dono 7269631131): mundo congelado não
+  // avança nem por leitura; o acordo liquidará na retomada.
+  const mundoOk = await mundoVivoAtivo(cid);
   const acordos = [];
   for (const a of lista) {
     let atual = a;
-    if (a.estado === "aceito" && condicaoSatisfeita(a, agora)) {
+    if (mundoOk && a.estado === "aceito" && condicaoSatisfeita(a, agora)) {
       try {
         db.transaction((tx) => { liquidarAcordoTx(tx, a, req.usuario!.id, cid, new Date()); });
         const [depois] = await db.select().from(internetPatrocinios)
@@ -483,7 +499,8 @@ internetPatrociniosRouter.get("/patrocinios/:id", async (req, res) => {
   const ids = await personagemIdsDoUsuario(cid, req.usuario!.id);
   if (!acordoDasPartes(acordo, ids)) { erroHttp(res, 404, "Acordo não encontrado"); return; }
   let atual = acordo;
-  if (acordo.estado === "aceito" && condicaoSatisfeita(acordo, new Date())) {
+  // Mesmo gate do sweep/lista: mundo congelado não liquida por leitura.
+  if (acordo.estado === "aceito" && condicaoSatisfeita(acordo, new Date()) && await mundoVivoAtivo(cid)) {
     try {
       db.transaction((tx) => { liquidarAcordoTx(tx, acordo, req.usuario!.id, cid, new Date()); });
       const [depois] = await db.select().from(internetPatrocinios)
