@@ -528,6 +528,29 @@ describe("T4 — integridade do backup: manifesto × inventário real", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("banco com órfão de FK (inconsistência lógica) → rejeita na validação (H1)", () => {
+    const dir = fixtureBackup("fkorfao");
+    const dbPath = join(dir, "mestre-rpg.db");
+    // Fixture idêntica à auditoria INTER #455: FK desligada na escrita,
+    // filho sem pai — integrity_check passa, foreign_key_check falha.
+    const db = new Database(dbPath);
+    db.pragma("foreign_keys = OFF");
+    db.exec("create table pai (id text primary key)");
+    db.exec("create table filho (id text primary key, pai_id text references pai(id))");
+    db.exec("insert into filho (id, pai_id) values ('f1', 'inexistente')");
+    db.close();
+    // manifesto DEPOIS da adulteração: hash/tamanho conferem — só a
+    // prova de FKs pode rejeitar (reproduz backup "íntegro" porém órfão).
+    gerarManifestoBackup(dir);
+    const v = validarBackup(dir);
+    assert.equal(v.ok, false, `órfão de FK deveria rejeitar: ${v.problemas.join("; ")}`);
+    assert.ok(
+      v.problemas.some((p) => p.includes("foreign_key_check")),
+      `problema de FK ausente: ${v.problemas.join("; ")}`,
+    );
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("manifesto v2 sem manifestoVersao → não pode cair no legado", () => {
     const dir = fixtureBackup("v2semversao");
     const man = lerMan(dir);
