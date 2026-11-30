@@ -173,16 +173,7 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
             <section
               key={c.id}
               className="cartao cartao-campanha cartao-campanha-imersivo"
-              role="button"
-              tabIndex={0}
-              aria-label={`Abrir campanha ${c.name}`}
               onClick={() => aoAbrir(c.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  aoAbrir(c.id);
-                }
-              }}
             >
               <img
                 className="cartao-campanha-fundo"
@@ -199,7 +190,15 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
                 {c.guildNome && <span className="badge">Guilda: {c.guildNome}</span>}
               </div>
               <div className="cartao-campanha-conteudo">
-              <h3 className="cartao-campanha-nome">{c.name}</h3>
+              <h3 className="cartao-campanha-nome">
+                <button
+                  type="button"
+                  className="cartao-campanha-link"
+                  onClick={(e) => { e.stopPropagation(); aoAbrir(c.id); }}
+                >
+                  {c.name}
+                </button>
+              </h3>
               {c.system && <p className="sistema">{c.system}</p>}
               <p className="campanha-meta">
                 {dataAtualizacao(c.updatedAt) && `Atualizada em ${dataAtualizacao(c.updatedAt)}`}

@@ -301,24 +301,24 @@ function Shell() {
           <div className="topo-nav-primaria topo-grupo">
             {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
           </div>
-          <div className="topo-nav-util topo-grupo">
-            {usuario?.isAdmin && (
-              <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")}>
-                <IconeInterface nome="admin" /><span>Administração</span>
-              </button>
-            )}
-            <button
-              className={`conta-avatar${aba === "conta" ? " ativo" : ""}`}
-              onClick={() => irPara("conta")}
-              aria-label="Conta"
-              title="Conta"
-            >
-              <span className="avatar-iniciais" aria-hidden="true">{iniciaisConta}</span>
-              <span className="conta-rotulo">Conta</span>
-            </button>
-            <button className="sair" onClick={() => void sair()}><IconeInterface nome="sair" /><span>Sair</span></button>
-          </div>
         </nav>
+        <div className="topo-nav-util topo-grupo">
+          {usuario?.isAdmin && (
+            <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")} aria-label="Administração">
+              <IconeInterface nome="admin" /><span>Administração</span>
+            </button>
+          )}
+          <button
+            className={`conta-avatar${aba === "conta" ? " ativo" : ""}`}
+            onClick={() => irPara("conta")}
+            aria-label="Conta"
+            title="Conta"
+          >
+            <span className="avatar-iniciais" aria-hidden="true">{iniciaisConta}</span>
+            <span className="conta-rotulo">Conta</span>
+          </button>
+          <button className="sair" onClick={() => void sair()} aria-label="Sair"><IconeInterface nome="sair" /><span>Sair</span></button>
+        </div>
       </header>
       <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
