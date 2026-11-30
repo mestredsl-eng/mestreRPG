@@ -374,7 +374,10 @@ try {
   r = await R("GET", `/orgaos/${orgaoZ}`, { cookie: j2.cookie });
   t("detalhe não-membro: podeVerHistorico=false", r.json.podeVerHistorico === false, JSON.stringify(r.json).slice(0, 160));
   const memPub = (r.json.membros ?? [])[0] ?? {};
-  t("membro público sem membershipId/id", !("membershipId" in memPub) && !("id" in memPub) && !!memPub.characterId && !!memPub.nome, JSON.stringify(Object.keys(memPub)));
+  // minimização (Dono 7264519978): characterId também fora da projeção pública
+  t("membro público sem membershipId/id/characterId",
+    !("membershipId" in memPub) && !("id" in memPub) && !("characterId" in memPub) && !!memPub.nome,
+    JSON.stringify(Object.keys(memPub)));
   // P2: nome público canônico — charJ1 tem civil ativo c/ nomeSocial "Cid"
   t("membro público usa nome canônico (nomeSocial civil)", memPub.nome === "Cid", `nome=${memPub.nome}`);
   t("órgão público sem 'data' no detalhe", !("data" in (r.json.orgao ?? {})), JSON.stringify(Object.keys(r.json.orgao ?? {})));
@@ -536,13 +539,20 @@ try {
 
     r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: j1.cookie });
     t("S2: jogador lê diretório do órgão", r.status === 200, String(r.status));
-    const visiveisPub = new Set((r.json.membros ?? []).map((m) => m.characterId));
+    const nomesPub = new Set((r.json.membros ?? []).map((m) => m.nome));
     for (const st of ["rascunho", "aguardando_aprovacao", "devolvida", "bloqueada", "arquivado"]) {
-      t(`S2: NPC '${st}' oculto do não-mestre`, !visiveisPub.has(ids[st]), `status=${st}`);
+      t(`S2: NPC '${st}' oculto do não-mestre`, !nomesPub.has(`Npc ${st}`), `status=${st}`);
     }
-    t("S2: NPC 'aprovada' visível ao não-mestre", visiveisPub.has(ids.aprovada));
-    t("S2: NPC 'reaberta' visível ao não-mestre", visiveisPub.has(ids.reaberta));
-    t("S2/S3: mandato inicio futuro oculto da projeção pública", !visiveisPub.has(charFut));
+    t("S2: NPC 'aprovada' visível ao não-mestre", nomesPub.has("Npc aprovada"));
+    t("S2: NPC 'reaberta' visível ao não-mestre", nomesPub.has("Npc reaberta"));
+    t("S2/S3: mandato inicio futuro oculto da projeção pública", !nomesPub.has("Npc Futuro"));
+    // Dono 7264519978: projeção pública sem characterId e sem as linhas
+    // corrompidas — exatamente os 2 ocupantes legítimos visíveis.
+    t("projeção pública: nenhum membro expõe characterId",
+      (r.json.membros ?? []).every((m) => !("characterId" in m)),
+      JSON.stringify((r.json.membros ?? [])[0]).slice(0, 160));
+    t("isolamento+S2: projeção pública = só os 2 ocupantes legítimos",
+      (r.json.membros ?? []).length === 2, JSON.stringify([...nomesPub]));
     r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: cookieMestre });
     const visiveisMestre = new Set((r.json.membros ?? []).map((m) => m.characterId));
     t("S2: mestre vê TODOS os status (administração)", statusNpc.every((st) => visiveisMestre.has(ids[st])) && visiveisMestre.has(charFut),
@@ -562,18 +572,53 @@ try {
     dbIso.prepare("insert into org_members (id,campaign_id,organ_id,character_id,membership_id,cargo,inicio,fim,status,created_at,updated_at) values (?,?,?,?,NULL,'substituto',?,NULL,'ativo',?,?)")
       .run(crypto.randomUUID(), campId, orgaoS2, charCamp2, agoraI, agoraI, agoraI);
     dbIso.close();
-    for (const [quem, cookie] of [["mestre", cookieMestre], ["jogador", j1.cookie]]) {
-      r = await R("GET", `/orgaos/${orgaoS2}`, { cookie });
-      const chars = new Set((r.json.membros ?? []).map((m) => m.characterId));
-      t(`isolamento: org_members.campaignId divergente oculto (${quem})`, !chars.has(charJ1), `n=${chars.size}`);
-      t(`isolamento: characterId de outra campanha oculto (${quem})`, !chars.has(charCamp2), `n=${chars.size}`);
-    }
+    // Mestre: characterId segue íntegro (auditoria/administração).
+    r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: cookieMestre });
+    const charsMest = new Set((r.json.membros ?? []).map((m) => m.characterId));
+    t("isolamento: org_members.campaignId divergente oculto (mestre)", !charsMest.has(charJ1), `n=${charsMest.size}`);
+    t("isolamento: characterId de outra campanha oculto (mestre)", !charsMest.has(charCamp2), `n=${charsMest.size}`);
+    // Jogador: sem characterId — as mesmas linhas corrompidas não podem
+    // aparecer; a prova de contagem acima (exatamente 2) já as cobre.
+    r = await R("GET", `/orgaos/${orgaoS2}`, { cookie: j1.cookie });
+    t("isolamento: projeção pública segue com 2 ocupantes após linhas corrompidas",
+      (r.json.membros ?? []).length === 2, JSON.stringify((r.json.membros ?? []).map((m) => m.nome)));
     // limpeza do fixture corrompido — o validador de restore (corretamente)
     // rejeita domínio civil inconsistente; as linhas já provaram o vetor.
     const dbIsoClean = abrirDb(BANCO);
     dbIsoClean.prepare("delete from org_members where organ_id=? and character_id in (?,?)").run(orgaoS2, charJ1, charCamp2);
     dbIsoClean.prepare("delete from characters where id=?").run(charCamp2);
     dbIsoClean.close();
+  }
+
+  // (c2) Dono 7264519978 — ocupantes paginados por keyset: limite
+  // reduzido + cursor cobrem todos sem duplicata/lacuna; a rota
+  // /membros devolve as páginas seguintes com a mesma projeção.
+  {
+    r = await R("GET", `/orgaos/${orgaoId}?limite=1`, { cookie: cookieMestre });
+    t("paginação: limite=1 devolve 1 membro + cursor", r.status === 200 && (r.json.membros ?? []).length === 1 && typeof r.json.membrosCursor === "string", JSON.stringify(r.json).slice(0, 160));
+    const todos = [...(r.json.membros ?? [])];
+    let cur = r.json.membrosCursor, paginas = 1, guardaLoop = 0;
+    while (cur && guardaLoop++ < 50) {
+      r = await R("GET", `/orgaos/${orgaoId}/membros?cursor=${encodeURIComponent(cur)}&limite=1`, { cookie: cookieMestre });
+      t(`paginação: página ${paginas + 1} ok`, r.status === 200 && Array.isArray(r.json.membros), `${r.status}`);
+      todos.push(...(r.json.membros ?? []));
+      cur = r.json.nextCursor;
+      paginas++;
+    }
+    const idsVistos = new Set(todos.map((m) => m.id));
+    t("paginação: todas as páginas sem duplicata (id único)", idsVistos.size === todos.length, `n=${todos.length}`);
+    r = await R("GET", `/orgaos/${orgaoId}?limite=500`, { cookie: cookieMestre });
+    const idsFull = new Set((r.json.membros ?? []).map((m) => m.id));
+    t("paginação: união das páginas = conjunto completo sem perda",
+      idsVistos.size === idsFull.size && [...idsVistos].every((id) => idsFull.has(id)),
+      `paginas=${idsVistos.size} full=${idsFull.size}`);
+    // não-mestre também pagina, sem characterId em nenhuma página
+    r = await R("GET", `/orgaos/${orgaoId}?limite=1`, { cookie: j1.cookie });
+    const pub1 = r.json.membros ?? [];
+    t("paginação pública: sem characterId", pub1.every((m) => !("characterId" in m)));
+    r = await R("GET", `/orgaos/${orgaoId}/membros?cursor=${encodeURIComponent(r.json.membrosCursor ?? "")}&limite=1`, { cookie: j1.cookie });
+    t("paginação pública: rota /membros responde", r.status === 200 && Array.isArray(r.json.membros), `${r.status}`);
+    t("cursor inválido → 400", (await R("GET", `/orgaos/${orgaoId}/membros?cursor=!!!`, { cookie: j1.cookie })).status === 400);
   }
 
   // (d) Dono 7261812009 — schema estrito da sucessão: campo desconhecido
