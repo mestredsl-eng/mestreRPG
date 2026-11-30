@@ -202,6 +202,19 @@ function conectarRegistrado(cookie) {
 }
 const pronto = (s) => new Promise((res, rej) => { s.on("connect", res); s.on("connect_error", rej); });
 const emitirCb = (s, ev, payload) => new Promise((res) => s.emit(ev, payload, res));
+// O ACK do emitirCb resolve no canal do emissor e NÃO ordena a entrega
+// do broadcast nos canais dos demais sockets (conexões distintas —
+// flake CI skillRef): asserts de evento esperam o item aparecer no
+// array local em vez de ler sincronamente. Último match preserva a
+// semântica dos antigos `.filter(...).pop()`.
+const esperarItem = async (lista, pred, timeoutMs = 5000) => {
+  const limite = Date.now() + timeoutMs;
+  for (;;) {
+    const ev = lista.filter(pred).pop();
+    if (ev || Date.now() > limite) return ev;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
 const esperar = (s, ev, timeout = 8000, pred) => new Promise((resolve, reject) => {
   const h = (d) => { if (pred && !pred(d)) return; clearTimeout(t); s.off(ev, h); resolve(d); };
   const t = setTimeout(() => { s.off(ev, h); reject(new Error(`timeout ${ev}`)); }, timeout);
@@ -412,7 +425,7 @@ try {
   });
   t("mestre cria desafio pela ficha", r1?.ok === true, JSON.stringify(r1));
   const id1 = r1?.id;
-  const ev1 = evJ1.teste.find((x) => x.id === id1);
+  const ev1 = await esperarItem(evJ1.teste, (x) => x.id === id1);
   t("pool = 5 positivos do campo persistido", ev1?.pool?.positivos === 5, JSON.stringify(ev1?.pool));
   t("adulteração ignorada: sempre D10", ev1?.pool?.dadosLados === 10 && ev1?.dados?.lados === 10, JSON.stringify(ev1?.pool));
   t("count adulterado não altera pool", ev1?.dados?.count === 5, JSON.stringify(ev1?.dados));
@@ -426,7 +439,7 @@ try {
     dadosLados: 10, malus: 2, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
   const id2 = r2?.id;
-  const ev2 = evJ1.teste.find((x) => x.id === id2);
+  const ev2 = await esperarItem(evJ1.teste, (x) => x.id === id2);
   t("Medicina=3 -> 3 positivos", ev2?.pool?.positivos === 3, JSON.stringify(ev2?.pool));
   t("penalidade 2 -> 1 efetivo", ev2?.pool?.negativos === 2 && ev2?.dados?.count === 1, JSON.stringify(ev2?.pool));
 
@@ -443,7 +456,7 @@ try {
     sessionId: sid, characterId: pjId, campoId: "carisma", rotulo: "Carisma",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evL = evJ1.teste.filter((x) => x.id === rLivre?.id).pop();
+  const evL = await esperarItem(evJ1.teste, (x) => x.id === rLivre?.id);
   t("campo livre com usadoEmTestes elegível (carisma=2)", rLivre?.ok === true && evL?.pool?.positivos === 2, JSON.stringify(evL?.pool));
 
   sec("fixture Fernandinho — formato real publicado");
@@ -452,14 +465,14 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "forca",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evFor = evJ1.teste.find((x) => x.id === rFor?.id);
+  const evFor = await esperarItem(evJ1.teste, (x) => x.id === rFor?.id);
   t("Fernandinho: Força (atributo sem flag) elegível, 3 positivos",
     rFor?.ok === true && evFor?.pool?.positivos === 3, JSON.stringify(rFor) + " " + JSON.stringify(evFor?.pool));
   const rCompF = await emitirCb(sockM, "mesa:teste:pedir", {
     sessionId: sid, characterId: pj3Id, campoId: "computador_fern",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evCompF = evJ1.teste.find((x) => x.id === rCompF?.id);
+  const evCompF = await esperarItem(evJ1.teste, (x) => x.id === rCompF?.id);
   t("Fernandinho: Conhecimento Computador=5 -> 5 positivos D10",
     rCompF?.ok === true && evCompF?.pool?.positivos === 5 && evCompF?.pool?.dadosLados === 10, JSON.stringify(evCompF?.pool));
   const rSel = await emitirCb(sockM, "mesa:teste:pedir", {
@@ -474,7 +487,7 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "conhecimentos", elementoKey: "computador",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evElComp = evJ1.teste.find((x) => x.id === rElComp?.id);
+  const evElComp = await esperarItem(evJ1.teste, (x) => x.id === rElComp?.id);
   t("Fernandinho: elemento Conhecimento/Computador nível 5 -> 5 positivos",
     rElComp?.ok === true && evElComp?.pool?.positivos === 5 && evElComp?.pool?.dadosLados === 10,
     JSON.stringify(rElComp) + " " + JSON.stringify(evElComp?.pool));
@@ -492,7 +505,7 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "conhecimentos", elementoKey: "medicina", malus: 2,
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evElMed = evJ1.teste.find((x) => x.id === rElMed?.id);
+  const evElMed = await esperarItem(evJ1.teste, (x) => x.id === rElMed?.id);
   t("Fernandinho: Medicina nível 3 − malus 2 -> 1 efetivo",
     rElMed?.ok === true && evElMed?.pool?.positivos === 3 && evElMed?.pool?.negativos === 2 && evElMed?.dados?.count === 1,
     JSON.stringify(evElMed?.pool));
@@ -512,7 +525,7 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "talentos", elementoKey: "Liderança",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evElTal = evJ1.teste.find((x) => x.id === rElTalento?.id);
+  const evElTal = await esperarItem(evJ1.teste, (x) => x.id === rElTalento?.id);
   t("Fernandinho: Talento 'Liderança' nível 4 elegível via fallback",
     rElTalento?.ok === true && evElTal?.pool?.positivos === 4, JSON.stringify(evElTal?.pool));
 
@@ -523,7 +536,7 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "talentos", elementoKey: " Espionagem",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evEsp = evJ1.teste.find((x) => x.id === rEsp?.id);
+  const evEsp = await esperarItem(evJ1.teste, (x) => x.id === rEsp?.id);
   t("elemento com espaço inicial: chave exata aceita, nível 3 -> 3 positivos",
     rEsp?.ok === true && evEsp?.pool?.positivos === 3, JSON.stringify(rEsp) + " " + JSON.stringify(evEsp?.pool));
   const rowEsp = rEsp?.id ? comDb(BANCO, (db) => db.prepare("select skill_ref from tests where id=?").get(rEsp.id)) : null;
@@ -541,7 +554,7 @@ try {
     sessionId: sid, characterId: pj3Id, campoId: "talentos", elementoKey: "Negociação ",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evNeg = evJ1.teste.find((x) => x.id === rNeg?.id);
+  const evNeg = await esperarItem(evJ1.teste, (x) => x.id === rNeg?.id);
   t("elemento com espaço final: chave exata aceita, nível 2 -> 2 positivos",
     rNeg?.ok === true && evNeg?.pool?.positivos === 2, JSON.stringify(rNeg) + " " + JSON.stringify(evNeg?.pool));
   const rNegAparada = await emitirCb(sockM, "mesa:teste:pedir", {
@@ -577,7 +590,7 @@ try {
     sessionId: sid, characterId: pj4Id, campoId: "computador",
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
-  const evPj4 = evJ2.teste.find((x) => x.id === rPj4?.id);
+  const evPj4 = await esperarItem(evJ2.teste, (x) => x.id === rPj4?.id);
   t("jogador2 recebe o desafio do próprio personagem (Computador=3)",
     rPj4?.ok === true && !!evPj4 && evPj4.pool?.positivos === 3, JSON.stringify(evPj4?.pool));
   // jogador1 (não-dono, não-mestre) não pode rolar o teste do pj4
@@ -610,7 +623,7 @@ try {
     dadosLados: 10, requestId: "df-" + crypto.randomUUID().slice(0, 8),
   });
   t("desafio com rótulo forjado aceito (campo válido)", rForjado?.ok === true, JSON.stringify(rForjado));
-  const evF = evJ1.teste.find((x) => x.id === rForjado?.id);
+  const evF = await esperarItem(evJ1.teste, (x) => x.id === rForjado?.id);
   t("rótulo exibido = label real do campo, não o forjado",
     evF?.rotulo === "Medicina", `rotulo=${JSON.stringify(evF?.rotulo)}`);
   const rowF = rForjado?.id ? comDb(BANCO, (db) => db.prepare("select skill_ref from tests where id=?").get(rForjado.id)) : null;
@@ -639,9 +652,9 @@ try {
     skillSk && Object.keys(skillSk).every((k) => CHAVES_SKILLREF_OK.has(k))
       && !Object.values(skillSk).some((v) => typeof v === "string" && v.includes("FORJADO")),
     JSON.stringify(skillSk));
-  const evSkJ = evJ1.teste.find((x) => x.id === rSk?.id);
-  const evSkM = evM.teste.find((x) => x.id === rSk?.id);
-  const evSkJ2 = evJ2.teste.find((x) => x.id === rSk?.id);
+  const evSkJ = await esperarItem(evJ1.teste, (x) => x.id === rSk?.id);
+  const evSkM = await esperarItem(evM.teste, (x) => x.id === rSk?.id);
+  const evSkJ2 = await esperarItem(evJ2.teste, (x) => x.id === rSk?.id);
   t("evento do jogador traz skillRef autoritativo",
     evSkJ?.skillRef?.campoId === "medicina" && evSkJ?.skillRef?.rotulo === "Medicina", JSON.stringify(evSkJ?.skillRef));
   t("evento do mestre traz a mesma referência",
@@ -689,9 +702,9 @@ try {
   t("resposta D10: 5 lançados, mín 6", roll?.d10?.lancados === 5 && roll?.d10?.minimo === 6, JSON.stringify(roll?.d10));
   const esp = (roll?.dados ?? []).filter((v) => v >= 6).length;
   t("sucessos/falhas corretos", roll?.d10?.sucessos === esp && roll?.d10?.falhas === 5 - esp, JSON.stringify(roll?.d10));
-  const rolM = evM.rolagem.find((x) => x.testId === id1);
+  const rolM = await esperarItem(evM.rolagem, (x) => x.testId === id1);
   t("mestre vê rolagem com d10", !!rolM && rolM.d10?.lancados === 5, JSON.stringify(rolM?.d10));
-  const rolJ1 = evJ1.rolagem.find((x) => x.testId === id1);
+  const rolJ1 = await esperarItem(evJ1.rolagem, (x) => x.testId === id1);
   t("dono vê rolagem com d10", !!rolJ1 && rolJ1.d10 != null);
 
   sec("visibilidade");
@@ -844,7 +857,7 @@ try {
   t("UI. pool do elemento: 5 positivos", metaF.some((m) => /5\s*positivo/.test(m)), metaF.join(" | "));
   await form.locator('button[type="submit"]').click();
   await pM.waitForTimeout(900);
-  const evFern = evJ1.teste.filter((x) => x.skillRef?.elementoKey === "computador" && x.skillRef?.campoId === "conhecimentos").pop();
+  const evFern = await esperarItem(evJ1.teste, (x) => x.skillRef?.elementoKey === "computador" && x.skillRef?.campoId === "conhecimentos");
   t("UI. jogador recebe desafio do elemento com 5 positivos",
     !!evFern && evFern.pool?.positivos === 5 && evFern.pool?.dadosLados === 10, JSON.stringify(evFern?.pool));
   const cardFern = pJ.locator(".teste-card", { hasText: "Computador" }).filter({ hasText: "5d10 positivos" }).last();
