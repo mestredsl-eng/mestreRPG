@@ -27,6 +27,7 @@ const ROTULO_ACAO: Record<string, string> = {
   "orgao.nomear": "Nomeação",
   "orgao.exonerar": "Exoneração",
   "orgao.sucessao": "Sucessão",
+  "orgao.perder_sede": "Perdeu sede territorial",
 };
 
 function fmtData(ms: number | string) {

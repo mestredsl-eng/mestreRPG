@@ -2,12 +2,12 @@
 // hierárquicas por parentId. Mundo da campanha — escrita só mestre;
 // leitura por qualquer membro ativo (diretório).
 import { Router, type Request, type Response } from "express";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { territories } from "../db/schema.js";
+import { characters, publicOrgans, territories } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
-import { registrarEventoCivil, territorioCreateSchema, territorioPatchSchema, territorioSnapshot } from "../lib/civil-organs.js";
+import { orgaoSnapshot, registrarEventoCivil, territorioCreateSchema, territorioPatchSchema, territorioSnapshot } from "../lib/civil-organs.js";
 
 const db = getDb();
 export const territoriosRouter = Router({ mergeParams: true });
@@ -155,9 +155,14 @@ territoriosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
 });
 
 /** DELETE /territorios/:id (mestre, F4 #411): exclusão auditada.
- *  FKs já adjudicadas resolvem: filhos perdem parentId (viram raízes)
- *  e órgãos perdem territoryId (sem sede) — ambos via onDelete set
- *  null. Evento territorio.excluir carrega o `antes` completo. */
+ *  FKs adjudicadas resolvem os efeitos (filhos perdem parentId e
+ *  órgãos perdem territoryId via onDelete set null) — e a adjudicação
+ *  TG 7269128655 exige TRILHA EXPLÍCITA por efeito colateral, tudo na
+ *  mesma tx: `territorio.excluir` do nó (com contadores + NPCs de
+ *  origem), `territorio.rebaixar` por filho direto e
+ *  `orgao.perder_sede` por órgão. Netos não são tocados. `characters.
+ *  data` NUNCA é mutado — `__npc.territorioId` é fato de origem do
+ *  lote, referência histórica que permanece (auditada via npcsOrigem). */
 territoriosRouter.delete("/:id", requirePapel("mestre"), (req, res) => {
   const cid = campanhaId(req);
   try {
@@ -166,12 +171,65 @@ territoriosRouter.delete("/:id", requirePapel("mestre"), (req, res) => {
         .where(and(eq(territories.id, req.params.id), eq(territories.campaignId, cid)))
         .limit(1).all();
       if (!atual) throw Object.assign(new Error("inexistente"), { status: 404 });
+
+      // Dependentes capturados ANTES do delete — o set null das FKs
+      // resolve a mutação; os eventos abaixo registram cada efeito.
+      const filhos = tx.select().from(territories)
+        .where(and(eq(territories.campaignId, cid), eq(territories.parentId, atual.id)))
+        .all();
+      const orgaos = tx.select().from(publicOrgans)
+        .where(and(eq(publicOrgans.campaignId, cid), eq(publicOrgans.territoryId, atual.id)))
+        .all();
+      // NPCs de lote com origem neste território — referência histórica
+      // preservada; a perda de lastro fica auditada (teto defensivo
+      // 10k com flag, TG 7269128655).
+      const npcsRows = tx.select({ id: characters.id }).from(characters)
+        .where(and(
+          eq(characters.campaignId, cid),
+          sql`json_extract(${characters.data}, '$.__npc.territorioId') = ${atual.id}`,
+        ))
+        .limit(10001).all();
+      const npcsOrigem = {
+        count: Math.min(npcsRows.length, 10000),
+        ids: npcsRows.slice(0, 10000).map((r) => r.id),
+        truncado: npcsRows.length > 10000,
+      };
+
       tx.delete(territories).where(eq(territories.id, atual.id)).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
         acao: "territorio.excluir", entidade: "territory", entidadeId: atual.id,
         antes: territorioSnapshot(atual),
+        depois: {
+          filhosRebaixados: filhos.length,
+          orgaosSemSede: orgaos.length,
+          npcsOrigem,
+        },
       });
+      for (const filho of filhos) {
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id,
+          acao: "territorio.rebaixar", entidade: "territory", entidadeId: filho.id,
+          antes: territorioSnapshot(filho),
+          depois: {
+            ...territorioSnapshot({ ...filho, parentId: null }),
+            motivo: "territorio_pai_excluido",
+            paiExcluidoId: atual.id,
+          },
+        });
+      }
+      for (const orgao of orgaos) {
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id,
+          organId: orgao.id,
+          acao: "orgao.perder_sede", entidade: "public_organ", entidadeId: orgao.id,
+          antes: orgaoSnapshot(orgao),
+          depois: {
+            ...orgaoSnapshot({ ...orgao, territoryId: null }),
+            motivo: "territorio_sede_excluido",
+          },
+        });
+      }
     });
   } catch (e) {
     const s = (e as { status?: number }).status;

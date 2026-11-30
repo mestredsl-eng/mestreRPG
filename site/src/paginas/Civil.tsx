@@ -110,6 +110,9 @@ const ROTULO_ACAO: Record<string, string> = {
   "orgao.alterar": "Órgão alterado",
   "territorio.criar": "Território criado",
   "territorio.alterar": "Território alterado",
+  "territorio.excluir": "Território excluído",
+  "territorio.rebaixar": "Território virou raiz",
+  "orgao.perder_sede": "Órgão perdeu sede territorial",
 };
 
 function fmtData(ms: number | string) {
