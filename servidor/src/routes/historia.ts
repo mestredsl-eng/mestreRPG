@@ -82,9 +82,14 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
         .all()
     : [];
   const porId = new Map(eventos.map((e) => [e.id, e]));
+  const mestre = isMestre(req);
 
   res.json({
-    itens: pagina.map((r) => ({
+    // Minimização (Dono 7264512987): não-mestre recebe rótulo/tipo/data
+    // — nunca fonteId/entidadeId/personagemId nem id/entidadeId da
+    // fonte (UUIDs internos não acrescentam história e funcionam como
+    // ponteiros de enumeração). Mestre mantém os ponteiros de auditoria.
+    itens: pagina.map((r) => mestre ? ({
       id: r.id,
       fonteTipo: r.fonteTipo,
       fonteId: r.fonteId,
@@ -97,6 +102,18 @@ historiaRouter.get("/timeline", requirePapel("mestre", "jogador"), (req, res) =>
       visibilidade: r.visibilidade,
       createdAt: r.createdAt,
       fonte: r.fonteTipo === "civil_registry_event" ? (porId.get(r.fonteId) ?? null) : null,
+    }) : ({
+      id: r.id,
+      fonteTipo: r.fonteTipo,
+      entidadeTipo: r.entidadeTipo,
+      tempoMundo: r.tempoMundo,
+      ocorridoEm: r.ocorridoEm,
+      statusCanonico: r.statusCanonico,
+      visibilidade: r.visibilidade,
+      createdAt: r.createdAt,
+      fonte: r.fonteTipo === "civil_registry_event"
+        ? ((e) => e ? { acao: e.acao, entidade: e.entidade, createdAt: e.createdAt } : null)(porId.get(r.fonteId))
+        : null,
     })),
     nextCursor,
   });
