@@ -998,8 +998,15 @@ try {
     t("HTML no corpo → html_nao_permitido", r.ok === false && r.codigo === "html_nao_permitido", JSON.stringify(r));
     r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "# Título proibido", fonteRef: "f1" });
     t("heading fora do subconjunto → heading_fora_do_subconjunto", r.ok === false && r.codigo === "heading_fora_do_subconjunto", JSON.stringify(r));
-    // --- publicação positiva: notícia (jornalista) ---
-    r = await pub({ campaignId: campId, characterId: npcId, titulo: "Boletim NPC FILHO", corpo: "corpo diegetico do boletim", fonteRef: "npc_pauta:filho1" });
+    // --- fonte tipada OBRIGATÓRIA (Dono P1 7264445133 / PR #440) ---
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "corpo", fonteRef: "f1" });
+    t("publicação NPC sem fonte → fonte_obrigatoria", r.ok === false && r.codigo === "fonte_obrigatoria", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "corpo", fonteRef: "f1", fonte: { fonteTipo: "civil_registry_event", fonteId: crypto.randomUUID() } });
+    t("fonte inexistente → fonte_inexistente", r.ok === false && r.codigo === "fonte_inexistente", JSON.stringify(r));
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "T", corpo: "corpo", fonteRef: "f1", fonte: { fonteTipo: "tipo_inventado", fonteId: civilEventoId } });
+    t("fonte_tipo inválido → fonte_tipo_invalido", r.ok === false && r.codigo === "fonte_tipo_invalido", JSON.stringify(r));
+    // --- publicação positiva: notícia (jornalista) com fonte civil pública ---
+    r = await pub({ campaignId: campId, characterId: npcId, titulo: "Boletim NPC FILHO", corpo: "corpo diegetico do boletim", fonteRef: "npc_pauta:filho1", fonte: { fonteTipo: "civil_registry_event", fonteId: civilEventoId } });
     t("NPC jornalista publica notícia interna", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
     pubNpcId = r.ok ? r.publicacaoId : null;
     if (pubNpcId) {
@@ -1010,9 +1017,15 @@ try {
       t("linha: fonteRef persistida verbatim (chave de idempotência do chamador)", String(row?.fonte_ref) === "npc_pauta:filho1", String(row?.fonte_ref));
       const audit = comDb((db) => db.prepare("select actor_id, action from audit_logs where action='internet.publicacao_npc' order by created_at desc limit 1").get());
       t("audit da publicação NPC gravada com actor NULL", audit?.actor_id == null && audit?.action === "internet.publicacao_npc", JSON.stringify(audit));
+      if (tabelaExiste("internet_publicacao_fontes")) {
+        const vinc = comDb((db) => db.prepare("select * from internet_publicacao_fontes where publicacao_id=?").all(pubNpcId));
+        t("vínculo tipado gravado na mesma tx (fonte civil pública)",
+          vinc.some((f) => (f.fonte_tipo ?? f.fonteTipo) === "civil_registry_event" && (f.fonte_id ?? f.fonteId) === civilEventoId),
+          JSON.stringify(vinc).slice(0, 200));
+      }
     }
     // --- publicação positiva: comunicado (vínculo orgao2 'porta-voz') ---
-    r = await pub({ campaignId: campId, characterId: npcId, natureza: "comunicado", titulo: "Comunicado NPC", corpo: "comunicado oficial", fonteRef: "orgao:edital:filho", orgaoId: orgao2 });
+    r = await pub({ campaignId: campId, characterId: npcId, natureza: "comunicado", titulo: "Comunicado NPC", corpo: "comunicado oficial", fonteRef: "orgao:edital:filho", orgaoId: orgao2, fonte: { fonteTipo: "civil_registry_event", fonteId: civilEventoId } });
     t("NPC com mandato publica comunicado", r.ok === true && !!r.publicacaoId, JSON.stringify(r));
     pubComId = r.ok ? r.publicacaoId : null;
     if (pubComId) {
