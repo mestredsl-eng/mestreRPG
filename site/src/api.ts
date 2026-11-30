@@ -351,6 +351,27 @@ export const api = {
   /** Somente mestre: decide se a ficha do NPC fica visível para leitura pelos jogadores. */
   definirNpcVisibilidade: (charId: string, visivel: boolean) =>
     requisicao<{ ok: boolean; visivel: boolean }>(`/characters/${charId}/npc-visibilidade`, { method: "POST", body: JSON.stringify({ visivel }) }),
+  /** Somente mestre: liga/desliga o NPC no diretório público de habitantes
+   *  (flag __npcDiretorio — independente de npc-visibilidade). */
+  definirNpcDiretorio: (charId: string, visivel: boolean) =>
+    requisicao<{ ok: boolean; visivel: boolean }>(`/characters/${charId}/npc-diretorio`, { method: "POST", body: JSON.stringify({ visivel }) }),
+
+  // Lotes de NPCs (#411) — somente mestre; operação em blocos com cursor.
+  listarLotesNpc: (cid: string) =>
+    requisicao<{ lotes: NpcLote[] }>(`/campaigns/${cid}/npc/lotes`),
+  criarLoteNpc: (cid: string, dados: {
+    quantidade: number; perfil: string; perfilVersion?: number;
+    blocoTamanho?: number; seed?: string; requestId: string;
+    diretorioPadrao?: "catalogo" | "todos_publicos" | "todos_privados";
+    escopo?: { territorios?: string[] };
+  }) =>
+    requisicao<{ lote: NpcLote; replay: boolean; previa: unknown }>(`/campaigns/${cid}/npc/lotes`, { method: "POST", body: JSON.stringify(dados) }),
+  commitarLoteNpc: (cid: string, loteId: string, limiteBlocos?: number) =>
+    requisicao<{ lote: NpcLote; concluido: boolean; pausado: boolean }>(`/campaigns/${cid}/npc/lotes/${loteId}/commit`, { method: "POST", body: JSON.stringify(limiteBlocos ? { limiteBlocos } : {}) }),
+  cancelarLoteNpc: (cid: string, loteId: string) =>
+    requisicao<{ lote: NpcLote }>(`/campaigns/${cid}/npc/lotes/${loteId}/cancelar`, { method: "POST" }),
+  obterLoteNpc: (cid: string, loteId: string) =>
+    requisicao<{ lote: NpcLote; itens: { status: string; total: number }[] }>(`/campaigns/${cid}/npc/lotes/${loteId}`),
   adminPontos: (charId: string, dados: { acao: "conceder" | "remover"; quantidade: number; motivo: string }) =>
     requisicao<{ ok: boolean; pontos: { bonus: number; selado: boolean; historico: { em: string; quantidade: number; motivo: string; autorNome: string | null }[] } }>(`/characters/${charId}/pontos`, { method: "POST", body: JSON.stringify(dados) }),
   excluirPersonagem: (charId: string) =>
@@ -1982,6 +2003,27 @@ export interface CivilEvento {
 // ---- Diretório de órgãos / território (1.1.3 F3, #411) ----
 // Leitura pública da campanha; `data` e membershipId só chegam ao
 // mestre (projeção server-side — o tipo reflete o que o servidor manda).
+/** Lote de NPCs (#411) — operação em blocos com checkpoint. */
+export interface NpcLote {
+  id: string;
+  status: "preparando" | "rascunho" | "confirmado" | "processando" | "pausado" | "concluido" | "cancelado" | "falhou" | string;
+  perfil: string;
+  perfilVersion: number;
+  regrasFingerprint: string | null;
+  escopo: { territorios?: string[]; diretorioPadrao?: string };
+  seed: string;
+  totalPlanejado: number;
+  blocoTamanho: number;
+  cursorBloco: number;
+  cursorItem: number;
+  processados: number;
+  falhas: number;
+  requestId: string;
+  criadoPor: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Territorio {
   id: string;
   parentId: string | null;

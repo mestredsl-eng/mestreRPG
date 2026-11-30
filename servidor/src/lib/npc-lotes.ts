@@ -24,8 +24,8 @@ import crypto from "node:crypto";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, civilRecords,
-  memberships, npcLoteItens, npcLotes, sheetTemplates, sheetVersions,
+  auditLogs, characters, civilRecords,
+  memberships, npcLoteItens, npcLotes, serverSettings, sheetTemplates, sheetVersions,
   territories,
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
@@ -33,6 +33,7 @@ import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
 import { gerarFichaNpc } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
+import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
 
 const db = getDb();
@@ -138,7 +139,48 @@ export function chaveItemDe(requestId: string, loteId: string, indice: number, p
     .digest("hex");
 }
 
-export type ResultadoLote<T> = { ok: true; valor: T } | { ok: false; codigo: string };
+export type ResultadoLote<T> = { ok: true; valor: T } | { ok: false; codigo: string; teto?: number; populacaoAtual?: number };
+
+// Teto de população NPC por campanha (TG 7271543397): a conta é do
+// mundo — isNpc=1 em characters da campanha, qualquer origem (lote ou
+// outros caminhos). Config server_settings.npc_populacao_teto;
+// ausente/inválida/≤0 → 50.000 (fail-closed para o default, nunca
+// ilimitado). Sem migration: config/runtime, contagem usa o índice
+// de characters(campaignId).
+export const TETO_POPULACAO_NPC_PADRAO = 50_000;
+const CHAVE_TETO_POPULACAO = "npc_populacao_teto";
+
+function tetoPopulacaoDe(valor: unknown): number {
+  const n = typeof valor === "number" ? valor
+    : typeof valor === "string" ? Number.parseInt(valor, 10) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : TETO_POPULACAO_NPC_PADRAO;
+}
+
+function tetoPopulacaoNaTx(tx: Tx): number {
+  const row = tx.select({ value: serverSettings.value }).from(serverSettings)
+    .where(eq(serverSettings.key, CHAVE_TETO_POPULACAO)).get();
+  return tetoPopulacaoDe(row?.value);
+}
+
+async function tetoPopulacaoConfig(): Promise<number> {
+  const row = await db.select({ value: serverSettings.value }).from(serverSettings)
+    .where(eq(serverSettings.key, CHAVE_TETO_POPULACAO)).get();
+  return tetoPopulacaoDe(row?.value);
+}
+
+function populacaoNpcNaTx(tx: Tx, cid: string): number {
+  const [row] = tx.select({ n: sql<number>`count(*)` }).from(characters)
+    .where(and(eq(characters.campaignId, cid), eq(characters.isNpc, true))).all();
+  return Number(row?.n ?? 0);
+}
+
+async function populacaoNpcAtual(cid: string): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)` }).from(characters)
+    .where(and(eq(characters.campaignId, cid), eq(characters.isNpc, true)));
+  return Number(row?.n ?? 0);
+}
+
+
 
 export interface EscopoLote {
   territorios?: string[];
@@ -153,7 +195,13 @@ export interface CriarLoteInput {
   seed?: string;
   blocoTamanho?: number;
   requestId: string;
+  // Diretório público de habitantes (TG 7272581748 §3): opt-out por
+  // lote — 'catalogo' (default) segue perfil.diretorioPublico,
+  // 'todos_publicos'/'todos_privados' forçam o valor para todos.
+  diretorioPadrao?: "catalogo" | "todos_publicos" | "todos_privados";
 }
+
+export const DIRETORIO_PADROES = ["catalogo", "todos_publicos", "todos_privados"] as const;
 
 export type LoteSerializado = typeof npcLotes.$inferSelect;
 
@@ -277,6 +325,10 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
     ? await territoriosValidos(cid, input.escopo.territorios)
     : [];
   if (terrIds === null) return { ok: false as const, codigo: "territorio_invalido" };
+  const diretorioPadrao = input.diretorioPadrao ?? "catalogo";
+  if (!DIRETORIO_PADROES.includes(diretorioPadrao)) {
+    return { ok: false as const, codigo: "diretorio_padrao_invalido" };
+  }
   const blocoTamanho = input.blocoTamanho ?? BLOCO_TAMANHO_PADRAO;
   if (!Number.isInteger(blocoTamanho) || blocoTamanho < BLOCO_TAMANHO_MIN || blocoTamanho > BLOCO_TAMANHO_MAX) {
     return { ok: false as const, codigo: "bloco_tamanho_invalido" };
@@ -295,6 +347,15 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
       return r;
     }
     return { ok: true as const, valor: { lote: existente, replay: true, previa: null } };
+  }
+
+  // Teto de população (TG 7271543397): criação falha cedo quando a
+  // campanha já atingiu o teto; abaixo dele o lote nasce e a decisão
+  // fina (truncar bloco / pausar) fica no commitarLote, por bloco.
+  const tetoPop = await tetoPopulacaoConfig();
+  const popAtualCriacao = await populacaoNpcAtual(cid);
+  if (popAtualCriacao >= tetoPop) {
+    return { ok: false as const, codigo: "populacao_teto", teto: tetoPop, populacaoAtual: popAtualCriacao };
   }
 
   // fail-closed na prévia: sem ficha publicada, sem ruleset ou perfil
@@ -318,7 +379,7 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
         id: loteId, campaignId: cid, requestId, status: "preparando",
         perfil, perfilVersion, templateVersionId: versao.id,
         regrasFingerprint,
-        escopoJson: { territorios: terrIds }, seed,
+        escopoJson: { territorios: terrIds, diretorioPadrao }, seed,
         totalPlanejado: input.quantidade, blocoTamanho,
         criadoPor: userId, createdAt: agora, updatedAt: agora,
       }).run();
@@ -377,7 +438,11 @@ async function membershipParaNpc(cid: string, criadoPor: string | null) {
   return m?.id ?? null;
 }
 
-class LoteAbortado extends Error {}
+class LoteAbortado extends Error {
+  constructor(mensagem: string, public readonly teto?: { teto: number; populacaoAtual: number }) {
+    super(mensagem);
+  }
+}
 
 /** Processa no máximo `limiteBlocos` blocos a partir do cursor.
  *  Claim CAS do lote (um worker por vez; 'processando' órfão de crash
@@ -390,6 +455,7 @@ export async function commitarLote(
   cid: string,
   loteId: string,
   limiteBlocos: number = BLOCOS_POR_COMMIT_PADRAO,
+  atorId: string | null = null,
 ): Promise<ResultadoLote<{ lote: LoteSerializado; concluido: boolean; pausado: boolean }>> {
   if (!Number.isInteger(limiteBlocos) || limiteBlocos < 1 || limiteBlocos > BLOCOS_POR_COMMIT_MAX) {
     return { ok: false, codigo: "limite_blocos_invalido" };
@@ -443,9 +509,14 @@ export async function commitarLote(
   const escopoTerr = Array.isArray((lote.escopoJson as { territorios?: unknown })?.territorios)
     ? ((lote.escopoJson as { territorios: string[] }).territorios).slice().sort()
     : [];
+  // Override de diretório congelado na criação (TG 7272581748 §3):
+  // 'catalogo' → perfil.diretorioPublico; forçados vencem o perfil.
+  const dirPadrao = (lote.escopoJson as { diretorioPadrao?: string } | null)?.diretorioPadrao;
 
   let blocos = 0;
   let abortado: string | null = null;
+  let tetoAbort: { teto: number; populacaoAtual: number } | null = null;
+  let tetoAtingido: { teto: number } | null = null;
   for (;;) {
     if (blocos >= limiteBlocos) break;
     const agora = new Date();
@@ -472,7 +543,22 @@ export async function commitarLote(
         if (!regrasTx || impressaoDigitalRegras(regrasTx) !== lote.regrasFingerprint) {
           throw new LoteAbortado("regras_alteradas");
         }
-        for (const item of itens) {
+        // Teto de população NPC (TG 7271543397): contagem + materialização
+        // na mesma tx — serializada por better-sqlite3, commits simultâneos
+        // não furam o teto. restante<=0 → aborta para 'pausado' com motivo
+        // populacao_teto (retomar não ajuda, cap não diminui); menor que o
+        // bloco → fatia os itens, nunca ultrapassa o teto.
+        const teto = tetoPopulacaoNaTx(tx);
+        const popAtual = populacaoNpcNaTx(tx, cid);
+        const restante = teto - popAtual;
+        if (restante <= 0) {
+          // audit NÃO entra na tx: o throw reverte tudo — gravado no
+          // tratamento do abort, fora da transação.
+          throw new LoteAbortado("populacao_teto", { teto, populacaoAtual: popAtual });
+        }
+        const itensBloco = restante < itens.length ? itens.slice(0, restante) : itens;
+        if (itensBloco.length < itens.length) tetoAtingido = { teto };
+        for (const item of itensBloco) {
           // re-check por item: a seleção já foi dentro da tx (better-
           // sqlite3 serializa escritores), mas o CAS final
           // (WHERE statusItem='pendente') torna a garantia explícita —
@@ -492,6 +578,16 @@ export async function commitarLote(
             origem: "lote", loteId: lote.id, indice: item.indice,
             perfil: lote.perfil, perfilVersion: lote.perfilVersion,
             ...(territorioId ? { territorioId } : {}),
+          };
+          // Diretório público (TG 7272581748 §3): marcador INDEPENDENTE
+          // de __npcVisivel — a geração nunca marca a ficha; cada NPC
+          // pode ser desligado depois pelo toggle do mestre.
+          const dirVisivel = dirPadrao === "todos_publicos" ? true
+            : dirPadrao === "todos_privados" ? false
+            : perfilCat.diretorioPublico === true;
+          dados.__npcDiretorio = {
+            visivel: dirVisivel, em: agora.toISOString(),
+            por: lote.criadoPor ?? "sistema", origem: "lote",
           };
           const charId = crypto.randomUUID();
           const civilId = crypto.randomUUID();
@@ -532,7 +628,7 @@ export async function commitarLote(
         }
       });
     } catch (e) {
-      if (e instanceof LoteAbortado) { abortado = e.message; break; }
+      if (e instanceof LoteAbortado) { abortado = e.message; tetoAbort = e.teto ?? null; break; }
       await db.update(npcLotes).set({ status: "falhou", updatedAt: new Date() }).where(eq(npcLotes.id, lote.id));
       return { ok: false, codigo: "falha_bloco" };
     }
@@ -559,6 +655,19 @@ export async function commitarLote(
       .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
     return { ok: false, codigo: "regras_alteradas" };
   }
+  if (abortado === "populacao_teto") {
+    // 'pausado', não 'falhou': o lote está íntegro e retomável — só não
+    // há vaga; motivo persistido via audit na tx do bloco + resposta 409.
+    await db.update(npcLotes).set({ status: "pausado", updatedAt: new Date() })
+      .where(and(eq(npcLotes.id, lote.id), sql`${npcLotes.status} NOT IN ('cancelado','concluido')`)).run();
+    await db.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: atorId, campaignId: cid, guildId: null,
+      action: "npc_lote.populacao_teto",
+      detail: { loteId: lote.id, teto: tetoAbort?.teto ?? null, populacaoAtual: tetoAbort?.populacaoAtual ?? null },
+      createdAt: new Date(),
+    });
+    return { ok: false, codigo: "populacao_teto", teto: tetoAbort?.teto, populacaoAtual: tetoAbort?.populacaoAtual };
+  }
   const pendentes = await db.select({ n: sql<number>`count(*)` }).from(npcLoteItens)
     .where(and(eq(npcLoteItens.loteId, lote.id), eq(npcLoteItens.statusItem, "pendente")));
   const restam = Number(pendentes[0]?.n ?? 0);
@@ -571,6 +680,20 @@ export async function commitarLote(
       sql`${npcLotes.status} NOT IN ('cancelado','concluido')`,
     )).run();
   const [final] = await db.select().from(npcLotes).where(eq(npcLotes.id, lote.id)).limit(1);
+  // Bloco truncado pelo teto sem bloco seguinte nesta chamada
+  // (limiteBlocos atingido): sinaliza populacao_teto do mesmo jeito —
+  // a próxima retomada cairá no abort restante<=0 acima.
+  const tetoTrunc = tetoAtingido as { teto: number } | null;
+  if (tetoTrunc && final!.status === "pausado") {
+    const popFinal = await populacaoNpcAtual(cid);
+    await db.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: atorId, campaignId: cid, guildId: null,
+      action: "npc_lote.populacao_teto",
+      detail: { loteId: lote.id, teto: tetoTrunc.teto, populacaoAtual: popFinal, motivo: "bloco_truncado" },
+      createdAt: new Date(),
+    });
+    return { ok: false, codigo: "populacao_teto", teto: tetoTrunc.teto, populacaoAtual: popFinal };
+  }
   return { ok: true, valor: { lote: final!, concluido: final!.status === "concluido", pausado: final!.status === "pausado" } };
 }
 

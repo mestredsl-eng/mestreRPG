@@ -15,6 +15,7 @@ import AvatarRetrato from "../AvatarRetrato";
 import ModalRetrato from "../ModalRetrato";
 import { ModalConfirmar } from "../Modal";
 import XpLote from "../XpLote";
+import LotesNpc from "../LotesNpc";
 
 const STATUS_LABEL: Record<string, string> = {
   rascunho: "Rascunho",
@@ -230,6 +231,8 @@ export default function Personagens({ campaignId, campanha }: Props) {
           />
         )}
       </section>
+
+      {souMestre && !verArquivados && <LotesNpc campaignId={campaignId} />}
 
       {personagens.length === 0 ? (
         <section className="cartao"><EstadoVazio icone="vazio-lista">{verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda."}</EstadoVazio></section>

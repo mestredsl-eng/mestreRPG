@@ -4,7 +4,7 @@ import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
 import { ProvedorNotificacoes, useNotificar } from "./Notificacoes";
 import { getSocket } from "./socket";
-import IconeInterface from "./IconeInterface";
+import IconeInterface, { type NomeIconeInterface } from "./IconeInterface";
 import { aplicarPreferenciasVisuais, limparPreferenciasVisuais, preferenciasVisuaisDe } from "./visualUsuario";
 
 // Telas secundárias são carregadas sob demanda para reduzir o JavaScript
@@ -19,6 +19,17 @@ const Acervo = lazy(() => import("./paginas/Acervo"));
 const Guildas = lazy(() => import("./paginas/Guildas"));
 const Novidades = lazy(() => import("./paginas/Novidades"));
 type Aba = "painel" | "campanhas" | "acervo" | "novidades" | "guildas" | "admin" | "conta";
+
+/** Protótipo #132 — ordem fixa da nav primária (spec TG 7271393350 §1). */
+const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
+  { id: "painel", rotulo: "Painel", icone: "painel" },
+  { id: "campanhas", rotulo: "Campanhas", icone: "campanhas" },
+  { id: "acervo", rotulo: "Acervo", icone: "acervo" },
+  { id: "novidades", rotulo: "Novidades", icone: "novidades" },
+  { id: "guildas", rotulo: "Guildas", icone: "guildas" },
+];
+
+/** Botão "Menu" do topo no mobile (≤640px) — abre o painel com toda a nav. */
 
 function Painel() {
   const { estado } = useAuth();
@@ -219,6 +230,16 @@ function Shell() {
     };
   }, [estado.status, notificar, atualizarNaoLidas]);
 
+  // Protótipo #132 — helpers da nav reestruturada.
+  const irPara = useCallback((id: Aba) => {
+    setAba(id);
+    setCampanhaAberta(null);
+    if (id === "novidades") atualizarNaoLidas();
+  }, [atualizarNaoLidas]);
+
+  const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
+    .trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() || "•";
+
   if (estado.status === "carregando") {
     return (
       <main className="container">
@@ -255,27 +276,51 @@ function Shell() {
     );
   }
 
+  // Protótipo #132 — larguras por contexto (spec §2): detalhe de
+  // campanha segue fluido; listagens usam container-app; demais, leitura.
+  const larguraMain = campanhaAberta
+    ? "container container-largo"
+    : aba === "campanhas" || aba === "acervo" || aba === "guildas"
+      ? "container container-app"
+      : "container";
+
+  const botaoNav = (id: Aba, rotulo: string, icone: NomeIconeInterface) => (
+    <button key={id} className={aba === id ? "ativo" : ""} onClick={() => irPara(id)}>
+      <IconeInterface nome={icone} /><span>{rotulo}</span>
+      {id === "novidades" && naoLidas > 0 && (
+        <span className="contador-nao-lidas" aria-label={`${naoLidas} não lidas`}>{naoLidas}</span>
+      )}
+    </button>
+  );
+
   return (
     <>
       <header className="topo">
         <span className="marca"><IconeInterface nome="simbolo" /><span>Mestre RPG</span></span>
-        <nav>
-          <button className={aba === "painel" ? "ativo" : ""} onClick={() => { setAba("painel"); setCampanhaAberta(null); }}><IconeInterface nome="painel" /><span>Painel</span></button>
-          <button className={aba === "campanhas" ? "ativo" : ""} onClick={() => { setAba("campanhas"); setCampanhaAberta(null); }}><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
-          <button className={aba === "acervo" ? "ativo" : ""} onClick={() => { setAba("acervo"); setCampanhaAberta(null); }}><IconeInterface nome="acervo" /><span>Acervo</span></button>
-          <button className={aba === "novidades" ? "ativo" : ""} onClick={() => { setAba("novidades"); setCampanhaAberta(null); atualizarNaoLidas(); }}>
-            <IconeInterface nome="novidades" /><span>Novidades</span>
-            {naoLidas > 0 && <span className="contador-nao-lidas" aria-label={`${naoLidas} não lidas`}>{naoLidas}</span>}
-          </button>
-          <button className={aba === "guildas" ? "ativo" : ""} onClick={() => { setAba("guildas"); setCampanhaAberta(null); }}><IconeInterface nome="guildas" /><span>Guildas</span></button>
+        <nav className="topo-nav" aria-label="Navegação principal">
+          <div className="topo-nav-primaria topo-grupo">
+            {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
+          </div>
+        </nav>
+        <nav className="topo-nav-util topo-grupo" aria-label="Conta e saída">
           {usuario?.isAdmin && (
-            <button className={aba === "admin" ? "ativo" : ""} onClick={() => setAba("admin")}><IconeInterface nome="admin" /><span>Administração</span></button>
+            <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")} aria-label="Administração">
+              <IconeInterface nome="admin" /><span>Administração</span>
+            </button>
           )}
-          <button className={aba === "conta" ? "ativo" : ""} onClick={() => setAba("conta")}><IconeInterface nome="conta" /><span>Conta</span></button>
-          <button className="sair" onClick={() => void sair()}><IconeInterface nome="sair" /><span>Sair</span></button>
+          <button
+            className={`conta-avatar${aba === "conta" ? " ativo" : ""}`}
+            onClick={() => irPara("conta")}
+            aria-label="Conta"
+            title="Conta"
+          >
+            <span className="avatar-iniciais" aria-hidden="true">{iniciaisConta}</span>
+            <span className="conta-rotulo">Conta</span>
+          </button>
+          <button className="sair" onClick={() => void sair()} aria-label="Sair"><IconeInterface nome="sair" /><span>Sair</span></button>
         </nav>
       </header>
-      <main className={campanhaAberta ? "container container-largo" : "container"}>
+      <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
         {aba === "painel" && <Painel />}
         {aba === "campanhas" && !campanhaAberta && <Campanhas aoAbrir={setCampanhaAberta} />}

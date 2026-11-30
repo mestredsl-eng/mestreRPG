@@ -33,6 +33,8 @@ const criarSchema = z.object({
   }).strict().optional(),
   seed: z.string().trim().min(1).max(80).optional(),
   blocoTamanho: z.number().int().min(1).optional(),
+  // Diretório público de habitantes (TG 7272581748 §3) — opt-out por lote
+  diretorioPadrao: z.enum(["catalogo", "todos_publicos", "todos_privados"]).optional(),
   requestId: z.string().trim().min(1).max(120),
 }).strict();
 
@@ -58,10 +60,16 @@ npcLotesRouter.post("/lotes", requirePapel("mestre"), async (req, res) => {
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
   const r = await criarLote(campanhaId(req), usuarioId(req), body.data);
   if (!r.ok) {
+    // Teto de população (TG 7271543397): 409 com {teto, populacaoAtual}
+    if (r.codigo === "populacao_teto") {
+      const extra = r as { teto?: number; populacaoAtual?: number };
+      res.status(409).json({ erro: "populacao_teto", teto: extra.teto ?? null, populacaoAtual: extra.populacaoAtual ?? null });
+      return;
+    }
     const status = ["request_id_invalido", "quantidade_invalida", "perfil_desconhecido",
       "perfil_version_incompativel", "escopo_nao_suportado", "territorio_invalido",
       "bloco_tamanho_invalido", "ficha_indisponivel", "perfil_incompativel",
-      "regras_indisponiveis"].includes(r.codigo) ? 400 : 500;
+      "regras_indisponiveis", "diretorio_padrao_invalido"].includes(r.codigo) ? 400 : 500;
     erroHttp(res, status, r.codigo); return;
   }
   res.status(r.valor.replay ? 200 : 201).json({ lote: loteJson(r.valor.lote), replay: r.valor.replay, previa: r.valor.previa });
@@ -87,10 +95,15 @@ npcLotesRouter.get("/lotes/:loteId", requirePapel("mestre"), async (req, res) =>
 npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req, res) => {
   const body = commitSchema.safeParse(req.body ?? {});
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
-  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos);
+  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos, usuarioId(req));
   if (!r.ok) {
     if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
     if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas") { erroHttp(res, 409, r.codigo); return; }
+    // Teto de população (TG 7271543397): lote 'pausado' + motivo no corpo
+    if (r.codigo === "populacao_teto") {
+      res.status(409).json({ erro: "populacao_teto", teto: r.teto ?? null, populacaoAtual: r.populacaoAtual ?? null });
+      return;
+    }
     if (r.codigo === "perfil_incompativel" || r.codigo === "ficha_indisponivel" || r.codigo === "sem_membership" || r.codigo === "limite_blocos_invalido") { erroHttp(res, 400, r.codigo); return; }
     erroHttp(res, 500, r.codigo); return;
   }
