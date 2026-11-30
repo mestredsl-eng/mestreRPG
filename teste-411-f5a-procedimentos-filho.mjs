@@ -15,6 +15,7 @@ import {
   criarCenario, abrirDb, req, sessao, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
+import { classificarEventoCivil, MEMORIA_PARTICIPACAO_ACOES } from "./servidor/dist/lib/timeline.js";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -80,6 +81,9 @@ try {
   t("mestre cria procedimento → 2xx", r.status >= 200 && r.status < 300, String(r.status));
   const procId = r.json?.procedimento?.id ?? r.json?.procedure?.id ?? r.json?.id;
   t("procedimento retorna id", !!procId, JSON.stringify(r.json).slice(0, 120));
+  // ato de alteração (procedimento.alterar — PATCH prazo) p/ cobertura
+  // dos 8 verbos canônicos da trilha v1.2 (`7272496447` §2)
+  if (procId) await R("PATCH", `/procedures/${procId}`, { cookie: cookieMestre, body: { prazoDias: 7 } });
 
   sec("Criação — permissões e validação");
   r = await R("POST", "/procedures", { cookie: j1.cookie, body: procBody });
@@ -254,21 +258,41 @@ try {
       db.close();
     }
     { const db = abrirDb(BANCO);
+      // escopo: eventos do procedimento (criar/alterar → entidade
+      // 'procedure', entidade_id=procId) + dos pedidos (atos →
+      // 'procedure_request'). v1.2 canônica `7272496447`.
+      const idsEscopo = [procId, pedido1, pedido2, aberto?.id, recurso].filter(Boolean);
       const evs = db.prepare("select * from civil_registry_events where campaign_id=? order by created_at").all(campId)
-        .filter((e) => e.entidade_id === pedido1 || e.entidade_id === pedido2 || JSON.stringify(e).includes(pedido1) || JSON.stringify(e).includes(pedido2));
+        .filter((e) => idsEscopo.includes(e.entidade_id)
+          || JSON.stringify(e).includes(pedido1) || JSON.stringify(e).includes(pedido2));
       db.close();
-      t("civil_registry_events registra atos do pedido", evs.length > 0, `n=${evs.length}`);
-      // namespace canônico procedimento.*
+      t("civil_registry_events registra atos do ciclo", evs.length > 0, `n=${evs.length}`);
+      // namespace canônico procedimento.* — 8 verbos exatos da spec
       const acoesPed = new Set(evs.map((e) => String(e.acao)));
       t("acoes sob namespace procedimento.*", [...acoesPed].every((a) => /^procedimento\./.test(a)) && acoesPed.size > 0, [...acoesPed].join("|"));
-      t("entidade='procedure_request' nos eventos", evs.every((e) => e.entidade === "procedure_request"), [...new Set(evs.map((e) => e.entidade))].join(","));
-      t("organ_id preenchido (órgão do procedimento obrigatório)", evs.every((e) => e.organ_id === orgao || e.organ_id), `org=${orgao}`);
-      // snapshots completos SEM dados do requerente: shape {status,
-      // protocolo, procedureId, characterId, motivo?, resultado?} —
-      // nunca 'dados', nunca valores declarados (renda 3200 etc.)
+      t("entidade='procedure_request' nos atos de pedido", evs.filter((e) => e.entidade_id !== procId).every((e) => e.entidade === "procedure_request"), [...new Set(evs.map((e) => e.entidade))].join(","));
+      t("entidade='procedure' nos atos do serviço", evs.filter((e) => e.entidade_id === procId).every((e) => e.entidade === "procedure"), [...new Set(evs.map((e) => e.entidade))].join(","));
+      t("organ_id preenchido (órgão do procedimento obrigatório, nunca NULL)", evs.every((e) => e.organ_id === orgao || e.organ_id), `org=${orgao}`);
+      // snapshots sanitizados v1.2 §2: antes/depois SOMENTE
+      // {status, protocolo, motivo?, decisao?} — nunca `dados` do
+      // requerente nem `resultado` integral
+      const ALLOW_SNAP = new Set(["status", "protocolo", "motivo", "decisao"]);
+      let snapOk = true, snapMsg = "", chavesVistas = new Set();
+      for (const e of evs) {
+        for (const col of ["antes", "depois"]) {
+          const v = e[col];
+          if (v == null) continue;
+          try {
+            const o = typeof v === "string" ? JSON.parse(v) : v;
+            if (o && typeof o === "object" && !Array.isArray(o)) {
+              for (const k of Object.keys(o)) { chavesVistas.add(k); if (!ALLOW_SNAP.has(k)) { snapOk = false; snapMsg = `chave indevida '${k}' em ${e.acao}.${col}`; } }
+            }
+          } catch { /* não-JSON: formato scalar tolerado */ }
+        }
+      }
+      t("snapshots sanitizados: só {status,protocolo,motivo,decisao}", snapOk, snapMsg || [...chavesVistas].join(","));
       const blobSnap = JSON.stringify(evs.map((e) => ({ a: e.antes, d: e.depois })));
-      t("snapshots não vazam dados do requerente", !/rendaDeclarada|3200|1500/.test(blobSnap), blobSnap.slice(0, 240));
-      t("snapshots carregam shape de domínio (status/protocolo)", /status|protocolo/.test(blobSnap), blobSnap.slice(0, 200));
+      t("snapshots não vazam dados do requerente", !/rendaDeclarada|3200|1500|dados/.test(blobSnap), blobSnap.slice(0, 240));
       // ator: atos humanos têm ator_id (userId); nenhum evento com
       // character_id de NPC designado aqui (será checado na seção NPC)
       const comAtor = evs.filter((e) => e.ator_id || e.character_id);
@@ -289,15 +313,13 @@ try {
         db2.close();
         const uni = await R("GET", "/pedidos", { cookie: cookieMestre });
         const idsPedidos = new Set([pedido1, pedido2, aberto?.id, recurso, ...(uni.json?.pedidos ?? uni.json?.requests ?? []).map((p) => p.id)].filter(Boolean));
-        const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id));
+        const doEscopo = todos.filter((e) => idsPedidos.has(e.entidade_id) || e.entidade_id === procId);
         const acoes = new Set(doEscopo.map((e) => String(e.acao)));
-        const cobre = (verbo) => acoes.has(`procedimento.${verbo}`) || [...acoes].some((a) => a.includes(verbo));
-        t("trilha cobre procedimento.abrir", cobre("abrir") || cobre("abre"), [...acoes].join("|"));
-        t("trilha cobre procedimento.triar", cobre("triar"), [...acoes].join("|"));
-        t("trilha cobre procedimento.decidir", cobre("decidir"), [...acoes].join("|"));
-        t("trilha cobre procedimento.recorrer", cobre("recorrer") || cobre("recurso"), [...acoes].join("|"));
-        t("trilha cobre procedimento.cancelar", cobre("cancelar"), [...acoes].join("|"));
-        t("trilha cobre procedimento.anular", cobre("anular"), [...acoes].join("|"));
+        // 8 verbos canônicos EXATOS da spec v1.2 `7272496447` §2
+        const VERBOS = ["criar", "alterar", "pedido_abrir", "triagem", "decisao", "recurso", "cancelar", "anular"];
+        for (const v of VERBOS) {
+          t(`trilha cobre procedimento.${v}`, acoes.has(`procedimento.${v}`), [...acoes].join("|"));
+        }
         // exatamente 1 evento por ato: nenhum par duplicado mesmo
         // (acao,entidade_id) com created_at idêntico — tolerante a
         // timestamps distintos; o contrato exige 1 evento por ato,
@@ -308,19 +330,26 @@ try {
         t("sem evento duplicado exato por (acao,pedido)", dups.length === 0, dups.slice(0, 3).join(","));
       }
       // projeção timeline: todo insert em civil_registry_events
-      // projeta em campaign_timeline pelo hook existente (#431) —
-      // sem código novo. Atos procedimento.* devem aparecer com
-      // visibilidade publica|restrita e statusCanonico confirmado.
+      // projeta em campaign_timeline pelo hook existente (#431).
+      // v1.2 `7272496447` §3: atos procedimento.* projetam como
+      // 'restrita' SEMPRE em F5a (fail-closed branch antes do
+      // default) — nunca 'publica'.
       { const db2 = abrirDb(BANCO);
         const colsT = db2.prepare("select name from pragma_table_info('campaign_timeline')").all().map((x) => x.name);
         if (colsT.includes("fonte_tipo") && colsT.includes("fonte_id")) {
           const fonteIds = new Set(evs.map((e) => e.id));
+          const acaoPorFonte = new Map(evs.map((e) => [e.id, String(e.acao)]));
           const tl = db2.prepare("select * from campaign_timeline where campaign_id=?").all(campId)
             .filter((x) => fonteIds.has(x.fonte_id));
           db2.close();
           t("timeline projeta eventos procedimento.*", tl.length > 0, `n=${tl.length}`);
-          t("timeline visibilidade canonica (publica|restrita)",
-            tl.every((x) => ["publica", "restrita"].includes(x.visibilidade)), tl.map((x) => x.visibilidade).join(","));
+          const procTl = tl.filter((x) => String(acaoPorFonte.get(x.fonte_id) ?? "").startsWith("procedimento."));
+          t("timeline: todo ato procedimento.* projeta 'restrita' (fail-closed F5a)",
+            procTl.length > 0 && procTl.every((x) => x.visibilidade === "restrita"),
+            procTl.map((x) => `${acaoPorFonte.get(x.fonte_id)}→${x.visibilidade}`).join("|"));
+          t("timeline: statusCanonico 'confirmado' nos atos procedimento.*",
+            procTl.every((x) => x.status_canonico === "confirmado" || x.statusCanonico === "confirmado"),
+            procTl.map((x) => String(x.status_canonico ?? x.statusCanonico)).join("|"));
         } else { db2.close(); t("campaign_timeline existe p/ projeção", false, "schema ausente"); }
       }
       // audit_logs NÃO duplica atos de procedimento (sem entityType='procedure_request')
@@ -333,6 +362,20 @@ try {
       t("audit_logs não duplica atos de procedimento", dup === 0, `dup=${dup}`);
     }
   }
+
+  sec("Classificador fail-closed — vetores unitários lib (v1.2 §3)");
+  // TODO verbo procedimento.* → confirmado/restrita mesmo sem
+  // situacaoRegistro/camposRestritos (default seria 'publica' — o
+  // branch explícito é obrigatório). Roda mesmo com rotas 404.
+  for (const v of ["criar", "alterar", "pedido_abrir", "triagem", "decisao", "recurso", "cancelar", "anular"]) {
+    const cl = classificarEventoCivil({ acao: `procedimento.${v}` });
+    t(`classificarEventoCivil procedimento.${v} → confirmado/restrita`,
+      cl.statusCanonico === "confirmado" && cl.visibilidade === "restrita",
+      JSON.stringify(cl));
+  }
+  t("MEMORIA_PARTICIPACAO_ACOES sem verbo procedimento.*",
+    [...MEMORIA_PARTICIPACAO_ACOES].every((a) => !String(a).startsWith("procedimento.")),
+    [...MEMORIA_PARTICIPACAO_ACOES].join(","));
 
   sec("NPC designado — posto vago processa");
   // órgão novo SEM membro humano → NPC (personagem isNpc vinculado) decide
