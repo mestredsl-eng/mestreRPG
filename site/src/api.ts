@@ -682,8 +682,21 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
-  orgaoDetalhe: (cid: string, orgaoId: string) =>
-    requisicao<OrgaoDetalhe>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`),
+  orgaoDetalhe: (cid: string, orgaoId: string, pagina?: { cursor?: string; limite?: number }) => {
+    const qs = new URLSearchParams();
+    if (pagina?.cursor) qs.set("cursor", pagina.cursor);
+    if (pagina?.limite) qs.set("limite", String(pagina.limite));
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<OrgaoDetalhe>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}${sufixo}`);
+  },
+  orgaoMembros: (cid: string, orgaoId: string, pagina: { cursor?: string; limite?: number }) => {
+    const qs = new URLSearchParams();
+    if (pagina.cursor) qs.set("cursor", pagina.cursor);
+    if (pagina.limite) qs.set("limite", String(pagina.limite));
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{ membros: MembroOrgao[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/membros${sufixo}`);
+  },
   // F4 — gestão territorial (escrita só mestre; servidor é a barreira).
   territorioCriar: (cid: string, dados: TerritorioInput) =>
     requisicao<{ territorio: { id: string } }>(`/campaigns/${cid}/territorios`, { method: "POST", body: JSON.stringify(dados) }),
@@ -1974,7 +1987,8 @@ export interface OrgaoResumo {
 }
 
 export interface MembroOrgao {
-  characterId: string;
+  /** Só mestre recebe — projeção pública omite (minimização, #411). */
+  characterId?: string;
   cargo: string;
   /** epoch-ms (mestre) ou ISO string — `new Date()` aceita ambos. */
   inicio: number | string;
@@ -1990,6 +2004,8 @@ export interface OrgaoDetalhe {
   orgao: OrgaoResumo;
   territorio: { id: string; nome: string } | null;
   membros: MembroOrgao[];
+  /** Cursor keyset da próxima página de ocupantes (null = fim). */
+  membrosCursor?: string | null;
   /** Mestre sempre true; não-mestre só com vínculo ativo no órgão. */
   podeVerHistorico: boolean;
 }
