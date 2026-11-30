@@ -137,7 +137,12 @@ try {
     t("requerente lista pedidos → 200", r.status === 200, String(r.status));
     const listaJ1 = r.json?.pedidos ?? r.json?.requests ?? [];
     t("j1 vê o próprio pedido", listaJ1.some((p) => p.id === pedido1), `n=${listaJ1.length}`);
-    t("j1 NÃO vê pedido do j2", !listaJ1.some((p) => p.id === pedido2), `ids=${listaJ1.map((p) => p.id).join(",")}`);
+    // j1 é funcionário do órgão (cargoAceito) → vê TODOS os pedidos do órgão, incl. j2
+    t("funcionário j1 vê pedido do j2 (escopo órgão)", listaJ1.some((p) => p.id === pedido2), `ids=${listaJ1.map((p) => p.id).join(",")}`);
+    // requerente puro j2 NÃO vê pedido alheio do j1
+    r = await R("GET", "/pedidos", { cookie: j2.cookie });
+    const listaJ2 = r.json?.pedidos ?? r.json?.requests ?? [];
+    t("requerente j2 NÃO vê pedido do j1", !listaJ2.some((p) => p.id === pedido1), `ids=${listaJ2.map((p) => p.id).join(",")}`);
 
     r = await R("GET", "/pedidos", { cookie: j1.cookie }); // j1 é funcionário do órgão
     const listaFunc = r.json?.pedidos ?? r.json?.requests ?? [];
