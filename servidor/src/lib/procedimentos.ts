@@ -6,7 +6,7 @@
 // os 7 verbos canônicos e entidade='procedure_request' — classificação
 // fail-closed confirmado/restrita (classificarEventoCivil). Taxa registra
 // pendente SEM ledger (débito/crédito suspensos até F6).
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, memberships, procedureRequests, procedures, orgMembers,
@@ -396,6 +396,22 @@ export function anularPedidoNaTx(
   const antes = carregarPedidoTx(tx, cid, pedidoId);
   if (antes.status !== "deferido" && antes.status !== "indeferido") {
     throw new ErroProcedimento(409, "status_invalido", "anulação só sobre decisão (deferido/indeferido)");
+  }
+  // P3 INTER 7280620738: anular devolve o pedido a 'em_analise' — se um
+  // pedido mais novo do mesmo par já está em andamento, o índice parcial
+  // UNIQUE explodiria com 409 enganoso. Pré-checa e devolve código de
+  // domínio antes do update.
+  const [irmao] = tx.select({ id: procedureRequests.id }).from(procedureRequests)
+    .where(and(
+      eq(procedureRequests.campaignId, cid),
+      eq(procedureRequests.procedureId, antes.procedureId),
+      eq(procedureRequests.characterId, antes.characterId),
+      ne(procedureRequests.id, antes.id),
+      inArray(procedureRequests.status, [...STATUS_ANDAMENTO]),
+    )).limit(1).all();
+  if (irmao) {
+    throw new ErroProcedimento(409, "anulacao_bloqueada_por_pedido_aberto",
+      "existe pedido mais novo em andamento para o mesmo procedimento/personagem");
   }
   const depois = atualizarPedidoTx(tx, antes, {
     status: "em_analise",

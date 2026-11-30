@@ -7,7 +7,7 @@
 // 'procedure_request', classificação fail-closed restrita).
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, memberships, orgMembers, procedureRequests, procedures,
@@ -20,6 +20,7 @@ import {
   ErroProcedimento, abrirPedidoNaTx, anularPedidoNaTx, cancelarPedidoNaTx,
   decidirPedidoNaTx, ehRequerente, funcionarioDaProcedimento, obterPedido,
   obterProcedimento, recorrerPedidoNaTx, triagemPedidoNaTx,
+  cargosAceitos,
   type PedidoRow, type ProcedimentoRow,
 } from "../lib/procedimentos.js";
 
@@ -35,7 +36,11 @@ const userId = (req: Request) => req.usuario!.id;
 function mapearErro(res: Response, e: unknown) {
   if (e instanceof ErroProcedimento) return erro(res, e.status, e.codigo);
   const msg = String(e);
-  if (/UNIQUE constraint failed/i.test(msg)) return erro(res, 409, "pedido_em_andamento");
+  if (/UNIQUE constraint failed/i.test(msg)) {
+    // P3 TG 7280433714: corrida MAX+1 em protocolo ≠ pedido duplicado.
+    if (/proc_req_protocolo_idx/.test(msg)) return erro(res, 409, "protocolo_conflito");
+    return erro(res, 409, "pedido_em_andamento");
+  }
   throw e;
 }
 
@@ -177,30 +182,69 @@ procedimentosRouter.post("/procedures/:procId/pedidos", requirePapel("mestre", "
   }
 });
 
+/** GET /pedidos — escopo explícito (adjudicação Dono `7280426941`,
+ *  30/11/2026 — interpretação mais restritiva, sem união implícita):
+ *  - sem `escopo` ou `escopo=meus`: somente pedidos dos próprios
+ *    personagens (default do jogador — nunca inclui fila do órgão);
+ *  - `escopo=orgao&organId=<id>`: fila do órgão — exige org_members
+ *    ativo + membership ativa do usuário e cargo ∈ cargosAceitos da
+ *    procedure de cada pedido (autorização server-side por pedido;
+ *    organId do cliente nunca é confiado);
+ *  - mestre: visão completa da campanha (comportamento já existente);
+ *  - espectador: lista vazia.
+ *  A lista nunca carrega `dados`/`resultado`/`taxaCents` (sigilo §5). */
 procedimentosRouter.get("/pedidos", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const role = req.membership?.role;
   if (role === "espectador") return res.json({ pedidos: [] });
-  let where;
-  if (role === "mestre") {
-    where = eq(procedureRequests.campaignId, cid);
-  } else {
-    // jogador: próprios pedidos + pedidos dos órgãos onde é membro ativo
+  if (role !== "mestre") {
+    const escopo = typeof req.query.escopo === "string" ? req.query.escopo : "meus";
+    if (escopo === "orgao") {
+      const organId = typeof req.query.organId === "string" ? req.query.organId : "";
+      if (!organId) return erro(res, 400, "dados_invalidos");
+      const [orgao] = db.select({ id: publicOrgans.id }).from(publicOrgans)
+        .where(and(eq(publicOrgans.id, organId), eq(publicOrgans.campaignId, cid))).limit(1).all();
+      if (!orgao) return erro(res, 404, "orgao_inexistente");
+      // cargos ativos do usuário neste órgão (membership ativa)
+      const cargosRows = db.select({ cargo: orgMembers.cargo }).from(orgMembers)
+        .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+        .where(and(
+          eq(orgMembers.campaignId, cid),
+          eq(orgMembers.organId, organId),
+          eq(orgMembers.status, "ativo"),
+          isNotNull(orgMembers.membershipId),
+          eq(memberships.userId, userId(req)),
+          eq(memberships.status, "ativo"),
+        )).all();
+      const cargosUser = new Set(
+        cargosRows.map((r) => r.cargo).filter((c): c is string => typeof c === "string"),
+      );
+      if (!cargosUser.size) return erro(res, 403, "sem_permissao");
+      // procedures do órgão → quais têm cargosAceitos ∩ cargos do usuário
+      const procs = db.select({ id: procedures.id, data: procedures.data }).from(procedures)
+        .where(and(eq(procedures.campaignId, cid), eq(procedures.organId, organId))).all();
+      const elegiveis = new Set(
+        procs.filter((p) => cargosAceitos(p as ProcedimentoRow).some((c) => cargosUser.has(c))).map((p) => p.id),
+      );
+      const pedidosOrgao = db.select().from(procedureRequests)
+        .where(and(eq(procedureRequests.campaignId, cid), eq(procedureRequests.organId, organId)))
+        .orderBy(asc(procedureRequests.createdAt)).all();
+      return res.json({ pedidos: pedidosOrgao.filter((p) => elegiveis.has(p.procedureId)).map(pedidoListaJson) });
+    }
+    if (escopo !== "meus") return erro(res, 400, "dados_invalidos");
+    // escopo=meus (default): somente pedidos dos próprios personagens
     const chars = db.select({ id: characters.id }).from(characters)
       .where(and(eq(characters.campaignId, cid), eq(characters.membershipId, req.membership!.id))).all();
-    const orgs = db.select({ organId: orgMembers.organId }).from(orgMembers)
-      .where(and(eq(orgMembers.campaignId, cid), eq(orgMembers.membershipId, req.membership!.id), eq(orgMembers.status, "ativo"))).all();
     const charIds = chars.map((c) => c.id);
-    const orgIds = [...new Set(orgs.map((o) => o.organId))];
-    const conds = [
-      charIds.length ? inArray(procedureRequests.characterId, charIds) : undefined,
-      orgIds.length ? inArray(procedureRequests.organId, orgIds) : undefined,
-    ].filter((x): x is NonNullable<typeof x> => !!x);
-    if (!conds.length) return res.json({ pedidos: [] });
-    where = and(eq(procedureRequests.campaignId, cid), or(...conds));
+    if (!charIds.length) return res.json({ pedidos: [] });
+    const lista = db.select().from(procedureRequests)
+      .where(and(eq(procedureRequests.campaignId, cid), inArray(procedureRequests.characterId, charIds)))
+      .orderBy(asc(procedureRequests.createdAt)).all();
+    return res.json({ pedidos: lista.map(pedidoListaJson) });
   }
   const lista = db.select().from(procedureRequests)
-    .where(where!).orderBy(asc(procedureRequests.createdAt)).all();
+    .where(eq(procedureRequests.campaignId, cid))
+    .orderBy(asc(procedureRequests.createdAt)).all();
   res.json({ pedidos: lista.map(pedidoListaJson) });
 });
 
@@ -210,22 +254,14 @@ function carregarPedidoOu404(res: Response, cid: string, pedidoId: string): Pedi
   return p;
 }
 
-/** Autorização de leitura do detalhe: mestre | requerente | membro
- *  ativo do órgão do pedido (funcionário). Qualquer outro → 404. */
+/** Autorização de leitura do detalhe (P2 TG `7280433714` + adjudicação
+ *  Dono `7280426941`): mestre | requerente | funcionário da procedure
+ *  do pedido (cargo ∈ cargosAceitos — não mera membership). Qualquer
+ *  outro → 404 (padrão de sigilo). */
 function podeLerPedido(req: Request, cid: string, pedido: PedidoRow): boolean {
   if (isMestre(req)) return true;
   if (ehRequerente(cid, pedido, userId(req), false)) return true;
-  const [m] = db.select({ id: orgMembers.id }).from(orgMembers)
-    .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
-    .where(and(
-      eq(orgMembers.campaignId, cid),
-      eq(orgMembers.organId, pedido.organId),
-      eq(orgMembers.status, "ativo"),
-      isNotNull(orgMembers.membershipId),
-      eq(memberships.userId, userId(req)),
-      eq(memberships.status, "ativo"),
-    )).limit(1).all();
-  return !!m;
+  return !!funcionarioDaProcedimento(cid, pedido, userId(req));
 }
 
 procedimentosRouter.get("/pedidos/:pedidoId", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
