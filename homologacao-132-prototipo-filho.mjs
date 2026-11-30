@@ -56,6 +56,15 @@ try {
     t(`${rotulo} shell: zero pageerror`, erros.length === 0, erros.join("|").slice(0, 160));
     const overflowX = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     t(`${rotulo} shell: sem overflow horizontal`, overflowX <= 2, `overflow=${overflowX}px`);
+    // Dono 7278516547: tablet 768px não pode "quebrar" — nav primária
+    // em linha única (~42-56px); quebra p/ 2ª linha rolável = FALHA.
+    if (rotulo === "768") {
+      const navH = await p.evaluate(() => {
+        const n = document.querySelector(".topo-nav");
+        return n ? Math.round(n.getBoundingClientRect().height) : 0;
+      });
+      t("768 tablet: nav primária em linha única (sem 2ª linha rolável)", navH > 0 && navH <= 60, `navH=${navH}px`);
+    }
     await p.screenshot({ path: join(SHOTS, `${LABEL}-painel-${rotulo}.png`), fullPage: true });
 
     // campanhas: lista + abrir detalhe
