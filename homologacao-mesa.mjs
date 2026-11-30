@@ -186,7 +186,12 @@ try {
       sessionId: sid, characterId: ids.charJ1, campoId: "for", dadosLados: 10, visibilidade: "publica",
     });
     const canceladoId = cancelado.testId ?? cancelado.id;
-    comDb(BANCO, (db) => db.prepare("update tests set status='cancelado' where id=?").run(canceladoId));
+    const dbCancelar = abrirDb(BANCO);
+    try {
+      dbCancelar.prepare("update tests set status='cancelado' where id=?").run(canceladoId);
+    } finally {
+      dbCancelar.close();
+    }
     const tentarCancelado = await emitirCb(sockM, "mesa:teste:decidir", {
       testId: canceladoId, outcome: "erro", nota: "não deve reabrir teste cancelado",
     });
