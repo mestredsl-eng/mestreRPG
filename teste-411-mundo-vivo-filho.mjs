@@ -37,6 +37,12 @@ const mesaStatus = (cid, st) => comDb((db) => {
     .run(crypto.randomUUID(), cid, st, Date.now(), Date.now());
 });
 const semMesa = (cid) => comDb((db) => db.prepare("delete from sessions where campaign_id=?").run(cid));
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const mundoAgora = (cid) => comDb((db) => {
+  const r = db.prepare("select acumulado_ms a, segmento_inicio_ms s, vivo v from campaign_relogio_mundo where campaign_id=?").get(cid);
+  return r ? r.a + (r.v ? Date.now() - (r.s ?? Date.now()) : 0) : 0;
+});
+const relogioCmds = (cid) => comDb((db) => db.prepare("select count(*) n from relogio_comandos where campaign_id=?").get(cid).n);
 const processados = (lid) => comDb((db) => db.prepare("select processados from npc_lotes where id=?").get(lid)?.processados ?? -1);
 
 try {
@@ -105,7 +111,45 @@ try {
   setStatusCamp(campId, "concluida"); mesaStatus(campId, "ativa");
   const { avancou } = await loteFrescoECommit();
   t("OBS: lote conclui mesmo em campanha concluida (autoria manual)", avancou === true, `avancou=${avancou}`);
-  setStatusCamp(campId, "andamento");
+
+  sec("D. Relógio lógico de mundo (contrato TG 7271009273) — vetores FILHO independentes");
+  // Transições via API: PATCH /campaigns emite transicaoMundoNaTx e
+  // mantém o segmento do relógio coerente (SQL direto não fecha segmento).
+  const apiStatus = async (st) => (await R("PATCH", "", { cookie: cookieMestre, body: { status: st } })).status;
+  await apiStatus("andamento");
+  const cookieJogador = c.jogadores?.jogador1?.cookie;
+  const av = (cookie, body) => req(BASE, "POST", `/campaigns/${campId}/relogio/avancar`, { cookie, body });
+  // autorização: só mestre avança
+  let rv = await av(cookieJogador, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-j1" });
+  t("jogador não avança relógio → 403", rv.status === 403, `${rv.status}`);
+  // mundo congelado: relógio não avança nem por comando do mestre
+  await apiStatus("pausada");
+  rv = await av(cookieMestre, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-pausa" });
+  t("campanha pausada → 409 mundo_inativo", rv.status === 409 && rv.json?.erro === "mundo_inativo", `${rv.status} ${JSON.stringify(rv.json)}`);
+  await apiStatus("andamento");
+  // teto de segurança: >30 dias de mundo por comando → 400
+  rv = await av(cookieMestre, { tipo: "periodo", periodo: { dias: 40 }, comandoId: "filho-teto" });
+  t("acima do teto 30 dias → 400", rv.status === 400, `${rv.status}`);
+  // avanço válido: salto exato e resposta com mundoAnterior/mundoNovo
+  const cmdsAntes = relogioCmds(campId);
+  const mundoAntes = mundoAgora(campId);
+  rv = await av(cookieMestre, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-cmd-1" });
+  const av1 = rv.json;
+  t("avanço 1h → 200 com mundoNovo > mundoAnterior", rv.status === 200 && av1?.mundoNovo > av1?.mundoAnterior, `${rv.status} ${JSON.stringify(av1)}`);
+  t("salto = exatamente +1h de mundo", av1 && av1.mundoNovo - av1.mundoAnterior === 3600_000, JSON.stringify(av1));
+  t("comando gravado em relogio_comandos", relogioCmds(campId) === cmdsAntes + 1, `cmds=${relogioCmds(campId)}`);
+  // replay: mesmo comandoId devolve o resultado gravado, sem novo comando
+  rv = await av(cookieMestre, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-cmd-1" });
+  t("replay comandoId → mesmo mundoNovo gravado", rv.status === 200 && rv.json?.mundoNovo === av1?.mundoNovo, `${rv.status} ${JSON.stringify(rv.json)}`);
+  t("replay não duplica comando", relogioCmds(campId) === cmdsAntes + 1, `cmds=${relogioCmds(campId)}`);
+  // relógio para quando o mundo congela: pausa → delta ~0
+  await apiStatus("pausada");
+  await dormir(1500);
+  const m1 = mundoAgora(campId);
+  await dormir(1200);
+  t("campanha pausada → relógio parado (delta ~0)", Math.abs(mundoAgora(campId) - m1) < 500, `delta=${mundoAgora(campId) - m1}`);
+  await apiStatus("andamento");
+  void mundoAntes;
 } finally {
   if (proc) await encerrarServidor(proc);
   limparDir(DIR);
