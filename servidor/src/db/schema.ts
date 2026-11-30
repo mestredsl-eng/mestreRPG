@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -115,6 +115,8 @@ export const campaigns = sqliteTable("campaigns", {
   system: text("system"), // sistema de RPG em texto livre (ex.: "Caçadores & Caçados")
   coverImage: text("cover_image"), // caminho do arquivo de capa em arquivos/campanhas/
   summary: text("summary"), // resumo geral escrito pelo mestre (Etapa 8)
+  // Mutações de status DEVEM passar por transicionarPredicadoNaTx
+  // (lib/relogio-mundo.ts) — entrada do predicado mundo-vivo (§3 spec TG).
   status: text("status").notNull().default("preparacao"), // preparacao|andamento|pausada|concluida|arquivada (spec §19.5)
   ownerId: text("owner_id").notNull().references(() => users.id),
   // Guilda à qual a campanha está vinculada (Issue #65). null = campanha
@@ -502,6 +504,8 @@ export const sessions = sqliteTable("sessions", {
   summary: text("summary"), // resumo escrito pelo mestre
   startedAt: integer("started_at", { mode: "timestamp_ms" }),
   endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+  // Mutações de status DEVEM passar por transicionarPredicadoNaTx
+  // (lib/relogio-mundo.ts) — entrada do predicado mundo-vivo (§3 spec TG).
   status: text("status").notNull().default("ativa"), // ativa|pausada|encerrada
   timerState: text("timer_state", { mode: "json" }), // temporizador sincronizado pelo servidor (Etapa 7)
   // Mesa virtual (mapa + tokens) — JSON por sessão, mesmo padrão do timerState
@@ -1146,6 +1150,12 @@ export const internetPatrocinios = sqliteTable("internet_patrocinios", {
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
   liquidadoEm: integer("liquidado_em", { mode: "timestamp_ms" }),
   falhaMotivo: text("falha_motivo"),
+  // Relógio lógico de mundo (contrato TG 7271009273 §2): prazo data_alvo
+  // convertido de wall-clock para tempo de mundo no aceite/migração.
+  // Sem em_mundo_ms → nunca liquida (fail-closed).
+  emMundoMs: integer("em_mundo_ms"),
+  // Migracao dos acordos pre-relógio: 'ok'|'revisao_pendente'|NULL.
+  migracaoEstado: text("migracao_estado"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -1153,6 +1163,40 @@ export const internetPatrocinios = sqliteTable("internet_patrocinios", {
   index("internet_patrocinios_pagador_idx").on(t.pagadorCharacterId),
   index("internet_patrocinios_beneficiario_idx").on(t.beneficiarioCharacterId),
   uniqueIndex("internet_patrocinios_prop_req_idx").on(t.campaignId, t.propostaRequestId),
+]);
+
+// ---------- Relógio lógico de mundo (contrato TG 7271009273 §1) ----------
+// Estado persistido por campanha — única fonte de tempo de mundo.
+// `acumulado_ms` = tempo de mundo já creditado; `segmento_inicio_ms` +
+// `vivo` = segmento aberto derivado (não somado): mundoAgora =
+// acumulado + (vivo ? agora_wall − segmento_inicio : 0). Fechamento
+// exato nas txs que mutam as entradas do predicado mundo-vivo;
+// heartbeat do sweep só confirma vivo; boot credita só até o último
+// heartbeat (nunca downtime). Colunas de tempo de mundo são ms
+// inteiros puros — NÃO timestamp_ms (não são wall-clock).
+export const campaignRelogioMundo = sqliteTable("campaign_relogio_mundo", {
+  campaignId: text("campaign_id").primaryKey().references(() => campaigns.id, { onDelete: "cascade" }),
+  acumuladoMs: integer("acumulado_ms").notNull().default(0),
+  segmentoInicioMs: integer("segmento_inicio_ms"),
+  vivo: integer("vivo", { mode: "boolean" }).notNull().default(false),
+  heartbeatMs: integer("heartbeat_ms").notNull().default(0), // último heartbeat confirmado (wall ms; 0 = nunca)
+  atualizadoEm: integer("atualizado_em").notNull(), // wall ms da última escrita
+});
+
+// Comandos de avanço manual do Mestre (contrato §4 + spec TG 7271559136 §1):
+// PK (campaignId, comandoId) — retry devolve o resultado reconstruído das
+// colunas gravadas (mundo_antes/depois + duracao), nunca reaplica o salto.
+export const relogioComandos = sqliteTable("relogio_comandos", {
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  comandoId: text("comando_id").notNull(),
+  tipo: text("tipo").notNull(), // proximo_dia|periodo
+  duracaoMs: integer("duracao_ms").notNull(),
+  mundoAntesMs: integer("mundo_antes_ms").notNull(),
+  mundoDepoisMs: integer("mundo_depois_ms").notNull(),
+  atorId: text("ator_id"),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.campaignId, t.comandoId] }),
 ]);
 
 // Sessão AO VIVO simulada (Streamer/Influencer — ordem Dono

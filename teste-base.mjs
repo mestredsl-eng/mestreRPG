@@ -274,3 +274,21 @@ export async function criarCenario(base, banco, opts = {}) {
     personagemMestre,
   };
 }
+
+/** Ativa o Mundo Vivo da campanha (Dono 7269631131 / contrato TG
+ *  7269851733): status 'andamento' + sessão de mesa 'ativa'. Sem
+ *  isso as superfícies temporais/autônomas ficam congeladas —
+ *  commit de lote NPC → 409 mundo_inativo; liquidação de
+ *  patrocínio (sweep e lazy) não avança. Uso: chamar após
+ *  criarCenario quando a suíte exercita simulação do mundo. */
+export async function ativarMundoVivo(base, cookieMestre, campId) {
+  const p = await req(base, "PATCH", `/campaigns/${campId}`, {
+    cookie: cookieMestre, body: { status: "andamento" },
+  });
+  if (p.status !== 200) throw new Error("ativar campanha falhou: " + JSON.stringify(p.json));
+  const s = await req(base, "POST", `/campaigns/${campId}/sessoes`, {
+    cookie: cookieMestre, body: { nome: "Mesa" },
+  });
+  if (s.status !== 201) throw new Error("criar sessão falhou: " + JSON.stringify(s.json));
+  return s.json?.sessao?.id ?? null;
+}

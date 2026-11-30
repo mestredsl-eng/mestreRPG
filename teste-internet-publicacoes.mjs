@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -103,6 +103,9 @@ try {
   });
   const campId = C.campId;
   fixtureGate(BANCO, campId);
+  // liquidação de patrocínio (sweep + lazy) exige Mundo Vivo ativo
+  // (Dono 7269631131): 'andamento' + mesa 'ativa'
+  await ativarMundoVivo(BASE, C.cookieMestre, campId);
   const charJ1 = C.novoPersonagem(C.jogadores.j1.membershipId, "Ada Foca", { comp: 1, prof: "jornalista" });
   const charJ2 = C.novoPersonagem(C.jogadores.j2.membershipId, "Beto Foca", { comp: 1, prof: "medico" });
   const charJ3 = C.novoPersonagem(C.jogadores.j3.membershipId, "Cida Foca", { comp: 1, prof: "medico" });
@@ -1032,14 +1035,31 @@ try {
     const ace3 = await API("POST", `/patrocinios/${acordo3}/aceitar`, j2.cookie, { beneficiarioAccountId: accBenef });
     t("N9 aceite data_alvo futuro → não liquida", ace3.status === 200 && ace3.json?.liquidado === false, `status=${ace3.status}`);
     t("N9b saldo inalterado", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
-    // força a data para o passado e lê → lazy settlement
+    // força a data para o passado e lê → LEITURA PURA (Dono 7270363828):
+    // GET nunca movimenta saldo/ledger; data_alvo também está suspenso
+    // no sweep até o relógio lógico + migração — nada liquida.
     const dbF = abrirDb(BANCO);
     dbF.prepare("update internet_patrocinios set condicao_json=? where id=?")
       .run(JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 1000).toISOString() }), acordo3);
     dbF.close();
     const det3 = await API("GET", `/patrocinios/${acordo3}`, j2.cookie);
-    t("N9c lazy settlement após data → liquidado", det3.json?.acordo?.estado === "liquidado", `estado=${det3.json?.acordo?.estado}`);
-    t("N9d débito aplicado", saldo(accPagador) === 44000, `saldo=${saldo(accPagador)}`);
+    t("N9c GET é leitura pura → segue aceito", det3.json?.acordo?.estado === "aceito", `estado=${det3.json?.acordo?.estado}`);
+    t("N9d saldo intacto após GET", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
+
+    // N9e (Dono 7270733752): aceite de data_alvo JÁ VENCIDO em mundo
+    // vivo NÃO liquida — elegibilidade por tipo: só 'imediato' liquida
+    // no aceite. Propor futuro, forçar alvo ao passado, aceitar.
+    const prop9e = await API("POST", "/patrocinios", j1.cookie, { characterId: charJ2, beneficiarioCharacterId: charJ4, pagadorAccountId: accPagador, amountCents: 800, condicao: { tipo: "data_alvo", em: futuro }, requestId: "prop-n9e-0001" });
+    const acordo9e = prop9e.json?.acordo?.id;
+    const dbG = abrirDb(BANCO);
+    dbG.prepare("update internet_patrocinios set condicao_json=? where id=?")
+      .run(JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 1000).toISOString() }), acordo9e);
+    dbG.close();
+    const ace9e = await API("POST", `/patrocinios/${acordo9e}/aceitar`, j2.cookie, { beneficiarioAccountId: accBenef });
+    t("N9e aceite data_alvo vencido → 200 liquidado=false", ace9e.status === 200 && ace9e.json?.liquidado === false, `status=${ace9e.status} body=${JSON.stringify(ace9e.json).slice(0,120)}`);
+    const det9e = await API("GET", `/patrocinios/${acordo9e}`, j2.cookie);
+    t("N9f data_alvo aceito permanece 'aceito' (não liquidado)", det9e.json?.acordo?.estado === "aceito", `estado=${det9e.json?.acordo?.estado}`);
+    t("N9g saldos intactos após aceite data_alvo", saldo(accPagador) === 45000 && saldo(accBenef) === 6000, `pag=${saldo(accPagador)} ben=${saldo(accBenef)}`);
 
     // N10: cancelar — proposta e aceite
     const prop4 = await API("POST", "/patrocinios", j1.cookie, { characterId: charJ2, beneficiarioCharacterId: charJ4, pagadorAccountId: accPagador, amountCents: 700, condicao: { tipo: "imediato" }, requestId: "prop-n10-0001" });
@@ -1083,8 +1103,11 @@ try {
       .run(new Date(Date.now() - 1000).toISOString(), JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 500).toISOString() }), acordoX7);
     dbXa.close();
     const detX7 = await API("GET", `/patrocinios/${acordoX7}`, j2.cookie);
-    t("N16c aceito+expiresAt vencido NÃO vira 'expirado' e liquida", detX7.json?.acordo?.estado === "liquidado", `estado=${detX7.json?.acordo?.estado} real=${detX7.json?.acordo?.estadoReal}`);
-    t("N16d débito aplicado", saldo(accPagador) === 43700, `saldo=${saldo(accPagador)}`);
+    // Dono 7270363828: aceito+expiresAt vencido NÃO vira 'expirado', mas
+    // GET é leitura pura e data_alvo está suspenso até o relógio lógico —
+    // permanece 'aceito', sem débito.
+    t("N16c aceito+expiresAt vencido NÃO vira 'expirado' e GET não liquida", detX7.json?.acordo?.estado === "aceito", `estado=${detX7.json?.acordo?.estado} real=${detX7.json?.acordo?.estadoReal}`);
+    t("N16d saldo intacto (data_alvo suspenso)", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
 
     // N16e: proposta NÃO aceita com expiresAt vencido → aceite 409
     // (expiresAt continua limitando a janela de aceite — M38).

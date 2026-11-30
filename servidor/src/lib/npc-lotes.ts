@@ -399,6 +399,10 @@ export async function commitarLote(
   if (lote.status === "concluido" || lote.status === "cancelado" || lote.status === "preparando") {
     return { ok: false, codigo: "transicao_invalida" };
   }
+  // SEM gate de Mundo Vivo aqui (Dono 7270145872, TG 7270400960 P1-1):
+  // commit por comando explícito do Mestre é autoria/configuração,
+  // não simulação autônoma — permitido em preparacao sem mesa ativa.
+  // O predicado mundoVivoAtivo rege apenas processos autônomos.
   const membershipId = await membershipParaNpc(cid, lote.criadoPor);
   if (!membershipId) return { ok: false, codigo: "sem_membership" };
 
