@@ -1436,6 +1436,11 @@ export const civilRegistryEvents = sqliteTable("civil_registry_events", {
   entidadeId: text("entidade_id").notNull(),
   antes: text("antes", { mode: "json" }),
   depois: text("depois", { mode: "json" }),
+  // Evidência de memória NPC DECLARADA pelo emissor no ato (contrato TG
+  // 7271524221 §B): 'participacao'|'exposicao_publica'|NULL legado.
+  // Fonte fiel para projeções/backfill — sem ela, evento legado nunca
+  // gera memória (fail-closed, não fabrica conhecimento retroativo).
+  memoriaEvidencia: text("memoria_evidencia"),
   createdAt: createdAt(),
 }, (t) => [
   index("civil_events_campaign_idx").on(t.campaignId, t.createdAt),

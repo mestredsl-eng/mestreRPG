@@ -201,8 +201,12 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
         visibilidade: classif.visibilidade,
       });
       projetados++;
-      // Memória: mesmo opt-in do caminho vivo — só atos da whitelist.
-      const memoria = MEMORIA_PARTICIPACAO_ACOES.has(ev.acao) ? { evidencia: "exposicao_publica" as const } : undefined;
+      // Memória: evidência DECLARADA e persistida no evento-fonte
+      // (TG 7271524221 §D) — evento legado sem memoria_evidencia projeta
+      // timeline mas NUNCA memória (sem fabricar conhecimento retroativo).
+      const memoria = MEMORIA_PARTICIPACAO_ACOES.has(ev.acao) && typeof ev.memoriaEvidencia === "string"
+        ? { evidencia: ev.memoriaEvidencia }
+        : undefined;
       if (ev.characterId && memoria && registrarMemoriaDoSujeitoNpc(tx, ev.campaignId, ev.characterId, ev.acao, memoria, classif.visibilidade, "civil_registry_event", ev.id, ev.createdAt)) {
         memorias++;
       }
@@ -227,13 +231,22 @@ export function registrarMemoriaDoSujeitoNpc(
   campaignId: string,
   characterId: string,
   acao: string,
-  memoria: { evidencia: "exposicao_publica" | "participacao" },
+  memoria: { evidencia?: unknown } | null | undefined,
   visibilidadeFonte: VisibilidadeTimeline,
   fonteTipo: string,
   fonteId: string,
   adquiridoEm: Date,
 ): boolean {
-  if (!memoria || !MEMORIA_PARTICIPACAO_ACOES.has(acao)) return false;
+  // Domínio fechado (TG 7271524221 §A): ausente/desconhecida → sem
+  // memória (fail-closed). evidência decide canal+confiança:
+  //   participacao       → 'participou'/'certeza' (NPC é parte do ato)
+  //   exposicao_publica  → 'informado'/'provavel' (soube por exposição)
+  const evidencia = memoria?.evidencia;
+  const canalConfianca =
+    evidencia === "participacao" ? { canal: "participou" as const, confianca: "certeza" as const }
+    : evidencia === "exposicao_publica" ? { canal: "informado" as const, confianca: "provavel" as const }
+    : null;
+  if (!canalConfianca || !MEMORIA_PARTICIPACAO_ACOES.has(acao)) return false;
   const [char] = tx.select({ isNpc: characters.isNpc, status: characters.status })
     .from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
@@ -241,7 +254,7 @@ export function registrarMemoriaDoSujeitoNpc(
   if (!char || !char.isNpc || char.status !== "aprovada") return false;
   return registrarMemoriaNpc(tx, {
     campaignId, characterId, fonteTipo, fonteId,
-    canal: "participou", confianca: "certeza", adquiridoEm,
+    ...canalConfianca, adquiridoEm,
     visibilidadeFonte,
   });
 }
