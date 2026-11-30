@@ -236,6 +236,19 @@ try {
   // a ação exibida é a do teste decidido (o mais recente = do mestre)
   t("linha de decisão exibe a ação declarada", /Testando a porta do arquivo|Esgueirar-se/.test(corpoT ?? ""), corpoT?.slice(0, 200));
 
+  // CI browser do Dono apontou overflow horizontal 1366×768 — vetor
+  // dedicado: a mesa do jogador não pode gerar scroll horizontal.
+  await pJ.setViewportSize({ width: 1366, height: 768 });
+  await pJ.waitForTimeout(900);
+  const overflowX = await pJ.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  t("sem overflow horizontal 1366×768 (mesa do jogador)", overflowX <= 1, `overflow=${overflowX}px`);
+  await pJ.setViewportSize({ width: 1600, height: 1000 });
+  await pM.setViewportSize({ width: 1366, height: 768 });
+  await pM.waitForTimeout(900);
+  const overflowXM = await pM.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  t("sem overflow horizontal 1366×768 (mesa do mestre)", overflowXM <= 1, `overflow=${overflowXM}px`);
+  await pM.setViewportSize({ width: 1600, height: 1000 });
+
   t("zero pageerror jogador", errosJ.length === 0, errosJ.join("|"));
   t("zero pageerror mestre", errosM.length === 0, errosM.join("|"));
 } finally {
