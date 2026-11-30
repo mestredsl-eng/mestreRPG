@@ -62,8 +62,17 @@ async function abrirSessao(page, nomeSessao = null) {
   await linha.first().click();
   await page.locator(".vtt-tabuleiro, .mesa-vtt .dica, .mesa-vtt h3").first().waitFor({ timeout: 15000 });
 }
-const semOverflowX = (page) => page.evaluate(() =>
-  document.scrollingElement.scrollWidth <= document.documentElement.clientWidth + 1);
+// mede até o layout assentar (fontes/imagens trocam métricas de texto
+// de forma assíncrona) — overflow real persistente continua falhando.
+const semOverflowX = async (page) => {
+  for (let i = 0; i < 20; i++) {
+    if (await page.evaluate(() =>
+      document.scrollingElement.scrollWidth <= document.documentElement.clientWidth + 1)) return true;
+    await page.waitForTimeout(100);
+  }
+  return page.evaluate(() =>
+    document.scrollingElement.scrollWidth <= document.documentElement.clientWidth + 1);
+};
 
 try {
   await prepararBanco(BANCO);
