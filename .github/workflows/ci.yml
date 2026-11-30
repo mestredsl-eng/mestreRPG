@@ -531,6 +531,7 @@ jobs:
             homologacao-desafio-ficha.mjs
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
+            homologacao-orgaos-crud-ui.mjs
           )
           falhas=()
           for s in "${arquivos[@]}"; do
