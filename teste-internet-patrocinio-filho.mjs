@@ -177,6 +177,48 @@ try {
     }
   }
 
+  sec("P5b. Dono adendo — GET NUNCA muta ledger (leitura fail-closed)");
+  // Auditoria apontou liquidação lazy durante GET lista/detalhe.
+  // Regra: leitura não pode movimentar saldo/ledger/estado — mutação
+  // financeira só em ponto atômico explícito (aceite/ação/sweeper).
+  {
+    const futuro = new Date(Date.now() + 3600_000).toISOString();
+    const rP = await apiI(campId, J1, "POST", "/patrocinios", { characterId: ch1, beneficiarioCharacterId: ch2, pagadorAccountId: finId.pagador, amountCents: 900, condicao: { tipo: "data_alvo", em: futuro } });
+    const ac5 = rP.json?.acordo?.id;
+    t("P5b proposta data_alvo futura criada", !!ac5, `status=${rP.status}`);
+    if (ac5) {
+      await apiI(campId, J2, "POST", `/patrocinios/${ac5}/aceitar`, { beneficiarioAccountId: finId.benef });
+      const est0 = comDb((db) => db.prepare("select estado from internet_patrocinios where id=?").get(ac5)?.estado);
+      t("P5b aceite de data_alvo futura NÃO liquida", est0 !== "liquidado", `estado=${est0}`);
+      const saldoAntes = saldo(finId.pagador);
+      const txAntes = comDb((db) => db.prepare("select count(*) n from money_transactions where campaign_id=?").get(campId).n);
+      for (let i = 0; i < 3; i++) {
+        await apiI(campId, J1, "GET", "/patrocinios");
+        await apiI(campId, J2, "GET", `/patrocinios/${ac5}`);
+        await apiI(campId, J3, "GET", "/patrocinios");
+      }
+      const est1 = comDb((db) => db.prepare("select estado from internet_patrocinios where id=?").get(ac5)?.estado);
+      const txDepois = comDb((db) => db.prepare("select count(*) n from money_transactions where campaign_id=?").get(campId).n);
+      t("P5b GETs repetidos: estado permanece pendente", est1 === est0, `antes=${est0} depois=${est1}`);
+      t("P5b GETs repetidos: zero mutação de saldo", saldo(finId.pagador) === saldoAntes, `saldo=${saldo(finId.pagador)}`);
+      t("P5b GETs repetidos: zero lançamento novo no ledger", txDepois === txAntes, `tx ${txAntes}→${txDepois}`);
+    }
+    // veto vencido forçado via SQL: data_alvo no passado + estado pendente
+    // → GET imediato NÃO pode liquidar (só ponto atômico/sweeper)
+    if (ac5) {
+      comDb((db) => db.prepare("update internet_patrocinios set condicao_json=? where id=?")
+        .run(JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 60_000).toISOString() }), ac5));
+      const saldoV = saldo(finId.pagador);
+      const estV0 = comDb((db) => db.prepare("select estado from internet_patrocinios where id=?").get(ac5)?.estado);
+      await apiI(campId, J1, "GET", `/patrocinios/${ac5}`);
+      await apiI(campId, J1, "GET", "/patrocinios");
+      const estV1 = comDb((db) => db.prepare("select estado from internet_patrocinios where id=?").get(ac5)?.estado);
+      t("P5b data_alvo vencida pendente: GET não liquida nem muta saldo",
+        saldo(finId.pagador) === saldoV && estV1 === estV0,
+        `estado ${estV0}→${estV1} saldo=${saldo(finId.pagador)}`);
+    }
+  }
+
   sec("P6. Visibilidade bilateral + isolamento");
   {
     const rLista1 = await apiI(campId, J1, "GET", "/patrocinios");
