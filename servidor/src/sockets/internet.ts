@@ -110,7 +110,10 @@ export function registrarInternet(io: SocketIOServer) {
       const contaId = payloadStr(p?.contaId);
       const requestId = payloadStr(p?.requestId);
       const conteudo = typeof p?.conteudo === "string" ? p.conteudo : null;
-      if (!uid || !conversaId || !contaId || !requestId || conteudo === null) {
+      // requestId: teto 120 chars alinhado aos identificadores de
+      // requisição do sistema (contrato TG 7272560953 §4) — rejeita a
+      // mensagem inteira; truncar quebraria a idempotência.
+      if (!uid || !conversaId || !contaId || !requestId || conteudo === null || requestId.length > 120) {
         cb?.({ ok: false, erro: "payload_invalido" });
         return;
       }
