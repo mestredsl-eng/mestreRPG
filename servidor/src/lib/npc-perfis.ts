@@ -25,6 +25,10 @@ export interface PerfilNpc {
   descricao: string;
   preferencias: PreferenciaPerfil[];
   ocupacoes: string[];   // pool de ocupações para textos de identidade
+  // Diretório público de habitantes (TG 7272581748 §3): opt-out —
+  // true = NPCs do perfil nascem visíveis no diretório (habitante comum
+  // é dado público do mundo); perfis sensíveis futuros definem false.
+  diretorioPublico: boolean;
 }
 
 const OCUPACOES_CIDADAO = [
@@ -43,6 +47,7 @@ export const NPC_PERFIS: Record<string, PerfilNpc> = {
     descricao: "Cidadão comum — identidade + atributos distribuídos + genéricos do ruleset",
     preferencias: [],
     ocupacoes: OCUPACOES_CIDADAO,
+    diretorioPublico: true,
   },
   profissional: {
     versao: 1,
@@ -52,6 +57,7 @@ export const NPC_PERFIS: Record<string, PerfilNpc> = {
       { kind: "conhecimento", chaves: ["informatica", "matematica", "direito", "gestao"] },
     ],
     ocupacoes: OCUPACOES_PROFISSIONAL,
+    diretorioPublico: true,
   },
 };
 

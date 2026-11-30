@@ -39,6 +39,7 @@ import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
 import { npcPautasRouter } from "./routes/npc-pautas.js";
+import { diretorioRouter } from "./routes/diretorio.js";
 import { historiaRouter } from "./routes/historia.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
@@ -150,6 +151,9 @@ app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
 app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
 app.use("/api/campaigns/:campaignId/npc", npcPautasRouter);
+// Diretório público de habitantes NPC (TG 7272581748) — projeção
+// allowlist, flag __npcDiretorio independente de __npcVisivel.
+app.use("/api/campaigns/:campaignId/diretorio", diretorioRouter);
 // 1.1.3 (#411): timeline compartilhada + memória NPC (contrato TG)
 app.use("/api/campaigns/:campaignId", historiaRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
