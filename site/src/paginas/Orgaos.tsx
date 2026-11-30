@@ -3,7 +3,7 @@
 // cargos ocupados e histórico lazy (só mestre/integro ativo — o
 // servidor projeta e revalida; UI nunca exibe JSON bruto nem ids
 // internos). Escrita continua exclusiva do Mestre em outras fatias.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoResumo, type Territorio,
@@ -49,9 +49,18 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("");
   const [territoryId, setTerritoryId] = useState("");
+  const [status, setStatus] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  // Latest-request-wins (Dono 7264205135): só a geração vigente pode
+  // gravar estado — resposta antiga não sobrescreve lista/erro nem
+  // escreve após unmount/troca de campanha.
+  const geracao = useRef(0);
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
 
   const carregar = useCallback(async () => {
+    const minha = ++geracao.current;
+    const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
     try {
       const [t, o] = await Promise.all([
@@ -62,10 +71,11 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           territoryId: territoryId || undefined,
         }),
       ]);
+      if (!vigente()) return;
       setTerritorios(t.territorios);
       setOrgaos(o.orgaos);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro ao carregar órgãos.");
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar órgãos.");
     }
   }, [campaignId, busca, tipo, territoryId]);
 
@@ -76,6 +86,28 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     const t = setTimeout(() => void carregar(), 300);
     return () => clearTimeout(t);
   }, [carregar]);
+
+  // Trilha territorial (Dono 7264205135 item 1): cadeia parentId em
+  // memória — sem chamada extra; guarda contra parent ausente e ciclo
+  // defensivo; fallback para o nome terminal quando a cadeia quebra.
+  const caminhoTerritorio = useCallback((id: string | null): string => {
+    if (!id) return "—";
+    const porId = new Map(territorios.map((t) => [t.id, t]));
+    const partes: string[] = [];
+    const visitados = new Set<string>();
+    let cursor: Territorio | undefined = porId.get(id);
+    while (cursor && !visitados.has(cursor.id)) {
+      visitados.add(cursor.id);
+      partes.unshift(cursor.nome);
+      cursor = cursor.parentId ? porId.get(cursor.parentId) : undefined;
+    }
+    return partes.length ? partes.join(" › ") : porId.get(id)?.nome ?? "—";
+  }, [territorios]);
+
+  const orgaosFiltrados = useMemo(
+    () => (orgaos ?? []).filter((o) => !status || o.status === status),
+    [orgaos, status],
+  );
 
   const nomeTerritorio = (id: string | null) =>
     id ? territorios.find((t) => t.id === id)?.nome ?? "—" : "—";
@@ -104,17 +136,22 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           <option value="">Todos os territórios</option>
           {territorios.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
         </select>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por status do órgão">
+          <option value="">Todos os status</option>
+          <option value="ativo">Ativos</option>
+          <option value="extinto">Extintos</option>
+        </select>
       </div>
 
       {erro && <EstadoErro aoTentarNovamente={() => void carregar()}>{erro}</EstadoErro>}
       {!erro && orgaos === null && <EstadoCarregando>Carregando órgãos…</EstadoCarregando>}
-      {!erro && orgaos !== null && orgaos.length === 0 && (
+      {!erro && orgaos !== null && orgaosFiltrados.length === 0 && (
         <EstadoVazio icone="vazio-busca">Nenhum órgão encontrado com esses filtros.</EstadoVazio>
       )}
 
-      {!erro && orgaos !== null && orgaos.length > 0 && (
+      {!erro && orgaos !== null && orgaosFiltrados.length > 0 && (
         <ul className="lista-orgaos">
-          {orgaos.map((o) => (
+          {orgaosFiltrados.map((o) => (
             <li key={o.id}>
               <button
                 type="button"
@@ -137,7 +174,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           key={selecionado}
           campaignId={campaignId}
           orgaoId={selecionado}
-          nomeTerritorio={nomeTerritorio}
+          caminhoTerritorio={caminhoTerritorio}
           aoFechar={() => setSelecionado(null)}
         />
       )}
@@ -145,10 +182,10 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   );
 }
 
-function DetalheOrgao({ campaignId, orgaoId, nomeTerritorio, aoFechar }: {
+function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
   campaignId: string;
   orgaoId: string;
-  nomeTerritorio: (id: string | null) => string;
+  caminhoTerritorio: (id: string | null) => string;
   aoFechar: () => void;
 }) {
   const [carregando, setCarregando] = useState(true);
@@ -226,7 +263,7 @@ function DetalheOrgao({ campaignId, orgaoId, nomeTerritorio, aoFechar }: {
           <dl className="grade-detalhe">
             {detalhe.orgao.sigla && <><dt>Sigla</dt><dd>{detalhe.orgao.sigla}</dd></>}
             <dt>Tipo</dt><dd>{rotuloTipo(detalhe.orgao.tipo)}</dd>
-            <dt>Território</dt><dd>{detalhe.territorio?.nome ?? nomeTerritorio(detalhe.orgao.territoryId)}</dd>
+            <dt>Território</dt><dd>{caminhoTerritorio(detalhe.orgao.territoryId)}</dd>
             <dt>Status</dt><dd>{detalhe.orgao.status}</dd>
           </dl>
 
