@@ -31,6 +31,8 @@ const comDb = (fn) => { const db = abrirDb(BANCO); try { return fn(db); } finall
 // vetor separado. json_set preserva o resto de data.
 const setFlag = (cid, flag, obj) => comDb((db) =>
   db.prepare(`update characters set data = json_set(data, '$.${flag}', json(?)) where id=?`).run(JSON.stringify(obj), cid));
+const delFlag = (cid, flag) => comDb((db) =>
+  db.prepare(`update characters set data = json_remove(data, '$.${flag}') where id=?`).run(cid));
 const getChar = (cid) => comDb((db) => db.prepare("select id,name,status,data from characters where id=?").get(cid));
 const npcIdsDoLote = (lid) => comDb((db) =>
   db.prepare("select character_id id from npc_lote_itens where lote_id=? and character_id is not null").all(lid).map((x) => x.id));
@@ -57,9 +59,13 @@ try {
   // flags determinísticas (contrato §2): visivel true/false/ausente
   if (npcDir) setFlag(npcDir, "__npcDiretorio", { visivel: true, em: Date.now(), por: "teste", origem: "manual" });
   if (npcFlagOff) setFlag(npcFlagOff, "__npcDiretorio", { visivel: false, em: Date.now(), por: "teste", origem: "manual" });
-  // npcSemFlag: sem a chave — NPC privado por ausência (§2 invariante)
-  // independência: ficha flag NÃO implica diretório
-  if (npcSemFlag) setFlag(npcSemFlag, "__npcVisivel", { visivel: true, em: Date.now(), por: "teste" });
+  // npcSemFlag: sem a chave — NPC privado por ausência (§2 invariante).
+  // §3 do contrato: a geração JÁ grava __npcDiretorio por perfil×override
+  // (cidadao+catalogo→true) — remover a chave p/ simular ausência real.
+  if (npcSemFlag) {
+    delFlag(npcSemFlag, "__npcDiretorio");
+    setFlag(npcSemFlag, "__npcVisivel", { visivel: true, em: Date.now(), por: "teste" });
+  }
   // território de origem p/ vetor de projeção (nome público)
   const terr = (await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Cidade Teste Dir", slug: "cid-teste-dir", tipo: "cidade" } })).json?.territorio?.id;
   if (npcDir && terr) {
