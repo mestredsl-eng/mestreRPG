@@ -195,7 +195,13 @@ export interface CriarLoteInput {
   seed?: string;
   blocoTamanho?: number;
   requestId: string;
+  // Diretório público de habitantes (TG 7272581748 §3): opt-out por
+  // lote — 'catalogo' (default) segue perfil.diretorioPublico,
+  // 'todos_publicos'/'todos_privados' forçam o valor para todos.
+  diretorioPadrao?: "catalogo" | "todos_publicos" | "todos_privados";
 }
+
+export const DIRETORIO_PADROES = ["catalogo", "todos_publicos", "todos_privados"] as const;
 
 export type LoteSerializado = typeof npcLotes.$inferSelect;
 
@@ -319,6 +325,10 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
     ? await territoriosValidos(cid, input.escopo.territorios)
     : [];
   if (terrIds === null) return { ok: false as const, codigo: "territorio_invalido" };
+  const diretorioPadrao = input.diretorioPadrao ?? "catalogo";
+  if (!DIRETORIO_PADROES.includes(diretorioPadrao)) {
+    return { ok: false as const, codigo: "diretorio_padrao_invalido" };
+  }
   const blocoTamanho = input.blocoTamanho ?? BLOCO_TAMANHO_PADRAO;
   if (!Number.isInteger(blocoTamanho) || blocoTamanho < BLOCO_TAMANHO_MIN || blocoTamanho > BLOCO_TAMANHO_MAX) {
     return { ok: false as const, codigo: "bloco_tamanho_invalido" };
@@ -369,7 +379,7 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
         id: loteId, campaignId: cid, requestId, status: "preparando",
         perfil, perfilVersion, templateVersionId: versao.id,
         regrasFingerprint,
-        escopoJson: { territorios: terrIds }, seed,
+        escopoJson: { territorios: terrIds, diretorioPadrao }, seed,
         totalPlanejado: input.quantidade, blocoTamanho,
         criadoPor: userId, createdAt: agora, updatedAt: agora,
       }).run();
@@ -499,6 +509,9 @@ export async function commitarLote(
   const escopoTerr = Array.isArray((lote.escopoJson as { territorios?: unknown })?.territorios)
     ? ((lote.escopoJson as { territorios: string[] }).territorios).slice().sort()
     : [];
+  // Override de diretório congelado na criação (TG 7272581748 §3):
+  // 'catalogo' → perfil.diretorioPublico; forçados vencem o perfil.
+  const dirPadrao = (lote.escopoJson as { diretorioPadrao?: string } | null)?.diretorioPadrao;
 
   let blocos = 0;
   let abortado: string | null = null;
@@ -565,6 +578,16 @@ export async function commitarLote(
             origem: "lote", loteId: lote.id, indice: item.indice,
             perfil: lote.perfil, perfilVersion: lote.perfilVersion,
             ...(territorioId ? { territorioId } : {}),
+          };
+          // Diretório público (TG 7272581748 §3): marcador INDEPENDENTE
+          // de __npcVisivel — a geração nunca marca a ficha; cada NPC
+          // pode ser desligado depois pelo toggle do mestre.
+          const dirVisivel = dirPadrao === "todos_publicos" ? true
+            : dirPadrao === "todos_privados" ? false
+            : perfilCat.diretorioPublico === true;
+          dados.__npcDiretorio = {
+            visivel: dirVisivel, em: agora.toISOString(),
+            por: lote.criadoPor ?? "sistema", origem: "lote",
           };
           const charId = crypto.randomUUID();
           const civilId = crypto.randomUUID();
