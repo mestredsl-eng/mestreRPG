@@ -210,11 +210,30 @@ try {
     t("registro civil criado p/ precedência", reg.status < 300 && !!regId, `status=${reg.status}`);
     if (regId) {
       await R("POST", `/orgaos/${orgaoN}/membros`, { cookie: cookieMestre, body: { characterId: charA, membershipId: j1.membershipId, cargo: "procurador" } });
+      // 2º ocupante p/ provar paginação keyset (roster público)
+      const charPag = novoNpc("NPC Pagina Ocupante");
+      await R("POST", `/orgaos/${orgaoN}/membros`, { cookie: cookieMestre, body: { characterId: charPag, cargo: "porteiro" } });
       const dir = await R("GET", `/orgaos/${orgaoN}`, { cookie: j1.cookie });
-      const m = (dir.json?.membros ?? []).find((x) => x.characterId === charA);
+      const membrosJ = dir.json?.membros ?? [];
+      const m = membrosJ.find((x) => x.cargo === "procurador");
       // regra: nomeSocial → nomeCivil(ativo) → characters.name.
       // Registro do mestre nasce 'ativo' → espera-se "Alcunha Audit".
       t("diretório usa nomeSocial quando presente", m?.nome === "Alcunha Audit", `nome=${m?.nome}`);
+      // PR #442 (Dono 7264519978): projeção pública minimizada —
+      // characterId (UUID interno) NÃO vaza p/ não-mestre; mestre mantém.
+      t("roster público sem characterId (jogador)", membrosJ.length > 0 && membrosJ.every((x) => x.characterId === undefined), JSON.stringify(membrosJ[0]).slice(0, 160));
+      const dirM = await R("GET", `/orgaos/${orgaoN}`, { cookie: cookieMestre });
+      const membrosM = dirM.json?.membros ?? [];
+      t("roster do mestre mantém characterId", membrosM.some((x) => x.characterId === charA), `n=${membrosM.length}`);
+      // paginação keyset dos ocupantes (rota dedicada + cursor)
+      const pg1 = await R("GET", `/orgaos/${orgaoN}/membros?limite=1`, { cookie: j1.cookie });
+      t("GET /orgaos/:id/membros pagina (limite=1)", pg1.status === 200 && (pg1.json?.membros?.length ?? 0) === 1, `status=${pg1.status} n=${pg1.json?.membros?.length}`);
+      const cursor1 = pg1.json?.nextCursor ?? pg1.json?.membrosCursor;
+      if (cursor1) {
+        const pg2 = await R("GET", `/orgaos/${orgaoN}/membros?limite=1&cursor=${encodeURIComponent(cursor1)}`, { cookie: j1.cookie });
+        const m2 = pg2.json?.membros?.[0];
+        t("página 2 do roster não repete página 1", pg2.status === 200 && m2 && JSON.stringify(m2) !== JSON.stringify(pg1.json?.membros?.[0]), `status=${pg2.status}`);
+      } else t("nextCursor exposto na página 1", false, JSON.stringify(pg1.json).slice(0, 160));
     }
   }
 
