@@ -149,6 +149,11 @@ diretorioRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, 
   }
 
   const ultimo = pagina[pagina.length - 1];
+  // Cursor guarda o nome ORIGINAL (sem toLowerCase JS): o predicado e o
+  // ORDER BY aplicam lower() do SQLite (ASCII-only) dos dois lados —
+  // lower("Érica")="Érica" no SQL, mas "érica" em JS; gravar o valor
+  // rebaixado em JS fazia a linha que gerou o cursor (e vizinhas
+  // acentuadas) serem excluídas da página seguinte (P2 Dono 7279095350).
   const nextCursor = rows.length > limite && ultimo
     ? Buffer.from(JSON.stringify([nomePublicoCanonico(
         ultimo.civilSituacao == null ? null : {
@@ -156,7 +161,7 @@ diretorioRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, 
           nomeSocial: ultimo.civilNomeSocial,
           situacao: ultimo.civilSituacao,
         },
-        ultimo.personagem.name).toLowerCase(), ultimo.personagem.id]), "utf8").toString("base64")
+        ultimo.personagem.name), ultimo.personagem.id]), "utf8").toString("base64")
     : null;
 
   res.json({

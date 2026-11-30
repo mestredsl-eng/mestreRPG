@@ -391,9 +391,9 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
           cargo: b.data.cargo, membershipId: titular.membershipId,
           status: "ativo", inicio, fim: null,
         },
-        // Ato institucional público que nomeia o próprio NPC — evidência
-        // de exposição legítima (TG 7259841438 §2).
-        memoria: { evidencia: "exposicao_publica" },
+        // Ato de pessoal que nomeia o próprio NPC — ele é PARTE do ato
+        // (contrato TG 7271524221 §C): 'participacao' → 'participou'/certeza.
+        memoria: { evidencia: "participacao" },
       });
     });
   } catch (e) {
@@ -456,7 +456,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
         entidadeId: alvo.id,
         antes: mandatoSnapshot(alvo),
         depois: { ...mandatoSnapshot(alvo), status: "exonerado", fim: agora, motivo: b.data.motivo ?? null },
-        memoria: { evidencia: "exposicao_publica" },
+        memoria: { evidencia: "participacao" },
       });
       const [pessoaJa] = tx.select({ id: orgMembers.id }).from(orgMembers)
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
@@ -481,7 +481,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
           // histórica do campo).
           substituiMembroId: alvo.id, substitui: alvo.id,
         },
-        memoria: { evidencia: "exposicao_publica" },
+        memoria: { evidencia: "participacao" },
       });
     });
   } catch (e) {
@@ -519,7 +519,7 @@ orgaosRouter.post("/membros/:memberId/exonerar", requirePapel("mestre"), (req, r
         entidadeId: atual.id,
         antes: mandatoSnapshot(atual),
         depois: { ...mandatoSnapshot(atual), status: b.data.status, fim: agora },
-        memoria: { evidencia: "exposicao_publica" },
+        memoria: { evidencia: "participacao" },
       });
     });
   } catch (e) {

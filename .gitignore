@@ -35,3 +35,7 @@ visual-ficha-limpeza/
 
 # evidências da homologação visual (screenshots gerados por homologacao-visual.mjs)
 _evidencias/
+
+# capturas locais de evidência (não versionar)
+capturas-132/
+capturas-132-*/
