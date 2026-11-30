@@ -21,7 +21,7 @@ const ARQ = `${DIR}/arq`, BKS = `${DIR}/bks`;
 await prepararBanco(BANCO);
 const porta = await portaLivre();
 const BASE = `http://localhost:${porta}`;
-let proc, ids, cm, cj1, cj2, sid, sockM, sockJ1, sockJ2;
+let proc, ids, cm, cj1, cj2, sid, sockM, sockMAlt, sockJ1, sockJ2;
 
 function conectar(cookie) {
   const token = decodeURIComponent(cookie.split("=")[1]);
@@ -165,6 +165,87 @@ try {
     t("dono rola o próprio teste → 200", rolar.ok === true, JSON.stringify(rolar).slice(0, 140));
     const rolar2 = await emitirCb(sockJ1, "mesa:teste:rolar", { testId });
     t("re-rolar teste já rolado → idempotente", rolar2.ok === true && (rolar2.jaRolado === true || rolar2.status === "rolado"), JSON.stringify(rolar2).slice(0, 120));
+
+    // TEST-1: decisão só consome teste rolado, uma única vez, sem replay.
+    const contarDecisoes = () => comDb(BANCO, (db) =>
+      db.prepare("select count(*) c from chat_messages where session_id=? and kind='decisao'").get(sid).c);
+    const pendente = await emitirCb(sockM, "mesa:teste:pedir", {
+      sessionId: sid, characterId: ids.charJ1, campoId: "for", dadosLados: 10, visibilidade: "publica",
+    });
+    const pendenteId = pendente.testId ?? pendente.id;
+    const decisoesAntesInvalidos = contarDecisoes();
+    const tentarPendente = await emitirCb(sockM, "mesa:teste:decidir", {
+      testId: pendenteId, outcome: "acerto", nota: "não deve decidir sem rolagem",
+    });
+    const statusPendente = comDb(BANCO, (db) =>
+      db.prepare("select status from tests where id=?").get(pendenteId)?.status);
+    t("TEST-1: pendente não pode ser decidido", tentarPendente?.ok === false && statusPendente === "pendente",
+      JSON.stringify({ ack: tentarPendente, status: statusPendente }));
+
+    const cancelado = await emitirCb(sockM, "mesa:teste:pedir", {
+      sessionId: sid, characterId: ids.charJ1, campoId: "for", dadosLados: 10, visibilidade: "publica",
+    });
+    const canceladoId = cancelado.testId ?? cancelado.id;
+    const dbCancelar = abrirDb(BANCO);
+    try {
+      dbCancelar.prepare("update tests set status='cancelado' where id=?").run(canceladoId);
+    } finally {
+      dbCancelar.close();
+    }
+    const tentarCancelado = await emitirCb(sockM, "mesa:teste:decidir", {
+      testId: canceladoId, outcome: "erro", nota: "não deve reabrir teste cancelado",
+    });
+    const statusCancelado = comDb(BANCO, (db) =>
+      db.prepare("select status from tests where id=?").get(canceladoId)?.status);
+    t("TEST-1: cancelado não pode ser ressuscitado", tentarCancelado?.ok === false && statusCancelado === "cancelado",
+      JSON.stringify({ ack: tentarCancelado, status: statusCancelado }));
+    t("TEST-1: estados inválidos não geram decisão no chat",
+      contarDecisoes() === decisoesAntesInvalidos);
+
+    // Segundo socket autenticado como Mestre: concorrência real entre duas sessões.
+    sockMAlt = conectar(cm);
+    const entradaAlt = await entrar(sockMAlt, sid);
+    t("TEST-1: segunda sessão do Mestre entra", entradaAlt?.ok === true && entradaAlt?.papel === "mestre",
+      JSON.stringify(entradaAlt).slice(0, 120));
+    const eventosDecisao = [];
+    const ouvirDecisao = (evento) => { if (evento?.testId === testId) eventosDecisao.push(evento); };
+    sockJ2.on("mesa:decisao", ouvirDecisao);
+    const decisoesAntesCorrida = contarDecisoes();
+    const [decisaoA, decisaoB] = await Promise.all([
+      emitirCb(sockM, "mesa:teste:decidir", {
+        testId, outcome: "acerto", nota: "decisão concorrente A — homologação",
+      }),
+      emitirCb(sockMAlt, "mesa:teste:decidir", {
+        testId, outcome: "erro", nota: "decisão concorrente B — homologação",
+      }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const linhaDecidida = comDb(BANCO, (db) =>
+      db.prepare("select status, outcome from tests where id=?").get(testId));
+    const vencedora = decisaoA?.ok === true ? "acerto" : decisaoB?.ok === true ? "erro" : null;
+    t("TEST-1: corrida de duas decisões aceita exatamente uma",
+      (decisaoA?.ok === true) !== (decisaoB?.ok === true),
+      JSON.stringify({ decisaoA, decisaoB }));
+    t("TEST-1: resultado persistido é o da única decisão vencedora",
+      linhaDecidida?.status === "decidido" && linhaDecidida?.outcome === vencedora,
+      JSON.stringify({ linhaDecidida, vencedora }));
+    t("TEST-1: corrida emite exatamente um evento público",
+      eventosDecisao.length === 1, "eventos=" + eventosDecisao.length);
+    t("TEST-1: corrida grava exatamente uma mensagem de decisão",
+      contarDecisoes() === decisoesAntesCorrida + 1);
+    const replay = await emitirCb(sockM, "mesa:teste:decidir", {
+      testId, outcome: vencedora, nota: "replay não pode sobrescrever o resultado",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const linhaAposReplay = comDb(BANCO, (db) =>
+      db.prepare("select status, outcome from tests where id=?").get(testId));
+    t("TEST-1: replay é rejeitado sem reescrever resultado",
+      replay?.ok === false && linhaAposReplay?.status === "decidido" && linhaAposReplay?.outcome === vencedora,
+      JSON.stringify({ replay, linhaAposReplay }));
+    t("TEST-1: replay não duplica evento nem mensagem",
+      eventosDecisao.length === 1 && contarDecisoes() === decisoesAntesCorrida + 1,
+      "eventos=" + eventosDecisao.length + ", chat=" + (contarDecisoes() - decisoesAntesCorrida));
+    sockJ2.off("mesa:decisao", ouvirDecisao);
 
     // ===== Issue #147: metadados completos e convenção D10 =====
     // rolagem de teste chega ao ouvinte com papel, solicitante, campo
@@ -367,6 +448,7 @@ try {
   }
 } finally {
   try { sockM?.disconnect(); } catch { }
+  try { sockMAlt?.disconnect(); } catch { }
   try { sockJ1?.disconnect(); } catch { }
   try { sockJ2?.disconnect(); } catch { }
   await encerrarServidor(proc);

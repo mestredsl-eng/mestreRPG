@@ -2101,6 +2101,12 @@ function socket_handlers(
       const [teste] = await db.select().from(tests).where(eq(tests.id, payload.testId)).limit(1);
       if (!teste || !teste.sessionId || teste.sessionId !== ref.sessionId) { cb?.({ ok: false, erro: "Teste não encontrado" }); return; }
       if (ctx.papel !== "mestre") { cb?.({ ok: false, erro: "Só o mestre decide" }); return; }
+      // Uma decisão só pode consumir um teste efetivamente rolado. Este
+      // pré-check melhora a resposta; o CAS abaixo é a garantia autoritativa.
+      if (teste.status !== "rolado") {
+        cb?.({ ok: false, erro: "Apenas testes rolados podem ser decididos", status: teste.status });
+        return;
+      }
       // TEST-1: outcomes novos são EXATAMENTE as quatro faixas
       // canônicas — parcial/personalizado/sucesso/falha/falha_critica
       // legado só existem em registros históricos (nunca novas saídas).
@@ -2117,7 +2123,21 @@ function socket_handlers(
         return;
       }
       await pausaTesteEmit(JSON.stringify(payload));
-      await db.update(tests).set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: new Date() }).where(eq(tests.id, teste.id));
+      // Compare-and-set: apenas uma requisição pode transicionar rolado→decidido.
+      // Replay, decisão concorrente ou estado cancelado nunca reescrevem o resultado.
+      const gravacao = db.update(tests)
+        .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: new Date() })
+        .where(and(eq(tests.id, teste.id), eq(tests.status, "rolado")))
+        .run();
+      if (gravacao.changes !== 1) {
+        const [atual] = await db.select({ status: tests.status }).from(tests).where(eq(tests.id, teste.id)).limit(1);
+        cb?.({
+          ok: false,
+          erro: "O estado do teste mudou; atualize antes de decidir",
+          status: atual?.status ?? "inexistente",
+        });
+        return;
+      }
       // gancho determinístico PÓS-PRIMEIRA-GRAVAÇÃO: tests já foi
       // atualizado — o lease cobre emissões e registrarChat finais
       await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
