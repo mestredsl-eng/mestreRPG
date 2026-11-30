@@ -696,6 +696,14 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
+  criarOrgao: (cid: string, dados: OrgaoInput) =>
+    requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  atualizarOrgao: (cid: string, orgaoId: string, dados: Partial<OrgaoInput>) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`, {
+      method: "PATCH", body: JSON.stringify(dados),
+    }),
   orgaoDetalhe: (cid: string, orgaoId: string, pagina?: { cursor?: string; limite?: number }) => {
     const qs = new URLSearchParams();
     if (pagina?.cursor) qs.set("cursor", pagina.cursor);
@@ -2002,6 +2010,18 @@ export interface OrgaoResumo {
   status: string;
   /** Só mestre recebe o restante da row (data, campaignId, timestamps). */
   data?: Record<string, unknown>;
+}
+
+export type TipoOrgaoPublico =
+  | "prefeitura" | "policia" | "justica" | "saude"
+  | "educacao" | "banco" | "outro";
+
+/** Campos de cadastro/edição aceitos pelo contrato do servidor. */
+export interface OrgaoInput {
+  nome: string;
+  tipo: TipoOrgaoPublico;
+  sigla?: string | null;
+  territoryId?: string | null;
 }
 
 export interface MembroOrgao {
