@@ -111,7 +111,7 @@ try {
   await statusCamp("andamento");
   await R("POST", "/sessoes", { cookie: M, body: { nome: "Mesa MV 2" } });
 
-  const semearAcordo = (campId, prefixo) => {
+  const semearAcordo = (campId, prefixo, condicao = { tipo: "imediato" }) => {
     const w = abrirDb(BANCO);
     try {
       const agora = Date.now();
@@ -145,13 +145,16 @@ try {
          estado,proposto_em,aceito_em,liquidacao_request_id,created_at,updated_at)
         values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(acordo, campId, chars[0], chars[0], chars[1], accs[0], accs[1], 1000, "BRL",
-          "imediato", "{}", "aceito", agora, agora, `patrocinios:${acordo}`, agora, agora);
+          condicao.tipo, JSON.stringify(condicao), "aceito", agora, agora, `patrocinios:${acordo}`, agora, agora);
       return { acordo, pagadorAcc: accs[0], beneficiarioAcc: accs[1] };
     } finally { w.close(); }
   };
 
-  // Campanha A: mundo vivo (andamento + sessão ativa)
+  // Campanha A: mundo vivo (andamento + sessão ativa) — um acordo
+  // 'imediato' elegível + um 'data_alvo' JÁ VENCIDO que deve PERMANECER
+  // suspenso (Dono 7270363828: sem relógio lógico, nada liquida data_alvo).
   const aA = semearAcordo(CID, "A");
+  const aData = semearAcordo(CID, "DA", { tipo: "data_alvo", em: new Date(Date.now() - 60_000).toISOString() });
   // B precisa ser outra campanha para isolar o predicado — cria via API
   // (preparacao + sem sessão = mundo congelado)
   const campB = await req(BASE, "POST", "/campaigns", { cookie: M, body: { name: "Campanha MV Congelada" } });
@@ -187,6 +190,9 @@ try {
     JSON.stringify({ pag: saldoDe(aB.pagadorAcc), ben: saldoDe(aB.beneficiarioAcc) }));
   t("vivo: pernas liquidadas (50000→49000 / 0→1000)", saldoDe(aA.pagadorAcc) === 49000 && saldoDe(aA.beneficiarioAcc) === 1000,
     JSON.stringify({ pag: saldoDe(aA.pagadorAcc), ben: saldoDe(aA.beneficiarioAcc) }));
+  t("data_alvo vencido em mundo VIVO segue 'aceito' (suspenso até relógio lógico)",
+    estadoDe(aData.acordo, CID) === "aceito", `estado=${estadoDe(aData.acordo, CID)}`);
+  t("data_alvo: saldo intacto", saldoDe(aData.pagadorAcc) === 50000 && saldoDe(aData.beneficiarioAcc) === 0);
 } finally {
   if (proc) await encerrarServidor(proc);
   limparDir(DIR);

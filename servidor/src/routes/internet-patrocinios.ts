@@ -50,7 +50,7 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { titularDePersonagemNaTx, type Tx } from "../lib/titularidade.js";
-import { mundoVivoAtivo } from "../lib/mundo-vivo.js";
+import { mundoVivoAtivo, mundoVivoAtivoNaTx } from "../lib/mundo-vivo.js";
 
 const db = getDb();
 export const internetPatrociniosRouter = Router({ mergeParams: true });
@@ -316,6 +316,11 @@ export async function processarLiquidacoesPendentes(): Promise<number> {
   const campanhas = new Set<string>();
   for (const a of pendentes) {
     if (!condicaoSatisfeita(a, agora)) continue;
+    // Suspensão de data_alvo (Dono 7270363828): até existir o relógio
+    // lógico de campanha + migração dos acordos existentes, NENHUM
+    // data_alvo liquida automaticamente — nem por sweep, nem na
+    // retomada. 'imediato' segue elegível (ação bilateral explícita).
+    if (a.condicaoTipo === "data_alvo") continue;
     if (!(await ehViva(a.campaignId))) continue;
     try {
       const resultado = db.transaction((tx): boolean => {
@@ -465,27 +470,11 @@ internetPatrociniosRouter.get("/patrocinios", async (req, res) => {
       ),
     ))
     .orderBy(desc(internetPatrocinios.createdAt)).limit(100);
-  // Lazy settlement: acordos aceitos com condição satisfeita tentam
-  // liquidar aqui (leitura dos envolvidos dispara o gatilho) — mas só
-  // com o Mundo Vivo ativo (Dono 7269631131): mundo congelado não
-  // avança nem por leitura; o acordo liquidará na retomada.
-  const mundoOk = await mundoVivoAtivo(cid);
-  const acordos = [];
-  for (const a of lista) {
-    let atual = a;
-    if (mundoOk && a.estado === "aceito" && condicaoSatisfeita(a, agora)) {
-      try {
-        db.transaction((tx) => { liquidarAcordoTx(tx, a, req.usuario!.id, cid, new Date()); });
-        const [depois] = await db.select().from(internetPatrocinios)
-          .where(eq(internetPatrocinios.id, a.id)).limit(1);
-        if (depois) atual = depois;
-      } catch { /* falha de liquidação não derruba a leitura */ }
-    }
-    acordos.push(serializar(atual, agora));
-  }
-  if (acordos.some((a, i) => a.estado !== serializar(lista[i], agora).estado)) {
-    emitirCampanha(cid, "patrimonio:atualizado", {});
-  }
+  // GET é LEITURA PURA (Dono 7270363828): nunca movimenta saldo nem
+  // ledger — a liquidação acontece só no ponto financeiro atômico
+  // (aceite explícito ou sweep elegível). O antigo lazy-settlement
+  // foi removido: mutação-em-GET violava a regra de congelamento.
+  const acordos = lista.map((a) => serializar(a, agora));
   res.json({ acordos });
 });
 
@@ -498,17 +487,8 @@ internetPatrociniosRouter.get("/patrocinios/:id", async (req, res) => {
   if (!acordo) { erroHttp(res, 404, "Acordo não encontrado"); return; }
   const ids = await personagemIdsDoUsuario(cid, req.usuario!.id);
   if (!acordoDasPartes(acordo, ids)) { erroHttp(res, 404, "Acordo não encontrado"); return; }
-  let atual = acordo;
-  // Mesmo gate do sweep/lista: mundo congelado não liquida por leitura.
-  if (acordo.estado === "aceito" && condicaoSatisfeita(acordo, new Date()) && await mundoVivoAtivo(cid)) {
-    try {
-      db.transaction((tx) => { liquidarAcordoTx(tx, acordo, req.usuario!.id, cid, new Date()); });
-      const [depois] = await db.select().from(internetPatrocinios)
-        .where(eq(internetPatrocinios.id, acordo.id)).limit(1);
-      if (depois) atual = depois;
-    } catch { /* idem lista */ }
-  }
-  res.json({ acordo: serializar(atual) });
+  // Leitura pura (Dono 7270363828) — sem liquidação lazy.
+  res.json({ acordo: serializar(acordo) });
 });
 
 /** POST /patrocinios/:id/aceitar — só o titular do beneficiário (M34).
@@ -576,8 +556,13 @@ internetPatrociniosRouter.post("/patrocinios/:id/aceitar", limitePatrocinios, as
         acordoId: acordo.id, beneficiarioAccountId: contaDestino.id,
       });
       // `imediato`: liquida na mesma tx — aceite+pagamento atômicos.
+      // Mas só com Mundo Vivo ativo (Dono 7270363828 §5): o aceite
+      // explícito não contorna pausa/encerramento — sem mundo vivo o
+      // acordo fica 'aceito' e a perna financeira aguarda a retomada.
       const fresco = { ...acordo, estado: "aceito" as const, beneficiarioAccountId: contaDestino.id };
-      liquidou = liquidarAcordoTx(tx, fresco, req.usuario!.id, cid, new Date());
+      liquidou = mundoVivoAtivoNaTx(tx, cid)
+        ? liquidarAcordoTx(tx, fresco, req.usuario!.id, cid, new Date())
+        : false;
     });
     await audit(req, "patrocinio.aceitar", { acordoId: acordo.id, liquidou }, { campaignId: cid });
     if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});

@@ -1035,14 +1035,16 @@ try {
     const ace3 = await API("POST", `/patrocinios/${acordo3}/aceitar`, j2.cookie, { beneficiarioAccountId: accBenef });
     t("N9 aceite data_alvo futuro → não liquida", ace3.status === 200 && ace3.json?.liquidado === false, `status=${ace3.status}`);
     t("N9b saldo inalterado", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
-    // força a data para o passado e lê → lazy settlement
+    // força a data para o passado e lê → LEITURA PURA (Dono 7270363828):
+    // GET nunca movimenta saldo/ledger; data_alvo também está suspenso
+    // no sweep até o relógio lógico + migração — nada liquida.
     const dbF = abrirDb(BANCO);
     dbF.prepare("update internet_patrocinios set condicao_json=? where id=?")
       .run(JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 1000).toISOString() }), acordo3);
     dbF.close();
     const det3 = await API("GET", `/patrocinios/${acordo3}`, j2.cookie);
-    t("N9c lazy settlement após data → liquidado", det3.json?.acordo?.estado === "liquidado", `estado=${det3.json?.acordo?.estado}`);
-    t("N9d débito aplicado", saldo(accPagador) === 44000, `saldo=${saldo(accPagador)}`);
+    t("N9c GET é leitura pura → segue aceito", det3.json?.acordo?.estado === "aceito", `estado=${det3.json?.acordo?.estado}`);
+    t("N9d saldo intacto após GET", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
 
     // N10: cancelar — proposta e aceite
     const prop4 = await API("POST", "/patrocinios", j1.cookie, { characterId: charJ2, beneficiarioCharacterId: charJ4, pagadorAccountId: accPagador, amountCents: 700, condicao: { tipo: "imediato" }, requestId: "prop-n10-0001" });
@@ -1086,8 +1088,11 @@ try {
       .run(new Date(Date.now() - 1000).toISOString(), JSON.stringify({ tipo: "data_alvo", em: new Date(Date.now() - 500).toISOString() }), acordoX7);
     dbXa.close();
     const detX7 = await API("GET", `/patrocinios/${acordoX7}`, j2.cookie);
-    t("N16c aceito+expiresAt vencido NÃO vira 'expirado' e liquida", detX7.json?.acordo?.estado === "liquidado", `estado=${detX7.json?.acordo?.estado} real=${detX7.json?.acordo?.estadoReal}`);
-    t("N16d débito aplicado", saldo(accPagador) === 43700, `saldo=${saldo(accPagador)}`);
+    // Dono 7270363828: aceito+expiresAt vencido NÃO vira 'expirado', mas
+    // GET é leitura pura e data_alvo está suspenso até o relógio lógico —
+    // permanece 'aceito', sem débito.
+    t("N16c aceito+expiresAt vencido NÃO vira 'expirado' e GET não liquida", detX7.json?.acordo?.estado === "aceito", `estado=${detX7.json?.acordo?.estado} real=${detX7.json?.acordo?.estadoReal}`);
+    t("N16d saldo intacto (data_alvo suspenso)", saldo(accPagador) === 45000, `saldo=${saldo(accPagador)}`);
 
     // N16e: proposta NÃO aceita com expiresAt vencido → aceite 409
     // (expiresAt continua limitando a janela de aceite — M38).
