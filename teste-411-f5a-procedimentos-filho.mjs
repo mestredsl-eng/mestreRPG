@@ -137,16 +137,25 @@ try {
     t("requerente lista pedidos → 200", r.status === 200, String(r.status));
     const listaJ1 = r.json?.pedidos ?? r.json?.requests ?? [];
     t("j1 vê o próprio pedido", listaJ1.some((p) => p.id === pedido1), `n=${listaJ1.length}`);
-    // j1 é funcionário do órgão (cargoAceito) → vê TODOS os pedidos do órgão, incl. j2
-    t("funcionário j1 vê pedido do j2 (escopo órgão)", listaJ1.some((p) => p.id === pedido2), `ids=${listaJ1.map((p) => p.id).join(",")}`);
+    // adjudicação Dono 7280426941: default 'meus' = só pedidos próprios,
+    // MESMO para funcionário — união implícita proibida
+    t("j1 default 'meus' NÃO vê pedido do j2", !listaJ1.some((p) => p.id === pedido2), `ids=${listaJ1.map((p) => p.id).join(",")}`);
     // requerente puro j2 NÃO vê pedido alheio do j1
     r = await R("GET", "/pedidos", { cookie: j2.cookie });
     const listaJ2 = r.json?.pedidos ?? r.json?.requests ?? [];
     t("requerente j2 NÃO vê pedido do j1", !listaJ2.some((p) => p.id === pedido1), `ids=${listaJ2.map((p) => p.id).join(",")}`);
 
-    r = await R("GET", "/pedidos", { cookie: j1.cookie }); // j1 é funcionário do órgão
+    // funcionário j1 com escopo=orgao explícito vê a fila do órgão (ambos)
+    r = await R("GET", `/pedidos?escopo=orgao&organId=${orgao}`, { cookie: j1.cookie });
+    t("escopo=orgao funcionário → 200", r.status === 200, String(r.status));
     const listaFunc = r.json?.pedidos ?? r.json?.requests ?? [];
-    t("funcionário vê pedidos do próprio órgão", listaFunc.length >= 2, `n=${listaFunc.length}`);
+    t("funcionário vê pedidos do próprio órgão (escopo=orgao)", listaFunc.length >= 2 && listaFunc.some((p) => p.id === pedido2), `n=${listaFunc.length}`);
+    // requerente puro j2 pedindo escopo=orgao → negado
+    r = await R("GET", `/pedidos?escopo=orgao&organId=${orgao}`, { cookie: j2.cookie });
+    t("escopo=orgao requerente sem cargo → 403/404", [403, 404].includes(r.status), String(r.status));
+    // organId inexistente → 4xx
+    r = await R("GET", "/pedidos?escopo=orgao&organId=org-inexistente", { cookie: j1.cookie });
+    t("escopo=orgao organId inexistente → 4xx", r.status >= 400 && r.status < 500, String(r.status));
 
     // espectador: sem pedidos próprios nem órgão
     const agora = Date.now();
