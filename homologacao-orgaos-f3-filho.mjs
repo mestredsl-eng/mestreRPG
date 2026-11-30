@@ -206,19 +206,21 @@ try {
     t("P3 breadcrumb presente na UI (detalhe ou lista)",
       (/Capital FILHO/.test(txtDet) && /Centro FILHO/.test(txtDet)) || (/Centro FILHO/.test(txtLista) && /Bairro FILHO/.test(txtLista)), "");
 
-    // filtro extinto: órgão extinto some do padrão e aparece no filtro
-    const itensAntes = await ca.locator(".orgao-item").count();
-    t("P3 órgão extinto fora da visão padrão", !(await ca.getByText("Orgao Extinto FILHO").count()), `itens=${itensAntes}`);
-    const selFiltro = ca.locator("select").first();
+    // filtro status: default "Todos" mostra extinto; "Ativos" esconde;
+    // "Extintos" mostra só extintos (filtro client-side sobre a lista)
+    const selFiltro = ca.locator("select[aria-label*='status' i], select[aria-label*='Status']").first();
     const temFiltroStatus = await selFiltro.count() > 0 && await selFiltro.locator("option", { hasText: /extinto/i }).count() > 0;
     if (temFiltroStatus) {
-      await selFiltro.selectOption({ label: /extinto/i });
-      await p.waitForTimeout(800);
-      t("P3 filtro extinto lista só extintos", await ca.getByText("Orgao Extinto FILHO").count() >= 1 && !(await ca.getByText("Zeladoria FILHO").count()), "");
-      await selFiltro.selectOption({ label: /ativo/i }).catch(async () => { await selFiltro.selectOption({ index: 0 }); });
-      await p.waitForTimeout(600);
+      t("P3 órgão extinto visível no default 'Todos os status'", await ca.getByText("Orgao Extinto FILHO").count() >= 1, "");
+      await selFiltro.selectOption("ativo");
+      await p.waitForTimeout(500);
+      t("P3 filtro 'Ativos' esconde órgão extinto", !(await ca.getByText("Orgao Extinto FILHO").count()) && (await ca.getByText("Zeladoria FILHO").count()) >= 1, "");
+      await selFiltro.selectOption("extinto");
+      await p.waitForTimeout(500);
+      t("P3 filtro 'Extintos' lista só extintos", await ca.getByText("Orgao Extinto FILHO").count() >= 1 && !(await ca.getByText("Zeladoria FILHO").count()), "");
+      await selFiltro.selectOption("");
+      await p.waitForTimeout(400);
     } else {
-      // fallback: se não há <select>, procura controle de status por botão/tab
       const btnExt = ca.getByRole("button", { name: /extinto/i });
       if (await btnExt.count() > 0) {
         await btnExt.first().click(); await p.waitForTimeout(800);
