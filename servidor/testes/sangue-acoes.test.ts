@@ -81,24 +81,25 @@ const PODERES_VALIDOS = new Set(["fogo", "gratis", "sem_custo"]);
 // ---------- ativação narrativa ----------
 
 describe("ativarPoderNarrativo", () => {
-  it("poder com custo positivo debita uma vez", () => {
+  it("poder debita o custo fixo de 1 PS uma vez (Dono 7267569340)", () => {
     const r = ativarPoderNarrativo(dadosCom(), {
       ...AUTOR, requestId: REQ1, poderKey: "fogo", config: CONFIG, poderesValidos: PODERES_VALIDOS,
     });
     assert.equal(r.ok, true);
     if (!r.ok) return;
-    assert.equal(r.estado.saldo, 8);
+    // config legada dizia custo 2 — a cobrança é FIXA 1 PS.
+    assert.equal(r.estado.saldo, 9);
     assert.equal(r.replay, false);
     assert.ok(r.estado.usos[`ativar:${REQ1}`]);
   });
 
-  it("custo ausente e zero → gratuito com registro idempotente", () => {
+  it("custo legado zero/ausente na config → ainda debita 1 PS fixo", () => {
     for (const [key, req] of [["gratis", REQ1], ["sem_custo", REQ2]] as const) {
       const r = ativarPoderNarrativo(dadosCom(10), {
         ...AUTOR, requestId: req, poderKey: key, config: CONFIG, poderesValidos: PODERES_VALIDOS,
       });
       assert.equal(r.ok, true, key);
-      if (r.ok) assert.equal(r.estado.saldo, 10, key);
+      if (r.ok) assert.equal(r.estado.saldo, 9, key);
     }
   });
 
@@ -110,7 +111,9 @@ describe("ativarPoderNarrativo", () => {
     if (!r.ok) assert.equal(r.codigo, "poder_desconhecido");
   });
 
-  it("custo negativo/não finito na config → custo_invalido, estado intacto", () => {
+  it("custo legado negativo/não finito na config → ignorado, debita 1 fixo", () => {
+    // config.sangue.poderes não é mais consultado para cobrança —
+    // valores legados inválidos não podem bloquear nem baratear o uso.
     const cfgRuim: ConfigSangueAcoes = {
       ...CONFIG,
       poderes: { fogo: { custo: -1 }, gratis: { custo: NaN } },
@@ -119,8 +122,8 @@ describe("ativarPoderNarrativo", () => {
       const r = ativarPoderNarrativo(dadosCom(), {
         ...AUTOR, requestId: REQ1, poderKey: key, config: cfgRuim, poderesValidos: PODERES_VALIDOS,
       });
-      assert.equal(r.ok, false, key);
-      if (!r.ok) assert.equal(r.codigo, "custo_invalido");
+      assert.equal(r.ok, true, key);
+      if (r.ok) assert.equal(r.estado.saldo, 9, key);
     }
   });
 
@@ -175,7 +178,7 @@ describe("ativarPoderNarrativo", () => {
     assert.equal(r2.ok, true);
     if (r2.ok) {
       assert.equal(r2.replay, true);
-      assert.equal(r2.estado.saldo, 8);
+      assert.equal(r2.estado.saldo, 9);
       assert.equal(Object.keys(r2.estado.usos).length, 1);
     }
   });
@@ -194,7 +197,7 @@ describe("ativarPoderNarrativo", () => {
     assert.equal(replay.ok, true);
     if (replay.ok) {
       assert.equal(replay.replay, true);
-      assert.equal(replay.estado.saldo, 8);
+      assert.equal(replay.estado.saldo, 9);
     }
 
     // Reutilizar a intenção para outro Poder não pode ser replay
@@ -209,14 +212,14 @@ describe("ativarPoderNarrativo", () => {
     const estadoFinal = estadoSangueAtual(primeiro.dados);
     assert.equal(estadoFinal.ok, true);
     if (estadoFinal.ok) {
-      assert.equal(estadoFinal.estado.saldo, 8);
+      assert.equal(estadoFinal.estado.saldo, 9);
       assert.equal(Object.keys(estadoFinal.estado.usos).length, 1);
       assert.equal(estadoFinal.estado.historico.length, 1);
     }
   });
 
   it("saldo insuficiente → erro sem mutação", () => {
-    const dados = dadosCom(1);
+    const dados = dadosCom(0); // custo fixo 1 > saldo 0
     const antes = JSON.stringify(dados);
     const r = ativarPoderNarrativo(dados, {
       ...AUTOR, requestId: REQ1, poderKey: "fogo", config: CONFIG, poderesValidos: PODERES_VALIDOS,
