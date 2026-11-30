@@ -468,6 +468,16 @@ try {
     }
   };
   let entrarCountJ = 0, wsCountJ = 0;
+  // Invariante real do assert ("1 mesa:entrar por connect"): conta emits
+  // POR CONEXÃO — ws (objeto) e polling (sid da URL). Um reconnect extra
+  // legítimo sob carga já produziu delta=3 com wsCount crescendo junto
+  // (flake CI): o que caracteriza listener duplicado é >1 entrar na
+  // MESMA conexão, não um total maior que o esperado na janela.
+  const entrarPorConexao = new Map(); // ws | "poll:<sid>" -> emits
+  const contarEntrar = (chave) => {
+    entrarCountJ++;
+    entrarPorConexao.set(chave, (entrarPorConexao.get(chave) ?? 0) + 1);
+  };
   // corrida VTT: reter o ACK (pacote "43[..."] ) da sincronização para
   // controlar a ordem de chegada das respostas entre gerações de papel
   let armarRetencaoSyncJ = false, armadoUmaVezJ = false, ackSyncJRetido = null;
@@ -491,7 +501,7 @@ try {
     pgJWs = ws;
     const srv = ws.connectToServer();
     ws.onMessage((msg) => {
-      if (typeof msg === "string" && msg.includes("mesa:entrar")) entrarCountJ++;
+      if (typeof msg === "string" && msg.includes("mesa:entrar")) contarEntrar(ws);
       // arma UMA única vez por solicitação do teste — sincronizações
       // posteriores (geração nova) NÃO podem ter o ACK retido
       if (typeof msg === "string" && msg.includes("nevoa:sincronizar")) {
@@ -525,7 +535,11 @@ try {
   // para que a métrica de listeners não dependa do transporte ativo
   await pgJ.route("**/socket.io/**", async (route) => {
     const corpo = route.request().postData() ?? "";
-    entrarCountJ += corpo.split('"mesa:entrar"').length - 1;
+    const n = corpo.split('"mesa:entrar"').length - 1;
+    // cada sessão de polling tem sid próprio na URL — agrupa por ela
+    // para que o invariante por conexão valha também no fallback
+    const sidPoll = new URL(route.request().url()).searchParams.get("sid") ?? "?";
+    for (let i = 0; i < n; i++) contarEntrar(`poll:${sidPoll}`);
     await route.continue();
   });
   // segura a PRIMEIRA resposta de histórico após o arm — prova de
@@ -1225,12 +1239,17 @@ try {
   const titulosRestaurado = await pgJ.locator(".vtt-token").evaluateAll((els) => els.map((e) => e.title));
   t("papel restaurado na reconexão: jogador volta a ver o próprio token",
     titulosRestaurado.includes("Ana"), titulosRestaurado.join(","));
-  // 2 reconexões = exatamente 2 mesa:entrar — nenhum listener duplicado.
-  // a contagem passa pelo routeWebSocket (assíncrona): espera limitada
-  // pelo 2º entrar antes de aferir — delta>2 continua reprovando na hora
+  // Reconnect extra legítimo sob carga já produziu delta=3 (flake CI) —
+  // o invariante real é "1 mesa:entrar POR CONEXÃO": toda conexão nova
+  // re-entra (delta>=2 garante as 2 reconexões) e NENHUMA conexão emite
+  // entrar duas vezes (listener duplicado). Rate limit de entrar é
+  // 15/burst — retry não dispara nessa janela.
   for (let i = 0; i < 100 && entrarCountJ - entrarAntesRole < 2; i++) await new Promise((r) => setTimeout(r, 100));
+  const deltaEntrarRole = entrarCountJ - entrarAntesRole;
+  const maiorPorConexao = Math.max(0, ...entrarPorConexao.values());
   t("sem listeners duplicados: 1 mesa:entrar por connect",
-    entrarCountJ - entrarAntesRole === 2, `delta=${entrarCountJ - entrarAntesRole}`);
+    deltaEntrarRole >= 2 && maiorPorConexao === 1,
+    `delta=${deltaEntrarRole} maxPorConexao=${maiorPorConexao}`);
 
   sec("Interface acompanha o papel atual — controles admin por papel");
   // troca SIMULTÂNEA: mestre→jogador e jogador→mestre numa única
