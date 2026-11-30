@@ -574,8 +574,14 @@ async function principal() {
     // declarar sucesso — falha dispara o rollback journalado.
     const chk = new Database(DB_VIVA, { readonly: true });
     const integ = String(chk.pragma("integrity_check", { simple: true }));
+    // H1 (#411): integridade lógica de FKs também é provada pós-restore —
+    // violação dispara o mesmo rollback journalado do integrity_check.
+    const fkRows = integ === "ok" ? (chk.pragma("foreign_key_check") as unknown[]) : [];
     chk.close();
     if (integ !== "ok") throw new Error(`integrity_check do banco restaurado: ${integ}`);
+    if (Array.isArray(fkRows) && fkRows.length > 0) {
+      throw new Error(`foreign_key_check do banco restaurado: ${fkRows.length} violação(ões)`);
+    }
     await gravarJournal({ fase: "concluido", backupDir: String(backupDir), preRestoreDir: ladoOk });
     // restauração concluída e validada: o alvo não precisa mais de
     // proteção contra retenção (journal concluído também deixa de

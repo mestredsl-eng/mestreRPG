@@ -272,6 +272,15 @@ function verificarIntegridadeDb(dbPath: string, rotulo: string, problemas: strin
         problemas.push(`${rotulo}: integrity_check falhou (${integ.slice(0, 120)})`);
         return;
       }
+      // H1 (#411, achado INTER #455): inconsistência LÓGICA de FK (órfão)
+      // não aparece no integrity_check — sem esta checagem o backup
+      // passava na preparação e só era barrado no db:migrate, tarde
+      // demais. Mesma prova de schema-reconhecedor.ts.
+      const fkRows = chk.pragma("foreign_key_check") as Record<string, unknown>[];
+      if (Array.isArray(fkRows) && fkRows.length > 0) {
+        problemas.push(`${rotulo}: foreign_key_check falhou (${fkRows.length} violação(ões) — backup logicamente inconsistente)`);
+        return;
+      }
       const tabela = chk.prepare("SELECT type FROM sqlite_master WHERE name = ?").get("server_settings") as { type?: string } | undefined;
       if (tabela?.type !== "table") {
         problemas.push(`${rotulo}: tabela server_settings ausente — banco não pode concluir a restauração`);
