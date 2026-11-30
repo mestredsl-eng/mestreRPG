@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+// Vetores do Mundo Vivo (Dono 7269631131, contrato TG 7269851733, #411):
+// fonte única `mundoVivoAtivo` = campanha 'andamento' ∧ mesa 'ativa'.
+// Cobre: matriz de congelamento no commit de lote NPC (gate de
+// entrada + congelamento no meio do commit sem catch-up) e o sweep
+// de patrocínios (mundo vivo liquida; mundo congelado não avança).
+// Servidor+SQLite 100% descartáveis.
+import crypto from "node:crypto";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, encerrarServidor, limparDir, req,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("mundo-vivo");
+const BANCO = join(DIR, "mestre-rpg.db");
+const ARQ = join(DIR, "arquivos");
+const BKS = join(DIR, "backups");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+let pass = 0, fail = 0;
+const t = (n, c, x = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, x); } };
+const sec = (n) => console.log("\n== " + n + " ==");
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mv_j1", j2: "mv_j2" } });
+  const CID = c.campId, M = c.cookieMestre;
+  const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${CID}${p}`, o);
+  const statusCamp = async (s) => (await req(BASE, "PATCH", `/campaigns/${CID}`, { cookie: M, body: { status: s } })).status;
+  const criarLote = async (quantidade, requestId, extra = {}) =>
+    (await R("POST", "/npc/lotes", { cookie: M, body: { quantidade, perfil: "cidadao", requestId, ...extra } }));
+  const commit = (loteId, body = {}) => R("POST", `/npc/lotes/${loteId}/commit`, { cookie: M, body });
+
+  // ================= A. Commit de lote = autoria manual =================
+  // Dono 7270145872 / TG 7270400960 P1-1: commit por comando explícito
+  // do Mestre é configuração, NÃO simulação autônoma — mundoVivoAtivo
+  // NÃO pode bloquear a ferramenta. Vetores provam que o commit
+  // funciona com o mundo congelado e que o cursor/limite de blocos
+  // seguem íntegros (sem catch-up é propriedade do lote, não do mundo).
+  sec("A. lote NPC — commit manual com mundo congelado");
+  let lote1 = (await criarLote(10, "mv-l1", { blocoTamanho: 10 })).json?.lote?.id;
+  t("fixture: lote criado em preparacao", !!lote1);
+
+  let r = await commit(lote1);
+  t("preparacao sem mesa → commit manual FUNCIONA (autoria)", r.status === 200 && r.json?.concluido === true, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+
+  // Lote de 20 em blocos de 10, limiteBlocos=1 → 'pausado' com cursor;
+  // campanha pausada (mundo congelado) → commit AINDA avança do cursor.
+  let lote2 = (await criarLote(20, "mv-l2", { blocoTamanho: 10, seed: "mv-seed" })).json?.lote?.id;
+  r = await commit(lote2, { limiteBlocos: 1 });
+  t("1º commit parcial → pausado, 10 processados", r.status === 200 && r.json?.pausado === true && r.json?.lote?.processados === 10, JSON.stringify(r.json).slice(0, 200));
+
+  await statusCamp("pausada");
+  r = await commit(lote2);
+  t("campanha pausada → commit manual segue do cursor", r.status === 200 && r.json?.concluido === true && r.json?.lote?.processados === 20, JSON.stringify(r.json).slice(0, 200));
+  {
+    const w = abrirDb(BANCO);
+    const chars = w.prepare("select count(*) n from characters where campaign_id=? and is_npc=1 and data like ?").get(CID, `%${lote2}%`);
+    const itens = w.prepare("select status_item, count(*) n from npc_lote_itens where lote_id=? group by status_item").all(lote2);
+    w.close();
+    t("20 NPCs materializados, zero pendente/erro", chars?.n === 20 && itens.every((i) => i.status_item === "materializado"), JSON.stringify({ chars: chars?.n, itens }));
+  }
+
+  sec("B. patrocínio — sweep respeita mundo vivo");
+  // Campanha A: 'andamento' + sessão ativa = mundo vivo. Campanha B
+  // (criada na seção C) fica congelada — preparacao sem mesa ativa.
+  await statusCamp("andamento");
+  await R("POST", "/sessoes", { cookie: M, body: { nome: "Mesa MV 2" } });
+
+  const semearAcordo = (campId, prefixo, condicao = { tipo: "imediato" }, emMundoMs = null) => {
+    const w = abrirDb(BANCO);
+    try {
+      const agora = Date.now();
+      const id = crypto.randomUUID();
+      // membership + 2 personagens + 2 contas financeiras
+      // (reutiliza a membership existente do j1 quando houver)
+      let mid = w.prepare("select id from memberships where campaign_id=? and user_id=?").get(campId, c.jogadores.j1.id)?.id;
+      if (!mid) {
+        mid = crypto.randomUUID();
+        w.prepare("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)")
+          .run(mid, campId, c.jogadores.j1.id, agora, agora, agora);
+      }
+      const chars = [];
+      for (const nome of ["Pagador MV", "Benef MV"]) {
+        const ch = crypto.randomUUID();
+        w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+          .run(ch, campId, mid, null, nome, "{}", "{}", "aprovada", 0, agora, agora);
+        chars.push(ch);
+      }
+      const accs = chars.map((ch) => {
+        const a = crypto.randomUUID();
+        w.prepare(`insert into financial_accounts (id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at)
+          values (?,?,?,?,?,?,?,?,?,?)`)
+          .run(a, ch, campId, "banco", `Conta ${prefixo}`, "BRL", ch === chars[0] ? 50000 : 0, "{}", agora, agora);
+        return a;
+      });
+      const acordo = crypto.randomUUID();
+      w.prepare(`insert into internet_patrocinios
+        (id,campaign_id,proponente_character_id,pagador_character_id,beneficiario_character_id,
+         pagador_account_id,beneficiario_account_id,amount_cents,currency,condicao_tipo,condicao_json,
+         estado,proposto_em,aceito_em,liquidacao_request_id,em_mundo_ms,migracao_estado,created_at,updated_at)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(acordo, campId, chars[0], chars[0], chars[1], accs[0], accs[1], 1000, "BRL",
+          condicao.tipo, JSON.stringify(condicao), "aceito", agora, agora, `patrocinios:${acordo}`,
+          emMundoMs, emMundoMs != null ? "ok" : null, agora, agora);
+      return { acordo, pagadorAcc: accs[0], beneficiarioAcc: accs[1] };
+    } finally { w.close(); }
+  };
+
+  // Campanha A: mundo vivo (andamento + sessão ativa) — um acordo
+  // 'imediato' elegível + DOIS data_alvo em tempo de mundo:
+  //  - aDataMadura: em_mundo_ms=1 → mundo já passou o alvo → sweep liquida
+  //  - aDataFutura: em_mundo_ms gigante → nunca amadurece → segue 'aceito'
+  //  - aDataLegado: em_mundo_ms NULL (revisao_pendente/não migrado) →
+  //    fail-closed, nunca liquida (contrato §2/§3)
+  const aA = semearAcordo(CID, "A");
+  const aDataMadura = semearAcordo(CID, "DM", { tipo: "data_alvo", em: new Date(Date.now() - 60_000).toISOString() }, 1);
+  const aDataFutura = semearAcordo(CID, "DF", { tipo: "data_alvo", em: new Date(Date.now() + 86_400_000).toISOString() }, Number.MAX_SAFE_INTEGER);
+  const aDataLegado = semearAcordo(CID, "DL", { tipo: "data_alvo", em: new Date(Date.now() - 60_000).toISOString() });
+  // B precisa ser outra campanha para isolar o predicado — cria via API
+  // (preparacao + sem sessão = mundo congelado)
+  const campB = await req(BASE, "POST", "/campaigns", { cookie: M, body: { name: "Campanha MV Congelada" } });
+  const CIDB = campB.json?.campanha?.id;
+  const aB = CIDB ? semearAcordo(CIDB, "B") : null;
+
+  t("fixture: acordos semeados (vivo × congelado)", !!(aA && aB));
+
+  // O sweep roda a cada 60s no processo do servidor — poll até 100s.
+  const estadoDe = (acordoId, cid) => {
+    const w = abrirDb(BANCO);
+    const r = w.prepare("select estado from internet_patrocinios where id=? and campaign_id=?").get(acordoId, cid);
+    w.close();
+    return r?.estado;
+  };
+  const saldoDe = (accId) => {
+    const w = abrirDb(BANCO);
+    const r = w.prepare("select balance_cents b from financial_accounts where id=?").get(accId);
+    w.close();
+    return r?.b;
+  };
+
+  let okA = false, okB = false, okDM = false;
+  for (let i = 0; i < 22 && !(okA && okB && okDM); i++) {
+    await dormir(5000);
+    okA = estadoDe(aA.acordo, CID) === "liquidado";
+    okB = estadoDe(aB.acordo, CIDB) === "liquidado";
+    okDM = estadoDe(aDataMadura.acordo, CID) === "liquidado";
+    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)}`);
+  }
+  t("sweep liquida acordo em mundo VIVO", okA, `estado=${estadoDe(aA.acordo, CID)}`);
+  t("sweep NÃO liquida acordo em mundo CONGELADO", !okB, `estado=${estadoDe(aB.acordo, CIDB)}`);
+  t("congelado: saldo intacto (sem débito parcial)", saldoDe(aB.pagadorAcc) === 50000 && saldoDe(aB.beneficiarioAcc) === 0,
+    JSON.stringify({ pag: saldoDe(aB.pagadorAcc), ben: saldoDe(aB.beneficiarioAcc) }));
+  t("vivo: pernas liquidadas (50000→49000 / 0→1000)", saldoDe(aA.pagadorAcc) === 49000 && saldoDe(aA.beneficiarioAcc) === 1000,
+    JSON.stringify({ pag: saldoDe(aA.pagadorAcc), ben: saldoDe(aA.beneficiarioAcc) }));
+  t("data_alvo MADAURO em tempo de mundo → sweep liquida", okDM, `estado=${estadoDe(aDataMadura.acordo, CID)}`);
+  t("data_alvo futura: permanece 'aceito', saldo intacto",
+    estadoDe(aDataFutura.acordo, CID) === "aceito" && saldoDe(aDataFutura.pagadorAcc) === 50000,
+    `estado=${estadoDe(aDataFutura.acordo, CID)}`);
+  t("data_alvo legado sem em_mundo_ms → fail-closed 'aceito'",
+    estadoDe(aDataLegado.acordo, CID) === "aceito" && saldoDe(aDataLegado.pagadorAcc) === 50000,
+    `estado=${estadoDe(aDataLegado.acordo, CID)}`);
+
+  // ================= D. Relógio lógico — avanço manual (contrato §4) =================
+  sec("D. relógio — avanço do Mestre e maturação ordenada");
+  const mundoAgoraSql = (cid) => {
+    const w = abrirDb(BANCO);
+    const r = w.prepare("select acumulado_ms a, segmento_inicio_ms s, vivo v from campaign_relogio_mundo where campaign_id=?").get(cid);
+    w.close();
+    if (!r) return 0;
+    return r.a + (r.v === 1 && r.s != null ? Math.max(0, Date.now() - r.s) : 0);
+  };
+  const relogioCmds = (cid) => {
+    const w = abrirDb(BANCO);
+    const r = w.prepare("select count(*) n from relogio_comandos where campaign_id=?").get(cid);
+    w.close();
+    return r?.n ?? 0;
+  };
+
+  const mundoA0 = mundoAgoraSql(CID);
+  t("fixture: campanha A tem relógio vivo", mundoA0 > 0, `mundoAgora=${mundoA0}`);
+  // Dois data_alvo: um maturam dentro do salto de 1h, outro depois dele.
+  const emIso = new Date(Date.now() + 3600_000).toISOString();
+  const alvoCedo = semearAcordo(CID, "AC", { tipo: "data_alvo", em: emIso }, mundoA0 + 30 * 60 * 1000);
+  const alvoTarde = semearAcordo(CID, "AT", { tipo: "data_alvo", em: emIso }, mundoA0 + 2 * 3600 * 1000);
+
+  // autorização: jogador não avança; campanha congelada → 409
+  let rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
+    { cookie: c.jogadores.j1.cookie, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-j1" } });
+  t("jogador não avança relógio → 403", rv.status === 403, `${rv.status}`);
+  rv = await req(BASE, "POST", `/campaigns/${CIDB}/relogio/avancar`,
+    { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-cidB" } });
+  t("campanha congelada → 409 mundo_inativo", rv.status === 409 && rv.json?.erro === "mundo_inativo", `${rv.status} ${JSON.stringify(rv.json)}`);
+  rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
+    { cookie: M, body: { tipo: "periodo", periodo: { dias: 40 }, comandoId: "mv-teto" } });
+  t("acima do teto 30 dias → 400", rv.status === 400, `${rv.status}`);
+
+  rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
+    { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-cmd-1" } });
+  const av1 = rv.json;
+  t("avanço 1h de mundo → 200 com mundoDepois", rv.status === 200 && rv.json?.mundoDepois > rv.json?.mundoAntes, JSON.stringify(rv.json).slice(0, 160));
+  t("salto = exatamente +1h de mundo", rv.json && rv.json.mundoDepois - rv.json.mundoAntes === 3600_000, JSON.stringify(rv.json));
+
+  // pós-commit: data_alvo que maturou DENTRO do salto liquidou na hora
+  t("data_alvo dentro do salto → liquidado ordenado", estadoDe(alvoCedo.acordo, CID) === "liquidado", `estado=${estadoDe(alvoCedo.acordo, CID)}`);
+  t("pernas do alvo cedo creditadas", saldoDe(alvoCedo.pagadorAcc) === 49000 && saldoDe(alvoCedo.beneficiarioAcc) === 1000,
+    JSON.stringify({ pag: saldoDe(alvoCedo.pagadorAcc), ben: saldoDe(alvoCedo.beneficiarioAcc) }));
+  t("data_alvo além do salto → segue 'aceito'", estadoDe(alvoTarde.acordo, CID) === "aceito", `estado=${estadoDe(alvoTarde.acordo, CID)}`);
+
+  // GET /relogio — leitura pura para a UI do Mestre (spec §6)
+  rv = await req(BASE, "GET", `/campaigns/${CID}/relogio`, { cookie: M });
+  t("GET /relogio → mundoAgora/acumuladoMs/vivo", rv.status === 200 && typeof rv.json?.mundoAgora === "number" && rv.json?.vivo === true,
+    `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
+  rv = await req(BASE, "GET", `/campaigns/${CIDB}/relogio`, { cookie: M });
+  t("GET /relogio campanha congelada → vivo=false", rv.status === 200 && rv.json?.vivo === false, `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
+
+  // idempotência: mesmo comandoId → mesmo resultado, sem novo comando
+  const cmdsAntes = relogioCmds(CID);
+  const saldoAntes = saldoDe(alvoCedo.pagadorAcc);
+  rv = await req(BASE, "POST", `/campaigns/${CID}/relogio/avancar`,
+    { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "mv-cmd-1" } });
+  t("replay comandoId → 200 resultado gravado + replay=true",
+    rv.status === 200 && rv.json?.replay === true && rv.json?.mundoDepois === av1?.mundoDepois && rv.json?.mundoAntes === av1?.mundoAntes,
+    `${rv.status} ${JSON.stringify(rv.json).slice(0, 120)}`);
+  t("replay não duplica comando nem liquida de novo",
+    relogioCmds(CID) === cmdsAntes && saldoDe(alvoCedo.pagadorAcc) === saldoAntes,
+    JSON.stringify({ cmds: relogioCmds(CID), saldo: saldoDe(alvoCedo.pagadorAcc) }));
+
+  // congelamento do relógio: pausa a campanha → mundo para de contar;
+  // data_alvo não amadurece durante a pausa (sem catch-up na retomada
+  // além do tempo de mundo efetivamente decorrido).
+  await statusCamp("pausada");
+  const mundoCongelado = mundoAgoraSql(CID);
+  await dormir(2500);
+  const mundoCongelado2 = mundoAgoraSql(CID);
+  t("campanha pausada → relógio para (delta ~0)", Math.abs(mundoCongelado2 - mundoCongelado) < 500,
+    JSON.stringify({ a: mundoCongelado, b: mundoCongelado2 }));
+  await statusCamp("andamento");
+} finally {
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+
+console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
+process.exit(fail ? 1 : 0);

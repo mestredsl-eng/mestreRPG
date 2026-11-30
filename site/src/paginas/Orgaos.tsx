@@ -1,12 +1,11 @@
-// Diretório de Órgãos Públicos (1.1.3 F3, #411): leitura da campanha —
-// busca por nome/sigla, filtro por tipo e território; detalhe com
-// cargos ocupados e histórico lazy (só mestre/integro ativo — o
-// servidor projeta e revalida; UI nunca exibe JSON bruto nem ids
-// internos). Escrita continua exclusiva do Mestre em outras fatias.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Diretório e gestão de Órgãos Públicos (1.1.3, #411): leitura para a
+// campanha; criação/edição exclusiva do Mestre, com sede em território
+// da mesma campanha. Detalhe com cargos e histórico lazy; o servidor
+// projeta/revalida e a UI nunca exibe JSON bruto nem ids internos.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   api,
-  type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoResumo, type Territorio,
+  type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -27,6 +26,7 @@ const ROTULO_ACAO: Record<string, string> = {
   "orgao.nomear": "Nomeação",
   "orgao.exonerar": "Exoneração",
   "orgao.sucessao": "Sucessão",
+  "orgao.perder_sede": "Perdeu sede territorial",
 };
 
 function fmtData(ms: number | string) {
@@ -51,6 +51,14 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territoryId, setTerritoryId] = useState("");
   const [status, setStatus] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [detalheVersao, setDetalheVersao] = useState(0);
+  const [formAberto, setFormAberto] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [formOrgao, setFormOrgao] = useState<OrgaoInput>({
+    nome: "", tipo: "outro", sigla: "", territoryId: null,
+  });
+  const [salvando, setSalvando] = useState(false);
+  const [erroForm, setErroForm] = useState<string | null>(null);
   // Latest-request-wins (Dono 7264205135): só a geração vigente pode
   // gravar estado — resposta antiga não sobrescreve lista/erro nem
   // escreve após unmount/troca de campanha.
@@ -109,8 +117,62 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     [orgaos, status],
   );
 
-  const nomeTerritorio = (id: string | null) =>
-    id ? territorios.find((t) => t.id === id)?.nome ?? "—" : "—";
+  const abrirNovo = () => {
+    setEditandoId(null);
+    setFormOrgao({ nome: "", tipo: "outro", sigla: "", territoryId: null });
+    setErroForm(null);
+    setFormAberto(true);
+  };
+
+  const abrirEdicao = (orgao: OrgaoResumo) => {
+    setEditandoId(orgao.id);
+    setFormOrgao({
+      nome: orgao.nome,
+      tipo: orgao.tipo as OrgaoInput["tipo"],
+      sigla: orgao.sigla ?? "",
+      territoryId: orgao.territoryId,
+    });
+    setErroForm(null);
+    setFormAberto(true);
+  };
+
+  const salvarOrgao = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (salvando) return;
+    const nome = formOrgao.nome.trim();
+    if (!nome) {
+      setErroForm("Informe o nome do órgão.");
+      return;
+    }
+    setSalvando(true);
+    setErroForm(null);
+    try {
+      const dados: OrgaoInput = {
+        nome,
+        tipo: formOrgao.tipo,
+        sigla: formOrgao.sigla?.trim() || null,
+        territoryId: formOrgao.territoryId || null,
+      };
+      if (editandoId) {
+        await api.atualizarOrgao(campaignId, editandoId, dados);
+      } else {
+        const criado = await api.criarOrgao(campaignId, dados);
+        setSelecionado(criado.orgao.id);
+      }
+      const idAtual = editandoId;
+      setFormAberto(false);
+      setEditandoId(null);
+      await carregar();
+      if (idAtual) {
+        setDetalheVersao((v) => v + 1);
+        setSelecionado(idAtual);
+      }
+    } catch (e2) {
+      setErroForm(e2 instanceof Error ? e2.message : "Não foi possível salvar o órgão.");
+    } finally {
+      setSalvando(false);
+    }
+  };
 
   return (
     <section className="cartao">
@@ -119,6 +181,77 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         Diretório institucional da campanha — leitura para todos os participantes.
         {souMestre ? " Você vê a configuração completa (inclui dados internos)." : ""}
       </p>
+
+      {souMestre && !formAberto && (
+        <div className="linha">
+          <button type="button" onClick={abrirNovo}>Novo órgão público</button>
+        </div>
+      )}
+
+      {formAberto && souMestre && (
+        <form className="formulario cartao" onSubmit={(e) => void salvarOrgao(e)}>
+          <div className="linha-entre">
+            <h3>{editandoId ? "Editar órgão público" : "Novo órgão público"}</h3>
+          </div>
+          <div className="grade-2">
+            <label>
+              Nome
+              <input
+                value={formOrgao.nome}
+                onChange={(e) => setFormOrgao((v) => ({ ...v, nome: e.target.value }))}
+                maxLength={200}
+                required
+                autoFocus
+              />
+            </label>
+            <label>
+              Tipo
+              <select
+                value={formOrgao.tipo}
+                onChange={(e) => setFormOrgao((v) => ({ ...v, tipo: e.target.value as OrgaoInput["tipo"] }))}
+              >
+                {TIPOS_ORGAO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            <label>
+              Sigla (opcional)
+              <input
+                value={formOrgao.sigla ?? ""}
+                onChange={(e) => setFormOrgao((v) => ({ ...v, sigla: e.target.value }))}
+                maxLength={20}
+              />
+            </label>
+            <label>
+              Sede territorial
+              <select
+                value={formOrgao.territoryId ?? ""}
+                onChange={(e) => setFormOrgao((v) => ({ ...v, territoryId: e.target.value || null }))}
+              >
+                <option value="">Sem sede territorial</option>
+                {territorios
+                  .slice()
+                  .sort((a, b) => caminhoTerritorio(a.id).localeCompare(caminhoTerritorio(b.id), "pt-BR"))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>{caminhoTerritorio(t.id)}</option>
+                  ))}
+              </select>
+              <span className="meta">A sede é um vínculo com território existente; o órgão não vira um território.</span>
+            </label>
+          </div>
+          {erroForm && <p className="erro" role="alert">{erroForm}</p>}
+          <div className="linha">
+            <button type="submit" disabled={salvando}>
+              {salvando ? "Salvando…" : editandoId ? "Salvar alterações" : "Criar órgão"}
+            </button>
+            <button
+              type="button"
+              className="secundario"
+              disabled={salvando}
+              onClick={() => { setFormAberto(false); setErroForm(null); }}
+            >Cancelar</button>
+          </div>
+        </form>
+      )}
 
       <div className="linha filtros-lista">
         <input
@@ -134,7 +267,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         </select>
         <select value={territoryId} onChange={(e) => setTerritoryId(e.target.value)} aria-label="Filtrar por território">
           <option value="">Todos os territórios</option>
-          {territorios.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          {territorios.map((t) => <option key={t.id} value={t.id}>{caminhoTerritorio(t.id)}</option>)}
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por status do órgão">
           <option value="">Todos os status</option>
@@ -153,17 +286,24 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         <ul className="lista-orgaos">
           {orgaosFiltrados.map((o) => (
             <li key={o.id}>
-              <button
-                type="button"
-                className={`orgao-item ${selecionado === o.id ? "ativo" : ""}`}
-                aria-pressed={selecionado === o.id}
-                onClick={() => setSelecionado(selecionado === o.id ? null : o.id)}
-              >
-                <strong>{o.nome}</strong>
-                {o.sigla && <span className="meta"> ({o.sigla})</span>}
-                <span className="meta"> · {rotuloTipo(o.tipo)} · {nomeTerritorio(o.territoryId)}</span>
-                {o.status !== "ativo" && <span className="meta"> · {o.status}</span>}
-              </button>
+              <div className="linha-entre">
+                <button
+                  type="button"
+                  className={`orgao-item ${selecionado === o.id ? "ativo" : ""}`}
+                  aria-pressed={selecionado === o.id}
+                  onClick={() => setSelecionado(selecionado === o.id ? null : o.id)}
+                >
+                  <strong>{o.nome}</strong>
+                  {o.sigla && <span className="meta"> ({o.sigla})</span>}
+                  <span className="meta"> · {rotuloTipo(o.tipo)} · {caminhoTerritorio(o.territoryId)}</span>
+                  {o.status !== "ativo" && <span className="meta"> · {o.status}</span>}
+                </button>
+                {souMestre && !formAberto && (
+                  <button type="button" className="mini secundario" onClick={() => abrirEdicao(o)}>
+                    Editar
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -171,7 +311,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
 
       {selecionado && (
         <DetalheOrgao
-          key={selecionado}
+          key={`${selecionado}-${detalheVersao}`}
           campaignId={campaignId}
           orgaoId={selecionado}
           caminhoTerritorio={caminhoTerritorio}

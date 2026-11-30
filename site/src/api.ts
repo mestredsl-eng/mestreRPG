@@ -302,8 +302,22 @@ export const api = {
     requisicao<{ ok: boolean; version: number }>(`/campaigns/${cid}/sheet-templates/${tid}/publish`, { method: "POST", body: JSON.stringify({ versionId }) }),
 
   // Personagens (Etapa 4)
-  listarPersonagens: (cid: string, arquivados = false) =>
-    requisicao<{ personagens: PersonagemResumo[] }>(`/campaigns/${cid}/characters${arquivados ? "?arquivados=1" : ""}`),
+  listarPersonagens: (cid: string, arquivados = false, filtros?: {
+    q?: string; tipo?: "jogador" | "npc"; status?: string; territorio?: string;
+    cursor?: string; limite?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (arquivados) params.set("arquivados", "1");
+    if (filtros?.q) params.set("q", filtros.q);
+    if (filtros?.tipo) params.set("tipo", filtros.tipo);
+    if (filtros?.status) params.set("status", filtros.status);
+    if (filtros?.territorio) params.set("territorio", filtros.territorio);
+    if (filtros?.cursor) params.set("cursor", filtros.cursor);
+    if (filtros?.limite !== undefined) params.set("limite", String(filtros.limite));
+    const qs = params.toString();
+    return requisicao<{ personagens: PersonagemResumo[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/characters${qs ? `?${qs}` : ""}`);
+  },
   criarPersonagem: (cid: string, dados: { name: string; templateVersionId?: string; data?: Record<string, unknown>; isNpc?: boolean }) =>
     requisicao<PersonagemDetalhe>(`/campaigns/${cid}/characters`, { method: "POST", body: JSON.stringify(dados) }),
   obterPersonagem: (charId: string) =>
@@ -682,6 +696,14 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
+  criarOrgao: (cid: string, dados: OrgaoInput) =>
+    requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  atualizarOrgao: (cid: string, orgaoId: string, dados: Partial<OrgaoInput>) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}`, {
+      method: "PATCH", body: JSON.stringify(dados),
+    }),
   orgaoDetalhe: (cid: string, orgaoId: string, pagina?: { cursor?: string; limite?: number }) => {
     const qs = new URLSearchParams();
     if (pagina?.cursor) qs.set("cursor", pagina.cursor);
@@ -792,9 +814,13 @@ export interface PersonagemResumo {
   id: string;
   name: string;
   status: string;
-  dono: string;
+  /** Null para NPC exposto visto por não-mestre — a conta do Mestre
+   *  nunca é identificada (Dono 7264561296); displayName traz o rótulo
+   *  fixo "Mestre (NPC)". */
+  dono: string | null;
   displayName: string | null;
-  membershipId: string;
+  /** Null para NPC exposto visto por não-mestre. */
+  membershipId: string | null;
   ehEu: boolean;
   isNpc?: boolean;
   npcRevelado?: boolean;
@@ -1984,6 +2010,18 @@ export interface OrgaoResumo {
   status: string;
   /** Só mestre recebe o restante da row (data, campaignId, timestamps). */
   data?: Record<string, unknown>;
+}
+
+export type TipoOrgaoPublico =
+  | "prefeitura" | "policia" | "justica" | "saude"
+  | "educacao" | "banco" | "outro";
+
+/** Campos de cadastro/edição aceitos pelo contrato do servidor. */
+export interface OrgaoInput {
+  nome: string;
+  tipo: TipoOrgaoPublico;
+  sigla?: string | null;
+  territoryId?: string | null;
 }
 
 export interface MembroOrgao {

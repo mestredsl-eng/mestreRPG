@@ -10,6 +10,7 @@ import { getDb } from "../db/index.js";
 import {
   internetAccounts, internetContacts, internetConversations,
   internetParticipantes, internetMessages, characters, memberships,
+  auditLogs,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, vincularLeaseAoHandler } from "../lib/permissoes.js";
@@ -279,19 +280,28 @@ async function responderContato(req: Request, res: Response, decisao: "aceito" |
   if (!contato) { erroHttp(res, 404, "Contato não encontrado"); return; }
   const auth = await exigirConta(req, res, contato.contaDestinoId);
   if (!auth) return;
-  if (contato.status !== "pendente") { erroHttp(res, 409, "Contato não está pendente"); return; }
+  // conta vive na campanha do contato — divergência = invariante quebrada
+  if (auth.conta.campaignId !== cid) { erroHttp(res, 403, "Conta não autorizada"); return; }
+  // CAS na tx (contrato TG 7272560953 §3): check-then-act sem predicado
+  // de estado permitia corrida aceitar×recusar/duplicar delete.
   const agora = new Date();
-  if (decisao === "aceito") {
-    await db.update(internetContacts)
-      .set({ status: "aceito", respondedAt: agora, updatedAt: agora })
-      .where(eq(internetContacts.id, contato.id));
-    await audit(req, "internet.contato_aceito", { contatoId: contato.id });
-    res.json({ ok: true, status: "aceito" });
-  } else {
-    await db.delete(internetContacts).where(eq(internetContacts.id, contato.id));
-    await audit(req, "internet.contato_recusado", { contatoId: contato.id });
-    res.json({ ok: true, status: "removido" });
-  }
+  const venceu = db.transaction((tx) => {
+    const r = decisao === "aceito"
+      ? tx.update(internetContacts)
+          .set({ status: "aceito", respondedAt: agora, updatedAt: agora })
+          .where(and(eq(internetContacts.id, contato.id), eq(internetContacts.status, "pendente"))).run()
+      : tx.delete(internetContacts)
+          .where(and(eq(internetContacts.id, contato.id), eq(internetContacts.status, "pendente"))).run();
+    if (r.changes === 0) return false;
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId: cid, guildId: null,
+      action: decisao === "aceito" ? "internet.contato_aceito" : "internet.contato_recusado",
+      detail: { contatoId: contato.id }, createdAt: agora,
+    }).run();
+    return true;
+  });
+  if (!venceu) { erroHttp(res, 409, "Contato não está pendente"); return; }
+  res.json({ ok: true, status: decisao === "aceito" ? "aceito" : "removido" });
 }
 internetRouter.post("/contacts/:id/aceitar", requirePapel("mestre", "jogador"), (req, res) => void responderContato(req, res, "aceito"));
 internetRouter.post("/contacts/:id/recusar", requirePapel("mestre", "jogador"), (req, res) => void responderContato(req, res, "remover"));
@@ -753,20 +763,42 @@ internetRouter.post("/conversations/:id/participants/:pid/responder", requirePap
   const cid = campanhaId(req);
   const body = z.object({ aceitar: z.boolean() }).strict().safeParse(req.body);
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
+  // Ordem canônica de resolução (contrato TG 7272560953 §1): path params
+  // que referenciam agregados DEVEM ser resolvidos com campaignId=cid da
+  // URL antes de qualquer verificação de conta — exigirConta prova
+  // titularidade da conta, não escopo da rota.
+  const [conversa] = await db.select().from(internetConversations)
+    .where(and(eq(internetConversations.id, req.params.id), eq(internetConversations.campaignId, cid), eq(internetConversations.tipo, "grupo"))).limit(1);
+  if (!conversa) { erroHttp(res, 404, "Convite não encontrado"); return; }
   const [parte] = await db.select().from(internetParticipantes)
-    .where(and(eq(internetParticipantes.id, req.params.pid), eq(internetParticipantes.conversaId, req.params.id))).limit(1);
+    .where(and(eq(internetParticipantes.id, req.params.pid), eq(internetParticipantes.conversaId, conversa.id))).limit(1);
   if (!parte) { erroHttp(res, 404, "Convite não encontrado"); return; }
   const auth = await exigirConta(req, res, parte.contaId);
   if (!auth) return;
-  if (parte.status !== "convidado") { erroHttp(res, 409, "Convite já respondido"); return; }
+  if (auth.conta.campaignId !== cid) { erroHttp(res, 403, "Conta não autorizada"); return; }
+  // CAS dentro de tx (§1.4/§2): corrida aceitar×recusar → exatamente uma
+  // vence; perdedora recebe 409 com o estado real, sem audit duplicado.
+  const novoStatus = body.data.aceitar ? "ativo" : "recusado";
   const agora = new Date();
-  await db.update(internetParticipantes).set({
-    status: body.data.aceitar ? "ativo" : "recusado",
-    decididoEm: agora, updatedAt: agora,
-  }).where(eq(internetParticipantes.id, parte.id));
-  await audit(req, body.data.aceitar ? "internet.convite_aceito" : "internet.convite_recusado",
-    { conversaId: req.params.id, contaId: parte.contaId });
-  res.json({ ok: true, status: body.data.aceitar ? "ativo" : "recusado" });
+  const venceu = db.transaction((tx) => {
+    const r = tx.update(internetParticipantes).set({
+      status: novoStatus, decididoEm: agora, updatedAt: agora,
+    }).where(and(eq(internetParticipantes.id, parte.id), eq(internetParticipantes.status, "convidado"))).run();
+    if (r.changes === 0) return false;
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId: cid, guildId: null,
+      action: body.data.aceitar ? "internet.convite_aceito" : "internet.convite_recusado",
+      detail: { conversaId: conversa.id, contaId: parte.contaId }, createdAt: agora,
+    }).run();
+    return true;
+  });
+  if (!venceu) {
+    const [atual] = await db.select({ status: internetParticipantes.status })
+      .from(internetParticipantes).where(eq(internetParticipantes.id, parte.id)).limit(1);
+    erroHttp(res, 409, "Convite já respondido", { status: atual?.status });
+    return;
+  }
+  res.json({ ok: true, status: novoStatus });
 });
 
 /** POST /api/campaigns/:campaignId/internet/conversations/:id/leave — sai da
