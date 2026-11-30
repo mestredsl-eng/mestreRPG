@@ -267,6 +267,137 @@ try {
     t("P3 zero pageerror na seção", erros.length === 0, erros.join("|"));
     await ctx.close();
   }
+
+  // ---------- G. Criação/edição de órgão (Dono: desbloqueio UI órgãos) ----------
+  // Contrato: botão "Novo órgão público" só p/ mestre; form Nome/Tipo/
+  // Sigla/Sede territorial com caminho hierárquico; POST+PATCH tipados;
+  // diretório atualiza sem reload; não-mestre sem controles de escrita.
+  sec("G. Mestre — criar órgão com sede territorial hierárquica");
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addCookies([{ name: "mestre_rpg_session", value: M.split("=")[1], url: BASE }]);
+    const p = await ctx.newPage();
+    const erros = []; p.on("pageerror", (e) => erros.push(String(e)));
+    await abrirAbaOrgaos(p);
+    const ca = cartao(p);
+    const btnNovo = ca.getByRole("button", { name: /novo órgão|cadastrar órgão|adicionar órgão/i }).first();
+    t("G mestre vê botão Novo órgão", await btnNovo.count() === 1, `n=${await btnNovo.count()}`);
+    if (await btnNovo.count() === 1) {
+      await btnNovo.click();
+      await p.waitForTimeout(800);
+      const form = p.locator("form").filter({ has: p.locator('input[name="nome"], input[placeholder*="ome" i]') }).first()
+        .or(p.locator("section.cartao", { hasText: /novo órgão|cadastrar órgão/i })).first();
+      t("G formulário de criação visível", await form.count() >= 1);
+      // campos do contrato orgaoCreateSchema
+      const inpNome = form.locator('input[name="nome"], input').first();
+      const selTipo = form.locator("select").first();
+      const selSede = form.locator("select").nth(1);
+      t("G form tem nome/tipo/sigla/sede", await inpNome.count() >= 1 && await selTipo.count() >= 1 && await selSede.count() >= 1,
+        `nome=${await inpNome.count()} selects=${await form.locator("select").count()}`);
+      // sede mostra caminho hierárquico (Capital › Centro › Bairro)
+      const opcoes = await selSede.locator("option").allInnerTexts().catch(() => []);
+      t("G seletor de sede exibe caminho hierárquico",
+        opcoes.some((o) => /Capital FILHO/.test(o) && /Centro FILHO/.test(o) && /Bairro FILHO/.test(o)),
+        JSON.stringify(opcoes).slice(0, 200));
+      // preenche e cria: Prefeitura com sede no bairro (3º nível)
+      await inpNome.fill("Prefeitura FILHO");
+      await selTipo.selectOption({ label: /prefeitura/i }).catch(async () => {
+        const ops = await selTipo.locator("option").allInnerTexts();
+        const idx = ops.findIndex((o) => /prefeitura/i.test(o));
+        if (idx >= 0) await selTipo.selectOption({ index: idx });
+      });
+      const optSede = selSede.locator("option", { hasText: /Bairro FILHO/ }).first();
+      if (await optSede.count() >= 1) {
+        const val = await optSede.getAttribute("value");
+        await selSede.selectOption(val ?? { label: await optSede.innerText() });
+      } else {
+        // fallback: última option não-vazia
+        const n = await selSede.locator("option").count();
+        if (n > 1) await selSede.selectOption({ index: n - 1 });
+      }
+      const btnSalvar = form.getByRole("button", { name: /salvar|criar|cadastrar|confirmar/i }).first();
+      t("G botão salvar do form presente", await btnSalvar.count() === 1, `n=${await btnSalvar.count()}`);
+      if (await btnSalvar.count() === 1) {
+        await btnSalvar.click();
+        await p.waitForTimeout(1500);
+        // diretório atualiza SEM reload manual
+        t("G órgão criado aparece no diretório sem reload",
+          await ca.getByText("Prefeitura FILHO").count() >= 1, `itens=${await ca.locator(".orgao-item").count()}`);
+        // detalhe mostra caminho territorial
+        const itemNovo = ca.getByRole("button", { name: /Prefeitura FILHO/ }).first();
+        if (await itemNovo.count() >= 1) {
+          await itemNovo.click();
+          await p.waitForTimeout(900);
+          const det = ca.locator("section.cartao-detalhe-orgao");
+          const txt = await det.innerText().catch(() => "");
+          t("G detalhe do novo órgão mostra sede/breadcrumb",
+            /Bairro FILHO|Centro FILHO|Capital FILHO/.test(txt), txt.slice(0, 160));
+        }
+      }
+      // cancelamento: reabrir form e cancelar não cria nada
+      if (await btnNovo.count() === 1) {
+        await btnNovo.click(); await p.waitForTimeout(600);
+        const btnCanc = p.getByRole("button", { name: /cancelar/i }).first();
+        if (await btnCanc.count() >= 1) {
+          await btnCanc.click(); await p.waitForTimeout(600);
+          t("G cancelar fecha formulário sem criar", !(await p.getByText("FormCancel FILHO").count()));
+        }
+      }
+    }
+    t("G zero pageerror na criação", erros.length === 0, erros.join("|"));
+    await ctx.close();
+  }
+
+  sec("H. Mestre — editar órgão existente");
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addCookies([{ name: "mestre_rpg_session", value: M.split("=")[1], url: BASE }]);
+    const p = await ctx.newPage();
+    const erros = []; p.on("pageerror", (e) => erros.push(String(e)));
+    await abrirAbaOrgaos(p);
+    const ca = cartao(p);
+    await ca.getByRole("button", { name: /Brigada FILHO/ }).click();
+    await p.waitForTimeout(900);
+    const det = ca.locator("section.cartao-detalhe-orgao");
+    const btnEdit = det.getByRole("button", { name: /editar/i }).first()
+      .or(ca.getByRole("button", { name: /editar/i }).first());
+    t("H mestre vê controle de edição", await btnEdit.count() >= 1, `n=${await btnEdit.count()}`);
+    if (await btnEdit.count() >= 1) {
+      await btnEdit.click();
+      await p.waitForTimeout(800);
+      const inpNome = p.locator('input[name="nome"], form input').first();
+      if (await inpNome.count() >= 1) {
+        await inpNome.fill("Brigada FILHO Editada");
+        const btnSalvar = p.getByRole("button", { name: /salvar|confirmar|atualizar/i }).first();
+        if (await btnSalvar.count() >= 1) {
+          await btnSalvar.click();
+          await p.waitForTimeout(1500);
+          t("H edição reflete no diretório/detalhe sem reload",
+            await ca.getByText("Brigada FILHO Editada").count() >= 1 || await det.getByText("Brigada FILHO Editada").count() >= 1,
+            `itens=${await ca.locator(".orgao-item").count()}`);
+        } else t("H botão salvar da edição presente", false, "não achado");
+      } else t("H formulário de edição abre", false, "input não achado");
+    }
+    t("H zero pageerror na edição", erros.length === 0, erros.join("|"));
+    await ctx.close();
+  }
+
+  sec("I. Não-mestre — zero controles de escrita");
+  for (const [rotulo, cookie] of [["jogador", J2], ["espectador", cookieEsp]]) {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addCookies([{ name: "mestre_rpg_session", value: cookie.split("=")[1], url: BASE }]);
+    const p = await ctx.newPage();
+    const erros = []; p.on("pageerror", (e) => erros.push(String(e)));
+    await abrirAbaOrgaos(p);
+    const ca = cartao(p);
+    t(`I ${rotulo}: sem botão Novo órgão`, await ca.getByRole("button", { name: /novo órgão|cadastrar órgão|adicionar órgão/i }).count() === 0);
+    await ca.getByRole("button", { name: /Brigada FILHO/ }).click().catch(() => null);
+    await p.waitForTimeout(700);
+    const det = ca.locator("section.cartao-detalhe-orgao");
+    t(`I ${rotulo}: sem botão Editar no detalhe`, await det.getByRole("button", { name: /^editar$/i }).count() === 0);
+    t(`I ${rotulo}: zero pageerror`, erros.length === 0, erros.join("|"));
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   await encerrarServidor(proc);
