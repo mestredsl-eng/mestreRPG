@@ -371,7 +371,7 @@ function retratoDe(data: unknown): RetratoRef | null {
  *  galeria aponta para o estático /retratos/, arquivo para o endpoint
  *  com checagem de acesso ao personagem (nunca a URL crua do arquivo,
  *  que poderia vazar a existência de arquivo de outra campanha). */
-function retratoPublico(p: typeof characters.$inferSelect): { tipo: string; url: string } | null {
+export function retratoPublico(p: typeof characters.$inferSelect): { tipo: string; url: string } | null {
   const r = retratoDe(p.data);
   if (!r) return null;
   if (r.tipo === "galeria") {
@@ -747,6 +747,51 @@ personagensRouter.post("/:characterId/npc-visibilidade", requireLeasePersonagem(
   };
   await db.update(characters).set({ data: dados, updatedAt: new Date() }).where(eq(characters.id, p.id));
   await audit(req, "personagem.npc_visibilidade", { characterId: p.id, visivel: body.data.visivel });
+  emitirCampanha(p.campaignId, "personagens:atualizados", { characterId: p.id });
+  res.json({ ok: true, visivel: body.data.visivel });
+});
+
+/** POST /api/characters/:characterId/npc-diretorio — somente mestre:
+ *  liga/desliga a entrada do NPC no diretório público de habitantes
+ *  (TG 7272581748 §2). Flag __npcDiretorio é INDEPENDENTE de
+ *  __npcVisivel — uma não implica a outra; origem 'lote'|'manual'
+ *  preservada quando já existe (toggle é decisão manual posterior). */
+personagensRouter.post("/:characterId/npc-diretorio", requireLeasePersonagem(), async (req, res) => {
+  const acesso = await carregarPersonagemComAcesso(req);
+  if ("erro" in acesso) {
+    res.status(acesso.erro ?? 500).json({ erro: acesso.erro === 404 ? "Personagem não encontrado" : "Sem permissão" });
+    return;
+  }
+  const { personagem: p, ehMestre } = acesso;
+  if (!ehMestre) {
+    res.status(403).json({ erro: "Somente o mestre controla o diretório do NPC" });
+    return;
+  }
+  if (!p.isNpc) {
+    res.status(400).json({ erro: "Personagem não é um NPC" });
+    return;
+  }
+  const body = npcVisibilidadeSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ erro: "Dados inválidos" });
+    return;
+  }
+  const dadosAtuais = (p.data ?? {}) as Record<string, unknown>;
+  const dirAtual = dadosAtuais["__npcDiretorio"];
+  const dirObj = dirAtual && typeof dirAtual === "object" && !Array.isArray(dirAtual)
+    ? dirAtual as Record<string, unknown> : {};
+  const dados = {
+    ...dadosAtuais,
+    "__npcDiretorio": {
+      ...dirObj,
+      visivel: body.data.visivel,
+      em: new Date().toISOString(),
+      por: req.usuario!.id,
+      origem: typeof dirObj.origem === "string" ? dirObj.origem : "manual",
+    },
+  };
+  await db.update(characters).set({ data: dados, updatedAt: new Date() }).where(eq(characters.id, p.id));
+  await audit(req, "personagem.npc_diretorio", { characterId: p.id, visivel: body.data.visivel });
   emitirCampanha(p.campaignId, "personagens:atualizados", { characterId: p.id });
   res.json({ ok: true, visivel: body.data.visivel });
 });

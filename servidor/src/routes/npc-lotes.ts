@@ -33,6 +33,8 @@ const criarSchema = z.object({
   }).strict().optional(),
   seed: z.string().trim().min(1).max(80).optional(),
   blocoTamanho: z.number().int().min(1).optional(),
+  // Diretório público de habitantes (TG 7272581748 §3) — opt-out por lote
+  diretorioPadrao: z.enum(["catalogo", "todos_publicos", "todos_privados"]).optional(),
   requestId: z.string().trim().min(1).max(120),
 }).strict();
 
@@ -67,7 +69,7 @@ npcLotesRouter.post("/lotes", requirePapel("mestre"), async (req, res) => {
     const status = ["request_id_invalido", "quantidade_invalida", "perfil_desconhecido",
       "perfil_version_incompativel", "escopo_nao_suportado", "territorio_invalido",
       "bloco_tamanho_invalido", "ficha_indisponivel", "perfil_incompativel",
-      "regras_indisponiveis"].includes(r.codigo) ? 400 : 500;
+      "regras_indisponiveis", "diretorio_padrao_invalido"].includes(r.codigo) ? 400 : 500;
     erroHttp(res, status, r.codigo); return;
   }
   res.status(r.valor.replay ? 200 : 201).json({ lote: loteJson(r.valor.lote), replay: r.valor.replay, previa: r.valor.previa });
