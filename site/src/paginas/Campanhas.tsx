@@ -3,6 +3,8 @@ import { api, type CampanhaResumo, type PacoteCampanha } from "../api";
 import { ModalConfirmar } from "../Modal";
 import { useNotificar } from "../Notificacoes";
 import { ambienteDeCampanha } from "../ambientes";
+import EstadoVazio from "../EstadoVazio";
+import { EstadoErro } from "../EstadoFeedback";
 
 const STATUS_LABEL: Record<string, string> = {
   preparacao: "Em preparação",
@@ -14,8 +16,17 @@ const STATUS_LABEL: Record<string, string> = {
 
 export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
 
+const PAPEL_LABEL: Record<string, string> = {
+  mestre: "Mestre",
+  jogador: "Jogador",
+  espectador: "Espectador",
+};
+
+const papelLabel = (p: string) => PAPEL_LABEL[p] ?? p;
+
 export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }) {
   const [campanhas, setCampanhas] = useState<CampanhaResumo[]>([]);
+  const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", system: "" });
@@ -25,12 +36,15 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
   const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(async () => {
+    setCarregando(true);
     try {
       const { campanhas } = await api.listarCampanhas();
       setCampanhas(campanhas);
       setErro(null);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao carregar campanhas");
+    } finally {
+      setCarregando(false);
     }
   }, []);
 
@@ -94,66 +108,108 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
     }
   };
 
+  const dataAtualizacao = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR");
+  };
+
   return (
     <>
-      <section className="cartao">
-        <div className="linha-entre">
-          <h2>Minhas campanhas</h2>
-          <div className="linha">
-            <input ref={inputImport} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importar(f); e.target.value = ""; }} />
-            <button className="secundario" onClick={() => inputImport.current?.click()}>Importar campanha</button>
-            <button onClick={() => setCriando((v) => !v)}>{criando ? "Cancelar" : "Nova campanha"}</button>
-          </div>
+      {/* Protótipo #132 §3 — cabeçalho de página + CTA primário. */}
+      <header className="pagina-cabecalho">
+        <div>
+          <h1>Minhas campanhas</h1>
+          <p className="pagina-subtitulo">
+            {carregando && campanhas.length === 0
+              ? "Carregando suas campanhas…"
+              : `${campanhas.length} campanha${campanhas.length === 1 ? "" : "s"} · seu papel em cada uma`}
+          </p>
         </div>
-        {erro && <p className="erro">{erro}</p>}
+        <div className="pagina-cabecalho-acao">
+          <input ref={inputImport} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importar(f); e.target.value = ""; }} />
+          <button className="secundario" onClick={() => inputImport.current?.click()}>Importar campanha</button>
+          <button className="primario" onClick={() => setCriando((v) => !v)}>{criando ? "Fechar" : "Nova campanha"}</button>
+        </div>
+      </header>
 
-        {criando && (
-          <form className="formulario" onSubmit={criar}>
+      {erro && !criando && campanhas.length > 0 && <p className="erro" role="alert">{erro}</p>}
+
+      {criando && (
+        <section className="cartao">
+          {erro && <p className="erro">{erro}</p>}
+          <form className="formulario grade-2" onSubmit={criar}>
             <label>Nome da campanha<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required minLength={2} /></label>
             <label>Sistema de RPG<input placeholder="Ex.: Caçadores & Caçados, D&D, sistema próprio…" value={form.system} onChange={(e) => setForm({ ...form, system: e.target.value })} /></label>
-            <label>Descrição<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} /></label>
-            <button type="submit">Criar campanha</button>
+            <label className="grade-2-span">Descrição<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} /></label>
+            <div className="linha">
+              <button type="submit">Criar campanha</button>
+              <button type="button" className="secundario" onClick={() => setCriando(false)}>Cancelar</button>
+            </div>
           </form>
-        )}
-      </section>
-
-      {campanhas.length === 0 && !criando && (
-        <section className="cartao"><p>Nenhuma campanha ainda. Crie a primeira!</p></section>
+        </section>
       )}
 
-      {campanhas.map((c) => {
-        const ambiente = ambienteDeCampanha(c.id);
-        return (
-        <section key={c.id} className="cartao cartao-campanha cartao-campanha-imersivo" onClick={() => aoAbrir(c.id)}>
-          <img
-            className="cartao-campanha-fundo"
-            src={ambiente.imagem}
-            alt=""
-            onError={(event) => { event.currentTarget.style.display = "none"; }}
-            loading="lazy"
-            decoding="async"
-            style={{ objectPosition: ambiente.posicao }}
-          />
-          <div className="cartao-campanha-conteudo">
-          <div className="linha-entre">
-            <h2>{c.name}</h2>
-            <span>
-              {c.guildNome && <span className="badge">Guilda: {c.guildNome}</span>}{" "}
-              <span className={`badge badge-${c.status}`}>{statusLabel(c.status)}</span>
-            </span>
-          </div>
-          {c.system && <p className="sistema">Sistema: {c.system}</p>}
-          {c.description && <p>{c.description}</p>}
-          <p className="meta">
-            Seu papel: {c.meuPapel === "mestre" ? "Mestre" : c.meuPapel === "espectador" ? "Espectador" : "Jogador"}
-            {c.meuStatus === "pendente" && " — aguardando aprovação"}
-            {c.meuStatus === "bloqueado" && " — participação bloqueada"}
-          </p>
-          <small className="campanha-foto-credito">Ambiente: {ambiente.autor} · Pexels</small>
-          </div>
-        </section>
-        );
-      })}
+      {carregando && campanhas.length === 0 && (
+        <div className="grade-campanhas-skeleton" aria-hidden="true">
+          {[0, 1, 2].map((i) => <div key={i} className="campanha-skeleton" />)}
+        </div>
+      )}
+
+      {!carregando && erro && campanhas.length === 0 && (
+        <EstadoErro aoTentarNovamente={() => void carregar()}>{erro}</EstadoErro>
+      )}
+
+      {!carregando && !erro && campanhas.length === 0 && !criando && (
+        <EstadoVazio icone="campanhas">
+          Nenhuma campanha ainda. Crie a primeira para começar.
+        </EstadoVazio>
+      )}
+
+      {campanhas.length > 0 && (
+        <div className="grade-campanhas">
+          {campanhas.map((c) => {
+            const ambiente = ambienteDeCampanha(c.id);
+            return (
+            <section
+              key={c.id}
+              className="cartao cartao-campanha cartao-campanha-imersivo"
+              onClick={() => aoAbrir(c.id)}
+            >
+              <img
+                className="cartao-campanha-fundo"
+                src={ambiente.imagem}
+                alt=""
+                onError={(event) => { event.currentTarget.style.display = "none"; }}
+                loading="lazy"
+                decoding="async"
+                style={{ objectPosition: ambiente.posicao }}
+              />
+              <div className="campanha-capa-badges">
+                <span className={`badge badge-${c.status}`}>{statusLabel(c.status)}</span>
+                <span className="badge">{papelLabel(c.meuPapel)}{c.meuStatus === "pendente" ? " · pendente" : c.meuStatus === "bloqueado" ? " · bloqueado" : ""}</span>
+                {c.guildNome && <span className="badge">Guilda: {c.guildNome}</span>}
+              </div>
+              <div className="cartao-campanha-conteudo">
+              <h3 className="cartao-campanha-nome">
+                <button
+                  type="button"
+                  className="cartao-campanha-link"
+                  onClick={(e) => { e.stopPropagation(); aoAbrir(c.id); }}
+                >
+                  {c.name}
+                </button>
+              </h3>
+              {c.system && <p className="sistema">{c.system}</p>}
+              <p className="campanha-meta">
+                {dataAtualizacao(c.updatedAt) && `Atualizada em ${dataAtualizacao(c.updatedAt)}`}
+              </p>
+              <small className="campanha-foto-credito">Ambiente: {ambiente.autor} · Pexels</small>
+              </div>
+            </section>
+            );
+          })}
+        </div>
+      )}
 
       {importPendente && (
         <ModalConfirmar
