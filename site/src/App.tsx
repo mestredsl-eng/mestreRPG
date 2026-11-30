@@ -302,7 +302,7 @@ function Shell() {
             {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
           </div>
         </nav>
-        <div className="topo-nav-util topo-grupo">
+        <nav className="topo-nav-util topo-grupo" aria-label="Conta e saída">
           {usuario?.isAdmin && (
             <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")} aria-label="Administração">
               <IconeInterface nome="admin" /><span>Administração</span>
@@ -318,7 +318,7 @@ function Shell() {
             <span className="conta-rotulo">Conta</span>
           </button>
           <button className="sair" onClick={() => void sair()} aria-label="Sair"><IconeInterface nome="sair" /><span>Sair</span></button>
-        </div>
+        </nav>
       </header>
       <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
