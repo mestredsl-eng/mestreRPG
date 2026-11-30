@@ -12,17 +12,23 @@ import { z } from "zod";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  campaigns, characters, companies, financialAccounts, moneyTransactions, shops,
+  campaigns, characters, companies, companyManagers, employments,
+  financialAccounts, memberships, moneyTransactions, shops,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
-import { requirePapel } from "../lib/permissoes.js";
+import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { carregarRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
 
 const db = getDb();
 export const empresasRouter = Router({ mergeParams: true });
 empresasRouter.use(requireAuth);
-empresasRouter.use(requirePapel("mestre"));
+// F6b (contrato TG 7293371618 §3): rotas F6a (CRUD/lojas/contas/
+// financeiro) seguem mestre-only via requirePapel("mestre") POR ROTA;
+// /employees* aceita mestre OU gestor da empresa (acessoEmpresa);
+// vínculo/remoção de gestores é mestre-only. Router-level exige ao
+// menos jogador para não vazar existência a espectadores.
+empresasRouter.use(requirePapel("mestre", "jogador"));
 
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, corpo: unknown) => res.status(status).json(corpo);
@@ -77,13 +83,13 @@ function empresaExtinta(res: Response, e: EmpresaRow) {
 
 // ---------- CRUD mestre-only ----------
 
-empresasRouter.get("/", async (req, res) => {
+empresasRouter.get("/", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const lista = await db.select().from(companies).where(eq(companies.campaignId, cid));
   res.json({ empresas: lista });
 });
 
-empresasRouter.post("/", async (req, res) => {
+empresasRouter.post("/", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const b = empresaCreateSchema.safeParse(req.body ?? {});
   if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
@@ -98,7 +104,7 @@ empresasRouter.post("/", async (req, res) => {
   res.status(201).json({ id });
 });
 
-empresasRouter.get("/:id", async (req, res) => {
+empresasRouter.get("/:id", requirePapel("mestre"), async (req, res) => {
   const e = await empresaDaCampanha(req.params.id, campanhaId(req));
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
   const lojas = await db.select({
@@ -108,7 +114,7 @@ empresasRouter.get("/:id", async (req, res) => {
   res.json({ empresa: e, lojas, contas });
 });
 
-empresasRouter.patch("/:id", async (req, res) => {
+empresasRouter.patch("/:id", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const e = await empresaDaCampanha(req.params.id, cid);
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
@@ -129,7 +135,7 @@ empresasRouter.patch("/:id", async (req, res) => {
 
 // ---------- lojas (propriedade 1:N) ----------
 
-empresasRouter.put("/:id/lojas/:shopId", async (req, res) => {
+empresasRouter.put("/:id/lojas/:shopId", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const e = await empresaDaCampanha(req.params.id, cid);
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
@@ -147,7 +153,7 @@ empresasRouter.put("/:id/lojas/:shopId", async (req, res) => {
   res.json({ ok: true });
 });
 
-empresasRouter.delete("/:id/lojas/:shopId", async (req, res) => {
+empresasRouter.delete("/:id/lojas/:shopId", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const e = await empresaDaCampanha(req.params.id, cid);
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
@@ -162,7 +168,7 @@ empresasRouter.delete("/:id/lojas/:shopId", async (req, res) => {
 
 // ---------- contas financeiras da empresa ----------
 
-empresasRouter.post("/:id/contas", async (req, res) => {
+empresasRouter.post("/:id/contas", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const e = await empresaDaCampanha(req.params.id, cid);
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
@@ -204,7 +210,7 @@ empresasRouter.post("/:id/contas", async (req, res) => {
   res.status(201).json({ id });
 });
 
-empresasRouter.get("/:id/contas", async (req, res) => {
+empresasRouter.get("/:id/contas", requirePapel("mestre"), async (req, res) => {
   const e = await empresaDaCampanha(req.params.id, campanhaId(req));
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
   const lista = await db.select().from(financialAccounts).where(eq(financialAccounts.companyId, e.id));
@@ -214,7 +220,7 @@ empresasRouter.get("/:id/contas", async (req, res) => {
 /** Relatório inicial (Dono §6): derivado do ledger — entradas, saídas e
  *  saldo por conta da empresa. Sem tabela paralela, sem misturar com o
  *  caixa das lojas (loja tem contas próprias via shopId). */
-empresasRouter.get("/:id/financeiro/resumo", async (req, res) => {
+empresasRouter.get("/:id/financeiro/resumo", requirePapel("mestre"), async (req, res) => {
   const e = await empresaDaCampanha(req.params.id, campanhaId(req));
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
   const contas = await db.select().from(financialAccounts).where(eq(financialAccounts.companyId, e.id));
@@ -245,7 +251,7 @@ empresasRouter.get("/:id/financeiro/resumo", async (req, res) => {
  *  mesmo requestId base (:out/:in). Exige que PELO MENOS uma perna seja
  *  conta desta empresa; ambas as contas na mesma campanha; titular
  *  arquivado bloqueia (molde patrimonio.ts). */
-empresasRouter.post("/:id/financeiro/transferir", async (req, res) => {
+empresasRouter.post("/:id/financeiro/transferir", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const e = await empresaDaCampanha(req.params.id, cid);
   if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
@@ -338,4 +344,213 @@ empresasRouter.post("/:id/financeiro/transferir", async (req, res) => {
   if (saldoInsuficiente) { erro(res, 400, { erro: "Saldo insuficiente na conta de origem" }); return; }
   await audit(req, "empresa.financeiro.transferencia", { companyId: e.id, de: origem.id, para: destino.id, cents });
   res.status(201).json({ ok: true });
+});
+
+// ================= F6b — vínculo empregatício + gestores =================
+// Contrato TG 7293371618 (GO Dono 7293743967). Domínio privado:
+// trilha em audit_logs, ZERO civil_registry_events, zero projeção
+// pública. /employees* = mestre OU gestor DAQUELA empresa (escopo
+// fechado — gestor de A não toca B); gestores vínculo/remoção =
+// mestre-only.
+
+interface AcessoEmpresa {
+  empresa: EmpresaRow;
+  membership: MembershipInfo;
+}
+
+/** Gate F6b: empresa existe na campanha (404 idêntico a inexistente),
+ *  membership ativa, mestre bypass ou company_managers da empresa.
+ *  Retorna null após já responder o erro. */
+async function acessoEmpresa(req: Request, res: Response): Promise<AcessoEmpresa | null> {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return null; }
+  const membership = await getMembership(cid, req.usuario!.id);
+  if (!membership || membership.status !== "ativo") { erro(res, 403, { erro: "Sem permissão" }); return null; }
+  if (membership.role === "mestre") return { empresa: e, membership };
+  const [gm] = await db.select({ id: companyManagers.id }).from(companyManagers)
+    .where(and(eq(companyManagers.companyId, e.id), eq(companyManagers.membershipId, membership.id))).limit(1);
+  if (!gm) { erro(res, 403, { erro: "Sem vínculo de gestor nesta empresa" }); return null; }
+  return { empresa: e, membership };
+}
+
+const PERIODICIDADES = new Set(["semanal", "quinzenal", "mensal"]);
+/** Regra de coerência §4: salaryCents e periodicidade nullos JUNTOS ou
+ *  preenchidos JUNTOS; periodicidade ∈ enum; salário não-negativo. */
+function salarioCoerente(salaryCents: number | null | undefined, periodicidade: string | null | undefined): string | null {
+  const s = salaryCents ?? null, p = periodicidade ?? null;
+  if ((s === null) !== (p === null)) return "salario_e_periodicidade_juntos";
+  if (p !== null && !PERIODICIDADES.has(p)) return "periodicidade_invalida";
+  if (s !== null && (!Number.isInteger(s) || s < 0)) return "salario_invalido";
+  return null;
+}
+
+const empregadoCreateSchema = z.object({
+  characterId: z.string().min(1),
+  cargo: z.string().min(1).max(80),
+  membershipId: z.string().optional(), // validado contra o personagem; NPC ignora
+  salaryCents: z.number().int().nonnegative().nullable().optional(),
+  periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
+});
+const empregadoPatchSchema = z.object({
+  cargo: z.string().min(1).max(80).optional(),
+  salaryCents: z.number().int().nonnegative().nullable().optional(),
+  periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
+});
+const gestorCreateSchema = z.object({
+  membershipId: z.string().min(1),
+  role: z.enum(["gestor", "proprietario"]).default("gestor"),
+});
+
+type EmpregoRow = typeof employments.$inferSelect;
+async function empregoDaEmpresa(empId: string, companyId: string): Promise<EmpregoRow | null> {
+  const [e] = await db.select().from(employments)
+    .where(and(eq(employments.id, empId), eq(employments.companyId, companyId))).limit(1);
+  return e ?? null;
+}
+
+/** GET /:id/employees — mestre ou gestor da empresa. Retorna todos os
+ *  vínculos (ativos + histórico desligado) com status; sigilo total:
+ *  nenhuma projeção pública existe para employments. */
+empresasRouter.get("/:id/employees", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const lista = await db.select().from(employments)
+    .where(eq(employments.companyId, ac.empresa.id))
+    .orderBy(employments.inicio);
+  res.json({ employees: lista });
+});
+
+/** POST /:id/employees — admitir. Jogador (personagem de membership
+ *  ativa) pode ser admitido por gestor ou mestre; NPC exige MESTRE
+ *  (membershipId NULL). UNIQUE parcial → 409 vínculo ativo existente. */
+empresasRouter.post("/:id/employees", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  if (empresaExtinta(res, e)) return;
+  const b = empregadoCreateSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const cid = campanhaId(req);
+  const [personagem] = await db.select().from(characters)
+    .where(and(eq(characters.id, b.data.characterId), eq(characters.campaignId, cid))).limit(1);
+  if (!personagem) { erro(res, 404, { erro: "Personagem não encontrado" }); return; }
+  const ehNpc = !!personagem.isNpc;
+  if (ehNpc && ac.membership.role !== "mestre") { erro(res, 403, { erro: "Admissão de NPC é exclusiva do Mestre" }); return; }
+  // membershipId derivado do personagem — nunca do body (anti-fraude:
+  // cliente não escolhe o vínculo de filiação).
+  const membershipId = ehNpc ? null : personagem.membershipId;
+  if (b.data.membershipId && b.data.membershipId !== membershipId) {
+    erro(res, 400, { erro: "membershipId diverge do personagem" }); return;
+  }
+  const incoerente = salarioCoerente(b.data.salaryCents ?? null, b.data.periodicidade ?? null);
+  if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
+  const id = crypto.randomUUID();
+  const agora = new Date();
+  try {
+    db.insert(employments).values({
+      id, campaignId: cid, companyId: e.id, characterId: personagem.id,
+      membershipId, cargo: b.data.cargo,
+      salaryCents: b.data.salaryCents ?? null, periodicidade: b.data.periodicidade ?? null,
+      inicio: agora, status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) { erro(res, 409, { erro: "vinculo_ativo_existente" }); return; }
+    throw err;
+  }
+  await audit(req, "empresa.empregado.admitido", {
+    companyId: e.id, employmentId: id, characterId: personagem.id, cargo: b.data.cargo,
+    salaryCents: b.data.salaryCents ?? null, periodicidade: b.data.periodicidade ?? null, npc: ehNpc,
+  });
+  res.status(201).json({ id });
+});
+
+/** PATCH /:id/employees/:empId — alteração contratual ATÔMICA e
+ *  prospectiva (cargo+salário+periodicidade numa única escrita).
+ *  Vínculo desligado é histórico imutável → 409. */
+empresasRouter.patch("/:id/employees/:empId", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const emp = await empregoDaEmpresa(req.params.empId, ac.empresa.id);
+  if (!emp) { erro(res, 404, { erro: "Vínculo não encontrado" }); return; }
+  if (emp.status !== "ativo") { erro(res, 409, { erro: "vinculo_encerrado" }); return; }
+  const b = empregadoPatchSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const d = b.data;
+  const novoSalario = d.salaryCents !== undefined ? d.salaryCents : emp.salaryCents;
+  const novaPeriod = d.periodicidade !== undefined ? d.periodicidade : emp.periodicidade;
+  const incoerente = salarioCoerente(novoSalario, novaPeriod);
+  if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
+  const novoCargo = d.cargo ?? emp.cargo;
+  await db.update(employments).set({
+    cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod, updatedAt: new Date(),
+  }).where(eq(employments.id, emp.id)).run();
+  await audit(req, "empresa.empregado.alterado", {
+    companyId: ac.empresa.id, employmentId: emp.id, characterId: emp.characterId,
+    antes: { cargo: emp.cargo, salaryCents: emp.salaryCents, periodicidade: emp.periodicidade },
+    depois: { cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod },
+  });
+  res.json({ ok: true });
+});
+
+
+/** POST /:id/employees/:empId/desligar — status→desligado + fim=agora;
+ *  cargo/salário/histórico preservados. Idempotente: repetir devolve
+ *  replay sem nova auditoria. */
+empresasRouter.post("/:id/employees/:empId/desligar", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const emp = await empregoDaEmpresa(req.params.empId, ac.empresa.id);
+  if (!emp) { erro(res, 404, { erro: "Vínculo não encontrado" }); return; }
+  if (emp.status === "desligado") { res.json({ ok: true, replay: true }); return; }
+  await db.update(employments).set({ status: "desligado", fim: new Date(), updatedAt: new Date() })
+    .where(eq(employments.id, emp.id)).run();
+  await audit(req, "empresa.empregado.desligado", {
+    companyId: ac.empresa.id, employmentId: emp.id, characterId: emp.characterId,
+    cargo: emp.cargo, salaryCents: emp.salaryCents, periodicidade: emp.periodicidade,
+  });
+  res.json({ ok: true });
+});
+
+// ---------- gestores da empresa (vínculo/remoção = MESTRE-only §3) ----------
+
+/** GET /:id/gestores — leitura liberada a gestor da empresa. */
+empresasRouter.get("/:id/gestores", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const lista = await db.select().from(companyManagers).where(eq(companyManagers.companyId, ac.empresa.id));
+  res.json({ gestores: lista });
+});
+
+/** POST /:id/gestores — somente mestre vincula gestor (§3: ninguém se
+ *  autopromove). membershipId deve ser membership ATIVA da campanha. */
+empresasRouter.post("/:id/gestores", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const b = gestorCreateSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const [m] = await db.select().from(memberships)
+    .where(and(eq(memberships.id, b.data.membershipId), eq(memberships.campaignId, cid))).limit(1);
+  if (!m || m.status !== "ativo") { erro(res, 404, { erro: "Membership não encontrada" }); return; }
+  const id = crypto.randomUUID();
+  try {
+    db.insert(companyManagers).values({
+      id, companyId: e.id, campaignId: cid, membershipId: m.id, role: b.data.role,
+      createdAt: new Date(),
+    }).run();
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) { erro(res, 409, { erro: "gestor_ja_vinculado" }); return; }
+    throw err;
+  }
+  await audit(req, "empresa.gestor.vinculado", { companyId: e.id, membershipId: m.id, role: b.data.role });
+  res.status(201).json({ id });
+});
+
+/** DELETE /:id/gestores/:membershipId — somente mestre remove gestor. */
+empresasRouter.delete("/:id/gestores/:membershipId", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const removidos = await db.delete(companyManagers)
+    .where(and(eq(companyManagers.companyId, e.id), eq(companyManagers.membershipId, req.params.membershipId)))
+    .returning({ id: companyManagers.id });
+  if (!removidos.length) { erro(res, 404, { erro: "Gestor não encontrado" }); return; }
+  await audit(req, "empresa.gestor.removido", { companyId: e.id, membershipId: req.params.membershipId });
+  res.json({ ok: true });
 });
