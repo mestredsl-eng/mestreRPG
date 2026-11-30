@@ -2,11 +2,14 @@
 // Ordem Dono `7268910762`: pai com 2 filhos + neto + órgão sede; exclusão
 // atômica com eventos EXATOS por efeito colateral e rollback; lote NPC em
 // território → excluir → consulta/restore sem referência fantasma.
-// Achados abertos: `7264501042` (efeitos silenciosos violam trilha
-// append-only) e `7264412532` (`__npc.territorioId` órfão).
-// Contrato de `acao` exata pendente de adjudicação TG — vetores assertam
-// COBERTURA por entidade (cada filho/órgão afetado tem evento próprio na
-// civil_registry_events na mesma exclusão), não o literal do nome.
+// Achados `7264501042`/`7264412532` adjudicados pelo TG `7269128655`:
+// (a) trilha explícita por efeito colateral na mesma tx —
+//     `territorio.rebaixar` por filho direto + `orgao.perder_sede` por
+//     órgão, com motivo e ponteiro; `territorio.excluir` carrega
+//     contadores filhosRebaixados/orgaosSemSede + npcsOrigem;
+// (b) `__npc.territorioId` é ORIGEM histórica — NUNCA reescrito;
+//     characters.data permanece byte-a-byte; a perda de referência
+//     viva é auditada via npcsOrigem no evento de exclusão.
 import crypto from "node:crypto";
 import { join } from "node:path";
 import {
@@ -57,7 +60,7 @@ try {
   t("árvore montada (raiz+2 filhos+neto)", !!(raiz && filhoA && filhoB && neto));
   t("3 órgãos (A sede, raiz sede, solto)", !!(orgaoA && orgaoRaiz && orgaoSolto));
 
-  sec("B. Baseline atual — efeitos silenciosos (documenta o achado 7264501042)");
+  sec("B. Estado pós-exclusão — efeitos via FK (contrato TG 7269128655)");
   const evAntes = rowidMax(campId);
   let r = await R("DELETE", `/territorios/${raiz}`, { cookie: cookieMestre });
   t("DELETE raiz → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json ?? {})}`);
@@ -72,21 +75,47 @@ try {
   const sedeR = comDb((db) => db.prepare("select territory_id from public_organs where id=?").get(orgaoRaiz).territory_id);
   t("órgão em território sobrevivente MANTÉM sede", sedeA === filhoA, String(sedeA));
   t("órgão com sede no excluído perde sede (NULL)", sedeR === null, String(sedeR));
-  t("evento territorio.excluir presente", novos.some((e) => e.acao === "territorio.excluir" && e.entidade_id === raiz));
-  t("[ACHADO] hoje: só 1 evento novo — efeitos laterais invisíveis", novos.length === 1, `novos=${JSON.stringify(novos)}`);
 
-  sec("C. TDD — cada efeito colateral exige evento próprio na trilha");
-  // Contrato esperado (pendente TG): além de territorio.excluir, UM evento
-  // por filho rebaixado e por órgão que perdeu sede, na mesma exclusão.
-  for (const [rotulo, id] of [["filho A", filhoA], ["filho B", filhoB], ["órgão raiz", orgaoRaiz]]) {
-    const evs = eventosDelete(campId, id, evAntes);
-    t(`${rotulo}: evento próprio na trilha (não só territorio.excluir)`,
-      evs.length > 0, `entidade_id=${id} eventos=${evs.length}`);
+  sec("C. TDD — trilha explícita por efeito colateral (TG 7269128655)");
+  // territorio.rebaixar — um por filho direto; entidade='territory',
+  // entidadeId=filho, depois={parentId:null, motivo:'territorio_pai_excluido', paiExcluidoId}
+  for (const [rotulo, id] of [["filho A", filhoA], ["filho B", filhoB]]) {
+    const evs = eventosDelete(campId, id, evAntes).filter((e) => e.acao === "territorio.rebaixar");
+    let depois = null;
+    try { depois = JSON.parse(evs[0]?.depois ?? "null"); } catch {}
+    t(`${rotulo}: territorio.rebaixar com motivo+paiExcluidoId`,
+      evs.length === 1 && depois?.parentId === null &&
+      depois?.motivo === "territorio_pai_excluido" && depois?.paiExcluidoId === raiz,
+      `eventos=${evs.length} depois=${JSON.stringify(depois)}`);
   }
-  const orgaoSoltoEv = eventosDelete(campId, orgaoSolto, evAntes);
-  const orgaoAEv = eventosDelete(campId, orgaoA, evAntes);
-  t("órgão sem sede NÃO gera evento de efeito colateral", orgaoSoltoEv.length === 0, `eventos=${orgaoSoltoEv.length}`);
-  t("órgão com sede preservada NÃO gera evento de efeito colateral", orgaoAEv.length === 0, `eventos=${orgaoAEv.length}`);
+  // orgao.perder_sede — um por órgão que perdeu sede; entidade='public_organ'
+  {
+    const evs = eventosDelete(campId, orgaoRaiz, evAntes).filter((e) => e.acao === "orgao.perder_sede");
+    let depois = null;
+    try { depois = JSON.parse(evs[0]?.depois ?? "null"); } catch {}
+    t("órgão raiz: orgao.perder_sede com territoryId null + motivo",
+      evs.length === 1 && depois?.territoryId === null &&
+      depois?.motivo === "territorio_sede_excluido",
+      `eventos=${evs.length} depois=${JSON.stringify(depois)}`);
+  }
+  // guards negativos: entidades não afetadas não geram evento de efeito
+  for (const [rotulo, id] of [["neto (pai preservado)", neto], ["órgão sede preservada", orgaoA], ["órgão sem sede", orgaoSolto]]) {
+    const evs = eventosDelete(campId, id, evAntes).filter((e) => /rebaixar|perder_sede/.test(e.acao));
+    t(`${rotulo}: zero evento de efeito colateral`, evs.length === 0, `eventos=${evs.length}`);
+  }
+  // territorio.excluir carrega contadores + npcsOrigem (JSON em antes/depois)
+  {
+    const exc = comDb((db) => db.prepare(
+      "select antes, depois from civil_registry_events where campaign_id=? and acao='territorio.excluir' and entidade_id=? and rowid>?"
+    ).get(campId, raiz, evAntes));
+    t("territorio.excluir presente", !!exc);
+    const blob = `${exc?.antes ?? ""} ${exc?.depois ?? ""}`;
+    t("excluir audita contadores filhosRebaixados=2 / orgaosSemSede=1",
+      /filhosRebaixados"?\s*:\s*2/.test(blob) && /orgaosSemSede"?\s*:\s*1/.test(blob),
+      `blob=${blob.slice(0, 240)}`);
+    t("excluir audita npcsOrigem (mesmo sem NPCs)",
+      /npcsOrigem/.test(blob), `blob=${blob.slice(0, 240)}`);
+  }
 
   sec("D. TDD — exclusão idempotente/sem evento duplicado");
   const evTotal1 = comDb((db) => db.prepare("select count(*) n from civil_registry_events where campaign_id=?").get(campId).n);
@@ -95,7 +124,10 @@ try {
   const evTotal2 = comDb((db) => db.prepare("select count(*) n from civil_registry_events where campaign_id=?").get(campId).n);
   t("re-DELETE não gera eventos novos", evTotal2 === evTotal1, `delta=${evTotal2 - evTotal1}`);
 
-  sec("E. TDD — lote NPC em território: sem referência fantasma após exclusão");
+  sec("E. TDD — lote NPC: territorioId é ORIGEM histórica, nunca reescrito (TG 7269128655)");
+  // Adjudicado: `__npc.territorioId` = território de origem/distribuição
+  // do lote (fato histórico). Exclusão territorial NÃO muta characters.data;
+  // a referência fica auditada via detail.npcsOrigem no territorio.excluir.
   const terrNpc = (await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Terr NPC", slug: "terr-npc", tipo: "regiao" } })).json.territorio.id;
   const reqId = crypto.randomUUID();
   const rl = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { requestId: reqId, perfil: "cidadao", quantidade: 3, escopo: { territorios: [terrNpc] } } });
@@ -112,25 +144,42 @@ try {
     ).all(campId, loteId));
     t("NPCs do lote marcados com territorioId=terr-npc", marcados.length === 3 && marcados.every((m) => m.tid === terrNpc),
       JSON.stringify(marcados.map((m) => m.tid)));
+    const idsNpc = marcados.map((m) => m.id).sort();
+    const dataAntes = comDb((db) => db.prepare(
+      "select id, data from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.\"__npc\".loteId')=? order by id"
+    ).all(campId, loteId));
+    const evAntesNpc = rowidMax(campId);
     r = await R("DELETE", `/territorios/${terrNpc}`, { cookie: cookieMestre });
     t("DELETE terr-npc → 200", r.status === 200, String(r.status));
-    // Contrato esperado (pendente TG 7264412532): após exclusão, nenhum
-    // NPC pode reter referencia a territorio inexistente — campo limpo,
-    // migrado ou explicitamente histórico documentado. Vetor estrito:
-    // territorioId deve ser NULL/ausente OU apontar para territorio vivo.
-    const fantasmas = comDb((db) => db.prepare(
-      `select ch.id, json_extract(ch.data,'$.\"__npc\".territorioId') tid
-       from characters ch
-       where ch.campaign_id=? and ch.is_npc=1
-         and json_extract(ch.data,'$.\"__npc\".territorioId') is not null
-         and json_extract(ch.data,'$.\"__npc\".territorioId') not in (select id from territories where campaign_id=?)`
-    ).all(campId, campId));
-    t("[ACHADO] zero NPC com territorioId fantasma", fantasmas.length === 0,
-      `fantasmas=${fantasmas.length} ${JSON.stringify(fantasmas.slice(0, 3))}`);
+    // origem histórica PRESERVADA: characters.data byte-a-byte intacto
+    const dataDepois = comDb((db) => db.prepare(
+      "select id, data from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.\"__npc\".loteId')=? order by id"
+    ).all(campId, loteId));
+    t("characters.data NÃO é mutado pela exclusão (origem é fato histórico)",
+      JSON.stringify(dataDepois) === JSON.stringify(dataAntes),
+      `antes=${dataAntes.length} depois=${dataDepois.length}`);
+    const aindaMarcados = comDb((db) => db.prepare(
+      "select count(*) n from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.\"__npc\".territorioId')=?"
+    ).get(campId, terrNpc).n);
+    t("territorioId de origem permanece apontando o id histórico", aindaMarcados === 3, `n=${aindaMarcados}`);
+    // auditoria: territorio.excluir carrega npcsOrigem={count,ids[]}
+    const exc = comDb((db) => db.prepare(
+      "select antes, depois from civil_registry_events where campaign_id=? and acao='territorio.excluir' and entidade_id=? and rowid>?"
+    ).get(campId, terrNpc, evAntesNpc));
+    const blob = `${exc?.antes ?? ""} ${exc?.depois ?? ""}`;
+    let npcs = null;
+    try {
+      const d = JSON.parse(exc?.depois ?? exc?.antes ?? "null");
+      npcs = d?.npcsOrigem ?? d?.detail?.npcsOrigem ?? null;
+    } catch {}
+    t("excluir audita npcsOrigem.count=3", npcs?.count === 3, `npcsOrigem=${JSON.stringify(npcs)?.slice(0, 160)}`);
+    t("excluir audita npcsOrigem.ids = os 3 NPCs do lote",
+      Array.isArray(npcs?.ids) && [...npcs.ids].sort().join() === idsNpc.join(),
+      `ids=${JSON.stringify(npcs?.ids)?.slice(0, 160)}`);
     // restore/consulta: GET lista não deve ressuscitar o território
     const lista = await R("GET", "/territorios", { cookie: cookieMestre });
     const ids = (lista.json?.territorios ?? []).map((x) => x.id);
-    t("território excluído some da listagem (sem restore fantasma)", !ids.includes(terrNpc));
+    t("território excluído some da listagem", !ids.includes(terrNpc));
   }
 
   sec("F. TDD — rollback: falha no meio não deixa estado parcial");
