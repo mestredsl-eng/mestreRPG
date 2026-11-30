@@ -50,7 +50,8 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { titularDePersonagemNaTx, type Tx } from "../lib/titularidade.js";
-import { mundoVivoAtivo, mundoVivoAtivoNaTx } from "../lib/mundo-vivo.js";
+import { mundoVivoAtivoNaTx } from "../lib/mundo-vivo.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const internetPatrociniosRouter = Router({ mergeParams: true });
@@ -171,17 +172,15 @@ function auditTx(tx: Tx, userId: string | undefined, cid: string, action: string
   }).run();
 }
 
-/** Condição satisfeita? `imediato` sempre; `data_alvo` quando now>=em.
- *  Dono #401 (adjudicação TG 7233180172): expiresAt NÃO entra aqui —
- *  ele só limita a proposta não aceita (gate no POST /aceitar).
- *  Depois do aceite bilateral, data_alvo liquida no momento-alvo
- *  mesmo com expiresAt vencido. */
-function condicaoSatisfeita(acordo: Acordo, agora: Date): boolean {
-  const c = acordo.condicaoJson as { tipo?: string; em?: string };
+/** Condição satisfeita em TEMPO DE MUNDO (contrato TG 7271009273 §2):
+ *  `imediato` sempre; `data_alvo` quando em_mundo_ms <= mundoAgoraNaTx
+ *  DENTRO da tx leitora. Sem em_mundo_ms (legado não migrado /
+ *  'revisao_pendente' / `em` inválido) → fail-closed, nunca liquida.
+ *  expiresAt NÃO entra aqui — ele só limita a proposta não aceita. */
+function condicaoSatisfeitaNaTx(tx: Tx, acordo: Acordo): boolean {
   if (acordo.condicaoTipo === "imediato") return true;
-  if (acordo.condicaoTipo === "data_alvo" && c.em) {
-    const alvo = Date.parse(c.em);
-    return Number.isFinite(alvo) && agora.getTime() >= alvo;
+  if (acordo.condicaoTipo === "data_alvo" && acordo.emMundoMs != null) {
+    return acordo.emMundoMs <= mundoAgoraNaTx(tx, acordo.campaignId);
   }
   return false; // tipo desconhecido/reservado → fail-closed
 }
@@ -189,10 +188,13 @@ function condicaoSatisfeita(acordo: Acordo, agora: Date): boolean {
 /** Liquidação atômica de UM acordo (M16/M36/M40): re-lê tudo dentro da
  *  tx, CAS de estado, pernas financeiras idempotentes, audit na mesma
  *  tx. Saldo insuficiente → `falha_liquidacao` sem débito órfão (M42).
- *  Retorna true se liquidou nesta chamada. */
-function liquidarAcordoTx(tx: Tx, acordo: Acordo, userId: string | undefined, cid: string, agora: Date): boolean {
+ *  Retorna true se liquidou nesta chamada.
+ *  Contrato relógio §2: exige mundoVivoAtivoNaTx NO PONTO ATÔMICO —
+ *  nenhum caller futuro bypassa o gate de simulação. */
+export function liquidarAcordoTx(tx: Tx, acordo: Acordo, userId: string | undefined, cid: string, agora: Date): boolean {
   if (acordo.estado !== "aceito") return false;
-  if (!condicaoSatisfeita(acordo, agora)) return false;
+  if (!condicaoSatisfeitaNaTx(tx, acordo)) return false;
+  if (!mundoVivoAtivoNaTx(tx, cid)) return false;
 
   const [pagadorConta] = tx.select().from(financialAccounts)
     .where(eq(financialAccounts.id, acordo.pagadorAccountId)).limit(1).all();
@@ -299,29 +301,15 @@ function liquidarAcordoTx(tx: Tx, acordo: Acordo, userId: string | undefined, ci
  *  engolidos (transitórios retentam no próximo sweep); o evento
  *  `patrimonio:atualizado` sai uma vez por campanha liquidada. */
 export async function processarLiquidacoesPendentes(): Promise<number> {
-  const agora = new Date();
   const pendentes = await db.select().from(internetPatrocinios)
     .where(eq(internetPatrocinios.estado, "aceito"));
-  // Mundo Vivo (Dono 7269631131 / TG 7269851733): liquidação move
-  // recursos do mundo — campanha fora de 'andamento' ou sem mesa
-  // ativa congela o sweep; os acordos seguem 'aceito' e liquidam na
-  // retomada (estado persistido, sem catch-up). Checagem por campanha,
-  // uma vez por sweep.
-  const campanhasVivas = new Map<string, boolean>();
-  const ehViva = async (cid: string) => {
-    let v = campanhasVivas.get(cid);
-    if (v === undefined) { v = await mundoVivoAtivo(cid); campanhasVivas.set(cid, v); }
-    return v;
-  };
   const campanhas = new Set<string>();
   for (const a of pendentes) {
-    if (!condicaoSatisfeita(a, agora)) continue;
-    // Suspensão de data_alvo (Dono 7270363828): até existir o relógio
-    // lógico de campanha + migração dos acordos existentes, NENHUM
-    // data_alvo liquida automaticamente — nem por sweep, nem na
-    // retomada. 'imediato' segue elegível (ação bilateral explícita).
-    if (a.condicaoTipo === "data_alvo") continue;
-    if (!(await ehViva(a.campaignId))) continue;
+    // Pré-filtro barato: data_alvo sem em_mundo_ms (revisao_pendente ou
+    // legado não migrado) nunca é elegível — a checagem de maturidade
+    // real acontece dentro da tx (condicaoSatisfeitaNaTx + gate atômico
+    // de mundo vivo em liquidarAcordoTx).
+    if (a.condicaoTipo === "data_alvo" && a.emMundoMs == null) continue;
     try {
       const resultado = db.transaction((tx): boolean => {
         const [fresco] = tx.select().from(internetPatrocinios)
@@ -555,16 +543,29 @@ internetPatrociniosRouter.post("/patrocinios/:id/aceitar", limitePatrocinios, as
       auditTx(tx, req.usuario!.id, cid, "patrocinio.aceitar", {
         acordoId: acordo.id, beneficiarioAccountId: contaDestino.id,
       });
-      // `imediato`: liquida na mesma tx — aceite+pagamento atômicos.
-      // Elegibilidade por TIPO (Dono 7270733752): só 'imediato' pode
-      // liquidar no aceite — 'data_alvo' NUNCA, mesmo com alvo já
-      // vencido em relógio real (suspenso até relógio lógico +
-      // migração, Dono 7270363828). E só com Mundo Vivo ativo: ação
-      // explícita não contorna pausa/encerramento — sem mundo vivo o
-      // acordo fica 'aceito' e a perna aguarda a retomada.
-      const fresco = { ...acordo, estado: "aceito" as const, beneficiarioAccountId: contaDestino.id };
-      liquidou = acordo.condicaoTipo === "imediato" && mundoVivoAtivoNaTx(tx, cid)
-        ? liquidarAcordoTx(tx, fresco, req.usuario!.id, cid, new Date())
+      // Relógio lógico (contrato TG 7271009273 §2): `data_alvo` converte
+      // o prazo wall `em` em tempo de mundo NO ACEITE —
+      // em_mundo_ms = mundoAgora + (em_wall − agora_wall); `em` segue em
+      // condicao_json p/ exibição. Sem `em` parseável → em_mundo_ms fica
+      // NULL e o acordo nunca liquida (fail-closed).
+      let alvo = { ...acordo, estado: "aceito" as const, beneficiarioAccountId: contaDestino.id };
+      if (acordo.condicaoTipo === "data_alvo") {
+        const c = acordo.condicaoJson as { em?: unknown } | null;
+        const alvoWall = typeof c?.em === "string" ? Date.parse(c.em) : NaN;
+        if (Number.isFinite(alvoWall)) {
+          const emMundo = mundoAgoraNaTx(tx, cid) + (alvoWall - agora.getTime());
+          tx.update(internetPatrocinios).set({ emMundoMs: emMundo, updatedAt: agora })
+            .where(eq(internetPatrocinios.id, acordo.id)).run();
+          alvo = { ...alvo, emMundoMs: emMundo };
+        }
+      }
+      // Elegibilidade por TIPO (Dono 7270733752, mantida no contrato
+      // 7271009273): só 'imediato' liquida no aceite — 'data_alvo' fica
+      // 'aceito' e amadurece pelo sweep/avanço quando mundoAgora cruza
+      // em_mundo_ms. liquidarAcordoTx ainda exige mundoVivoAtivoNaTx no
+      // ponto atômico — aceite explícito não contorna pausa/encerramento.
+      liquidou = acordo.condicaoTipo === "imediato"
+        ? liquidarAcordoTx(tx, alvo, req.usuario!.id, cid, agora)
         : false;
     });
     await audit(req, "patrocinio.aceitar", { acordoId: acordo.id, liquidou }, { campaignId: cid });

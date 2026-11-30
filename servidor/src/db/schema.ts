@@ -1146,6 +1146,12 @@ export const internetPatrocinios = sqliteTable("internet_patrocinios", {
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
   liquidadoEm: integer("liquidado_em", { mode: "timestamp_ms" }),
   falhaMotivo: text("falha_motivo"),
+  // Relógio lógico de mundo (contrato TG 7271009273 §2): prazo data_alvo
+  // convertido de wall-clock para tempo de mundo no aceite/migração.
+  // Sem em_mundo_ms → nunca liquida (fail-closed).
+  emMundoMs: integer("em_mundo_ms"),
+  // Migracao dos acordos pre-relógio: 'ok'|'revisao_pendente'|NULL.
+  migracaoEstado: text("migracao_estado"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -1153,6 +1159,40 @@ export const internetPatrocinios = sqliteTable("internet_patrocinios", {
   index("internet_patrocinios_pagador_idx").on(t.pagadorCharacterId),
   index("internet_patrocinios_beneficiario_idx").on(t.beneficiarioCharacterId),
   uniqueIndex("internet_patrocinios_prop_req_idx").on(t.campaignId, t.propostaRequestId),
+]);
+
+// ---------- Relógio lógico de mundo (contrato TG 7271009273 §1) ----------
+// Estado persistido por campanha — única fonte de tempo de mundo.
+// `acumulado_ms` = tempo de mundo já creditado; `segmento_inicio_ms` +
+// `vivo` = segmento aberto derivado (não somado): mundoAgora =
+// acumulado + (vivo ? agora_wall − segmento_inicio : 0). Fechamento
+// exato nas txs que mutam as entradas do predicado mundo-vivo;
+// heartbeat do sweep só confirma vivo; boot credita só até o último
+// heartbeat (nunca downtime). Colunas de tempo de mundo são ms
+// inteiros puros — NÃO timestamp_ms (não são wall-clock).
+export const campaignRelogioMundo = sqliteTable("campaign_relogio_mundo", {
+  campaignId: text("campaign_id").primaryKey().references(() => campaigns.id, { onDelete: "cascade" }),
+  acumuladoMs: integer("acumulado_ms").notNull().default(0),
+  segmentoInicioMs: integer("segmento_inicio_ms"),
+  vivo: integer("vivo", { mode: "boolean" }).notNull().default(false),
+  heartbeatMs: integer("heartbeat_ms"), // último heartbeat confirmado (wall ms)
+  atualizadoEm: integer("atualizado_em").notNull(), // wall ms da última escrita
+});
+
+// Comandos de avanço manual do Mestre (contrato §4): idempotência por
+// (campaignId, comandoId) — retry devolve o resultado gravado.
+export const relogioComandos = sqliteTable("relogio_comandos", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  comandoId: text("comando_id").notNull(),
+  tipo: text("tipo").notNull(), // proximo_dia|periodo
+  duracaoMs: integer("duracao_ms").notNull(),
+  mundoAntesMs: integer("mundo_antes_ms").notNull(),
+  mundoDepoisMs: integer("mundo_depois_ms").notNull(),
+  resultado: text("resultado", { mode: "json" }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("relogio_comandos_camp_cmd_idx").on(t.campaignId, t.comandoId),
 ]);
 
 // Sessão AO VIVO simulada (Streamer/Influencer — ordem Dono

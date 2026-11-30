@@ -251,6 +251,21 @@ try {
   process.exit(1);
 }
 
+// Relógio lógico de mundo (contrato TG 7271009273): boot credita só até
+// o último heartbeat (nunca downtime) e reavalia o predicado; depois a
+// migração conservadora dos data_alvo pré-relógio (vencidos no corte →
+// 'revisao_pendente', nunca liquida sozinho).
+try {
+  const { inicializarRelogioMundoBoot, migrarAcordosDataAlvo } = await import("./lib/relogio-mundo.js");
+  await inicializarRelogioMundoBoot();
+  const mig = await migrarAcordosDataAlvo();
+  if (mig.migrados || mig.pendentes) {
+    log("info", "migração data_alvo → tempo de mundo concluída", mig);
+  }
+} catch (e) {
+  log("erro", "inicialização do relógio de mundo falhou", { erro: String(e) });
+}
+
 // proxy confiável: valor efetivo = servidor.json + ajuste salvo pelo admin (server_settings)
 let dominioPublico = config.acesso.dominioPublico;
 try {
@@ -380,8 +395,15 @@ timerBackup.unref();
 // depender de GET — CAS+requestId mantêm idempotência contra aceite
 // e leituras lazy concorrentes. Mesmo padrão do timerBackup.
 const timerPatrocinios = setInterval(() => {
-  void processarLiquidacoesPendentes().catch((e) =>
-    log("erro", "sweep de patrocínios falhou", { erro: String(e) }));
+  void (async () => {
+    // Heartbeat do relógio de mundo (contrato §1): confirma segmentos
+    // vivos e inicia segmento em campanhas que ficaram vivas por via
+    // não instrumentada. Roda no mesmo sweep de 60s.
+    const { sincronizarRelogioMundo } = await import("./lib/relogio-mundo.js");
+    await sincronizarRelogioMundo();
+    await processarLiquidacoesPendentes();
+  })().catch((e) =>
+    log("erro", "sweep de patrocínios/relógio falhou", { erro: String(e) }));
 }, 60_000);
 timerPatrocinios.unref();
 

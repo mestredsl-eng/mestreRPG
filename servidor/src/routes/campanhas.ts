@@ -1,13 +1,17 @@
 import { Router } from "express";
-import { and, eq, desc, inArray, sql } from "drizzle-orm";
+import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, auditLogs, internetPatrocinios, relogioComandos, campaignRelogioMundo } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
+import { audit } from "../lib/audit.js";
+import { transicaoMundoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS } from "../lib/relogio-mundo.js";
+import { mundoVivoAtivoNaTx } from "../lib/mundo-vivo.js";
+import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
 export const campanhasRouter = Router();
@@ -155,10 +159,142 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   if (body.data.status !== undefined) dados.status = body.data.status;
   if (body.data.coverImage !== undefined) dados.coverImage = body.data.coverImage;
   if (body.data.summary !== undefined) dados.summary = body.data.summary;
-  await db.update(campaigns).set(dados).where(eq(campaigns.id, req.params.campaignId));
-  const [atualizada] = await db.select().from(campaigns).where(eq(campaigns.id, req.params.campaignId)).limit(1);
-  emitirCampanha(req.params.campaignId, "campanha:atualizada", campanhaPublica(atualizada));
+  const cid = req.params.campaignId;
+  // campaigns.status é entrada do predicado mundo-vivo: mudança de status
+  // exige fechamento exato do segmento do relógio lógico NA MESMA TX
+  // (contrato TG 7271009273 §1) — sem isso o tempo congelado contaria.
+  let statusAnterior: string | undefined;
+  if (dados.status !== undefined) {
+    db.transaction((tx) => {
+      const [antes] = tx.select({ status: campaigns.status }).from(campaigns)
+        .where(eq(campaigns.id, cid)).limit(1).all();
+      statusAnterior = antes?.status;
+      transicaoMundoNaTx(tx, cid, () => {
+        tx.update(campaigns).set(dados).where(eq(campaigns.id, cid)).run();
+      });
+    });
+  } else {
+    await db.update(campaigns).set(dados).where(eq(campaigns.id, cid));
+  }
+  const [atualizada] = await db.select().from(campaigns).where(eq(campaigns.id, cid)).limit(1);
+  // Contrato §3: mudança de status passa a ser auditada (não era —
+  // sem trilha, janelas de elegibilidade passadas eram irreconstruíveis).
+  if (statusAnterior !== undefined && atualizada?.status !== statusAnterior) {
+    await audit(req, "campanha.status", { de: statusAnterior, para: atualizada?.status }, { campaignId: cid });
+  }
+  emitirCampanha(cid, "campanha:atualizada", campanhaPublica(atualizada));
   res.json({ campanha: campanhaPublica(atualizada) });
+});
+
+// ---------- Avanço manual do tempo de mundo (contrato TG 7271009273 §4) ----------
+// Ação deliberada e auditada do Mestre: acumulado += duracao_ms.
+// NÃO reativa pausa/concluída (exige mundoVivoAtivoNaTx) e não é tick
+// automático. Idempotente por comandoId. Após o commit, acordos
+// data_alvo que maturaram DENTRO do salto liquidam ordenados por
+// em_mundo asc, cada um em tx própria (CAS+requestId — zero duplicata).
+const avancarRelogioSchema = z.object({
+  tipo: z.enum(["proximo_dia", "periodo"]),
+  periodo: z.object({
+    horas: z.number().int().min(0).max(24 * 30).optional(),
+    dias: z.number().int().min(0).max(30).optional(),
+  }).strict().optional(),
+  comandoId: z.string().min(1).max(120),
+}).strict();
+
+campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), async (req, res) => {
+  const body = avancarRelogioSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues }); return; }
+  const cid = req.params.campaignId;
+  let duracaoMs: number;
+  if (body.data.tipo === "proximo_dia") {
+    duracaoMs = DIA_MUNDO_MS;
+  } else {
+    const p = body.data.periodo ?? {};
+    duracaoMs = (p.dias ?? 0) * DIA_MUNDO_MS + (p.horas ?? 0) * 60 * 60 * 1000;
+  }
+  if (duracaoMs <= 0 || duracaoMs > TETO_AVANCO_MS) {
+    res.status(400).json({ erro: "duracao_invalida", detalhe: "período vazio ou acima do teto de 30 dias de mundo" });
+    return;
+  }
+
+  type Resultado =
+    | { replay: true; resultado: unknown }
+    | { replay: false; mundoAntes: number; mundoDepois: number };
+  let r: Resultado;
+  try {
+    r = db.transaction((tx): Resultado => {
+      // Idempotência: retry devolve o resultado gravado, nunca aplica 2×.
+      const [cmd] = tx.select().from(relogioComandos)
+        .where(and(eq(relogioComandos.campaignId, cid), eq(relogioComandos.comandoId, body.data.comandoId)))
+        .limit(1).all();
+      if (cmd) return { replay: true, resultado: cmd.resultado };
+      // Não reativa pausa/concluída nem contorna ausência de mesa.
+      if (!mundoVivoAtivoNaTx(tx, cid)) throw new Error("mundo_inativo");
+
+      const agoraMs = Date.now();
+      const mundoAntes = mundoAgoraNaTx(tx, cid, agoraMs);
+      // garante linha e credita o salto — o segmento vivo absorve via
+      // mundoAgora (segmento_inicio/vivo inalterados, contrato §4)
+      const [linha] = tx.select().from(campaignRelogioMundo).where(eq(campaignRelogioMundo.campaignId, cid)).limit(1).all();
+      if (linha) {
+        tx.update(campaignRelogioMundo).set({ acumuladoMs: linha.acumuladoMs + duracaoMs, atualizadoEm: agoraMs })
+          .where(eq(campaignRelogioMundo.campaignId, cid)).run();
+      } else {
+        tx.insert(campaignRelogioMundo).values({
+          campaignId: cid, acumuladoMs: duracaoMs,
+          segmentoInicioMs: null, vivo: false, heartbeatMs: null, atualizadoEm: agoraMs,
+        }).run();
+      }
+      const mundoDepois = mundoAntes + duracaoMs;
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId: cid, guildId: null,
+        action: "relogio.avancar",
+        detail: {
+          ator: req.usuario!.id, comandoId: body.data.comandoId, tipo: body.data.tipo,
+          mundo_antes: mundoAntes, mundo_depois: mundoDepois, duracao_ms: duracaoMs,
+        },
+        createdAt: new Date(agoraMs),
+      }).run();
+      const resultado = { ok: true, mundoAnterior: mundoAntes, mundoNovo: mundoDepois, duracaoMs };
+      tx.insert(relogioComandos).values({
+        id: crypto.randomUUID(), campaignId: cid, comandoId: body.data.comandoId,
+        tipo: body.data.tipo, duracaoMs,
+        mundoAntesMs: mundoAntes, mundoDepoisMs: mundoDepois,
+        resultado, createdAt: new Date(agoraMs),
+      }).run();
+      return { replay: false, mundoAntes, mundoDepois };
+    });
+  } catch (e) {
+    if (String(e).includes("mundo_inativo")) { res.status(409).json({ erro: "mundo_inativo" }); return; }
+    throw e;
+  }
+
+  if (r.replay) { res.status(200).json(r.resultado); return; }
+
+  // Pós-commit: data_alvo que maturaram DENTRO do salto, ordenados por
+  // em_mundo asc — cada um em tx própria (CAS+requestId, zero duplicata).
+  // Nenhum lote de catch-up: cada consumidor processa só o próprio alvo.
+  const maturados = await db.select().from(internetPatrocinios).where(and(
+    eq(internetPatrocinios.campaignId, cid),
+    eq(internetPatrocinios.estado, "aceito"),
+    eq(internetPatrocinios.condicaoTipo, "data_alvo"),
+    isNotNull(internetPatrocinios.emMundoMs),
+    gt(internetPatrocinios.emMundoMs, r.mundoAntes),
+    lte(internetPatrocinios.emMundoMs, r.mundoDepois),
+  )).orderBy(asc(internetPatrocinios.emMundoMs));
+  let liquidou = false;
+  for (const a of maturados) {
+    try {
+      const ok = db.transaction((tx) => {
+        const [fresco] = tx.select().from(internetPatrocinios)
+          .where(eq(internetPatrocinios.id, a.id)).limit(1).all();
+        return !!fresco && liquidarAcordoTx(tx, fresco, req.usuario!.id, cid, new Date());
+      });
+      if (ok) liquidou = true;
+    } catch { /* transitório — próximo gatilho retenta */ }
+  }
+  if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});
+  res.status(200).json({ ok: true, mundoAnterior: r.mundoAntes, mundoNovo: r.mundoDepois, duracaoMs });
 });
 
 // ---- Participantes ----

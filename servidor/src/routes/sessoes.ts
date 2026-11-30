@@ -8,6 +8,7 @@ import { requirePapel, permissoesDe } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, barreiraRestauracaoAtiva } from "../lib/io.js";
 import { vttStateFiltradoHttp } from "../lib/vtt.js";
+import { transicaoMundoNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const sessoesRouter = Router({ mergeParams: true });
@@ -106,11 +107,15 @@ sessoesRouter.post("/", requirePapel("mestre"), async (req, res) => {
         proximo = rows.reduce((m, r) => Math.max(m, r.number), 0) + 1;
         id = crypto.randomUUID();
         const agora = new Date();
-        tx.insert(sessions).values({
-          id, campaignId: cid, number: proximo, name: body.data.name ?? `Sessão ${proximo}`,
-          status: "ativa", startedAt: agora, createdBy: req.usuario!.id, createdAt: agora, updatedAt: agora,
-        }).run();
-        tx.insert(turns).values({ id: crypto.randomUUID(), sessionId: id, state: { ordem: [], atual: -1, ativo: false }, updatedBy: req.usuario!.id, updatedAt: agora }).run();
+        // Criação de sessão é entrada do predicado mundo-vivo: fechamento
+        // exato do segmento do relógio na mesma tx (contrato TG 7271009273 §1).
+        transicaoMundoNaTx(tx, cid, () => {
+          tx.insert(sessions).values({
+            id, campaignId: cid, number: proximo, name: body.data.name ?? `Sessão ${proximo}`,
+            status: "ativa", startedAt: agora, createdBy: req.usuario!.id, createdAt: agora, updatedAt: agora,
+          }).run();
+          tx.insert(turns).values({ id: crypto.randomUUID(), sessionId: id, state: { ordem: [], atual: -1, ativo: false }, updatedBy: req.usuario!.id, updatedAt: agora }).run();
+        }, agora.getTime());
       });
       break;
     } catch (e) {
@@ -151,7 +156,17 @@ sessoesRouter.patch("/:sessionId", requirePapel("mestre"), async (req, res) => {
       updates.timerState = { status: "pausado", remainingMs: rest, totalMs: ts.totalMs ?? rest };
     }
   }
-  await db.update(sessions).set(updates).where(eq(sessions.id, s.id));
+  // sessions.status é entrada do predicado mundo-vivo: mudança de status
+  // fecha/reabre o segmento do relógio lógico na mesma tx (contrato §1).
+  if (body.data.status !== undefined) {
+    db.transaction((tx) => {
+      transicaoMundoNaTx(tx, s.campaignId, () => {
+        tx.update(sessions).set(updates).where(eq(sessions.id, s.id)).run();
+      }, agora.getTime());
+    });
+  } else {
+    await db.update(sessions).set(updates).where(eq(sessions.id, s.id));
+  }
   await audit(req, "sessao.atualizada", { sessionId: s.id, status: body.data.status });
   emitirCampanha(s.campaignId, "sessao:atualizada", { sessionId: s.id });
   res.json({ ok: true });
