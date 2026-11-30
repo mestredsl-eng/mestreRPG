@@ -58,6 +58,12 @@ npcLotesRouter.post("/lotes", requirePapel("mestre"), async (req, res) => {
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
   const r = await criarLote(campanhaId(req), usuarioId(req), body.data);
   if (!r.ok) {
+    // Teto de população (TG 7271543397): 409 com {teto, populacaoAtual}
+    if (r.codigo === "populacao_teto") {
+      const extra = r as { teto?: number; populacaoAtual?: number };
+      res.status(409).json({ erro: "populacao_teto", teto: extra.teto ?? null, populacaoAtual: extra.populacaoAtual ?? null });
+      return;
+    }
     const status = ["request_id_invalido", "quantidade_invalida", "perfil_desconhecido",
       "perfil_version_incompativel", "escopo_nao_suportado", "territorio_invalido",
       "bloco_tamanho_invalido", "ficha_indisponivel", "perfil_incompativel",
@@ -87,10 +93,15 @@ npcLotesRouter.get("/lotes/:loteId", requirePapel("mestre"), async (req, res) =>
 npcLotesRouter.post("/lotes/:loteId/commit", requirePapel("mestre"), async (req, res) => {
   const body = commitSchema.safeParse(req.body ?? {});
   if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
-  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos);
+  const r = await commitarLote(campanhaId(req), req.params.loteId, body.data.limiteBlocos, usuarioId(req));
   if (!r.ok) {
     if (r.codigo === "lote_inexistente") { erroHttp(res, 404, "Lote não encontrado"); return; }
     if (r.codigo === "transicao_invalida" || r.codigo === "commit_em_andamento" || r.codigo === "regras_alteradas") { erroHttp(res, 409, r.codigo); return; }
+    // Teto de população (TG 7271543397): lote 'pausado' + motivo no corpo
+    if (r.codigo === "populacao_teto") {
+      res.status(409).json({ erro: "populacao_teto", teto: r.teto ?? null, populacaoAtual: r.populacaoAtual ?? null });
+      return;
+    }
     if (r.codigo === "perfil_incompativel" || r.codigo === "ficha_indisponivel" || r.codigo === "sem_membership" || r.codigo === "limite_blocos_invalido") { erroHttp(res, 400, r.codigo); return; }
     erroHttp(res, 500, r.codigo); return;
   }
