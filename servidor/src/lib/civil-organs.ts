@@ -22,7 +22,13 @@ export type AcaoEventoCivil =
   | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao"
-  | "orgao.perder_sede"; // órgão perdeu territoryId na exclusão do território-sede (TG 7269128655)
+  | "orgao.perder_sede" // órgão perdeu territoryId na exclusão do território-sede (TG 7269128655)
+  // F5a (#411, contrato v1.2 `7264334383` + adendo v1.2.1): 7 verbos
+  // canônicos — entidade SEMPRE 'procedure_request' (catálogo
+  // procedures não emite trilha civil).
+  | "procedimento.abrir" | "procedimento.triar" | "procedimento.devolver"
+  | "procedimento.decidir" | "procedimento.recorrer" | "procedimento.cancelar"
+  | "procedimento.anular";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -32,7 +38,7 @@ export function registrarEventoCivil(
     atorId?: string | null;
     characterId?: string | null;
     acao: AcaoEventoCivil;
-    entidade: "territory" | "civil_record" | "public_organ" | "org_member";
+    entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
