@@ -62,8 +62,30 @@ async function abrirSessao(page, nomeSessao = null) {
   await linha.first().click();
   await page.locator(".vtt-tabuleiro, .mesa-vtt .dica, .mesa-vtt h3").first().waitFor({ timeout: 15000 });
 }
-const semOverflowX = (page) => page.evaluate(() =>
-  document.scrollingElement.scrollWidth <= document.documentElement.clientWidth + 1);
+// mede até o layout assentar (fontes/imagens trocam métricas de texto
+// de forma assíncrona) — overflow real persistente continua falhando.
+const medirOverflowX = (page) => page.evaluate(() => {
+  const cw = document.documentElement.clientWidth;
+  const ruins = [];
+  for (const el of document.querySelectorAll("body *")) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.right > cw + 1) {
+      const cls = String(el.className?.baseVal ?? el.className ?? "").split(" ").slice(0, 3).join(".");
+      ruins.push(`${el.tagName.toLowerCase()}.${cls}@${Math.round(r.right)}`);
+      if (ruins.length >= 8) break;
+    }
+  }
+  return { cw, sw: document.scrollingElement.scrollWidth, ruins };
+});
+const semOverflowX = async (page) => {
+  for (let i = 0; i < 20; i++) {
+    const m = await medirOverflowX(page);
+    if (m.sw <= m.cw + 1) return true;
+    if (i === 19) console.log("   overflow persistente:", JSON.stringify(m));
+    await page.waitForTimeout(100);
+  }
+  return false;
+};
 
 try {
   await prepararBanco(BANCO);

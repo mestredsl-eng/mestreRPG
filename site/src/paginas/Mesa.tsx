@@ -38,6 +38,27 @@ function classeBadgeOutcome(outcome: string | null | undefined): string {
   return "preparacao";
 }
 
+// TEST-1: seed canônico de categorias de ação — espelha
+// CATEGORIAS_ACAO_D10 em servidor/src/lib/d10.ts (o servidor valida;
+// rulesets podem estender). Metadado de agrupamento, sem efeito mecânico.
+const CATEGORIAS_ACAO: { valor: string; rotulo: string }[] = [
+  { valor: "conducao", rotulo: "Condução" },
+  { valor: "manipulacao", rotulo: "Manipulação" },
+  { valor: "hacking", rotulo: "Hacking" },
+  { valor: "investigacao", rotulo: "Investigação" },
+  { valor: "policia", rotulo: "Polícia" },
+  { valor: "trabalho", rotulo: "Trabalho" },
+  { valor: "social", rotulo: "Social" },
+  { valor: "exploracao", rotulo: "Exploração" },
+  { valor: "combate", rotulo: "Combate" },
+  { valor: "outro", rotulo: "Outro" },
+];
+const ROTULO_CATEGORIA_ACAO = new Map(CATEGORIAS_ACAO.map((c) => [c.valor, c.rotulo]));
+function rotuloCategoriaAcao(categoria: string | null | undefined): string | null {
+  if (!categoria) return null;
+  return ROTULO_CATEGORIA_ACAO.get(categoria) ?? categoria;
+}
+
 interface Props {
   campaignId: string;
   campanha: CampanhaResumo | null;
@@ -1230,7 +1251,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                 const podeAgir = ehMestreAtual || ehDono;
                 return (
                   <div key={t.id} className="teste-card">
-                    <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
+                    <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag">{rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
                     {(() => {
                       const lados = t.pool?.dadosLados ?? t.diceSides;
                       const pool = t.pool ?? (t.modifiers?.positivos != null ? { positivos: t.modifiers.positivos, negativos: t.modifiers.malus ?? 0, dadosLados: lados } : null);
@@ -1280,6 +1301,16 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                 );
               })}
             </section>
+          )}
+
+          {/* TEST-1 — declaração de ação pelo jogador (próprio personagem) */}
+          {papel === "jogador" && sessaoAtual.status !== "encerrada" && (
+            <DeclararAcao
+              sessionId={sessao.id}
+              campaignId={campaignId}
+              personagens={personagens.filter((p) => p.ehEu && !p.isNpc && p.status !== "arquivado")}
+              aoErro={reportarErro}
+            />
           )}
 
           {/* desafio D10 pela ficha (mestre) — fluxo principal */}
@@ -1396,12 +1427,13 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         <section className="cartao">
           <h3>Decisões recentes</h3>
           <table className="tabela">
-            <thead><tr><th>Personagem</th><th>Resultado</th><th>Obs.</th></tr></thead>
+            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th></tr></thead>
             <tbody>
               {testesRecentes.map((t) => (
                 <tr key={t.id}>
                   <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
                   <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
+                  <td>{t.acao ?? "—"}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag"> {rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}</td>
                   <td>{t.outcomeNote ?? "—"}</td>
                 </tr>
               ))}
@@ -1533,6 +1565,60 @@ interface CampoTeste {
 }
 interface GrupoTeste { titulo: string; campos: CampoTeste[] }
 
+// Carrega ficha + biblioteca e devolve os campos elegíveis agrupados por
+// seção — mesma enumeração para o desafio do mestre e a declaração do
+// jogador (TEST-1). O servidor revalida tudo; aqui é só UX.
+async function carregarGruposTeste(campaignId: string, characterId: string): Promise<GrupoTeste[]> {
+  const [det, vinc] = await Promise.all([
+    api.obterPersonagem(characterId),
+    api.obterVinculaveis(campaignId).catch(() => ({ elementos: {} as Record<string, ElementoVinculavel[]> })),
+  ]);
+  const biblioteca = vinc.elementos ?? {};
+  const nomeElemento = (c: { regraKind?: string; opcoes?: string[] }, key: string): string => {
+    if (c.regraKind) {
+      const el = biblioteca[c.regraKind]?.find((e) => e.key === key);
+      if (el?.name) return el.name;
+    }
+    return key;
+  };
+  const valores = det.ficha?.campos ?? {};
+  const porSecao = new Map<string, CampoTeste[]>();
+  const empurrar = (c: CampoTeste, titulo: string) => {
+    const lista = porSecao.get(titulo) ?? [];
+    lista.push(c);
+    porSecao.set(titulo, lista);
+  };
+  for (const s of det.ficha?.estrutura?.secoes ?? []) {
+    const titulo = s.titulo || "Outros campos";
+    for (const c of s.campos ?? []) {
+      const v = valores[c.id];
+      if (campoElegivelTeste(c)) {
+        // campo escalar: o valor persistido precisa ser número finito
+        if (typeof v === "number" && Number.isFinite(v)) {
+          empurrar({ optId: JSON.stringify([c.id]), id: c.id, label: c.label, valor: v, secao: titulo }, titulo);
+        }
+        continue;
+      }
+      if (campoElegivelTesteNivel(c)) {
+        // selecao_nivel: cada elemento com nivel >= 1 vira uma opção
+        // própria — o nível individual é o valor do teste.
+        if (!Array.isArray(v)) continue;
+        for (const item of v as { key?: unknown; nivel?: unknown }[]) {
+          if (!item || typeof item !== "object") continue;
+          const nivel = typeof item.nivel === "number" && Number.isFinite(item.nivel) ? item.nivel : 0;
+          if (typeof item.key !== "string" || !item.key || nivel < 1) continue;
+          const nome = nomeElemento(c, item.key);
+          empurrar({
+            optId: JSON.stringify([c.id, item.key]), id: c.id, elementoKey: item.key,
+            label: `${c.label} — ${nome}`, valor: nivel, secao: titulo,
+          }, titulo);
+        }
+      }
+    }
+  }
+  return [...porSecao.entries()].map(([titulo, campos]) => ({ titulo, campos }));
+}
+
 function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = false }: {
   sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void; ehMestre?: boolean;
 }) {
@@ -1545,24 +1631,10 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   const [negativos, setNegativos] = useState(0);
   const [privado, setPrivado] = useState(false);
   const [carregando, setCarregando] = useState(false);
-  // Biblioteca da campanha — resolve o NOME real dos elementos de campos
-  // selecao_nivel (regraKind); sem ela cai na chave crua como fallback.
-  const [biblioteca, setBiblioteca] = useState<Record<string, ElementoVinculavel[]> | null>(null);
-  useEffect(() => {
-    let vivo = true;
-    api.obterVinculaveis(campaignId)
-      .then((r) => { if (vivo) setBiblioteca(r.elementos ?? {}); })
-      .catch(() => { if (vivo) setBiblioteca({}); });
-    return () => { vivo = false; };
-  }, [campaignId]);
-
-  const nomeElemento = (c: { regraKind?: string; opcoes?: string[] }, key: string): string => {
-    if (c.regraKind) {
-      const el = biblioteca?.[c.regraKind]?.find((e) => e.key === key);
-      if (el?.name) return el.name;
-    }
-    return key;
-  };
+  // TEST-1: ação declarada + categoria são opcionais no pedido do mestre
+  // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
+  const [acao, setAcao] = useState("");
+  const [acaoCategoria, setAcaoCategoria] = useState("");
 
   const escolherPersonagem = async (id: string) => {
     setCharacterId(id);
@@ -1571,43 +1643,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
     if (!id) return;
     setCarregando(true);
     try {
-      const det = await api.obterPersonagem(id);
-      const valores = det.ficha?.campos ?? {};
-      const porSecao = new Map<string, CampoTeste[]>();
-      const empurrar = (c: CampoTeste, titulo: string) => {
-        const lista = porSecao.get(titulo) ?? [];
-        lista.push(c);
-        porSecao.set(titulo, lista);
-      };
-      for (const s of det.ficha?.estrutura?.secoes ?? []) {
-        const titulo = s.titulo || "Outros campos";
-        for (const c of s.campos ?? []) {
-          const v = valores[c.id];
-          if (campoElegivelTeste(c)) {
-            // campo escalar: o valor persistido precisa ser número finito
-            if (typeof v === "number" && Number.isFinite(v)) {
-              empurrar({ optId: JSON.stringify([c.id]), id: c.id, label: c.label, valor: v, secao: titulo }, titulo);
-            }
-            continue;
-          }
-          if (campoElegivelTesteNivel(c)) {
-            // selecao_nivel: cada elemento com nivel >= 1 vira uma opção
-            // própria — o nível individual é o valor do teste.
-            if (!Array.isArray(v)) continue;
-            for (const item of v as { key?: unknown; nivel?: unknown }[]) {
-              if (!item || typeof item !== "object") continue;
-              const nivel = typeof item.nivel === "number" && Number.isFinite(item.nivel) ? item.nivel : 0;
-              if (typeof item.key !== "string" || !item.key || nivel < 1) continue;
-              const nome = nomeElemento(c, item.key);
-              empurrar({
-                optId: JSON.stringify([c.id, item.key]), id: c.id, elementoKey: item.key,
-                label: `${c.label} — ${nome}`, valor: nivel, secao: titulo,
-              }, titulo);
-            }
-          }
-        }
-      }
-      setGrupos([...porSecao.entries()].map(([titulo, campos]) => ({ titulo, campos })));
+      setGrupos(await carregarGruposTeste(campaignId, id));
     } catch { /* sem ficha acessível */ }
     setCarregando(false);
   };
@@ -1632,10 +1668,12 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
             rotulo: campoSel.label,
             dadosLados: 10, malus: Math.max(0, Math.round(negativos) || 0),
+            acao: acao.trim() || undefined,
+            acaoCategoria: acaoCategoria || undefined,
             visibilidade: privado ? "privada" : "publica",
             requestId: crypto.randomUUID(),
           }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
-            if (r?.ok) { setAberto(false); setNegativos(0); }
+            if (r?.ok) { setAberto(false); setNegativos(0); setAcao(""); setAcaoCategoria(""); }
             else {
               const espera = retryAfterDoAck(r);
               const aviso = espera !== null ? avisoRateLimit(espera) : null;
@@ -1677,6 +1715,17 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             </label>
             <label className="check"><input type="checkbox" checked={privado} onChange={(e) => setPrivado(e.target.checked)} /> Desafio privado</label>
           </div>
+          <div className="grade-2">
+            <label>Ação declarada (opcional)
+              <input value={acao} maxLength={200} onChange={(e) => setAcao(e.target.value)} placeholder="Ex.: forçar a porta do cofre" />
+            </label>
+            <label>Categoria da ação (opcional)
+              <select value={acaoCategoria} onChange={(e) => setAcaoCategoria(e.target.value)}>
+                <option value="">Sem categoria</option>
+                {CATEGORIAS_ACAO.map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
+              </select>
+            </label>
+          </div>
           {campoSel && (
             <p className="desafio-pool">
               Pool: <strong>{Math.round(campoSel.valor)}</strong> positivos
@@ -1693,6 +1742,117 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
       {aberto && characterId && (
         <PainelSangue characterId={characterId} ehMestre={ehMestre} />
       )}
+    </section>
+  );
+}
+
+/** TEST-1 — declaração de ação do jogador: ele descreve a intenção, a
+ *  categoria (opcional, seed canônico) e a capacidade da PRÓPRIA ficha
+ *  que acredita pertinente. Pool, malus, dificuldade e outcome são
+ *  derivados/decididos no servidor e pelo mestre — o formulário não os
+ *  expõe (o handler rejeita mecânica vinda do jogador). */
+function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
+  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void;
+}) {
+  const [characterId, setCharacterId] = useState("");
+  const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
+  const [selecao, setSelecao] = useState("");
+  const [acao, setAcao] = useState("");
+  const [acaoCategoria, setAcaoCategoria] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+
+  // Personagem é sempre o próprio (não-NPC, não arquivado) — select só
+  // aparece se o jogador tiver mais de um.
+  useEffect(() => {
+    if (personagens.length === 1) setCharacterId((atual) => atual || personagens[0].id);
+    else setCharacterId("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personagens.map((p) => p.id).join(",")]);
+
+  useEffect(() => {
+    if (!characterId) { setGrupos([]); setSelecao(""); return; }
+    let vivo = true;
+    setCarregando(true);
+    carregarGruposTeste(campaignId, characterId)
+      .then((g) => { if (vivo) setGrupos(g); })
+      .catch(() => { if (vivo) setGrupos([]); })
+      .finally(() => { if (vivo) setCarregando(false); });
+    return () => { vivo = false; };
+  }, [campaignId, characterId]);
+
+  const campos = grupos.flatMap((g) => g.campos);
+  const campoSel = campos.find((c) => c.optId === selecao);
+  if (personagens.length === 0) return null;
+
+  return (
+    <section className="cartao cartao-destaque">
+      <h3>Declarar ação</h3>
+      <form className="formulario" onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        const acaoTxt = acao.trim();
+        if (!acaoTxt) { aoErro("Descreva a ação que seu personagem tenta realizar"); return; }
+        if (acaoTxt.length > 200) { aoErro("Ação muito longa (máx. 200 caracteres)"); return; }
+        if (!campoSel) { aoErro("Escolha a capacidade da ficha que sustenta a ação"); return; }
+        if (enviando) return;
+        setEnviando(true);
+        getSocket().emit("mesa:teste:pedir", {
+          sessionId, characterId, campoId: campoSel.id,
+          ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
+          rotulo: campoSel.label,
+          acao: acaoTxt,
+          acaoCategoria: acaoCategoria || undefined,
+          requestId: crypto.randomUUID(),
+        }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
+          setEnviando(false);
+          if (r?.ok) { setAcao(""); setAcaoCategoria(""); setSelecao(""); }
+          else {
+            const espera = retryAfterDoAck(r);
+            const aviso = espera !== null ? avisoRateLimit(espera) : null;
+            aoErro(aviso ?? r?.erro ?? "Erro");
+          }
+        });
+      }}>
+        {personagens.length > 1 && (
+          <label>Personagem
+            <select value={characterId} onChange={(e) => setCharacterId(e.target.value)} required>
+              <option value="">Escolher…</option>
+              {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+        )}
+        <label>Sua ação
+          <input value={acao} maxLength={200} onChange={(e) => setAcao(e.target.value)}
+            placeholder="Ex.: forçar a porta do cofre sem ser ouvido" required />
+        </label>
+        <div className="grade-2">
+          <label>Capacidade da ficha
+            <select value={selecao} onChange={(e) => setSelecao(e.target.value)} required disabled={!characterId || carregando}>
+              <option value="">{carregando ? "Carregando ficha…" : "Escolher…"}</option>
+              {grupos.map((g) => (
+                <optgroup key={g.titulo} label={g.titulo}>
+                  {g.campos.map((c) => <option key={c.optId} value={c.optId}>{c.label} ({Math.round(c.valor)})</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <label>Categoria (opcional)
+            <select value={acaoCategoria} onChange={(e) => setAcaoCategoria(e.target.value)}>
+              <option value="">Sem categoria</option>
+              {CATEGORIAS_ACAO.map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
+            </select>
+          </label>
+        </div>
+        {campoSel && (
+          <p className="meta">
+            {Math.round(campoSel.valor)} dado{Math.round(campoSel.valor) === 1 ? "" : "s"} positivo{Math.round(campoSel.valor) === 1 ? "" : "s"} (valor do campo) — pool final definido pela campanha
+          </p>
+        )}
+        {campos.length === 0 && characterId && !carregando && (
+          <p className="meta">Nenhuma capacidade elegível nesta ficha — peça ao mestre para verificar os campos marcados como "Usado em testes".</p>
+        )}
+        <button type="submit" disabled={!campoSel || !acao.trim() || enviando}>Declarar ação</button>
+      </form>
     </section>
   );
 }
