@@ -135,12 +135,12 @@ try {
   const mundoAntes = mundoAgora(campId);
   rv = await av(cookieMestre, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-cmd-1" });
   const av1 = rv.json;
-  t("avanço 1h → 200 com mundoNovo > mundoAnterior", rv.status === 200 && av1?.mundoNovo > av1?.mundoAnterior, `${rv.status} ${JSON.stringify(av1)}`);
-  t("salto = exatamente +1h de mundo", av1 && av1.mundoNovo - av1.mundoAnterior === 3600_000, JSON.stringify(av1));
+  t("avanço 1h → 200 com mundoDepois > mundoAntes", rv.status === 200 && av1?.mundoDepois > av1?.mundoAntes, `${rv.status} ${JSON.stringify(av1)}`);
+  t("salto = exatamente +1h de mundo", av1 && av1.mundoDepois - av1.mundoAntes === 3600_000 && av1.duracaoMs === 3600_000, JSON.stringify(av1));
   t("comando gravado em relogio_comandos", relogioCmds(campId) === cmdsAntes + 1, `cmds=${relogioCmds(campId)}`);
   // replay: mesmo comandoId devolve o resultado gravado, sem novo comando
   rv = await av(cookieMestre, { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-cmd-1" });
-  t("replay comandoId → mesmo mundoNovo gravado", rv.status === 200 && rv.json?.mundoNovo === av1?.mundoNovo, `${rv.status} ${JSON.stringify(rv.json)}`);
+  t("replay comandoId → resultado gravado + replay=true", rv.status === 200 && rv.json?.replay === true && rv.json?.mundoDepois === av1?.mundoDepois, `${rv.status} ${JSON.stringify(rv.json)}`);
   t("replay não duplica comando", relogioCmds(campId) === cmdsAntes + 1, `cmds=${relogioCmds(campId)}`);
   // relógio para quando o mundo congela: pausa → delta ~0
   await apiStatus("pausada");
