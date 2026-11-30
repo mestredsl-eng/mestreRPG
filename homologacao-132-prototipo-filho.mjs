@@ -56,14 +56,26 @@ try {
     t(`${rotulo} shell: zero pageerror`, erros.length === 0, erros.join("|").slice(0, 160));
     const overflowX = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     t(`${rotulo} shell: sem overflow horizontal`, overflowX <= 2, `overflow=${overflowX}px`);
-    // Dono 7278516547: tablet 768px não pode "quebrar" — nav primária
-    // em linha única (~42-56px); quebra p/ 2ª linha rolável = FALHA.
+    // Dono 7279094337: faixa tablet 641–1024px exige nav primária em
+    // linha única (~42-56px); quebra p/ 2ª linha rolável = FALHA.
+    // Probe dedicado em todos os limites da faixa.
     if (rotulo === "768") {
-      const navH = await p.evaluate(() => {
-        const n = document.querySelector(".topo-nav");
-        return n ? Math.round(n.getBoundingClientRect().height) : 0;
-      });
-      t("768 tablet: nav primária em linha única (sem 2ª linha rolável)", navH > 0 && navH <= 60, `navH=${navH}px`);
+      for (const w of [641, 700, 768, 850, 900, 901, 1024]) {
+        await p.setViewportSize({ width: w, height: 800 });
+        await p.waitForTimeout(300);
+        const navH = await p.evaluate(() => {
+          const n = document.querySelector(".topo-nav");
+          return n ? Math.round(n.getBoundingClientRect().height) : 0;
+        });
+        const inf = await p.evaluate(() => {
+          const n = document.querySelector(".nav-inferior");
+          return n ? getComputedStyle(n).display !== "none" : false;
+        });
+        t(`tablet ${w}px: nav linha única + sem barra inferior`,
+          navH > 0 && navH <= 60 && !inf, `navH=${navH}px inf=${inf}`);
+      }
+      await p.setViewportSize(viewport);
+      await p.waitForTimeout(300);
     }
     await p.screenshot({ path: join(SHOTS, `${LABEL}-painel-${rotulo}.png`), fullPage: true });
 
