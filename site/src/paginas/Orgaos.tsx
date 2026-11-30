@@ -51,6 +51,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territoryId, setTerritoryId] = useState("");
   const [status, setStatus] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [detalheVersao, setDetalheVersao] = useState(0);
   const [formAberto, setFormAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [formOrgao, setFormOrgao] = useState<OrgaoInput>({
@@ -116,9 +117,6 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     [orgaos, status],
   );
 
-  const nomeTerritorio = (id: string | null) =>
-    id ? territorios.find((t) => t.id === id)?.nome ?? "—" : "—";
-
   const abrirNovo = () => {
     setEditandoId(null);
     setFormOrgao({ nome: "", tipo: "outro", sigla: "", territoryId: null });
@@ -165,7 +163,10 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
       setFormAberto(false);
       setEditandoId(null);
       await carregar();
-      if (idAtual) setSelecionado(idAtual);
+      if (idAtual) {
+        setDetalheVersao((v) => v + 1);
+        setSelecionado(idAtual);
+      }
     } catch (e2) {
       setErroForm(e2 instanceof Error ? e2.message : "Não foi possível salvar o órgão.");
     } finally {
@@ -181,7 +182,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         {souMestre ? " Você vê a configuração completa (inclui dados internos)." : ""}
       </p>
 
-      {souMestre && (
+      {souMestre && !formAberto && (
         <div className="linha">
           <button type="button" onClick={abrirNovo}>Novo órgão público</button>
         </div>
@@ -191,12 +192,6 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         <form className="formulario cartao" onSubmit={(e) => void salvarOrgao(e)}>
           <div className="linha-entre">
             <h3>{editandoId ? "Editar órgão público" : "Novo órgão público"}</h3>
-            <button
-              type="button"
-              className="secundario"
-              disabled={salvando}
-              onClick={() => { setFormAberto(false); setErroForm(null); }}
-            >Cancelar</button>
           </div>
           <div className="grade-2">
             <label>
@@ -272,7 +267,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
         </select>
         <select value={territoryId} onChange={(e) => setTerritoryId(e.target.value)} aria-label="Filtrar por território">
           <option value="">Todos os territórios</option>
-          {territorios.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          {territorios.map((t) => <option key={t.id} value={t.id}>{caminhoTerritorio(t.id)}</option>)}
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por status do órgão">
           <option value="">Todos os status</option>
@@ -303,7 +298,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
                   <span className="meta"> · {rotuloTipo(o.tipo)} · {caminhoTerritorio(o.territoryId)}</span>
                   {o.status !== "ativo" && <span className="meta"> · {o.status}</span>}
                 </button>
-                {souMestre && (
+                {souMestre && !formAberto && (
                   <button type="button" className="mini secundario" onClick={() => abrirEdicao(o)}>
                     Editar
                   </button>
@@ -316,7 +311,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
 
       {selecionado && (
         <DetalheOrgao
-          key={selecionado}
+          key={`${selecionado}-${detalheVersao}`}
           campaignId={campaignId}
           orgaoId={selecionado}
           caminhoTerritorio={caminhoTerritorio}
