@@ -335,8 +335,20 @@ input[type="checkbox"].caixa-autoral:disabled {
 
 .grade-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0,1fr): trilhos nunca crescem além do container — sem isso,
+     o min-content de um <select> com opções longas estoura a viewport
+     (overflow horizontal real no CI Linux, #439). */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.75rem;
+}
+
+.grade-2 > *,
+.grade-2 label > * {
+  min-width: 0;
+}
+
+.grade-2 :is(select, input, textarea) {
+  max-width: 100%;
 }
 
 .linha,
