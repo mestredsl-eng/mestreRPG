@@ -8,7 +8,7 @@ import { requirePapel, permissoesDe } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, barreiraRestauracaoAtiva } from "../lib/io.js";
 import { vttStateFiltradoHttp } from "../lib/vtt.js";
-import { transicaoMundoNaTx } from "../lib/relogio-mundo.js";
+import { transicionarPredicadoNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const sessoesRouter = Router({ mergeParams: true });
@@ -109,7 +109,7 @@ sessoesRouter.post("/", requirePapel("mestre"), async (req, res) => {
         const agora = new Date();
         // Criação de sessão é entrada do predicado mundo-vivo: fechamento
         // exato do segmento do relógio na mesma tx (contrato TG 7271009273 §1).
-        transicaoMundoNaTx(tx, cid, () => {
+        transicionarPredicadoNaTx(tx, cid, () => {
           tx.insert(sessions).values({
             id, campaignId: cid, number: proximo, name: body.data.name ?? `Sessão ${proximo}`,
             status: "ativa", startedAt: agora, createdBy: req.usuario!.id, createdAt: agora, updatedAt: agora,
@@ -160,7 +160,7 @@ sessoesRouter.patch("/:sessionId", requirePapel("mestre"), async (req, res) => {
   // fecha/reabre o segmento do relógio lógico na mesma tx (contrato §1).
   if (body.data.status !== undefined) {
     db.transaction((tx) => {
-      transicaoMundoNaTx(tx, s.campaignId, () => {
+      transicionarPredicadoNaTx(tx, s.campaignId, () => {
         tx.update(sessions).set(updates).where(eq(sessions.id, s.id)).run();
       }, agora.getTime());
     });

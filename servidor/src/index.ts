@@ -256,8 +256,8 @@ try {
 // migração conservadora dos data_alvo pré-relógio (vencidos no corte →
 // 'revisao_pendente', nunca liquida sozinho).
 try {
-  const { inicializarRelogioMundoBoot, migrarAcordosDataAlvo } = await import("./lib/relogio-mundo.js");
-  await inicializarRelogioMundoBoot();
+  const { reancorarBoot, migrarAcordosDataAlvo } = await import("./lib/relogio-mundo.js");
+  await reancorarBoot();
   const mig = await migrarAcordosDataAlvo();
   if (mig.migrados || mig.pendentes) {
     log("info", "migração data_alvo → tempo de mundo concluída", mig);

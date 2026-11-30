@@ -1,5 +1,5 @@
 // Relógio lógico de mundo por campanha (contrato TG 7271009273 v2,
-// vereditos Dono 7270363828 + 7270710997, #411):
+// spec TG 7271559136, vereditos Dono 7270363828 + 7270710997, #411):
 //
 // `campaign_relogio_mundo` é a única fonte de tempo de mundo.
 //   mundoAgoraNaTx = acumulado_ms + (vivo ? agora_wall − segmento_inicio : 0)
@@ -28,6 +28,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, campaignRelogioMundo, campaigns, internetPatrocinios,
+  relogioComandos,
 } from "../db/schema.js";
 import { mundoVivoAtivoNaTx } from "./mundo-vivo.js";
 import type { Tx } from "./titularidade.js";
@@ -55,7 +56,7 @@ function gravarNaTx(tx: Tx, cid: string, valores: Partial<LinhaRelogio>, agoraMs
       acumuladoMs: valores.acumuladoMs ?? 0,
       segmentoInicioMs: valores.segmentoInicioMs ?? null,
       vivo: valores.vivo ?? false,
-      heartbeatMs: valores.heartbeatMs ?? null,
+      heartbeatMs: valores.heartbeatMs ?? 0,
       atualizadoEm: agoraMs,
     }).run();
   }
@@ -75,7 +76,7 @@ export function mundoAgoraNaTx(tx: Tx, cid: string, agoraMs = Date.now()): numbe
 /** Passo 1 do fechamento exato: credita o segmento aberto até `agora`
  *  da tx e ancora o início do próximo segmento em `agora` — leituras
  *  intermediárias dentro da mesma tx veem o valor congelado correto. */
-export function fecharSegmentoMundoNaTx(tx: Tx, cid: string, agoraMs = Date.now()): void {
+export function fecharIntervaloVivoNaTx(tx: Tx, cid: string, agoraMs = Date.now()): void {
   const r = linhaNaTx(tx, cid);
   if (!r || !r.vivo || r.segmentoInicioMs == null) return;
   const delta = Math.max(0, agoraMs - r.segmentoInicioMs);
@@ -88,64 +89,71 @@ export function fecharSegmentoMundoNaTx(tx: Tx, cid: string, agoraMs = Date.now(
 
 /** Passo 3 do fechamento: DEPOIS da mutação das entradas do predicado,
  *  reavalia mundoVivoAtivoNaTx e fixa segmento/vivo. */
-export function reabrirSegmentoMundoNaTx(tx: Tx, cid: string, agoraMs = Date.now()): void {
+function reabrirIntervaloVivoNaTx(tx: Tx, cid: string, agoraMs: number): void {
   const pred = mundoVivoAtivoNaTx(tx, cid);
   const r = linhaNaTx(tx, cid);
   gravarNaTx(tx, cid, {
     acumuladoMs: r?.acumuladoMs ?? 0,
     segmentoInicioMs: pred ? agoraMs : null,
     vivo: pred,
-    heartbeatMs: r?.heartbeatMs ?? null,
+    heartbeatMs: r?.heartbeatMs ?? 0,
   }, agoraMs);
 }
 
-/** Atalho para txs que mudam o predicado: fecha → muta → reabre. */
-export function transicaoMundoNaTx(tx: Tx, cid: string, mutar: () => void, agoraMs = Date.now()): void {
-  fecharSegmentoMundoNaTx(tx, cid, agoraMs);
+/** Atalho para txs que mudam o predicado (spec §2
+ *  transicionarPredicadoNaTx): fecha → muta → reabre. */
+export function transicionarPredicadoNaTx(tx: Tx, cid: string, mutar: () => void, agoraMs = Date.now()): void {
+  fecharIntervaloVivoNaTx(tx, cid, agoraMs);
   mutar();
-  reabrirSegmentoMundoNaTx(tx, cid, agoraMs);
+  reabrirIntervaloVivoNaTx(tx, cid, agoraMs);
 }
 
-/** Heartbeat do sweep 60s (contrato §1): vivo → só confirma;
- *  congelado/ausente → reavalia predicado e inicia segmento se ficou
- *  verdadeiro por via não instrumentada. Garante linha para campanhas
- *  importadas (acumulado=0 — subconta, nunca inventa tempo). */
+/** Heartbeat por campanha dentro de tx (spec §2): vivo → só confirma
+ *  (heartbeat_ms=agora, NÃO move segmento_inicio); congelado/ausente →
+ *  reavalia predicado e inicia segmento em `agora` se verdadeiro
+ *  (subconta o trecho ambíguo — conservador). Garante linha para
+ *  campanhas importadas (acumulado=0 — subconta, nunca inventa). */
+export function heartbeatRelogioNaTx(tx: Tx, cid: string, agoraMs = Date.now()): void {
+  const r = linhaNaTx(tx, cid);
+  if (r?.vivo) {
+    tx.update(campaignRelogioMundo).set({ heartbeatMs: agoraMs, atualizadoEm: agoraMs })
+      .where(eq(campaignRelogioMundo.campaignId, cid)).run();
+    return;
+  }
+  const pred = mundoVivoAtivoNaTx(tx, cid);
+  gravarNaTx(tx, cid, {
+    acumuladoMs: r?.acumuladoMs ?? 0,
+    segmentoInicioMs: pred ? agoraMs : null,
+    vivo: pred,
+    heartbeatMs: agoraMs,
+  }, agoraMs);
+}
+
+/** Varredura global leve do sweep 60s (spec §3 permite "global leve"):
+ *  uma tx por campanha — uma ruim não derruba as demais. */
 export async function sincronizarRelogioMundo(): Promise<void> {
   const agora = Date.now();
   const todas = await db.select({ id: campaigns.id }).from(campaigns);
   for (const { id: cid } of todas) {
     try {
-      db.transaction((tx) => {
-        const r = linhaNaTx(tx, cid);
-        if (r?.vivo) {
-          tx.update(campaignRelogioMundo).set({ heartbeatMs: agora, atualizadoEm: agora })
-            .where(eq(campaignRelogioMundo.campaignId, cid)).run();
-          return;
-        }
-        const pred = mundoVivoAtivoNaTx(tx, cid);
-        gravarNaTx(tx, cid, {
-          acumuladoMs: r?.acumuladoMs ?? 0,
-          segmentoInicioMs: pred ? agora : null,
-          vivo: pred,
-          heartbeatMs: agora,
-        }, agora);
-      });
+      db.transaction((tx) => heartbeatRelogioNaTx(tx, cid, agora));
     } catch { /* uma campanha ruim não derruba o sweep das demais */ }
   }
 }
 
-/** Boot/restart (contrato §1): para cada linha vivo=1 credita SOMENTE
- *  até o último heartbeat confirmado — [heartbeat→boot] inclui a morte
- *  do processo e nunca é creditado. Reavalia o predicado: verdadeiro →
- *  segmento novo do zero em `agora`; falso → vivo=0. */
-export async function inicializarRelogioMundoBoot(): Promise<void> {
+/** Boot/restart (spec §2 reancorarBoot): para cada linha vivo=1 credita
+ *  SOMENTE até o último heartbeat confirmado — [heartbeat→boot] inclui
+ *  a morte do processo e nunca é creditado. Reavalia o predicado:
+ *  verdadeiro → segmento novo do zero em `agora`; falso → vivo=0.
+ *  Linhas ausentes: nada (nascem no primeiro heartbeat). */
+export async function reancorarBoot(): Promise<void> {
   const agora = Date.now();
   const linhas = await db.select().from(campaignRelogioMundo)
     .where(eq(campaignRelogioMundo.vivo, true));
   for (const r of linhas) {
     try {
       db.transaction((tx) => {
-        const credito = r.heartbeatMs != null && r.segmentoInicioMs != null
+        const credito = r.segmentoInicioMs != null
           ? Math.max(0, r.heartbeatMs - r.segmentoInicioMs)
           : 0;
         const pred = mundoVivoAtivoNaTx(tx, r.campaignId);
@@ -161,6 +169,67 @@ export async function inicializarRelogioMundoBoot(): Promise<void> {
   }
 }
 
+export type AvancoRelogio =
+  | { replay: true; resultado: Record<string, unknown> }
+  | { replay: false; mundoAntes: number; mundoDepois: number };
+
+/** Avanço manual do tempo de mundo dentro de tx (spec §2/§6):
+ *  gate mundoVivoAtivoNaTx (senão lança "mundo_inativo" → 409);
+ *  idempotência por (campaignId,comandoId) — conflito devolve o
+ *  resultado reconstruído das colunas gravadas, nunca reaplica;
+ *  acumulado += duracaoMs; audit relogio.avancar na mesma tx.
+ *  NÃO reativa pausa/concluída nem é tick automático. */
+export function avancarTempoNaTx(
+  tx: Tx, cid: string, duracaoMs: number, comandoId: string, atorId: string | null,
+  tipo: string = "periodo", agoraMs = Date.now(),
+): AvancoRelogio {
+  const [cmd] = tx.select().from(relogioComandos)
+    .where(and(eq(relogioComandos.campaignId, cid), eq(relogioComandos.comandoId, comandoId)))
+    .limit(1).all();
+  if (cmd) {
+    return {
+      replay: true,
+      resultado: {
+        ok: true, mundoAntes: cmd.mundoAntesMs, mundoDepois: cmd.mundoDepoisMs,
+        duracaoMs: cmd.duracaoMs, replay: false,
+      },
+    };
+  }
+  if (!mundoVivoAtivoNaTx(tx, cid)) throw new Error("mundo_inativo");
+
+  const mundoAntes = mundoAgoraNaTx(tx, cid, agoraMs);
+  const [linha] = tx.select().from(campaignRelogioMundo)
+    .where(eq(campaignRelogioMundo.campaignId, cid)).limit(1).all();
+  if (linha) {
+    tx.update(campaignRelogioMundo).set({
+      acumuladoMs: linha.acumuladoMs + duracaoMs, atualizadoEm: agoraMs,
+    }).where(eq(campaignRelogioMundo.campaignId, cid)).run();
+  } else {
+    // Sem linha mas predicado vivo (campanha importada): abre o segmento
+    // já — o trecho anterior é subcontado (conservador), nunca inventado.
+    tx.insert(campaignRelogioMundo).values({
+      campaignId: cid, acumuladoMs: duracaoMs,
+      segmentoInicioMs: agoraMs, vivo: true, heartbeatMs: agoraMs, atualizadoEm: agoraMs,
+    }).run();
+  }
+  const mundoDepois = mundoAntes + duracaoMs;
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: atorId, campaignId: cid, guildId: null,
+    action: "relogio.avancar",
+    detail: {
+      ator: atorId, comandoId, mundo_antes: mundoAntes, mundo_depois: mundoDepois,
+      duracao_ms: duracaoMs,
+    },
+    createdAt: new Date(agoraMs),
+  }).run();
+  tx.insert(relogioComandos).values({
+    campaignId: cid, comandoId, tipo,
+    duracaoMs, mundoAntesMs: mundoAntes, mundoDepoisMs: mundoDepois,
+    atorId, createdAt: new Date(agoraMs),
+  }).run();
+  return { replay: false, mundoAntes, mundoDepois };
+}
+
 function auditMigracaoNaTx(tx: Tx, cid: string, acordoId: string, motivo: string, agora: Date): void {
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(),
@@ -174,12 +243,14 @@ function auditMigracaoNaTx(tx: Tx, cid: string, acordoId: string, motivo: string
 }
 
 /** Migração conservadora dos acordos `data_alvo` aceitos pré-relógio
- *  (contrato §3): sem trilha histórica confiável de janelas de
+ *  (contrato §3 + spec §5): sem trilha histórica confiável de janelas de
  *  elegibilidade, vencidos NO CORTE nunca viram dívida presumida.
  *   - restante_wall > 0 → em_mundo_ms = mundo_corte + restante_wall
  *   - restante_wall <= 0 ou `em` inválido → 'revisao_pendente'
  *     (nunca liquida sozinho; auditado para decisão explícita)
- * Idempotente: em_mundo_ms ou migracao_estado preenchidos → skip. */
+ * Idempotente: em_mundo_ms ou migracao_estado preenchidos → skip.
+ * Executada no boot (antes de aceitar tráfego) e reexecutável via
+ * scripts/migrar-data-alvo-mundo.mjs para verificação operacional. */
 export async function migrarAcordosDataAlvo(): Promise<{ migrados: number; pendentes: number }> {
   const agoraWall = Date.now();
   const alvos = await db.select().from(internetPatrocinios).where(and(

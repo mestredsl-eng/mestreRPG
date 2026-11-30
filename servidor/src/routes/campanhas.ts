@@ -3,14 +3,13 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull } from "drizzle-or
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, auditLogs, internetPatrocinios, relogioComandos, campaignRelogioMundo } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
-import { transicaoMundoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS } from "../lib/relogio-mundo.js";
-import { mundoVivoAtivoNaTx } from "../lib/mundo-vivo.js";
+import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -169,7 +168,7 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
       const [antes] = tx.select({ status: campaigns.status }).from(campaigns)
         .where(eq(campaigns.id, cid)).limit(1).all();
       statusAnterior = antes?.status;
-      transicaoMundoNaTx(tx, cid, () => {
+      transicionarPredicadoNaTx(tx, cid, () => {
         tx.update(campaigns).set(dados).where(eq(campaigns.id, cid)).run();
       });
     });
@@ -236,53 +235,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     return;
   }
 
-  type Resultado =
-    | { replay: true; resultado: unknown }
-    | { replay: false; mundoAntes: number; mundoDepois: number };
-  let r: Resultado;
+  let r: AvancoRelogio;
   try {
-    r = db.transaction((tx): Resultado => {
-      // Idempotência: retry devolve o resultado gravado, nunca aplica 2×.
-      const [cmd] = tx.select().from(relogioComandos)
-        .where(and(eq(relogioComandos.campaignId, cid), eq(relogioComandos.comandoId, body.data.comandoId)))
-        .limit(1).all();
-      if (cmd) return { replay: true, resultado: cmd.resultado };
-      // Não reativa pausa/concluída nem contorna ausência de mesa.
-      if (!mundoVivoAtivoNaTx(tx, cid)) throw new Error("mundo_inativo");
-
-      const agoraMs = Date.now();
-      const mundoAntes = mundoAgoraNaTx(tx, cid, agoraMs);
-      // garante linha e credita o salto — o segmento vivo absorve via
-      // mundoAgora (segmento_inicio/vivo inalterados, contrato §4)
-      const [linha] = tx.select().from(campaignRelogioMundo).where(eq(campaignRelogioMundo.campaignId, cid)).limit(1).all();
-      if (linha) {
-        tx.update(campaignRelogioMundo).set({ acumuladoMs: linha.acumuladoMs + duracaoMs, atualizadoEm: agoraMs })
-          .where(eq(campaignRelogioMundo.campaignId, cid)).run();
-      } else {
-        tx.insert(campaignRelogioMundo).values({
-          campaignId: cid, acumuladoMs: duracaoMs,
-          segmentoInicioMs: null, vivo: false, heartbeatMs: null, atualizadoEm: agoraMs,
-        }).run();
-      }
-      const mundoDepois = mundoAntes + duracaoMs;
-      tx.insert(auditLogs).values({
-        id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId: cid, guildId: null,
-        action: "relogio.avancar",
-        detail: {
-          ator: req.usuario!.id, comandoId: body.data.comandoId, tipo: body.data.tipo,
-          mundo_antes: mundoAntes, mundo_depois: mundoDepois, duracao_ms: duracaoMs,
-        },
-        createdAt: new Date(agoraMs),
-      }).run();
-      const resultado = { ok: true, mundoAntes, mundoDepois, duracaoMs, replay: false };
-      tx.insert(relogioComandos).values({
-        id: crypto.randomUUID(), campaignId: cid, comandoId: body.data.comandoId,
-        tipo: body.data.tipo, duracaoMs,
-        mundoAntesMs: mundoAntes, mundoDepoisMs: mundoDepois,
-        resultado, createdAt: new Date(agoraMs),
-      }).run();
-      return { replay: false, mundoAntes, mundoDepois };
-    });
+    r = db.transaction((tx) =>
+      avancarTempoNaTx(tx, cid, duracaoMs, body.data.comandoId, req.usuario!.id, body.data.tipo));
   } catch (e) {
     if (String(e).includes("mundo_inativo")) { res.status(409).json({ erro: "mundo_inativo" }); return; }
     throw e;
