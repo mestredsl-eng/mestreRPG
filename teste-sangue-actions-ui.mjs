@@ -425,14 +425,14 @@ try {
       };
     });
 
-    // 1ª tentativa: o servidor debita (5→3), mas o cliente não recebe ACK.
+    // 1ª tentativa: o servidor debita (5→4, custo fixo 1 PS), mas o cliente não recebe ACK.
     await usar.click();
-    for (let i = 0; i < 80 && saldoDe(CHAR) !== 3; i++) {
+    for (let i = 0; i < 80 && saldoDe(CHAR) !== 4; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const primeiroId = await page.evaluate(() => localStorage.getItem("__testeNarrativaRequestId"));
     t("UI. HTTP fallback: gera UUID v4 sem randomUUID", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(primeiroId ?? ""));
-    t("UI. ACK perdido após commit não impede o débito único", saldoDe(CHAR) === 3, `db=${saldoDe(CHAR)}`);
+    t("UI. ACK perdido após commit não impede o débito único", saldoDe(CHAR) === 4, `db=${saldoDe(CHAR)}`);
 
     // Desmonta a ficha e reabre. O localStorage deve recuperar a mesma
     // intenção, não criar um novo uso ao montar o botão novamente.
@@ -451,7 +451,7 @@ try {
     });
     const usarNovamente = page.getByRole("button", { name: "Usar Poder de Fogo sem rolagem" });
     t("UI. ação narrativa reaparece após reabrir ficha", await usarNovamente.count() === 1);
-    t("UI. botão mostra custo de Sangue configurado", /2 Sangue/.test(await usarNovamente.innerText()),
+    t("UI. botão mostra custo fixo de 1 Sangue", /1 Sangue/.test(await usarNovamente.innerText()),
       await usarNovamente.innerText());
     await usarNovamente.click();
     await page.waitForFunction(() =>
@@ -460,9 +460,9 @@ try {
     { timeout: 15000 });
     const segundoId = await page.evaluate(() => window.__mesaSocket.__narrativeRetryIds?.[0] ?? null);
     t("UI. reabrir/repetir reutiliza o MESMO requestId", !!primeiroId && segundoId === primeiroId, `primeiro=${primeiroId} segundo=${segundoId}`);
-    t("UI. replay após ACK perdido não cobra pela segunda vez", saldoDe(CHAR) === 3, `db=${saldoDe(CHAR)}`);
-    t("UI. confirmação mostra saldo restante", /3 Pontos de Sangue restantes/.test(await page.locator(".ficha-poder-acoes").innerText()));
-    t("UI. painel atualiza saldo em tempo real", (await saldoNaTela(page)) === 3, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
+    t("UI. replay após ACK perdido não cobra pela segunda vez", saldoDe(CHAR) === 4, `db=${saldoDe(CHAR)}`);
+    t("UI. confirmação mostra saldo restante", /4 Pontos de Sangue restantes/.test(await page.locator(".ficha-poder-acoes").innerText()));
+    t("UI. painel atualiza saldo em tempo real", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
@@ -477,21 +477,21 @@ try {
   // ---------- 2a. Prévia de custo: saldo insuficiente desabilita ----------
   sec("UI. prévia de custo e saldo insuficiente");
   {
-    // CHAR está com saldo 3 após a seção anterior; custo do
-    // poder_fogo é 2. Derrubo para 1 → a UI deve desabilitar a ação
+    // CHAR está com saldo 4 após a seção anterior; custo fixo do
+    // Poder é 1 PS. Derrubo para 0 → a UI deve desabilitar a ação
     // com mensagem clara ANTES de qualquer tentativa de emitir.
-    setSangue(CHAR, { saldo: 1, capacidade: 10, usos: {}, historico: [] });
+    setSangue(CHAR, { saldo: 0, capacidade: 10, usos: {}, historico: [] });
     const { ctx, page } = await novaPagina(J1);
     await abrirFicha(page, "Herói Ações");
     const btn = page.getByRole("button", { name: "Usar Poder de Fogo sem rolagem" });
     // A leitura do saldo é assíncrona — espera a prévia resolver.
     await page.waitForSelector(".ficha-poder-acao .ficha-aviso", { timeout: 15000 }).catch(() => null);
-    t("UI. custo continua visível com saldo baixo", /2 Sangue/.test(await btn.innerText()),
+    t("UI. custo fixo continua visível com saldo baixo", /1 Sangue/.test(await btn.innerText()),
       await btn.innerText());
     t("UI. saldo insuficiente desabilita a ação", await btn.isDisabled());
-    t("UI. mensagem de insuficiência visível", /Saldo insuficiente \(1\/2/.test(await page.locator(".ficha-poder-acao").innerText()),
+    t("UI. mensagem de insuficiência visível", /Saldo insuficiente \(0\/1/.test(await page.locator(".ficha-poder-acao").innerText()),
       await page.locator(".ficha-poder-acao").innerText());
-    t("UI. saldo no banco intacto (nada emitido)", saldoDe(CHAR) === 1, `db=${saldoDe(CHAR)}`);
+    t("UI. saldo no banco intacto (nada emitido)", saldoDe(CHAR) === 0, `db=${saldoDe(CHAR)}`);
     // Restaura o saldo 3 que a seção de permissões espera (ajuste +3 → 6).
     setSangue(CHAR, { saldo: 3, capacidade: 10, usos: {}, historico: [] });
     await ctx.close();
@@ -518,10 +518,10 @@ try {
       };
     });
     await usarMestre.click();
-    for (let i = 0; i < 40 && saldoDe(CHARM) !== 3; i++) {
+    for (let i = 0; i < 40 && saldoDe(CHARM) !== 4; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    t("UI. corrida de ficha: primeiro débito gravado no personagem de origem", saldoDe(CHARM) === 3);
+    t("UI. corrida de ficha: primeiro débito gravado no personagem de origem", saldoDe(CHARM) === 4);
     // Dois "Voltar" coexistem na tela (cabeçalho da campanha + detalhe
     // do personagem) — mirar o do detalhe da ficha aberta. Na janela do
     // ACK tardio a ficha pode remontar e duplicar o cabeçalho por um
@@ -571,8 +571,8 @@ try {
     const painelM = p2.locator(".painel-sangue-leitura");
     t("UI. mestre vê seção 'Ações do mestre'", await painelM.locator(".painel-sangue-mestre").count() === 1);
     t("UI. mestre NÃO vê botão Descansar (não é dono)", await painelM.getByRole("button", { name: /Descansar/ }).count() === 0);
-    // ajustar +3 com motivo → saldo 3→6 (o saldo 5 foi consumido pela
-    // ativação narrativa do Poder de Fogo na seção anterior: 5−2=3)
+    // ajustar +3 com motivo → saldo 3→6 (o saldo foi fixado em 3 pela
+    // seção de prévia de custo — a ativação debita 1 PS fixo)
     await painelM.locator(".painel-sangue-mestre").locator("summary").click();
     await painelM.locator("input[aria-label='Delta de Sangue (positivo ou negativo)']").fill("3");
     await painelM.locator("input[aria-label='Motivo do ajuste de Sangue']").fill("bônus de teste");
@@ -688,7 +688,8 @@ try {
         return p && !p.innerText.includes("Carregando");
       }, { timeout: 15000 });
       const txt = await painel.innerText();
-      t("UI. fail-closed: saldo do mestre segue visível", /3/.test(txt), txt.slice(0, 160));
+      // CHARM ficou com saldo 4 (5 − 1 do custo fixo) na seção de posse.
+      t("UI. fail-closed: saldo do mestre segue visível", /Saldo de Sangue\s*\n?\s*4/.test(txt), txt.slice(0, 160));
       t("UI. fail-closed: lista abortada → NENHUM controle de dono",
         await painel.getByRole("button", { name: /Descansar|Ativar/ }).count() === 0
         && await painel.locator("select[aria-label='Poder a ativar']").count() === 0);

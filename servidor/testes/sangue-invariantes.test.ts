@@ -105,7 +105,7 @@ describe("invariantes — sequências combinadas", () => {
     const lido = estadoSangueAtual(d);
     assert.equal(lido.ok, true);
     if (lido.ok) {
-      // saldo final = 10 - 2*20(custo) + 2*30(recup) + ajustes — só verificamos coerência interna
+      // saldo final = 10 - 1*30(ativçaões, custo fixo) + 2*30(recup) + ajustes — só verificamos coerência interna
       assert.ok(lido.estado.usos && typeof lido.estado.usos === "object");
     }
   });
@@ -117,11 +117,11 @@ describe("invariantes — sequências combinadas", () => {
     const r1 = ativarPoderNarrativo(d, { ...AUTOR, requestId: req, poderKey: "fogo", poderesValidos: PODERES_VALIDOS, config: CONFIG });
     assert.equal(r1.ok, true); if (r1.ok) d = r1.dados;
     const saldoAposAtivar = estadoSangueAtual(d);
-    assert.equal(saldoAposAtivar.ok && saldoAposAtivar.estado.saldo, 8);
+    assert.equal(saldoAposAtivar.ok && saldoAposAtivar.estado.saldo, 9);
 
     const rec1 = recuperarSangue(d, { ...AUTOR, requestId: rid(8), estrutura: EST, dadosFicha: ficha("Humano"), config: CONFIG });
     assert.equal(rec1.ok, true); if (rec1.ok) d = rec1.dados;
-    // saldo: 8 + 2 = 10 (capacidadeMax não passado → sem teto)
+    // saldo: 9 + 2 = 11 → grampeado no teto da ficha (cap=10) → 10
 
     const replay = ativarPoderNarrativo(d, { ...AUTOR, requestId: req, poderKey: "fogo", poderesValidos: PODERES_VALIDOS, config: CONFIG });
     assert.equal(replay.ok, true);
@@ -175,7 +175,7 @@ describe("invariantes — sequências combinadas", () => {
     assert.equal(JSON.stringify(d), antes);
   });
 
-  it("custo zero mantém registro idempotente dentro de sequência", () => {
+  it("custo fixo mantém registro idempotente dentro de sequência (legado zero não é gratuito)", () => {
     let d = dados(10);
     const req = rid(9);
     const r1 = ativarPoderNarrativo(d, { ...AUTOR, requestId: req, poderKey: "gratis", poderesValidos: PODERES_VALIDOS, config: CONFIG });
@@ -186,7 +186,7 @@ describe("invariantes — sequências combinadas", () => {
     const lido = estadoSangueAtual(d);
     assert.equal(lido.ok && lido.estado.saldo, 8);
     if (lido.ok) {
-      assert.ok(lido.estado.usos[`ativar:${req}`]); // grátis também registra
+      assert.ok(lido.estado.usos[`ativar:${req}`]); // custo fixo também registra
       assert.equal(Object.keys(lido.estado.usos).length, 2);
     }
     // replay do grátis depois da paga
@@ -234,7 +234,7 @@ describe("invariantes — sequências combinadas", () => {
     // operações seguintes partem do teto
     const r4 = ativarPoderNarrativo(r3.dados, { ...AUTOR, requestId: rid(3), poderKey: "fogo", poderesValidos: PODERES_VALIDOS, config: CONFIG });
     assert.equal(r4.ok, true);
-    if (r4.ok) assert.equal(r4.estado.saldo, 2);
+    if (r4.ok) assert.equal(r4.estado.saldo, 3);
   });
 
   it("mesmo requestId em personagens diferentes → conflito sem mutação", () => {
@@ -250,14 +250,14 @@ describe("invariantes — sequências combinadas", () => {
   });
 
   it("requestIds diferentes são independentes em sequência", () => {
-    let d = dados(10);
+    let d = dados(5); // custo fixo 1 → 5 ativações zeram o saldo
     const saldos: number[] = [];
     for (let i = 1; i <= 5; i++) {
       const r = ativarPoderNarrativo(d, { ...AUTOR, requestId: rid(200 + i), poderKey: "fogo", poderesValidos: PODERES_VALIDOS, config: CONFIG });
       assert.equal(r.ok, true);
       if (r.ok) { d = r.dados; saldos.push(r.estado.saldo); }
     }
-    assert.deepEqual(saldos, [8, 6, 4, 2, 0]);
+    assert.deepEqual(saldos, [4, 3, 2, 1, 0]);
     // sexto falha por saldo
     const r6 = ativarPoderNarrativo(d, { ...AUTOR, requestId: rid(206), poderKey: "fogo", poderesValidos: PODERES_VALIDOS, config: CONFIG });
     assert.equal(r6.ok, false);

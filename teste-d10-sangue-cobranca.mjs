@@ -1,5 +1,5 @@
 // Issue #186 R6.2 — cobrança de Sangue no roll D10 que usa Poder.
-// Cobre: sem custo, custo zero, custo positivo, saldo insuficiente,
+// Cobre: custo fixo 1 PS (config antiga nunca gratuita — Dono 7267569340), saldo insuficiente,
 // concorrência, retry idempotente, teste cancelado, autorização
 // revogada, Poder não adquirido, config alterada na janela e rollback.
 // Banco 100% descartável.
@@ -130,7 +130,7 @@ try {
   });
   const charPobre = c.novoPersonagem(c.jogadores.jogador1.membershipId, "Vampiro Pobre", {
     poderes_ficha: [{ key: "poder_fogo", nivel: 1 }],
-    __sangue: { saldo: 1, capacidade: 15, historico: [], usos: {} },
+    __sangue: { saldo: 0, capacidade: 15, historico: [], usos: {} },
   });
   const charSemPoder = c.novoPersonagem(c.jogadores.jogador1.membershipId, "Sem o Poder", {
     poderes_ficha: [{ key: "outro", nivel: 1 }],
@@ -152,7 +152,7 @@ try {
     await sono(700);
     const r = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
     t("roll ok", r?.ok === true, JSON.stringify(r).slice(0, 200));
-    t("saldo 10→8", saldoSangue(charCusto) === 8, `saldo=${saldoSangue(charCusto)}`);
+    t("saldo 10→9 (custo fixo 1)", saldoSangue(charCusto) === 9, `saldo=${saldoSangue(charCusto)}`);
     t("usoId d10:<testId> registrado", usosSangue(charCusto).includes(`d10:${tid}`), JSON.stringify(usosSangue(charCusto)));
     t("evento __sangue tipo uso", dadosChar(charCusto).__sangue.historico.at(-1)?.tipo === "uso");
     t("roll persistido", contarRolls(c.campId) === antes + 1);
@@ -169,32 +169,32 @@ try {
     ]);
     t("um ok + um jaRolado/ok", (r1?.ok === true && r2?.ok === true), JSON.stringify([r1, r2]).slice(0, 200));
     const saldoApos = saldoSangue(charCusto);
-    t("saldo debitado exatamente uma vez (8→6)", saldoApos === 6, `saldo=${saldoApos}`);
+    t("saldo debitado exatamente uma vez (9→8)", saldoApos === 8, `saldo=${saldoApos}`);
     t("um único usoId d10 no ledger", usosSangue(charCusto).filter((u) => u === `d10:${tid}`).length === 1);
   }
 
-  sec("3. Poder sem custo / custo zero — gratuito com ledger durável");
-  definirCusto(c, 0);
+  sec("3. Config antiga NUNCA torna uso gratuito — custo fixo 1 PS (Dono 7267569340)");
+  definirCusto(c, 0); // config legada marcando o Poder como gratuito
   {
     const tid = novoTeste(c, { sessionId: SID, characterId: charZero, userId: c.jogadores.jogador1.id, skillRef: SKILL_PODER });
     const r = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
-    t("custo zero → roll ok", r?.ok === true, JSON.stringify(r).slice(0, 150));
-    t("saldo inalterado (4)", saldoSangue(charZero) === 4, `saldo=${saldoSangue(charZero)}`);
-    // Contrato #219: gratuito ≠ invisível — usoId durável + evento
-    // quantidade 0 tornam o retry idempotente.
-    t("usoId d10:<testId> registrado (gratuito)", usosSangue(charZero).includes(`d10:${tid}`), JSON.stringify(usosSangue(charZero)));
-    t("evento histórico quantidade 0", dadosChar(charZero).__sangue.historico.at(-1)?.quantidade === 0, JSON.stringify(dadosChar(charZero).__sangue.historico.at(-1)));
+    t("custo 0 na config → roll ok", r?.ok === true, JSON.stringify(r).slice(0, 150));
+    t("saldo debita 1 mesmo com custo 0 configurado (4→3)", saldoSangue(charZero) === 3, `saldo=${saldoSangue(charZero)}`);
+    // Contrato #219 preservado: o usoId durável + evento tornam o
+    // retry idempotente — agora com quantidade -1 (débito real).
+    t("usoId d10:<testId> registrado", usosSangue(charZero).includes(`d10:${tid}`), JSON.stringify(usosSangue(charZero)));
+    t("evento histórico quantidade -1", dadosChar(charZero).__sangue.historico.at(-1)?.quantidade === -1, JSON.stringify(dadosChar(charZero).__sangue.historico.at(-1)));
     const rReplay = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
     t("retry mesmo testId → jaRolado", rReplay?.ok === true && rReplay?.jaRolado === true, JSON.stringify(rReplay).slice(0, 150));
     t("ledger não duplica após retry", usosSangue(charZero).filter((u) => u === `d10:${tid}`).length === 1
-      && dadosChar(charZero).__sangue.historico.filter((e) => e.quantidade === 0).length === 1);
-    definirCusto(c, null); // remove a entrada → custo ausente = zero
+      && dadosChar(charZero).__sangue.historico.filter((e) => e.quantidade === -1).length === 1);
+    definirCusto(c, null); // remove a entrada → metadado ausente também cobra 1
     const tid2 = novoTeste(c, { sessionId: SID, characterId: charSemCusto, userId: c.jogadores.jogador1.id, skillRef: SKILL_PODER });
     const r2 = await emitir(sockJ, "mesa:teste:rolar", { testId: tid2, requestId: crypto.randomUUID() });
-    t("sem custo → roll ok", r2?.ok === true, JSON.stringify(r2).slice(0, 150));
-    t("saldo inalterado (7)", saldoSangue(charSemCusto) === 7, `saldo=${saldoSangue(charSemCusto)}`);
-    t("custo ausente também registra usoId", usosSangue(charSemCusto).includes(`d10:${tid2}`), JSON.stringify(usosSangue(charSemCusto)));
-    t("evento quantidade 0 (ausente)", dadosChar(charSemCusto).__sangue.historico.at(-1)?.quantidade === 0);
+    t("custo ausente → roll ok", r2?.ok === true, JSON.stringify(r2).slice(0, 150));
+    t("saldo debita 1 sem metadado (7→6)", saldoSangue(charSemCusto) === 6, `saldo=${saldoSangue(charSemCusto)}`);
+    t("custo ausente registra usoId", usosSangue(charSemCusto).includes(`d10:${tid2}`), JSON.stringify(usosSangue(charSemCusto)));
+    t("evento quantidade -1 (ausente)", dadosChar(charSemCusto).__sangue.historico.at(-1)?.quantidade === -1);
     definirCusto(c, 2); // restaura
   }
 
@@ -211,7 +211,7 @@ try {
     );
     t("zero roll novo", contarRolls(c.campId) === antes);
     t("teste continua pendente", testeRow(tid)?.status === "pendente");
-    t("saldo inalterado (1)", saldoSangue(charPobre) === 1, `saldo=${saldoSangue(charPobre)}`);
+    t("saldo inalterado (0)", saldoSangue(charPobre) === 0, `saldo=${saldoSangue(charPobre)}`);
     t("sem usoId", usosSangue(charPobre).length === 0);
   }
 
@@ -434,7 +434,7 @@ try {
     await sono(700);
     const r = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
     t("roll ok", r?.ok === true, JSON.stringify(r).slice(0, 200));
-    t("saldo 10→8 (custo do poder vinculado)", saldoSangue(charVinculado) === 8, `saldo=${saldoSangue(charVinculado)}`);
+    t("saldo 10→9 (custo fixo 1)", saldoSangue(charVinculado) === 9, `saldo=${saldoSangue(charVinculado)}`);
     t("usoId d10:<testId> registrado", usosSangue(charVinculado).includes(`d10:${tid}`), JSON.stringify(usosSangue(charVinculado)));
   }
 
@@ -460,7 +460,7 @@ try {
     await sono(700);
     const r = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
     t("roll ok (legado)", r?.ok === true, JSON.stringify(r).slice(0, 200));
-    t("saldo inalterado (7)", saldoSangue(charSemCusto) === 7, `saldo=${saldoSangue(charSemCusto)}`);
+    t("saldo inalterado (6)", saldoSangue(charSemCusto) === 6, `saldo=${saldoSangue(charSemCusto)}`);
     t("characters.data byte-a-byte intacto (sem escrita no ledger)", JSON.stringify(dadosChar(charSemCusto)) === dadosAntes);
     t("sem usoId novo neste roll", !usosSangue(charSemCusto).includes(`d10:${tid}`));
     // config.sangue ausente por completo → mesmo comportamento
@@ -470,7 +470,7 @@ try {
     await sono(700);
     const r2 = await emitir(sockJ, "mesa:teste:rolar", { testId: tid2, requestId: crypto.randomUUID() });
     t("config ausente → roll ok (legado)", r2?.ok === true, JSON.stringify(r2).slice(0, 150));
-    t("saldo inalterado (4)", saldoSangue(charZero) === 4, `saldo=${saldoSangue(charZero)}`);
+    t("saldo inalterado (3)", saldoSangue(charZero) === 3, `saldo=${saldoSangue(charZero)}`);
     t("characters.data intacto", JSON.stringify(dadosChar(charZero)) === dadosAntes2);
     reabilitarSangue(c); // restaura habilitado+custo para seções futuras
   }
@@ -599,7 +599,7 @@ try {
     // de que a recusa anterior foi a ausência da key, não estado corrompido
     await sono(700);
     const r2 = await emitir(sockJ, "mesa:teste:rolar", { testId: tid, requestId: crypto.randomUUID() });
-    t("após restaurar key → roll ok e debita", r2?.ok === true && saldoSangue(charSelOk) === saldoAntes - 2, JSON.stringify(r2).slice(0, 160));
+    t("após restaurar key → roll ok e debita", r2?.ok === true && saldoSangue(charSelOk) === saldoAntes - 1, JSON.stringify(r2).slice(0, 160));
   }
 
   sec("17. P1 refresh — key homônima em campo NÃO-Poder nunca debita");
@@ -628,7 +628,7 @@ try {
     await sono(700);
     const r2 = await emitir(sockJ, "mesa:teste:rolar", { testId: tid2, requestId: crypto.randomUUID() });
     t("controle: roll de Poder ok", r2?.ok === true, JSON.stringify(r2).slice(0, 160));
-    t("controle: saldo 10→8 (custo 2)", saldoSangue(charSelControle) === 8, `saldo=${saldoSangue(charSelControle)}`);
+    t("controle: saldo 10→9 (custo fixo 1)", saldoSangue(charSelControle) === 9, `saldo=${saldoSangue(charSelControle)}`);
     t("controle: usoId d10:<testId> registrado", usosSangue(charSelControle).includes(`d10:${tid2}`));
   }
 

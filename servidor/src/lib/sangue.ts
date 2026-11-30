@@ -27,6 +27,13 @@ import { mapaCampos, parseNumeroBR, type CampoDef, type EstruturaFicha } from ".
 
 export const CHAVE_SANGUE = "__sangue";
 
+/** Custo fixo de CADA ativação de Poder — exatamente 1 Ponto de
+ *  Sangue por utilização efetiva (decisão Dono #411, comentário
+ *  7267569340 §1). É custo de ativação, não de aquisição: independe
+ *  do Poder, do nível e de `config.sangue.poderes` — configuração
+ *  antiga NUNCA torna uma utilização gratuita. */
+export const CUSTO_USO_PODER = 1;
+
 /** Histórico de exibição — display-only, nunca dedup (padrão __xp). */
 export const MAX_HISTORICO_SANGUE = 500;
 
@@ -706,12 +713,9 @@ export interface ParamsUsoSangue extends ContextoEvento {
  *  A transição `tests.status` e este débito devem ocorrer na MESMA
  *  transação do handler (C6) — esta função só toca `characters.data`.
  *
- *  `custo` deve ser resolvido pelo CHAMADOR a partir da configuração
- *  autoritativa (`config.sangue.poderes[key].custo`): entrada ausente
- *  ou custo zero = Poder gratuito → o chamador passa `custo: 0`.
- *  Esta primitiva NÃO aceita custo omitido/undefined — a resolução
- *  de "sem custo configurado" é responsabilidade do runtime, para
- *  que a decisão de gratuidade fique auditável na camada de config.
+ *  `custo` é resolvido pelo CHAMADOR — para uso de Poder o valor
+ *  canônico é `CUSTO_USO_PODER` (1 PS fixo, decisão Dono 7267569340);
+ *  esta primitiva NÃO aceita custo omitido/undefined.
  *  Custo zero ainda registra `usos["d10:<testId>"]` e um evento de
  *  histórico com `quantidade: 0` — o registro durável é o que torna
  *  o retry idempotente; como `usos` é consultado antes de qualquer
