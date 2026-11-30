@@ -467,6 +467,30 @@ try {
     }
   }
 
+  sec("Backup/restore — procedures + procedure_requests (gate Dono)");
+  // Prova explícita: backup consistente (API SQLite backup) → restore
+  // em arquivo novo → contagens, FKs e round-trip idênticos.
+  {
+    const { copyFileSync, mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dest = join(mkdtempSync(join(tmpdir(), "f5a-bkp-")), "restore.db");
+    const srcDb = abrirDb(BANCO);
+    await srcDb.backup(dest);
+    srcDb.close();
+    const dst = abrirDb(dest);
+    const nProcLive = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) n from procedures").get().n; d.close(); return n; })();
+    const nPedLive = (() => { const d = abrirDb(BANCO); const n = d.prepare("select count(*) n from procedure_requests").get().n; d.close(); return n; })();
+    const nProcDst = dst.prepare("select count(*) n from procedures").get().n;
+    const nPedDst = dst.prepare("select count(*) n from procedure_requests").get().n;
+    t("backup: procedures round-trip", nProcDst === nProcLive && nProcLive > 0, `live=${nProcLive} dst=${nProcDst}`);
+    t("backup: procedure_requests round-trip", nPedDst === nPedLive && nPedLive > 0, `live=${nPedLive} dst=${nPedDst}`);
+    const fkViol = dst.prepare("pragma foreign_key_check").all();
+    t("backup: foreign_key_check limpo (FKs íntegras)", fkViol.length === 0, JSON.stringify(fkViol.slice(0, 3)));
+    const orfaos = dst.prepare("select count(*) n from procedure_requests pr left join procedures p on p.id = pr.procedure_id where p.id is null").get().n;
+    t("backup: zero procedure_requests órfãos de procedure", orfaos === 0, `n=${orfaos}`);
+    dst.close();
+  }
+
   sec("Cross-campaign e enumerstador");
   if (camp2Id && procId) {
     // pedido/procedimento de campId acessado via camp2Id → 404
