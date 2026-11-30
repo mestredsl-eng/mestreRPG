@@ -90,8 +90,34 @@ try {
   r = await req(BASE, "GET", `/characters/${idNpc}`, { cookie: ids.j1.cookie });
   t("jogador lê ficha do NPC revelado", r.status === 200 && r.json?.personagem?.isNpc === true && r.json?.personagem?.npcRevelado === true,
     `status=${r.status}`);
+  // Dono 7264561296: a conta do Mestre não é identificada para o jogador
+  // nem no detalhe nem na lista — rótulo fixo "Mestre (NPC)".
+  t("detalhe do NPC não vaza donoNome do Mestre", r.json?.personagem?.donoNome === null || r.json?.personagem?.donoNome === undefined,
+    `donoNome=${JSON.stringify(r.json?.personagem?.donoNome)}`);
+  // criarCenario fixa username="mestre_teste" / displayName="Mestre Teste".
+  const corpoStr = JSON.stringify(r.json);
+  t("detalhe do NPC sem username/displayName do Mestre em nenhuma chave",
+    !corpoStr.includes("mestre_teste") && !corpoStr.includes("Mestre Teste"),
+    "vazou identidade do Mestre");
   r = await req(BASE, "GET", `/campaigns/${ids.camp}/characters`, { cookie: ids.j1.cookie });
   t("NPC revelado entra na lista do jogador", (r.json?.personagens ?? []).some((p) => p.id === idNpc && p.isNpc === true));
+  const npcLista = (r.json?.personagens ?? []).find((p) => p.id === idNpc);
+  t("lista do jogador mascara dono/membershipId do NPC",
+    npcLista && npcLista.dono === null && npcLista.membershipId === null && npcLista.displayName === "Mestre (NPC)",
+    `dono=${JSON.stringify(npcLista?.dono)} displayName=${JSON.stringify(npcLista?.displayName)}`);
+  const listaStrJ = JSON.stringify(r.json);
+  t("lista do jogador sem username/displayName do Mestre",
+    !listaStrJ.includes("mestre_teste") && !listaStrJ.includes("Mestre Teste"),
+    "vazou identidade do Mestre");
+  // Mestre mantém os dados administrativos na própria visão.
+  r = await req(BASE, "GET", `/campaigns/${ids.camp}/characters`, { cookie: ids.cookieMestre });
+  const npcMestre = (r.json?.personagens ?? []).find((p) => p.id === idNpc);
+  t("lista do mestre mantém dono/membershipId do NPC",
+    npcMestre && typeof npcMestre.dono === "string" && typeof npcMestre.membershipId === "string",
+    `dono=${JSON.stringify(npcMestre?.dono)}`);
+  r = await req(BASE, "GET", `/characters/${idNpc}`, { cookie: ids.cookieMestre });
+  t("detalhe do mestre mantém donoNome", typeof r.json?.personagem?.donoNome === "string" && r.json.personagem.donoNome.length > 0,
+    `donoNome=${JSON.stringify(r.json?.personagem?.donoNome)}`);
 
   // Mutações do NPC seguem exclusivas do mestre
   r = await req(BASE, "PATCH", `/characters/${idNpc}`, { cookie: ids.j1.cookie, body: { data: { for: 99 } } });

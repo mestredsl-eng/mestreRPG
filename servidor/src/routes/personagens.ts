@@ -1,10 +1,10 @@
 import express, { Router, type Request } from "express";
-import { and, eq, desc, ne, inArray, sql } from "drizzle-orm";
+import { and, eq, desc, ne, lt, or, inArray, sql } from "drizzle-orm";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes } from "../db/schema.js";
+import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -298,12 +298,17 @@ async function personagemPublico(
   const regras = await carregarRegras(p.campaignId);
   const ficha = montarFicha(p, carregada.estrutura, ehMestre, ehDono, userId, membershipId, regras);
   // Nome do dono da ficha (displayName ou username) — exibido somente-leitura.
-  const [dono] = await db
-    .select({ displayName: users.displayName, username: users.username })
-    .from(memberships)
-    .innerJoin(users, eq(memberships.userId, users.id))
-    .where(eq(memberships.id, p.membershipId))
-    .limit(1);
+  // Dono 7264561296: NPC exposto lido por não-mestre não identifica a conta
+  // do Mestre — donoNome sai nulo (UI exibe o rótulo fixo "Mestre (NPC)").
+  const mascaraNpc = !ehMestre && p.isNpc && npcExpostoPublicamente(p);
+  const [dono] = mascaraNpc
+    ? [undefined]
+    : await db
+        .select({ displayName: users.displayName, username: users.username })
+        .from(memberships)
+        .innerJoin(users, eq(memberships.userId, users.id))
+        .where(eq(memberships.id, p.membershipId))
+        .limit(1);
   return {
     personagem: {
       id: p.id,
@@ -312,7 +317,7 @@ async function personagemPublico(
       status: p.status,
       templateVersionId: p.templateVersionId,
       templateId: carregada.templateId,
-      donoNome: dono?.displayName ?? dono?.username ?? null,
+      donoNome: mascaraNpc ? null : (dono?.displayName ?? dono?.username ?? null),
       isNpc: p.isNpc,
       npcRevelado: p.isNpc ? npcExpostoPublicamente(p) : undefined,
       retrato: retratoPublico(p),
@@ -376,8 +381,36 @@ function retratoPublico(p: typeof characters.$inferSelect): { tipo: string; url:
   return { tipo: "arquivo", url: `/api/characters/${p.id}/retrato/imagem` };
 }
 
+// Paginação keyset da listagem (Dono 7264481680): ordem estável
+// (updatedAt DESC, id DESC); cursor opaco base64 "<ms>|<id>" — mesmo
+// padrão de /orgaos/:id/membros. Modo paginado só quando `limite` ou
+// `cursor` são passados — consumidores legados (Mesa, Patrimônio,
+// Regras, Diário, PainelSangue) seguem recebendo a lista integral.
+const PERSONAGENS_LIMITE_PADRAO = 100;
+const PERSONAGENS_LIMITE_MAX = 500;
+
+function codificarCursorPersonagens(ms: number, id: string): string {
+  return Buffer.from(`${ms}|${id}`, "utf8").toString("base64");
+}
+function decodificarCursorPersonagens(raw: string): { ms: number; id: string } | null {
+  const dec = Buffer.from(raw, "base64").toString("utf8");
+  const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
+  return m ? { ms: Number(m[1]), id: m[2] } : null;
+}
+function escaparLike(q: string): string {
+  return q.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 /** GET /api/campaigns/:campaignId/characters — mestre vê todos; jogador só os seus.
- *  Arquivados ficam fora da listagem ativa; `?arquivados=1` lista só eles. */
+ *  Arquivados ficam fora da listagem ativa; `?arquivados=1` lista só eles.
+ *  Filtros server-side (Dono 7264481680): `q` (nome, LIKE escapado),
+ *  `tipo` (jogador|npc), `status`, `territorio` (habitantes via
+ *  data.__npc.territorioId — único vínculo íntegro personagem↔território;
+ *  filtro valida território da campanha). Jogador: consulta ÚNICA —
+ *  próprios OU NPCs com exposição pública canônica
+ *  (isNpc + aprovada/reaberta + __npcVisivel.visivel===true), predicado
+ *  equivalente ao npcExpostoPublicamente via json_type (sem N+1 e sem
+ *  divergência boolean/number). */
 personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = req.params.campaignId;
   const ehMestre = req.membership!.role === "mestre";
@@ -391,51 +424,104 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
   const filtroStatus = soArquivados
     ? eq(characters.status, "arquivado")
     : ne(characters.status, "arquivado");
-  let rows;
-  if (ehMestre) {
-    rows = await db
-      .select({ personagem: characters, user: users, membership: memberships })
-      .from(characters)
-      .innerJoin(memberships, eq(characters.membershipId, memberships.id))
-      .innerJoin(users, eq(memberships.userId, users.id))
-      .where(and(eq(characters.campaignId, campaignId), filtroStatus))
-      .orderBy(desc(characters.updatedAt));
-  } else {
-    rows = await db
-      .select({ personagem: characters, user: users, membership: memberships })
-      .from(characters)
-      .innerJoin(memberships, eq(characters.membershipId, memberships.id))
-      .innerJoin(users, eq(memberships.userId, users.id))
-      .where(and(eq(characters.campaignId, campaignId), eq(memberships.userId, req.usuario!.id), filtroStatus))
-      .orderBy(desc(characters.updatedAt));
-    // NPCs com ficha liberada pelo mestre entram na listagem do jogador
-    // (somente leitura — mutações seguem exigindo mestre/dono).
-    const npcs = await db
-      .select({ personagem: characters, user: users, membership: memberships })
-      .from(characters)
-      .innerJoin(memberships, eq(characters.membershipId, memberships.id))
-      .innerJoin(users, eq(memberships.userId, users.id))
-      .where(and(eq(characters.campaignId, campaignId), eq(characters.isNpc, true), filtroStatus));
-    for (const r of npcs) {
-      // NPC rascunho é privado mesmo com __npcVisivel (ciclo Dono #411).
-      if (npcExpostoPublicamente(r.personagem)) rows.push(r);
+
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const tipo = typeof req.query.tipo === "string" ? req.query.tipo : "";
+  const status = typeof req.query.status === "string" ? req.query.status : "";
+  const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
+  const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+  const paginado = cursorRaw !== "" || req.query.limite !== undefined;
+
+  if (tipo && tipo !== "jogador" && tipo !== "npc") {
+    res.status(400).json({ erro: "tipo_invalido" });
+    return;
+  }
+  if (status && status !== "arquivado" && !STATUS_VALIDOS.has(status)) {
+    res.status(400).json({ erro: "status_invalido" });
+    return;
+  }
+  if (territorio) {
+    const [t] = db.select({ id: territories.id }).from(territories)
+      .where(and(eq(territories.id, territorio), eq(territories.campaignId, campaignId)))
+      .limit(1).all();
+    if (!t) {
+      res.status(400).json({ erro: "territorio_invalido" });
+      return;
     }
   }
+  const cursor = cursorRaw ? decodificarCursorPersonagens(cursorRaw) : null;
+  if (cursorRaw && !cursor) {
+    res.status(400).json({ erro: "cursor_invalido" });
+    return;
+  }
+  const limite = paginado
+    ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, Number(req.query.limite) || PERSONAGENS_LIMITE_PADRAO))
+    : null;
+
+  const conds = [
+    eq(characters.campaignId, campaignId),
+    filtroStatus,
+    q ? sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'` : undefined,
+    tipo === "npc" ? eq(characters.isNpc, true) : undefined,
+    tipo === "jogador" ? eq(characters.isNpc, false) : undefined,
+    status ? eq(characters.status, status) : undefined,
+    territorio
+      ? sql`json_extract(${characters.data}, '$.__npc.territorioId') = ${territorio}`
+      : undefined,
+    ehMestre
+      ? undefined
+      : or(
+          eq(memberships.userId, req.usuario!.id),
+          and(
+            eq(characters.isNpc, true),
+            inArray(characters.status, ["aprovada", "reaberta"]),
+            sql`json_type(${characters.data}, '$.__npcVisivel.visivel') = 'true'`,
+          ),
+        ),
+    cursor
+      ? or(
+          lt(characters.updatedAt, new Date(cursor.ms)),
+          and(eq(characters.updatedAt, new Date(cursor.ms)), lt(characters.id, cursor.id)),
+        )
+      : undefined,
+  ];
+
+  const base = db
+    .select({ personagem: characters, user: users, membership: memberships })
+    .from(characters)
+    .innerJoin(memberships, eq(characters.membershipId, memberships.id))
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(and(...conds))
+    .orderBy(desc(characters.updatedAt), desc(characters.id));
+  const rows = limite === null ? await base : await base.limit(limite + 1);
+  const pagina = limite === null ? rows : rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = limite !== null && rows.length > limite && ultimo
+    ? codificarCursorPersonagens(ultimo.personagem.updatedAt.getTime(), ultimo.personagem.id)
+    : null;
+
   res.json({
-    personagens: rows.map((r) => ({
-      id: r.personagem.id,
-      name: r.personagem.name,
-      status: r.personagem.status,
-      dono: r.user.username,
-      displayName: r.user.displayName,
-      membershipId: r.personagem.membershipId,
-      ehEu: r.membership.userId === req.usuario!.id,
-      isNpc: r.personagem.isNpc,
-      npcRevelado: r.personagem.isNpc ? npcExpostoPublicamente(r.personagem) : undefined,
-      retrato: retratoPublico(r.personagem),
-      arquivadoDe: r.personagem.status === "arquivado" ? (metaArquivamento(r.personagem.data)?.statusAnterior ?? null) : null,
-      updatedAt: r.personagem.updatedAt,
-    })),
+    personagens: pagina.map((r) => {
+      const ehEu = r.membership.userId === req.usuario!.id;
+      // Dono 7264561296: para não-mestre, NPC exposto não devolve a conta
+      // do Mestre (username/displayName/membershipId) — rótulo fixo.
+      const mascaraNpc = !ehMestre && r.personagem.isNpc && !ehEu;
+      return {
+        id: r.personagem.id,
+        name: r.personagem.name,
+        status: r.personagem.status,
+        dono: mascaraNpc ? null : r.user.username,
+        displayName: mascaraNpc ? "Mestre (NPC)" : r.user.displayName,
+        membershipId: mascaraNpc ? null : r.personagem.membershipId,
+        ehEu,
+        isNpc: r.personagem.isNpc,
+        npcRevelado: r.personagem.isNpc ? npcExpostoPublicamente(r.personagem) : undefined,
+        retrato: retratoPublico(r.personagem),
+        arquivadoDe: r.personagem.status === "arquivado" ? (metaArquivamento(r.personagem.data)?.statusAnterior ?? null) : null,
+        updatedAt: r.personagem.updatedAt,
+      };
+    }),
+    nextCursor,
   });
 });
 
