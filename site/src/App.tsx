@@ -4,7 +4,7 @@ import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
 import { ProvedorNotificacoes, useNotificar } from "./Notificacoes";
 import { getSocket } from "./socket";
-import IconeInterface from "./IconeInterface";
+import IconeInterface, { type NomeIconeInterface } from "./IconeInterface";
 import { aplicarPreferenciasVisuais, limparPreferenciasVisuais, preferenciasVisuaisDe } from "./visualUsuario";
 
 // Telas secundárias são carregadas sob demanda para reduzir o JavaScript
@@ -19,6 +19,23 @@ const Acervo = lazy(() => import("./paginas/Acervo"));
 const Guildas = lazy(() => import("./paginas/Guildas"));
 const Novidades = lazy(() => import("./paginas/Novidades"));
 type Aba = "painel" | "campanhas" | "acervo" | "novidades" | "guildas" | "admin" | "conta";
+
+/** Protótipo #132 — ordem fixa da nav primária (spec TG 7271393350 §1). */
+const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
+  { id: "painel", rotulo: "Painel", icone: "painel" },
+  { id: "campanhas", rotulo: "Campanhas", icone: "campanhas" },
+  { id: "acervo", rotulo: "Acervo", icone: "acervo" },
+  { id: "novidades", rotulo: "Novidades", icone: "novidades" },
+  { id: "guildas", rotulo: "Guildas", icone: "guildas" },
+];
+
+/** Barra inferior móvel (≤640px): primárias de maior uso + "Mais". */
+const NAV_INFERIOR: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
+  { id: "painel", rotulo: "Painel", icone: "painel" },
+  { id: "campanhas", rotulo: "Campanhas", icone: "campanhas" },
+  { id: "acervo", rotulo: "Acervo", icone: "acervo" },
+  { id: "novidades", rotulo: "Novidades", icone: "novidades" },
+];
 
 function Painel() {
   const { estado } = useAuth();
@@ -151,6 +168,7 @@ function Shell() {
   const { estado, sair } = useAuth();
   const [aba, setAba] = useState<Aba>("painel");
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
+  const [maisAberto, setMaisAberto] = useState(false);
   const [naoLidas, setNaoLidas] = useState(0);
   // Incrementa a cada novidade:publicada — sinal para a aba Novidades
   // recarregar a lista sem sair da tela.
@@ -219,6 +237,24 @@ function Shell() {
     };
   }, [estado.status, notificar, atualizarNaoLidas]);
 
+  // Protótipo #132 — helpers da nav reestruturada.
+  const irPara = useCallback((id: Aba) => {
+    setMaisAberto(false);
+    setAba(id);
+    setCampanhaAberta(null);
+    if (id === "novidades") atualizarNaoLidas();
+  }, [atualizarNaoLidas]);
+
+  useEffect(() => {
+    if (!maisAberto) return;
+    const aoTeclar = (e: KeyboardEvent) => { if (e.key === "Escape") setMaisAberto(false); };
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, [maisAberto]);
+
+  const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
+    .trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() || "•";
+
   if (estado.status === "carregando") {
     return (
       <main className="container">
@@ -255,27 +291,81 @@ function Shell() {
     );
   }
 
+  // Protótipo #132 — larguras por contexto (spec §2): detalhe de
+  // campanha segue fluido; listagens usam container-app; demais, leitura.
+  const larguraMain = campanhaAberta
+    ? "container container-largo"
+    : aba === "campanhas" || aba === "acervo" || aba === "guildas"
+      ? "container container-app"
+      : "container";
+
+  const botaoNav = (id: Aba, rotulo: string, icone: NomeIconeInterface) => (
+    <button key={id} className={aba === id ? "ativo" : ""} onClick={() => irPara(id)}>
+      <IconeInterface nome={icone} /><span>{rotulo}</span>
+      {id === "novidades" && naoLidas > 0 && (
+        <span className="contador-nao-lidas" aria-label={`${naoLidas} não lidas`}>{naoLidas}</span>
+      )}
+    </button>
+  );
+
   return (
     <>
       <header className="topo">
         <span className="marca"><IconeInterface nome="simbolo" /><span>Mestre RPG</span></span>
-        <nav>
-          <button className={aba === "painel" ? "ativo" : ""} onClick={() => { setAba("painel"); setCampanhaAberta(null); }}><IconeInterface nome="painel" /><span>Painel</span></button>
-          <button className={aba === "campanhas" ? "ativo" : ""} onClick={() => { setAba("campanhas"); setCampanhaAberta(null); }}><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
-          <button className={aba === "acervo" ? "ativo" : ""} onClick={() => { setAba("acervo"); setCampanhaAberta(null); }}><IconeInterface nome="acervo" /><span>Acervo</span></button>
-          <button className={aba === "novidades" ? "ativo" : ""} onClick={() => { setAba("novidades"); setCampanhaAberta(null); atualizarNaoLidas(); }}>
-            <IconeInterface nome="novidades" /><span>Novidades</span>
-            {naoLidas > 0 && <span className="contador-nao-lidas" aria-label={`${naoLidas} não lidas`}>{naoLidas}</span>}
-          </button>
-          <button className={aba === "guildas" ? "ativo" : ""} onClick={() => { setAba("guildas"); setCampanhaAberta(null); }}><IconeInterface nome="guildas" /><span>Guildas</span></button>
-          {usuario?.isAdmin && (
-            <button className={aba === "admin" ? "ativo" : ""} onClick={() => setAba("admin")}><IconeInterface nome="admin" /><span>Administração</span></button>
-          )}
-          <button className={aba === "conta" ? "ativo" : ""} onClick={() => setAba("conta")}><IconeInterface nome="conta" /><span>Conta</span></button>
-          <button className="sair" onClick={() => void sair()}><IconeInterface nome="sair" /><span>Sair</span></button>
+        <nav className="topo-nav" aria-label="Navegação principal">
+          <div className="topo-nav-primaria topo-grupo">
+            {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
+          </div>
+          <div className="topo-nav-util topo-grupo">
+            {usuario?.isAdmin && (
+              <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")}>
+                <IconeInterface nome="admin" /><span>Administração</span>
+              </button>
+            )}
+            <button
+              className={`conta-avatar${aba === "conta" ? " ativo" : ""}`}
+              onClick={() => irPara("conta")}
+              aria-label="Conta"
+              title="Conta"
+            >
+              <span className="avatar-iniciais" aria-hidden="true">{iniciaisConta}</span>
+              <span className="conta-rotulo">Conta</span>
+            </button>
+            <button className="sair" onClick={() => void sair()}><IconeInterface nome="sair" /><span>Sair</span></button>
+          </div>
         </nav>
       </header>
-      <main className={campanhaAberta ? "container container-largo" : "container"}>
+      {/* Protótipo #132 — barra inferior fixa no mobile (≤640px). */}
+      <nav className="nav-inferior" aria-label="Navegação móvel">
+        {NAV_INFERIOR.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
+        <button
+          className={maisAberto || aba === "guildas" || aba === "admin" || aba === "conta" ? "ativo" : ""}
+          onClick={() => setMaisAberto((v) => !v)}
+          aria-expanded={maisAberto}
+          aria-label="Mais opções"
+        >
+          <IconeInterface nome="mais" /><span>Mais</span>
+        </button>
+      </nav>
+      {maisAberto && (
+        <div className="nav-mais-painel" role="menu">
+          <button role="menuitem" className={aba === "guildas" ? "ativo" : ""} onClick={() => irPara("guildas")}>
+            <IconeInterface nome="guildas" /><span>Guildas</span>
+          </button>
+          {usuario?.isAdmin && (
+            <button role="menuitem" className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")}>
+              <IconeInterface nome="admin" /><span>Administração</span>
+            </button>
+          )}
+          <button role="menuitem" className={aba === "conta" ? "ativo" : ""} onClick={() => irPara("conta")}>
+            <IconeInterface nome="conta" /><span>Conta</span>
+          </button>
+          <button role="menuitem" className="sair" onClick={() => { setMaisAberto(false); void sair(); }}>
+            <IconeInterface nome="sair" /><span>Sair</span>
+          </button>
+        </div>
+      )}
+      <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
         {aba === "painel" && <Painel />}
         {aba === "campanhas" && !campanhaAberta && <Campanhas aoAbrir={setCampanhaAberta} />}

@@ -1,0 +1,395 @@
+/* Protótipo #132 — shell global + Campanhas (spec TG 7271393350).
+   Camada deliberadamente isolada por último na cascata: evolui a
+   composição do shell e da tela Campanhas sem tocar nas regras de
+   domínio. Tokens --horror-* e --largura-* existentes são reutilizados;
+   nenhum design system paralelo é criado. */
+
+:root {
+  --largura-leitura: 880px;
+  --largura-app: 1200px;
+}
+
+/* ---- 2. Larguras de conteúdo ---- */
+.container {
+  max-width: var(--largura-leitura);
+}
+
+/* Reafirma as variantes para não serem sobrescritas pela regra acima
+   (mesma especificidade, este arquivo carrega por último). */
+.container-estreito {
+  max-width: 420px;
+}
+
+.container-largo {
+  max-width: min(1680px, 96vw);
+}
+
+.container-app {
+  max-width: var(--largura-app);
+}
+
+/* ---- 1. Shell global ---- */
+.topo {
+  height: 3.5rem;
+  flex-wrap: nowrap;
+  padding: 0 1.25rem;
+  gap: 1rem;
+}
+
+.topo .marca {
+  flex: none;
+}
+
+.topo nav.topo-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.topo nav.topo-nav .topo-nav-primaria {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.topo nav.topo-nav .topo-nav-util {
+  flex: none;
+  margin-left: auto;
+  gap: 0.25rem;
+}
+
+/* Item de nav: ghost — transparência em repouso, superfície elevada +
+   filete só no ativo (identidade já fornece cor/ícone). */
+.topo nav.topo-nav button {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+}
+
+.topo nav.topo-nav button:hover {
+  background: rgba(107, 48, 64, .16);
+  transform: none;
+}
+
+.topo nav.topo-nav button.ativo {
+  border-color: var(--horror-borda-forte);
+  background: var(--horror-superficie-elevada);
+  box-shadow: 0 0 0 1px rgba(184, 92, 105, .12) inset;
+}
+
+/* Conta: avatar de iniciais clicável (cluster direito). */
+.topo-nav button.conta-avatar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.topo-nav button.conta-avatar .avatar-iniciais {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--horror-borda-forte);
+  background: linear-gradient(145deg, rgba(112, 49, 64, .55), rgba(51, 32, 47, .7));
+  color: #f3e4e7;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.topo-nav button.conta-avatar:hover {
+  background: rgba(107, 48, 64, .16);
+}
+
+.topo-nav button.conta-avatar.ativo {
+  border-color: var(--horror-borda-forte);
+  background: var(--horror-superficie-elevada);
+  box-shadow: 0 0 0 1px rgba(184, 92, 105, .12) inset;
+}
+
+/* Sair discreto no cluster utilitário. */
+.topo nav.topo-nav .topo-nav-util button.sair {
+  border-color: transparent;
+  background: transparent;
+  color: var(--horror-texto-suave);
+}
+
+.topo nav.topo-nav .topo-nav-util button.sair:hover {
+  color: #e69aa1;
+  background: rgba(119, 42, 55, .22);
+}
+
+/* ---- 6. Nav inferior no mobile (decisão PAI: barra inferior) ---- */
+.nav-inferior {
+  display: none;
+}
+
+.nav-mais-painel {
+  display: none;
+}
+
+/* ---- 3/4. Cabeçalho de página + tipografia ---- */
+.pagina-cabecalho {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.pagina-cabecalho h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.6rem;
+  letter-spacing: 0.015em;
+  margin-bottom: 0.15rem;
+}
+
+.pagina-subtitulo {
+  color: var(--horror-texto-suave);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.pagina-cabecalho-acao {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.pagina-cabecalho-acao button.primario,
+.pagina-cabecalho-acao button:not([class]) {
+  min-height: 2.4rem;
+}
+
+/* ---- 3. Grade e cards de Campanhas ---- */
+.grade-campanhas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.grade-campanhas .cartao-campanha-imersivo {
+  min-height: 220px;
+  border-radius: 12px;
+}
+
+/* Badges sobre a capa (status + papel), acima do scrim do card. */
+.campanha-capa-badges {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.8rem;
+  right: 0.8rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.campanha-capa-badges .badge {
+  background: rgba(11, 10, 15, .72);
+  border: 1px solid rgba(154, 130, 145, .28);
+  backdrop-filter: blur(6px);
+}
+
+.cartao-campanha-nome {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.15rem;
+  letter-spacing: 0.01em;
+  margin: 0;
+}
+
+.campanha-meta {
+  color: var(--horror-texto-suave);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.cartao-campanha-imersivo:hover {
+  transform: translateY(-2px);
+  border-color: var(--horror-borda-forte);
+  box-shadow: var(--horror-sombra), 0 0 0 1px rgba(184, 92, 105, .14) inset;
+}
+
+/* Badges de status sóbrios por estado (spec §3). */
+.badge-andamento { background: rgba(46, 92, 58, .85); color: #d9ecdf; }
+.badge-preparacao { background: rgba(138, 109, 31, .85); color: #f0e2b8; }
+.badge-pausada { background: rgba(74, 70, 82, .9); color: #cfc9d4; }
+.badge-concluida,
+.badge-arquivada { background: rgba(58, 54, 66, .85); color: #b4a9b1; opacity: 1; }
+.badge-rascunho { background: rgba(74, 70, 82, .9); color: #cfc9d4; }
+
+/* ---- 3. Estados: skeleton de loading ---- */
+.grade-campanhas-skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.campanha-skeleton {
+  height: 220px;
+  border-radius: 12px;
+  background: linear-gradient(100deg, var(--horror-superficie) 30%, var(--horror-superficie-elevada) 50%, var(--horror-superficie) 70%);
+  background-size: 220% 100%;
+  animation: campanha-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes campanha-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campanha-skeleton {
+    animation: none;
+    background: var(--horror-superficie);
+  }
+  .cartao-campanha-imersivo,
+  .cartao-campanha-imersivo:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* ---- 6. Responsividade ---- */
+@media (max-width: 900px) {
+  .topo {
+    height: auto;
+    min-height: 3.5rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0.9rem;
+    row-gap: 0.4rem;
+  }
+  .topo nav.topo-nav .topo-nav-primaria {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topo nav.topo-nav .topo-nav-primaria::-webkit-scrollbar {
+    display: none;
+  }
+  .topo nav.topo-nav button {
+    padding: 0.4rem 0.65rem;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Nav primária sai do topo e vira barra inferior fixa. */
+  .topo nav.topo-nav .topo-nav-primaria {
+    display: none;
+  }
+  .topo {
+    position: sticky;
+  }
+
+  .nav-inferior {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    align-items: stretch;
+    gap: 0.15rem;
+    padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(27, 23, 32, .97), rgba(15, 13, 19, .98));
+    border-top: 1px solid var(--horror-borda-forte);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .nav-inferior button {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    min-height: 3rem;
+    padding: 0.3rem 0.2rem;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--horror-texto-suave);
+    font-size: 0.68rem;
+    letter-spacing: 0.02em;
+  }
+
+  .nav-inferior button .icone-interface {
+    width: 20px;
+    height: 20px;
+  }
+
+  .nav-inferior button.ativo {
+    color: #fff2f2;
+    background: var(--horror-superficie-elevada);
+    box-shadow: 0 0 0 1px rgba(184, 92, 105, .18) inset;
+  }
+
+  .nav-inferior .contador-nao-lidas {
+    position: absolute;
+    top: 0.2rem;
+    right: calc(50% - 1.4rem);
+  }
+
+  .nav-mais-painel {
+    position: fixed;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: calc(3.6rem + env(safe-area-inset-bottom));
+    z-index: 21;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.6rem;
+    border-radius: 12px;
+    background: var(--horror-superficie-elevada);
+    border: 1px solid var(--horror-borda-forte);
+    box-shadow: var(--horror-sombra);
+  }
+
+  .nav-mais-painel button {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--horror-texto);
+    font-size: 0.9rem;
+    text-align: left;
+  }
+
+  .nav-mais-painel button:hover,
+  .nav-mais-painel button.ativo {
+    background: rgba(107, 48, 64, .22);
+  }
+
+  main.container,
+  main.container-app,
+  main.container-largo {
+    padding-bottom: 5rem;
+  }
+
+  .grade-campanhas {
+    grid-template-columns: 1fr;
+  }
+}
