@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type ConfigAcaoRecuperacao, type ConfigCapacidadeSangue, type ConfigNaturezaSangue, type ConfigSangue, type ElementoRegra, type ModoCapacidadeSangue } from "../api";
+import { api, type ConfigAcaoRecuperacao, type ConfigCapacidadeSangue, type ConfigNaturezaSangue, type ConfigSangue, type ModoCapacidadeSangue } from "../api";
 
 /**
  * Painel "Pontos de Sangue" das Regras do mestre (Issue #186, C8-A).
@@ -117,10 +117,8 @@ function SeletorCampo({ campos, valor, rotuloVazio, onChange, filtroTipos, id, v
   );
 }
 
-export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: {
+export default function RegrasSangue({ config, campaignId, onSalvar }: {
   config: ConfigSangue | undefined;
-  /** Elementos kind="poder" do ruleset — chave do custo é `key`, nunca campoId. */
-  poderes: ElementoRegra[];
   campaignId: string;
   onSalvar: (sangue: ConfigSangue) => Promise<void>;
 }) {
@@ -131,7 +129,6 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
   const [campos, setCampos] = useState<CampoFicha[] | null>(null);
   const [bqAtivo, setBqAtivo] = useState(false);
   const [naturezas, setNaturezas] = useState<NaturezaForm[]>([]);
-  const [custoPoderes, setCustoPoderes] = useState<Record<string, string>>({});
   const [acaoDescansar, setAcaoDescansar] = useState<{ on: boolean; qtd: string }>({ on: false, qtd: "" });
   const [acaoAlimentar, setAcaoAlimentar] = useState<{ on: boolean; qtd: string }>({ on: false, qtd: "" });
   const [mapaCap, setMapaCap] = useState<MapaLinha[]>([]);
@@ -139,7 +136,7 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
   // Issue #223 P2 — seções-objeto que existiam na config carregada:
   // esvaziá-las na UI deve enviar {} explícito (o servidor substitui o
   // objeto inteiro), em vez de omitir a chave e preservar o valor antigo.
-  const secoesRef = useRef({ capacidade: false, naturezas: false, rec: false, poderes: false });
+  const secoesRef = useRef({ capacidade: false, naturezas: false, rec: false });
 
   // Formulário "sujo": sync externo (regras:atualizadas) atualiza o config
   // mas NÃO sobrescreve edições em andamento — o mestre reverte ou salva.
@@ -149,7 +146,6 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
       capacidade: !!cfg?.capacidade && Object.values(cfg.capacidade).some((v) => v !== undefined),
       naturezas: !!cfg?.naturezas && Object.keys(cfg.naturezas).length > 0,
       rec: !!cfg?.recuperacaoSangue && Object.keys(cfg.recuperacaoSangue).length > 0,
-      poderes: !!cfg?.poderes && Object.keys(cfg.poderes).length > 0,
     };
     setForm({ habilitado: false, ...cfg });
     const bq = cfg?.capacidade?.bonusQualidade;
@@ -158,7 +154,6 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
       rotulo, metaHumano: n.metaHumanoComPoder === true,
       recuperacao: (n.recuperacao ?? "") as NaturezaForm["recuperacao"],
     })));
-    setCustoPoderes(Object.fromEntries(Object.entries(cfg?.poderes ?? {}).map(([k, v]) => [k, String(v.custo)])));
     const acoes = cfg?.recuperacaoSangue?.acoes;
     setAcaoDescansar({ on: acoes?.descansar?.habilitada === true, qtd: acoes?.descansar?.quantidade !== undefined ? String(acoes.descansar.quantidade) : "" });
     setAcaoAlimentar({ on: acoes?.alimentar?.habilitada === true, qtd: acoes?.alimentar?.quantidade !== undefined ? String(acoes.alimentar.quantidade) : "" });
@@ -275,30 +270,15 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
     const aA = montarAcao(acaoAlimentar);
     if (aD || aA) recSangue.acoes = { ...(aD ? { descansar: aD } : {}), ...(aA ? { alimentar: aA } : {}) };
     if (Object.keys(recSangue).length || secoesRef.current.rec) s.recuperacaoSangue = recSangue;
-    const pds: Record<string, { custo: number }> = {};
-    for (const [key, txt] of Object.entries(custoPoderes)) {
-      if (txt.trim() === "") continue; // vazio = gratuito (sem entrada)
-      const n = Number(txt);
-      if (Number.isFinite(n) && n >= 0) pds[key] = { custo: n };
-    }
-    if (Object.keys(pds).length || secoesRef.current.poderes) s.poderes = pds;
+    // Custo por Poder é regra fixa (1 PS/ativação — Dono 7267569340):
+    // o mapa legado `poderes` não é mais editável; enviamos {} para
+    // limpar custos antigos que a configuração anterior persistiu.
+    s.poderes = {};
     return s;
   };
 
   const salvar = async () => {
     setErro(null); setAviso(null);
-    const custoInvalido = Object.entries(custoPoderes).find(([, txt]) => {
-      if (txt.trim() === "") return false; // vazio = gratuito
-      const n = Number(txt);
-      return !Number.isFinite(n) || n < 0;
-    });
-    if (custoInvalido) {
-      const [key] = custoInvalido;
-      const nome = poderes.find((p) => p.key === key)?.name ?? key;
-      setErro(`Custo de Sangue inválido para ${nome}: informe um número finito maior ou igual a zero, ou deixe vazio para gratuito.`);
-      setSujo(true);
-      return; // não chamar onSalvar: nenhuma configuração é enviada
-    }
     setSalvando(true);
     try {
       await onSalvar(montarPayload());
@@ -319,8 +299,9 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
     <section className="cartao painel-sangue" onChangeCapture={() => setSujo(true)}>
       <h3>Pontos de Sangue</h3>
       <p className="dica">
-        Esta tela configura vínculos de ficha, capacidade, bônus, naturezas,
-        custos por Poder e quantidades de recuperação de Sangue.
+        Esta tela configura vínculos de ficha, capacidade, bônus, naturezas
+        e quantidades de recuperação de Sangue. Cada ativação de Poder custa
+        exatamente 1 Ponto de Sangue — custo fixo de regra, não configurável.
         Ativar Poderes, debitar Sangue e executar ações de recuperação durante
         a sessão ainda dependem das etapas de runtime; esta tela apenas salva
         a configuração.
@@ -499,24 +480,10 @@ export default function RegrasSangue({ config, poderes, campaignId, onSalvar }: 
       </button>
 
       <h4>Poderes — custo de Sangue por ativação</h4>
-      {poderes.length === 0 ? (
-        <p className="meta">Nenhum Poder cadastrado na biblioteca de regras desta campanha.</p>
-      ) : (
-        <>
-          <p className="meta">Custo em pontos de Sangue debitado a cada ativação do Poder. Campo vazio = gratuito; zero é válido.</p>
-          {poderes.map((p) => (
-            <div className="linha" key={p.key}>
-              <span>{p.name} <span className="meta">({p.key})</span></span>
-              <input
-                aria-label={`Custo de Sangue do Poder ${p.name}`}
-                type="number" min={0} step="any" placeholder="gratuito"
-                value={custoPoderes[p.key] ?? ""}
-                onChange={(e) => setCustoPoderes((m) => ({ ...m, [p.key]: e.target.value }))}
-              />
-            </div>
-          ))}
-        </>
-      )}
+      <p className="meta">
+        Cada ativação de Poder custa exatamente <strong>1 Ponto de Sangue</strong>,
+        independentemente do Poder ou do nível — custo fixo de regra, não configurável.
+      </p>
 
       <h4>Recuperação de Sangue</h4>
       <label className="check">

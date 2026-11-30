@@ -11,7 +11,7 @@ import { agendarAutosave } from "../lib/autosave.js";
 import { permissoesDe } from "../lib/permissoes.js";
 import { barreiraRestauracaoAtiva, emitirCampanha, emitirPrivadoCampanha, adquirirOperacaoCampanha, pausaTesteEmit, opCampanhaALS, leaseOperacaoALS, liberarLeasesALS } from "../lib/io.js";
 import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type RegrasCampanha } from "../lib/regras.js";
-import { registrarUsoD10 } from "../lib/sangue.js";
+import { CUSTO_USO_PODER, registrarUsoD10 } from "../lib/sangue.js";
 import { resumoVitalidade } from "../lib/vida.js";
 import { calcularIniciativa, INICIATIVA_DADOS_MAX, type ResultadoIniciativa } from "../lib/iniciativa.js";
 import {
@@ -190,8 +190,10 @@ const UUID_TESTE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  *    campoId≅poderKey);
  *  - o elemento precisa constar na ficha ATUAL do personagem
  *    (revalidado na tx — ficha pode ter mudado desde o pedido);
- *  - custo vem de `config.sangue.poderes[key].custo` do ruleset —
- *    NUNCA do cliente; ausente/zero = gratuito;
+ *  - custo é FIXO `CUSTO_USO_PODER` (1 PS por utilização efetiva —
+ *    decisão Dono #411 comentário 7267569340): NUNCA do cliente e
+ *    `config.sangue.poderes` não é consultado — configuração antiga
+ *    jamais torna o uso gratuito;
  *  - `config.sangue.habilitado !== true` (ou config ausente) → roll
  *    D10 legado, sem débito nem escrita no ledger (P2-1);
  *  - campo ligado a Poder SEM identidade de elemento (escalar ou
@@ -209,7 +211,7 @@ function resolverCobrancaSangueD10(
 ):
   | { tipo: "livre" }
   | { tipo: "debitar"; custo: number; poderKey: string }
-  | { tipo: "erro"; erro: "poder_nao_adquirido" | "poder_nao_identificado" | "custo_invalido" | "test_id_invalido" } {
+  | { tipo: "erro"; erro: "poder_nao_adquirido" | "poder_nao_identificado" | "test_id_invalido" } {
   if (!skillRef || typeof skillRef !== "object" || Array.isArray(skillRef)) return { tipo: "livre" };
   // P2-1: recurso de Sangue desabilitado/ausente → comportamento D10
   // legado. O roll acontece normalmente, sem débito nem mutação do
@@ -277,19 +279,14 @@ function resolverCobrancaSangueD10(
       return { tipo: "erro", erro: "poder_nao_adquirido" };
     }
   }
-  // Custo zero OU ausente = Poder gratuito — mas NUNCA retorna
-  // "livre": a gratuidade é registrada no ledger (`usos["d10:<testId>"]`
-  // + evento quantidade 0) para que retry/concorrência sejam
-  // idempotentes (contrato #219 @ 7be6aab). Custo inválido segue
-  // fail-closed; -0 é normalizado para 0.
-  const custoBruto = (cfgSangue.poderes as Record<string, { custo?: unknown }> | undefined)?.[elementoKey]?.custo;
-  if (custoBruto !== undefined && custoBruto !== null) {
-    if (typeof custoBruto !== "number" || !Number.isFinite(custoBruto) || custoBruto < 0) {
-      return { tipo: "erro", erro: "custo_invalido" };
-    }
-  }
-  const custo = custoBruto ?? 0;
-  return { tipo: "debitar", custo: custo === 0 ? 0 : custo, poderKey: elementoKey };
+  // Custo FIXO (decisão Dono 7267569340): toda utilização efetiva de
+  // Poder por D10 debita exatamente CUSTO_USO_PODER — nunca do
+  // cliente, nunca de `config.sangue.poderes` (config antiga não
+  // torna uso gratuito). Retorna sempre "debitar": o ledger registra
+  // `usos["d10:<testId>"]` + evento para que retry/concorrência sejam
+  // idempotentes (contrato #219 @ 7be6aab) — e saldo insuficiente é
+  // fail-closed antes de qualquer efeito parcial.
+  return { tipo: "debitar", custo: CUSTO_USO_PODER, poderKey: elementoKey };
 }
 
 async function nomeUsuario(id: string | null | undefined): Promise<string> {
@@ -1764,7 +1761,7 @@ function socket_handlers(
               if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const };
               if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado" };
               if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido" };
-              return { tipo: "erro" as const, erro: "custo_invalido" };
+              return { tipo: "erro" as const, erro: "poder_nao_adquirido" };
             }
             if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const };
             // o ledger C2 só aceita ids UUID — testId fora do formato é

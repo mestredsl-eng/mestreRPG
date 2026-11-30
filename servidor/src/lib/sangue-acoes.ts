@@ -11,12 +11,15 @@
 //  - executar dentro da transação SQLite SÍNCRONA que persiste
 //    `characters.data` (mesmo padrão C6 das demais mutações);
 //  - emitir eventos realtime SOMENTE após o commit;
-//  - custo de Poder é resolvido AQUI a partir de
-//    `config.sangue.poderes[key].custo` — ausência = 0; o cliente
-//    nunca informa custo.
+//  - custo de Poder é FIXO: `CUSTO_USO_PODER` (1 PS por ativação
+//    efetiva — decisão Dono #411 comentário 7267569340). O cliente
+//    nunca informa custo e `config.sangue.poderes` não é mais
+//    consultado para cobrança — configuração antiga nunca torna o
+//    uso gratuito.
 
 import {
   CHAVE_SANGUE,
+  CUSTO_USO_PODER,
   lerSangue,
   registrarAjusteSangue,
   registrarAtivacaoSangue,
@@ -34,7 +37,9 @@ import type { EstruturaFicha } from "./ficha.js";
 
 /** Forma de `config.sangue` já estendida por #216 — supersets
  *  estruturais dos tipos C2: `poderes` (custos por key de
- *  rule_definitions kind="poder") e `recuperacaoSangue.acoes`
+ *  rule_definitions kind="poder" — LEGADO: a cobrança usa
+ *  `CUSTO_USO_PODER` fixo desde a decisão Dono 7267569340 e este
+ *  mapa não é mais consultado) e `recuperacaoSangue.acoes`
  *  (Descansar/Alimentar-se canônicas). `naturezas[*].recuperacao`
  *  referencia uma dessas chaves canônicas. */
 export interface AcaoRecuperacaoSangueConfig {
@@ -134,9 +139,10 @@ export interface ParamsAtivacaoPoder extends ContextoAtor {
 
 /** Ativação narrativa de Poder fora do D10 — débito via
  *  `registrarAtivacaoSangue` (`usoId = "ativar:"+requestId`).
- *  Custo resolvido exclusivamente de `config.poderes[poderKey].custo`:
- *  ausente → 0 (gratuito), zero válido, negativo/não finito →
- *  `custo_invalido`. Não há dano/consequência narrativa automática. */
+ *  Custo FIXO `CUSTO_USO_PODER` (1 PS por ativação efetiva —
+ *  decisão Dono 7267569340): independe do Poder, do nível e de
+ *  `config.sangue.poderes`; configuração antiga jamais torna o uso
+ *  gratuito. Não há dano/consequência narrativa automática. */
 export function ativarPoderNarrativo(
   dados: Record<string, unknown>,
   params: ParamsAtivacaoPoder,
@@ -153,18 +159,13 @@ export function ativarPoderNarrativo(
   if (params.poderesValidos?.has(poderKey) !== true) {
     return erro("poder_desconhecido", { motivo: poderKey });
   }
-  const custoBruto = params.config?.poderes?.[poderKey]?.custo;
-  const custo = custoBruto === undefined || custoBruto === null ? 0 : custoBruto;
-  if (typeof custo !== "number" || !Number.isFinite(custo) || custo < 0) {
-    return erro("custo_invalido", { motivo: poderKey });
-  }
   const r = registrarAtivacaoSangue(dados, {
     personagemId: params.personagemId,
     autorId: params.autorId,
     autorNome: params.autorNome,
     motivo: params.motivo ?? null,
     poderKey,
-    custo,
+    custo: CUSTO_USO_PODER,
     requestId: params.requestId,
   });
   return r.ok ? deResultadoSangue(r) : deErro(r);

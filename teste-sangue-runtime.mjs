@@ -170,7 +170,7 @@ try {
     cap: 10, nat: "Vampiro", poderes: [{ key: "poder_fogo", nivel: 1 }], __sangue: sangue(10),
   });
   const charPobre = novoChar(c.jogadores.jogador1.membershipId, "Pobre J1", {
-    cap: 10, nat: "Vampiro", poderes: [{ key: "poder_fogo", nivel: 1 }], __sangue: sangue(1),
+    cap: 10, nat: "Vampiro", poderes: [{ key: "poder_fogo", nivel: 1 }], __sangue: sangue(0),
   });
   const charRuim = novoChar(c.jogadores.jogador1.membershipId, "Ledger Ruim", {
     cap: 10, nat: "Vampiro", poderes: [{ key: "poder_fogo", nivel: 1 }],
@@ -198,12 +198,12 @@ try {
     const reqId = crypto.randomUUID();
     const r = await emitir(sockJ1, "sangue:ativar", { characterId: charVampiro, poderKey: "poder_fogo", requestId: reqId, motivo: "canalizar" });
     t("ACK ok", r?.ok === true && r?.replay === false, JSON.stringify(r).slice(0, 200));
-    t("saldo 5→3", saldoSangue(charVampiro) === 3, `saldo=${saldoSangue(charVampiro)}`);
+    t("saldo 5→4 (custo fixo 1)", saldoSangue(charVampiro) === 4, `saldo=${saldoSangue(charVampiro)}`);
     t("usoId ativar:<uuid>", usosSangue(charVampiro).includes(`ativar:${reqId}`), JSON.stringify(usosSangue(charVampiro)));
-    t("estado no ACK", r?.estado?.saldo === 3);
+    t("estado no ACK", r?.estado?.saldo === 4);
     const r2 = await emitir(sockJ1, "sangue:ativar", { characterId: charVampiro, poderKey: "poder_fogo", requestId: reqId });
     t("retry → replay ok", r2?.ok === true && r2?.replay === true, JSON.stringify(r2).slice(0, 150));
-    t("saldo não debitou de novo", saldoSangue(charVampiro) === 3, `saldo=${saldoSangue(charVampiro)}`);
+    t("saldo não debitou de novo", saldoSangue(charVampiro) === 4, `saldo=${saldoSangue(charVampiro)}`);
     // concorrência com o MESMO requestId → no máximo um débito
     const reqConc = crypto.randomUUID();
     const [k1, k2] = await Promise.all([
@@ -211,7 +211,7 @@ try {
       emitir(sockJ1, "sangue:ativar", { characterId: charVampiro, poderKey: "poder_fogo", requestId: reqConc }),
     ]);
     t("corrida mesmo requestId: ambos respondem ok", k1?.ok === true && k2?.ok === true, JSON.stringify([k1, k2]).slice(0, 200));
-    t("saldo debitou uma única vez (3→1)", saldoSangue(charVampiro) === 1, `saldo=${saldoSangue(charVampiro)}`);
+    t("saldo debitou uma única vez (4→3)", saldoSangue(charVampiro) === 3, `saldo=${saldoSangue(charVampiro)}`);
     t("um único usoId para o requestId concorrente", usosSangue(charVampiro).filter((u) => u === `ativar:${reqConc}`).length === 1);
     t("dois usoIds ativar no total", usosSangue(charVampiro).filter((u) => u.startsWith("ativar:")).length === 2);
     t("evento personagens:atualizados emitido", eventosAtualizados.some((e) => e?.characterId === charVampiro));
@@ -221,7 +221,7 @@ try {
     const dadosAntesDiv = JSON.stringify(dadosChar(charVampiro));
     const rDiv = await emitir(sockJ1, "sangue:ativar", { characterId: charVampiro, poderKey: "poder_fogo2", requestId: reqId });
     t("mesmo requestId + poder divergente → uso_conflito", rDiv?.ok === false && rDiv?.codigo === "uso_conflito", JSON.stringify(rDiv).slice(0, 200));
-    t("saldo intacto após conflito", saldoSangue(charVampiro) === 1, `saldo=${saldoSangue(charVampiro)}`);
+    t("saldo intacto após conflito", saldoSangue(charVampiro) === 3, `saldo=${saldoSangue(charVampiro)}`);
     t("characters.data byte-a-byte intacto no conflito", JSON.stringify(dadosChar(charVampiro)) === dadosAntesDiv);
     t("sem usoId novo no conflito", usosSangue(charVampiro).filter((u) => u.startsWith("ativar:")).length === 2);
   }
@@ -230,16 +230,16 @@ try {
   {
     definirConfigSangue(c.campId, { poderes: { poder_fogo: { custo: 0 } } });
     const r0 = await emitir(sockJ1, "sangue:ativar", { characterId: charHumano, poderKey: "poder_fogo", requestId: crypto.randomUUID() });
-    t("custo zero → ok", r0?.ok === true, JSON.stringify(r0).slice(0, 150));
-    t("saldo inalterado (8)", saldoSangue(charHumano) === 8, `saldo=${saldoSangue(charHumano)}`);
+    t("custo zero na config → ok", r0?.ok === true, JSON.stringify(r0).slice(0, 150));
+    t("saldo debita 1 mesmo com custo 0 configurado (8→7)", saldoSangue(charHumano) === 7, `saldo=${saldoSangue(charHumano)}`);
     definirConfigSangue(c.campId, { poderes: {} });
     const rN = await emitir(sockJ1, "sangue:ativar", { characterId: charHumano, poderKey: "poder_fogo", requestId: crypto.randomUUID() });
-    t("sem custo → ok gratuito", rN?.ok === true && saldoSangue(charHumano) === 8);
+    t("sem custo na config → ok e debita 1 (7→6)", rN?.ok === true && saldoSangue(charHumano) === 6);
     definirConfigSangue(c.campId, { poderes: { poder_fogo: { custo: -1 } } });
     const rInv = await emitir(sockJ1, "sangue:ativar", { characterId: charHumano, poderKey: "poder_fogo", requestId: crypto.randomUUID() });
     // custo -1 viola o schema de config → fail-closed na carga das regras
     t("custo negativo → rejeitado fail-closed", rInv?.ok === false && ["custo_invalido", "config_invalida"].includes(rInv?.codigo), JSON.stringify(rInv).slice(0, 150));
-    t("saldo intacto após custo inválido", saldoSangue(charHumano) === 8);
+    t("saldo intacto após custo inválido", saldoSangue(charHumano) === 6);
     definirConfigSangue(c.campId, { poderes: { poder_fogo: { custo: 2 } } });
     const rDesc = await emitir(sockJ1, "sangue:ativar", { characterId: charHumano, poderKey: "poder_inexistente", requestId: crypto.randomUUID() });
     t("poder fora do ruleset → poder_desconhecido", rDesc?.ok === false && rDesc?.codigo === "poder_desconhecido", JSON.stringify(rDesc).slice(0, 150));
@@ -249,23 +249,23 @@ try {
     t("requestId não-UUID → uso_invalido", rUuid?.ok === false && rUuid?.codigo === "uso_invalido");
     const rPobre = await emitir(sockJ1, "sangue:ativar", { characterId: charPobre, poderKey: "poder_fogo", requestId: crypto.randomUUID() });
     t("saldo insuficiente → saldo_insuficiente", rPobre?.ok === false && rPobre?.codigo === "saldo_insuficiente", JSON.stringify(rPobre).slice(0, 150));
-    t("saldo do pobre intacto", saldoSangue(charPobre) === 1);
+    t("saldo do pobre intacto", saldoSangue(charPobre) === 0);
   }
 
   sec("3. Recuperação contextual — natureza → ação → quantidade");
   {
     const reqV = crypto.randomUUID();
     const rV = await emitir(sockJ1, "sangue:recuperar", { characterId: charHumano, requestId: reqV });
-    // Humano → descansar +2 (saldo 8→10)
-    t("Humano recupera +2", rV?.ok === true && saldoSangue(charHumano) === 10, JSON.stringify(rV).slice(0, 200));
+    // Humano → descansar +2 (saldo 6→8)
+    t("Humano recupera +2", rV?.ok === true && saldoSangue(charHumano) === 8, JSON.stringify(rV).slice(0, 200));
     t("usoId recuperar:<uuid>", usosSangue(charHumano).includes(`recuperar:${reqV}`));
     const rV2 = await emitir(sockJ1, "sangue:recuperar", { characterId: charHumano, requestId: reqV });
-    t("replay recuperação", rV2?.ok === true && rV2?.replay === true && saldoSangue(charHumano) === 10);
+    t("replay recuperação", rV2?.ok === true && rV2?.replay === true && saldoSangue(charHumano) === 8);
 
     const reqA = crypto.randomUUID();
     const rA = await emitir(sockJ1, "sangue:recuperar", { characterId: charVampiro, requestId: reqA });
-    // Vampiro → alimentar +3, mas saldo 1 + 3 = 4 (cap 10)
-    t("Vampiro alimenta +3", rA?.ok === true && saldoSangue(charVampiro) === 4, JSON.stringify(rA).slice(0, 200));
+    // Vampiro → alimentar +3, saldo 3 + 3 = 6 (cap 10)
+    t("Vampiro alimenta +3", rA?.ok === true && saldoSangue(charVampiro) === 6, JSON.stringify(rA).slice(0, 200));
     t("usoId recuperar vampiro", usosSangue(charVampiro).includes(`recuperar:${reqA}`));
 
     const rAnimal = await emitir(sockJ1, "sangue:recuperar", { characterId: charAnimal, requestId: crypto.randomUUID() });
@@ -290,7 +290,7 @@ try {
     const rQtd = await emitir(sockJ1, "sangue:recuperar", { characterId: charHumano, requestId: crypto.randomUUID() });
     // quantidade 0 viola o schema de config → fail-closed na carga das regras
     t("quantidade 0 → rejeitada fail-closed", rQtd?.ok === false && ["quantidade_invalida", "config_invalida"].includes(rQtd?.codigo), JSON.stringify(rQtd).slice(0, 150));
-    t("saldo intacto após quantidade inválida", saldoSangue(charHumano) === 10);
+    t("saldo intacto após quantidade inválida", saldoSangue(charHumano) === 8);
     definirConfigSangue(c.campId, CONFIG_SANGUE.recuperacaoSangue ? { recuperacaoSangue: CONFIG_SANGUE.recuperacaoSangue } : {});
   }
 
@@ -312,20 +312,22 @@ try {
     const rRidRuim = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 1, motivo: "x", requestId: "nao-uuid" });
     t("requestId não-UUID → uso_invalido", rRidRuim?.ok === false && rRidRuim?.codigo === "uso_invalido");
     const rMotivoLongo = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 1, motivo: "x".repeat(501), requestId: rid() });
-    t("motivo >500 → quantidade_invalida sem mutação", rMotivoLongo?.ok === false && rMotivoLongo?.codigo === "quantidade_invalida" && saldoSangue(charVampiro) === 4);
+    t("motivo >500 → quantidade_invalida sem mutação", rMotivoLongo?.ok === false && rMotivoLongo?.codigo === "quantidade_invalida" && saldoSangue(charVampiro) === 6);
     const ridPos = rid();
     const rPos = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 2, motivo: "recompensa", requestId: ridPos });
-    t("mestre +2 ok", rPos?.ok === true && rPos?.replay === false && saldoSangue(charVampiro) === 6, JSON.stringify(rPos).slice(0, 200));
+    t("mestre +2 ok", rPos?.ok === true && rPos?.replay === false && saldoSangue(charVampiro) === 8, JSON.stringify(rPos).slice(0, 200));
     t("histórico registra ajuste do mestre", histSangue(charVampiro).at(-1)?.tipo === "ajuste" || histSangue(charVampiro).at(-1)?.tipo === "ajuste_manual");
     // P2 R6.3 — ACK perdido + retry: MESMO requestId e payload → replay,
     // nunca segundo delta.
     const rRetry = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 2, motivo: "recompensa", requestId: ridPos });
-    t("retry mesmo requestId → replay sem novo delta", rRetry?.ok === true && rRetry?.replay === true && saldoSangue(charVampiro) === 6, JSON.stringify(rRetry).slice(0, 200));
-    const rConflitoDelta = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 3, motivo: "recompensa", requestId: ridPos });
+    t("retry mesmo requestId → replay sem novo delta", rRetry?.ok === true && rRetry?.replay === true && saldoSangue(charVampiro) === 8, JSON.stringify(rRetry).slice(0, 200));
+    // delta divergente dentro do teto (saldo 8 + 1 ≤ cap 10) — acima
+    // do teto a pré-checagem de capacidade responde antes do dedup.
+    const rConflitoDelta = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 1, motivo: "recompensa", requestId: ridPos });
     t("mesmo requestId delta divergente → uso_conflito", rConflitoDelta?.ok === false && rConflitoDelta?.codigo === "uso_conflito", JSON.stringify(rConflitoDelta).slice(0, 150));
     const rConflitoMotivo = await emitir(sockM, "sangue:ajustar", { characterId: charVampiro, delta: 2, motivo: "outro motivo", requestId: ridPos });
     t("mesmo requestId motivo divergente → uso_conflito", rConflitoMotivo?.ok === false && rConflitoMotivo?.codigo === "uso_conflito");
-    t("saldo intacto após conflitos", saldoSangue(charVampiro) === 6);
+    t("saldo intacto após conflitos", saldoSangue(charVampiro) === 8);
     // P2 R6.3 — callback não-função: efeito aplica, sem TypeError e o
     // socket continua respondendo às próximas emissões.
     const saldoAntesCb = saldoSangue(charVampiro);
@@ -355,7 +357,7 @@ try {
 
   sec("6. Reconciliação de capacidade — mestre, auditável");
   {
-    // reduz capacidade do charVampiro: saldo 6, cap 10 → cap 4
+    // reduz capacidade do charVampiro: saldo 9, cap 10 → cap 4
     {
       const db = abrirDb(BANCO);
       const row = db.prepare("select data from characters where id=?").get(charVampiro);
