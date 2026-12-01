@@ -38,6 +38,7 @@ import { territoriosRouter } from "./routes/territorios.js";
 import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
 import { empresasRouter } from "./routes/empresas.js";
+import { trabalhoRouter } from "./routes/trabalho.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
 import { npcPautasRouter } from "./routes/npc-pautas.js";
 import { diretorioRouter } from "./routes/diretorio.js";
@@ -152,6 +153,8 @@ app.use("/api/campaigns/:campaignId/territorios", territoriosRouter);
 app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
 app.use("/api/campaigns/:campaignId/companies", empresasRouter);
+// F6c (#411): board global + descoberta trabalho (contrato TG 7296072821)
+app.use("/api/campaigns/:campaignId/trabalho", trabalhoRouter);
 app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
 app.use("/api/campaigns/:campaignId/npc", npcPautasRouter);
 // Diretório público de habitantes NPC (TG 7272581748) — projeção
