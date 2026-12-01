@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   api,
-  type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
+  type AvaliacaoOrgao, type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -314,6 +314,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           key={`${selecionado}-${detalheVersao}`}
           campaignId={campaignId}
           orgaoId={selecionado}
+          souMestre={souMestre}
           caminhoTerritorio={caminhoTerritorio}
           aoFechar={() => setSelecionado(null)}
         />
@@ -322,9 +323,10 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   );
 }
 
-function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
+function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFechar }: {
   campaignId: string;
   orgaoId: string;
+  souMestre: boolean;
   caminhoTerritorio: (id: string | null) => string;
   aoFechar: () => void;
 }) {
@@ -340,6 +342,16 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
   const [cursorProx, setCursorProx] = useState<string | null>(null);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [erroMais, setErroMais] = useState<string | null>(null);
+  // F5b-A: ações de carreira por membro (só mestre) — avaliar/progredir
+  // inline; avaliações anteriores lazy por membro expandido.
+  const [acaoMembro, setAcaoMembro] = useState<{ id: string; tipo: "avaliar" | "progredir" } | null>(null);
+  const [formAvaliacao, setFormAvaliacao] = useState({ periodo: "", resultado: "adequada" as AvaliacaoOrgao["resultado"], justificativa: "" });
+  const [formProgressao, setFormProgressao] = useState({ novoCargo: "", justificativa: "" });
+  const [salvandoAcao, setSalvandoAcao] = useState(false);
+  const [erroAcao, setErroAcao] = useState<string | null>(null);
+  const [avAberto, setAvAberto] = useState<string | null>(null);
+  const [avList, setAvList] = useState<AvaliacaoOrgao[] | null>(null);
+  const [avErro, setAvErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -388,6 +400,40 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
     }
   }, [campaignId, orgaoId, cursorProx, carregandoMais]);
 
+  const alternarAvaliacoes = async (memberId: string) => {
+    if (avAberto === memberId) { setAvAberto(null); return; }
+    setAvAberto(memberId); setAvList(null); setAvErro(null);
+    try {
+      const r = await api.orgaoMembroAvaliacoes(campaignId, memberId);
+      setAvList(r.avaliacoes);
+    } catch (e) {
+      setAvErro(e instanceof Error ? e.message : "Falha ao carregar avaliações.");
+    }
+  };
+
+  const salvarAcao = async (memberId: string) => {
+    setSalvandoAcao(true); setErroAcao(null);
+    try {
+      if (acaoMembro?.tipo === "avaliar") {
+        await api.orgaoMembroAvaliar(campaignId, memberId, formAvaliacao);
+      } else {
+        await api.orgaoMembroProgredir(campaignId, memberId, formProgressao);
+      }
+      setAcaoMembro(null);
+      setFormAvaliacao({ periodo: "", resultado: "adequada", justificativa: "" });
+      setFormProgressao({ novoCargo: "", justificativa: "" });
+      await carregar();
+      if (avAberto === memberId) {
+        const r = await api.orgaoMembroAvaliacoes(campaignId, memberId);
+        setAvList(r.avaliacoes);
+      }
+    } catch (e) {
+      setErroAcao(e instanceof Error ? e.message : "Falha ao registrar.");
+    } finally {
+      setSalvandoAcao(false);
+    }
+  };
+
   return (
     <section className="cartao cartao-detalhe-orgao" aria-label="Detalhe do órgão">
       <div className="linha-entre">
@@ -414,7 +460,7 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
             <>
             <table className="tabela tabela-responsiva">
               <thead>
-                <tr><th>Cargo</th><th>Ocupante</th><th>Início</th></tr>
+                <tr><th>Cargo</th><th>Ocupante</th><th>Início</th>{souMestre && <th>Ações</th>}</tr>
               </thead>
               <tbody>
                 {[...detalhe.membros, ...extras].map((m: MembroOrgao, idx: number) => (
@@ -427,10 +473,71 @@ function DetalheOrgao({ campaignId, orgaoId, caminhoTerritorio, aoFechar }: {
                       {m.isNpc && <span className="meta"> (NPC)</span>}
                     </td>
                     <td>{fmtData(m.inicio)}</td>
+                    {souMestre && m.id && (
+                      <td className="linha">
+                        <button type="button" className="mini secundario" onClick={() => { setAcaoMembro({ id: m.id!, tipo: "avaliar" }); setErroAcao(null); }}>
+                          Avaliar
+                        </button>
+                        <button type="button" className="mini secundario" onClick={() => { setAcaoMembro({ id: m.id!, tipo: "progredir" }); setErroAcao(null); }}>
+                          Progredir
+                        </button>
+                        <button type="button" className="mini secundario" aria-expanded={avAberto === m.id} onClick={() => void alternarAvaliacoes(m.id!)}>
+                          {avAberto === m.id ? "Ocultar avaliações" : "Avaliações"}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
+            {acaoMembro && souMestre && (
+              <div className="cartao cartao-acao-membro" role="group" aria-label={acaoMembro.tipo === "avaliar" ? "Registrar avaliação" : "Progredir cargo"}>
+                {acaoMembro.tipo === "avaliar" ? (
+                  <form className="formulario" onSubmit={(e) => { e.preventDefault(); void salvarAcao(acaoMembro.id); }}>
+                    <label>Período<input value={formAvaliacao.periodo} onChange={(e) => setFormAvaliacao({ ...formAvaliacao, periodo: e.target.value })} required maxLength={60} placeholder="Ex.: 2026-T2" /></label>
+                    <label>Resultado
+                      <select value={formAvaliacao.resultado} onChange={(e) => setFormAvaliacao({ ...formAvaliacao, resultado: e.target.value as AvaliacaoOrgao["resultado"] })}>
+                        <option value="insuficiente">Insuficiente</option>
+                        <option value="adequada">Adequada</option>
+                        <option value="destaque">Destaque</option>
+                      </select>
+                    </label>
+                    <label>Justificativa<textarea value={formAvaliacao.justificativa} onChange={(e) => setFormAvaliacao({ ...formAvaliacao, justificativa: e.target.value })} required minLength={10} maxLength={2000} rows={2} /></label>
+                    <div className="linha">
+                      <button type="submit" disabled={salvandoAcao}>{salvandoAcao ? "Registrando…" : "Registrar avaliação"}</button>
+                      <button type="button" className="secundario" onClick={() => setAcaoMembro(null)}>Cancelar</button>
+                    </div>
+                  </form>
+                ) : (
+                  <form className="formulario" onSubmit={(e) => { e.preventDefault(); void salvarAcao(acaoMembro.id); }}>
+                    <label>Novo cargo<input value={formProgressao.novoCargo} onChange={(e) => setFormProgressao({ ...formProgressao, novoCargo: e.target.value })} required maxLength={80} /></label>
+                    <label>Justificativa<textarea value={formProgressao.justificativa} onChange={(e) => setFormProgressao({ ...formProgressao, justificativa: e.target.value })} required minLength={10} maxLength={2000} rows={2} /></label>
+                    <div className="linha">
+                      <button type="submit" disabled={salvandoAcao}>{salvandoAcao ? "Promovendo…" : "Promover"}</button>
+                      <button type="button" className="secundario" onClick={() => setAcaoMembro(null)}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+                {erroAcao && <p className="erro" role="alert">{erroAcao}</p>}
+              </div>
+            )}
+            {avAberto && souMestre && (
+              <div className="cartao" aria-label="Avaliações do membro">
+                {avErro && <EstadoErro aoTentarNovamente={() => void alternarAvaliacoes(avAberto)}>{avErro}</EstadoErro>}
+                {!avErro && avList === null && <EstadoCarregando>Carregando avaliações…</EstadoCarregando>}
+                {!avErro && avList !== null && avList.length === 0 && <p className="meta">Nenhuma avaliação registrada.</p>}
+                {!avErro && avList !== null && avList.length > 0 && (
+                  <ul className="lista-eventos">
+                    {avList.map((a) => (
+                      <li key={a.id}>
+                        <span className="meta">{fmtData(a.avaliadoEm)}</span>{" "}
+                        {a.periodo} — {a.resultado} — {a.justificativa}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {cursorProx && (
               <button type="button" className="secundario" disabled={carregandoMais} onClick={() => void carregarMais()}>
                 {carregandoMais ? "Carregando…" : "Carregar mais ocupantes"}

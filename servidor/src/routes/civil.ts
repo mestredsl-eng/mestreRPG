@@ -5,9 +5,9 @@
 // documento institucional — mestre/órgão alteram). Eventos em
 // civil_registry_events na mesma tx de cada mutação.
 import { Router, type Request, type Response } from "express";
-import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { characters, civilRecords, civilRegistryEvents, memberships, orgMembers, publicOrgans } from "../db/schema.js";
+import { campaignTimeline, characters, civilRecords, civilRegistryEvents, memberships, orgMembers, publicOrgans } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { codificarCursor, decodificarCursor } from "../lib/conta-internet.js";
@@ -301,11 +301,24 @@ civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
   const cursorRaw = typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : null;
   const cursor = cursorRaw ? decodificarCursor(cursorRaw) : null;
   if (cursorRaw && !cursor) return erro(res, 400, "cursor_invalido");
+  // P2-2 (INTER #463): a classificação vive na PROJEÇÃO campaign_timeline,
+  // não na tabela-fonte — sem este filtro o escopo mínimo {id,acao,createdAt}
+  // vazava a EXISTÊNCIA de atos 'restrita' (ex.: orgao.avaliar) ao avaliado.
+  // Não-mestre só recebe eventos cuja projeção é 'publica'; evento sem
+  // projeção fica de fora (fail-closed).
+  const fontesPublicas = mestre ? null : db.select({ fonteId: campaignTimeline.fonteId })
+    .from(campaignTimeline)
+    .where(and(
+      eq(campaignTimeline.campaignId, cid),
+      eq(campaignTimeline.fonteTipo, "civil_registry_event"),
+      eq(campaignTimeline.visibilidade, "publica"),
+    ));
   const rows = db.select().from(civilRegistryEvents)
     .where(and(
       eq(civilRegistryEvents.campaignId, cid),
       organId ? eq(civilRegistryEvents.organId, organId) : undefined,
       characterId ? eq(civilRegistryEvents.characterId, characterId) : undefined,
+      fontesPublicas ? inArray(civilRegistryEvents.id, fontesPublicas) : undefined,
       cursor ? or(
         lt(civilRegistryEvents.createdAt, cursor.createdAt),
         and(

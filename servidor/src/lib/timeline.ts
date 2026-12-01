@@ -34,6 +34,15 @@ export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
  *    inferência do estado atual);
  *  - visibilidade='restrita' quando proposto OU
  *    camposRestritosAlterados. */
+/** Allowlist de verbos orgao.* com visibilidade 'publica' (atos
+ *  institucionais). orgao.avaliar ausente de propósito — avaliação de
+ *  desempenho é interna/restrita (contrato TG 7298291059 §3). */
+const ORGAO_EVENTOS_PUBLICOS = new Set([
+  "orgao.criar", "orgao.alterar", "orgao.nomear", "orgao.exonerar",
+  "orgao.sucessao", "orgao.perder_sede", "orgao.promover",
+  "orgao.mandato_prorrogar",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -46,6 +55,15 @@ export function classificarEventoCivil(e: {
   // Sem este branch o default 'publica' vazaria protocolo civil.
   if (e.acao.startsWith("procedimento.")) {
     return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
+  // F5b (#411, contrato TG 7298291059 §3 + revisão #463): classificação
+  // EXPLÍCITA de todo orgao.* — allowlist pública; qualquer verbo fora
+  // dela → 'restrita' (fail-closed real, não convenção de comentário:
+  // verbo novo não vaza 'publica' por default). orgao.avaliar é
+  // DESEMPENHO INTERNO — deliberadamente fora da allowlist.
+  if (e.acao.startsWith("orgao.")) {
+    const publica = ORGAO_EVENTOS_PUBLICOS.has(e.acao);
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
@@ -225,7 +243,11 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
 /** Atos em que o NPC é parte necessária — os únicos que podem gerar
  *  memória no MVP (TG 7259841438 §2). Emitter ainda precisa passar
  *  `memoria:{evidencia}` explicitamente. */
-export const MEMORIA_PARTICIPACAO_ACOES = new Set(["orgao.nomear", "orgao.exonerar", "orgao.sucessao"]);
+// F5b-A: "orgao.promover" entra no conjunto — ato institucional público
+// como nomear/exonerar (contrato TG 7298291059 §3). "orgao.avaliar"
+// NÃO entra: desempenho interno é 'restrita' e nunca gera memória de
+// participação (não vaza existência da avaliação ao avaliado).
+export const MEMORIA_PARTICIPACAO_ACOES = new Set(["orgao.nomear", "orgao.exonerar", "orgao.sucessao", "orgao.promover"]);
 
 /** Regra de memória (contrato §3 + adjudicações Dono 7258444251,
  *  7259707450 P1-2 e TG 7259841438 §2): memória exige evidência
