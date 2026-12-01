@@ -395,6 +395,36 @@ try {
       if (ok1) { try { db.prepare("delete from financial_accounts where name like 'Inválida%'").run(); } catch {} }
       db.close();
     }
+    // F27 — histórico de comércio preservado (Dono `7324491026` /
+    // adjudicação `7322603366`): pernas reais carregam character_id+shop_id
+    // (contexto+titular) — money_transactions NÃO tem CHECK XOR; a coluna
+    // territory_id é derivada da conta (NULL aqui, contas sem território).
+    {
+      const db = abrirDb(BANCO); const ag = Date.now();
+      const shopF6 = crypto.randomUUID(), contaShopF6 = crypto.randomUUID();
+      db.prepare("insert into shops (id,campaign_id,name,category,is_open,data,created_at,updated_at) values (?,?,?,?,1,?,?,?)")
+        .run(shopF6, campId, "Loja F6 Comercio", "mercadoria", "{}", ag, ag);
+      db.prepare("insert into financial_accounts (id,shop_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(contaShopF6, shopF6, campId, "banco", "Caixa Loja F6", "BRL", 0, "{}", ag, ag);
+      const temMtT = temColuna("money_transactions", "territory_id");
+      const colunas = temMtT
+        ? "(id,campaign_id,character_id,shop_id,kind,amount,currency,amount_cents,account_id,request_id,territory_id,created_at)"
+        : "(id,campaign_id,character_id,shop_id,kind,amount,currency,amount_cents,account_id,request_id,created_at)";
+      const vals = temMtT ? 12 : 11;
+      const ins = db.prepare(`insert into money_transactions ${colunas} values (${Array(vals).fill("?").join(",")})`);
+      const reqCom = `f6-comercio-${crypto.randomUUID().slice(0, 8)}`;
+      let okPerna = true;
+      try {
+        // perna comprador: character_id + shop_id (contexto) — padrão real comercio.ts
+        ins.run(crypto.randomUUID(), campId, chContrib, shopF6, "saida", -50, "BRL", -5000, contaContrib, `${reqCom}:out`, null, ag);
+        // perna caixa: só shop_id
+        ins.run(crypto.randomUUID(), campId, null, shopF6, "entrada", 50, "BRL", 5000, contaShopF6, `${reqCom}:in`, null, ag);
+      } catch (e) { okPerna = false; }
+      t("F27 pernas de comércio (2 titulares na perna) persistem", okPerna, "insert rejeitado — CHECK indevido em money_transactions?");
+      const nLeg = qn("select count(*) n from money_transactions where campaign_id=? and request_id like ?", campId, `${reqCom}%`);
+      t("F27 histórico de comércio consultável", nLeg === 2, `n=${nLeg}`);
+      db.close();
+    }
   }
 
 } finally {
