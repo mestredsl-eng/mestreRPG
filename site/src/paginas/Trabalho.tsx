@@ -1,0 +1,445 @@
+// Trabalho — vagas e candidaturas (1.1.3 F6c, #411; contrato TG
+// 7295866399 + caminhos 7296072821, GO Dono 7296803143). Três
+// superfícies: board global self-scoped (todo membro não-espectador),
+// candidaturas do próprio ator (jogador) e gestão de vagas por empresa
+// (gestor via company_managers; mestre via bypass). Decisões
+// aceitar/recusar e fechamento são do lado empresa — a UI nunca
+// decide sozinha, sempre chama a API e recarrega.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  api,
+  type CandidaturaEmpresaTodas, type CandidaturaMinha, type EmpresaGestao,
+  type EmpresaResumo, type PersonagemResumo, type PeriodicidadeVaga,
+  type StatusCandidatura, type VagaBoard, type VagaEmpresa, type VagaInput,
+} from "../api";
+import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
+import EstadoVazio from "../EstadoVazio";
+
+const PERIODICIDADES: [PeriodicidadeVaga, string][] = [
+  ["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"],
+];
+
+const STATUS_CANDIDATURA: Record<StatusCandidatura, string> = {
+  pendente: "Pendente", aceita: "Aceita", recusada: "Recusada",
+  desistida: "Desistida", encerrada: "Encerrada",
+};
+const STATUS_VAGA: Record<string, string> = {
+  aberta: "Aberta", fechada: "Fechada", cancelada: "Cancelada",
+};
+
+function fmtSalario(cents: number | null, periodicidade: string | null) {
+  if (cents === null || cents === undefined) return "A combinar";
+  const valor = (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const per = periodicidade ? `/${periodicidade}` : "";
+  return `${valor}${per}`;
+}
+
+function fmtData(ms: number | null | undefined) {
+  if (!ms) return "—";
+  return new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+interface Props {
+  campaignId: string;
+  souMestre: boolean;
+  meuPapel: string;
+}
+
+export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
+  const ehJogador = meuPapel === "jogador";
+  const [vagas, setVagas] = useState<VagaBoard[] | null>(null);
+  const [candidaturas, setCandidaturas] = useState<CandidaturaMinha[] | null>(null);
+  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [empresasGestao, setEmpresasGestao] = useState<{ id: string; nome: string; origem: "gestor" | "mestre" }[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const geracao = useRef(0);
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
+
+  const carregar = useCallback(async () => {
+    const minha = ++geracao.current;
+    const vigente = () => montado.current && geracao.current === minha;
+    setErro(null);
+    try {
+      const [v, cands, pers, gest] = await Promise.all([
+        api.trabalhoVagas(campaignId),
+        ehJogador ? api.trabalhoCandidaturas(campaignId) : Promise.resolve({ candidaturas: [] as CandidaturaMinha[] }),
+        api.listarPersonagens(campaignId),
+        api.trabalhoEmpresas(campaignId),
+      ]);
+      let empresas: { id: string; nome: string; origem: "gestor" | "mestre" }[] =
+        gest.empresas.map((e: EmpresaGestao) => ({ id: e.id, nome: e.nome, origem: "gestor" as const }));
+      if (souMestre) {
+        const todas = await api.empresasListar(campaignId);
+        const ids = new Set(empresas.map((e) => e.id));
+        for (const e of todas.empresas as EmpresaResumo[]) {
+          if (!ids.has(e.id)) empresas.push({ id: e.id, nome: e.name, origem: "mestre" });
+        }
+      }
+      if (!vigente()) return;
+      setVagas(v.vagas);
+      setCandidaturas(cands.candidaturas);
+      setPersonagens(pers.personagens);
+      setEmpresasGestao(empresas);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
+    }
+  }, [campaignId, ehJogador, souMestre]);
+
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  /** Personagens elegíveis do ator: aprovados, não-NPC. */
+  const elegiveis = useMemo(
+    () => personagens.filter((p) => p.ehEu && !p.isNpc && p.status === "aprovada"),
+    [personagens],
+  );
+
+  const candidatar = async (vaga: VagaBoard, characterId: string) => {
+    const chave = `cand-${vaga.id}-${characterId}`;
+    setOcupado(chave);
+    try {
+      await api.empresaCandidaturaCriar(campaignId, vaga.empresaId, vaga.id, { characterId });
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao candidatar");
+      await carregar();
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const desistir = async (vagaId: string, empresaId: string, candidaturaId: string) => {
+    const chave = `des-${candidaturaId}`;
+    setOcupado(chave);
+    try {
+      await api.empresaCandidaturaDesistir(campaignId, empresaId, vagaId, candidaturaId);
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao desistir");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  if (vagas === null) return <EstadoCarregando />;
+  if (erro && vagas.length === 0 && candidaturas === null) return <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>;
+
+  return (
+    <div className="trabalho">
+      {erro && <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>}
+
+      <section className="cartao" aria-label="Vagas de emprego">
+        <h3>Vagas abertas</h3>
+        {vagas.length === 0 ? (
+          <EstadoVazio icone="vazio-lista"><p><strong>Nenhuma vaga aberta</strong><br />Quando uma empresa publicar uma vaga, ela aparece aqui.</p></EstadoVazio>
+        ) : (
+          <ul className="lista-vagas">
+            {vagas.map((v) => {
+              const pendentes = new Set(
+                v.minhasCandidaturas.filter((c) => c.status === "pendente").map((c) => c.characterId),
+              );
+              return (
+                <li key={v.id} className="cartao-vaga">
+                  <div className="vaga-cabecalho">
+                    <strong>{v.cargo}</strong>
+                    <span className="meta">{v.empresaNome}</span>
+                  </div>
+                  <p className="meta">
+                    {fmtSalario(v.salaryCents, v.periodicidade)}
+                    {v.descricao ? ` · ${v.descricao}` : ""}
+                  </p>
+                  {v.minhasCandidaturas.length > 0 && (
+                    <ul className="lista-candidaturas-proprias">
+                      {v.minhasCandidaturas.map((c) => (
+                        <li key={c.id}>
+                          {c.characterNome ?? "Personagem"} — {STATUS_CANDIDATURA[c.status] ?? c.status}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {ehJogador && (
+                    <div className="linha">
+                      {elegiveis.filter((p) => !pendentes.has(p.id)).map((p) => (
+                        <button
+                          key={p.id}
+                          className="secundario"
+                          disabled={ocupado === `cand-${v.id}-${p.id}`}
+                          onClick={() => void candidatar(v, p.id)}
+                        >
+                          {ocupado === `cand-${v.id}-${p.id}` ? "Candidatando…" : `Candidatar ${p.name}`}
+                        </button>
+                      ))}
+                      {elegiveis.length === 0 && (
+                        <span className="meta">Nenhum personagem aprovado para candidatar.</span>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {ehJogador && candidaturas !== null && (
+        <section className="cartao" aria-label="Minhas candidaturas">
+          <h3>Minhas candidaturas</h3>
+          {candidaturas.length === 0 ? (
+            <EstadoVazio icone="vazio-lista"><p><strong>Nenhuma candidatura</strong><br />Candidate-se a uma vaga aberta para acompanhar aqui.</p></EstadoVazio>
+          ) : (
+            <ul className="lista-candidaturas">
+              {candidaturas.map((c) => (
+                <li key={c.id} className="linha-entre">
+                  <div>
+                    <strong>{c.cargo}</strong>
+                    <span className="meta"> — {c.empresaNome} · vaga {STATUS_VAGA[c.statusDaVaga] ?? c.statusDaVaga}</span>
+                    <p className="meta">
+                      {STATUS_CANDIDATURA[c.status] ?? c.status}
+                      {c.motivo ? ` · ${c.motivo}` : ""} · {fmtData(c.createdAt)}
+                    </p>
+                  </div>
+                  {c.status === "pendente" && c.statusDaVaga === "aberta" && (
+                    <button
+                      className="secundario"
+                      disabled={ocupado === `des-${c.id}`}
+                      onClick={() => void desistir(c.vagaId, c.empresaId, c.id)}
+                    >
+                      {ocupado === `des-${c.id}` ? "Desistindo…" : "Desistir"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {empresasGestao.length > 0 && (
+        <section className="cartao" aria-label="Vagas da empresa">
+          <h3>Vagas das empresas que gestiono</h3>
+          {empresasGestao.map((emp) => (
+            <GestaoEmpresa key={emp.id} campaignId={campaignId} empresaId={emp.id} empresaNome={emp.nome} souMestre={souMestre} onMudou={carregar} />
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ---------- gestão por empresa ----------
+
+function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou }: {
+  campaignId: string; empresaId: string; empresaNome: string; souMestre: boolean;
+  onMudou: () => Promise<void>;
+}) {
+  const [vagas, setVagas] = useState<VagaEmpresa[] | null>(null);
+  const [candidaturas, setCandidaturas] = useState<CandidaturaEmpresaTodas[]>([]);
+  const [formAberto, setFormAberto] = useState(false);
+  const [editando, setEditando] = useState<VagaEmpresa | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [form, setForm] = useState<VagaInput>({ cargo: "", descricao: null, salaryCents: null, periodicidade: null });
+  const [salarioReais, setSalarioReais] = useState("");
+  const [motivoRecusa, setMotivoRecusa] = useState<Record<string, string>>({});
+  const geracao = useRef(0);
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
+
+  const carregar = useCallback(async () => {
+    const minha = ++geracao.current;
+    const vigente = () => montado.current && geracao.current === minha;
+    try {
+      const [v, todas] = await Promise.all([
+        api.empresaVagas(campaignId, empresaId),
+        api.empresaCandidaturas(campaignId, empresaId),
+      ]);
+      if (!vigente()) return;
+      setVagas(v.vagas);
+      setCandidaturas(todas.candidaturas);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar vagas");
+    }
+  }, [campaignId, empresaId]);
+
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  const candidaturasDaVaga = (vagaId: string) =>
+    candidaturas.filter((c) => c.openingId === vagaId);
+
+  const abrirForm = (vaga?: VagaEmpresa) => {
+    setEditando(vaga ?? null);
+    setFormAberto(true);
+    setErro(null);
+    if (vaga) {
+      setForm({
+        cargo: vaga.cargo, descricao: vaga.descricao,
+        salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade,
+      });
+      setSalarioReais(vaga.salaryCents !== null ? String(vaga.salaryCents / 100) : "");
+    } else {
+      setForm({ cargo: "", descricao: null, salaryCents: null, periodicidade: null });
+      setSalarioReais("");
+    }
+  };
+
+  const salvarVaga = async (e: FormEvent) => {
+    e.preventDefault();
+    setOcupado("vaga");
+    setErro(null);
+    const reais = salarioReais.trim() === "" ? null : Number(salarioReais.replace(",", "."));
+    const payload: VagaInput = {
+      cargo: form.cargo.trim(),
+      descricao: form.descricao?.trim() || null,
+      salaryCents: reais === null || Number.isNaN(reais) ? null : Math.round(reais * 100),
+      periodicidade: form.periodicidade,
+    };
+    try {
+      if (editando) {
+        await api.empresaVagaEditar(campaignId, empresaId, editando.id, payload);
+      } else {
+        await api.empresaVagaCriar(campaignId, empresaId, payload);
+      }
+      setFormAberto(false);
+      setEditando(null);
+      await Promise.all([carregar(), onMudou()]);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar vaga");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const transitar = async (vagaId: string, acao: "fechar" | "cancelar") => {
+    setOcupado(`vaga-${vagaId}`);
+    setErro(null);
+    try {
+      if (acao === "fechar") await api.empresaVagaFechar(campaignId, empresaId, vagaId);
+      else await api.empresaVagaCancelar(campaignId, empresaId, vagaId);
+      await Promise.all([carregar(), onMudou()]);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao atualizar vaga");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const decidir = async (vagaId: string, candidaturaId: string, decisao: "aceitar" | "recusar") => {
+    const chave = `dec-${candidaturaId}`;
+    setOcupado(chave);
+    setErro(null);
+    try {
+      if (decisao === "aceitar") {
+        await api.empresaCandidaturaAceitar(campaignId, empresaId, vagaId, candidaturaId);
+      } else {
+        await api.empresaCandidaturaRecusar(campaignId, empresaId, vagaId, candidaturaId, motivoRecusa[candidaturaId] || undefined);
+      }
+      setMotivoRecusa((m) => ({ ...m, [candidaturaId]: "" }));
+      await Promise.all([carregar(), onMudou()]);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao decidir candidatura");
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  if (vagas === null) return <EstadoCarregando />;
+
+  return (
+    <div className="gestao-empresa">
+      <div className="linha-entre">
+        <h4>{empresaNome}{souMestre ? "" : " (você é gestor)"}</h4>
+        <button className="secundario" onClick={() => abrirForm()}>Nova vaga</button>
+      </div>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+
+      {formAberto && (
+        <form className="formulario" onSubmit={(e) => void salvarVaga(e)} aria-label={editando ? "Editar vaga" : "Nova vaga"}>
+          <label>Cargo<input value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} required maxLength={80} /></label>
+          <label>Descrição<textarea value={form.descricao ?? ""} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={2} maxLength={4000} /></label>
+          <label>Salário (R$)<input inputMode="decimal" value={salarioReais} onChange={(e) => setSalarioReais(e.target.value)} placeholder="Opcional — exige periodicidade" /></label>
+          <label>Periodicidade
+            <select value={form.periodicidade ?? ""} onChange={(e) => setForm({ ...form, periodicidade: (e.target.value || null) as PeriodicidadeVaga | null })}>
+              <option value="">—</option>
+              {PERIODICIDADES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <div className="linha">
+            <button type="submit" disabled={ocupado === "vaga"}>{ocupado === "vaga" ? "Salvando…" : editando ? "Salvar alterações" : "Publicar vaga"}</button>
+            <button type="button" className="secundario" onClick={() => { setFormAberto(false); setEditando(null); }}>Cancelar</button>
+          </div>
+        </form>
+      )}
+
+      {vagas.length === 0 ? (
+        <p className="meta">Nenhuma vaga publicada por esta empresa.</p>
+      ) : (
+        <ul className="lista-vagas">
+          {vagas.map((v) => {
+            const cands = candidaturasDaVaga(v.id);
+            const pendentes = cands.filter((c) => c.status === "pendente");
+            return (
+              <li key={v.id} className="cartao-vaga">
+                <div className="vaga-cabecalho">
+                  <strong>{v.cargo}</strong>
+                  <span className="meta">{STATUS_VAGA[v.status] ?? v.status}</span>
+                </div>
+                <p className="meta">
+                  {fmtSalario(v.salaryCents, v.periodicidade)}
+                  {v.descricao ? ` · ${v.descricao}` : ""}
+                </p>
+                {v.status === "aberta" && (
+                  <div className="linha">
+                    <button className="secundario" onClick={() => abrirForm(v)}>Editar</button>
+                    <button className="secundario" disabled={ocupado === `vaga-${v.id}`} onClick={() => void transitar(v.id, "fechar")}>
+                      {ocupado === `vaga-${v.id}` ? "Atualizando…" : "Fechar vaga"}
+                    </button>
+                    <button className="secundario" disabled={ocupado === `vaga-${v.id}`} onClick={() => void transitar(v.id, "cancelar")}>
+                      Cancelar vaga
+                    </button>
+                  </div>
+                )}
+                {cands.length > 0 && (
+                  <ul className="lista-candidaturas">
+                    {cands.map((c) => (
+                      <li key={c.id}>
+                        <div className="linha-entre">
+                          <div>
+                            <strong>{c.characterNome}</strong>
+                            <span className="meta"> — {STATUS_CANDIDATURA[c.status] ?? c.status}</span>
+                            {c.motivo && <p className="meta">Motivo: {c.motivo}</p>}
+                          </div>
+                          {v.status === "aberta" && c.status === "pendente" && (
+                            <div className="linha">
+                              <input
+                                className="campo-motivo"
+                                placeholder="Motivo da recusa (opcional)"
+                                maxLength={500}
+                                value={motivoRecusa[c.id] ?? ""}
+                                onChange={(e) => setMotivoRecusa((m) => ({ ...m, [c.id]: e.target.value }))}
+                                aria-label={`Motivo da recusa para ${c.characterNome}`}
+                              />
+                              <button disabled={ocupado === `dec-${c.id}`} onClick={() => void decidir(v.id, c.id, "aceitar")}>
+                                {ocupado === `dec-${c.id}` ? "…" : "Aceitar"}
+                              </button>
+                              <button className="secundario" disabled={ocupado === `dec-${c.id}`} onClick={() => void decidir(v.id, c.id, "recusar")}>
+                                Recusar
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {v.status === "aberta" && pendentes.length === 0 && cands.length === 0 && (
+                  <p className="meta">Nenhuma candidatura ainda.</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -22,6 +22,7 @@ export type NomeIconeInterface =
   | "convites"
   | "orgaos"
   | "territorio"
+  | "trabalho"
   | "vazio-lista"
   | "vazio-busca";
 
@@ -164,6 +165,14 @@ const desenhos: Record<NomeIconeInterface, ReactNode> = {
     <>
       <path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z" />
       <circle cx="12" cy="10" r="2.5" />
+    </>
+  ),
+  trabalho: (
+    <>
+      <rect x="3" y="7.5" width="18" height="12.5" rx="1.5" />
+      <path d="M9 7.5V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5v2" />
+      <path d="M3 12.5h18" />
+      <path d="M12 10.5v4M10 12.5h4" />
     </>
   ),
   // Estados vazios (Issue #236) — decorativos, aria-hidden via componente.
