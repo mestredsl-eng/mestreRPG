@@ -16,6 +16,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { personagemDoUsuario } from "../lib/civil-organs.js";
+import { mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
   ErroProcedimento, abrirPedidoNaTx, anularPedidoNaTx, cancelarPedidoNaTx,
   decidirPedidoNaTx, ehRequerente, funcionarioDaProcedimento, obterPedido,
@@ -205,8 +206,10 @@ procedimentosRouter.get("/pedidos", requirePapel("mestre", "jogador", "espectado
       const [orgao] = db.select({ id: publicOrgans.id }).from(publicOrgans)
         .where(and(eq(publicOrgans.id, organId), eq(publicOrgans.campaignId, cid))).limit(1).all();
       if (!orgao) return erro(res, 404, "orgao_inexistente");
-      // cargos ativos do usuário neste órgão (membership ativa)
-      const cargosRows = db.select({ cargo: orgMembers.cargo }).from(orgMembers)
+      // cargos ativos do usuário neste órgão (membership ativa) —
+      // F5b-B: mandato de mundo vencido não enxerga a fila do órgão.
+      // Leitura em tx curta para ter mundoAgoraNaTx (relógio de mundo).
+      const cargosRows = db.transaction((tx) => tx.select({ cargo: orgMembers.cargo }).from(orgMembers)
         .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
         .where(and(
           eq(orgMembers.campaignId, cid),
@@ -215,7 +218,8 @@ procedimentosRouter.get("/pedidos", requirePapel("mestre", "jogador", "espectado
           isNotNull(orgMembers.membershipId),
           eq(memberships.userId, userId(req)),
           eq(memberships.status, "ativo"),
-        )).all();
+          mandatoVigenteSql(mundoAgoraNaTx(tx, cid)),
+        )).all());
       const cargosUser = new Set(
         cargosRows.map((r) => r.cargo).filter((c): c is string => typeof c === "string"),
       );
@@ -308,7 +312,7 @@ procedimentosRouter.post("/pedidos/:pedidoId/triagem", requirePapel("mestre", "j
   if (!autorizadoFuncionario(req, cid, pedido)) return erro(res, 403, "sem_permissao");
   const parsed = triagemSchema.safeParse(req.body);
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
-  const depois = db.transaction((tx) => triagemPedidoNaTx(tx, cid, pedido.id, userId(req), parsed.data.acao));
+  const depois = db.transaction((tx) => triagemPedidoNaTx(tx, cid, pedido.id, userId(req), parsed.data.acao, isMestre(req)));
   res.json({ pedido: pedidoDetalheJson(depois) });
 }));
 
@@ -317,7 +321,7 @@ procedimentosRouter.post("/pedidos/:pedidoId/decidir", requirePapel("mestre", "j
   if (!autorizadoFuncionario(req, cid, pedido)) return erro(res, 403, "sem_permissao");
   const parsed = decidirSchema.safeParse(req.body);
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
-  const depois = db.transaction((tx) => decidirPedidoNaTx(tx, cid, pedido.id, userId(req), parsed.data));
+  const depois = db.transaction((tx) => decidirPedidoNaTx(tx, cid, pedido.id, userId(req), parsed.data, isMestre(req)));
   res.json({ pedido: pedidoDetalheJson(depois) });
 }));
 

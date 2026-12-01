@@ -260,10 +260,14 @@ export function orgaoSnapshot(o: {
 export function mandatoSnapshot(m: {
   cargo: string; membershipId: string | null;
   status: string; inicio: Date; fim: Date | null;
+  mandatoInicioMundoMs?: number | null; mandatoFimMundoMs?: number | null;
 }) {
   return {
     cargo: m.cargo, membershipId: m.membershipId,
     status: m.status, inicio: m.inicio, fim: m.fim,
+    // F5b-B: par de mundo no snapshot — ms de mundo, nunca wall-clock.
+    mandatoInicioMundoMs: m.mandatoInicioMundoMs ?? null,
+    mandatoFimMundoMs: m.mandatoFimMundoMs ?? null,
   };
 }
 
@@ -340,6 +344,10 @@ export const membroCreateSchema = z.object({
   // 'prefeito ' são o mesmo cargo p/ os índices semânticos.
   cargo: z.string().trim().min(1).max(100).toLowerCase(),
   inicio: z.number().int().positive().optional(), // epoch-ms; default agora
+  // F5b-B (#411, adendo TG relógio `7298478019`): duração do mandato em
+  // DIAS DE MUNDO — o par (inicio,fim) em ms de mundo é computado na tx
+  // a partir de mundoAgoraNaTx; ausente → NULL/NULL (sem recorte).
+  mandatoDias: z.number().int().positive().max(1_000_000).optional(),
 });
 
 export const sucessaoSchema = z.object({
@@ -351,4 +359,7 @@ export const sucessaoSchema = z.object({
   // não o genérico dados_invalidos).
   substituiMembroId: z.string().nullish(),
   motivo: z.string().max(500).optional(),
+  // F5b-B: novo mandato do sucessor pode nascer com recorte de mundo
+  // (mesma semântica do /membros — não herda o do extinto).
+  mandatoDias: z.number().int().positive().max(1_000_000).optional(),
 }).strict(); // Dono 7261812009: campo desconhecido → 400, nunca strip silencioso

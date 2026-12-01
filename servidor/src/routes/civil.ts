@@ -15,6 +15,7 @@ import {
   civilCompleto, civilCreateSchema, civilPatchMestreSchema, civilPatchTitularSchema,
   civilPublico, personagemDoUsuario, personagemDoUsuarioNaTx, registrarEventoCivil,
 } from "../lib/civil-organs.js";
+import { mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const civilRouter = Router({ mergeParams: true });
@@ -273,13 +274,16 @@ civilRouter.get("/eventos", requirePapel("mestre", "jogador"), (req, res) => {
     // vínculo ativo no órgão; characterId exige ser o próprio titular.
     // Um parâmetro inválido já nega (AND entre escopos).
     if (organId) {
-      const [vinculo] = db.select({ id: orgMembers.id }).from(orgMembers)
+      // F5b-B: mandato de mundo vencido não autoriza escopo de órgão —
+      // tx de leitura para mundoAgoraNaTx (mesmo relógio das mutações).
+      const vinculo = db.transaction((tx) => tx.select({ id: orgMembers.id }).from(orgMembers)
         .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
         .where(and(
           eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
           eq(orgMembers.status, "ativo"), eq(memberships.userId, req.usuario!.id),
           eq(memberships.status, "ativo"),
-        )).limit(1).all();
+          mandatoVigenteSql(mundoAgoraNaTx(tx, cid)),
+        )).limit(1).all()[0]);
       if (!vinculo) return erro(res, 404, "escopo_invalido");
     }
     if (characterId) {

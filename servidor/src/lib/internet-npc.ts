@@ -32,6 +32,7 @@ import {
   orgMembers, publicOrgans,
 } from "../db/schema.js";
 import { ehJornalistaD8NaTx } from "./jornalista.js";
+import { mandatoVigenteSql, mundoAgoraNaTx } from "./relogio-mundo.js";
 import { resolverFontePublicaNaTx, type FonteTipada } from "./internet-fontes.js";
 import type { Tx } from "./titularidade.js";
 
@@ -91,12 +92,14 @@ function formatoInvalido(corpo: string): string | null {
 }
 
 /** Vínculos oficiais efetivos do NPC na campanha (NaTx — mandato
- *  vigente: status='ativo' + fim nulo/futuro + cargo efetivo —
- *  vice/substituto são reservas, não porta-voz). */
+ *  vigente: status='ativo' + fim wall-clock nulo/futuro + mandato de
+ *  MUNDO vigente F5b-B + cargo efetivo — vice/substituto são reservas,
+ *  não porta-voz). ÚNICO gate fail-closed de ofício do NPC. */
 export function vinculosOficiaisAtivosNaTx(
   tx: Tx, cid: string, characterId: string,
 ): { organId: string; cargo: string }[] {
   const agora = new Date();
+  const mundo = mundoAgoraNaTx(tx, cid);
   const rows = tx.select({ organId: orgMembers.organId, cargo: orgMembers.cargo })
     .from(orgMembers)
     .where(and(
@@ -104,6 +107,7 @@ export function vinculosOficiaisAtivosNaTx(
       eq(orgMembers.characterId, characterId),
       eq(orgMembers.status, "ativo"),
       or(isNull(orgMembers.fim), gt(orgMembers.fim, agora)),
+      mandatoVigenteSql(mundo),
     )).all();
   return rows.filter((r) => r.cargo !== "vice" && r.cargo !== "substituto");
 }
