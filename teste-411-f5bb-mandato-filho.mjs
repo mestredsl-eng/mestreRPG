@@ -32,7 +32,7 @@ try {
   const proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO);
-  const { campId, cookieMestre, jogadores } = c;
+  const { campId, cookieMestre, jogadores, adminId } = c;
   const j1 = jogadores.jogador1, j2 = jogadores.jogador2;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
@@ -94,7 +94,9 @@ try {
     const chF = await novaPessoa("Func Vencido F5bB");
     const memF = (await R("POST", `/orgaos/${orgaoFB}/membros`, { cookie: cookieMestre, body: { characterId: chF, membershipId: j1.membershipId, cargo: "atendente" } })).json?.membro?.id;
     const chN = await novaPessoa("NPC FB F5bB", true);
-    await R("POST", `/orgaos/${orgaoFB}/membros`, { cookie: cookieMestre, body: { characterId: chN, cargo: "atendente" } });
+    // cargo distinto: índice parcial 1-ativo-por-cargo — "atendente" já
+    // ocupado por memF; npcDesignadoNaTx não filtra por cargo (PAI #464)
+    await R("POST", `/orgaos/${orgaoFB}/membros`, { cookie: cookieMestre, body: { characterId: chN, cargo: "npc" } });
     // procedimento nesse órgão
     const procFB = (await R("POST", "/procedures", { cookie: cookieMestre, body: {
       organId: orgaoFB, nome: "Proc FB F5bB", tipo: "certidao",
@@ -209,10 +211,31 @@ try {
     const campB = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Camp F5bB SemRelogio" } });
     const campBId = campB.json?.campanha?.id;
     if (campBId) {
+      // memberships de j1/j2 na campanha B (criarCenario só seeda a A) —
+      // sem isso requirePapel nega tudo e org_members aponta p/ membership
+      // de outra campanha (PAI #464, padrão teste-base.mjs:235)
+      const membB1 = crypto.randomUUID(), membB2 = crypto.randomUUID();
+      { const db = abrirDb(BANCO); const ag = Date.now();
+        for (const [mid, uid] of [[membB1, j1.id], [membB2, j2.id]]) {
+          db.prepare("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)")
+            .run(mid, campBId, uid, ag, ag, ag);
+        }
+        db.close(); }
+      // ficha publicada na campanha B — POST /characters exige template
+      // (campB fresca não herda a da campanha A)
+      const tplB = crypto.randomUUID(), verB = crypto.randomUUID();
+      { const db = abrirDb(BANCO); const ag = Date.now();
+        const estruturaB = JSON.stringify({ versao: 1, secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [{ id: "for", label: "FOR", tipo: "inteiro", semantico: "atributo" }] }], pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} } });
+        db.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,1,?,?)")
+          .run(tplB, campBId, "Ficha B", null, adminId ?? null, ag, ag);
+        db.prepare("insert into sheet_versions (id,template_id,version,structure,published_at,created_at) values (?,?,1,?,?,?)")
+          .run(verB, tplB, estruturaB, ag, ag);
+        db.prepare("update sheet_templates set current_version_id=? where id=?").run(verB, tplB);
+        db.close(); }
       const RB = (m, p, o = {}) => req(BASE, m, `/campaigns/${campBId}${p}`, o);
       const orgB = (await RB("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Orgao SemRelogio", tipo: "outro", sigla: "OSR" } })).json?.orgao?.id;
       const chB = (await RB("POST", "/characters", { cookie: j1.cookie, body: { name: "Func SemRelogio" } })).json?.personagem?.id;
-      const memB = (await RB("POST", `/orgaos/${orgB}/membros`, { cookie: cookieMestre, body: { characterId: chB, membershipId: j1.membershipId, cargo: "atendente" } })).json?.membro?.id;
+      const memB = (await RB("POST", `/orgaos/${orgB}/membros`, { cookie: cookieMestre, body: { characterId: chB, membershipId: membB1, cargo: "atendente" } })).json?.membro?.id;
       const procB = (await RB("POST", "/procedures", { cookie: cookieMestre, body: {
         organId: orgB, nome: "Proc SR F5bB", tipo: "certidao",
         requisitos: [{ campo: "nomeCivil", rotulo: "Nome" }], taxaCents: 0, prazoDias: 5, status: "ativo",
@@ -227,8 +250,11 @@ try {
       } catch { setou = false; }
       t("V5 setup: mandato fim=1ms em campanha sem relógio (0069)", setou, `col=${temColMandato}`);
       if (procB && setou) {
-        const chReqB = (await RB("POST", "/characters", { cookie: j2.cookie, body: { name: "Req SR" } })).json?.personagem?.id;
+        const rChB = await RB("POST", "/characters", { cookie: j2.cookie, body: { name: "Req SR" } });
+        const chReqB = rChB.json?.personagem?.id;
+        if (!chReqB) console.log("  [debug V5] char j2:", rChB.status, JSON.stringify(rChB.json).slice(0, 250));
         r = await RB("POST", `/procedures/${procB}/pedidos`, { cookie: j2.cookie, body: { characterId: chReqB, dados: { nomeCivil: "Req SR" } } });
+        if (r.status >= 400) console.log("  [debug V5] pedido:", r.status, JSON.stringify(r.json).slice(0, 200), "chReqB=", chReqB);
         const pB = r.json?.pedido?.id ?? r.json?.request?.id ?? r.json?.id;
         r = await RB("POST", `/pedidos/${pB}/triagem`, { cookie: j1.cookie, body: { acao: "aceitar" } });
         t("V5 mundo=0 → mandato fim=1ms segue vigente (triagem 2xx)", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
