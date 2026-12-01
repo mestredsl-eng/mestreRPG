@@ -35,6 +35,10 @@ const entrar = (s, sessionId) => emitirCb(s, "mesa:entrar", { sessionId });
 const q1 = (sql, ...a) => { try { const db = abrirDb(BANCO); const r = db.prepare(sql).get(...a); db.close(); return r; } catch { return undefined; } };
 const qa = (sql, ...a) => { try { const db = abrirDb(BANCO); const r = db.prepare(sql).all(...a); db.close(); return r; } catch { return []; } };
 const qn = (sql, ...a) => q1(sql, ...a)?.n ?? 0;
+// N3 whitelist: POST /characters cria 'rascunho' — fixtures de cenário
+// precisam 'aprovada' p/ pedidos de deslocamento (aprovação por SQL,
+// mesmo padrão do vetor NAV-29 que testa o próprio rascunho)
+const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where campaign_id=?").run(campId); db.close(); };
 
 const DIR = dirTeste("nav-filho");
 const BANCO = join(DIR, "banco", "mestre-rpg.db");
@@ -83,6 +87,7 @@ try {
     db.close(); }
   const cookieEsp = sessao(BANCO, uidEsp);
   t("seeds", !!(terr && orgPol && charJ1 && charJ2 && charNpc && veicProprio));
+  await aprovarTodos();
 
   // ---------- Bloco A — CRUD lugares ----------
   sec("A — CRUD de lugares (NAV-01/02/04/19/20)");
@@ -239,6 +244,7 @@ try {
   }
 
   // ---------- Bloco B — localização / fixação ----------
+  await aprovarTodos();
   sec("B — localização e fixação (NAV-05/15/21)");
   // J tenta deslocar sem local fixado → 409 localizacao_nao_fixada
   r = await R("POST", `/personagens/${charJ1}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugPraca } });
@@ -271,6 +277,7 @@ try {
   t("NAV-15 mestre lê local de J2 → 200", r.status === 200, String(r.status));
 
   // ---------- Bloco C — deslocamentos ----------
+  await aprovarTodos();
   sec("C — deslocamentos (NAV-03/06/07/08/11/12/13/14/16)");
   // novo lugar público destino
   r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Terminal NAV", territoryId: terr, acesso: "livre" } });
@@ -347,6 +354,7 @@ try {
   t("NAV-16 espectador deslocamento → 403", r.status === 403, String(r.status));
 
   // ---------- Bloco D — decisão e conclusão ----------
+  await aprovarTodos();
   sec("D — decisão e conclusão (NAV-09/10/17/18)");
   // ciclo feliz com d1 (caminhada de J1, pendente)
   // J tenta decidir → 403/404
@@ -494,6 +502,7 @@ try {
   // envia pool/outcome); NPC motorista segue a mesma regra com
   // competências reais; replay não duplica decisão; veículo alheio
   // segue bloqueado (NAV-13). Sem perícia/motor paralelo.
+  await aprovarTodos();
   sec("F — Condução (NAV-27)");
   {
     // helper: cria char + veículo próprio + lugar destino dedicado
@@ -506,6 +515,7 @@ try {
           .run(vid, ch, campId, `Veiculo ${nome}`, "carro", "propriedade", "{}", agora, agora);
         db.close(); }
       await R("POST", `/personagens/${ch}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+      { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(ch); db.close(); }
       return { ch, vid };
     };
     const cond = await novoMotorista("Condutor Humano", j1.cookie);
@@ -594,6 +604,7 @@ try {
   // N1 veículo mutável / N3 whitelist status / N4 requestId / N5 máquina
   // condução / N6 zero socket / N7 lugar arquivado mid-flight /
   // N9 paginação / N10 NPC condutor. TDD: endpoints novos → 404 baseline.
+  await aprovarTodos();
   sec("G — rev3.1 condução estado + elegibilidade (NAV-28…34)");
   {
     // fixtures: motorista com veículo + pedido veicular de risco
