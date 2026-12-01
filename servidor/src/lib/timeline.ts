@@ -55,6 +55,16 @@ const NAV_EVENTOS_PUBLICOS = new Set([
   "deslocamento.conducao_vincular",
 ]);
 
+/** F6 fiscal (#411, contrato v2 + adjudicação TG 7323963279 §3):
+ *  gestão fiscal (tributo/orçamento/competência/despesa) é ATO
+ *  PÚBLICO por natureza — transparência de quem opera o erário.
+ *  fiscal.cobranca_* NUNCA emite evento civil (só audit_logs) — se um
+ *  dia entrar, cai fora da allowlist → 'restrita' fail-closed. */
+const FISCAL_EVENTOS_PUBLICOS = new Set([
+  "fiscal.tributo_criar", "fiscal.orcamento_criar", "fiscal.orcamento_encerrar",
+  "fiscal.competencia_alterar", "fiscal.despesa", "fiscal.despesa_estornar",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -81,6 +91,12 @@ export function classificarEventoCivil(e: {
   // allowlist — verbo novo/desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("lugar.") || e.acao.startsWith("deslocamento.")) {
     return { statusCanonico: "confirmado", visibilidade: NAV_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // F6 fiscal fail-closed: gestão pública por allowlist; qualquer
+  // verbo fiscal.* fora dela (incl. futuros fiscal.cobranca_*) →
+  // 'restrita'.
+  if (e.acao.startsWith("fiscal.")) {
+    return { statusCanonico: "confirmado", visibilidade: FISCAL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

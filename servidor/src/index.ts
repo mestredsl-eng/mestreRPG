@@ -45,6 +45,7 @@ import { diretorioRouter } from "./routes/diretorio.js";
 import { historiaRouter } from "./routes/historia.js";
 import { procedimentosRouter } from "./routes/procedimentos.js";
 import { navRouter } from "./routes/nav.js";
+import { fiscalRouter } from "./routes/fiscal.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -167,6 +168,9 @@ app.use("/api/campaigns/:campaignId", historiaRouter);
 app.use("/api/campaigns/:campaignId", procedimentosRouter);
 // NAV 2b/13b (#411): lugares + deslocamentos + condução (rev3.1)
 app.use("/api/campaigns/:campaignId", navRouter);
+// F6 fiscal (#411, GO 7323345937): erário, tributos, cobranças,
+// orçamento, competência — migration 0071
+app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

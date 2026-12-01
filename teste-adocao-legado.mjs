@@ -296,13 +296,16 @@ try {
       },
     });
 
-    // Normalização: remove colunas novas do rebuild 0036 (shop_id) e
-    // da migration 0065 F6a (company_id) e ordena chaves — comparação
+    // Normalização: remove colunas novas do rebuild 0036 (shop_id),
+    // da migration 0065 F6a (company_id) e da 0071 fiscal
+    // (territory_id, estorno_de) e ordena chaves — comparação
     // exata dos campos legados.
     const norm = (row) => {
       const r = { ...row };
       delete r.shop_id;
       delete r.company_id;
+      delete r.territory_id;
+      delete r.estorno_de;
       return JSON.stringify(r, Object.keys(r).sort());
     };
     const BASE109 = {};

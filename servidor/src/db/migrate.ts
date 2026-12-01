@@ -109,6 +109,41 @@ const ESTADOS_SEM_BACKUP_VAZIO = new Set([
   "bootstrap-interrompido",
 ]);
 
+// ---------- F6 0071 (GO Dono 7323345937 §1): preflight de titularidade ----------
+// O rebuild de financial_accounts adiciona CHECK de exatamente-um-
+// titular entre character_id|shop_id|company_id|territory_id. Antes
+// de rodar, auditamos read-only: qualquer conta legada com 0 ou 2+
+// titulares aborta a migração com evidência — NUNCA normaliza nem
+// descarta histórico silenciosamente (fail-closed, backup já existe).
+// Só roda quando territory_id ainda não existe (estado pré-0071);
+// depois do CHECK aplicado o invariante é garantido pelo banco.
+function auditarTitularesContasPre0071(sqlite: Database.Database): void {
+  const tem = sqlite.prepare(
+    "select name from sqlite_master where type='table' and name='financial_accounts'",
+  ).get();
+  if (!tem) return;
+  const cols = new Set(
+    (sqlite.prepare("pragma table_info(financial_accounts)").all() as { name: string }[]).map((c) => c.name),
+  );
+  if (cols.has("territory_id")) return; // 0071 já aplicada — CHECK vigente
+  const titulares = ["character_id", "shop_id", "company_id"].filter((c) => cols.has(c));
+  if (!titulares.length) return;
+  const soma = titulares.map((c) => `(${c} IS NOT NULL)`).join("+");
+  const total = (sqlite.prepare("select count(*) as c from financial_accounts").get() as { c: number }).c;
+  const invalidas = sqlite.prepare(
+    `select id, campaign_id, name from financial_accounts where (${soma}) != 1`,
+  ).all() as { id: string; campaign_id: string; name: string }[];
+  if (invalidas.length) {
+    console.error(
+      `[db] PREFLIGHT 0071 FALHOU: ${invalidas.length}/${total} conta(s) ` +
+      `financial_accounts com zero ou múltiplos titulares — migration NÃO aplicada. ` +
+      `IDs: ${invalidas.slice(0, 20).map((r) => r.id).join(",")}`,
+    );
+    process.exit(1);
+  }
+  console.log(`[db] preflight 0071: ${total} contas auditadas, 0 anomalias de titularidade`);
+}
+
 const classe = classificarBanco(CAMINHOS.banco);
 let precisaBackup = false;
 if (classe === "pendente" || classe === "parcial" || classe === "indeterminado") {
@@ -276,6 +311,7 @@ const db = getDb();
 // Desligamos na conexão antes do migrate e religamos + verificamos
 // integridade referencial depois — fail-closed.
 const sqlite = db.$client;
+auditarTitularesContasPre0071(sqlite);
 sqlite.pragma("foreign_keys = OFF");
 try {
   migrate(db, { migrationsFolder });
