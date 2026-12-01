@@ -35,10 +35,6 @@ const entrar = (s, sessionId) => emitirCb(s, "mesa:entrar", { sessionId });
 const q1 = (sql, ...a) => { try { const db = abrirDb(BANCO); const r = db.prepare(sql).get(...a); db.close(); return r; } catch { return undefined; } };
 const qa = (sql, ...a) => { try { const db = abrirDb(BANCO); const r = db.prepare(sql).all(...a); db.close(); return r; } catch { return []; } };
 const qn = (sql, ...a) => q1(sql, ...a)?.n ?? 0;
-// N3 whitelist: POST /characters cria 'rascunho' — fixtures de cenário
-// precisam 'aprovada' p/ pedidos de deslocamento (aprovação por SQL,
-// mesmo padrão do vetor NAV-29 que testa o próprio rascunho)
-const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where campaign_id=?").run(campId); db.close(); };
 
 const DIR = dirTeste("nav-filho");
 const BANCO = join(DIR, "banco", "mestre-rpg.db");
@@ -54,6 +50,11 @@ try {
   const { campId, cookieMestre, jogadores, adminId } = c;
   const j1 = jogadores.jogador1, j2 = jogadores.jogador2;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+// N3 whitelist: POST /characters cria 'rascunho' — fixtures de cenário
+// precisam 'aprovada' p/ pedidos de deslocamento (aprovação por SQL,
+// mesmo padrão do vetor NAV-29 que testa o próprio rascunho)
+const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where campaign_id=?").run(campId); db.close(); };
+
   // contrato rev2: TODAS as rotas sob /campaigns/:cid/
 
   // ---------- fixtures F1–F4 reutilizadas ----------
