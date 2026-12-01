@@ -141,7 +141,9 @@ try {
   // rev3 canônico: `acesso` ∈ livre|condicionado|restrito; `parentId`
   // self-ref p/ hierarquia; `data.acessoRegra` é texto PÚBLICO;
   // `data` restante é mestre-only.
-  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Bar Privado NAV", acesso: "condicionado", data: { acessoRegra: "somente maiores de 18h", notas: "código da senha: 7741" } } });
+  // rev3.1 N2 (`7299170814`): `acessoRegra` saiu de `data` → coluna
+  // dedicada `acesso_regra` (pública por natureza); `data` 100% mestre-only.
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Bar Privado NAV", acesso: "condicionado", acessoRegra: "somente maiores de 18h", data: { notas: "código da senha: 7741" } } });
   const lugBar = ids(r, "lugar", "place");
   t("bar privado criado", !!lugBar, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "residencia", nome: "Casa Restrita NAV", acesso: "restrito" } });
@@ -170,10 +172,19 @@ try {
     const dj = await R("GET", `/lugares/${lugBar}`, { cookie: j1.cookie });
     const blob = JSON.stringify(dj.json ?? {});
     t("NAV-26 acesso=condicionado exposto", /"acesso"\s*:\s*"condicionado"/.test(blob), blob.slice(0, 200));
-    t("NAV-26 acessoRegra pública presente", blob.includes("somente maiores de 18h"), blob.slice(0, 200));
-    t("NAV-26 data interno NÃO vaza (senha/notas)", !blob.includes("7741") && !blob.includes("esconderijo"), blob.slice(0, 200));
+    t("NAV-26 acessoRegra pública presente (coluna dedicada)", /"acesso_?[Rr]egra"\s*:\s*"somente maiores de 18h"/.test(blob), blob.slice(0, 200));
+    t("NAV-26 data interno NÃO vaza (senha/notas)", !blob.includes("7741") && !blob.includes("notas"), blob.slice(0, 200));
     const dm = await R("GET", `/lugares/${lugBar}`, { cookie: cookieMestre });
     t("NAV-26 mestre vê data interno", JSON.stringify(dm.json ?? {}).includes("7741"), JSON.stringify(dm.json).slice(0, 160));
+  }
+  // N2: invariantes da coluna dedicada
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Condicionado Sem Regra NAV", acesso: "condicionado" } });
+  t("NAV-26/N2 condicionado sem acessoRegra → 400", r.status === 400, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+  r = await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Livre Com Regra NAV", acesso: "livre", acessoRegra: "regra indevida" } });
+  {
+    const blobR = JSON.stringify(r.json ?? {});
+    t("NAV-26/N2 livre+acessoRegra → 400 ou regra não persistida",
+      r.status === 400 || (r.status < 300 && !blobR.includes("regra indevida")), `${r.status} ${blobR.slice(0, 140)}`);
   }
 
   // NAV-25 hierarquia: parentId inválido/ciclo/cross-campaign → 400
@@ -543,6 +554,183 @@ try {
     // F6 — veículo alheio segue bloqueado mesmo com contexto de risco
     r = await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugEstrada ?? lugTerminal, modo: "veiculo_proprio", vehicleId: veicAlheio, contexto: { risco: "alto" } } });
     t("NAV-27 veículo alheio + risco → segue 403/404", [403, 404].includes(r.status), String(r.status));
+  }
+
+  // ---------- Bloco G — rev3.1 adendo INTER (NAV-28…34, TG 7299170814) ----------
+  // N1 veículo mutável / N3 whitelist status / N4 requestId / N5 máquina
+  // condução / N6 zero socket / N7 lugar arquivado mid-flight /
+  // N9 paginação / N10 NPC condutor. TDD: endpoints novos → 404 baseline.
+  sec("G — rev3.1 condução estado + elegibilidade (NAV-28…34)");
+  {
+    // fixtures: motorista com veículo + pedido veicular de risco
+    const mkCondutor = async (nome) => {
+      const ch = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: nome } })).json?.personagem?.id;
+      const vid = crypto.randomUUID(); const agora = Date.now();
+      { const db = abrirDb(BANCO);
+        db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+          .run(vid, ch, campId, `V ${nome}`, "carro", "propriedade", "{}", agora, agora);
+        db.close(); }
+      await R("POST", `/personagens/${ch}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+      return { ch, vid };
+    };
+    const c28 = await mkCondutor("Condutor NAV28");
+    const lugG = (await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "estrada", nome: "Estrada G NAV", territoryId: terr, acesso: "livre" } })).json?.lugar?.id;
+    let dG = null;
+    if (c28?.ch && lugG) {
+      // limpa pendente anterior do char e cria pedido de risco
+      const pend = q1("select id from travel_requests where campaign_id=? and character_id=? and status in ('pendente','autorizado','em_andamento') order by created_at desc limit 1", campId, c28.ch);
+      if (pend) await R("POST", `/deslocamentos/${pend.id}/cancelar`, { cookie: cookieMestre }).catch(() => {});
+      r = await R("POST", `/personagens/${c28.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "veiculo_proprio", vehicleId: c28.vid, contexto: { risco: "alto" } } });
+      dG = ids(r, "deslocamento", "travelRequest", "request");
+    }
+    t("NAV-28..34 pedido veicular de risco criado", !!dG, `status=${r.status}`);
+
+    // NAV-31/N5 — máquina conducao_estado: exigir → vincular → transições inválidas
+    if (dG) {
+      // exigir como mestre
+      r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31 exigir condução (mestre) → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      // exigir de novo → estado já exigida_pendente (409 ou replay — registrar)
+      r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31 exigir duplicado → 409/replay determinístico", [200, 409].includes(r.status), String(r.status));
+      // jogador NÃO exige
+      r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: j1.cookie, body: {} });
+      t("NAV-31 jogador exige → 403/404", [403, 404].includes(r.status), String(r.status));
+      // vincular sem teste → 4xx; com teste inexistente → 404/4xx
+      r = await R("POST", `/deslocamentos/${dG}/conducao/vincular`, { cookie: j1.cookie, body: {} });
+      t("NAV-31 vincular sem testeId → 4xx", r.status >= 400 && r.status < 500, String(r.status));
+      r = await R("POST", `/deslocamentos/${dG}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: "teste-inexistente" } });
+      t("NAV-31 vincular teste inexistente → 404/4xx", r.status >= 400 && r.status < 500, String(r.status));
+      // revogar limpa testeConducaoId (após exigir)
+      r = await R("POST", `/deslocamentos/${dG}/conducao/revogar`, { cookie: cookieMestre, body: {} });
+      t("NAV-31 revogar exigência → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      // exigir após pedido terminal → 409 (cria pedido novo e conclui? simplificado:
+      // cancelar pedido e tentar exigir → 409)
+      await R("POST", `/deslocamentos/${dG}/cancelar`, { cookie: cookieMestre }).catch(() => {});
+      r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31 exigir em pedido terminal → 409", r.status === 409, String(r.status));
+    }
+
+    // NAV-28/N1 — mutação do veículo entre vínculo e consumo → 409
+    // (vetor completo exige teste real do motor; aqui os gates estruturais:
+    //  vínculo rejeita veículo de outro dono / deletado)
+    if (c28?.ch && lugG) {
+      const pend2 = q1("select id from travel_requests where campaign_id=? and character_id=? and status in ('pendente','autorizado','em_andamento') order by created_at desc limit 1", campId, c28.ch);
+      if (pend2) {
+        r = await R("POST", `/deslocamentos/${pend2.id}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+        // vincula teste alheio/inválido → deve falhar
+        r = await R("POST", `/deslocamentos/${pend2.id}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: "qualquer" } });
+        t("NAV-28 vínculo inválido → 4xx (fail-closed)", r.status >= 400 && r.status < 500, String(r.status));
+      }
+    }
+
+    // NAV-29/N3 — whitelist de status do personagem na criação
+    {
+      const chRasc = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Rascunho NAV29" } })).json?.personagem?.id;
+      if (chRasc) {
+        await R("POST", `/personagens/${chRasc}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        r = await R("POST", `/personagens/${chRasc}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG ?? lugTerminal, modo: "caminhada" } });
+        t("NAV-29/N3 personagem rascunho → 403 personagem_inapto", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+        // bloqueada mid-flight: aprova via SQL, cria pedido, bloqueia, consome
+        { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(chRasc); db.close(); }
+        r = await R("POST", `/personagens/${chRasc}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG ?? lugTerminal, modo: "caminhada" } });
+        const d29 = ids(r, "deslocamento", "travelRequest", "request");
+        if (d29) {
+          await R("POST", `/deslocamentos/${d29}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
+          { const db = abrirDb(BANCO); db.prepare("update characters set status='bloqueada' where id=?").run(chRasc); db.close(); }
+          r = await R("POST", `/deslocamentos/${d29}/concluir`, { cookie: cookieMestre, body: {} });
+          t("NAV-29/N3 bloqueio mid-flight → 409 personagem_inapto", r.status === 409, String(r.status));
+          { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(chRasc); db.close(); }
+        } else t("NAV-29/N3 pedido de personagem aprovado criado", false, `status=${r.status}`);
+      }
+    }
+
+    // NAV-30/N4 — requestId + payloadHash na criação
+    {
+      const ch30 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Idempotente NAV30" } })).json?.personagem?.id;
+      if (ch30 && lugG) {
+        await R("POST", `/personagens/${ch30}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        const body30 = { toPlaceId: lugG, modo: "caminhada", requestId: "nav30-req-1" };
+        r = await R("POST", `/personagens/${ch30}/deslocamento`, { cookie: j1.cookie, body: body30 });
+        const dA = ids(r, "deslocamento", "travelRequest", "request");
+        const sA = r.status;
+        r = await R("POST", `/personagens/${ch30}/deslocamento`, { cookie: j1.cookie, body: body30 });
+        const dB = ids(r, "deslocamento", "travelRequest", "request");
+        t("NAV-30/N4 retry idêntico → 200 mesmo id", (r.status === 200 || sA === 200) && dA === dB, `${sA}→${r.status} ${dA} vs ${dB}`);
+        r = await R("POST", `/personagens/${ch30}/deslocamento`, { cookie: j1.cookie, body: { ...body30, toPlaceId: lugTerminal } });
+        t("NAV-30/N4 requestId divergente → 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      }
+    }
+
+    // NAV-32/N6 — zero eventos socket de mundo no MVP (prova negativa real):
+    // espectador escuta TODOS os eventos enquanto mestre cria lugar e
+    // deslocamento; nenhum payload pode conter campos dessas entidades.
+    {
+      const { io: ioClient } = await import("socket.io-client");
+      const token = decodeURIComponent(cookieEsp.split("=")[1]);
+      const eventos = [];
+      const sock = ioClient(BASE, {
+        path: "/socket.io", transports: ["websocket"], reconnection: false,
+        extraHeaders: { cookie: `mestre_rpg_session=${encodeURIComponent(token)}` },
+      });
+      sock.onAny((ev, ...args) => eventos.push({ ev, args }));
+      await new Promise((res, rej) => { sock.once("connect", res); sock.once("connect_error", rej); setTimeout(res, 4000); });
+      // ações que, se emitidas, vazariam dados de mundo
+      await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Lugar SocketProbe", acesso: "livre" } });
+      if (charJ1 && lugG) {
+        const pend = q1("select id from travel_requests where campaign_id=? and character_id=? and status in ('pendente','autorizado','em_andamento') limit 1", campId, charJ1);
+        if (pend) await R("POST", `/deslocamentos/${pend.id}/cancelar`, { cookie: cookieMestre }).catch(() => {});
+        await R("POST", `/personagens/${charJ1}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        await R("POST", `/personagens/${charJ1}/deslocamento`, { cookie: cookieMestre, body: { toPlaceId: lugG ?? lugTerminal, modo: "caminhada" } });
+      }
+      await new Promise((res) => setTimeout(res, 1200));
+      sock.close();
+      const blob = JSON.stringify(eventos);
+      const vazou = /world_place|travel_request|deslocamento|lugar|toPlaceId|currentPlace|conducao_estado/i.test(blob);
+      t("NAV-32/N6 espectador não recebe evento de lugar/deslocamento", !vazou, `eventos=${eventos.length} ${blob.slice(0, 200)}`);
+    }
+
+    // NAV-33/N7 — arquivar destino mid-flight
+    {
+      const ch33 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Viajante NAV33" } })).json?.personagem?.id;
+      if (ch33) {
+        const lugArq = (await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Lugar NAV33", acesso: "livre" } })).json?.lugar?.id;
+        await R("POST", `/personagens/${ch33}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        r = await R("POST", `/personagens/${ch33}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugArq, modo: "caminhada" } });
+        const d33 = ids(r, "deslocamento", "travelRequest", "request");
+        if (d33 && lugArq) {
+          await R("POST", `/deslocamentos/${d33}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
+          await R("POST", `/lugares/${lugArq}/arquivar`, { cookie: cookieMestre, body: {} });
+          r = await R("POST", `/deslocamentos/${d33}/concluir`, { cookie: cookieMestre, body: {} });
+          t("NAV-33/N7 concluir c/ destino arquivado mid-flight → permitido", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+          r = await R("POST", `/personagens/${ch33}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugArq, modo: "caminhada" } });
+          t("NAV-33/N7 novo pedido p/ arquivado → 409", r.status === 409, String(r.status));
+          // currentPlaceId apontando p/ arquivado permanece legível
+          r = await R("GET", `/personagens/${ch33}/localizacao`, { cookie: cookieMestre });
+          t("NAV-33/N7 localização legível pós-arquivamento", r.status === 200, String(r.status));
+        }
+      }
+    }
+
+    // NAV-34/N9+N10 — paginação GET /lugares + NPC condutor via mestre
+    {
+      r = await R("GET", "/lugares?limite=2", { cookie: j1.cookie });
+      const p1 = r.json?.lugares ?? r.json?.places ?? [];
+      t("NAV-34/N9 GET /lugares respeita limite", p1.length <= 2, `n=${p1.length}`);
+      const cur = r.json?.nextCursor ?? r.json?.cursor;
+      if (cur) {
+        r = await R("GET", `/lugares?limite=2&cursor=${encodeURIComponent(cur)}`, { cookie: j1.cookie });
+        const p2 = r.json?.lugares ?? r.json?.places ?? [];
+        t("NAV-34/N9 cursor pagina sem duplicar", p2.length > 0 && !p2.some((l) => p1.some((x) => x.id === l.id)), `n=${p2.length}`);
+      } else t("NAV-34/N9 cursor presente quando há mais páginas", false, "sem nextCursor");
+      // N10: mestre cria pedido p/ personagem NPC
+      const npc34 = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: "NPC Condutor NAV34", isNpc: true } })).json?.personagem?.id;
+      if (npc34 && lugG) {
+        await R("POST", `/personagens/${npc34}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        r = await R("POST", `/personagens/${npc34}/deslocamento`, { cookie: cookieMestre, body: { toPlaceId: lugG, modo: "caminhada" } });
+        t("NAV-34/N10 mestre pede deslocamento p/ NPC → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      }
+    }
   }
 } finally {
   if (proc) await encerrarServidor(proc).catch(() => {});
