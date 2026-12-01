@@ -420,6 +420,8 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
         await api.orgaoMembroProgredir(campaignId, memberId, formProgressao);
       }
       setAcaoMembro(null);
+      setFormAvaliacao({ periodo: "", resultado: "adequada", justificativa: "" });
+      setFormProgressao({ novoCargo: "", justificativa: "" });
       await carregar();
       if (avAberto === memberId) {
         const r = await api.orgaoMembroAvaliacoes(campaignId, memberId);
