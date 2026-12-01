@@ -7,6 +7,7 @@
 // NAV-24 (Playwright) fica para suíte visual separada.
 import crypto from "node:crypto";
 import { join } from "node:path";
+import { io as ioClient } from "socket.io-client";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, sessao, encerrarServidor, limparDir,
@@ -17,6 +18,18 @@ let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
 const ids = (r, ...ks) => { const j = r.json ?? {}; for (const k of ks) { const v = j[k]; if (Array.isArray(v) && v[0]?.id) return v.map((x) => x.id); if (v?.id) return v.id; } return j.id; };
+// sockets p/ fluxo real de teste de mesa (NAV-28/N1 mid-flight precisa de
+// teste 'conducao' resolvido — pedir→rolar→decidir via socket.io)
+const sockets = [];
+const conectar = (cookie) => {
+  const token = decodeURIComponent(cookie.split("=")[1]);
+  const s = ioClient(BASE, { path: "/socket.io", transports: ["websocket", "polling"], extraHeaders: { cookie: `mestre_rpg_session=${encodeURIComponent(token)}` }, reconnection: false });
+  sockets.push(s);
+  return s;
+};
+const pronto = (s) => new Promise((res, rej) => { s.on("connect", res); s.on("connect_error", rej); });
+const emitirCb = (s, ev, payload) => new Promise((res) => s.emit(ev, payload, res));
+const entrar = (s, sessionId) => emitirCb(s, "mesa:entrar", { sessionId });
 // leituras SQL tolerantes a schema ainda inexistente (TDD baseline:
 // migration 0052 ainda não aplicada → tabela/coluna ausente = fail, não crash)
 const q1 = (sql, ...a) => { try { const db = abrirDb(BANCO); const r = db.prepare(sql).get(...a); db.close(); return r; } catch { return undefined; } };
@@ -619,9 +632,17 @@ try {
         await R("POST", `/deslocamentos/${dG2}/interromper`, { cookie: cookieMestre, body: { motivo: "abortado" } });
         const retido = q1("select teste_conducao_id from travel_requests where id=?", dG2)?.teste_conducao_id;
         t("NAV-31/N5b interrompido retém teste_conducao_id", vincOk ? !!retido : true, `vinc=${r.status} retido=${retido}`);
-        // pedido B tenta o mesmo teste → 409 (se o vínculo acima vingou)
+        // pedido B tenta o mesmo teste → 409 (se o vínculo acima vingou).
+        // Condução é domínio veicular (spec rev3.1 N1: "só veiculo_proprio
+        // está no MVP") — pedido B usa veiculo_proprio com veículo próprio
+        // de charJ4, não caminhada.
         if (vincOk) {
-          const dG3 = ids(await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "caminhada" } }), "deslocamento", "travelRequest", "request");
+          const veicJ4 = crypto.randomUUID();
+          { const db = abrirDb(BANCO); const ag = Date.now();
+            db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+              .run(veicJ4, charJ4, campId, "Carro J4 NAV31", "carro", "propriedade", "{}", ag, ag);
+            db.close(); }
+          const dG3 = ids(await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "veiculo_proprio", vehicleId: veicJ4, contexto: { risco: "alto" } } }), "deslocamento", "travelRequest", "request");
           if (dG3) {
             await R("POST", `/deslocamentos/${dG3}/conducao/exigir`, { cookie: cookieMestre, body: {} });
             r = await R("POST", `/deslocamentos/${dG3}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: testeVinc } });
@@ -646,6 +667,95 @@ try {
         // vincula teste alheio/inválido → deve falhar
         r = await R("POST", `/deslocamentos/${pend2.id}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: "qualquer" } });
         t("NAV-28 vínculo inválido → 4xx (fail-closed)", r.status >= 400 && r.status < 500, String(r.status));
+      }
+    }
+
+    // NAV-28/N1 mid-flight — vetor real do exploit INTER `7298756392`
+    // adjudicado TG `7299170814`: veículo deletado / ownership flip /
+    // characterId divergente ENTRE teste_vinculado e consumo → 409
+    // conducao_contexto_invalido; mutação ANTES do vínculo → 409 precoce
+    // (camada 1). Fluxo completo: ficha+personagem+mesa via SQL/API,
+    // teste 'conducao' resolvido de verdade (pedir→rolar→decidir),
+    // vínculo real, mutação SQL, consumo.
+    {
+      const ESTRUTURA_N1 = { versao: 1, secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [
+        { id: "percepcao", label: "Percepção", tipo: "inteiro", semantico: "habilidade", usadoEmTestes: true },
+        { id: "forca", label: "Força", tipo: "inteiro", semantico: "atributo", usadoEmTestes: true }] }],
+        pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} } };
+      const tplN1 = crypto.randomUUID(), verN1 = crypto.randomUUID(), pjCond = crypto.randomUUID();
+      { const db = abrirDb(BANCO); const ag = Date.now();
+        db.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,0,?,?)")
+          .run(tplN1, campId, "Ficha N1", null, adminId, ag, ag);
+        db.prepare("insert into sheet_versions (id,template_id,version,structure,published_at,created_at) values (?,?,1,?,?,?)")
+          .run(verN1, tplN1, JSON.stringify(ESTRUTURA_N1), ag, ag);
+        db.prepare("update sheet_templates set current_version_id=? where id=?").run(verN1, tplN1);
+        db.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+          .run(pjCond, campId, j1.membershipId, verN1, "Condutor N1", JSON.stringify({ percepcao: 3, forca: 4 }), "{}", "aprovada", 0, ag, ag);
+        db.close(); }
+      await R("POST", `/personagens/${pjCond}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+      const sessN1 = await R("POST", "/sessoes", { cookie: cookieMestre, body: { name: "Mesa N1" } });
+      const sidN1 = sessN1.json?.sessao?.id;
+      // config D10 mínima p/ rolar→decidir (mesmo padrão test1-fluxo)
+      await R("PUT", "/regras/config", { cookie: cookieMestre, body: { dados: { d10SucessoMinimo: 6 } } });
+      t("NAV-28/N1 fixtures (ficha+personagem+mesa)", !!(pjCond && sidN1), `sid=${sidN1}`);
+      if (pjCond && sidN1 && lugG) {
+        const sockM = conectar(cookieMestre), sockJ = conectar(j1.cookie);
+        await Promise.all([pronto(sockM), pronto(sockJ)]);
+        await Promise.all([entrar(sockM, sidN1), entrar(sockJ, sidN1)]);
+        // teste 'conducao' resolvido de verdade: pedir(jogador)→rolar→decidir(mestre)
+        const testeCondResolvido = async (rotulo) => {
+          const p = await emitirCb(sockJ, "mesa:teste:pedir", { sessionId: sidN1, characterId: pjCond, campoId: "percepcao", acao: `Pilotar — ${rotulo}`, acaoCategoria: "conducao", requestId: `nav-n1-${crypto.randomUUID().slice(0, 8)}` });
+          const tid = p?.id ?? p?.teste?.id ?? p?.testId;
+          if (!tid || p?.ok === false) return null;
+          // ação declarada por jogador: a confirmação é a rolagem pelo MESTRE
+          await emitirCb(sockM, "mesa:teste:rolar", { testId: tid });
+          const d = await emitirCb(sockM, "mesa:teste:decidir", { testId: tid, outcome: "acerto", nota: "n1-fixture" });
+          return d?.ok ? tid : null;
+        };
+        // ciclo completo: veículo novo → pedido veicular risco → exigir →
+        // vincular teste resolvido → mutar veículo → concluir → 409
+        const cicloN1 = async (rotulo, mutar) => {
+          const vid = crypto.randomUUID(); const ag = Date.now();
+          { const db = abrirDb(BANCO);
+            db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+              .run(vid, pjCond, campId, `V N1 ${rotulo}`, "carro", "propriedade", "{}", ag, ag); db.close(); }
+          const rr = await R("POST", `/personagens/${pjCond}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "veiculo_proprio", vehicleId: vid, contexto: { risco: "alto" } } });
+          const dId = ids(rr, "deslocamento", "travelRequest", "request");
+          if (!dId) { t(`NAV-28/N1 ${rotulo} — pedido base criado`, false, `st=${rr.status}`); return; }
+          await R("POST", `/deslocamentos/${dId}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+          const tid = await testeCondResolvido(rotulo);
+          if (!tid) t(`NAV-28/N1 ${rotulo} — teste conducao resolvido via mesa`, false, "fluxo socket falhou");
+          r = await R("POST", `/deslocamentos/${dId}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: tid } });
+          const vincOk = r.status === 200 || r.status === 201;
+          t(`NAV-28/N1 ${rotulo} — vínculo teste_vinculado`, vincOk || r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+          if (!vincOk) { await R("POST", `/deslocamentos/${dId}/cancelar`, { cookie: cookieMestre }); return; }
+          await R("POST", `/deslocamentos/${dId}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
+          mutar(vid);
+          r = await R("POST", `/deslocamentos/${dId}/concluir`, { cookie: cookieMestre, body: {} });
+          t(`NAV-28/N1 ${rotulo} — consumo c/ veículo mutado → 409`, r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+          await R("POST", `/deslocamentos/${dId}/interromper`, { cookie: cookieMestre, body: { motivo: "n1-cycle" } });
+        };
+        await cicloN1("delete", (vid) => { const db = abrirDb(BANCO); db.prepare("delete from vehicles where id=?").run(vid); db.close(); });
+        await cicloN1("ownership-flip", (vid) => { const db = abrirDb(BANCO); db.prepare("update vehicles set ownership='compartilhado' where id=?").run(vid); db.close(); });
+        await cicloN1("characterid-flip", (vid) => { const db = abrirDb(BANCO); db.prepare("update vehicles set character_id=? where id=?").run(charJ2, vid); db.close(); });
+        // camada 1 — falha precoce: ownership flip ENTRE criação e vínculo
+        // → o próprio vincular deve 409 (sem esperar o consumo)
+        {
+          const vid = crypto.randomUUID(); const ag = Date.now();
+          { const db = abrirDb(BANCO);
+            db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+              .run(vid, pjCond, campId, "V N1 precoce", "carro", "propriedade", "{}", ag, ag); db.close(); }
+          const rr = await R("POST", `/personagens/${pjCond}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "veiculo_proprio", vehicleId: vid, contexto: { risco: "alto" } } });
+          const dId = ids(rr, "deslocamento", "travelRequest", "request");
+          if (dId) {
+            await R("POST", `/deslocamentos/${dId}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+            { const db = abrirDb(BANCO); db.prepare("update vehicles set ownership='compartilhado' where id=?").run(vid); db.close(); }
+            const tid = await testeCondResolvido("precoce");
+            r = await R("POST", `/deslocamentos/${dId}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: tid } });
+            t("NAV-28/N1 ownership flip pré-vínculo → 409 precoce", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+            await R("POST", `/deslocamentos/${dId}/interromper`, { cookie: cookieMestre, body: { motivo: "n1-precoce" } });
+          } else t("NAV-28/N1 ownership flip pré-vínculo — pedido base criado", false, `st=${rr.status}`);
+        }
       }
     }
 
@@ -758,6 +868,7 @@ try {
     }
   }
 } finally {
+  for (const s of sockets) { try { s.disconnect(); } catch {} }
   if (proc) await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
 }
