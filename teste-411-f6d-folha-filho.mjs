@@ -239,18 +239,43 @@ try {
     await avancar(60);
     await listaFolha(empF); // materializa
     const nDepois = nObr(empF);
-    // F1 mensal pode gerar +2; F2 desligado não pode gerar nada além do ciclo do fim
-    const obrsF2Novas = temFolha()
-      ? qn("select count(*) n from payroll_obligations po join employments e on e.id=po.employment_id where po.campaign_id=? and e.character_id=? and po.period_end_mundo_ms > coalesce(e.fim, 9223372036854775807)", campId, charF2)
+    // F1 mensal pode gerar +2; F2 desligado não pode gerar nada além do ciclo do fim.
+    // Contrato D1: o marco é fim_mundo_ms (ms de mundo), não o timestamp wall-clock `fim`.
+    const empF2d = temFolha()
+      ? q1("select inicio_mundo_ms, fim_mundo_ms from employments where id=?", vincF2)
+      : null;
+    t("[D1] vínculo tem marco mundo (inicio/fim_mundo_ms)", !!empF2d && empF2d.inicio_mundo_ms != null && empF2d.fim_mundo_ms != null, JSON.stringify(empF2d));
+    const obrsF2Novas = temFolha() && empF2d?.fim_mundo_ms != null
+      ? qn("select count(*) n from payroll_obligations po join employments e on e.id=po.employment_id where po.campaign_id=? and e.character_id=? and po.period_start_mundo_ms > ?", campId, charF2, empF2d.fim_mundo_ms)
       : -1;
     t("[E2] pós-desligamento: F2 não gera ciclo além do fim", obrsF2Novas === 0, `n=${obrsF2Novas}`);
     void nAntes; void nDepois;
-    // [D2 pendente] pro-rata no ciclo do desligamento — assert só se adjudicado;
-    // aqui registramos a contagem p/ evidência (não falha o gate)
-    const prorata = temFolha()
-      ? q1("select amount_cents from payroll_obligations po join employments e on e.id=po.employment_id where po.campaign_id=? and e.character_id=? and po.status='paga' order by po.period_index desc limit 1", campId, charF2)
+    // D2 adjudicado (TG 7328222078): ciclo do desligamento é pro-rata —
+    // amount = floor(salary × diasTrabalhados / periodoDias),
+    // diasTrabalhados = floor((fim − period_start)/86400000) + 1;
+    // ciclos anteriores permanecem integrais.
+    const empF2 = temFolha()
+      ? q1("select salary_cents, periodicidade, fim_mundo_ms from employments where id=?", vincF2)
       : null;
-    console.log(`  .. evidência pro-rata D2: ultimo amount pago F2 = ${prorata?.amount_cents ?? "n/a"}`);
+    if (empF2?.fim_mundo_ms != null) {
+      const periodoDias = { semanal: 7, quinzenal: 15, mensal: 30 }[empF2.periodicidade];
+      const obrsF2 = q1(
+        "select group_concat(period_index||':'||amount_cents, ',') s from (select period_index, amount_cents from payroll_obligations where employment_id=? order by period_index)",
+        vincF2) ?? { s: "" };
+      const linhas = String(obrsF2.s ?? "").split(",").filter(Boolean).map((x) => x.split(":").map(Number));
+      const ult = linhas[linhas.length - 1];
+      const penult = linhas[linhas.length - 2];
+      if (ult && periodoDias) {
+        const obUlt = q1("select period_start_mundo_ms ps, period_end_mundo_ms pe, amount_cents, status from payroll_obligations where employment_id=? and period_index=?", vincF2, ult[0]);
+        const dias = Math.max(0, Math.floor((empF2.fim_mundo_ms - obUlt.ps) / 86400000) + 1);
+        const esperado = Math.floor(empF2.salary_cents * Math.min(dias, periodoDias) / periodoDias);
+        t("[D2] ciclo do desligamento pro-rata", obUlt.amount_cents === esperado, `amount=${obUlt.amount_cents} esperado=${esperado} dias=${dias}/${periodoDias} fim=${empF2.fim_mundo_ms} ps=${obUlt.ps} pe=${obUlt.pe} status=${obUlt.status}`);
+        if (penult) {
+          const obPen = q1("select amount_cents from payroll_obligations where employment_id=? and period_index=?", vincF2, penult[0]);
+          t("[D2b] ciclo anterior integral", obPen?.amount_cents === empF2.salary_cents, `amount=${obPen?.amount_cents} salary=${empF2.salary_cents}`);
+        }
+      } else t("[D2] obrigação do ciclo do desligamento presente", false, `linhas=${linhas.length}`);
+    } else t("[D2] fim_mundo_ms presente p/ pro-rata", false, JSON.stringify(empF2));
   }
 
   // ---------- F. Restart — idempotência persistida ----------
