@@ -324,6 +324,29 @@ try {
     t("F22 foreign_key_check limpo", fkRows.length === 0, `violacoes=${fkRows.length}`);
   }
 
+  sec("F. territory_id no ledger — requisito Dono F6 0071");
+  {
+    // Dono `7321970365`: territory_id também em money_transactions,
+    // preservando o invariante do ledger (F23).
+    const temTxTerritory = temColuna("money_transactions", "territory_id");
+    t("F24 coluna territory_id em money_transactions (0071)", temTxTerritory, "coluna ausente");
+    if (temTxTerritory) {
+      // txs da conta erária devem carregar o território da conta
+      const txErario = q1("select count(*) n, sum(case when territory_id=? then 1 else 0 end) ok from money_transactions where campaign_id=? and account_id=?", terr, campId, contaErario);
+      t("F24 txs do erário carregam territory_id do território", (txErario?.n ?? 0) === 0 || txErario?.ok === txErario?.n,
+        `n=${txErario?.n} ok=${txErario?.ok} terr=${terr}`);
+      // nenhum territory_id órfão
+      const txTerrOrfao = qn("select count(*) n from money_transactions mt left join territories tr on tr.id = mt.territory_id where mt.campaign_id=? and mt.territory_id is not null and tr.id is null", campId);
+      t("F24 territory_id referencia território existente", txTerrOrfao === 0, `orfaos=${txTerrOrfao}`);
+      // consistência com a conta: tx com territory_id divergente do da conta erária → suspeito
+      // (só se aplica a contas com territory_id próprio)
+      const txDivergente = qn(`select count(*) n from money_transactions mt
+        join financial_accounts fa on fa.id = mt.account_id
+        where mt.campaign_id=? and mt.territory_id is not null and fa.territory_id is not null and mt.territory_id <> fa.territory_id`, campId);
+      t("F24 territory_id da tx coerente com a conta", txDivergente === 0, `divergentes=${txDivergente}`);
+    }
+  }
+
 } finally {
   if (proc) await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
