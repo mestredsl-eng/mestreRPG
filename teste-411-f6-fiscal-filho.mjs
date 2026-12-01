@@ -283,7 +283,7 @@ try {
     t("F18 anônimo → 401/403", [401, 403].includes(r.status), String(r.status));
     // F19 split: gestão pública em civil_registry_events; cobrança NÃO.
     // Condicional: só assertável se alguma ação de gestão retornou 2xx.
-    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.%' and action not like 'fiscal.cobranca%'", campId)?.n ?? 0;
+    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.%' and acao not like 'fiscal.cobranca%'", campId)?.n ?? 0;
     t("F19 gestão fiscal gera civil_registry_events", gestao2xx === 0 || evGestao >= 1, `n=${evGestao} gestao2xx=${gestao2xx}`);
     const evCobranca = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.cobranca%'", campId)?.n ?? 0;
     t("F19 cobrança NÃO gera civil_registry_events", evCobranca === 0, `n=${evCobranca}`);
