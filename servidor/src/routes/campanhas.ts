@@ -10,6 +10,7 @@ import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada 
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
+import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -248,8 +249,15 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
 
   let r: AvancoRelogio;
   try {
-    r = db.transaction((tx) =>
-      avancarTempoNaTx(tx, cid, duracaoMs, body.data.comandoId, req.usuario!.id, body.data.tipo));
+    r = db.transaction((tx) => {
+      const res = avancarTempoNaTx(tx, cid, duracaoMs, body.data.comandoId, req.usuario!.id, body.data.tipo);
+      // F6d (#411): materializa obrigações de folha da campanha até o
+      // novo mundo NA MESMA TX — INSERT-if-absent por
+      // (employment_id,period_index); replay não avança o relógio e a
+      // geração é idempotente, então roda incondicionalmente.
+      gerarObrigacoesFolhaNaTx(tx, cid, null);
+      return res;
+    });
   } catch (e) {
     if (String(e).includes("mundo_inativo")) { res.status(409).json({ erro: "mundo_inativo" }); return; }
     throw e;

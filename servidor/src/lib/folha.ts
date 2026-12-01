@@ -1,0 +1,171 @@
+// F6d folha privada (#411, contrato TG 7328222078 + errata 7325655028).
+// Domínio PRIVADO: zero civil_registry_events; trilha só audit_logs.
+// Geração de obrigações dirigida pelo relógio de MUNDO (mundoAgoraNaTx),
+// nunca wall-clock/scheduler — lazy nas rotas /folha/* + hook pós-
+// avancarTempoNaTx em campanhas.ts. UNIQUE (employment_id,
+// period_index) é a trava anti-dupla-execução.
+import crypto from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { getDb } from "../db/index.js";
+import {
+  employments, financialAccounts, moneyTransactions, payrollObligations,
+} from "../db/schema.js";
+import { DIA_MUNDO_MS, mundoAgoraNaTx } from "./relogio-mundo.js";
+
+export type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+type EmploymentRow = typeof employments.$inferSelect;
+type ContaRow = typeof financialAccounts.$inferSelect;
+
+const PERIODICIDADE_MS: Record<string, number> = {
+  semanal: 7 * DIA_MUNDO_MS,
+  quinzenal: 15 * DIA_MUNDO_MS,
+  mensal: 30 * DIA_MUNDO_MS,
+};
+const PERIODICIDADE_DIAS: Record<string, number> = { semanal: 7, quinzenal: 15, mensal: 30 };
+
+/** Vínculos geradores de folha: remuneração contratual completa
+ *  (salaryCents+periodicidade — isentos nunca geram, coerência F6b). */
+function elegiveisNaTx(tx: Tx, cid: string, companyId: string | null): EmploymentRow[] {
+  const cond = [
+    eq(employments.campaignId, cid),
+    sql`${employments.salaryCents} IS NOT NULL`,
+    sql`${employments.periodicidade} IS NOT NULL`,
+  ];
+  if (companyId) cond.push(eq(employments.companyId, companyId));
+  return tx.select().from(employments).where(and(...cond)).all();
+}
+
+/** Gera as obrigações devidas até `ateMundoMs` (default mundo atual).
+ *  INSERT-if-absent por (employment_id, period_index) — replay-safe.
+ *  Regras (contrato §2 + D1/D2/D3 `7328222078`):
+ *   - ciclo completo gera (period_end <= horizonte);
+ *   - desligado: ciclos até o fim + ciclo-fronteira pro-rata (D2);
+ *   - vínculo legado sem inicio_mundo_ms âncora no mundo da 1ª geração
+ *     e faz backfill único na mesma tx (D1);
+ *   - desligado legado sem fim_mundo_ms → vigente até correção manual
+ *     (fail-safe adjudicado — gera como ativo);
+ *   - só ciclos com period_start >= âncora (D3: sem retroatividade). */
+export function gerarObrigacoesFolhaNaTx(tx: Tx, cid: string, companyId: string | null = null, ateMundoMs?: number): number {
+  const mundo = ateMundoMs ?? mundoAgoraNaTx(tx, cid);
+  let criadas = 0;
+  for (const emp of elegiveisNaTx(tx, cid, companyId)) {
+    const periodoMs = PERIODICIDADE_MS[emp.periodicidade!];
+    const periodoDias = PERIODICIDADE_DIAS[emp.periodicidade!];
+    if (!periodoMs || emp.salaryCents == null) continue;
+
+    // D1: âncora mundo — backfill único para vínculos pré-0072.
+    let inicioMundo = emp.inicioMundoMs;
+    if (inicioMundo == null) {
+      inicioMundo = mundo;
+      tx.update(employments).set({ inicioMundoMs: mundo, updatedAt: new Date() })
+        .where(eq(employments.id, emp.id)).run();
+    }
+    if (mundo <= inicioMundo) continue;
+
+    // Horizonte: ativo → mundo; desligado com fim_mundo_ms → min(mundo,
+    // fim); desligado legado sem fim_mundo_ms → vigente (fail-safe).
+    const desligado = emp.status === "desligado";
+    const fimMundo = emp.fimMundoMs;
+    const horizonte = desligado && fimMundo != null ? Math.min(mundo, fimMundo) : mundo;
+    if (horizonte <= inicioMundo) continue;
+
+    // Ciclos com period_start dentro da janela [inicioMundo, horizonte).
+    const nInicial = Math.floor((horizonte - inicioMundo) / periodoMs);
+    const existentes = new Set(
+      tx.select({ p: payrollObligations.periodIndex }).from(payrollObligations)
+        .where(eq(payrollObligations.employmentId, emp.id)).all().map((r) => r.p),
+    );
+    const agora = new Date();
+    for (let i = 0; i <= nInicial; i++) {
+      const start = inicioMundo + i * periodoMs;
+      const end = start + periodoMs;
+      // Ciclo ativo: só completo (end <= horizonte).
+      // Ciclo de desligamento: fronteira parcial (start <= fim < end)
+      // gera pro-rata; ciclos inteiros antes do fim → integral.
+      const completo = end <= horizonte;
+      const fronteira = !completo && desligado && fimMundo != null && start <= fimMundo && fimMundo < end;
+      if (!completo && !fronteira) continue;
+      if (existentes.has(i)) continue;
+
+      let amount = emp.salaryCents;
+      if (fronteira && fimMundo != null) {
+        // D2 pro-rata: dias de mundo trabalhados no ciclo-fronteira.
+        const dias = Math.max(0, Math.floor((fimMundo - start) / DIA_MUNDO_MS) + 1);
+        amount = Math.floor((emp.salaryCents * dias) / periodoDias);
+      }
+      const id = crypto.randomUUID();
+      tx.insert(payrollObligations).values({
+        id, campaignId: cid, companyId: emp.companyId, employmentId: emp.id,
+        characterId: emp.characterId, periodicidade: emp.periodicidade!,
+        periodIndex: i, periodStartMundoMs: start, periodEndMundoMs: end,
+        amountCents: amount, status: "pendente",
+        requestId: `folha:${emp.id}:${i}`, payloadHash: null,
+        createdAt: agora, updatedAt: agora,
+      }).onConflictDoNothing({ target: [payrollObligations.employmentId, payrollObligations.periodIndex] }).run();
+      criadas++;
+    }
+  }
+  return criadas;
+}
+
+/** Perna de ledger da folha — espelha o padrão pernaFiscal (re-leitura
+ *  NaTx do saldo + UPDATE fail-loud). territory_id NULL por invariante
+ *  NaTx 0071: contas de empresa/personagem não têm territory_id. */
+export function pernaFolha(
+  tx: Tx, contaId: string, cid: string,
+  p: { kind: string; amountCents: number; requestId: string; description?: string | null;
+       counterparty?: string | null; createdBy?: string | null },
+) {
+  const conta = tx.select().from(financialAccounts).where(eq(financialAccounts.id, contaId)).get();
+  if (!conta) throw new Error("conta_sumiu");
+  const antes = conta.balanceCents;
+  const depois = antes + p.amountCents;
+  const upd = tx.update(financialAccounts).set({ balanceCents: depois, updatedAt: new Date() })
+    .where(eq(financialAccounts.id, conta.id)).run();
+  if (upd.changes !== 1) throw new Error("saldo_update_falhou");
+  tx.insert(moneyTransactions).values({
+    id: crypto.randomUUID(),
+    characterId: conta.characterId, shopId: conta.shopId, companyId: conta.companyId,
+    territoryId: conta.territoryId,
+    campaignId: cid, kind: p.kind,
+    amount: p.amountCents / 100, currency: conta.currency, account: conta.type,
+    accountId: conta.id, amountCents: p.amountCents,
+    balanceBeforeCents: antes, balanceAfterCents: depois,
+    counterparty: p.counterparty ?? null, description: p.description ?? null,
+    requestId: p.requestId, createdBy: p.createdBy ?? null, createdAt: new Date(),
+  }).run();
+  return { antes, depois };
+}
+
+/** Conta corrente do personagem — criada on-demand na tx quando o
+ *  empregado nunca movimentou (contrato §3.3). Uma por
+ *  (campaignId, characterId); saldo inicial 0 SEM perna — conta
+ *  zerada tem SUM(legs)==0==balance por construção (mesmo critério
+ *  de empresas.ts: perna saldo_inicial só quando saldo ≠ 0). */
+export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: string, moeda = "BRL"): ContaRow {
+  const [existente] = tx.select().from(financialAccounts)
+    .where(and(eq(financialAccounts.campaignId, cid), eq(financialAccounts.characterId, characterId)))
+    .orderBy(financialAccounts.createdAt).limit(1).all();
+  if (existente) return existente;
+  const id = crypto.randomUUID();
+  const agora = new Date();
+  tx.insert(financialAccounts).values({
+    id, characterId, shopId: null, companyId: null, territoryId: null,
+    campaignId: cid, type: "pix", name: "Conta corrente", currency: moeda,
+    balanceCents: 0, data: {}, createdAt: agora, updatedAt: agora,
+  }).run();
+  return tx.select().from(financialAccounts).where(eq(financialAccounts.id, id)).get()!;
+}
+
+/** Conta única de débito da empresa — contrato §3.2 "a conta da
+ *  empresa" (singular). 0 → sem_conta; >1 → ambígua fail-closed
+ *  (escolha multi-conta fica para fatia futura — nunca adivinha). */
+export function contaDebitoEmpresaNaTx(tx: Tx, cid: string, companyId: string): ContaRow | "sem_conta" | "ambigua" {
+  const contas = tx.select().from(financialAccounts)
+    .where(and(eq(financialAccounts.campaignId, cid), eq(financialAccounts.companyId, companyId)))
+    .all();
+  if (contas.length === 0) return "sem_conta";
+  if (contas.length > 1) return "ambigua";
+  return contas[0];
+}

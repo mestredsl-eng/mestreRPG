@@ -15,12 +15,17 @@ import { getDb } from "../db/index.js";
 import {
   auditLogs, campaigns, characters, companies, companyManagers, employments,
   financialAccounts, jobApplications, jobOpenings, memberships,
-  moneyTransactions, shops,
+  moneyTransactions, payrollObligations, payrollSettlements, shops,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { carregarRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import {
+  contaCorrentePersonagemNaTx, contaDebitoEmpresaNaTx,
+  gerarObrigacoesFolhaNaTx, pernaFolha,
+} from "../lib/folha.js";
 
 const db = getDb();
 export const empresasRouter = Router({ mergeParams: true });
@@ -521,7 +526,11 @@ empresasRouter.post("/:id/employees", async (req, res) => {
         membershipId, cargo: d.cargo,
         salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
         inicio: agora, status: "ativo", requestId: d.requestId ?? null,
-        payloadHash, createdAt: agora, updatedAt: agora,
+        payloadHash,
+        // F6d D1/D3: marco zero da folha em tempo de MUNDO na admissão —
+        // ciclos só geram a partir daqui (sem retroatividade).
+        inicioMundoMs: mundoAgoraNaTx(tx, cid),
+        createdAt: agora, updatedAt: agora,
       }).run();
       return { id, replay: false };
     });
@@ -555,6 +564,17 @@ empresasRouter.patch("/:id/employees/:empId", async (req, res) => {
   const b = empregadoPatchSchema.safeParse(req.body ?? {});
   if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
   const d = b.data;
+  // C2 (errata TG 7325655028): gestor NÃO edita campos contratuais do
+  // PRÓPRIO vínculo — cargo/salário/periodicidade exigem mestre quando
+  // o personagem do vínculo pertence à membership do ator.
+  const tocaContrato = d.cargo !== undefined || d.salaryCents !== undefined || d.periodicidade !== undefined;
+  if (tocaContrato && ac.membership.role !== "mestre") {
+    const [personagem] = await db.select({ membershipId: characters.membershipId })
+      .from(characters).where(eq(characters.id, emp.characterId)).limit(1);
+    if (personagem?.membershipId === ac.membership.id) {
+      erro(res, 403, { erro: "campos_contratuais_exigem_mestre" }); return;
+    }
+  }
   const novoSalario = d.salaryCents !== undefined ? d.salaryCents : emp.salaryCents;
   const novaPeriod = d.periodicidade !== undefined ? d.periodicidade : emp.periodicidade;
   const incoerente = salarioCoerente(novoSalario, novaPeriod);
@@ -580,8 +600,14 @@ empresasRouter.post("/:id/employees/:empId/desligar", async (req, res) => {
   const emp = await empregoDaEmpresa(req.params.empId, ac.empresa.id);
   if (!emp) { erro(res, 404, { erro: "Vínculo não encontrado" }); return; }
   if (emp.status === "desligado") { res.json({ ok: true, replay: true }); return; }
-  await db.update(employments).set({ status: "desligado", fim: new Date(), updatedAt: new Date() })
-    .where(eq(employments.id, emp.id)).run();
+  const cid = campanhaId(req);
+  // F6d D1/D2: fim_mundo_ms na mesma tx — a geração de folha usa o fim
+  // de MUNDO (nunca wall) para o ciclo-fronteira pro-rata.
+  db.transaction((tx) => {
+    tx.update(employments).set({
+      status: "desligado", fim: new Date(), fimMundoMs: mundoAgoraNaTx(tx, cid), updatedAt: new Date(),
+    }).where(eq(employments.id, emp.id)).run();
+  });
   await audit(req, "empresa.empregado.desligado", {
     companyId: ac.empresa.id, employmentId: emp.id, characterId: emp.characterId,
     cargo: emp.cargo, salaryCents: emp.salaryCents, periodicidade: emp.periodicidade,
@@ -1114,5 +1140,195 @@ empresasRouter.post("/:id/vagas/:vid/candidaturas/:aid/recusar", async (req, res
     companyId: e.id, openingId: vaga.id, applicationId: cand.id,
     characterId: cand.characterId, motivo: b.data.motivo ?? null,
   });
+  res.json({ ok: true });
+});
+
+// ---------- folha privada F6d (#411, contrato TG 7328222078 + errata
+// 7325655028). Domínio PRIVADO: zero civil_registry_events; trilha só
+// audit_logs. Geração lazy de obrigações por ciclo de MUNDO + hook em
+// avancarTempoNaTx (campanhas.ts); UNIQUE (employment_id,period_index)
+// é a trava anti-dupla-execução. Pagamento = lote atômico: revalidação
+// C3 (id+campanha+empresa+status='pendente'), saldo insuficiente aborta
+// inteiro (zero pernas parciais), requestId deduplica o settlement. ----
+
+const pagarFolhaSchema = z.object({
+  obrigacaoIds: z.array(z.string().min(1)).min(1).max(200),
+  requestId: z.string().trim().min(1).max(120).optional(),
+});
+const cancelarObrigacaoSchema = z.object({
+  motivo: z.string().max(500).optional(),
+});
+
+type ObrigacaoRow = typeof payrollObligations.$inferSelect;
+
+function auditFolhaNaTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], actorId: string | undefined, cid: string, action: string, detail: unknown) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: actorId ?? null, campaignId: cid,
+    guildId: null, action, detail: detail ?? null, createdAt: new Date(),
+  }).run();
+}
+
+function hashFolhaLote(companyId: string, obrigacaoIds: string[]): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ companyId, obrigacaoIds: [...obrigacaoIds].sort() }))
+    .digest("hex");
+}
+
+/** GET /:id/folha — mestre ou gestor DA empresa. Materializa as
+ *  obrigações devidas até o mundo atual (lazy) e devolve o livro-razão
+ *  privado do ciclo. */
+empresasRouter.get("/:id/folha", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const cid = campanhaId(req);
+  const obrigacoes = await db.transaction((tx) => {
+    gerarObrigacoesFolhaNaTx(tx, cid, ac.empresa.id);
+    return tx.select().from(payrollObligations)
+      .where(and(eq(payrollObligations.campaignId, cid), eq(payrollObligations.companyId, ac.empresa.id)))
+      .orderBy(payrollObligations.periodIndex, payrollObligations.createdAt).all();
+  });
+  res.json({ obrigacoes });
+});
+
+/** POST /:id/folha/pagar — liquida um lote de obrigações PENDENTES da
+ *  empresa. Duas pernas por obrigação (kind='folha', requestId por
+ *  perna `${obrigacaoId}:folha:debito|:credito` — C1). Tudo-ou-nada:
+ *  qualquer falha aborta a tx inteira, zero pernas parciais. */
+empresasRouter.post("/:id/folha/pagar", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  if (empresaExtinta(res, e)) return;
+  const b = pagarFolhaSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const cid = campanhaId(req);
+  const ids = [...new Set(b.data.obrigacaoIds)].sort();
+  const requestId = b.data.requestId ?? `folha:auto:${hashFolhaLote(e.id, ids).slice(0, 24)}`;
+  const payloadHash = hashFolhaLote(e.id, ids);
+  const regras = await carregarRegras(cid);
+  const moeda = regras.config.financeiro.moedaPrincipal;
+
+  type Resultado =
+    | { replay: true; settlement: typeof payrollSettlements.$inferSelect }
+    | { replay: false; settlementId: string; totalCents: number };
+  let out: Resultado;
+  try {
+    out = db.transaction((tx): Resultado => {
+      gerarObrigacoesFolhaNaTx(tx, cid, e.id);
+      // Replay do lote: mesmo (campanha,empresa,requestId) → devolve o
+      // settlement gravado; payload divergente → 409.
+      const [existente] = tx.select().from(payrollSettlements)
+        .where(and(
+          eq(payrollSettlements.campaignId, cid),
+          eq(payrollSettlements.companyId, e.id),
+          eq(payrollSettlements.requestId, requestId),
+        )).limit(1).all();
+      if (existente) {
+        if (existente.payloadHash !== payloadHash) throw new Error("requestid_divergente");
+        return { replay: true, settlement: existente };
+      }
+      // C3: revalidação do lote DENTRO da tx — cada id precisa ser
+      // obrigação desta campanha+empresa com status='pendente'.
+      const obrigações = tx.select().from(payrollObligations)
+        .where(and(
+          eq(payrollObligations.campaignId, cid),
+          eq(payrollObligations.companyId, e.id),
+          inArray(payrollObligations.id, ids),
+          eq(payrollObligations.status, "pendente"),
+        )).all();
+      if (obrigações.length !== ids.length) throw new Error("obrigacao_invalida");
+      const total = obrigações.reduce((s, o) => s + o.amountCents, 0);
+      const debito = contaDebitoEmpresaNaTx(tx, cid, e.id);
+      if (debito === "sem_conta") throw new Error("sem_conta_empresa");
+      if (debito === "ambigua") throw new Error("conta_ambigua");
+      // Saldo insuficiente aborta TUDO — zero pernas parciais.
+      const debitoTotal = obrigações.reduce((s, o) => s + o.amountCents, 0);
+      if (debito.balanceCents < debitoTotal) throw new Error("saldo_insuficiente");
+      const mundo = mundoAgoraNaTx(tx, cid);
+      const sid = crypto.randomUUID();
+      const agora = new Date();
+      tx.insert(payrollSettlements).values({
+        id: sid, campaignId: cid, companyId: e.id, requestId, payloadHash,
+        totalCents: total, obrigacaoIds: ids, paidAtMundoMs: mundo,
+        createdBy: ac.membership.id, createdAt: agora,
+      }).run();
+      for (const o of obrigações) {
+        const credito = contaCorrentePersonagemNaTx(tx, cid, o.characterId, moeda);
+        pernaFolha(tx, debito.id, cid, {
+          kind: "folha", amountCents: -o.amountCents,
+          requestId: `${o.id}:folha:debito`,
+          counterparty: `Folha ${e.name}`, createdBy: req.usuario!.id,
+        });
+        pernaFolha(tx, credito.id, cid, {
+          kind: "folha", amountCents: o.amountCents,
+          requestId: `${o.id}:folha:credito`,
+          counterparty: `Folha ${e.name}`,
+          description: `Folha ${o.periodicidade} ciclo ${o.periodIndex}`,
+          createdBy: req.usuario!.id,
+        });
+        tx.update(payrollObligations).set({
+          status: "paga", paidAtMundoMs: mundo, settlementId: sid, updatedAt: agora,
+        }).where(eq(payrollObligations.id, o.id)).run();
+      }
+      auditFolhaNaTx(tx, req.usuario!.id, cid, "folha.pagar", {
+        companyId: e.id, settlementId: sid, requestId,
+        totalCents: total, obrigacoes: ids.length, mundoMs: mundo,
+      });
+      return { replay: false, settlementId: sid, totalCents: total };
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("requestid_divergente")) { erro(res, 409, { erro: "requestId reutilizado com payload divergente" }); return; }
+    if (msg.includes("obrigacao_invalida")) { erro(res, 409, { erro: "obrigacao_invalida" }); return; }
+    if (msg.includes("saldo_insuficiente")) { erro(res, 409, { erro: "saldo_insuficiente" }); return; }
+    if (msg.includes("sem_conta_empresa")) { erro(res, 404, { erro: "sem_conta_empresa" }); return; }
+    if (msg.includes("conta_ambigua")) { erro(res, 409, { erro: "conta_ambigua" }); return; }
+    if (msg.includes("UNIQUE")) { erro(res, 409, { erro: "conflito" }); return; }
+    throw err;
+  }
+  if (out.replay) {
+    res.status(200).json({ settlement: { id: out.settlement.id, totalCents: out.settlement.totalCents, replay: true } });
+    return;
+  }
+  res.status(201).json({ settlement: { id: out.settlementId, totalCents: out.totalCents, replay: false } });
+});
+
+/** POST /:id/folha/obrigacoes/:oid/cancelar — cancela obrigação
+ *  PENDENTE (correção de lançamento). Idempotente por CAS; pagar uma
+ *  cancelada → 409 via revalidação C3. */
+empresasRouter.post("/:id/folha/obrigacoes/:oid/cancelar", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  const b = cancelarObrigacaoSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const cid = campanhaId(req);
+  try {
+    db.transaction((tx) => {
+      gerarObrigacoesFolhaNaTx(tx, cid, e.id);
+      const cas = tx.update(payrollObligations)
+        .set({ status: "cancelada", updatedAt: new Date() })
+        .where(and(
+          eq(payrollObligations.id, req.params.oid),
+          eq(payrollObligations.campaignId, cid),
+          eq(payrollObligations.companyId, e.id),
+          eq(payrollObligations.status, "pendente"),
+        )).run();
+      if (cas.changes === 0) {
+        const [existe] = tx.select({ id: payrollObligations.id }).from(payrollObligations)
+          .where(and(
+            eq(payrollObligations.id, req.params.oid),
+            eq(payrollObligations.campaignId, cid),
+            eq(payrollObligations.companyId, e.id),
+          )).limit(1).all();
+        throw new Error(existe ? "obrigacao_invalida" : "obrigacao_inexistente");
+      }
+      auditFolhaNaTx(tx, req.usuario!.id, cid, "folha.cancelar", {
+        companyId: e.id, obrigacaoId: req.params.oid, motivo: b.data.motivo ?? null,
+      });
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("obrigacao_invalida")) { erro(res, 409, { erro: "obrigacao_invalida" }); return; }
+    if (msg.includes("obrigacao_inexistente")) { erro(res, 404, { erro: "obrigacao_inexistente" }); return; }
+    throw err;
+  }
   res.json({ ok: true });
 });
