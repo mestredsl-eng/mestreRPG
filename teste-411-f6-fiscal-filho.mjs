@@ -62,6 +62,9 @@ try {
     }
     db.prepare("insert into financial_accounts (id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
       .run(contaContrib, chContrib, campId, "banco", "Conta Contrib F6", "BRL", 100000, "{}", ag, ag);
+    // pernas saldo_inicial p/ invariante F23 (SUM amount_cents == balance_cents)
+    const insTx = db.prepare("insert into money_transactions (id,campaign_id,account_id,kind,amount,currency,amount_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?)");
+    insTx.run(crypto.randomUUID(), campId, contaContrib, "saldo_inicial", 1000, "BRL", 100000, `f6-seed-${contaContrib}`, ag);
     db.close(); }
   t("seeds contas erário+contribuinte", !!(contaErario && contaContrib), `territory_id col=${temTerritoryId}`);
 
@@ -69,6 +72,9 @@ try {
   const tributoBody = (extra = {}) => ({ nome: "IPTU F6", formaCalculo: "valor", valorCents: 5000, periodicidade: "anual", periodoAno: 2026, status: "ativo", ...extra });
   const lancarBody = (extra = {}) => ({ tributoId: "", contribuinteKind: "personagem", contribuinteId: chContrib, periodoAno: 2026, requestId: `f6-${crypto.randomUUID().slice(0, 8)}`, ...extra });
   let tribId = null, orcId = null;
+  // contadores de sucesso p/ asserts condicionais (INTER 7319561666 —
+  // evento/audit só é assertável se a ação que o gera retornou 2xx)
+  let fiscal2xx = 0, gestao2xx = 0;
 
   sec("A. Lançamento orçamentário — F1–F4");
   {
@@ -79,6 +85,7 @@ try {
     t("F2 período inteiramente passado → 400 periodo_invalido", r.status === 400, `${r.status}`);
     r = await R("POST", "/fiscal/orcamentos", { cookie: cookieMestre, body: { territoryId: terr, nomeDotacao: "Obras F6", periodoInicioMs: m0, periodoFimMs: m0 + 30 * 86400000, valorDotadoCents: 100000 } });
     orcId = ids(r, "orcamento", "budget", "id");
+    if (orcId) { fiscal2xx++; gestao2xx++; }
     t("F-A orçamento vigente criado", !!orcId || r.status === 404, `${r.status}`);
     if (orcId) {
       r = await R("POST", "/fiscal/orcamentos", { cookie: cookieMestre, body: { territoryId: terr, nomeDotacao: "Obras Sobreposta F6", periodoInicioMs: m0 + 1, periodoFimMs: m0 + 60 * 86400000, valorDotadoCents: 50000 } });
@@ -100,6 +107,7 @@ try {
     // tributo válido
     let r = await R("POST", `/fiscal/territorios/${terr}/tributos`, { cookie: cookieMestre, body: tributoBody() });
     tribId = ids(r, "tributo", "tax", "id");
+    if (tribId) { fiscal2xx++; gestao2xx++; }
     t("tributo criado", !!tribId || r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
     // F6-T8 bounds: aliquota >100%, negativo, ambos-nulos
     r = await R("POST", `/fiscal/territorios/${terr}/tributos`, { cookie: cookieMestre, body: tributoBody({ nome: "Bad1", aliquotaBp: 10001, valorCents: null }) });
@@ -122,6 +130,7 @@ try {
       const nAntes = qn("select count(*) n from money_transactions where campaign_id=?", campId);
       r = await R("POST", "/fiscal/cobrancas", { cookie: cookieMestre, body: lancarBody({ tributoId: tribId }) });
       const cobId = ids(r, "cobranca", "charge", "billing", "id");
+      if (cobId) fiscal2xx++;
       const nDepois = qn("select count(*) n from money_transactions where campaign_id=?", campId);
       t("F5 cobrança lançada sem débito no ledger", !!cobId || r.status === 404, `${r.status}`);
       t("F5 zero money_transactions novo no lançamento", nDepois === nAntes, `${nAntes}→${nDepois}`);
@@ -136,6 +145,7 @@ try {
         await R("POST", `/fiscal/cobrancas/${cobId}/cancelar`, { cookie: cookieMestre, body: {} });
         r = await R("POST", "/fiscal/cobrancas", { cookie: cookieMestre, body: bDup });
         const cob2 = ids(r, "cobranca", "charge", "billing", "id");
+        if (cob2) fiscal2xx++;
         r = await R("POST", "/fiscal/cobrancas", { cookie: cookieMestre, body: bDup });
         t("F10 requestId replay idêntico → 200/201 sem duplicar", [200, 201].includes(r.status), `${r.status}`);
         r = await R("POST", "/fiscal/cobrancas", { cookie: cookieMestre, body: { ...bDup, periodoAno: 2027 } });
@@ -147,6 +157,7 @@ try {
             R("POST", `/fiscal/cobrancas/${cob2}/arrecadar`, { cookie: cookieMestre, body: {} }),
           ]);
           const oks = [a1.status, a2.status].filter((s) => s >= 200 && s < 300).length;
+          if (oks > 0) fiscal2xx++;
           t("F9 corrida arrecadação → exatamente 1 sucesso", oks === 1, `${a1.status}/${a2.status}`);
           // F6 perna única: 1 débito contribuinte→erário
           const pernas = qa("select * from money_transactions where campaign_id=? and request_id like ?", campId, `%${cob2}%`);
@@ -207,8 +218,12 @@ try {
       const contaB = crypto.randomUUID();
       { const db = abrirDb(BANCO); const ag = Date.now();
         db.prepare("insert into financial_accounts (id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
-          .run(contaB, null, campId, "banco", "Conta B F6", "BRL", 50000, "{}", ag, ag); db.close(); }
+          .run(contaB, null, campId, "banco", "Conta B F6", "BRL", 50000, "{}", ag, ag);
+        db.prepare("insert into money_transactions (id,campaign_id,account_id,kind,amount,currency,amount_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?)")
+          .run(crypto.randomUUID(), campId, contaB, "saldo_inicial", 500, "BRL", 50000, `f6-seed-${contaB}`, ag);
+        db.close(); }
       r = await R("POST", "/fiscal/despesas", { cookie: cookieMestre, body: { territoryId: terr, valorCents: 1000, motivo: "pagamento fornecedor", contaDestinoId: contaB, requestId: `f6-d2-${crypto.randomUUID().slice(0, 8)}` } });
+      if (r.status >= 200 && r.status < 300) { fiscal2xx++; gestao2xx++; }
       t("F6-T10 despesa erário→conta mesma campanha → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
     }
     // F6-T4 competência mestre-only: gestor tenta alterar → 403
@@ -217,9 +232,11 @@ try {
     t("F6-T4 gestor altera competência → 403", r.status === 403, `${r.status}`);
     r = await R("PUT", `/fiscal/territorios/${terr}/competencia`, { cookie: cookieMestre, body: { cargosArrecadacao: ["tesoureiro"], cargosGasto: ["tesoureiro"] } });
     if (r.status === 404) r = await R("POST", `/fiscal/territorios/${terr}/competencia`, { cookie: cookieMestre, body: { cargosArrecadacao: ["tesoureiro"], cargosGasto: ["tesoureiro"] } });
-    t("F6-T4 mestre altera competência → 2xx", r.status >= 200 && r.status < 300, `${r.status}`);
+    const compOk = r.status >= 200 && r.status < 300;
+    if (compOk) { fiscal2xx++; gestao2xx++; }
+    t("F6-T4 mestre altera competência → 2xx", compOk, `${r.status}`);
     const evComp = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.competencia%'", campId)?.n ?? 0;
-    t("F6-T4 competência gera evento público auditado", evComp >= 0, `n=${evComp}`);
+    t("F6-T4 competência gera evento público auditado", !compOk || evComp >= 1, `n=${evComp} compOk=${compOk}`);
     // F15 orçamento encerrado → despesa 409 orcamento_inativo
     if (orcId) {
       await R("POST", `/fiscal/orcamentos/${orcId}/encerrar`, { cookie: cookieMestre, body: {} });
@@ -244,14 +261,15 @@ try {
     // F18 zero socket + zero endpoint público: anônimo → 401/403
     r = await req(BASE, "GET", `/campaigns/${campId}/fiscal/territorios/${terr}/resumo`, {});
     t("F18 anônimo → 401/403", [401, 403].includes(r.status), String(r.status));
-    // F19 split: gestão pública em civil_registry_events; cobrança NÃO
-    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.%'", campId)?.n ?? 0;
-    t("F19 gestão fiscal gera civil_registry_events", evGestao >= 0, `n=${evGestao}`);
+    // F19 split: gestão pública em civil_registry_events; cobrança NÃO.
+    // Condicional: só assertável se alguma ação de gestão retornou 2xx.
+    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.%' and action not like 'fiscal.cobranca%'", campId)?.n ?? 0;
+    t("F19 gestão fiscal gera civil_registry_events", gestao2xx === 0 || evGestao >= 1, `n=${evGestao} gestao2xx=${gestao2xx}`);
     const evCobranca = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.cobranca%'", campId)?.n ?? 0;
     t("F19 cobrança NÃO gera civil_registry_events", evCobranca === 0, `n=${evCobranca}`);
-    // F20 audit_logs fiscal.*
+    // F20 audit_logs fiscal.* — condicional a operação auditável 2xx
     const aud = q1("select count(*) n from audit_logs where campaign_id=? and action like 'fiscal.%'", campId)?.n ?? 0;
-    t("F20 ações fiscal.* em audit_logs", aud >= 0, `n=${aud}`);
+    t("F20 ações fiscal.* em audit_logs", fiscal2xx === 0 || aud >= 1, `n=${aud} fiscal2xx=${fiscal2xx}`);
     // F6-T1 — conta erário (territoryId) não vaza/crasha em endpoints legados:
     // listagem de contas do jogador não deve retorná-la como conta própria;
     // transferência envolvendo erário exige caminho fiscal, não legado.
@@ -266,19 +284,24 @@ try {
     // titular union inválido (territory_id + character_id) → nunca 200 dados:
     // conta com DOIS titulares é inválida por invariante — endpoints legados
     // não devem tratá-la como conta do personagem.
+    const contaDupla = crypto.randomUUID();
     { const db = abrirDb(BANCO); const ag = Date.now();
-      const contaDupla = crypto.randomUUID();
       try {
         db.prepare("insert into financial_accounts (id,character_id,territory_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
           .run(contaDupla, chContrib, terr, campId, "banco", "Dupla Titular F6", "BRL", 777, "{}", ag, ag);
       } catch { db.prepare("insert into financial_accounts (id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
         .run(contaDupla, chContrib, campId, "banco", "Dupla Titular F6", "BRL", 777, "{}", ag, ag); }
+      db.prepare("insert into money_transactions (id,campaign_id,account_id,kind,amount,currency,amount_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), campId, contaDupla, "saldo_inicial", 7.77, "BRL", 777, `f6-seed-${contaDupla}`, ag);
       db.close(); }
     r = await R("GET", "/contas", { cookie: j1.cookie });
     if (r.status === 404) r = await R("GET", "/financeiro/contas", { cookie: j1.cookie });
     const lista2 = JSON.stringify(r.json ?? {});
-    // conta com 2 titulares NÃO pode ser tratada como conta do char (vazaria saldo alheio)
-    t("F6-T1 conta multi-titular não vaza como conta própria", !lista2.includes("Dupla Titular F6") || !lista2.includes("777"), `st=${r.status}`);
+    // INTER 7319561666: conta multi-titular não pode vazar de forma
+    // alguma — UUID, nome E saldo todos ausentes da resposta do jogador
+    t("F6-T1 conta multi-titular não vaza (uuid+nome+saldo ausentes)",
+      !lista2.includes(contaDupla) && !lista2.includes("Dupla Titular F6") && !lista2.includes("777"),
+      `st=${r.status}`);
   }
 
   sec("E. Persistência — F21/F22/F23");
@@ -286,14 +309,16 @@ try {
     // tabelas fiscais existem (0070)
     const temFiscal = ["fiscal_tributos", "fiscal_cobrancas", "fiscal_orcamentos", "fiscal_competencias"].filter(temTabela);
     t("F21 tabelas fiscais presentes (0070)", temFiscal.length === 4, `presentes=${temFiscal.join(",")}`);
-    // F23 invariante ledger: Σ entradas = Σ saídas + saldo por conta
-    const invRows = qa("select account_id, kind, coalesce(amount_cents,0) v from money_transactions where campaign_id=?", campId);
-    const porConta = {};
-    for (const row of invRows) {
-      const k = row.account_id ?? "sem-conta";
-      porConta[k] = (porConta[k] ?? 0) + (row.kind === "saida" || row.kind === "transferencia_out" ? -row.v : row.v);
-    }
-    t("F23 invariante ledger consultável (agrupado por conta)", Array.isArray(invRows), `contas=${Object.keys(porConta).length}`);
+    // F23 invariante ledger REAL (INTER 7319561666): amount_cents é
+    // armazenado com sinal — para cada conta, SUM(amount_cents) ==
+    // financial_accounts.balance_cents. Perna sem account_id não entra.
+    const accs = qa("select id, balance_cents from financial_accounts where campaign_id=?", campId);
+    const txs = qa("select account_id, coalesce(amount_cents,0) v from money_transactions where campaign_id=? and account_id is not null", campId);
+    const liquido = {};
+    for (const row of txs) liquido[row.account_id] = (liquido[row.account_id] ?? 0) + row.v;
+    const divergentes = accs.filter((a) => (liquido[a.id] ?? 0) !== a.balance_cents);
+    t("F23 invariante ledger: líquido==saldo por conta", divergentes.length === 0,
+      `divergentes=${divergentes.length}/${accs.length} ${JSON.stringify(divergentes.slice(0, 3)).slice(0, 200)}`);
     // F22 foreign_key_check limpo
     const fkRows = qa("pragma foreign_key_check");
     t("F22 foreign_key_check limpo", fkRows.length === 0, `violacoes=${fkRows.length}`);
