@@ -12,7 +12,7 @@ import {
   internetAccounts, internetContacts, internetConversations,
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
-  territories, civilRecords, publicOrgans, orgMembers, civilRegistryEvents,
+  territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   campaignTimeline, npcMemoria,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
@@ -490,6 +490,7 @@ type TerritoryRow = typeof territories.$inferSelect;
 type CivilRecordRow = typeof civilRecords.$inferSelect;
 type PublicOrganRow = typeof publicOrgans.$inferSelect;
 type OrgMemberRow = typeof orgMembers.$inferSelect;
+type OrgAvaliacaoRow = typeof orgMemberAvaliacoes.$inferSelect;
 type CivilEventRow = typeof civilRegistryEvents.$inferSelect;
 type TimelineRow = typeof campaignTimeline.$inferSelect;
 type MemoriaRow = typeof npcMemoria.$inferSelect;
@@ -499,6 +500,7 @@ interface DominioCivilPreservado {
   civilRecords: CivilRecordRow[];
   publicOrgans: PublicOrganRow[];
   orgMembers: OrgMemberRow[];
+  orgAvaliacoes: OrgAvaliacaoRow[];
   civilEvents: CivilEventRow[];
   timeline: TimelineRow[];
   memorias: MemoriaRow[];
@@ -512,6 +514,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     civilRecords: tx.select().from(civilRecords).where(eq(civilRecords.campaignId, campaignId)).all(),
     publicOrgans: tx.select().from(publicOrgans).where(eq(publicOrgans.campaignId, campaignId)).all(),
     orgMembers: tx.select().from(orgMembers).where(eq(orgMembers.campaignId, campaignId)).all(),
+    orgAvaliacoes: tx.select().from(orgMemberAvaliacoes).where(eq(orgMemberAvaliacoes.campaignId, campaignId)).all(),
     civilEvents: tx.select().from(civilRegistryEvents).where(eq(civilRegistryEvents.campaignId, campaignId)).all(),
     timeline: tx.select().from(campaignTimeline).where(eq(campaignTimeline.campaignId, campaignId)).all(),
     memorias: tx.select().from(npcMemoria).where(eq(npcMemoria.campaignId, campaignId)).all(),
@@ -553,6 +556,12 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     if (!charIds.has(m.characterId)) falha("org_members.character_id", m.characterId);
     if (m.membershipId && !memIds.has(m.membershipId)) falha("org_members.membership_id", m.membershipId);
   }
+  const membroIds = new Set(d.orgMembers.map((m) => m.id));
+  for (const a of d.orgAvaliacoes) {
+    if (a.campaignId !== campaignId) falha("org_member_avaliacoes.campaign_id", a.campaignId);
+    if (!organIds.has(a.organId)) falha("org_member_avaliacoes.organ_id", a.organId);
+    if (!membroIds.has(a.memberId)) falha("org_member_avaliacoes.member_id", a.memberId);
+  }
   for (const e of d.civilEvents) {
     if (e.campaignId !== campaignId) falha("civil_registry_events.campaign_id", e.campaignId);
     // FKs opcionais (organ/ator/personagem) não abortam: viram NULL na
@@ -571,7 +580,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.civilRecords.length && !d.publicOrgans.length &&
-    !d.orgMembers.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
+    !d.orgMembers.length && !d.orgAvaliacoes.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
   if (vazio) return;
 
   const charsPresentes = new Set(
@@ -640,6 +649,10 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${membrosDescartados} vínculo(s) de órgão descartados — órgão ou personagem ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, orgMembers, membrosOk);
+  // F5b-A: avaliações depois dos membros (FK member_id), antes dos
+  // eventos — organId/memberId já validados; usuário/personagem
+  // avaliador ausente → NULL (mesma semântica dos eventos).
+  inserir(tx, orgMemberAvaliacoes, d.orgAvaliacoes);
 
   // Eventos: trilha append-only — sempre preservada; pontas ausentes
   // viram NULL (ator pode ser usuário removido, órgão/personagem idem).
@@ -934,6 +947,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // commit); linhas capturadas no início da tx são recriadas ao final.
     comBypassTrilha(tx, () => {
       limpar(civilRegistryEvents, eq(civilRegistryEvents.campaignId, campaignId));
+      // F5b-A: avaliações também são append-only (trigger 0068) — o
+      // DELETE do wipe só é autorizado dentro do mesmo bypass.
+      limpar(orgMemberAvaliacoes, eq(orgMemberAvaliacoes.campaignId, campaignId));
     });
     limpar(orgMembers, eq(orgMembers.campaignId, campaignId));
     limpar(publicOrgans, eq(publicOrgans.campaignId, campaignId));

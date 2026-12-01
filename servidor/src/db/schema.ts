@@ -1497,6 +1497,31 @@ export const orgMembers = sqliteTable("org_members", {
   index("org_members_character_idx").on(t.characterId),
 ]);
 
+// Avaliações de mandato/cargo (1.1.3 F5b-A, #411 — contrato TG v2
+// `7298291059` + GO parcial Dono `7298456382`). APPEND-ONLY: triggers
+// `org_avalacoes_no_update`/`org_avalacoes_no_delete` na migration 0068
+// leem o MESMO trilha_controle.bypass da #435 — restore funciona via
+// comBypassTrilha sem código extra; UPDATE sempre aborta. avaliadorId =
+// user do ator (sempre); characterId = avaliador NPC declarado
+// (opcional). Desempenho é
+// INTERNO: evento civil orgao.avaliar classifica 'restrita' fail-closed.
+export const orgMemberAvaliacoes = sqliteTable("org_member_avaliacoes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  memberId: text("member_id").notNull().references(() => orgMembers.id, { onDelete: "cascade" }),
+  avaliadoEm: integer("avaliado_em", { mode: "timestamp_ms" }).notNull(),
+  periodo: text("periodo").notNull(),
+  resultado: text("resultado").notNull(), // insuficiente|adequada|destaque
+  justificativa: text("justificativa").notNull(),
+  avaliadorId: text("avaliador_id").references(() => users.id, { onDelete: "set null" }), // user do ator — sempre preenchido
+  characterId: text("character_id").references(() => characters.id, { onDelete: "set null" }), // avaliador NPC declarado — opcional MVP
+  createdAt: createdAt(),
+}, (t) => [
+  index("org_avalacoes_member_idx").on(t.organId, t.memberId),
+  index("org_avalacoes_campaign_idx").on(t.campaignId),
+]);
+
 // Motor de Procedimentos Públicos Comuns (1.1.3 fatia F5a, #411 —
 // contrato TG v1.2 `7264334383` + adendo v1.2.1 `7272511934`, GO Dono
 // `7278526383`): `procedures` = serviço oferecido pelo órgão (catálogo,

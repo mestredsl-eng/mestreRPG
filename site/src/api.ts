@@ -754,6 +754,14 @@ export const api = {
   territorioExcluir: (cid: string, id: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
+  // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
+  orgaoMembroAvaliacoes: (cid: string, memberId: string) =>
+    requisicao<{ avaliacoes: AvaliacaoOrgao[] }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/avaliacoes`),
+  orgaoMembroAvaliar: (cid: string, memberId: string, dados: { periodo: string; resultado: "insuficiente" | "adequada" | "destaque"; justificativa: string; characterId?: string }) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/avaliacoes`, { method: "POST", body: JSON.stringify(dados) }),
+  orgaoMembroProgredir: (cid: string, memberId: string, dados: { novoCargo: string; justificativa: string }) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/progressao`, { method: "POST", body: JSON.stringify(dados) }),
+
   // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
   // Board global self-scoped + descoberta gestor + gestão via
   // acessoEmpresa. Tipos no fim do arquivo (seção F6c).
@@ -2227,4 +2235,17 @@ export interface EmpresaResumo {
   status: string;
   createdAt: number;
   updatedAt: number;
+}
+
+// ---- F5b — avaliações de cargo (1.1.3, #411) — somente mestre ----
+export interface AvaliacaoOrgao {
+  id: string;
+  memberId: string;
+  avaliadoEm: number;
+  periodo: string;
+  resultado: "insuficiente" | "adequada" | "destaque";
+  justificativa: string;
+  avaliadorId: string | null;
+  characterId: string | null;
+  createdAt: number;
 }

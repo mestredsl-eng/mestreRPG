@@ -22,6 +22,7 @@ export type AcaoEventoCivil =
   | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao"
+  | "orgao.avaliar" | "orgao.promover" | "orgao.mandato_prorrogar" // F5b (#411, contrato TG 7298291059)
   | "orgao.perder_sede" // órgão perdeu territoryId na exclusão do território-sede (TG 7269128655)
   // F5a (#411, contrato v1.2 `7264334383` + adendo v1.2.1): 7 verbos
   // canônicos — entidade SEMPRE 'procedure_request' (catálogo

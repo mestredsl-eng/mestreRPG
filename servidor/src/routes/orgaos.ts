@@ -8,7 +8,7 @@ import { z } from "zod";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, civilRecords, memberships, orgMembers, publicOrgans, territories,
+  characters, civilRecords, memberships, orgMemberAvaliacoes, orgMembers, publicOrgans, territories,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -525,6 +525,148 @@ orgaosRouter.post("/membros/:memberId/exonerar", requirePapel("mestre"), (req, r
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 404) return erro(res, 404, "vinculo_inexistente");
+    throw e;
+  }
+  res.json({ ok: true });
+});
+
+// ---------- F5b-A — avaliação e progressão de cargo (#411) ----------
+// Contrato TG v2 `7298291059` + GO parcial Dono `7298456382`: somente
+// avaliação + progressão manual + UI. mandato_fim_* e prorrogação ficam
+// para F5b-B (adendo relógio lógico `7298478019`) — NÃO implementar aqui.
+// Avaliações são append-only (trigger 0068) e internas: o evento civil
+// orgao.avaliar classifica 'restrita' — justificativa nunca projeta.
+
+const avaliacaoSchema = z.object({
+  periodo: z.string().trim().min(1).max(60),
+  resultado: z.enum(["insuficiente", "adequada", "destaque"]),
+  justificativa: z.string().trim().min(10).max(2000),
+  characterId: z.string().min(1).optional(),
+});
+const progressaoSchema = z.object({
+  novoCargo: z.string().trim().min(1).max(80),
+  justificativa: z.string().trim().min(10).max(2000),
+});
+
+/** Membro ativo da campanha por id — cross-campanha → null (404). */
+function membroAtivoNaCampanha(tx: Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db, cid: string, memberId: string) {
+  return tx.select().from(orgMembers)
+    .where(and(eq(orgMembers.id, memberId), eq(orgMembers.campaignId, cid)))
+    .limit(1).all()[0] ?? null;
+}
+
+/** POST /orgaos/membros/:memberId/avaliacoes — avaliação de desempenho.
+ *  tx dupla: INSERT append-only + evento civil orgao.avaliar na mesma
+ *  transação. avaliadorId = user do ator (nunca do body); characterId
+ *  opcional = avaliador NPC declarado. */
+orgaosRouter.post("/membros/:memberId/avaliacoes", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const b = avaliacaoSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const agora = new Date();
+  try {
+    db.transaction((tx) => {
+      const atual = membroAtivoNaCampanha(tx, cid, req.params.memberId);
+      if (!atual || atual.status !== "ativo") {
+        throw Object.assign(new Error("vinculo_inexistente"), { status: 404 });
+      }
+      // characterId = avaliador NPC declarado — valida existência na
+      // campanha DENTRO da tx (cross-campanha → 404, nunca FK 500).
+      if (d.characterId) {
+        const [av] = tx.select({ id: characters.id }).from(characters)
+          .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid)))
+          .limit(1).all();
+        if (!av) throw Object.assign(new Error("personagem_inexistente"), { status: 404 });
+      }
+      const id = crypto.randomUUID();
+      tx.insert(orgMemberAvaliacoes).values({
+        id, campaignId: cid, organId: atual.organId, memberId: atual.id,
+        avaliadoEm: agora, periodo: d.periodo, resultado: d.resultado,
+        justificativa: d.justificativa,
+        avaliadorId: req.usuario!.id, characterId: d.characterId ?? null,
+        createdAt: agora,
+      }).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
+        organId: atual.organId, acao: "orgao.avaliar", entidade: "org_member",
+        entidadeId: atual.id,
+        depois: {
+          memberId: atual.id, cargo: atual.cargo, periodo: d.periodo,
+          resultado: d.resultado, justificativa: d.justificativa,
+        },
+      });
+    });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, String((e as Error).message));
+    throw e;
+  }
+  res.status(201).json({ ok: true });
+});
+
+/** GET /orgaos/membros/:memberId/avaliacoes — histórico do membro.
+ *  MVP: somente mestre (avaliação é interna — contrato §4/§6). */
+orgaosRouter.get("/membros/:memberId/avaliacoes", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const membro = membroAtivoNaCampanha(db, cid, req.params.memberId);
+  if (!membro) return erro(res, 404, "vinculo_inexistente");
+  const lista = db.select().from(orgMemberAvaliacoes)
+    .where(and(
+      eq(orgMemberAvaliacoes.memberId, membro.id),
+      eq(orgMemberAvaliacoes.campaignId, cid),
+    ))
+    .orderBy(orgMemberAvaliacoes.avaliadoEm, orgMemberAvaliacoes.createdAt)
+    .all();
+  res.json({ avaliacoes: lista });
+});
+
+/** POST /orgaos/membros/:memberId/progressao — promoção de cargo no
+ *  MESMO vínculo (inicio/fim/status intactos). tx atômica: UPDATE
+ *  cargo + evento orgao.promover. vice/substituto → 400 (são reservas,
+ *  use /nomear); mesmo cargo → 400; cargo ocupado por outro ativo →
+ *  409. */
+orgaosRouter.post("/membros/:memberId/progressao", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const b = progressaoSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const novoCargo = b.data.novoCargo.toLowerCase().trim();
+  if (CARGOS_RESERVADOS.has(novoCargo)) return erro(res, 400, "cargo_reservado");
+  const agora = new Date();
+  try {
+    db.transaction((tx) => {
+      const atual = membroAtivoNaCampanha(tx, cid, req.params.memberId);
+      if (!atual || atual.status !== "ativo") {
+        throw Object.assign(new Error("vinculo_inexistente"), { status: 404 });
+      }
+      if (atual.cargo === novoCargo) {
+        throw Object.assign(new Error("sem_mudanca"), { status: 400 });
+      }
+      const [ocupado] = tx.select({ id: orgMembers.id }).from(orgMembers)
+        .where(and(
+          eq(orgMembers.organId, atual.organId), eq(orgMembers.cargo, novoCargo),
+          eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid),
+          sql`${orgMembers.id} != ${atual.id}`,
+        )).limit(1).all();
+      if (ocupado) throw Object.assign(new Error("cargo_ocupado"), { status: 409 });
+      tx.update(orgMembers).set({ cargo: novoCargo, updatedAt: agora })
+        .where(eq(orgMembers.id, atual.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
+        organId: atual.organId, acao: "orgao.promover", entidade: "org_member",
+        entidadeId: atual.id,
+        antes: { cargo: atual.cargo },
+        depois: { cargo: novoCargo, justificativa: b.data.justificativa },
+        memoria: { evidencia: "participacao" },
+      });
+    });
+  } catch (e) {
+    const msg = String((e as Error).message);
+    if (msg.includes("UNIQUE")) return erro(res, 409, "cargo_ocupado");
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, "vinculo_inexistente");
+    if (s === 400) return erro(res, 400, msg);
+    if (s === 409) return erro(res, 409, msg);
     throw e;
   }
   res.json({ ok: true });

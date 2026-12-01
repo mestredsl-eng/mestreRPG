@@ -47,6 +47,19 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("procedimento.")) {
     return { statusCanonico: "confirmado", visibilidade: "restrita" };
   }
+  // F5b (#411, contrato TG 7298291059 §3): classificação explícita dos
+  // verbos de carreira — avaliação é DESEMPENHO INTERNO (restrita
+  // sempre, fail-closed: justificativa nunca vaza em projeção pública);
+  // promoção/prorrogação são atos institucionais públicos como
+  // nomear/exonerar. Verbo orgao.* desconhecido segue o default —
+  // hoje 'publica', o que é seguro porque todo verbo novo deve ser
+  // classificado explicitamente antes de entrar em produção.
+  if (e.acao === "orgao.avaliar") {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
+  if (e.acao === "orgao.promover" || e.acao === "orgao.mandato_prorrogar") {
+    return { statusCanonico: "confirmado", visibilidade: "publica" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).
@@ -225,7 +238,11 @@ export function backfillTimelineCivil(campaignId?: string): { projetados: number
 /** Atos em que o NPC é parte necessária — os únicos que podem gerar
  *  memória no MVP (TG 7259841438 §2). Emitter ainda precisa passar
  *  `memoria:{evidencia}` explicitamente. */
-export const MEMORIA_PARTICIPACAO_ACOES = new Set(["orgao.nomear", "orgao.exonerar", "orgao.sucessao"]);
+// F5b-A: "orgao.promover" entra no conjunto — ato institucional público
+// como nomear/exonerar (contrato TG 7298291059 §3). "orgao.avaliar"
+// NÃO entra: desempenho interno é 'restrita' e nunca gera memória de
+// participação (não vaza existência da avaliação ao avaliado).
+export const MEMORIA_PARTICIPACAO_ACOES = new Set(["orgao.nomear", "orgao.exonerar", "orgao.sucessao", "orgao.promover"]);
 
 /** Regra de memória (contrato §3 + adjudicações Dono 7258444251,
  *  7259707450 P1-2 e TG 7259841438 §2): memória exige evidência
