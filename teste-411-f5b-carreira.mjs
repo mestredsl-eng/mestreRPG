@@ -77,6 +77,9 @@ try {
   t("segunda avaliação c/ avaliador NPC → 201", r.status === 201, JSON.stringify(r.json));
   r = await R("POST", `/orgaos/membros/${mem1}/avaliacoes`, { cookie: cookieMestre, body: { ...corpoAv, characterId: "char-de-outra-campanha" } });
   t("characterId inexistente → 404 (não FK 500)", r.status === 404, String(r.status));
+  r = await R("POST", `/orgaos/membros/${mem1}/avaliacoes`, { cookie: cookieMestre, body: { ...corpoAv, characterId: charJ1 } });
+  t("characterId não-NPC (jogador) → 422 (P3-1)", r.status === 422, String(r.status));
+
 
   // histórico GET
   r = await R("GET", `/orgaos/membros/${mem1}/avaliacoes`, { cookie: cookieMestre });
@@ -119,6 +122,16 @@ try {
     r = await R("GET", "/timeline", { cookie: j1.cookie });
     const vazou = (r.json?.itens ?? r.json?.eventos ?? []).some?.((i) => JSON.stringify(i).includes("orgao.avaliar") || JSON.stringify(i).includes("Excelente condução"));
     t("jogador não vê conteúdo de avaliação na timeline", !vazou, JSON.stringify(r.json).slice(0, 200));
+    // P2-2 (INTER #463): /civil/eventos?characterId=self também não pode
+    // vazar a EXISTÊNCIA do ato restrito — projeção mínima filtrada.
+    r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: j1.cookie });
+    const acoes = (r.json?.eventos ?? []).map((e) => e.acao);
+    t("jogador não vê orgao.avaliar em /civil/eventos (self)", !acoes.includes("orgao.avaliar"), JSON.stringify(acoes));
+    t("jogador ainda vê atos públicos do próprio histórico", acoes.includes("orgao.nomear") || acoes.includes("orgao.promover"), JSON.stringify(acoes));
+    // mestre continua vendo tudo (auditoria)
+    r = await R("GET", `/civil/eventos?characterId=${charJ1}`, { cookie: cookieMestre });
+    const acoesM = (r.json?.eventos ?? []).map((e) => e.acao);
+    t("mestre vê orgao.avaliar em /civil/eventos", acoesM.includes("orgao.avaliar"), JSON.stringify(acoesM));
     db.close();
   }
 
@@ -159,6 +172,20 @@ try {
   const memNpc = r.json.membro.id;
   r = await R("POST", `/orgaos/membros/${memNpc}/avaliacoes`, { cookie: cookieMestre, body: { ...corpoAv, justificativa: "Guardão exemplar no turno da noite." } });
   t("avaliação de membro NPC → 201", r.status === 201, JSON.stringify(r.json));
+  r = await R("POST", `/orgaos/membros/${memNpc}/avaliacoes`, { cookie: cookieMestre, body: { ...corpoAv, characterId: charNpc, justificativa: "Autoavaliação indevida do próprio NPC." } });
+  t("characterId = próprio avaliado → 422", r.status === 422, String(r.status));
+
+  // ---------- classificador fail-closed (P2 TG/INTER #463) ----------
+  sec("Classificador — orgao.* desconhecido → restrita");
+  {
+    const { classificarEventoCivil } = await import("./servidor/dist/lib/timeline.js");
+    const pub = ["orgao.criar","orgao.alterar","orgao.nomear","orgao.exonerar","orgao.sucessao","orgao.perder_sede","orgao.promover","orgao.mandato_prorrogar"]
+      .every((a) => classificarEventoCivil({ acao: a }).visibilidade === "publica");
+    t("allowlist orgao.* pública preservada", pub);
+    t("orgao.avaliar → restrita", classificarEventoCivil({ acao: "orgao.avaliar" }).visibilidade === "restrita");
+    t("orgao.* desconhecido → restrita (fail-closed)", classificarEventoCivil({ acao: "orgao.sigilo_futuro" }).visibilidade === "restrita");
+    t("procedimento.* → restrita", classificarEventoCivil({ acao: "procedimento.protocolar" }).visibilidade === "restrita");
+  }
 
   // ---------- persistência: export/restore round-trip ----------
   sec("Persistência — export → restore preserva avaliações");

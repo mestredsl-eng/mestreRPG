@@ -572,12 +572,17 @@ orgaosRouter.post("/membros/:memberId/avaliacoes", requirePapel("mestre"), (req,
         throw Object.assign(new Error("vinculo_inexistente"), { status: 404 });
       }
       // characterId = avaliador NPC declarado — valida existência na
-      // campanha DENTRO da tx (cross-campanha → 404, nunca FK 500).
+      // campanha DENTRO da tx (cross-campanha → 404, nunca FK 500) e
+      // exige is_npc (P3-1 INTER #463: "NPC X avaliou" não pode ser
+      // forjado com personagem de jogador) e ≠ personagem avaliado.
       if (d.characterId) {
-        const [av] = tx.select({ id: characters.id }).from(characters)
+        const [av] = tx.select({ id: characters.id, isNpc: characters.isNpc }).from(characters)
           .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid)))
           .limit(1).all();
         if (!av) throw Object.assign(new Error("personagem_inexistente"), { status: 404 });
+        if (!av.isNpc || av.id === atual.characterId) {
+          throw Object.assign(new Error("avaliador_invalido"), { status: 422 });
+        }
       }
       const id = crypto.randomUUID();
       tx.insert(orgMemberAvaliacoes).values({
@@ -599,7 +604,7 @@ orgaosRouter.post("/membros/:memberId/avaliacoes", requirePapel("mestre"), (req,
     });
   } catch (e) {
     const s = (e as { status?: number }).status;
-    if (s === 404) return erro(res, 404, String((e as Error).message));
+    if (s === 404 || s === 422) return erro(res, s, String((e as Error).message));
     throw e;
   }
   res.status(201).json({ ok: true });

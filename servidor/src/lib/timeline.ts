@@ -34,6 +34,15 @@ export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
  *    inferência do estado atual);
  *  - visibilidade='restrita' quando proposto OU
  *    camposRestritosAlterados. */
+/** Allowlist de verbos orgao.* com visibilidade 'publica' (atos
+ *  institucionais). orgao.avaliar ausente de propósito — avaliação de
+ *  desempenho é interna/restrita (contrato TG 7298291059 §3). */
+const ORGAO_EVENTOS_PUBLICOS = new Set([
+  "orgao.criar", "orgao.alterar", "orgao.nomear", "orgao.exonerar",
+  "orgao.sucessao", "orgao.perder_sede", "orgao.promover",
+  "orgao.mandato_prorrogar",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -47,18 +56,14 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("procedimento.")) {
     return { statusCanonico: "confirmado", visibilidade: "restrita" };
   }
-  // F5b (#411, contrato TG 7298291059 §3): classificação explícita dos
-  // verbos de carreira — avaliação é DESEMPENHO INTERNO (restrita
-  // sempre, fail-closed: justificativa nunca vaza em projeção pública);
-  // promoção/prorrogação são atos institucionais públicos como
-  // nomear/exonerar. Verbo orgao.* desconhecido segue o default —
-  // hoje 'publica', o que é seguro porque todo verbo novo deve ser
-  // classificado explicitamente antes de entrar em produção.
-  if (e.acao === "orgao.avaliar") {
-    return { statusCanonico: "confirmado", visibilidade: "restrita" };
-  }
-  if (e.acao === "orgao.promover" || e.acao === "orgao.mandato_prorrogar") {
-    return { statusCanonico: "confirmado", visibilidade: "publica" };
+  // F5b (#411, contrato TG 7298291059 §3 + revisão #463): classificação
+  // EXPLÍCITA de todo orgao.* — allowlist pública; qualquer verbo fora
+  // dela → 'restrita' (fail-closed real, não convenção de comentário:
+  // verbo novo não vaza 'publica' por default). orgao.avaliar é
+  // DESEMPENHO INTERNO — deliberadamente fora da allowlist.
+  if (e.acao.startsWith("orgao.")) {
+    const publica = ORGAO_EVENTOS_PUBLICOS.has(e.acao);
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
