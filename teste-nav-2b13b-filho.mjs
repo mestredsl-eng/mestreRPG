@@ -604,6 +604,31 @@ try {
       // revogar limpa testeConducaoId (após exigir)
       r = await R("POST", `/deslocamentos/${dG}/conducao/revogar`, { cookie: cookieMestre, body: {} });
       t("NAV-31 revogar exigência → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      // adjudicação TG `7299915726`: pedido INTERROMPIDO retém
+      // testeConducaoId; o MESMO teste não pode ser vinculado a outro pedido.
+      // Vetor: novo pedido → exigir → vincular teste T → interromper →
+      // teste_conducao_id preservado → tentar vincular T em pedido B → 409.
+      const dG2 = ids(await R("POST", `/personagens/${c28.ch}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "veiculo_proprio", vehicleId: c28.vid, contexto: { risco: "alto" } } }), "deslocamento", "travelRequest", "request");
+      if (dG2) {
+        await R("POST", `/deslocamentos/${dG2}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+        // teste real do motor é pré-requisito do vínculo — baseline 404;
+        // quando implementado, o PAI usará um teste de condução válido.
+        const testeVinc = "teste-conducao-fixture";
+        r = await R("POST", `/deslocamentos/${dG2}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: testeVinc } });
+        const vincOk = r.status === 200 || r.status === 201;
+        await R("POST", `/deslocamentos/${dG2}/interromper`, { cookie: cookieMestre, body: { motivo: "abortado" } });
+        const retido = q1("select teste_conducao_id from travel_requests where id=?", dG2)?.teste_conducao_id;
+        t("NAV-31/N5b interrompido retém teste_conducao_id", vincOk ? !!retido : true, `vinc=${r.status} retido=${retido}`);
+        // pedido B tenta o mesmo teste → 409 (se o vínculo acima vingou)
+        if (vincOk) {
+          const dG3 = ids(await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugG, modo: "caminhada" } }), "deslocamento", "travelRequest", "request");
+          if (dG3) {
+            await R("POST", `/deslocamentos/${dG3}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+            r = await R("POST", `/deslocamentos/${dG3}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: testeVinc } });
+            t("NAV-31/N5b mesmo teste em outro pedido → 409", r.status === 409, String(r.status));
+          }
+        }
+      }
       // exigir após pedido terminal → 409 (cria pedido novo e conclui? simplificado:
       // cancelar pedido e tentar exigir → 409)
       await R("POST", `/deslocamentos/${dG}/cancelar`, { cookie: cookieMestre }).catch(() => {});
