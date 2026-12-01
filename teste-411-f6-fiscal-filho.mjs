@@ -340,10 +340,36 @@ try {
       t("F24 territory_id referencia território existente", txTerrOrfao === 0, `orfaos=${txTerrOrfao}`);
       // consistência com a conta: tx com territory_id divergente do da conta erária → suspeito
       // (só se aplica a contas com territory_id próprio)
+      // invariante NaTx nos DOIS sentidos: ambos NULL ou ambos iguais
+      // (Donos `7323345937` — mt NULL com fa NOT NULL também diverge)
       const txDivergente = qn(`select count(*) n from money_transactions mt
         join financial_accounts fa on fa.id = mt.account_id
-        where mt.campaign_id=? and mt.territory_id is not null and fa.territory_id is not null and mt.territory_id <> fa.territory_id`, campId);
-      t("F24 territory_id da tx coerente com a conta", txDivergente === 0, `divergentes=${txDivergente}`);
+        where mt.campaign_id=? and (
+          (mt.territory_id is null) <> (fa.territory_id is null)
+          or (mt.territory_id is not null and fa.territory_id is not null and mt.territory_id <> fa.territory_id)
+        )`, campId);
+      t("F24 invariante NaTx mt↔fa nos dois sentidos", txDivergente === 0, `divergentes=${txDivergente}`);
+    }
+    // F25 — CHECK DB-level de titularidade única em financial_accounts:
+    // conta com 0 ou 2 titulares é o cenário que a auditoria pré-migration
+    // deve bloquear; pós-0071 o próprio CHECK rejeita o INSERT.
+    {
+      const db = abrirDb(BANCO); const ag = Date.now();
+      const tenta = (titulares) => {
+        try {
+          db.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,territory_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .run(crypto.randomUUID(), ...titulares, campId, "generico", `Inválida F25 ${titulares.filter(Boolean).length}t`, "BRL", 0, "{}", ag, ag);
+          return true;
+        } catch { return false; }
+      };
+      const chTmp = q1("select character_id from financial_accounts where id=?", contaContrib)?.character_id ?? null;
+      t("F25 conta sem titular → CHECK rejeita", !tenta([null, null, null, null]), "insert 0-titular passou");
+      t("F25 conta com 2 titulares → CHECK rejeita", !tenta([chTmp, null, null, terr]), "insert 2-titulares passou");
+      // 1 titular legítimo segue aceito (não regredir caminho válido)
+      const ok1 = tenta([null, null, null, terr]);
+      t("F25 conta erário 1 titular → aceita", ok1, "insert válido rejeitado");
+      if (ok1) { try { db.prepare("delete from financial_accounts where name like 'Inválida%'").run(); } catch {} }
+      db.close();
     }
   }
 
