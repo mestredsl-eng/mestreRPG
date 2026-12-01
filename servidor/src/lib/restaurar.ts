@@ -13,7 +13,7 @@ import {
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
-  campaignTimeline, npcMemoria,
+  campaignTimeline, npcMemoria, worldPlaces, travelRequests,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -494,9 +494,13 @@ type OrgAvaliacaoRow = typeof orgMemberAvaliacoes.$inferSelect;
 type CivilEventRow = typeof civilRegistryEvents.$inferSelect;
 type TimelineRow = typeof campaignTimeline.$inferSelect;
 type MemoriaRow = typeof npcMemoria.$inferSelect;
+type WorldPlaceRow = typeof worldPlaces.$inferSelect;
+type TravelRequestRow = typeof travelRequests.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
+  worldPlaces: WorldPlaceRow[];
+  travelRequests: TravelRequestRow[];
   civilRecords: CivilRecordRow[];
   publicOrgans: PublicOrganRow[];
   orgMembers: OrgMemberRow[];
@@ -511,6 +515,11 @@ interface DominioCivilPreservado {
 function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservado {
   return {
     territories: tx.select().from(territories).where(eq(territories.campaignId, campaignId)).all(),
+    // NAV (#411): world_places após territories (territory_id FK);
+    // travel_requests após world_places e antes de orgMembers
+    // (adjudicação Dono — to/from_place_id FK física resolve aqui).
+    worldPlaces: tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all(),
+    travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     civilRecords: tx.select().from(civilRecords).where(eq(civilRecords.campaignId, campaignId)).all(),
     publicOrgans: tx.select().from(publicOrgans).where(eq(publicOrgans.campaignId, campaignId)).all(),
     orgMembers: tx.select().from(orgMembers).where(eq(orgMembers.campaignId, campaignId)).all(),
@@ -531,6 +540,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     throw new Error("restore: domínio civil inconsistente — restauração abortada");
   }
   const terrIds = new Set(d.territories.map((t) => t.id));
+  const placeIds = new Set(d.worldPlaces.map((p) => p.id));
   const organIds = new Set(d.publicOrgans.map((o) => o.id));
   const charIds = new Set(d.characterIds);
   const memIds = new Set(d.membershipIds);
@@ -541,6 +551,23 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     // captura? Não — captura é por campaignId e parent é mesma campanha
     // por construção; divergência é corrupção → aborta.
     if (t.parentId && !terrIds.has(t.parentId)) falha("territories.parent_id", t.parentId);
+  }
+  for (const p of d.worldPlaces) {
+    if (p.campaignId !== campaignId) falha("world_places.campaign_id", p.campaignId);
+    if (p.territoryId && !terrIds.has(p.territoryId)) falha("world_places.territory_id", p.territoryId);
+    // parent_id é ref fraca (ciclo na tx) — divergência de campanha é
+    // corrupção; ponteiro para lugar do próprio conjunto ou externo
+    // histórico é tolerado (restore preserva hierarquia).
+    if (p.parentId) {
+      const pai = d.worldPlaces.find((x) => x.id === p.parentId);
+      if (pai && pai.campaignId !== campaignId) falha("world_places.parent_id", p.parentId);
+    }
+  }
+  for (const tr of d.travelRequests) {
+    if (tr.campaignId !== campaignId) falha("travel_requests.campaign_id", tr.campaignId);
+    if (!charIds.has(tr.characterId)) falha("travel_requests.character_id", tr.characterId);
+    if (!placeIds.has(tr.toPlaceId)) falha("travel_requests.to_place_id", tr.toPlaceId);
+    if (tr.fromPlaceId && !placeIds.has(tr.fromPlaceId)) falha("travel_requests.from_place_id", tr.fromPlaceId);
   }
   for (const c of d.civilRecords) {
     if (c.campaignId !== campaignId) falha("civil_records.campaign_id", c.campaignId);
@@ -579,7 +606,8 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 }
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
-  const vazio = !d.territories.length && !d.civilRecords.length && !d.publicOrgans.length &&
+  const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
+    !d.civilRecords.length && !d.publicOrgans.length &&
     !d.orgMembers.length && !d.orgAvaliacoes.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
   if (vazio) return;
 
@@ -618,6 +646,14 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   }
   const terrIds = new Set(terrOk.keys());
 
+  // NAV: lugares após territórios (territory_id FK set-null se o
+  // território não veio); parent_id é ref fraca — preservado como
+  // está (hierarquia histórica, ciclo já validado na escrita).
+  const placesOk = d.worldPlaces.map((p) =>
+    p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p);
+  inserir(tx, worldPlaces, placesOk);
+  const placeIdsOk = new Set(placesOk.map((p) => p.id));
+
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
     o.territoryId && !terrIds.has(o.territoryId) ? { ...o, territoryId: null } : o);
@@ -649,6 +685,39 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${membrosDescartados} vínculo(s) de órgão descartados — órgão ou personagem ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, orgMembers, membrosOk);
+
+  // NAV: travel_requests após world_places e orgMembers (adjudicação:
+  // FK física to/from_place_id resolve aqui; characterId já existe —
+  // inserido por inserirEstado). vehicle_id/teste_conducao_id ausentes
+  // no estado restaurado viram NULL (mesma semântica SET NULL da FK).
+  const veicIds = new Set(
+    tx.select({ id: vehicles.id }).from(vehicles).where(eq(vehicles.campaignId, campaignId)).all().map((r) => r.id));
+  const testeIds = new Set(
+    tx.select({ id: tests.id }).from(tests).where(eq(tests.campaignId, campaignId)).all().map((r) => r.id));
+  const travelOk: TravelRequestRow[] = [];
+  let travelDescartados = 0;
+  for (const tr of d.travelRequests) {
+    if (!charsPresentes.has(tr.characterId)) { travelDescartados++; continue; }
+    travelOk.push({
+      ...tr,
+      vehicleId: tr.vehicleId && veicIds.has(tr.vehicleId) ? tr.vehicleId : null,
+      testeConducaoId: tr.testeConducaoId && testeIds.has(tr.testeConducaoId) ? tr.testeConducaoId : null,
+    });
+  }
+  if (travelDescartados) {
+    console.warn(`restore: ${travelDescartados} pedido(s) de deslocamento descartados — personagem ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  // Integridade current_place_id (adjudicação): ref fraca — órfão
+  // aborta a restauração inteira (fail-closed, nunca reescreve dado).
+  const orfaos = tx.select({ id: characters.id, currentPlaceId: characters.currentPlaceId })
+    .from(characters).where(eq(characters.campaignId, campaignId)).all()
+    .filter((c) => c.currentPlaceId && !placeIdsOk.has(c.currentPlaceId));
+  if (orfaos.length) {
+    console.error(`restore: characters.current_place_id órfão — ${orfaos.length} personagem(ns) apontam para world_places ausente (campanha ${campaignId})`);
+    throw new Error("restore: current_place_id órfão — restauração abortada");
+  }
+  inserir(tx, travelRequests, travelOk);
+
   // F5b-A: avaliações depois dos membros (FK member_id), antes dos
   // eventos — organId/memberId já validados; usuário/personagem
   // avaliador ausente → NULL (mesma semântica dos eventos).
@@ -954,6 +1023,10 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(orgMembers, eq(orgMembers.campaignId, campaignId));
     limpar(publicOrgans, eq(publicOrgans.campaignId, campaignId));
     limpar(civilRecords, eq(civilRecords.campaignId, campaignId));
+    // NAV: travel_requests antes de world_places (FK to_place RESTRICT)
+    // e ambos antes de territories/characters (cascatas).
+    limpar(travelRequests, eq(travelRequests.campaignId, campaignId));
+    limpar(worldPlaces, eq(worldPlaces.campaignId, campaignId));
     limpar(territories, eq(territories.campaignId, campaignId));
     limpar(characters, eq(characters.campaignId, campaignId));
     if (tplIds.length) limpar(sheetVersions, inArray(sheetVersions.templateId, tplIds));

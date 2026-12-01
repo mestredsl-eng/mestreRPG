@@ -43,6 +43,18 @@ const ORGAO_EVENTOS_PUBLICOS = new Set([
   "orgao.mandato_prorrogar",
 ]);
 
+/** NAV (#411, contrato TG rev3.1): verbos das famílias lugar e
+ *  deslocamento conhecidos → 'publica'; qualquer outro → 'restrita'
+ *  (fail-closed, mesmo padrão orgao e procedimento). */
+const NAV_EVENTOS_PUBLICOS = new Set([
+  "lugar.criar", "lugar.alterar", "lugar.arquivar",
+  "deslocamento.criar", "deslocamento.decidir", "deslocamento.iniciar",
+  "deslocamento.concluir", "deslocamento.interromper", "deslocamento.cancelar",
+  "deslocamento.reposicionar",
+  "deslocamento.conducao_exigir", "deslocamento.conducao_revogar",
+  "deslocamento.conducao_vincular",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -64,6 +76,11 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("orgao.")) {
     const publica = ORGAO_EVENTOS_PUBLICOS.has(e.acao);
     return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
+  // NAV fail-closed: famílias lugar.*/deslocamento.* classificadas por
+  // allowlist — verbo novo/desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("lugar.") || e.acao.startsWith("deslocamento.")) {
+    return { statusCanonico: "confirmado", visibilidade: NAV_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

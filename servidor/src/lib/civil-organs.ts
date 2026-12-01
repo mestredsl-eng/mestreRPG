@@ -29,7 +29,17 @@ export type AcaoEventoCivil =
   // procedures não emite trilha civil).
   | "procedimento.abrir" | "procedimento.triar" | "procedimento.devolver"
   | "procedimento.decidir" | "procedimento.recorrer" | "procedimento.cancelar"
-  | "procedimento.anular";
+  | "procedimento.anular"
+  // NAV (#411, contrato TG rev3.1): verbos de lugar/deslocamento —
+  // classificação por allowlist no classificador (lugar.*→publica,
+  // desconhecido→restrita fail-closed).
+  | "lugar.criar" | "lugar.alterar" | "lugar.arquivar"
+  | "deslocamento.criar" | "deslocamento.decidir" | "deslocamento.iniciar"
+  | "deslocamento.concluir" | "deslocamento.interromper" | "deslocamento.cancelar"
+  | "deslocamento.reposicionar"
+  // máquina de condução N5 (adjudicação TG 7320984498 P2-3)
+  | "deslocamento.conducao_exigir" | "deslocamento.conducao_revogar"
+  | "deslocamento.conducao_vincular";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -39,7 +49,7 @@ export function registrarEventoCivil(
     atorId?: string | null;
     characterId?: string | null;
     acao: AcaoEventoCivil;
-    entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request";
+    entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
