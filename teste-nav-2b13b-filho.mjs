@@ -653,6 +653,15 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
       // revogar limpa testeConducaoId (após exigir)
       r = await R("POST", `/deslocamentos/${dG}/conducao/revogar`, { cookie: cookieMestre, body: {} });
       t("NAV-31 revogar exigência → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      // P2-1 TG `7320984498`: exigida_pendente é bloqueante — concluir → 409;
+      // revogar → concluir livre. Re-exige (revogar limpou) e autoriza p/ testar.
+      await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+      await R("POST", `/deslocamentos/${dG}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
+      r = await R("POST", `/deslocamentos/${dG}/concluir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31/N5c exigida_pendente → concluir 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+      await R("POST", `/deslocamentos/${dG}/conducao/revogar`, { cookie: cookieMestre, body: {} });
+      r = await R("POST", `/deslocamentos/${dG}/concluir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31/N5c revogada → concluir 2xx", r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
       // adjudicação TG `7299915726`: pedido INTERROMPIDO retém
       // testeConducaoId; o MESMO teste não pode ser vinculado a outro pedido.
       // Vetor: novo pedido → exigir → vincular teste T → interromper →
@@ -750,7 +759,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
         };
         // ciclo completo: veículo novo → pedido veicular risco → exigir →
         // vincular teste resolvido → mutar veículo → concluir → 409
-        const cicloN1 = async (rotulo, mutar) => {
+        const cicloN1 = async (rotulo, mutar, concluirOk = false) => {
           const vid = crypto.randomUUID(); const ag = Date.now();
           { const db = abrirDb(BANCO);
             db.prepare("insert into vehicles (id,character_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
@@ -763,14 +772,16 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
           if (!tid) t(`NAV-28/N1 ${rotulo} — teste conducao resolvido via mesa`, false, "fluxo socket falhou");
           r = await R("POST", `/deslocamentos/${dId}/conducao/vincular`, { cookie: j1.cookie, body: { testeId: tid } });
           const vincOk = r.status === 200 || r.status === 201;
-          t(`NAV-28/N1 ${rotulo} — vínculo teste_vinculado`, vincOk || r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+          t(`NAV-28/N1 ${rotulo} — vínculo teste_vinculado`, vincOk, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
           if (!vincOk) { await R("POST", `/deslocamentos/${dId}/cancelar`, { cookie: cookieMestre }); return; }
           await R("POST", `/deslocamentos/${dId}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
           mutar(vid);
           r = await R("POST", `/deslocamentos/${dId}/concluir`, { cookie: cookieMestre, body: {} });
-          t(`NAV-28/N1 ${rotulo} — consumo c/ veículo mutado → 409`, r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
-          await R("POST", `/deslocamentos/${dId}/interromper`, { cookie: cookieMestre, body: { motivo: "n1-cycle" } });
+          t(`NAV-28/N1 ${rotulo} — ${concluirOk ? "teste_vinculado → concluir 2xx (P2-1)" : "consumo c/ veículo mutado → 409"}`, concluirOk ? (r.status === 200 || r.status === 201) : r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+          if (!concluirOk) await R("POST", `/deslocamentos/${dId}/interromper`, { cookie: cookieMestre, body: { motivo: "n1-cycle" } });
         };
+        // P2-1 TG `7320984498`: caminho legítimo teste_vinculado → concluir 2xx
+        await cicloN1("limpo", () => {}, true);
         await cicloN1("delete", (vid) => { const db = abrirDb(BANCO); db.prepare("delete from vehicles where id=?").run(vid); db.close(); });
         await cicloN1("ownership-flip", (vid) => { const db = abrirDb(BANCO); db.prepare("update vehicles set ownership='compartilhado' where id=?").run(vid); db.close(); });
         await cicloN1("characterid-flip", (vid) => { const db = abrirDb(BANCO); db.prepare("update vehicles set character_id=? where id=?").run(charJ2, vid); db.close(); });
