@@ -45,8 +45,8 @@ async function empresaDaCampanha(companyId: string, cid: string): Promise<Empres
 }
 
 /** Titular único por conta: exatamente um de characterId|shopId|companyId. */
-function titularUnico(c: { characterId: string | null; shopId: string | null; companyId: string | null }) {
-  return [c.characterId, c.shopId, c.companyId].filter((x) => x !== null).length === 1;
+function titularUnico(c: { characterId: string | null; shopId: string | null; companyId: string | null; territoryId?: string | null }) {
+  return [c.characterId, c.shopId, c.companyId, c.territoryId ?? null].filter((x) => x !== null).length === 1;
 }
 
 const empresaCreateSchema = z.object({
@@ -314,7 +314,9 @@ empresasRouter.post("/:id/financeiro/transferir", requirePapel("mestre"), async 
       const piso = cfg.permitirSaldoNegativo ? -Infinity : -(o.type === "cartao_credito" ? (o.creditLimitCents ?? 0) : 0);
       if (novoOrigem < piso) { saldoInsuficiente = true; return; }
       const novoDestino = d.balanceCents + cents;
-      const campos = (c: ContaRow) => ({ characterId: c.characterId, shopId: c.shopId, companyId: c.companyId });
+      // F6 0071 (adjudicação 7322603366 §4): campos copia o 4º campo
+      // territoryId genericamente — perna espelha o titular da conta.
+      const campos = (c: ContaRow) => ({ characterId: c.characterId, shopId: c.shopId, companyId: c.companyId, territoryId: c.territoryId });
 
       tx.insert(moneyTransactions).values({
         id: crypto.randomUUID(), ...campos(o), campaignId: o.campaignId,

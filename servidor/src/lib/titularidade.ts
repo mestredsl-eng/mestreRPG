@@ -51,3 +51,24 @@ export function titularDePersonagemNaTx(
     )).limit(1).all();
   return !!dono && dono.status === "ativo" && dono.userId === userId;
 }
+
+/** F6 0071 (contrato v2 T1 + adjudicação 7322603366): classifica o
+ *  titular financeiro de uma linha de financial_accounts/money_transactions.
+ *  Exatamente um de characterId|shopId|companyId|territoryId —
+ *  0 ou ≥2 → throw titular_invalido (nunca NULL silencioso).
+ *  Em money_transactions os 3 primeiros podem coexistir em pernas
+ *  históricas de comércio (shop_id = contexto) — use APENAS em
+ *  financial_accounts ou em colunas derivadas validadas. */
+export function titularFinanceiro(row: {
+  characterId?: string | null; shopId?: string | null;
+  companyId?: string | null; territoryId?: string | null;
+}): { tipo: "personagem" | "loja" | "empresa" | "territorio"; id: string } {
+  const titulos = [
+    row.characterId ? { tipo: "personagem" as const, id: row.characterId } : null,
+    row.shopId ? { tipo: "loja" as const, id: row.shopId } : null,
+    row.companyId ? { tipo: "empresa" as const, id: row.companyId } : null,
+    row.territoryId ? { tipo: "territorio" as const, id: row.territoryId } : null,
+  ].filter((x): x is { tipo: "personagem" | "loja" | "empresa" | "territorio"; id: string } => x !== null);
+  if (titulos.length !== 1) throw new Error("titular_invalido");
+  return titulos[0];
+}

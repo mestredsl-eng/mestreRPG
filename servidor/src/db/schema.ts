@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey, check } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -368,6 +368,10 @@ export const financialAccounts = sqliteTable("financial_accounts", {
   characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
   shopId: text("shop_id").references(() => shops.id),
   companyId: text("company_id").references(() => companies.id),
+  // 4º titular (F6 fiscal 0071, GO Dono 7323345937): erário do
+  // território. REFERENCES sem onDelete — apagar território com
+  // conta falha fechado (nunca zera titular silenciosamente).
+  territoryId: text("territory_id").references((): any => territories.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   type: text("type").notNull(),
   name: text("name").notNull(),
@@ -384,6 +388,16 @@ export const financialAccounts = sqliteTable("financial_accounts", {
 }, (t) => [
   index("fin_accounts_char_idx").on(t.characterId),
   index("fin_accounts_company_idx").on(t.companyId),
+  index("fin_accounts_territory_idx").on(t.territoryId),
+  // P3 INTER 7326480053: um erário (tesouraria territory-titular) por
+  // território por campanha — UNIQUE parcial fecha duplicata silenciosa
+  // de erarioNaTx sem bloquear contas territory genéricas (F25).
+  uniqueIndex("fin_accounts_territory_unico").on(t.campaignId, t.territoryId)
+    .where(sql`territory_id IS NOT NULL AND type = 'tesouraria'`),
+  // F6 0071: exatamente um titular entre os 4 — CHECK DB-level
+  // (adjudicação 7322603366: só em financial_accounts; pernas de
+  // money_transactions podem ter character_id+shop_id históricos).
+  check("fin_accounts_titular_unico", sql`(character_id IS NOT NULL)+(shop_id IS NOT NULL)+(company_id IS NOT NULL)+(territory_id IS NOT NULL) = 1`),
 ]);
 
 // Veículos do personagem (Etapa 6, spec §6)
@@ -419,8 +433,16 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
   shopId: text("shop_id").references(() => shops.id),
   companyId: text("company_id").references(() => companies.id),
+  // F6 0071 (adjudicação 7322603366): contexto DERIVADO da conta
+  // (account_id → financial_accounts.territory_id), NÃO 4º titular —
+  // sem CHECK porque pernas históricas de comércio carregam
+  // character_id+shop_id juntos. Invariante NaTx simétrico:
+  // mt.territory_id == fa.territory_id, ambos NULL ou iguais.
+  // Só rotas fiscais escrevem este campo.
+  territoryId: text("territory_id").references((): any => territories.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   // tipo: saldo_inicial|entrada|saida|pix_ficticio|ajuste_mestre|transferencia
+  // F6: + arrecadacao|despesa_publica|estorno_fiscal
   kind: text("kind").notNull(),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("BRL"),
@@ -434,6 +456,9 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   balanceBeforeCents: integer("balance_before_cents"),
   balanceAfterCents: integer("balance_after_cents"),
   requestId: text("request_id"), // idempotência — impede duplicação
+  // F6-T3 (contrato v2 7299915484): id da perna original estornada —
+  // UNIQUE parcial garante no máximo 1 estorno por perna.
+  estornoDe: text("estorno_de"),
   // Vínculo explícito com a operação de patrimônio que gerou a
   // movimentação (compra/venda/estorno): requestId da operação, id do
   // item de inventário afetado e metadados necessários ao estorno.
@@ -444,7 +469,10 @@ export const moneyTransactions = sqliteTable("money_transactions", {
 }, (t) => [
   index("money_tx_char_idx").on(t.characterId),
   index("money_tx_company_idx").on(t.companyId),
+  index("money_tx_territory_idx").on(t.territoryId),
   uniqueIndex("money_tx_request_idx").on(t.campaignId, t.requestId),
+  uniqueIndex("money_tx_estorno_idx").on(t.campaignId, t.estornoDe)
+    .where(sql`estorno_de IS NOT NULL`),
 ]);
 
 // Registro persistente de estornos de operações de patrimônio que NÃO
@@ -1661,6 +1689,107 @@ export const travelRequests = sqliteTable("travel_requests", {
     .where(sql`status IN ('pendente','autorizado','em_andamento')`),
   uniqueIndex("travel_req_teste_idx").on(t.testeConducaoId)
     .where(sql`teste_conducao_id IS NOT NULL`),
+]);
+
+// ---------- F6 fiscal público (1.1.3, GO Dono 7323345937, migration 0071) ----------
+// Erário por território + tributos + cobranças + orçamento + competência.
+// Zero ledger paralelo: toda movimentação é perna em money_transactions.
+
+// Tributo cadastrado por território. formaCalculo: 'valor' (valorCents
+// fixo) | 'percentual' (aliquotaBp ∈ [0,10000] sobre saldo das contas do
+// contribuinte). Exatamente um dos dois conforme a forma (T8).
+// periodicidade 'unico' ⇒ periodoAno NULL forçado; 'anual' ⇒ obrigatório.
+export const fiscalTributos = sqliteTable("fiscal_tributos", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id),
+  nome: text("nome").notNull(),
+  descricao: text("descricao"),
+  baseTipo: text("base_tipo").notNull().default("ambos"), // personagem|empresa|ambos
+  formaCalculo: text("forma_calculo").notNull(), // valor|percentual
+  aliquotaBp: integer("aliquota_bp"),
+  valorCents: integer("valor_cents"),
+  periodicidade: text("periodicidade").notNull().default("anual"), // unico|anual
+  periodoAno: integer("periodo_ano"), // ano de mundo; NULL quando unico
+  status: text("status").notNull().default("ativo"), // ativo|inativo
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("fiscal_tributos_territory_idx").on(t.campaignId, t.territoryId),
+]);
+
+// Cobrança de tributo a contribuinte. contribuinteKind+contribuinteId é
+// par normalizado (F6-T2 — UNIQUE de domínio expressável sem COALESCE
+// em character_id/company_id legados). Lançamento NÃO gera perna
+// (débito só na arrecadação — T6 adjudicado). erarioAccountId e
+// pagadorAccountId fixados no lançamento; valorCents é a ÚNICA fonte
+// do valor (T7 — nunca re-derivado na liquidação).
+export const fiscalCobrancas = sqliteTable("fiscal_cobrancas", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  tributoId: text("tributo_id").notNull().references(() => fiscalTributos.id),
+  territoryId: text("territory_id").notNull().references(() => territories.id),
+  contribuinteKind: text("contribuinte_kind").notNull(), // personagem|empresa
+  contribuinteId: text("contribuinte_id").notNull(), // character_id|company_id polimórfico
+  periodoAno: integer("periodo_ano"),
+  valorCents: integer("valor_cents").notNull(),
+  // pendente|pago|cancelado — 'vencido' é DERIVADO na leitura (T12),
+  // nunca gravado.
+  status: text("status").notNull().default("pendente"),
+  erarioAccountId: text("erario_account_id").references(() => financialAccounts.id),
+  pagadorAccountId: text("pagador_account_id").references(() => financialAccounts.id),
+  requestId: text("request_id"), // idempotência N4-like (com payloadHash)
+  payloadHash: text("payload_hash"),
+  venceMundoMs: integer("vence_mundo_ms"), // NULL = sem prazo
+  pagoMundoMs: integer("pago_mundo_ms"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("fiscal_cobrancas_territory_idx").on(t.campaignId, t.territoryId, t.status),
+  // F6-T2: mesmo tributo+contribuinte+período → 409; 'cancelado' libera
+  // relançamento (índice parcial). IFNULL cobre unico com periodo NULL.
+  uniqueIndex("fiscal_cobranca_dominio_idx").on(
+    t.campaignId, t.tributoId, t.contribuinteKind, t.contribuinteId,
+    sql`IFNULL(periodo_ano, -1)`,
+  ).where(sql`status != 'cancelado'`),
+  uniqueIndex("fiscal_cobranca_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+]);
+
+// Dotação orçamentária por território em ms de relógio de MUNDO.
+// empenhado é DERIVADO (Σ pernas despesa_publica do orçamento) — nunca
+// coluna mutável. Sobreposição com 'vigente' do mesmo território → 409
+// (check NaTx, F6-T5). 'encerrado' não bloqueia sobreposição futura.
+export const fiscalOrcamentos = sqliteTable("fiscal_orcamentos", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id),
+  nome: text("nome").notNull(),
+  periodoInicioMundoMs: integer("periodo_inicio_mundo_ms").notNull(),
+  periodoFimMundoMs: integer("periodo_fim_mundo_ms").notNull(),
+  valorDotadoCents: integer("valor_dotado_cents").notNull(),
+  status: text("status").notNull().default("vigente"), // vigente|encerrado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("fiscal_orcamentos_territory_idx").on(t.campaignId, t.territoryId, t.status),
+]);
+
+// Competência fiscal por território (F6-T4): cargos que arrecadam e
+// que gastam. ESCRITA somente mestre — gestor nunca auto-concede.
+// cargosArrecadacao/cargosGasto são listas JSON de cargos de
+// org_members; leitura das listas é NaTx com mandatoVigenteSql.
+export const fiscalCompetencias = sqliteTable("fiscal_competencias", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id),
+  cargosArrecadacao: text("cargos_arrecadacao", { mode: "json" }).notNull().default([]),
+  cargosGasto: text("cargos_gasto", { mode: "json" }).notNull().default([]),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fiscal_competencia_territory_idx").on(t.campaignId, t.territoryId),
 ]);
 
 // Lote de geração de NPCs (#411, contrato TG 7252404297 + paths

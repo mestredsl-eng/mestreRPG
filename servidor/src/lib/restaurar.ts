@@ -13,6 +13,7 @@ import {
   internetDenuncias, internetMessages, internetPages,
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
+  fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
@@ -496,11 +497,22 @@ type TimelineRow = typeof campaignTimeline.$inferSelect;
 type MemoriaRow = typeof npcMemoria.$inferSelect;
 type WorldPlaceRow = typeof worldPlaces.$inferSelect;
 type TravelRequestRow = typeof travelRequests.$inferSelect;
+type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
+type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
+type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
+type FiscalCompetenciaRow = typeof fiscalCompetencias.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
   worldPlaces: WorldPlaceRow[];
   travelRequests: TravelRequestRow[];
+  // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
+  // inserido após territories E financial_accounts (restaurados por
+  // inserirEstado antes desta função — ordem adjudicada 7323345937 §6).
+  fiscalTributos: FiscalTributoRow[];
+  fiscalCobrancas: FiscalCobrancaRow[];
+  fiscalOrcamentos: FiscalOrcamentoRow[];
+  fiscalCompetencias: FiscalCompetenciaRow[];
   civilRecords: CivilRecordRow[];
   publicOrgans: PublicOrganRow[];
   orgMembers: OrgMemberRow[];
@@ -520,6 +532,10 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     // (adjudicação Dono — to/from_place_id FK física resolve aqui).
     worldPlaces: tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all(),
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
+    fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
+    fiscalCobrancas: tx.select().from(fiscalCobrancas).where(eq(fiscalCobrancas.campaignId, campaignId)).all(),
+    fiscalOrcamentos: tx.select().from(fiscalOrcamentos).where(eq(fiscalOrcamentos.campaignId, campaignId)).all(),
+    fiscalCompetencias: tx.select().from(fiscalCompetencias).where(eq(fiscalCompetencias.campaignId, campaignId)).all(),
     civilRecords: tx.select().from(civilRecords).where(eq(civilRecords.campaignId, campaignId)).all(),
     publicOrgans: tx.select().from(publicOrgans).where(eq(publicOrgans.campaignId, campaignId)).all(),
     orgMembers: tx.select().from(orgMembers).where(eq(orgMembers.campaignId, campaignId)).all(),
@@ -569,6 +585,26 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     if (!placeIds.has(tr.toPlaceId)) falha("travel_requests.to_place_id", tr.toPlaceId);
     if (tr.fromPlaceId && !placeIds.has(tr.fromPlaceId)) falha("travel_requests.from_place_id", tr.fromPlaceId);
   }
+  // F6 fiscal: integridade de arestas — territory_id deve existir no
+  // conjunto; cobrança referencia tributo do próprio conjunto.
+  const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
+  for (const t of d.fiscalTributos) {
+    if (t.campaignId !== campaignId) falha("fiscal_tributos.campaign_id", t.campaignId);
+    if (!terrIds.has(t.territoryId)) falha("fiscal_tributos.territory_id", t.territoryId);
+  }
+  for (const c of d.fiscalCobrancas) {
+    if (c.campaignId !== campaignId) falha("fiscal_cobrancas.campaign_id", c.campaignId);
+    if (!terrIds.has(c.territoryId)) falha("fiscal_cobrancas.territory_id", c.territoryId);
+    if (!tributoIds.has(c.tributoId)) falha("fiscal_cobrancas.tributo_id", c.tributoId);
+  }
+  for (const o of d.fiscalOrcamentos) {
+    if (o.campaignId !== campaignId) falha("fiscal_orcamentos.campaign_id", o.campaignId);
+    if (!terrIds.has(o.territoryId)) falha("fiscal_orcamentos.territory_id", o.territoryId);
+  }
+  for (const cp of d.fiscalCompetencias) {
+    if (cp.campaignId !== campaignId) falha("fiscal_competencias.campaign_id", cp.campaignId);
+    if (!terrIds.has(cp.territoryId)) falha("fiscal_competencias.territory_id", cp.territoryId);
+  }
   for (const c of d.civilRecords) {
     if (c.campaignId !== campaignId) falha("civil_records.campaign_id", c.campaignId);
     if (!charIds.has(c.characterId)) falha("civil_records.character_id", c.characterId);
@@ -607,6 +643,8 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
+    !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
+    !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
     !d.orgMembers.length && !d.orgAvaliacoes.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
   if (vazio) return;
@@ -752,6 +790,37 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${memoriasDescartadas} memória(s) de NPC descartadas — personagem ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, npcMemoria, memoriasOk);
+
+  // F6 fiscal 0071 (ordem adjudicada 7323345937 §6):
+  // territories → financial_accounts → money_transactions → fiscal_*.
+  // territories e contas já estão no lugar (inserirEstado + bloco
+  // acima); erario/pagador_account_id ausentes no estado restaurado
+  // viram NULL (FK NO ACTION exige ajuste — conta de erário é
+  // recriada sob demanda; cobrança sem conta fixada fica inconsistente
+  // para liquidação, então também é descartada com warn).
+  const contaIds = new Set(
+    tx.select({ id: financialAccounts.id }).from(financialAccounts)
+      .where(eq(financialAccounts.campaignId, campaignId)).all().map((r) => r.id));
+  const tributosOk: FiscalTributoRow[] = d.fiscalTributos.filter((t) => terrIds.has(t.territoryId));
+  inserir(tx, fiscalTributos, tributosOk);
+  const tributoIdsOk = new Set(tributosOk.map((t) => t.id));
+  inserir(tx, fiscalOrcamentos, d.fiscalOrcamentos.filter((o) => terrIds.has(o.territoryId)));
+  inserir(tx, fiscalCompetencias, d.fiscalCompetencias.filter((cp) => terrIds.has(cp.territoryId)));
+  let cobrancasDescartadas = 0;
+  const cobrancasOk: FiscalCobrancaRow[] = [];
+  for (const c of d.fiscalCobrancas) {
+    const contasOk = (!c.erarioAccountId || contaIds.has(c.erarioAccountId))
+      && (!c.pagadorAccountId || contaIds.has(c.pagadorAccountId));
+    if (!terrIds.has(c.territoryId) || !tributoIdsOk.has(c.tributoId) || !contasOk) {
+      cobrancasDescartadas++;
+      continue;
+    }
+    cobrancasOk.push(c);
+  }
+  if (cobrancasDescartadas) {
+    console.warn(`restore: ${cobrancasDescartadas} cobrança(s) fiscal(is) descartadas — aresta ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, fiscalCobrancas, cobrancasOk);
 }
 
 /**
@@ -953,6 +1022,13 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     if (sessIds.length) limpar(turns, inArray(turns.sessionId, sessIds));
     limpar(sessions, eq(sessions.campaignId, campaignId));
     limpar(moneyTransactions, eq(moneyTransactions.campaignId, campaignId));
+    // F6 fiscal 0071: filhas→pais — cobranças (FK tributos+contas)
+    // antes de tributos/orçamentos/competências e de territories/
+    // financial_accounts (ambos apagados depois nesta tx).
+    limpar(fiscalCobrancas, eq(fiscalCobrancas.campaignId, campaignId));
+    limpar(fiscalTributos, eq(fiscalTributos.campaignId, campaignId));
+    limpar(fiscalOrcamentos, eq(fiscalOrcamentos.campaignId, campaignId));
+    limpar(fiscalCompetencias, eq(fiscalCompetencias.campaignId, campaignId));
     // patrocínios referenciam financial_accounts/characters com FK
     // NO ACTION — precisam sair antes das contas (e dos personagens).
     limpar(internetPatrocinios, eq(internetPatrocinios.campaignId, campaignId));

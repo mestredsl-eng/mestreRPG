@@ -39,7 +39,11 @@ export type AcaoEventoCivil =
   | "deslocamento.reposicionar"
   // máquina de condução N5 (adjudicação TG 7320984498 P2-3)
   | "deslocamento.conducao_exigir" | "deslocamento.conducao_revogar"
-  | "deslocamento.conducao_vincular";
+  | "deslocamento.conducao_vincular"
+  // F6 fiscal (#411): SOMENTE gestão — fiscal.cobranca_* nunca emite
+  // evento civil (adjudicação TG 7323963279 §3, F19).
+  | "fiscal.tributo_criar" | "fiscal.orcamento_criar" | "fiscal.orcamento_encerrar"
+  | "fiscal.competencia_alterar" | "fiscal.despesa" | "fiscal.despesa_estornar";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -49,7 +53,8 @@ export function registrarEventoCivil(
     atorId?: string | null;
     characterId?: string | null;
     acao: AcaoEventoCivil;
-    entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request";
+    entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
+      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
