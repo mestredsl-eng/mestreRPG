@@ -24,11 +24,11 @@
 // Colunas de tempo de mundo são ms inteiros puros (não timestamp_ms):
 // acumulado/em_mundo são tempo de MUNDO; heartbeat/atualizado/segmento
 // são wall-clock ms.
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, campaignRelogioMundo, campaigns, internetPatrocinios,
-  relogioComandos,
+  orgMembers, relogioComandos,
 } from "../db/schema.js";
 import { mundoVivoAtivoNaTx } from "./mundo-vivo.js";
 import type { Tx } from "./titularidade.js";
@@ -37,6 +37,22 @@ const db = getDb();
 
 export const DIA_MUNDO_MS = 24 * 60 * 60 * 1000;
 export const TETO_AVANCO_MS = 30 * DIA_MUNDO_MS;
+
+/** Predicado SQL de mandato de mundo VIGENTE em org_members (F5b-B
+ *  #411, adendo TG relógio `7298478019`): NULL/NULL = sem recorte
+ *  temporal → vigente (não-regressão V7); início no futuro ou fim já
+ *  alcançado (fim <= mundo — contrato: vencido quando fim <= agora)
+ *  → fora. `mundoMs` é tempo de MUNDO (mundoAgoraNaTx), nunca wall. */
+export function mandatoVigenteSql(mundoMs: number) {
+  return sql`(${orgMembers.mandatoInicioMundoMs} IS NULL OR ${orgMembers.mandatoInicioMundoMs} <= ${mundoMs})
+    AND (${orgMembers.mandatoFimMundoMs} IS NULL OR ${orgMembers.mandatoFimMundoMs} > ${mundoMs})`;
+}
+
+/** Mandato de mundo ENCERRADO (fim alcançado) — flag derivada de
+ *  projeção; não esconde o vínculo, só o marca (decisão δ1 §3d). */
+export function mandatoEncerradoSql(mundoMs: number) {
+  return sql`${orgMembers.mandatoFimMundoMs} IS NOT NULL AND ${orgMembers.mandatoFimMundoMs} <= ${mundoMs}`;
+}
 
 type LinhaRelogio = typeof campaignRelogioMundo.$inferSelect;
 

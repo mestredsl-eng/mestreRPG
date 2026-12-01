@@ -13,6 +13,7 @@ import {
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 import { registrarEventoCivil } from "./civil-organs.js";
+import { mandatoVigenteSql, mundoAgoraNaTx } from "./relogio-mundo.js";
 
 const db = getDb();
 
@@ -100,6 +101,9 @@ export function funcionarioElegivelNaTx(
 ): boolean {
   const cargos = cargosAceitos(proc);
   if (!cargos.length) return false;
+  // F5b-B (#411): mandato de mundo vencido/futuro não confere poder —
+  // mundo lido 1× por tx (mesmo valor para elegibilidade e designação).
+  const mundo = mundoAgoraNaTx(tx, campaignId);
   const [m] = tx.select({ id: orgMembers.id }).from(orgMembers)
     .where(and(
       eq(orgMembers.campaignId, campaignId),
@@ -107,13 +111,17 @@ export function funcionarioElegivelNaTx(
       eq(orgMembers.status, "ativo"),
       isNotNull(orgMembers.membershipId),
       inArray(orgMembers.cargo, cargos),
+      mandatoVigenteSql(mundo),
     )).limit(1).all();
   return !!m;
 }
 
-/** NPC designado do órgão: org_members ativo cujo personagem é isNpc.
- *  Retorna o characterId do primeiro (ordem de inserção). */
+/** NPC designado do órgão: org_members ativo cujo personagem é isNpc
+ *  e mandato de mundo vigente (F5b-B — NPC com mandato vencido não
+ *  processa; pedido fica parado, fail-closed). Retorna o characterId
+ *  do primeiro (ordem de inserção). */
 export function npcDesignadoNaTx(tx: Tx, campaignId: string, organId: string): string | null {
+  const mundo = mundoAgoraNaTx(tx, campaignId);
   const [m] = tx.select({ characterId: orgMembers.characterId }).from(orgMembers)
     .innerJoin(characters, eq(orgMembers.characterId, characters.id))
     .where(and(
@@ -121,6 +129,7 @@ export function npcDesignadoNaTx(tx: Tx, campaignId: string, organId: string): s
       eq(orgMembers.organId, organId),
       eq(orgMembers.status, "ativo"),
       eq(characters.isNpc, true),
+      mandatoVigenteSql(mundo),
     )).limit(1).all();
   return m?.characterId ?? null;
 }
@@ -134,6 +143,13 @@ export function obterPedido(cid: string, pedidoId: string): PedidoRow | null {
 
 export function obterProcedimento(cid: string, procId: string): ProcedimentoRow | null {
   const [p] = db.select().from(procedures)
+    .where(and(eq(procedures.id, procId), eq(procedures.campaignId, cid)))
+    .limit(1).all();
+  return p ?? null;
+}
+
+function obterProcedimentoNaTx(tx: Tx, cid: string, procId: string): ProcedimentoRow | null {
+  const [p] = tx.select().from(procedures)
     .where(and(eq(procedures.id, procId), eq(procedures.campaignId, cid)))
     .limit(1).all();
   return p ?? null;
@@ -249,17 +265,18 @@ function atualizarPedidoTx(tx: Tx, antes: PedidoRow, patch: Partial<PedidoRow>):
   return depois;
 }
 
-/** Funcionário autorizado a operar o pedido: org_members ativo do órgão
- *  do pedido com membershipId do usuário E cargo ∈ cargosAceitos da
- *  procedure. Sem cargo → 403. */
-export function funcionarioDaProcedimento(
-  cid: string, pedido: PedidoRow, userId: string,
+/** Variante NaTx (F5b-B §4 TOCTOU): a MESMA checagem de poder,
+ *  revalidada dentro da tx de escrita/leitura — o relógio de mundo é
+ *  lido na tx, então vencimento entre pre-check e commit nega o ato. */
+export function funcionarioDaProcedimentoNaTx(
+  tx: Tx, cid: string, pedido: PedidoRow, userId: string,
 ): { membershipId: string } | null {
-  const proc = obterProcedimento(cid, pedido.procedureId);
+  const proc = obterProcedimentoNaTx(tx, cid, pedido.procedureId);
   if (!proc) return null;
   const cargos = cargosAceitos(proc);
   if (!cargos.length) return null;
-  const [m] = db.select({ membershipId: orgMembers.membershipId }).from(orgMembers)
+  const mundo = mundoAgoraNaTx(tx, cid);
+  const [m] = tx.select({ membershipId: orgMembers.membershipId }).from(orgMembers)
     .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
     .where(and(
       eq(orgMembers.campaignId, cid),
@@ -269,8 +286,18 @@ export function funcionarioDaProcedimento(
       inArray(orgMembers.cargo, cargos),
       eq(memberships.userId, userId),
       eq(memberships.status, "ativo"),
+      mandatoVigenteSql(mundo),
     )).limit(1).all();
   return m?.membershipId ? { membershipId: m.membershipId } : null;
+}
+
+/** Funcionário autorizado a operar o pedido: org_members ativo do órgão
+ *  do pedido com membershipId do usuário E cargo ∈ cargosAceitos da
+ *  procedure E mandato de mundo vigente (F5b-B). Sem cargo → 403. */
+export function funcionarioDaProcedimento(
+  cid: string, pedido: PedidoRow, userId: string,
+): { membershipId: string } | null {
+  return db.transaction((tx) => funcionarioDaProcedimentoNaTx(tx, cid, pedido, userId));
 }
 
 /** Requerente do pedido: personagem pertence ao usuário (membership
@@ -291,9 +318,15 @@ export function ehRequerente(
 
 export function triagemPedidoNaTx(
   tx: Tx, cid: string, pedidoId: string, userId: string,
-  acao: "aceitar" | "devolver",
+  acao: "aceitar" | "devolver", isMestre = false,
 ): PedidoRow {
   const antes = carregarPedidoTx(tx, cid, pedidoId);
+  // F5b-B §4 TOCTOU: poder de funcionário revalidado DENTRO da tx de
+  // escrita — mandato pode vencer entre o pre-check da rota e o commit
+  // (relógio avança na mesma janela). Mestre é isento.
+  if (!isMestre && !funcionarioDaProcedimentoNaTx(tx, cid, antes, userId)) {
+    throw new ErroProcedimento(403, "sem_permissao");
+  }
   // triagem/devolução operam qualquer pedido em andamento — inclui
   // 'recurso' (sub-instância passa pelo mesmo fluxo, FILHO §Indeferido).
   if (!(STATUS_ANDAMENTO as readonly string[]).includes(antes.status)) {
@@ -309,8 +342,14 @@ export function triagemPedidoNaTx(
 export function decidirPedidoNaTx(
   tx: Tx, cid: string, pedidoId: string, userId: string | null,
   args: { decisao: "deferido" | "indeferido"; resultado?: unknown; motivo?: string },
+  isMestre = false,
 ): PedidoRow {
   const antes = carregarPedidoTx(tx, cid, pedidoId);
+  // F5b-B §4 TOCTOU: mesma revalidação dentro da tx — vencimento do
+  // mandato entre pre-check e commit nega a decisão. Mestre é isento.
+  if (!isMestre && userId && !funcionarioDaProcedimentoNaTx(tx, cid, antes, userId)) {
+    throw new ErroProcedimento(403, "sem_permissao");
+  }
   if ((STATUS_FINAIS as readonly string[]).includes(antes.status)) {
     throw new ErroProcedimento(409, "status_invalido", `decisão não permitida em '${antes.status}'`);
   }

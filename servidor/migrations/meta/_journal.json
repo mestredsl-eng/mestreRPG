@@ -470,6 +470,13 @@
       "when": 1796091922268,
       "tag": "0068_411_carreira",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796140927347,
+      "tag": "0069_411_mandato_mundo",
+      "breakpoints": true
     }
   ]
 }

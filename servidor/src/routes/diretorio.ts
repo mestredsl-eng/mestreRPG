@@ -16,6 +16,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { nomePublicoCanonico } from "../lib/civil-organs.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { retratoPublico } from "./personagens.js";
 
 const db = getDb();
@@ -129,12 +130,16 @@ diretorioRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, 
   }
 
   // Vínculo orgânico público vigente — batch por personagem.
-  const orgMap = new Map<string, { id: string; nome: string; sigla: string | null; cargo: string }>();
+  // F5b-B: mandatoEncerrado derivado do relógio de mundo (fim <=
+  // mundoAgora) — expõe a marca, nunca oculta o vínculo (δ1 §3d).
+  const mundo = db.transaction((tx) => mundoAgoraNaTx(tx, cid));
+  const orgMap = new Map<string, { id: string; nome: string; sigla: string | null; cargo: string; mandatoEncerrado: boolean }>();
   if (idsPagina.length) {
     for (const m of db.select({
       characterId: orgMembers.characterId,
       organId: orgMembers.organId,
       cargo: orgMembers.cargo,
+      mandatoFimMundoMs: orgMembers.mandatoFimMundoMs,
       nome: publicOrgans.nome,
       sigla: publicOrgans.sigla,
     }).from(orgMembers)
@@ -144,7 +149,10 @@ diretorioRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, 
         eq(orgMembers.status, "ativo"),
         inArray(orgMembers.characterId, idsPagina),
       )).all()) {
-      if (!orgMap.has(m.characterId)) orgMap.set(m.characterId, { id: m.organId, nome: m.nome, sigla: m.sigla, cargo: m.cargo });
+      if (!orgMap.has(m.characterId)) orgMap.set(m.characterId, {
+        id: m.organId, nome: m.nome, sigla: m.sigla, cargo: m.cargo,
+        mandatoEncerrado: m.mandatoFimMundoMs != null && m.mandatoFimMundoMs <= mundo,
+      });
     }
   }
 

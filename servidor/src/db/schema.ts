@@ -1485,6 +1485,13 @@ export const orgMembers = sqliteTable("org_members", {
   cargo: text("cargo").notNull(), // livre por tipo; 'vice'|'substituto' reservados
   inicio: integer("inicio", { mode: "timestamp_ms" }).notNull(),
   fim: integer("fim", { mode: "timestamp_ms" }), // NULL = mandato atual
+  // F5b-B (#411, adendo TG relógio `7298478019` + contrato δ1 `7299132230`):
+  // recorte temporal no relógio de MUNDO (ms inteiros, não wall-clock).
+  // NULL/NULL = sem mandato temporal → vigente (não-regressão). `fim`
+  // alcançado (fim <= mundoAgora) = vencido → poder negado fail-closed.
+  // inicio/fim wall-clock acima seguem metadados de auditoria apenas.
+  mandatoInicioMundoMs: integer("mandato_inicio_mundo_ms"),
+  mandatoFimMundoMs: integer("mandato_fim_mundo_ms"),
   status: text("status").notNull().default("ativo"), // ativo|afastado|exonerado
   createdAt: createdAt(),
   updatedAt: updatedAt(),

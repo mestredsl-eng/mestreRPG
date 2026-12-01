@@ -17,6 +17,7 @@ import {
   orgaoCreateSchema, orgaoPatchSchema, orgaoSnapshot, registrarEventoCivil,
   sucessaoSchema, validarTitularidadeMembroNaTx,
 } from "../lib/civil-organs.js";
+import { DIA_MUNDO_MS, mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const orgaosRouter = Router({ mergeParams: true });
@@ -31,6 +32,8 @@ type MembroRow = {
   id: string; characterId: string; membershipId: string | null; cargo: string;
   inicio: Date; status: string; nome: string; isNpc: boolean; nomePublico: string;
   personagemStatus: string;
+  mandatoInicioMundoMs: number | null; mandatoFimMundoMs: number | null;
+  mandatoVencido: boolean;
 };
 
 // F3 (adjudicação TG #411): diretório público ≠ payload integral.
@@ -46,9 +49,12 @@ function membroPublico(m: MembroRow) {
   // Minimização (Dono 7264519978): characterId é UUID interno — a
   // projeção pública não o expõe (a UI usa chave local, sem navegação
   // que o exija). Mestre recebe a linha integral para administração.
+  // F5b-B: mandatoVencido é flag derivada do relógio de mundo —
+  // mandato encerrado NÃO oculta o vínculo (decisão δ1 §3d).
   return {
     cargo: m.cargo, inicio: m.inicio,
     status: m.status, nome: m.nomePublico ?? m.nome, isNpc: m.isNpc,
+    mandatoVencido: m.mandatoVencido,
   };
 }
 
@@ -81,13 +87,15 @@ function cursorMembrosReq(req: Request, res: Response): { ms: number; id: string
  *  (mesma regra do GET /civil/eventos?organId=). Usado para o flag
  *  `podeVerHistorico` do detalhe — a rota de eventos revalida sozinha. */
 function podeVerHistoricoDoOrgao(cid: string, organId: string, userId: string): boolean {
-  const [v] = db.select({ id: orgMembers.id }).from(orgMembers)
+  // F5b-B: vínculo com mandato de mundo vencido não autoriza histórico.
+  const v = db.transaction((tx) => tx.select({ id: orgMembers.id }).from(orgMembers)
     .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
     .where(and(
       eq(orgMembers.campaignId, cid), eq(orgMembers.organId, organId),
       eq(orgMembers.status, "ativo"), eq(memberships.userId, userId),
       eq(memberships.status, "ativo"),
-    )).limit(1).all();
+      mandatoVigenteSql(mundoAgoraNaTx(tx, cid)),
+    )).limit(1).all()[0]);
   return !!v;
 }
 
@@ -113,10 +121,15 @@ function membrosAtivos(
   organId: string, cid: string,
   cursor: { ms: number; id: string } | null, limite: number,
 ) {
+  // F5b-B: relógio de mundo lido 1× por página — flag mandatoVencido
+  // derivada (fim <= mundoAgora); nunca scheduler, nunca wall-clock.
+  const mundo = db.transaction((tx) => mundoAgoraNaTx(tx, cid));
   const rows = db.select({
     id: orgMembers.id, characterId: orgMembers.characterId,
     membershipId: orgMembers.membershipId, cargo: orgMembers.cargo,
     inicio: orgMembers.inicio, status: orgMembers.status,
+    mandatoInicioMundoMs: orgMembers.mandatoInicioMundoMs,
+    mandatoFimMundoMs: orgMembers.mandatoFimMundoMs,
     nome: characters.name, isNpc: characters.isNpc,
     personagemStatus: characters.status,
   }).from(orgMembers)
@@ -161,6 +174,7 @@ function membrosAtivos(
   return {
     membros: pagina.map((m) => ({
       ...m,
+      mandatoVencido: m.mandatoFimMundoMs != null && m.mandatoFimMundoMs <= mundo,
       nomePublico: nomePublicoCanonico(mapa.get(m.characterId), m.nome),
     })),
     nextCursor,
@@ -376,20 +390,28 @@ orgaosRouter.post("/:id/membros", requirePapel("mestre"), (req, res) => {
           eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
       const inicio = new Date(b.data.inicio ?? agora.getTime());
+      // F5b-B (§5): mandatoDias → par (inicio,fim) em MS DE MUNDO
+      // computado na tx (mundoAgoraNaTx — campanha sem linha → 0);
+      // ausente → NULL/NULL (sem recorte temporal, vigente).
+      const mundo = mundoAgoraNaTx(tx, cid);
+      const mandatoInicioMundoMs = b.data.mandatoDias != null ? mundo : null;
+      const mandatoFimMundoMs = b.data.mandatoDias != null ? mundo + b.data.mandatoDias * DIA_MUNDO_MS : null;
       tx.insert(orgMembers).values({
         id, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
         membershipId: titular.membershipId, cargo: b.data.cargo,
         inicio, fim: null,
+        mandatoInicioMundoMs, mandatoFimMundoMs,
         status: "ativo", createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
         organId: orgao.id, acao: "orgao.nomear", entidade: "org_member", entidadeId: id,
         // P2: snapshot completo do mandato (cargo/membership/status/
-        // inicio/fim) — não só {cargo,status}.
+        // inicio/fim + par de mundo F5b-B).
         depois: {
           cargo: b.data.cargo, membershipId: titular.membershipId,
           status: "ativo", inicio, fim: null,
+          mandatoInicioMundoMs, mandatoFimMundoMs,
         },
         // Ato de pessoal que nomeia o próprio NPC — ele é PARTE do ato
         // (contrato TG 7271524221 §C): 'participacao' → 'participou'/certeza.
@@ -462,11 +484,17 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
         .where(and(eq(orgMembers.organId, orgao.id), eq(orgMembers.characterId, b.data.characterId),
           eq(orgMembers.status, "ativo"), eq(orgMembers.campaignId, cid))).limit(1).all();
       if (pessoaJa) throw Object.assign(new Error("pessoa_ja_no_orgao"), { status: 409 });
+      // F5b-B: sucessor pode nascer com recorte de mundo próprio —
+      // o mandato do extinto NUNCA é herdado (par novo ou NULL/NULL).
+      const mundo = mundoAgoraNaTx(tx, cid);
+      const mandatoInicioMundoMs = b.data.mandatoDias != null ? mundo : null;
+      const mandatoFimMundoMs = b.data.mandatoDias != null ? mundo + b.data.mandatoDias * DIA_MUNDO_MS : null;
       tx.insert(orgMembers).values({
         id: novoId, campaignId: cid, organId: orgao.id, characterId: titular.character.id,
         membershipId: titular.membershipId, cargo: b.data.cargo,
-        inicio: agora, fim: null, status: "ativo",
-        createdAt: agora, updatedAt: agora,
+        inicio: agora, fim: null,
+        mandatoInicioMundoMs, mandatoFimMundoMs,
+        status: "ativo", createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id, characterId: titular.character.id,
@@ -475,6 +503,7 @@ orgaosRouter.post("/:id/sucessao", requirePapel("mestre"), (req, res) => {
         depois: {
           cargo: b.data.cargo, membershipId: titular.membershipId,
           status: "ativo", inicio: agora, fim: null,
+          mandatoInicioMundoMs, mandatoFimMundoMs,
           motivo: b.data.motivo ?? null,
           // mandato substituído explícito (input substituiMembroId =
           // org_members.id validado; `substitui` mantido p/ leitura
@@ -519,6 +548,71 @@ orgaosRouter.post("/membros/:memberId/exonerar", requirePapel("mestre"), (req, r
         entidadeId: atual.id,
         antes: mandatoSnapshot(atual),
         depois: { ...mandatoSnapshot(atual), status: b.data.status, fim: agora },
+        memoria: { evidencia: "participacao" },
+      });
+    });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, "vinculo_inexistente");
+    throw e;
+  }
+  res.json({ ok: true });
+});
+
+// ---------- F5b-B — mandato temporal no relógio de mundo (#411) ----------
+// Adendo TG relógio `7298478019` + contrato δ1 `7299132230` + matriz
+// FILHO §6 `teste-411-f5bb-mandato-filho.mjs`: o par
+// (mandato_inicio/fim_mundo_ms) é tempo de MUNDO — computado na tx por
+// mundoAgoraNaTx; nunca timestamp wall-clock. Sem scheduler: o poder
+// nega lazy nos pontos de leitura/escrita (fail-closed).
+
+const prorrogarSchema = z.object({
+  membroId: z.string().min(1),
+  mandatoDias: z.number().int().positive().max(1_000_000),
+});
+
+/** POST /orgaos/:id/mandato-prorrogar — novo par de mundo
+ *  (mundoAgora, mundoAgora + dias). Membro precisa existir, ser DESTE
+ *  órgão e estar ativo; o par anterior é substituído (não acumulado).
+ *  Evento orgao.mandato_prorrogar com snapshots antes/depois — ms de
+ *  mundo, nunca wall-clock. */
+orgaosRouter.post("/:id/mandato-prorrogar", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const b = prorrogarSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const [orgao] = db.select({ id: publicOrgans.id }).from(publicOrgans)
+    .where(and(eq(publicOrgans.id, req.params.id), eq(publicOrgans.campaignId, cid)))
+    .limit(1).all();
+  if (!orgao) return erro(res, 404, "orgao_inexistente");
+  try {
+    db.transaction((tx) => {
+      const [atual] = tx.select().from(orgMembers)
+        .where(and(
+          eq(orgMembers.id, b.data.membroId),
+          eq(orgMembers.campaignId, cid),
+          eq(orgMembers.organId, orgao.id),
+        )).limit(1).all();
+      if (!atual || atual.status !== "ativo") {
+        throw Object.assign(new Error("vinculo_inexistente"), { status: 404 });
+      }
+      const mundo = mundoAgoraNaTx(tx, cid);
+      const inicioMundo = mundo;
+      const fimMundo = mundo + b.data.mandatoDias * DIA_MUNDO_MS;
+      tx.update(orgMembers).set({
+        mandatoInicioMundoMs: inicioMundo, mandatoFimMundoMs: fimMundo,
+        updatedAt: new Date(),
+      }).where(eq(orgMembers.id, atual.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: atual.characterId,
+        organId: orgao.id, acao: "orgao.mandato_prorrogar", entidade: "org_member",
+        entidadeId: atual.id,
+        antes: mandatoSnapshot(atual),
+        depois: {
+          ...mandatoSnapshot(atual),
+          // chaves canônicas do contrato δ1 — ms de mundo, nunca wall
+          mandatoInicioMs: inicioMundo, mandatoFimMs: fimMundo,
+          mandatoInicioMundoMs: inicioMundo, mandatoFimMundoMs: fimMundo,
+        },
         memoria: { evidencia: "participacao" },
       });
     });
