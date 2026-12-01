@@ -495,11 +495,16 @@ navRouter.get("/deslocamentos/:id", requirePapel("mestre", "jogador"), async (re
 
 async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null) {
   const cid = campanhaId(req);
-  const p = await carregarPedido(cid, req.params.id);
-  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  const p0 = await carregarPedido(cid, req.params.id);
+  if (!p0) return erro(res, 404, "deslocamento_inexistente");
   const out: { v: { status?: number; erro?: string } | null } = { v: null };
   try {
     db.transaction((tx) => {
+      // P2 TG 7320560893: re-lê a linha DENTRO da tx — guardas de status
+      // não podem usar snapshot stale (transições concorrentes).
+      const p = tx.select().from(travelRequests)
+        .where(and(eq(travelRequests.id, p0.id), eq(travelRequests.campaignId, cid))).get();
+      if (!p) { out.v = { status: 404, erro: "deslocamento_inexistente" }; throw new Error("__nav_transicao_erro__"); }
       out.v = fn(tx, p);
       if (out.v) throw new Error("__nav_transicao_erro__");
     });
@@ -509,7 +514,7 @@ async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<
     }
     throw e;
   }
-  const atual = await carregarPedido(cid, p.id);
+  const atual = await carregarPedido(cid, p0.id);
   res.json({ deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!) });
 }
 
