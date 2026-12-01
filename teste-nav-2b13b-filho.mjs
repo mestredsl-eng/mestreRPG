@@ -334,12 +334,16 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
   // NAV-13a veículo alheio (propriedade de J2)
   const charJ4 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Caroneiro NAV" } })).json?.personagem?.id;
   await R("POST", `/personagens/${charJ4}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+  { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(charJ4); db.close(); }
   r = await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "veiculo_proprio", vehicleId: veicAlheio } });
   t("NAV-13a veículo alheio → 403/404", [403, 404].includes(r.status), String(r.status));
 
   // NAV-13b compartilhado → sempre 403 (adjudicação conservadora)
   r = await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "veiculo_proprio", vehicleId: veicCompart } });
   t("NAV-13b compartilhado → 403", r.status === 403, String(r.status));
+  // P3 TG `7320984498`: vehicleId em modo incompatível → 400
+  r = await R("POST", `/personagens/${charJ4}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "caminhada", vehicleId: veicJ3 } });
+  t("NAV-13c vehicleId em caminhada → 400 vehicleId_incompativel", r.status === 400 && /vehicleId/i.test(JSON.stringify(r.json)), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   // NAV-14 transporte público
   const charJ5 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Passageiro NAV" } })).json?.personagem?.id;
@@ -480,6 +484,9 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
   r = await R("GET", "/lugares?incluirArquivados=true", { cookie: cookieMestre });
   const listaArq = r.json?.lugares ?? r.json?.places ?? [];
   t("NAV-20 mestre lista arquivados", listaArq.some((l) => l.id === lugPraca), `n=${listaArq.length}`);
+  // P3 TG `7320984498`: arquivado some tb do detalhe p/ não-mestre
+  r = await R("GET", `/lugares/${lugPraca}`, { cookie: j1.cookie });
+  t("NAV-20b jogador GET arquivado → 404", r.status === 404, String(r.status));
   r = await R("DELETE", `/lugares/${lugPraca}`, { cookie: cookieMestre });
   t("NAV-20 DELETE físico bloqueado → 409/4xx", r.status >= 400, String(r.status));
   { const ch = q1("select current_place_id from characters where id=?", charJ1);
@@ -655,11 +662,17 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
       t("NAV-31 revogar exigência → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
       // P2-1 TG `7320984498`: exigida_pendente é bloqueante — concluir → 409;
       // revogar → concluir livre. Re-exige (revogar limpou) e autoriza p/ testar.
+      // P2-3: exigir/revogar emitem evento civil com snapshot (auditável).
+      const civilCond = () => qn("select count(*) as n from civil_registry_events where campaign_id=? and acao like 'deslocamento.conducao%'", campId);
+      let cEv = civilCond();
       await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
+      t("NAV-31/N5d exigir → evento civil", civilCond() > cEv, `delta=${civilCond() - cEv}`);
+      cEv = civilCond();
       await R("POST", `/deslocamentos/${dG}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
       r = await R("POST", `/deslocamentos/${dG}/concluir`, { cookie: cookieMestre, body: {} });
       t("NAV-31/N5c exigida_pendente → concluir 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
       await R("POST", `/deslocamentos/${dG}/conducao/revogar`, { cookie: cookieMestre, body: {} });
+      t("NAV-31/N5d revogar → evento civil", civilCond() > cEv, `delta=${civilCond() - cEv}`);
       r = await R("POST", `/deslocamentos/${dG}/concluir`, { cookie: cookieMestre, body: {} });
       t("NAV-31/N5c revogada → concluir 2xx", r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
       // adjudicação TG `7299915726`: pedido INTERROMPIDO retém
@@ -774,6 +787,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
           const vincOk = r.status === 200 || r.status === 201;
           t(`NAV-28/N1 ${rotulo} — vínculo teste_vinculado`, vincOk, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
           if (!vincOk) { await R("POST", `/deslocamentos/${dId}/cancelar`, { cookie: cookieMestre }); return; }
+          t(`NAV-28/N1 ${rotulo} — vincular → evento civil`, qn("select count(*) as n from civil_registry_events where entidade_id=? and acao like 'deslocamento.conducao%'", dId) >= 1, "sem evento civil");
           await R("POST", `/deslocamentos/${dId}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } });
           mutar(vid);
           r = await R("POST", `/deslocamentos/${dId}/concluir`, { cookie: cookieMestre, body: {} });
