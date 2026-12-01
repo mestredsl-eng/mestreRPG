@@ -254,6 +254,26 @@ try {
     r = await R("GET", `/fiscal/territorios/${terr}/cobrancas`, { cookie: cookieMestre });
     if (r.status === 404) r = await R("GET", `/fiscal/territorios/${terr}/resumo`, { cookie: cookieMestre });
     t("F16 mestre lê fiscal → 2xx", r.status >= 200 && r.status < 300, `${r.status}`);
+    // F26 — reforço TG `7323963279`: elegibilidade fiscal passa por
+    // org_members + mandatoVigenteSql (F5b-B/0069) — mandato vencido → 403.
+    {
+      { const db = abrirDb(BANCO);
+        db.prepare("update public_organs set territory_id=? where id=?").run(terr, orgao); db.close(); }
+      const memF6 = (await R("POST", `/orgaos/${orgao}/membros`, { cookie: cookieMestre, body: { characterId: chGestor, membershipId: j2.membershipId, cargo: "tesoureiro" } })).json?.membro?.id;
+      t("F26 membro tesoureiro criado", !!memF6, `mem=${memF6}`);
+      if (memF6) {
+        const mundo = await mundoAgora();
+        const dbM = () => abrirDb(BANCO);
+        dbM().prepare("update org_members set mandato_inicio_mundo_ms=0, mandato_fim_mundo_ms=? where id=?").run(mundo + 100000, memF6); dbM().close();
+        r = await R("GET", `/fiscal/territorios/${terr}/cobrancas`, { cookie: j2.cookie });
+        if (r.status === 404) r = await R("GET", `/fiscal/territorios/${terr}/resumo`, { cookie: j2.cookie });
+        t("F26 mandato vigente → leitura 2xx", r.status >= 200 && r.status < 300, `${r.status}`);
+        dbM().prepare("update org_members set mandato_fim_mundo_ms=? where id=?").run(mundo - 1, memF6); dbM().close();
+        r = await R("GET", `/fiscal/territorios/${terr}/cobrancas`, { cookie: j2.cookie });
+        if (r.status === 404) r = await R("GET", `/fiscal/territorios/${terr}/resumo`, { cookie: j2.cookie });
+        t("F26 mandato vencido → 403", r.status === 403, `${r.status}`);
+      }
+    }
     // F17 cross-campaign → 404
     r = await R("GET", `/fiscal/territorios/${crypto.randomUUID()}/cobrancas`, { cookie: cookieMestre });
     if (r.status === 404) r = await R("GET", `/fiscal/territorios/${crypto.randomUUID()}/resumo`, { cookie: cookieMestre });
