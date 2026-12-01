@@ -51,6 +51,8 @@ const NAV_EVENTOS_PUBLICOS = new Set([
   "deslocamento.criar", "deslocamento.decidir", "deslocamento.iniciar",
   "deslocamento.concluir", "deslocamento.interromper", "deslocamento.cancelar",
   "deslocamento.reposicionar",
+  "deslocamento.conducao_exigir", "deslocamento.conducao_revogar",
+  "deslocamento.conducao_vincular",
 ]);
 
 export function classificarEventoCivil(e: {

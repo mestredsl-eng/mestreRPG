@@ -267,6 +267,8 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
     .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
   if (!lugar) return erro(res, 404, "lugar_inexistente");
   const mestre = isMestre(req);
+  // P3 TG 7320984498: arquivado some também do detalhe p/ não-mestre
+  if (!mestre && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
   if (mestre) return res.json({ lugar: lugarMestre(lugar) });
   const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
   res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false)) });
@@ -395,6 +397,8 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
   const modo = b.modo;
   const origem = char.currentPlaceId;
   // veículo: ownership=propriedade E do próprio personagem (NAV-13)
+  // P3 TG: vehicleId em modo não-veicular → 400 (strict já aceita o campo)
+  if (b.vehicleId && modo !== "veiculo_proprio") return erro(res, 400, "vehicleId_incompativel");
   let vehicleId: string | null = null;
   if (modo === "veiculo_proprio") {
     if (!b.vehicleId) return erro(res, 400, "vehicleId_obrigatorio");
@@ -556,6 +560,9 @@ const acoesDeslocamento = {
   concluir: async (req: Request, res: Response) => {
     await transicaoPedido(req, res, (tx, p) => {
       if (!(p.status === "autorizado" || p.status === "em_andamento")) return { status: 409, erro: "transicao_invalida" };
+      // P2-1 TG 7320984498: exigida_pendente é BLOQUEANTE — concluir
+      // exige revogar (auditado) ou teste_vinculado antes.
+      if (p.conducaoEstado === "exigida_pendente") return { status: 409, erro: "conducao_pendente" };
       // N3 revalidação no consumo + N1 veículo vivo
       if (personagemInapto(tx, p)) return { status: 409, erro: "personagem_inapto" };
       if (veiculoContextoInvalido(tx, p)) return { status: 409, erro: "conducao_contexto_invalido" };
@@ -632,9 +639,16 @@ navRouter.post("/deslocamentos/:id/conducao/exigir", requirePapel("mestre"), asy
   if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return erro(res, 409, "transicao_invalida");
   if (p.modo !== "veiculo_proprio") return erro(res, 409, "conducao_nao_aplicavel");
   if (p.conducaoEstado !== "nao_exigida") return erro(res, 409, "conducao_ja_exigida");
-  db.update(travelRequests).set({
-    conducaoEstado: "exigida_pendente", data: { ...(p.data as object), conducao: { exigida: true } }, updatedAt: new Date(),
-  }).where(eq(travelRequests.id, p.id)).run();
+  db.transaction((tx) => {
+    tx.update(travelRequests).set({
+      conducaoEstado: "exigida_pendente", data: { ...(p.data as object), conducao: { exigida: true } }, updatedAt: new Date(),
+    }).where(eq(travelRequests.id, p.id)).run();
+    registrarEventoCivil(tx, {
+      campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+      acao: "deslocamento.conducao_exigir", entidade: "travel_request", entidadeId: p.id,
+      antes: { conducaoEstado: p.conducaoEstado }, depois: { conducaoEstado: "exigida_pendente" },
+    });
+  });
   res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
 });
 
@@ -642,11 +656,21 @@ navRouter.post("/deslocamentos/:id/conducao/revogar", requirePapel("mestre"), as
   const cid = campanhaId(req);
   const p = await carregarPedido(cid, req.params.id);
   if (!p) return erro(res, 404, "deslocamento_inexistente");
+  // P3 TG 7320984498: revogar em pedido terminal reescreve histórico
+  if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return erro(res, 409, "transicao_invalida");
   const data = { ...(p.data as Record<string, unknown>) };
   delete data.conducao;
-  db.update(travelRequests).set({
-    testeConducaoId: null, conducaoEstado: "nao_exigida", data, updatedAt: new Date(),
-  }).where(eq(travelRequests.id, p.id)).run();
+  db.transaction((tx) => {
+    tx.update(travelRequests).set({
+      testeConducaoId: null, conducaoEstado: "nao_exigida", data, updatedAt: new Date(),
+    }).where(eq(travelRequests.id, p.id)).run();
+    registrarEventoCivil(tx, {
+      campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+      acao: "deslocamento.conducao_revogar", entidade: "travel_request", entidadeId: p.id,
+      antes: { conducaoEstado: p.conducaoEstado, testeConducaoId: p.testeConducaoId },
+      depois: { conducaoEstado: "nao_exigida", testeConducaoId: null },
+    });
+  });
   res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
 });
 
@@ -670,6 +694,9 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
     .where(and(eq(tests.id, parsed.data.testeId), eq(tests.campaignId, cid))).get();
   if (!teste) return erro(res, 404, "teste_inexistente");
   if (teste.status !== "decidido") return erro(res, 409, "teste_nao_resolvido");
+  // P2-2 TG 7320984498: outcome presente é obrigatório (valor é
+  // insumo narrativo — a consequência é decisão do mestre no decidir)
+  if (teste.outcome == null) return erro(res, 409, "teste_sem_outcome");
   if (teste.acaoCategoria !== "conducao") return erro(res, 409, "teste_categoria_invalida");
   if (teste.characterId !== p.characterId) return erro(res, 409, "teste_personagem_divergente");
   // N1 camada 1: veículo vivo e do personagem AGORA (pré-vínculo)
@@ -684,13 +711,21 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
     ...(p.data as Record<string, unknown>),
     conducao: {
       vehicleId: p.vehicleId, campoId: skill?.campoId ?? null,
-      ownership: "propriedade", testeId: teste.id,
+      ownership: "propriedade", testeId: teste.id, outcome: teste.outcome,
     },
   };
   try {
-    db.update(travelRequests).set({
-      testeConducaoId: teste.id, conducaoEstado: "teste_vinculado", data, updatedAt: new Date(),
-    }).where(eq(travelRequests.id, p.id)).run();
+    db.transaction((tx) => {
+      tx.update(travelRequests).set({
+        testeConducaoId: teste.id, conducaoEstado: "teste_vinculado", data, updatedAt: new Date(),
+      }).where(eq(travelRequests.id, p.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.conducao_vincular", entidade: "travel_request", entidadeId: p.id,
+        antes: { conducaoEstado: p.conducaoEstado },
+        depois: { conducaoEstado: "teste_vinculado", testeConducaoId: teste.id },
+      });
+    });
   } catch (e) {
     if (String((e as Error).message).includes("travel_req_teste_idx")) {
       return erro(res, 409, "teste_ja_vinculado");

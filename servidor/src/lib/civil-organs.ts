@@ -36,7 +36,10 @@ export type AcaoEventoCivil =
   | "lugar.criar" | "lugar.alterar" | "lugar.arquivar"
   | "deslocamento.criar" | "deslocamento.decidir" | "deslocamento.iniciar"
   | "deslocamento.concluir" | "deslocamento.interromper" | "deslocamento.cancelar"
-  | "deslocamento.reposicionar";
+  | "deslocamento.reposicionar"
+  // máquina de condução N5 (adjudicação TG 7320984498 P2-3)
+  | "deslocamento.conducao_exigir" | "deslocamento.conducao_revogar"
+  | "deslocamento.conducao_vincular";
 
 export function registrarEventoCivil(
   tx: Tx,
