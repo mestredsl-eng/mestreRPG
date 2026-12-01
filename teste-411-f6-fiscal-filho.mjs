@@ -413,12 +413,16 @@ try {
       const vals = temMtT ? 12 : 11;
       const ins = db.prepare(`insert into money_transactions ${colunas} values (${Array(vals).fill("?").join(",")})`);
       const reqCom = `f6-comercio-${crypto.randomUUID().slice(0, 8)}`;
+      const perna = ( characterId, kind, amount, cents, accountId, sufixo) => {
+        const base = [crypto.randomUUID(), campId, characterId, shopF6, kind, amount, "BRL", cents, accountId, `${reqCom}${sufixo}`];
+        return temMtT ? [...base, null, ag] : [...base, ag];
+      };
       let okPerna = true;
       try {
         // perna comprador: character_id + shop_id (contexto) — padrão real comercio.ts
-        ins.run(crypto.randomUUID(), campId, chContrib, shopF6, "saida", -50, "BRL", -5000, contaContrib, `${reqCom}:out`, null, ag);
+        ins.run(...perna(chContrib, "saida", -50, -5000, contaContrib, ":out"));
         // perna caixa: só shop_id
-        ins.run(crypto.randomUUID(), campId, null, shopF6, "entrada", 50, "BRL", 5000, contaShopF6, `${reqCom}:in`, null, ag);
+        ins.run(...perna(null, "entrada", 50, 5000, contaShopF6, ":in"));
       } catch (e) { okPerna = false; }
       t("F27 pernas de comércio (2 titulares na perna) persistem", okPerna, "insert rejeitado — CHECK indevido em money_transactions?");
       const nLeg = qn("select count(*) n from money_transactions where campaign_id=? and request_id like ?", campId, `${reqCom}%`);
