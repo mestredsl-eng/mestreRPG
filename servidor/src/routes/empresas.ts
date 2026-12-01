@@ -13,8 +13,9 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  campaigns, characters, companies, companyManagers, employments,
-  financialAccounts, memberships, moneyTransactions, shops,
+  auditLogs, campaigns, characters, companies, companyManagers, employments,
+  financialAccounts, jobApplications, jobOpenings, memberships,
+  moneyTransactions, shops,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
@@ -630,5 +631,486 @@ empresasRouter.delete("/:id/gestores/:membershipId", requirePapel("mestre"), asy
     .returning({ id: companyManagers.id });
   if (!removidos.length) { erro(res, 404, { erro: "Gestor não encontrado" }); return; }
   await audit(req, "empresa.gestor.removido", { companyId: e.id, membershipId: req.params.membershipId });
+  res.json({ ok: true });
+});
+
+// ================= F6c — vagas e candidaturas =================
+// Contrato TG 7295866399 + caminhos 7296072821 + adjudicações
+// 7295485945/7295595711/7296635518 (GO Dono 7296803143). Gestão via
+// acessoEmpresa(); candidatura via candidatoScope() self-scope.
+// Aceite = tx atômica tripla com audit via tx (audit() global engole
+// exceções — não serve para atomicidade, contrato §4).
+
+type VagaRow = typeof jobOpenings.$inferSelect;
+type CandidaturaRow = typeof jobApplications.$inferSelect;
+
+const vagaCreateSchema = z.object({
+  cargo: z.string().min(1).max(80),
+  descricao: z.string().max(4000).nullable().optional(),
+  salaryCents: z.number().int().nonnegative().nullable().optional(),
+  periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
+  requestId: z.string().trim().min(1).max(100).optional(),
+});
+const vagaPatchSchema = z.object({
+  cargo: z.string().min(1).max(80).optional(),
+  descricao: z.string().max(4000).nullable().optional(),
+  salaryCents: z.number().int().nonnegative().nullable().optional(),
+  periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
+});
+const candidaturaCreateSchema = z.object({
+  characterId: z.string().min(1),
+  requestId: z.string().trim().min(1).max(100).optional(),
+});
+const recusarSchema = z.object({ motivo: z.string().max(500).optional() });
+
+async function vagaDaEmpresa(vid: string, companyId: string): Promise<VagaRow | null> {
+  const [v] = await db.select().from(jobOpenings)
+    .where(and(eq(jobOpenings.id, vid), eq(jobOpenings.companyId, companyId))).limit(1);
+  return v ?? null;
+}
+
+/** Candidatura no escopo da rota: id + vaga + empresa (R2 — prova
+ *  opening.companyId===:id; campaignId denormalizado conferido). */
+async function candidaturaNoEscopo(aid: string, vid: string, companyId: string, cid: string): Promise<CandidaturaRow | null> {
+  const [c] = await db.select().from(jobApplications)
+    .where(and(
+      eq(jobApplications.id, aid),
+      eq(jobApplications.openingId, vid),
+      eq(jobApplications.companyId, companyId),
+      eq(jobApplications.campaignId, cid),
+    )).limit(1);
+  return c ?? null;
+}
+
+/** Hash canônico do payload+ator — molde hashAdmissao (F6b). Na
+ *  candidatura cobre openingId (INTER R8): mesmo requestId em vagas
+ *  diferentes → hash divergente → 409. */
+function hashCandidatura(atorMembershipId: string, characterId: string, openingId: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ ator: atorMembershipId, characterId, openingId }))
+    .digest("hex");
+}
+function hashVaga(atorMembershipId: string, d: {
+  cargo: string; descricao?: string | null;
+  salaryCents?: number | null; periodicidade?: string | null;
+}): string {
+  return createHash("sha256")
+    .update(JSON.stringify({
+      ator: atorMembershipId, cargo: d.cargo,
+      descricao: d.descricao ?? null,
+      salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
+    }))
+    .digest("hex");
+}
+
+/** Audit DENTRO de tx (contrato §4): audit() global usa db próprio e
+ *  engole exceções — o aceite precisa do insert na mesma transação.
+ *  Mesmos campos de lib/audit.ts. */
+function auditNaTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  actorId: string | undefined, cid: string, action: string, detail: unknown) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId: actorId ?? null,
+    campaignId: cid,
+    guildId: null,
+    action,
+    detail: detail ?? null,
+    createdAt: new Date(),
+  }).run();
+}
+
+/** Gate do candidato (paths §C): membership já garantida ativa pelo
+ *  router; exige role='jogador' (mestre/NPC não se candidatam).
+ *  Devolve a membership ou null após responder erro. */
+async function candidatoScope(req: Request, res: Response): Promise<MembershipInfo | null> {
+  const membership = await getMembership(campanhaId(req), req.usuario!.id);
+  if (!membership || membership.status !== "ativo") { erro(res, 403, { erro: "Sem permissão" }); return null; }
+  if (membership.role !== "jogador") { erro(res, 403, { erro: "Candidatura restrita a jogadores" }); return null; }
+  return membership;
+}
+
+// ---------- vagas — lado empresa (acessoEmpresa) ----------
+
+/** GET /:id/vagas — todas as vagas da empresa, todos os status. */
+empresasRouter.get("/:id/vagas", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const lista = await db.select().from(jobOpenings)
+    .where(eq(jobOpenings.companyId, ac.empresa.id))
+    .orderBy(jobOpenings.createdAt);
+  res.json({ vagas: lista });
+});
+
+/** POST /:id/vagas — criar já publicada (status='aberta'). requestId
+ *  opcional com mesmo molde de idempotência (replay/divergente). */
+empresasRouter.post("/:id/vagas", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  if (empresaExtinta(res, e)) return;
+  const b = vagaCreateSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const d = b.data;
+  const incoerente = salarioCoerente(d.salaryCents ?? null, d.periodicidade ?? null);
+  if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
+  const cid = campanhaId(req);
+  const payloadHash = d.requestId ? hashVaga(ac.membership.id, d) : null;
+  const agora = new Date();
+  let resultado: { id: string; replay: boolean };
+  try {
+    resultado = db.transaction((tx) => {
+      if (d.requestId) {
+        const existente = tx.select().from(jobOpenings)
+          .where(and(
+            eq(jobOpenings.campaignId, cid),
+            eq(jobOpenings.companyId, e.id),
+            eq(jobOpenings.requestId, d.requestId),
+          )).limit(1).get();
+        if (existente) {
+          if (existente.payloadHash === payloadHash) return { id: existente.id, replay: true };
+          throw new Error("requestid_divergente");
+        }
+      }
+      const id = crypto.randomUUID();
+      tx.insert(jobOpenings).values({
+        id, campaignId: cid, companyId: e.id, cargo: d.cargo,
+        descricao: d.descricao ?? null,
+        salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
+        status: "aberta", requestId: d.requestId ?? null, payloadHash,
+        createdAt: agora, updatedAt: agora,
+      }).run();
+      return { id, replay: false };
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("requestid_divergente")) { erro(res, 409, { erro: "requestId reutilizado com payload divergente" }); return; }
+    if (msg.includes("UNIQUE")) { erro(res, 409, { erro: "requestId reutilizado com payload divergente" }); return; }
+    throw err;
+  }
+  if (resultado.replay) { res.status(200).json({ id: resultado.id, replay: true }); return; }
+  await audit(req, "empresa.vaga.criada", {
+    companyId: e.id, openingId: resultado.id, cargo: d.cargo,
+    salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
+  });
+  res.status(201).json({ id: resultado.id });
+});
+
+/** PATCH /:id/vagas/:vid — edição prospectiva, somente vaga aberta. */
+empresasRouter.patch("/:id/vagas/:vid", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const vaga = await vagaDaEmpresa(req.params.vid, ac.empresa.id);
+  if (!vaga) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  if (vaga.status !== "aberta") { erro(res, 409, { erro: "vaga_encerrada" }); return; }
+  const b = vagaPatchSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const d = b.data;
+  const novoSalario = d.salaryCents !== undefined ? d.salaryCents : vaga.salaryCents;
+  const novaPeriod = d.periodicidade !== undefined ? d.periodicidade : vaga.periodicidade;
+  const incoerente = salarioCoerente(novoSalario, novaPeriod);
+  if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
+  const novoCargo = d.cargo ?? vaga.cargo;
+  const novaDescricao = d.descricao !== undefined ? d.descricao : vaga.descricao;
+  await db.update(jobOpenings).set({
+    cargo: novoCargo, descricao: novaDescricao,
+    salaryCents: novoSalario, periodicidade: novaPeriod, updatedAt: new Date(),
+  }).where(eq(jobOpenings.id, vaga.id)).run();
+  await audit(req, "empresa.vaga.alterada", {
+    companyId: ac.empresa.id, openingId: vaga.id,
+    antes: { cargo: vaga.cargo, descricao: vaga.descricao, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade },
+    depois: { cargo: novoCargo, descricao: novaDescricao, salaryCents: novoSalario, periodicidade: novaPeriod },
+  });
+  res.json({ ok: true });
+});
+
+/** Fechar/cancelar — tx única: CAS aberta→alvo + encerramento em lote
+ *  das pendente (decidido_por=ator). Replay idempotente no mesmo
+ *  status; status terminal divergente → 409 vaga_encerrada. */
+async function transitarVaga(req: Request, res: Response, alvo: "fechada" | "cancelada") {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const vaga = await vagaDaEmpresa(req.params.vid, ac.empresa.id);
+  if (!vaga) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  if (vaga.status === alvo) { res.json({ ok: true, replay: true }); return; }
+  if (vaga.status !== "aberta") { erro(res, 409, { erro: "vaga_encerrada" }); return; }
+  const agora = new Date();
+  const resultado = db.transaction((tx) => {
+    const movidas = tx.update(jobOpenings)
+      .set({ status: alvo, updatedAt: agora })
+      .where(and(eq(jobOpenings.id, vaga.id), eq(jobOpenings.status, "aberta")))
+      .returning({ id: jobOpenings.id }).all();
+    if (!movidas.length) throw new Error("vaga_encerrada");
+    const encerradas = tx.update(jobApplications)
+      .set({ status: "encerrada", decididoEm: agora, decididoPor: ac.membership.id, updatedAt: agora })
+      .where(and(eq(jobApplications.openingId, vaga.id), eq(jobApplications.status, "pendente")))
+      .returning({ id: jobApplications.id }).all();
+    return encerradas.length;
+  });
+  await audit(req, alvo === "fechada" ? "empresa.vaga.fechada" : "empresa.vaga.cancelada", {
+    companyId: ac.empresa.id, openingId: vaga.id, cargo: vaga.cargo,
+  });
+  if (resultado > 0) {
+    await audit(req, "empresa.candidatura.encerrada", {
+      companyId: ac.empresa.id, openingId: vaga.id, count: resultado,
+    });
+  }
+  res.json({ ok: true });
+}
+empresasRouter.post("/:id/vagas/:vid/fechar", async (req, res) => { await transitarVaga(req, res, "fechada"); });
+empresasRouter.post("/:id/vagas/:vid/cancelar", async (req, res) => { await transitarVaga(req, res, "cancelada"); });
+
+/** GET /:id/vagas/:vid/candidaturas — candidaturas da vaga com nome
+ *  do personagem (necessário à decisão — INTER R10 aceito). */
+empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const vaga = await vagaDaEmpresa(req.params.vid, ac.empresa.id);
+  if (!vaga) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  const lista = await db.select({
+    id: jobApplications.id, status: jobApplications.status,
+    motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
+    decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
+    characterId: jobApplications.characterId, characterNome: characters.name,
+    membershipId: jobApplications.membershipId,
+  }).from(jobApplications)
+    .innerJoin(characters, eq(characters.id, jobApplications.characterId))
+    .where(and(
+      eq(jobApplications.openingId, vaga.id),
+      eq(jobApplications.companyId, ac.empresa.id),
+    ))
+    .orderBy(jobApplications.createdAt);
+  res.json({ candidaturas: lista });
+});
+
+/** GET /:id/candidaturas — todas as candidaturas da empresa. */
+empresasRouter.get("/:id/candidaturas", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const lista = await db.select({
+    id: jobApplications.id, status: jobApplications.status,
+    motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
+    decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
+    openingId: jobApplications.openingId, characterId: jobApplications.characterId,
+    characterNome: characters.name, cargo: jobOpenings.cargo,
+    vagaStatus: jobOpenings.status,
+  }).from(jobApplications)
+    .innerJoin(characters, eq(characters.id, jobApplications.characterId))
+    .innerJoin(jobOpenings, eq(jobOpenings.id, jobApplications.openingId))
+    .where(eq(jobApplications.companyId, ac.empresa.id))
+    .orderBy(jobApplications.createdAt);
+  res.json({ candidaturas: lista });
+});
+
+// ---------- candidatura — lado candidato (candidatoScope self-scope) ----------
+
+/** POST /:id/vagas/:vid/candidaturas — candidatura própria. Vaga deve
+ *  estar aberta e empresa não-extinta; personagem do ator aprovado e
+ *  não-NPC; membership derivada server-side; idempotência requestId. */
+empresasRouter.post("/:id/vagas/:vid/candidaturas", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const membership = await candidatoScope(req, res); if (!membership) return;
+  const vaga = await vagaDaEmpresa(req.params.vid, e.id);
+  if (!vaga || vaga.campaignId !== cid) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  if (empresaExtinta(res, e)) return;
+  if (vaga.status !== "aberta") { erro(res, 409, { erro: "vaga_encerrada" }); return; }
+  const b = candidaturaCreateSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const d = b.data;
+  const [personagem] = await db.select().from(characters)
+    .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid))).limit(1);
+  if (!personagem) { erro(res, 404, { erro: "Personagem não encontrado" }); return; }
+  // Self-scope R1: personagem alheio → 404 (não vazar existência).
+  if (personagem.membershipId !== membership.id) { erro(res, 404, { erro: "Personagem não encontrado" }); return; }
+  if (personagem.isNpc) { erro(res, 403, { erro: "npc_nao_candidata" }); return; }
+  if (personagem.status !== "aprovada") { erro(res, 403, { erro: "personagem_nao_elegivel" }); return; }
+
+  const payloadHash = d.requestId ? hashCandidatura(membership.id, personagem.id, vaga.id) : null;
+  const agora = new Date();
+  let resultado: { id: string; replay: boolean };
+  try {
+    resultado = db.transaction((tx) => {
+      if (d.requestId) {
+        const existente = tx.select().from(jobApplications)
+          .where(and(
+            eq(jobApplications.campaignId, cid),
+            eq(jobApplications.companyId, e.id),
+            eq(jobApplications.requestId, d.requestId),
+          )).limit(1).get();
+        if (existente) {
+          if (existente.payloadHash === payloadHash) return { id: existente.id, replay: true };
+          throw new Error("requestid_divergente");
+        }
+      }
+      // Guard transacional: candidatura pendente do par já existe?
+      const pendente = tx.select({ id: jobApplications.id }).from(jobApplications)
+        .where(and(
+          eq(jobApplications.openingId, vaga.id),
+          eq(jobApplications.characterId, personagem.id),
+          eq(jobApplications.status, "pendente"),
+        )).limit(1).get();
+      if (pendente) throw new Error("candidatura_pendente_existente");
+      const id = crypto.randomUUID();
+      tx.insert(jobApplications).values({
+        id, campaignId: cid, openingId: vaga.id, companyId: e.id,
+        characterId: personagem.id, membershipId: membership.id,
+        status: "pendente", requestId: d.requestId ?? null, payloadHash,
+        createdAt: agora, updatedAt: agora,
+      }).run();
+      return { id, replay: false };
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("requestid_divergente")) { erro(res, 409, { erro: "requestId reutilizado com payload divergente" }); return; }
+    if (msg.includes("candidatura_pendente_existente") || msg.includes("UNIQUE")) {
+      erro(res, 409, { erro: "candidatura_pendente_existente" }); return;
+    }
+    throw err;
+  }
+  if (resultado.replay) { res.status(200).json({ id: resultado.id, replay: true }); return; }
+  await audit(req, "empresa.candidatura.criada", {
+    companyId: e.id, openingId: vaga.id, applicationId: resultado.id,
+    characterId: personagem.id,
+  });
+  res.status(201).json({ id: resultado.id });
+});
+
+/** POST /:id/vagas/:vid/candidaturas/:aid/desistir — só o dono do
+ *  personagem (membership AO VIVO, R1). Replay 200 se já desistida
+ *  (R6); outros terminais → 409 candidatura_encerrada. */
+empresasRouter.post("/:id/vagas/:vid/candidaturas/:aid/desistir", async (req, res) => {
+  const cid = campanhaId(req);
+  const e = await empresaDaCampanha(req.params.id, cid);
+  if (!e) { erro(res, 404, { erro: "Empresa não encontrada" }); return; }
+  const membership = await candidatoScope(req, res); if (!membership) return;
+  const vaga = await vagaDaEmpresa(req.params.vid, e.id);
+  if (!vaga || vaga.campaignId !== cid) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  const cand = await candidaturaNoEscopo(req.params.aid, vaga.id, e.id, cid);
+  if (!cand) { erro(res, 404, { erro: "Candidatura não encontrada" }); return; }
+  // Self-scope: personagem dono deve pertencer ao membership AO VIVO.
+  const [dono] = await db.select({ membershipId: characters.membershipId }).from(characters)
+    .where(eq(characters.id, cand.characterId)).limit(1);
+  if (!dono || dono.membershipId !== membership.id) { erro(res, 404, { erro: "Candidatura não encontrada" }); return; }
+  if (cand.status === "desistida") { res.json({ ok: true, replay: true }); return; }
+  if (cand.status !== "pendente") { erro(res, 409, { erro: "candidatura_encerrada" }); return; }
+  const agora = new Date();
+  const movidas = await db.update(jobApplications)
+    .set({ status: "desistida", decididoEm: agora, decididoPor: membership.id, updatedAt: agora })
+    .where(and(eq(jobApplications.id, cand.id), eq(jobApplications.status, "pendente")))
+    .returning({ id: jobApplications.id });
+  if (!movidas.length) { erro(res, 409, { erro: "candidatura_encerrada" }); return; }
+  await audit(req, "empresa.candidatura.desistida", {
+    companyId: e.id, openingId: vaga.id, applicationId: cand.id, characterId: cand.characterId,
+  });
+  res.json({ ok: true });
+});
+
+// ---------- decisão da empresa — aceitar (tx atômica) / recusar ----------
+
+/** POST .../candidaturas/:aid/aceitar — ATOMICIDADE TRIPLA (contrato
+ *  §4): CAS pendente + revalidações + INSERT employment (herda
+ *  cargo/salário/periodicidade da vaga) + UPDATE candidatura + audit
+ *  via tx. Falha em qualquer etapa = rollback integral; candidatura
+ *  permanece pendente em vínculo_ativo_existente. */
+empresasRouter.post("/:id/vagas/:vid/candidaturas/:aid/aceitar", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  if (empresaExtinta(res, e)) return;
+  const cid = campanhaId(req);
+  const vaga = await vagaDaEmpresa(req.params.vid, e.id);
+  if (!vaga || vaga.campaignId !== cid) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  const cand = await candidaturaNoEscopo(req.params.aid, vaga.id, e.id, cid);
+  if (!cand) { erro(res, 404, { erro: "Candidatura não encontrada" }); return; }
+  if (cand.status !== "pendente") { erro(res, 409, { erro: "candidatura_encerrada" }); return; }
+
+  let employmentId = "";
+  try {
+    db.transaction((tx) => {
+      // CAS pendente — relê dentro da tx (corrida aceitar×desistir).
+      const atual = tx.select().from(jobApplications)
+        .where(and(eq(jobApplications.id, cand.id), eq(jobApplications.status, "pendente")))
+        .limit(1).get();
+      if (!atual) throw new Error("candidatura_encerrada");
+      // Revalidações na tx (INTER R7 — janela temporal é o vetor real).
+      const vagaTx = tx.select().from(jobOpenings).where(eq(jobOpenings.id, vaga.id)).get();
+      if (!vagaTx || vagaTx.status !== "aberta") throw new Error("vaga_encerrada");
+      const empTx = tx.select().from(companies).where(eq(companies.id, e.id)).get();
+      if (!empTx || empTx.status === "extinto") throw new Error("empresa_extinta");
+      const personagem = tx.select().from(characters)
+        .where(and(eq(characters.id, atual.characterId), eq(characters.campaignId, cid))).get();
+      if (!personagem || personagem.status !== "aprovada" || personagem.isNpc) {
+        throw new Error("personagem_nao_elegivel");
+      }
+      if (atual.membershipId) {
+        const mem = tx.select().from(memberships).where(eq(memberships.id, atual.membershipId)).get();
+        if (!mem || mem.campaignId !== cid || mem.status !== "ativo") {
+          throw new Error("membership_inativa");
+        }
+      }
+      // Guard vínculo ativo do par (empresa,personagem) — candidatura
+      // permanece pendente (sem efeito parcial no catch).
+      const ativo = tx.select({ id: employments.id }).from(employments)
+        .where(and(
+          eq(employments.companyId, e.id),
+          eq(employments.characterId, atual.characterId),
+          eq(employments.status, "ativo"),
+        )).limit(1).get();
+      if (ativo) throw new Error("vinculo_ativo_existente");
+      // INSERT employment — herda cargo/salário/periodicidade da vaga.
+      employmentId = crypto.randomUUID();
+      const agora = new Date();
+      tx.insert(employments).values({
+        id: employmentId, campaignId: cid, companyId: e.id,
+        characterId: atual.characterId, membershipId: atual.membershipId,
+        cargo: vaga.cargo, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade,
+        inicio: agora, status: "ativo", createdAt: agora, updatedAt: agora,
+      }).run();
+      // UPDATE candidatura → aceita (CAS já garantido acima).
+      tx.update(jobApplications).set({
+        status: "aceita", decididoEm: agora, decididoPor: ac.membership.id, updatedAt: agora,
+      }).where(eq(jobApplications.id, atual.id)).run();
+      // Audit DENTRO da tx — falha aqui reverte tudo.
+      auditNaTx(tx, req.usuario!.id, cid, "empresa.candidatura.aceita", {
+        companyId: e.id, openingId: vaga.id, applicationId: atual.id,
+        characterId: atual.characterId, employmentId,
+        cargo: vaga.cargo, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade,
+      });
+    });
+  } catch (err) {
+    const msg = String(err);
+    if (msg.includes("candidatura_encerrada")) { erro(res, 409, { erro: "candidatura_encerrada" }); return; }
+    if (msg.includes("vaga_encerrada")) { erro(res, 409, { erro: "vaga_encerrada" }); return; }
+    if (msg.includes("empresa_extinta")) { erro(res, 409, { erro: "empresa_extinta" }); return; }
+    if (msg.includes("personagem_nao_elegivel")) { erro(res, 409, { erro: "personagem_nao_elegivel" }); return; }
+    if (msg.includes("membership_inativa")) { erro(res, 409, { erro: "membership_inativa" }); return; }
+    if (msg.includes("vinculo_ativo_existente") || msg.includes("UNIQUE")) {
+      erro(res, 409, { erro: "vinculo_ativo_existente" }); return;
+    }
+    throw err;
+  }
+  res.status(201).json({ employmentId });
+});
+
+/** POST .../candidaturas/:aid/recusar — CAS pendente→recusada com
+ *  motivo opcional ≤500 (persistido na candidatura + audit). */
+empresasRouter.post("/:id/vagas/:vid/candidaturas/:aid/recusar", async (req, res) => {
+  const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const e = ac.empresa;
+  if (empresaExtinta(res, e)) return;
+  const cid = campanhaId(req);
+  const vaga = await vagaDaEmpresa(req.params.vid, e.id);
+  if (!vaga || vaga.campaignId !== cid) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
+  const cand = await candidaturaNoEscopo(req.params.aid, vaga.id, e.id, cid);
+  if (!cand) { erro(res, 404, { erro: "Candidatura não encontrada" }); return; }
+  const b = recusarSchema.safeParse(req.body ?? {});
+  if (!b.success) { erro(res, 400, { erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const agora = new Date();
+  const movidas = await db.update(jobApplications)
+    .set({
+      status: "recusada", motivo: b.data.motivo ?? null,
+      decididoEm: agora, decididoPor: ac.membership.id, updatedAt: agora,
+    })
+    .where(and(eq(jobApplications.id, cand.id), eq(jobApplications.status, "pendente")))
+    .returning({ id: jobApplications.id });
+  if (!movidas.length) { erro(res, 409, { erro: "candidatura_encerrada" }); return; }
+  await audit(req, "empresa.candidatura.recusada", {
+    companyId: e.id, openingId: vaga.id, applicationId: cand.id,
+    characterId: cand.characterId, motivo: b.data.motivo ?? null,
+  });
   res.json({ ok: true });
 });

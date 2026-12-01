@@ -825,6 +825,66 @@ export const companyManagers = sqliteTable("company_managers", {
   index("company_manager_membership_idx").on(t.membershipId),
 ]);
 
+// Vagas de emprego (1.1.3 F6c, #411 — contrato TG 7295866399 +
+// caminhos 7296072821, GO Dono 7296803143). Domínio privado: trilha só
+// audit_logs, zero civil_registry_events, zero projeção pública.
+// Criar já publica (status='aberta'); fechar/cancelar são terminais e
+// irreversíveis — reabrir = nova vaga. Sem campo de vigência wall-clock
+// (F6d usa relógio de mundo). PATCH prospectivo: employment copia os
+// valores NO ACEITE.
+export const jobOpenings = sqliteTable("job_openings", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  cargo: text("cargo").notNull(),
+  descricao: text("descricao"),
+  salaryCents: integer("salary_cents"), // NULL junto de periodicidade (coerência app)
+  periodicidade: text("periodicidade"), // semanal|quinzenal|mensal
+  status: text("status").notNull().default("aberta"), // aberta|fechada|cancelada
+  // Idempotência da criação (contrato §B "requestId+payloadHash
+  // opcionais, mesmo molde" — colunas além do §1, justificadas pela
+  // rota; molde employments/job_applications).
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("job_opening_request_idx").on(t.campaignId, t.companyId, t.requestId),
+  index("job_openings_campaign_company_status_idx").on(t.campaignId, t.companyId, t.status),
+  index("job_openings_company_idx").on(t.companyId),
+]);
+
+// Candidaturas (F6c). pendente é o único status não-terminal; toda
+// transição via CAS dentro de db.transaction. membershipId gravado no
+// ato é SNAPSHOT de auditoria — o self-scope usa o membership AO VIVO
+// do personagem (adjudicação TG R1, 7296635518). decididoPor =
+// membershipId de quem decidiu (aceite/recusa=decisor, desistida=
+// candidato, encerrada=executor do fechar/cancelar) — texto sem FK,
+// snapshot de auditoria.
+export const jobApplications = sqliteTable("job_applications", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  openingId: text("opening_id").notNull().references(() => jobOpenings.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }), // denormalizado = opening.companyId, validado na tx
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  membershipId: text("membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  status: text("status").notNull().default("pendente"), // pendente|aceita|recusada|desistida|encerrada
+  requestId: text("request_id"), // idempotência — molde employments
+  payloadHash: text("payload_hash"),
+  motivo: text("motivo"), // recusa opcional ≤500 — projetado em /trabalho/candidaturas (paths 7296072821 §A)
+  decididoEm: integer("decidido_em", { mode: "timestamp_ms" }),
+  decididoPor: text("decidido_por"), // membershipId do decisor (snapshot)
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("job_app_pendente_unico_idx").on(t.openingId, t.characterId)
+    .where(sql`status = 'pendente'`),
+  uniqueIndex("job_app_request_idx").on(t.campaignId, t.companyId, t.requestId),
+  index("job_app_opening_status_idx").on(t.openingId, t.status),
+  index("job_app_character_idx").on(t.characterId),
+  index("job_app_company_status_idx").on(t.companyId, t.status),
+]);
+
 // Gestores da loja: memberships (usuários) com papel de gestão. O mestre
 // da campanha sempre tem bypass; gestor é jogador não-mestre explicitamente
 // vinculado à loja.

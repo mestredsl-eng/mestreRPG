@@ -6,7 +6,7 @@ import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
-  employments, companyManagers,
+  employments, companyManagers, jobOpenings, jobApplications,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   users, internetPublicacoes, internetPublicacaoFontes, npcPautas,
   internetAccounts, internetContacts, internetConversations,
@@ -788,6 +788,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // characters/memberships — depois dos pais, antes das filhas de loja.
   inserir(tx, employments, dados.employments);
   inserir(tx, companyManagers, dados.companyManagers);
+  // F6c (#411): openings antes de applications (FK opening_id); ambas
+  // depois de companies/characters/memberships.
+  inserir(tx, jobOpenings, dados.jobOpenings);
+  inserir(tx, jobApplications, dados.jobApplications);
   // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas
   inserir(tx, shops, dados.shops);
   inserir(tx, shopManagers, dados.shopManagers);
@@ -876,6 +880,10 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(shopOffers, eq(shopOffers.campaignId, campaignId));
     limpar(shopManagers, eq(shopManagers.campaignId, campaignId));
     limpar(shops, eq(shops.campaignId, campaignId));
+    // F6c: applications (filha de openings/companies/characters) antes
+    // dos pais; openings antes de companies.
+    limpar(jobApplications, eq(jobApplications.campaignId, campaignId));
+    limpar(jobOpenings, eq(jobOpenings.campaignId, campaignId));
     // F6b: filhas de companies/memberships/characters antes dos pais.
     limpar(employments, eq(employments.campaignId, campaignId));
     limpar(companyManagers, eq(companyManagers.campaignId, campaignId));
