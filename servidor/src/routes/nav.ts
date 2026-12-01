@@ -400,8 +400,10 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
     if (!b.vehicleId) return erro(res, 400, "vehicleId_obrigatorio");
     const v = await db.select().from(vehicles)
       .where(and(eq(vehicles.id, b.vehicleId), eq(vehicles.campaignId, cid))).get();
-    if (!v || v.characterId !== char.id) return erro(res, 404, "veiculo_inexistente");
+    if (!v) return erro(res, 404, "veiculo_inexistente");
+    // compartilhado é inelegível por ESCOPO (403) antes do dono (404)
     if (v.ownership !== "propriedade") return erro(res, 403, "veiculo_indisponivel");
+    if (v.characterId !== char.id) return erro(res, 404, "veiculo_inexistente");
     vehicleId = v.id;
   }
   // N4: idempotência requestId + payloadHash
@@ -420,13 +422,15 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
   }
   const id = randomUUID();
   const agora = new Date();
-  // condução: risco declarado em contexto veicular → exigida (N1/NAV-27)
+  // condução: risco declarado em contexto veicular é registrado como
+  // marcador em data (NAV-27), mas a EXIGÊNCIA é sempre ato explícito
+  // do mestre via /conducao/exigir (N5 — estado nasce nao_exigida).
   const risco = (b.contexto as Record<string, unknown> | undefined)?.risco;
-  const exigeConducao = modo === "veiculo_proprio" && typeof risco === "string" && risco !== "nenhum";
+  const riscoConducao = modo === "veiculo_proprio" && typeof risco === "string" && risco !== "nenhum";
   const dataJson: Record<string, unknown> = {
     acessoDestino: { acesso: destino.acesso, acessoRegra: destino.acessoRegra },
     ...(b.contexto ? { contexto: b.contexto } : {}),
-    ...(exigeConducao ? { conducao: { exigida: true, motivo: `contexto.risco=${risco}` } } : {}),
+    ...(riscoConducao ? { conducao: { risco: true, motivo: `contexto.risco=${risco}` } } : {}),
   };
   try {
     db.transaction((tx) => {
@@ -435,7 +439,7 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
         fromPlaceId: origem, toPlaceId: destino.id, modo,
         vehicleId, status: "pendente", solicitadoPor: req.usuario!.id,
         data: dataJson, requestId: reqId, payloadHash,
-        conducaoEstado: exigeConducao ? "exigida_pendente" : "nao_exigida",
+        conducaoEstado: "nao_exigida",
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
