@@ -162,8 +162,15 @@ try {
           // F6 perna única: 1 débito contribuinte→erário
           const pernas = qa("select * from money_transactions where campaign_id=? and request_id like ?", campId, `%${cob2}%`);
           t("F6 exatamente 1 perna de arrecadação", pernas.length <= 2, `n=${pernas.length}`);
-          // F12 saldo insuficiente: zera conta do contribuinte e tenta nova cobrança
-          { const db = abrirDb(BANCO); db.prepare("update financial_accounts set balance_cents=0 where id=?").run(contaContrib); db.close(); }
+          // F12 saldo insuficiente: zera conta do contribuinte e tenta nova cobrança.
+          // Zeramento via perna compensatória (PAI 7327945978): UPDATE cru
+          // forjava offset que o ledger nunca veria → F23 divergia.
+          let balContrib = 0;
+          { const db = abrirDb(BANCO); const ag = Date.now();
+            balContrib = db.prepare("select balance_cents from financial_accounts where id=?").get(contaContrib)?.balance_cents ?? 0;
+            db.prepare("insert into money_transactions (id,campaign_id,character_id,account_id,kind,amount,currency,amount_cents,balance_before_cents,balance_after_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+              .run(crypto.randomUUID(), campId, chContrib, contaContrib, "ajuste_mestre", -balContrib / 100, "BRL", -balContrib, balContrib, 0, `f6-ajuste-zero-${crypto.randomUUID().slice(0, 8)}`, ag);
+            db.prepare("update financial_accounts set balance_cents=0 where id=?").run(contaContrib); db.close(); }
           const bSem = lancarBody({ tributoId: tribId });
           r = await R("POST", "/fiscal/cobrancas", { cookie: cookieMestre, body: bSem });
           const cobSem = ids(r, "cobranca", "charge", "billing", "id");
@@ -173,7 +180,10 @@ try {
             const nDepois2 = qn("select count(*) n from money_transactions where campaign_id=?", campId);
             t("F12 saldo insuficiente → 409 saldo_insuficiente, zero perna", [400, 409].includes(r.status) && nDepois2 === nAntes2, `${r.status} delta=${nDepois2 - nAntes2}`);
           } else t("F12 cobrança p/ saldo-zero criada", false, `st=${r.status}`);
-          { const db = abrirDb(BANCO); db.prepare("update financial_accounts set balance_cents=100000 where id=?").run(contaContrib); db.close(); }
+          { const db = abrirDb(BANCO); const ag = Date.now();
+            db.prepare("insert into money_transactions (id,campaign_id,character_id,account_id,kind,amount,currency,amount_cents,balance_before_cents,balance_after_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+              .run(crypto.randomUUID(), campId, chContrib, contaContrib, "ajuste_mestre", balContrib / 100, "BRL", balContrib, 0, balContrib, `f6-ajuste-restaura-${crypto.randomUUID().slice(0, 8)}`, ag);
+            db.prepare("update financial_accounts set balance_cents=? where id=?").run(balContrib, contaContrib); db.close(); }
           // F14/F6-T3 estorno: pago→estornar → par inverso; duplo → 409
           if (cob2) {
             const stCob = q1("select status from fiscal_cobrancas where id=?", cob2)?.status;
