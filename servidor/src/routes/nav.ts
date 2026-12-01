@@ -1,0 +1,740 @@
+// NAV 2b/13b (#411): lugares do mundo + deslocamentos físicos.
+// Contrato TG rev3 `7251267792` + rev3.1 `7299170814` (adendo INTER).
+// Visibilidade universal na campanha — `acesso` rege ENTRADA, não
+// visibilidade; `data` é mestre-only; projeção allowlist p/ demais.
+// Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
+import { Router, type Request, type Response } from "express";
+import { createHash, randomUUID } from "node:crypto";
+import { and, asc, eq, gt, or, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "../db/index.js";
+import {
+  characters, files, memberships, publicOrgans, shops, territories,
+  tests, travelRequests, vehicles, worldPlaces,
+} from "../db/schema.js";
+import { requireAuth } from "../middleware/auth.js";
+import { requirePapel } from "../lib/permissoes.js";
+import { audit } from "../lib/audit.js";
+import { registrarEventoCivil } from "../lib/civil-organs.js";
+
+const db = getDb();
+export const navRouter = Router({ mergeParams: true });
+navRouter.use(requireAuth);
+
+const campanhaId = (req: Request) => req.params.campaignId as string;
+const erro = (res: Response, status: number, mensagem: string, extra?: object) =>
+  res.status(status).json({ erro: mensagem, ...extra });
+const isMestre = (req: Request) => req.membership?.role === "mestre";
+const LEITURA = ["mestre", "jogador", "espectador"] as const;
+const STATUS_ATIVOS = ["pendente", "autorizado", "em_andamento"] as const;
+const STATUS_PERSONAGEM_OK = ["aprovada", "reaberta"] as const;
+const PROFUNDIDADE_MAX = 8;
+
+type Lugar = typeof worldPlaces.$inferSelect;
+type Pedido = typeof travelRequests.$inferSelect;
+
+// ---------- schemas ----------
+const lugarCreateSchema = z.object({
+  tipo: z.string().min(1).max(60),
+  nome: z.string().min(1).max(200),
+  organId: z.string().min(1).nullish(),
+  shopId: z.string().min(1).nullish(),
+  territoryId: z.string().min(1).nullish(),
+  parentId: z.string().min(1).nullish(),
+  acesso: z.enum(["livre", "condicionado", "restrito"]).default("livre"),
+  acessoRegra: z.string().max(500).nullish(),
+  posX: z.number().min(0).max(1).nullish(),
+  posY: z.number().min(0).max(1).nullish(),
+  mapaFileId: z.string().min(1).nullish(),
+  data: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+
+const lugarPatchSchema = lugarCreateSchema.partial().omit({ tipo: true }).extend({
+  nome: z.string().min(1).max(200).optional(),
+});
+
+const deslocamentoSchema = z.object({
+  toPlaceId: z.string().min(1),
+  // modo validado após os gates de personagem/localização (NAV-05:
+  // body sem modo em char sem local → 409 localizacao_nao_fixada)
+  modo: z.enum(["caminhada", "veiculo_proprio", "transporte_publico"]).optional(),
+  vehicleId: z.string().min(1).nullish(),
+  contexto: z.record(z.string(), z.unknown()).optional(),
+  requestId: z.string().min(1).max(120).nullish(),
+  idempotencyKey: z.string().min(1).max(120).nullish(),
+}).strict();
+
+const decidirSchema = z.object({
+  acao: z.enum(["autorizar", "negar"]),
+  motivo: z.string().max(500).nullish(),
+});
+const motivoSchema = z.object({ motivo: z.string().max(500).nullish() });
+const vincularSchema = z.object({ testeId: z.string().min(1) });
+
+// ---------- helpers ----------
+function hashPayload(body: unknown): string {
+  return createHash("sha256").update(JSON.stringify(body)).digest("hex");
+}
+
+/** Projeção allowlist pública (rev3 §2): NUNCA data/notas/ocupantes. */
+function lugarPublico(l: Lugar, mapaOk: boolean) {
+  const out: Record<string, unknown> = {
+    id: l.id, nome: l.nome, tipo: l.tipo,
+    territoryId: l.territoryId, parentId: l.parentId,
+    acesso: l.acesso, acessoRegra: l.acessoRegra,
+    posX: l.posX, posY: l.posY,
+    createdAt: l.createdAt,
+  };
+  if (mapaOk && l.mapaFileId) out.mapaFileId = l.mapaFileId;
+  return out;
+}
+
+function lugarMestre(l: Lugar) {
+  return { ...lugarPublico(l, true), organId: l.organId, shopId: l.shopId, mapaFileId: l.mapaFileId, data: l.data, arquivado: l.arquivado, updatedAt: l.updatedAt };
+}
+
+function pedidoPublico(p: Pedido) {
+  return {
+    id: p.id, characterId: p.characterId,
+    fromPlaceId: p.fromPlaceId, toPlaceId: p.toPlaceId,
+    modo: p.modo, vehicleId: p.vehicleId, status: p.status,
+    motivo: p.motivo, conducaoEstado: p.conducaoEstado,
+    createdAt: p.createdAt, updatedAt: p.updatedAt,
+  };
+}
+
+function pedidoMestre(p: Pedido) {
+  return { ...pedidoPublico(p), data: p.data, solicitadoPor: p.solicitadoPor, decididoPor: p.decididoPor, requestId: p.requestId, testeConducaoId: p.testeConducaoId };
+}
+
+/** mapaFileId só projeta se o arquivo for visível ao requisitante
+ *  (status aprovado + visibility pública/selecionada; mestre vê tudo). */
+function mapaVisivel(file: { status: string; visibility: string } | undefined, mestre: boolean): boolean {
+  if (!file) return false;
+  if (mestre) return true;
+  return file.status === "aprovado" && (file.visibility === "publica" || file.visibility === "selecionada");
+}
+
+async function arquivosPorId(ids: (string | null)[]): Promise<Map<string, { status: string; visibility: string }>> {
+  const unicos = [...new Set(ids.filter((x): x is string => !!x))];
+  const mapa = new Map<string, { status: string; visibility: string }>();
+  if (unicos.length === 0) return mapa;
+  const rows = await db.select({ id: files.id, status: files.status, visibility: files.visibility })
+    .from(files).where(sql`${files.id} in (${sql.join(unicos.map((i) => sql`${i}`), sql`, `)})`).all();
+  for (const r of rows) mapa.set(r.id, r);
+  return mapa;
+}
+
+async function validarRefs(cid: string, b: { organId?: string | null; shopId?: string | null; territoryId?: string | null; mapaFileId?: string | null }): Promise<string | null> {
+  if (b.organId) {
+    const o = await db.select({ id: publicOrgans.id }).from(publicOrgans)
+      .where(and(eq(publicOrgans.id, b.organId), eq(publicOrgans.campaignId, cid))).get();
+    if (!o) return "organId_invalido";
+  }
+  if (b.shopId) {
+    const s = await db.select({ id: shops.id }).from(shops)
+      .where(and(eq(shops.id, b.shopId), eq(shops.campaignId, cid))).get();
+    if (!s) return "shopId_invalido";
+  }
+  if (b.territoryId) {
+    const t = await db.select({ id: territories.id }).from(territories)
+      .where(and(eq(territories.id, b.territoryId), eq(territories.campaignId, cid))).get();
+    if (!t) return "territoryId_invalido";
+  }
+  if (b.mapaFileId) {
+    const f = await db.select({ id: files.id }).from(files)
+      .where(and(eq(files.id, b.mapaFileId), eq(files.campaignId, cid))).get();
+    if (!f) return "mapaFileId_invalido";
+  }
+  return null;
+}
+
+/** Valida parentId: existe na campanha, sem ciclo, profundidade ≤ 8.
+ *  Retorna código de erro ou null. */
+async function validarParent(cid: string, parentId: string | null | undefined, selfId?: string): Promise<string | null> {
+  if (!parentId) return null;
+  if (selfId && parentId === selfId) return "parentId_ciclo";
+  let cursor: string | null = parentId;
+  let prof = 0;
+  const vistos = new Set<string>();
+  while (cursor) {
+    if (selfId && cursor === selfId) return "parentId_ciclo";
+    if (vistos.has(cursor)) return "parentId_ciclo";
+    vistos.add(cursor);
+    const row = await db.select({ id: worldPlaces.id, parentId: worldPlaces.parentId, campaignId: worldPlaces.campaignId })
+      .from(worldPlaces).where(eq(worldPlaces.id, cursor)).get();
+    if (!row || row.campaignId !== cid) return "parentId_inexistente";
+    prof++;
+    if (prof > PROFUNDIDADE_MAX) return "parentId_profundidade";
+    cursor = row.parentId;
+  }
+  return null;
+}
+
+function validarAcesso(b: { acesso: string; acessoRegra?: string | null }): string | null {
+  const regra = b.acessoRegra?.trim() ?? "";
+  if (b.acesso === "condicionado" && !regra) return "acessoRegra_obrigatoria";
+  if (b.acesso !== "condicionado" && regra) return "acessoRegra_incompativel";
+  return null;
+}
+
+function validarCoords(b: { posX?: number | null; posY?: number | null }): string | null {
+  if ((b.posX == null) !== (b.posY == null)) return "coordenadas_parciais";
+  return null;
+}
+
+// ---------- LUGARES ----------
+navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const parsed = lugarCreateSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const b = parsed.data;
+  const invA = validarAcesso(b); if (invA) return erro(res, 400, invA);
+  const invC = validarCoords(b); if (invC) return erro(res, 400, invC);
+  const invR = await validarRefs(cid, b); if (invR) return erro(res, 404, invR);
+  const invP = await validarParent(cid, b.parentId); if (invP) return erro(res, 400, invP);
+  const id = randomUUID();
+  const agora = new Date();
+  try {
+    db.transaction((tx) => {
+      tx.insert(worldPlaces).values({
+        id, campaignId: cid, nome: b.nome, tipo: b.tipo,
+        organId: b.organId ?? null, shopId: b.shopId ?? null,
+        territoryId: b.territoryId ?? null, parentId: b.parentId ?? null,
+        acesso: b.acesso, acessoRegra: b.acesso === "condicionado" ? b.acessoRegra!.trim() : null,
+        posX: b.posX ?? null, posY: b.posY ?? null,
+        mapaFileId: b.mapaFileId ?? null, data: b.data ?? {},
+        createdAt: agora, updatedAt: agora,
+      }).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id,
+        acao: "lugar.criar", entidade: "world_place", entidadeId: id,
+        depois: { nome: b.nome, tipo: b.tipo, acesso: b.acesso },
+      });
+    });
+  } catch (e) {
+    return erro(res, 409, "lugar_conflito");
+  }
+  const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, id)).get();
+  res.status(201).json({ lugar: lugarMestre(lugar!) });
+});
+
+navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
+  const cid = campanhaId(req);
+  const mestre = isMestre(req);
+  const limite = Math.min(Math.max(parseInt(String(req.query.limite ?? "50"), 10) || 50, 1), 200);
+  const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
+  const incluirArq = mestre && req.query.incluirArquivados === "true";
+  // keyset (createdAt,id): cursor = base64url("<ms>_<id>")
+  let cursor: { ms: number; id: string } | null = null;
+  const curRaw = typeof req.query.cursor === "string" ? req.query.cursor : null;
+  if (curRaw) {
+    try {
+      const dec = JSON.parse(Buffer.from(curRaw, "base64url").toString());
+      if (typeof dec.ms === "number" && typeof dec.id === "string") cursor = dec;
+    } catch { /* cursor inválido → primeira página */ }
+  }
+  const conds: SQL[] = [eq(worldPlaces.campaignId, cid)];
+  if (!incluirArq) conds.push(eq(worldPlaces.arquivado, false));
+  if (busca) conds.push(sql`${worldPlaces.nome} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"} ESCAPE '\\'`);
+  if (cursor) {
+    conds.push(or(
+      gt(worldPlaces.createdAt, new Date(cursor.ms)),
+      and(eq(worldPlaces.createdAt, new Date(cursor.ms)), gt(worldPlaces.id, cursor.id)),
+    )!);
+  }
+  const rows = await db.select().from(worldPlaces)
+    .where(and(...conds))
+    .orderBy(asc(worldPlaces.createdAt), asc(worldPlaces.id))
+    .limit(limite + 1).all();
+  const pagina = rows.slice(0, limite);
+  const temMais = rows.length > limite;
+  const arquivos = await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  const nextCursor = temMais && pagina.length
+    ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
+    : null;
+  res.json({
+    lugares: pagina.map((l) => mestre
+      ? lugarMestre(l)
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false))),
+    nextCursor,
+  });
+});
+
+navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
+  const cid = campanhaId(req);
+  const lugar = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
+  if (!lugar) return erro(res, 404, "lugar_inexistente");
+  const mestre = isMestre(req);
+  if (mestre) return res.json({ lugar: lugarMestre(lugar) });
+  const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
+  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false)) });
+});
+
+navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const parsed = lugarPatchSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const atual = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
+  if (!atual) return erro(res, 404, "lugar_inexistente");
+  const b = parsed.data;
+  const acesso = b.acesso ?? atual.acesso;
+  const regra = b.acessoRegra !== undefined ? b.acessoRegra : atual.acessoRegra;
+  const invA = validarAcesso({ acesso, acessoRegra: regra }); if (invA) return erro(res, 400, invA);
+  if (b.posX !== undefined || b.posY !== undefined) {
+    const invC = validarCoords({ posX: b.posX ?? atual.posX, posY: b.posY ?? atual.posY });
+    if (invC) return erro(res, 400, invC);
+  }
+  const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId ?? atual.mapaFileId };
+  const invR = await validarRefs(cid, refs); if (invR) return erro(res, 404, invR);
+  const novoParent = b.parentId !== undefined ? b.parentId : atual.parentId;
+  const invP = await validarParent(cid, novoParent, atual.id); if (invP) return erro(res, 400, invP);
+  const agora = new Date();
+  db.transaction((tx) => {
+    tx.update(worldPlaces).set({
+      ...(b.nome !== undefined ? { nome: b.nome } : {}),
+      organId: refs.organId, shopId: refs.shopId, territoryId: refs.territoryId,
+      parentId: novoParent, acesso, acessoRegra: acesso === "condicionado" ? regra?.trim() ?? null : null,
+      posX: b.posX !== undefined ? b.posX : atual.posX,
+      posY: b.posY !== undefined ? b.posY : atual.posY,
+      mapaFileId: refs.mapaFileId,
+      ...(b.data !== undefined ? { data: b.data } : {}),
+      updatedAt: agora,
+    }).where(eq(worldPlaces.id, atual.id)).run();
+    registrarEventoCivil(tx, {
+      campaignId: cid, atorId: req.usuario!.id,
+      acao: "lugar.alterar", entidade: "world_place", entidadeId: atual.id,
+      antes: { nome: atual.nome, acesso: atual.acesso },
+      depois: { nome: b.nome ?? atual.nome, acesso },
+    });
+  });
+  const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  res.json({ lugar: lugarMestre(lugar!) });
+});
+
+navRouter.post("/lugares/:id/arquivar", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const atual = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
+  if (!atual) return erro(res, 404, "lugar_inexistente");
+  if (atual.arquivado) return res.json({ lugar: lugarMestre(atual) });
+  const agora = new Date();
+  db.transaction((tx) => {
+    tx.update(worldPlaces).set({ arquivado: true, updatedAt: agora }).where(eq(worldPlaces.id, atual.id)).run();
+    registrarEventoCivil(tx, {
+      campaignId: cid, atorId: req.usuario!.id,
+      acao: "lugar.arquivar", entidade: "world_place", entidadeId: atual.id,
+      antes: { arquivado: false }, depois: { arquivado: true },
+    });
+  });
+  const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  res.json({ lugar: lugarMestre(lugar!) });
+});
+
+navRouter.delete("/lugares/:id", requirePapel("mestre"), (_req, res) => {
+  // exclusão física bloqueada — arquivamento é o caminho (NAV-20)
+  erro(res, 409, "lugar_nao_excluivel");
+});
+
+// ---------- DESLOCAMENTOS ----------
+async function carregarPedido(cid: string, id: string): Promise<Pedido | undefined> {
+  return db.select().from(travelRequests)
+    .where(and(eq(travelRequests.id, id), eq(travelRequests.campaignId, cid))).get();
+}
+
+async function carregarPersonagem(cid: string, id: string) {
+  return db.select().from(characters)
+    .where(and(eq(characters.id, id), eq(characters.campaignId, cid))).get();
+}
+
+/** Revalida elegibilidade do personagem na tx de consumo (N3). */
+function personagemInapto(tx: { select: typeof db.select }, p: Pedido): boolean {
+  const ch = tx.select({ status: characters.status }).from(characters)
+    .where(eq(characters.id, p.characterId)).get();
+  return !ch || !(STATUS_PERSONAGEM_OK as readonly string[]).includes(ch.status);
+}
+
+/** N1 camada 2: revalida o veículo VIVO no consumo — linha existe,
+ *  ownership/characterId conferem com o snapshot do vínculo. */
+function veiculoContextoInvalido(tx: { select: typeof db.select }, p: Pedido): boolean {
+  const snap = (p.data as Record<string, unknown> | null)?.conducao as { vehicleId?: string; ownership?: string } | undefined;
+  if (!snap?.vehicleId) return false;
+  const v = tx.select({ characterId: vehicles.characterId, ownership: vehicles.ownership })
+    .from(vehicles).where(eq(vehicles.id, snap.vehicleId)).get();
+  if (!v) return true;
+  if (snap.ownership && v.ownership !== snap.ownership) return true;
+  if (v.characterId !== p.characterId) return true;
+  return false;
+}
+
+navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const parsed = deslocamentoSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const b = parsed.data;
+  const char = await carregarPersonagem(cid, req.params.characterId);
+  if (!char) return erro(res, 404, "personagem_inexistente");
+  // N3: whitelist de status — rascunho/bloqueada/etc → 403
+  if (!(STATUS_PERSONAGEM_OK as readonly string[]).includes(char.status)) {
+    return erro(res, 403, "personagem_inapto");
+  }
+  // Escopo: não-mestre só pede pelo próprio personagem
+  if (!isMestre(req)) {
+    const mem = await db.select({ userId: memberships.userId }).from(memberships)
+      .where(eq(memberships.id, char.membershipId)).get();
+    if (mem?.userId !== req.usuario!.id) return erro(res, 404, "personagem_inexistente");
+  }
+  const destino = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, b.toPlaceId), eq(worldPlaces.campaignId, cid))).get();
+  if (!destino) return erro(res, 404, "destino_inexistente");
+  if (destino.arquivado) return erro(res, 409, "destino_indisponivel");
+  if (!char.currentPlaceId) return erro(res, 409, "localizacao_nao_fixada");
+  if (!b.modo) return erro(res, 400, "dados_invalidos");
+  const modo = b.modo;
+  const origem = char.currentPlaceId;
+  // veículo: ownership=propriedade E do próprio personagem (NAV-13)
+  let vehicleId: string | null = null;
+  if (modo === "veiculo_proprio") {
+    if (!b.vehicleId) return erro(res, 400, "vehicleId_obrigatorio");
+    const v = await db.select().from(vehicles)
+      .where(and(eq(vehicles.id, b.vehicleId), eq(vehicles.campaignId, cid))).get();
+    if (!v || v.characterId !== char.id) return erro(res, 404, "veiculo_inexistente");
+    if (v.ownership !== "propriedade") return erro(res, 403, "veiculo_indisponivel");
+    vehicleId = v.id;
+  }
+  // N4: idempotência requestId + payloadHash
+  const reqId = b.requestId ?? b.idempotencyKey ?? null;
+  const payloadHash = hashPayload({ toPlaceId: b.toPlaceId, modo, vehicleId, contexto: b.contexto ?? null });
+  if (reqId) {
+    const existente = await db.select().from(travelRequests)
+      .where(and(eq(travelRequests.campaignId, cid), eq(travelRequests.requestId, reqId))).get();
+    if (existente) {
+      if (existente.payloadHash === payloadHash && existente.characterId === char.id) {
+        const proj = isMestre(req) ? pedidoMestre(existente) : pedidoPublico(existente);
+        return res.status(200).json({ deslocamento: proj });
+      }
+      return erro(res, 409, "requestId_conflito");
+    }
+  }
+  const id = randomUUID();
+  const agora = new Date();
+  // condução: risco declarado em contexto veicular → exigida (N1/NAV-27)
+  const risco = (b.contexto as Record<string, unknown> | undefined)?.risco;
+  const exigeConducao = modo === "veiculo_proprio" && typeof risco === "string" && risco !== "nenhum";
+  const dataJson: Record<string, unknown> = {
+    acessoDestino: { acesso: destino.acesso, acessoRegra: destino.acessoRegra },
+    ...(b.contexto ? { contexto: b.contexto } : {}),
+    ...(exigeConducao ? { conducao: { exigida: true, motivo: `contexto.risco=${risco}` } } : {}),
+  };
+  try {
+    db.transaction((tx) => {
+      tx.insert(travelRequests).values({
+        id, campaignId: cid, characterId: char.id,
+        fromPlaceId: origem, toPlaceId: destino.id, modo,
+        vehicleId, status: "pendente", solicitadoPor: req.usuario!.id,
+        data: dataJson, requestId: reqId, payloadHash,
+        conducaoEstado: exigeConducao ? "exigida" : "nao_exigida",
+        createdAt: agora, updatedAt: agora,
+      }).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id, characterId: char.id,
+        acao: "deslocamento.criar", entidade: "travel_request", entidadeId: id,
+        depois: { characterId: char.id, toPlaceId: destino.id, modo, status: "pendente" },
+      });
+    });
+  } catch (e) {
+    const msg = String((e as Error).message);
+    if (msg.includes("travel_req_ativo_idx") || msg.includes("UNIQUE")) {
+      return erro(res, 409, "deslocamento_em_andamento");
+    }
+    if (msg.includes("travel_req_idem_idx")) return erro(res, 409, "requestId_conflito");
+    throw e;
+  }
+  const pedido = await carregarPedido(cid, id);
+  const proj = isMestre(req) ? pedidoMestre(pedido!) : pedidoPublico(pedido!);
+  res.status(201).json({ deslocamento: proj });
+});
+
+navRouter.get("/deslocamentos", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const conds: SQL[] = [eq(travelRequests.campaignId, cid)];
+  const charId = typeof req.query.characterId === "string" ? req.query.characterId : null;
+  if (!isMestre(req)) {
+    // jogador: só os próprios personagens
+    const meus = await db.select({ id: characters.id }).from(characters)
+      .innerJoin(memberships, eq(characters.membershipId, memberships.id))
+      .where(and(eq(characters.campaignId, cid), eq(memberships.userId, req.usuario!.id))).all();
+    const ids = meus.map((m) => m.id);
+    if (ids.length === 0) return res.json({ deslocamentos: [] });
+    conds.push(charId ? and(eq(travelRequests.characterId, charId), sql`${travelRequests.characterId} in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`)! : sql`${travelRequests.characterId} in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`);
+  } else if (charId) {
+    conds.push(eq(travelRequests.characterId, charId));
+  }
+  const rows = await db.select().from(travelRequests)
+    .where(and(...conds))
+    .orderBy(asc(travelRequests.createdAt), asc(travelRequests.id))
+    .limit(200).all();
+  const mestre = isMestre(req);
+  res.json({ deslocamentos: rows.map((p) => mestre ? pedidoMestre(p) : pedidoPublico(p)) });
+});
+
+navRouter.get("/deslocamentos/:id", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const p = await carregarPedido(cid, req.params.id);
+  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  if (!isMestre(req)) {
+    const mem = await db.select({ userId: memberships.userId }).from(memberships)
+      .innerJoin(characters, eq(characters.membershipId, memberships.id))
+      .where(eq(characters.id, p.characterId)).get();
+    if (mem?.userId !== req.usuario!.id) return erro(res, 404, "deslocamento_inexistente");
+  }
+  res.json({ deslocamento: isMestre(req) ? pedidoMestre(p) : pedidoPublico(p) });
+});
+
+async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null) {
+  const cid = campanhaId(req);
+  const p = await carregarPedido(cid, req.params.id);
+  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  const out: { v: { status?: number; erro?: string } | null } = { v: null };
+  try {
+    db.transaction((tx) => {
+      out.v = fn(tx, p);
+      if (out.v) throw new Error("__nav_transicao_erro__");
+    });
+  } catch (e) {
+    if (String((e as Error).message) === "__nav_transicao_erro__") {
+      return erro(res, out.v?.status ?? 409, out.v?.erro ?? "transicao_invalida");
+    }
+    throw e;
+  }
+  const atual = await carregarPedido(cid, p.id);
+  res.json({ deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!) });
+}
+
+const acoesDeslocamento = {
+  decidir: async (req: Request, res: Response) => {
+    const parsed = decidirSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return erro(res, 400, "dados_invalidos");
+    const acao = parsed.data.acao;
+    const novoStatus = acao === "autorizar" ? "autorizado" : "indeferido";
+    await transicaoPedido(req, res, (tx, p) => {
+      if (p.status !== "pendente") return { status: 409, erro: "transicao_invalida" };
+      tx.update(travelRequests).set({
+        status: novoStatus, decididoPor: req.usuario!.id, motivo: parsed.data.motivo ?? null, updatedAt: new Date(),
+      }).where(eq(travelRequests.id, p.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.decidir", entidade: "travel_request", entidadeId: p.id,
+        antes: { status: p.status }, depois: { status: novoStatus },
+      });
+      return null;
+    });
+  },
+  iniciar: async (req: Request, res: Response) => {
+    await transicaoPedido(req, res, (tx, p) => {
+      if (p.status !== "autorizado") return { status: 409, erro: "transicao_invalida" };
+      tx.update(travelRequests).set({ status: "em_andamento", updatedAt: new Date() }).where(eq(travelRequests.id, p.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.iniciar", entidade: "travel_request", entidadeId: p.id,
+        antes: { status: p.status }, depois: { status: "em_andamento" },
+      });
+      return null;
+    });
+  },
+  concluir: async (req: Request, res: Response) => {
+    await transicaoPedido(req, res, (tx, p) => {
+      if (!(p.status === "autorizado" || p.status === "em_andamento")) return { status: 409, erro: "transicao_invalida" };
+      // N3 revalidação no consumo + N1 veículo vivo
+      if (personagemInapto(tx, p)) return { status: 409, erro: "personagem_inapto" };
+      if (veiculoContextoInvalido(tx, p)) return { status: 409, erro: "conducao_contexto_invalido" };
+      const agora = new Date();
+      // destino arquivado mid-flight é PERMITIDO (N7) — flag p/ auditoria
+      const destino = tx.select({ arquivado: worldPlaces.arquivado }).from(worldPlaces)
+        .where(eq(worldPlaces.id, p.toPlaceId)).get();
+      const dataNovo = { ...(p.data as Record<string, unknown>), ...(destino?.arquivado ? { destinoArquivado: true } : {}) };
+      tx.update(travelRequests).set({
+        status: "concluido", concluidoEm: agora, updatedAt: agora,
+        data: dataNovo, testeConducaoId: null, conducaoEstado: "consumida",
+      }).where(eq(travelRequests.id, p.id)).run();
+      tx.update(characters).set({ currentPlaceId: p.toPlaceId, updatedAt: agora })
+        .where(eq(characters.id, p.characterId)).run();
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.concluir", entidade: "travel_request", entidadeId: p.id,
+        antes: { status: p.status }, depois: { status: "concluido", toPlaceId: p.toPlaceId },
+      });
+      return null;
+    });
+    // resposta com flag de destino arquivado quando aplicável
+    const cid = campanhaId(req);
+    const p = await carregarPedido(cid, req.params.id);
+    if (p) {
+      const data = p.data as Record<string, unknown> | null;
+      if (data?.destinoArquivado) return res.json({ deslocamento: pedidoMestre(p), destinoArquivado: true });
+    }
+  },
+  interromper: async (req: Request, res: Response) => {
+    const parsed = motivoSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return erro(res, 400, "dados_invalidos");
+    await transicaoPedido(req, res, (tx, p) => {
+      if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return { status: 409, erro: "transicao_invalida" };
+      tx.update(travelRequests).set({
+        status: "interrompido", motivo: parsed.data.motivo ?? p.motivo, updatedAt: new Date(),
+      }).where(eq(travelRequests.id, p.id)).run();
+      // N5b: testeConducaoId RETIDO — só revogar limpa
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.interromper", entidade: "travel_request", entidadeId: p.id,
+        antes: { status: p.status }, depois: { status: "interrompido" },
+      });
+      return null;
+    });
+  },
+  cancelar: async (req: Request, res: Response) => {
+    const parsed = motivoSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return erro(res, 400, "dados_invalidos");
+    await transicaoPedido(req, res, (tx, p) => {
+      if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return { status: 409, erro: "transicao_invalida" }
+      tx.update(travelRequests).set({
+        status: "cancelado", motivo: parsed.data.motivo ?? p.motivo, updatedAt: new Date(),
+      }).where(eq(travelRequests.id, p.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
+        acao: "deslocamento.cancelar", entidade: "travel_request", entidadeId: p.id,
+        antes: { status: p.status }, depois: { status: "cancelado" },
+      });
+      return null;
+    });
+  },
+};
+
+for (const [verbo, handler] of Object.entries(acoesDeslocamento)) {
+  navRouter.post(`/deslocamentos/:id/${verbo}`, requirePapel("mestre"), handler);
+}
+
+// ---------- CONDUÇÃO (rev3.1 N1/N5) ----------
+navRouter.post("/deslocamentos/:id/conducao/exigir", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const p = await carregarPedido(cid, req.params.id);
+  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return erro(res, 409, "transicao_invalida");
+  if (p.modo !== "veiculo_proprio") return erro(res, 409, "conducao_nao_aplicavel");
+  if (p.conducaoEstado !== "nao_exigida") return erro(res, 409, "conducao_ja_exigida");
+  db.update(travelRequests).set({
+    conducaoEstado: "exigida", data: { ...(p.data as object), conducao: { exigida: true } }, updatedAt: new Date(),
+  }).where(eq(travelRequests.id, p.id)).run();
+  res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
+});
+
+navRouter.post("/deslocamentos/:id/conducao/revogar", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const p = await carregarPedido(cid, req.params.id);
+  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  const data = { ...(p.data as Record<string, unknown>) };
+  delete data.conducao;
+  db.update(travelRequests).set({
+    testeConducaoId: null, conducaoEstado: "nao_exigida", data, updatedAt: new Date(),
+  }).where(eq(travelRequests.id, p.id)).run();
+  res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
+});
+
+navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const parsed = vincularSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const p = await carregarPedido(cid, req.params.id);
+  if (!p) return erro(res, 404, "deslocamento_inexistente");
+  if (!isMestre(req)) {
+    const mem = await db.select({ userId: memberships.userId }).from(memberships)
+      .innerJoin(characters, eq(characters.membershipId, memberships.id))
+      .where(eq(characters.id, p.characterId)).get();
+    if (mem?.userId !== req.usuario!.id) return erro(res, 404, "deslocamento_inexistente");
+  }
+  if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return erro(res, 409, "transicao_invalida");
+  if (p.conducaoEstado !== "exigida" && p.conducaoEstado !== "vinculada") return erro(res, 409, "conducao_nao_exigida");
+  // teste D10 real: existe na campanha, resolvido, categoria conducao,
+  // do MESMO personagem
+  const teste = await db.select().from(tests)
+    .where(and(eq(tests.id, parsed.data.testeId), eq(tests.campaignId, cid))).get();
+  if (!teste) return erro(res, 404, "teste_inexistente");
+  if (teste.status !== "decidido") return erro(res, 409, "teste_nao_resolvido");
+  if (teste.acaoCategoria !== "conducao") return erro(res, 409, "teste_categoria_invalida");
+  if (teste.characterId !== p.characterId) return erro(res, 409, "teste_personagem_divergente");
+  // N1 camada 1: veículo vivo e do personagem AGORA (pré-vínculo)
+  if (p.vehicleId) {
+    const v = await db.select().from(vehicles).where(eq(vehicles.id, p.vehicleId)).get();
+    if (!v || v.characterId !== p.characterId || v.ownership !== "propriedade") {
+      return erro(res, 409, "conducao_contexto_invalido");
+    }
+  }
+  const skill = teste.skillRef as { campoId?: string } | null;
+  const data = {
+    ...(p.data as Record<string, unknown>),
+    conducao: {
+      vehicleId: p.vehicleId, campoId: skill?.campoId ?? null,
+      ownership: "propriedade", testeId: teste.id,
+    },
+  };
+  try {
+    db.update(travelRequests).set({
+      testeConducaoId: teste.id, conducaoEstado: "vinculada", data, updatedAt: new Date(),
+    }).where(eq(travelRequests.id, p.id)).run();
+  } catch (e) {
+    if (String((e as Error).message).includes("travel_req_teste_idx")) {
+      return erro(res, 409, "teste_ja_vinculado");
+    }
+    throw e;
+  }
+  res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
+});
+
+// ---------- LOCALIZAÇÃO / REPOSICIONAR ----------
+navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const parsed = z.object({ placeId: z.string().min(1) }).strict().safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const char = await carregarPersonagem(cid, req.params.characterId);
+  if (!char) return erro(res, 404, "personagem_inexistente");
+  const lugar = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, parsed.data.placeId), eq(worldPlaces.campaignId, cid))).get();
+  if (!lugar) return erro(res, 404, "lugar_inexistente");
+  const agora = new Date();
+  db.transaction((tx) => {
+    tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
+      .where(eq(characters.id, char.id)).run();
+    registrarEventoCivil(tx, {
+      campaignId: cid, atorId: req.usuario!.id, characterId: char.id,
+      acao: "deslocamento.reposicionar", entidade: "world_place", entidadeId: lugar.id,
+      depois: { characterId: char.id, placeId: lugar.id },
+    });
+  });
+  await audit(req, "nav.reposicionar", { characterId: char.id, placeId: lugar.id }, { campaignId: cid });
+  res.json({ personagem: { id: char.id, currentPlaceId: lugar.id } });
+});
+
+navRouter.get("/personagens/:characterId/localizacao", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const char = await carregarPersonagem(cid, req.params.characterId);
+  if (!char) return erro(res, 404, "personagem_inexistente");
+  if (!isMestre(req)) {
+    const mem = await db.select({ userId: memberships.userId }).from(memberships)
+      .where(eq(memberships.id, char.membershipId)).get();
+    if (mem?.userId !== req.usuario!.id) return erro(res, 404, "personagem_inexistente");
+  }
+  let lugar = null;
+  if (char.currentPlaceId) {
+    lugar = await db.select().from(worldPlaces)
+      .where(and(eq(worldPlaces.id, char.currentPlaceId), eq(worldPlaces.campaignId, cid))).get() ?? null;
+  }
+  const mestre = isMestre(req);
+  res.json({
+    localizacao: {
+      characterId: char.id,
+      placeId: char.currentPlaceId,
+      lugar: lugar ? (mestre ? lugarMestre(lugar) : lugarPublico(lugar, false)) : null,
+    },
+  });
+});

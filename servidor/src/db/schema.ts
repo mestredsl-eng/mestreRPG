@@ -199,6 +199,10 @@ export const characters = sqliteTable("characters", {
   overrides: text("overrides", { mode: "json" }).notNull().default({}),
   status: text("status").notNull().default("rascunho"), // rascunho|aguardando_aprovacao|devolvida|reaberta|aprovada|bloqueada (spec §6.7)
   isNpc: integer("is_npc", { mode: "boolean" }).notNull().default(false), // personagem controlado pelo mestre (NPC/inimigo)
+  // NAV (#411): lugar físico atual — referência FRACA a world_places.id
+  // (adjudicação Dono: sem FK física; characters é inserido antes de
+  // world_places no restore e validarIntegridade falha em órfão).
+  currentPlaceId: text("current_place_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index("characters_campaign_idx").on(t.campaignId)]);
@@ -1589,6 +1593,74 @@ export const procedureRequests = sqliteTable("procedure_requests", {
   index("proc_req_procedure_idx").on(t.procedureId),
   index("proc_req_character_idx").on(t.characterId),
   index("proc_req_organ_idx").on(t.organId, t.status),
+]);
+
+// NAV 2b/13b (#411, contrato TG rev3.1 `7299170814`): lugares do mundo.
+// Visibilidade UNIVERSAL na campanha — `acesso` rege a regra de entrada
+// (livre|condicionado|restrito), nunca esconde o lugar. `data` é
+// mestre-only; `acessoRegra` é coluna dedicada pública (saiu de `data`
+// no adendo N2). parentId self-ref SEM FK (ciclo/profundidade validados
+// na tx; restore insere antes dos filhos). organId/shopId/mapaFileId são
+// referências fracas validadas por aplicação (mesma campanha).
+export const worldPlaces = sqliteTable("world_places", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  tipo: text("tipo").notNull(), // orgao|poi|residencia|comercio|predio|unidade|estrada|... (texto livre)
+  organId: text("organ_id"), // ref fraca → public_organs.id
+  shopId: text("shop_id"), // ref fraca → shops.id
+  territoryId: text("territory_id").references(() => territories.id, { onDelete: "set null" }),
+  parentId: text("parent_id"), // ref fraca self → world_places.id (sem FK: ciclo na tx)
+  acesso: text("acesso").notNull().default("livre"), // livre|condicionado|restrito
+  acessoRegra: text("acesso_regra"), // pública; obrigatória iff acesso=condicionado
+  posX: real("pos_x"), // [0,1] ou ambas null
+  posY: real("pos_y"),
+  mapaFileId: text("mapa_file_id"), // ref fraca → files.id; projeção via arquivoVisivel
+  data: text("data", { mode: "json" }).notNull().default({}), // notas internas — mestre-only
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("world_places_campaign_idx").on(t.campaignId),
+  index("world_places_parent_idx").on(t.parentId),
+]);
+
+// Deslocamentos físicos (#411): pedido → decisão do mestre → conclusão
+// grava characters.current_place_id na MESMA tx. 1 pedido ativo por
+// personagem (índice parcial). `data` guarda snapshot acessoDestino,
+// contexto de condução e motivo — nunca projetado cru p/ jogador.
+// testeConducaoId UNIQUE parcial: o mesmo teste D10 não vincula dois
+// pedidos; interrompido RETÉM o vínculo (só revogar limpa — N5b).
+export const travelRequests = sqliteTable("travel_requests", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  fromPlaceId: text("from_place_id").references(() => worldPlaces.id, { onDelete: "set null" }),
+  toPlaceId: text("to_place_id").notNull().references(() => worldPlaces.id, { onDelete: "restrict" }),
+  modo: text("modo").notNull(), // caminhada|veiculo_proprio|transporte_publico
+  vehicleId: text("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+  // pendente|autorizado|em_andamento|concluido|indeferido|interrompido|cancelado
+  status: text("status").notNull().default("pendente"),
+  solicitadoPor: text("solicitado_por").notNull().references(() => users.id),
+  decididoPor: text("decidido_por").references(() => users.id, { onDelete: "set null" }),
+  motivo: text("motivo"),
+  data: text("data", { mode: "json" }).notNull().default({}), // acessoDestino snapshot, contexto, conducao
+  requestId: text("request_id"), // idempotência N4 (com payloadHash)
+  payloadHash: text("payload_hash"),
+  testeConducaoId: text("teste_conducao_id").references(() => tests.id, { onDelete: "set null" }),
+  // nao_exigida|exigida|vinculada|consumida|revogada (máquina N5)
+  conducaoEstado: text("conducao_estado").notNull().default("nao_exigida"),
+  concluidoEm: integer("concluido_em", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("travel_req_campaign_idx").on(t.campaignId, t.status),
+  index("travel_req_character_idx").on(t.characterId),
+  uniqueIndex("travel_req_idem_idx").on(t.campaignId, t.requestId),
+  uniqueIndex("travel_req_ativo_idx").on(t.characterId)
+    .where(sql`status IN ('pendente','autorizado','em_andamento')`),
+  uniqueIndex("travel_req_teste_idx").on(t.testeConducaoId)
+    .where(sql`teste_conducao_id IS NOT NULL`),
 ]);
 
 // Lote de geração de NPCs (#411, contrato TG 7252404297 + paths
