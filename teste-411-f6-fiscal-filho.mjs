@@ -218,7 +218,7 @@ try {
       const contaB = crypto.randomUUID();
       { const db = abrirDb(BANCO); const ag = Date.now();
         db.prepare("insert into financial_accounts (id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
-          .run(contaB, null, campId, "banco", "Conta B F6", "BRL", 50000, "{}", ag, ag);
+          .run(contaB, chContrib, campId, "banco", "Conta B F6", "BRL", 50000, "{}", ag, ag);
         db.prepare("insert into money_transactions (id,campaign_id,account_id,kind,amount,currency,amount_cents,request_id,created_at) values (?,?,?,?,?,?,?,?,?)")
           .run(crypto.randomUUID(), campId, contaB, "saldo_inicial", 500, "BRL", 50000, `f6-seed-${contaB}`, ag);
         db.close(); }
@@ -235,7 +235,7 @@ try {
     const compOk = r.status >= 200 && r.status < 300;
     if (compOk) { fiscal2xx++; gestao2xx++; }
     t("F6-T4 mestre altera competência → 2xx", compOk, `${r.status}`);
-    const evComp = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.competencia%'", campId)?.n ?? 0;
+    const evComp = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.competencia%'", campId)?.n ?? 0;
     t("F6-T4 competência gera evento público auditado", !compOk || evComp >= 1, `n=${evComp} compOk=${compOk}`);
     // F15 orçamento encerrado → despesa 409 orcamento_inativo
     if (orcId) {
@@ -283,9 +283,9 @@ try {
     t("F18 anônimo → 401/403", [401, 403].includes(r.status), String(r.status));
     // F19 split: gestão pública em civil_registry_events; cobrança NÃO.
     // Condicional: só assertável se alguma ação de gestão retornou 2xx.
-    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.%' and action not like 'fiscal.cobranca%'", campId)?.n ?? 0;
+    const evGestao = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.%' and action not like 'fiscal.cobranca%'", campId)?.n ?? 0;
     t("F19 gestão fiscal gera civil_registry_events", gestao2xx === 0 || evGestao >= 1, `n=${evGestao} gestao2xx=${gestao2xx}`);
-    const evCobranca = q1("select count(*) n from civil_registry_events where campaign_id=? and action like 'fiscal.cobranca%'", campId)?.n ?? 0;
+    const evCobranca = q1("select count(*) n from civil_registry_events where campaign_id=? and acao like 'fiscal.cobranca%'", campId)?.n ?? 0;
     t("F19 cobrança NÃO gera civil_registry_events", evCobranca === 0, `n=${evCobranca}`);
     // F20 audit_logs fiscal.* — condicional a operação auditável 2xx
     const aud = q1("select count(*) n from audit_logs where campaign_id=? and action like 'fiscal.%'", campId)?.n ?? 0;
@@ -424,6 +424,11 @@ try {
         // perna caixa: só shop_id
         ins.run(...perna(null, "entrada", 50, 5000, contaShopF6, ":in"));
       } catch (e) { okPerna = false; }
+      // mantém invariante F23: saldo acompanha as pernas semeadas
+      if (okPerna) {
+        db.prepare("update financial_accounts set balance_cents = balance_cents - 5000 where id=?").run(contaContrib);
+        db.prepare("update financial_accounts set balance_cents = balance_cents + 5000 where id=?").run(contaShopF6);
+      }
       t("F27 pernas de comércio (2 titulares na perna) persistem", okPerna, "insert rejeitado — CHECK indevido em money_transactions?");
       const nLeg = qn("select count(*) n from money_transactions where campaign_id=? and request_id like ?", campId, `${reqCom}%`);
       t("F27 histórico de comércio consultável", nLeg === 2, `n=${nLeg}`);
