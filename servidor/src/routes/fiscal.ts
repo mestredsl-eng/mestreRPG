@@ -126,6 +126,30 @@ function competenteNaTx(tx: Tx, cid: string, userId: string, territoryId: string
   return !!m;
 }
 
+function cargosDoModo(
+  comp: { cargosArrecadacao: unknown; cargosGasto: unknown },
+  modo: "leitura" | "arrecadacao" | "gasto",
+): string[] {
+  if (modo === "leitura") {
+    return [...new Set([...(comp.cargosArrecadacao as string[]), ...(comp.cargosGasto as string[])])];
+  }
+  return (modo === "arrecadacao" ? comp.cargosArrecadacao : comp.cargosGasto) as string[];
+}
+
+/** Competência revalidada DENTRO da tx de mutação (P2-1 — Dono
+ *  7326546526 / INTER 7326480053): cargo, membership e
+ *  mandatoVigenteSql lidos NaTx — um mandato que vence entre o check
+ *  externo e o commit nega a mutação financeira. */
+function competenciaAutorizadaNaTx(
+  tx: Tx, cid: string, uid: string, papel: string | null, territoryId: string,
+  modo: "arrecadacao" | "gasto",
+): boolean {
+  if (papel === "mestre") return true;
+  const comp = competenciaNaTx(tx, cid, territoryId);
+  if (!comp) return false;
+  return competenteNaTx(tx, cid, uid, territoryId, cargosDoModo(comp, modo));
+}
+
 /** Resolve autorização de uma rota fiscal: mestre passa sempre;
  *  demais precisam de cargo na lista (NaTx quando dentro de tx). */
 async function autorizadoFiscal(
@@ -138,10 +162,7 @@ async function autorizadoFiscal(
   return db.transaction((tx) => {
     const comp = competenciaNaTx(tx, cid, territoryId);
     if (!comp) return false;
-    const cargos = modo === "leitura"
-      ? [...new Set([...(comp.cargosArrecadacao as string[]), ...(comp.cargosGasto as string[])])]
-      : modo === "arrecadacao" ? (comp.cargosArrecadacao as string[]) : (comp.cargosGasto as string[]);
-    return competenteNaTx(tx, cid, uid, territoryId, cargos);
+    return competenteNaTx(tx, cid, uid, territoryId, cargosDoModo(comp, modo));
   });
 }
 
@@ -173,6 +194,9 @@ const cobrancaSchema = z.object({
   periodoAno: z.number().int().nullable().optional(),
   requestId: z.string().min(1).max(120),
   contaPagadoraId: z.string().min(1).optional(),
+  // P2-2 (Dono 7326546526 / INTER 7326480053): prazo opcional em tempo
+  // de mundo; omitido → NULL (nunca vence); 'vencido' deriva só daqui.
+  venceMundoMs: z.number().int().positive().nullable().optional(),
 });
 const despesaSchema = z.object({
   territoryId: z.string().min(1),
@@ -201,15 +225,21 @@ function contasDoContribuinte(tx: Tx, cid: string, kind: string, id: string): Co
  *  (invariante NaTx mt↔fa por construção: territory_id copiado da
  *  conta, nunca do caller). amountCents com sinal; requestId único. */
 function pernaFiscal(
-  tx: Tx, conta: ContaRow, cid: string,
+  tx: Tx, contaId: string, cid: string,
   p: { kind: string; amountCents: number; requestId: string; description?: string | null;
        counterparty?: string | null; operacao?: unknown; estornoDe?: string | null; createdBy?: string | null },
 ) {
   const agora = new Date();
+  // Re-leitura NaTx do saldo: o caller pode ter fetchado a conta antes
+  // de outra perna na mesma tx (ex.: despesa erário→mesmo erário) — o
+  // saldo é sempre lido fresco; UPDATE fail-loud se a linha não casar.
+  const conta = tx.select().from(financialAccounts).where(eq(financialAccounts.id, contaId)).get();
+  if (!conta) throw new Error("conta_sumiu");
   const antes = conta.balanceCents;
   const depois = antes + p.amountCents;
-  tx.update(financialAccounts).set({ balanceCents: depois, updatedAt: agora })
+  const upd = tx.update(financialAccounts).set({ balanceCents: depois, updatedAt: agora })
     .where(eq(financialAccounts.id, conta.id)).run();
+  if (upd.changes !== 1) throw new Error("saldo_update_falhou");
   tx.insert(moneyTransactions).values({
     id: crypto.randomUUID(),
     characterId: conta.characterId, shopId: conta.shopId, companyId: conta.companyId,
@@ -391,6 +421,7 @@ fiscalRouter.post("/cobrancas", async (req, res) => {
   const payloadCanon = {
     tributoId: b.data.tributoId, contribuinteKind: b.data.contribuinteKind,
     contribuinteId: b.data.contribuinteId, periodoAno: b.data.periodoAno ?? null,
+    venceMundoMs: b.data.venceMundoMs ?? null,
   };
   const hash = hashPayload(payloadCanon);
 
@@ -420,6 +451,11 @@ fiscalRouter.post("/cobrancas", async (req, res) => {
       const [t2] = tx.select().from(fiscalTributos).where(eq(fiscalTributos.id, trib.id)).limit(1).all();
       if (!t2 || t2.campaignId !== cid) throw new Error("tributo_inexistente");
       if (t2.status !== "ativo") throw new Error("tributo_inativo");
+      // P2-1: competência revalidada NaTx na mesma tx da mutação —
+      // mandato/cargo revogados entre o check externo e o commit negam.
+      if (!competenciaAutorizadaNaTx(tx, cid, uid, papel, t2.territoryId, "arrecadacao")) {
+        throw new Error("sem_competencia");
+      }
       // Contribuinte existe na campanha
       if (b.data.contribuinteKind === "personagem") {
         const [c] = tx.select({ id: characters.id }).from(characters)
@@ -460,7 +496,7 @@ fiscalRouter.post("/cobrancas", async (req, res) => {
         valorCents, status: "pendente",
         erarioAccountId: erario.id, pagadorAccountId: pagador.id,
         requestId: b.data.requestId, payloadHash: hash,
-        venceMundoMs: null, pagoMundoMs: null, createdAt: agora, updatedAt: agora,
+        venceMundoMs: b.data.venceMundoMs ?? null, pagoMundoMs: null, createdAt: agora, updatedAt: agora,
       }).run();
       auditNaTx(tx, uid, cid, "fiscal.cobranca.lancar", {
         cobrancaId: id, tributoId: t2.id, contribuinteKind: b.data.contribuinteKind,
@@ -494,6 +530,7 @@ fiscalRouter.post("/cobrancas", async (req, res) => {
       tributo_inativo: [409, "tributo_inativo"],
       contribuinte_inexistente: [404, "contribuinte_inexistente"],
       contribuinte_sem_conta: [409, "contribuinte_sem_conta"],
+      sem_competencia: [403, "sem_competencia"],
       valor_invalido: [400, "valor_invalido"],
       pagador_invalido: [400, "pagador_invalido"],
       pagador_ambiguo: [409, "pagador_ambiguo"],
@@ -512,6 +549,7 @@ async function transicaoCobranca(req: Request, res: Response) {
   const acao = req.path.endsWith("/arrecadar") ? "arrecadar" : req.path.endsWith("/cancelar") ? "cancelar" : "estornar";
   const cid = campanhaId(req);
   const uid = req.usuario!.id;
+  const papel = await papelDe(req, cid);
   const [cob] = await db.select().from(fiscalCobrancas)
     .where(and(eq(fiscalCobrancas.id, req.params.id), eq(fiscalCobrancas.campaignId, cid))).limit(1).all();
   if (!cob) return erro(res, 404, { erro: "cobranca_inexistente" });
@@ -524,6 +562,10 @@ async function transicaoCobranca(req: Request, res: Response) {
       // Re-leitura dentro da tx (TOCTOU — mesmo padrão NAV P2)
       const [c] = tx.select().from(fiscalCobrancas).where(eq(fiscalCobrancas.id, cob.id)).limit(1).all();
       if (!c) throw new Error("cobranca_inexistente");
+      // P2-1: competência revalidada NaTx na mesma tx da mutação.
+      if (!competenciaAutorizadaNaTx(tx, cid, uid, papel, c.territoryId, "arrecadacao")) {
+        throw new Error("sem_competencia");
+      }
       const agora = new Date();
 
       if (acao === "arrecadar") {
@@ -549,12 +591,12 @@ async function transicaoCobranca(req: Request, res: Response) {
             sql`${moneyTransactions.requestId} LIKE ${`${c.id}:out%`}`,
           )).all().length;
         const suf = tentativas === 0 ? "" : `:t${tentativas}`;
-        pernaFiscal(tx, pagador, cid, {
+        pernaFiscal(tx, pagador.id, cid, {
           kind: "arrecadacao", amountCents: -c.valorCents,
           requestId: `${c.id}:out${suf}`, counterparty: erario.name,
           description: `Arrecadação ${c.id}`, createdBy: uid,
         });
-        pernaFiscal(tx, erario, cid, {
+        pernaFiscal(tx, erario.id, cid, {
           kind: "arrecadacao", amountCents: c.valorCents,
           requestId: `${c.id}:in${suf}`, counterparty: pagador.name,
           description: `Arrecadação ${c.id}`, createdBy: uid,
@@ -591,9 +633,8 @@ async function transicaoCobranca(req: Request, res: Response) {
           .where(and(eq(fiscalCobrancas.id, c.id), eq(fiscalCobrancas.status, "pago"))).run();
         if (casEst.changes === 0) throw new Error("transicao_invalida");
         for (const p of pernas) {
-          const conta = tx.select().from(financialAccounts).where(eq(financialAccounts.id, p.accountId!)).get();
-          if (!conta) throw new Error("conta_sumiu");
-          pernaFiscal(tx, conta, cid, {
+          if (!p.accountId) throw new Error("conta_sumiu");
+          pernaFiscal(tx, p.accountId, cid, {
             kind: "estorno_fiscal", amountCents: -(p.amountCents ?? 0),
             requestId: `${p.requestId}:estorno`,
             counterparty: p.counterparty, description: `Estorno ${c.id}: ${motivo ?? "sem motivo"}`,
@@ -609,6 +650,7 @@ async function transicaoCobranca(req: Request, res: Response) {
       return erro(res, 409, { erro: acao === "estornar" ? "ja_estornado" : "transicao_invalida" });
     }
     const mapa: Record<string, [number, string]> = {
+      sem_competencia: [403, "sem_competencia"],
       transicao_invalida: [409, "transicao_invalida"],
       saldo_insuficiente: [409, "saldo_insuficiente"],
       ja_estornado: [409, "ja_estornado"],
@@ -678,6 +720,7 @@ fiscalRouter.post("/despesas", async (req, res) => {
   const cid = campanhaId(req);
   const terr = await territorioDaCampanha(b.data.territoryId, cid);
   if (!terr) return erro(res, 404, { erro: "territorio_inexistente" });
+  const papel = await papelDe(req, cid);
   if (!(await autorizadoFiscal(req, res, cid, terr.id, "gasto"))) return erro(res, 403, { erro: "sem_competencia" });
   const destino = await db.select().from(financialAccounts)
     .where(and(eq(financialAccounts.id, b.data.contaDestinoId), eq(financialAccounts.campaignId, cid))).get();
@@ -690,6 +733,10 @@ fiscalRouter.post("/despesas", async (req, res) => {
   try {
     db.transaction((tx) => {
       const mundo = mundoAgoraNaTx(tx, cid);
+      // P2-1: competência revalidada NaTx na mesma tx da mutação.
+      if (!competenciaAutorizadaNaTx(tx, cid, req.usuario!.id, papel, terr.id, "gasto")) {
+        throw new Error("sem_competencia");
+      }
       // Orçamento vigente que cobre o mundo agora + saldo
       // (empenhado derivado = Σ pernas despesa_publica do orçamento)
       let orcamentoId = b.data.orcamentoId ?? null;
@@ -710,18 +757,20 @@ fiscalRouter.post("/despesas", async (req, res) => {
         if (!(o.periodoInicioMundoMs <= mundo && o.periodoFimMundoMs >= mundo)) throw new Error("orcamento_inativo");
       }
       const [orc] = tx.select().from(fiscalOrcamentos).where(eq(fiscalOrcamentos.id, orcamentoId!)).limit(1).all();
-      // empenhado = Σ saída do erário (pernas NEGATIVAS — a perna :in
-      // do destino é positiva e não pode entrar na soma)
+      const erario = erarioNaTx(tx, cid, terr);
+      // empenhado = Σ líquido de saídas do ERÁRIO para o orçamento:
+      // pernas :out negativas somam; estornos (estorno_fiscal
+      // positivos na mesma conta e operacao) abatem a dotação; as
+      // pernas :in do destino ficam fora pelo filtro de conta.
       const empenhado = tx.select({ v: sql<number>`COALESCE(SUM(-${moneyTransactions.amountCents}),0)` })
         .from(moneyTransactions)
         .where(and(
           eq(moneyTransactions.campaignId, cid),
-          eq(moneyTransactions.kind, "despesa_publica"),
-          sql`${moneyTransactions.amountCents} < 0`,
+          eq(moneyTransactions.accountId, erario.id),
+          inArray(moneyTransactions.kind, ["despesa_publica", "estorno_fiscal"]),
           sql`${moneyTransactions.operacao} LIKE ${"%" + orcamentoId + "%"}`,
         )).get()?.v ?? 0;
       if (empenhado + b.data.valorCents > orc.valorDotadoCents) throw new Error("dotacao_insuficiente");
-      const erario = erarioNaTx(tx, cid, terr);
       const [erarioTx, destinoTx] = [
         tx.select().from(financialAccounts).where(eq(financialAccounts.id, erario.id)).get()!,
         tx.select().from(financialAccounts).where(eq(financialAccounts.id, destino.id)).get()!,
@@ -731,12 +780,12 @@ fiscalRouter.post("/despesas", async (req, res) => {
       // (dotação é o controle — F13), não caixa; o erário pode estar
       // negativo até a arrecadação seguinte (contrato não exige piso).
       const meta = { orcamentoId: orcamentoId, motivo: b.data.motivo, territoryId: terr.id };
-      pernaFiscal(tx, erarioTx, cid, {
+      pernaFiscal(tx, erarioTx.id, cid, {
         kind: "despesa_publica", amountCents: -b.data.valorCents,
         requestId: `${requestId}:out`, counterparty: destinoTx.name,
         description: b.data.motivo, operacao: meta, createdBy: req.usuario!.id,
       });
-      pernaFiscal(tx, destinoTx, cid, {
+      pernaFiscal(tx, destinoTx.id, cid, {
         kind: "despesa_publica", amountCents: b.data.valorCents,
         requestId: `${requestId}:in`, counterparty: erarioTx.name,
         description: b.data.motivo, operacao: meta, createdBy: req.usuario!.id,
@@ -754,6 +803,7 @@ fiscalRouter.post("/despesas", async (req, res) => {
     const mapa: Record<string, [number, string]> = {
       orcamento_inativo: [409, "orcamento_inativo"],
       dotacao_insuficiente: [409, "dotacao_insuficiente"],
+      sem_competencia: [403, "sem_competencia"],
       saldo_insuficiente: [409, "saldo_insuficiente"],
       moedas_divergentes: [400, "moedas_divergentes"],
     };
@@ -762,6 +812,76 @@ fiscalRouter.post("/despesas", async (req, res) => {
     throw e;
   }
   res.status(201).json({ despesa: { requestId } });
+});
+
+const despesaEstornoSchema = z.object({
+  requestId: z.string().min(1).max(120),
+  motivo: z.string().max(500).optional(),
+});
+
+/** Estorno de despesa pública (P3-1 INTER 7326480053 — fecha o verbo
+ *  fiscal.despesa_estornar): par inverso com estorno_de→perna original
+ *  e UNIQUE parcial anti-duplo. Libera dotação — o empenhado derivado
+ *  abate o estorno_fiscal do mesmo orçamento na conta do erário. */
+fiscalRouter.post("/despesas/estornar", async (req, res) => {
+  const b = despesaEstornoSchema.safeParse(req.body);
+  if (!b.success) return erro(res, 400, { erro: "Dados inválidos" });
+  const cid = campanhaId(req);
+  const uid = req.usuario!.id;
+  const papel = await papelDe(req, cid);
+  const requestId = b.data.requestId;
+  try {
+    db.transaction((tx) => {
+      const pernas = tx.select().from(moneyTransactions)
+        .where(and(
+          eq(moneyTransactions.campaignId, cid), eq(moneyTransactions.kind, "despesa_publica"),
+          inArray(moneyTransactions.requestId, [`${requestId}:out`, `${requestId}:in`]),
+        )).all();
+      if (pernas.length !== 2) throw new Error("despesa_inexistente");
+      const terrId = pernas.find((p) => (p.requestId ?? "").endsWith(":out"))?.territoryId
+        ?? (pernas[0].operacao as { territoryId?: string } | null)?.territoryId;
+      if (!terrId) throw new Error("despesa_inexistente");
+      // P2-1: competência gasto revalidada NaTx na mesma tx.
+      if (!competenciaAutorizadaNaTx(tx, cid, uid, papel, terrId, "gasto")) {
+        throw new Error("sem_competencia");
+      }
+      const jaEstornado = tx.select({ id: moneyTransactions.id }).from(moneyTransactions)
+        .where(and(eq(moneyTransactions.campaignId, cid),
+          inArray(moneyTransactions.estornoDe, pernas.map((p) => p.id)))).get();
+      if (jaEstornado) throw new Error("ja_estornado");
+      for (const p of pernas) {
+        if (!p.accountId) throw new Error("conta_sumiu");
+        pernaFiscal(tx, p.accountId, cid, {
+          kind: "estorno_fiscal", amountCents: -(p.amountCents ?? 0),
+          requestId: `${p.requestId}:estorno`,
+          counterparty: p.counterparty,
+          description: `Estorno despesa ${requestId}: ${b.data.motivo ?? "sem motivo"}`,
+          operacao: p.operacao, estornoDe: p.id, createdBy: uid,
+        });
+      }
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: uid,
+        acao: "fiscal.despesa_estornar", entidade: "fiscal_despesa", entidadeId: requestId,
+        depois: { territoryId: terrId, motivo: b.data.motivo ?? null },
+      });
+      auditNaTx(tx, uid, cid, "fiscal.despesa.estornar", { requestId, territoryId: terrId });
+    });
+  } catch (e) {
+    const msg = String((e as Error).message);
+    if (msg.includes("money_tx_estorno_idx") || msg.includes("money_tx_request_idx")) {
+      return erro(res, 409, { erro: "ja_estornado" });
+    }
+    const mapa: Record<string, [number, string]> = {
+      despesa_inexistente: [404, "despesa_inexistente"],
+      ja_estornado: [409, "ja_estornado"],
+      sem_competencia: [403, "sem_competencia"],
+      conta_sumiu: [404, "conta_inexistente"],
+    };
+    const m = Object.keys(mapa).find((k) => msg.includes(k));
+    if (m) return erro(res, mapa[m][0], { erro: mapa[m][1] });
+    throw e;
+  }
+  res.json({ despesa: { requestId, estornada: true } });
 });
 
 // ---------------- serialização ----------------

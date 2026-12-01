@@ -111,6 +111,7 @@ PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE INDEX `fin_accounts_char_idx` ON `financial_accounts` (`character_id`);--> statement-breakpoint
 CREATE INDEX `fin_accounts_company_idx` ON `financial_accounts` (`company_id`);--> statement-breakpoint
 CREATE INDEX `fin_accounts_territory_idx` ON `financial_accounts` (`territory_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `fin_accounts_territory_unico` ON `financial_accounts` (`campaign_id`,`territory_id`) WHERE territory_id IS NOT NULL AND type = 'tesouraria';--> statement-breakpoint
 ALTER TABLE `money_transactions` ADD `territory_id` text REFERENCES territories(id);--> statement-breakpoint
 ALTER TABLE `money_transactions` ADD `estorno_de` text;--> statement-breakpoint
 CREATE INDEX `money_tx_territory_idx` ON `money_transactions` (`territory_id`);--> statement-breakpoint

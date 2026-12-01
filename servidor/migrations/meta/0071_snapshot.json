@@ -2448,6 +2448,15 @@
             "territory_id"
           ],
           "isUnique": false
+        },
+        "fin_accounts_territory_unico": {
+          "name": "fin_accounts_territory_unico",
+          "columns": [
+            "campaign_id",
+            "territory_id"
+          ],
+          "isUnique": true,
+          "where": "territory_id IS NOT NULL AND type = 'tesouraria'"
         }
       },
       "foreignKeys": {

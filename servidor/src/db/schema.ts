@@ -389,6 +389,11 @@ export const financialAccounts = sqliteTable("financial_accounts", {
   index("fin_accounts_char_idx").on(t.characterId),
   index("fin_accounts_company_idx").on(t.companyId),
   index("fin_accounts_territory_idx").on(t.territoryId),
+  // P3 INTER 7326480053: um erário (tesouraria territory-titular) por
+  // território por campanha — UNIQUE parcial fecha duplicata silenciosa
+  // de erarioNaTx sem bloquear contas territory genéricas (F25).
+  uniqueIndex("fin_accounts_territory_unico").on(t.campaignId, t.territoryId)
+    .where(sql`territory_id IS NOT NULL AND type = 'tesouraria'`),
   // F6 0071: exatamente um titular entre os 4 — CHECK DB-level
   // (adjudicação 7322603366: só em financial_accounts; pernas de
   // money_transactions podem ter character_id+shop_id históricos).
