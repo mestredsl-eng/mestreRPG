@@ -353,7 +353,11 @@ try {
     // F25 — CHECK DB-level de titularidade única em financial_accounts:
     // conta com 0 ou 2 titulares é o cenário que a auditoria pré-migration
     // deve bloquear; pós-0071 o próprio CHECK rejeita o INSERT.
-    {
+    // Guard: territory_id só existe em financial_accounts a partir da 0071 —
+    // sem a coluna, os INSERTs falham por "no such column" (falso-positivo).
+    const temFaTerritory = temColuna("financial_accounts", "territory_id");
+    t("F25a coluna territory_id em financial_accounts (0071)", temFaTerritory, "coluna ausente");
+    if (temFaTerritory) {
       const db = abrirDb(BANCO); const ag = Date.now();
       const tenta = (titulares) => {
         try {
