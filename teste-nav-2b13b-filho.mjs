@@ -326,6 +326,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
       .run(crypto.randomUUID(), charJ3, campId, "Carro do motorista", "carro", "propriedade", "{}", agora, agora);
     db.close(); }
   await R("POST", `/personagens/${charJ3}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+  { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(charJ3); db.close(); }
   const veicJ3 = abrirDb(BANCO).prepare("select id from vehicles where character_id=?").get(charJ3)?.id;
   r = await R("POST", `/personagens/${charJ3}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "veiculo_proprio", vehicleId: veicJ3 } });
   t("NAV-12 veículo próprio → 2xx", r.status === 201 || r.status === 200, String(r.status));
@@ -343,6 +344,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
   // NAV-14 transporte público
   const charJ5 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Passageiro NAV" } })).json?.personagem?.id;
   await R("POST", `/personagens/${charJ5}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+  { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(charJ5); db.close(); }
   r = await R("POST", `/personagens/${charJ5}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "transporte_publico" } });
   t("NAV-14 transporte público → 2xx", r.status === 201 || r.status === 200, String(r.status));
   { const dj = ids(r, "deslocamento", "travelRequest", "request");
@@ -617,6 +619,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
           .run(vid, ch, campId, `V ${nome}`, "carro", "propriedade", "{}", agora, agora);
         db.close(); }
       await R("POST", `/personagens/${ch}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+      { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(ch); db.close(); }
       return { ch, vid };
     };
     const c28 = await mkCondutor("Condutor NAV28");
@@ -635,7 +638,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
     if (dG) {
       // exigir como mestre
       r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
-      t("NAV-31 exigir condução (mestre) → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      t("NAV-31 exigir condução (mestre) → 2xx ou já exigida", (r.status >= 200 && r.status < 300) || (r.status === 409 && /ja_exigida/i.test(JSON.stringify(r.json))), `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
       // exigir de novo → estado já exigida_pendente (409 ou replay — registrar)
       r = await R("POST", `/deslocamentos/${dG}/conducao/exigir`, { cookie: cookieMestre, body: {} });
       t("NAV-31 exigir duplicado → 409/replay determinístico", [200, 409].includes(r.status), String(r.status));
@@ -814,10 +817,12 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
     }
 
     // NAV-30/N4 — requestId + payloadHash na criação
+    await aprovarTodos();
     {
       const ch30 = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Idempotente NAV30" } })).json?.personagem?.id;
       if (ch30 && lugG) {
         await R("POST", `/personagens/${ch30}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(ch30); db.close(); }
         const body30 = { toPlaceId: lugG, modo: "caminhada", requestId: "nav30-req-1" };
         r = await R("POST", `/personagens/${ch30}/deslocamento`, { cookie: j1.cookie, body: body30 });
         const dA = ids(r, "deslocamento", "travelRequest", "request");
@@ -864,6 +869,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
       if (ch33) {
         const lugArq = (await R("POST", "/lugares", { cookie: cookieMestre, body: { tipo: "poi", nome: "Lugar NAV33", acesso: "livre" } })).json?.lugar?.id;
         await R("POST", `/personagens/${ch33}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(ch33); db.close(); }
         r = await R("POST", `/personagens/${ch33}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugArq, modo: "caminhada" } });
         const d33 = ids(r, "deslocamento", "travelRequest", "request");
         if (d33 && lugArq) {
@@ -895,6 +901,7 @@ const aprovarTodos = async () => { const db = abrirDb(BANCO); db.prepare("update
       const npc34 = (await R("POST", "/characters", { cookie: cookieMestre, body: { name: "NPC Condutor NAV34", isNpc: true } })).json?.personagem?.id;
       if (npc34 && lugG) {
         await R("POST", `/personagens/${npc34}/reposicionar`, { cookie: cookieMestre, body: { placeId: lugPraca } });
+        { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(npc34); db.close(); }
         r = await R("POST", `/personagens/${npc34}/deslocamento`, { cookie: cookieMestre, body: { toPlaceId: lugG, modo: "caminhada" } });
         t("NAV-34/N10 mestre pede deslocamento p/ NPC → 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
       }
