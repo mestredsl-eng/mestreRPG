@@ -435,7 +435,7 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
         fromPlaceId: origem, toPlaceId: destino.id, modo,
         vehicleId, status: "pendente", solicitadoPor: req.usuario!.id,
         data: dataJson, requestId: reqId, payloadHash,
-        conducaoEstado: exigeConducao ? "exigida" : "nao_exigida",
+        conducaoEstado: exigeConducao ? "exigida_pendente" : "nao_exigida",
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
@@ -557,7 +557,7 @@ const acoesDeslocamento = {
       const dataNovo = { ...(p.data as Record<string, unknown>), ...(destino?.arquivado ? { destinoArquivado: true } : {}) };
       tx.update(travelRequests).set({
         status: "concluido", concluidoEm: agora, updatedAt: agora,
-        data: dataNovo, testeConducaoId: null, conducaoEstado: "consumida",
+        data: dataNovo, testeConducaoId: null, conducaoEstado: "nao_exigida",
       }).where(eq(travelRequests.id, p.id)).run();
       tx.update(characters).set({ currentPlaceId: p.toPlaceId, updatedAt: agora })
         .where(eq(characters.id, p.characterId)).run();
@@ -624,7 +624,7 @@ navRouter.post("/deslocamentos/:id/conducao/exigir", requirePapel("mestre"), asy
   if (p.modo !== "veiculo_proprio") return erro(res, 409, "conducao_nao_aplicavel");
   if (p.conducaoEstado !== "nao_exigida") return erro(res, 409, "conducao_ja_exigida");
   db.update(travelRequests).set({
-    conducaoEstado: "exigida", data: { ...(p.data as object), conducao: { exigida: true } }, updatedAt: new Date(),
+    conducaoEstado: "exigida_pendente", data: { ...(p.data as object), conducao: { exigida: true } }, updatedAt: new Date(),
   }).where(eq(travelRequests.id, p.id)).run();
   res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
 });
@@ -654,7 +654,7 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
     if (mem?.userId !== req.usuario!.id) return erro(res, 404, "deslocamento_inexistente");
   }
   if (!(STATUS_ATIVOS as readonly string[]).includes(p.status)) return erro(res, 409, "transicao_invalida");
-  if (p.conducaoEstado !== "exigida" && p.conducaoEstado !== "vinculada") return erro(res, 409, "conducao_nao_exigida");
+  if (p.conducaoEstado !== "exigida_pendente") return erro(res, 409, "conducao_nao_exigida");
   // teste D10 real: existe na campanha, resolvido, categoria conducao,
   // do MESMO personagem
   const teste = await db.select().from(tests)
@@ -680,7 +680,7 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
   };
   try {
     db.update(travelRequests).set({
-      testeConducaoId: teste.id, conducaoEstado: "vinculada", data, updatedAt: new Date(),
+      testeConducaoId: teste.id, conducaoEstado: "teste_vinculado", data, updatedAt: new Date(),
     }).where(eq(travelRequests.id, p.id)).run();
   } catch (e) {
     if (String((e as Error).message).includes("travel_req_teste_idx")) {

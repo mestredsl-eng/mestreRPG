@@ -1648,7 +1648,7 @@ export const travelRequests = sqliteTable("travel_requests", {
   requestId: text("request_id"), // idempotência N4 (com payloadHash)
   payloadHash: text("payload_hash"),
   testeConducaoId: text("teste_conducao_id").references(() => tests.id, { onDelete: "set null" }),
-  // nao_exigida|exigida|vinculada|consumida|revogada (máquina N5)
+  // nao_exigida|exigida_pendente|teste_vinculado (tabela N5 rev3.1)
   conducaoEstado: text("conducao_estado").notNull().default("nao_exigida"),
   concluidoEm: integer("concluido_em", { mode: "timestamp_ms" }),
   createdAt: createdAt(),
