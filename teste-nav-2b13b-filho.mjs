@@ -366,6 +366,27 @@ try {
   { const ev = qn("select count(*) n from audit_logs where campaign_id=?", campId);
     t("NAV-09 trilha auditada", ev > 0, `n=${ev}`); }
 
+  // NAV-09r — corrida de transição (prescrição TG `7320560893` P2):
+  // dois decidir concorrentes no mesmo pedido → exatamente 1 vencedor,
+  // sem transição dupla nem evento civil duplicado.
+  {
+    const rr = await R("POST", `/personagens/${charJ1}/deslocamento`, { cookie: j1.cookie, body: { toPlaceId: lugTerminal, modo: "caminhada" } });
+    const dRace = ids(rr, "deslocamento", "travelRequest", "request");
+    if (dRace) {
+      const [c1, c2] = await Promise.all([
+        R("POST", `/deslocamentos/${dRace}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } }),
+        R("POST", `/deslocamentos/${dRace}/decidir`, { cookie: cookieMestre, body: { acao: "autorizar" } }),
+      ]);
+      const wins = [c1.status, c2.status].filter((s) => s >= 200 && s < 300).length;
+      const stFinal = q1("select status from travel_requests where id=?", dRace)?.status;
+      const evDecidir = qn("select count(*) n from civil_registry_events where campaign_id=? and ref_id=? and action like 'deslocamento.decidir%'", campId, dRace);
+      t("NAV-09r corrida decidir → 1 vencedor", wins === 1, `${c1.status}/${c2.status}`);
+      t("NAV-09r status final único (não transição dupla)", !!stFinal && !/decidido.*decidido/.test(String(stFinal)), String(stFinal));
+      t("NAV-09r evento civil de decisão único", evDecidir <= 1, `n=${evDecidir}`);
+      await R("POST", `/deslocamentos/${dRace}/cancelar`, { cookie: cookieMestre }).catch(() => {});
+    } else t("NAV-09r pedido de corrida criado", false, `st=${rr.status}`);
+  }
+
   // caminho (b): iniciar → concluir (d2 do J2, se existir)
   if (d2) {
     r = await R("POST", `/deslocamentos/${d2}/iniciar`, { cookie: j1.cookie, body: {} });
