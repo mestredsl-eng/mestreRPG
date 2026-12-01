@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+// Teste E2E UI — aba "Trabalho" (#411 F6c, contrato TG 7295866399,
+// GO Dono 7296803143). Cobre a superfície React: board global, candidatura
+// pelo jogador, desistência, gestão de vagas pelo gestor/mestre e decisão
+// aceitar/recusar com efeito no backend. Backend já coberto por
+// teste-411-f6c-vagas.mjs (69/0) — aqui só o que a TELA prova.
+import { chromium } from "playwright";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, encerrarServidor, limparDir, comDb, req,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("411-f6c-trabalho-ui");
+const BANCO = `${DIR}/mestre-rpg-teste.db`;
+await prepararBanco(BANCO);
+
+const resultados = [];
+const ok = (nome, cond, extra = "") => {
+  resultados.push({ nome, ok: !!cond });
+  console.log(`${cond ? "ok" : "FALHOU"} ${nome}${extra ? " — " + extra : ""}`);
+};
+
+const porta = await portaLivre();
+const BASE = `http://127.0.0.1:${porta}`;
+const proc = subirServidor(porta, { banco: BANCO, arquivos: `${DIR}/arq`, backups: `${DIR}/bks` });
+
+let browser = null;
+try {
+  await esperarSaudavel(BASE, proc);
+  const c = await criarCenario(BASE, BANCO, {
+    campanha: "Campanha Trabalho UI",
+    jogadores: { j1: "trab_jogador1", j2: "trab_jogador2" },
+  });
+  const { campId, cookieMestre, jogadores } = c;
+  const j1 = jogadores.j1, j2 = jogadores.j2;
+  ok("cenário criado", !!cookieMestre && !!campId && !!j1 && !!j2);
+
+  // ---------- seeds via API ----------
+  const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+  const empA = (await R("POST", "/companies", { cookie: cookieMestre, body: { name: "Padaria Central" } })).json?.id;
+  await R("POST", `/companies/${empA}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
+  const charJ2 = c.novoPersonagem(j2.membershipId, "Candidato UI");
+  const charJ2b = c.novoPersonagem(j2.membershipId, "Candidato UI B");
+  ok("seeds: empresa+gestor+personagens", !!empA && !!charJ2 && !!charJ2b);
+
+  const cookieDe = (cookie) => cookie.split("=").slice(1).join("=");
+  browser = await chromium.launch();
+  const ctx = async (cookie) => {
+    const cx = await browser.newContext();
+    await cx.addCookies([{ name: "mestre_rpg_session", value: cookieDe(cookie), url: BASE }]);
+    return cx;
+  };
+  const abrirTrabalho = async (page) => {
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Campanhas" }).first().click();
+    await page.locator(".cartao-campanha", { hasText: "Campanha Trabalho UI" }).first().click();
+    await page.locator(".abas").waitFor({ timeout: 15000 });
+    await page.getByRole("tab", { name: "Trabalho" }).click();
+    await page.waitForTimeout(1000);
+  };
+
+  // ---------- M1: mestre vê board vazio + gestão e publica vaga ----------
+  {
+    const cx = await ctx(cookieMestre);
+    const p = await cx.newPage();
+    await abrirTrabalho(p);
+    const board = p.locator('section[aria-label="Vagas de emprego"]');
+    await board.waitFor({ timeout: 15000 });
+    ok("M1. mestre vê aba Trabalho + board", await board.count() === 1);
+    ok("M1. board vazio inicial", await board.getByText("Nenhuma vaga aberta").count() === 1);
+    ok("M1. mestre NÃO vê 'Minhas candidaturas'", await p.locator('section[aria-label="Minhas candidaturas"]').count() === 0);
+    const gestao = p.locator('section[aria-label="Vagas da empresa"]');
+    ok("M1. mestre vê seção de gestão (todas as empresas)", await gestao.count() === 1 && await gestao.getByText("Padaria Central").count() === 1);
+
+    await gestao.getByRole("button", { name: "Nova vaga" }).click();
+    await gestao.getByLabel("Cargo").fill("Padeiro");
+    await gestao.getByLabel("Descrição").fill("Turno da manhã");
+    await gestao.getByLabel("Salário (R$)").fill("2500,00");
+    await gestao.getByLabel("Periodicidade").selectOption("mensal");
+    await gestao.getByRole("button", { name: "Publicar vaga" }).click();
+    await p.waitForTimeout(1500);
+    ok("M1. vaga publicada aparece na gestão", await gestao.getByText("Padeiro").count() >= 1);
+    ok("M1. vaga aparece no board", await board.getByText("Padeiro").count() >= 1);
+    ok("M1. salário formatado no board", await board.getByText(/R\$\s?2\.500,00/).count() >= 1);
+    await cx.close();
+  }
+
+  // ---------- M2: jogador vê vaga, candidata, desiste ----------
+  {
+    const cx = await ctx(j2.cookie);
+    const p = await cx.newPage();
+    await abrirTrabalho(p);
+    const board = p.locator('section[aria-label="Vagas de emprego"]');
+    await board.waitFor({ timeout: 15000 });
+    ok("M2. jogador vê a vaga no board", await board.getByText("Padeiro").count() >= 1);
+    ok("M2. jogador vê 'Minhas candidaturas'", await p.locator('section[aria-label="Minhas candidaturas"]').count() === 1);
+    ok("M2. jogador NÃO vê gestão", await p.locator('section[aria-label="Vagas da empresa"]').count() === 0);
+
+    // dois personagens elegíveis → dois botões de candidatura
+    const btnCandidatar = board.getByRole("button", { name: /Candidatar Candidato UI/ });
+    ok("M2. botões de candidatura por personagem", await btnCandidatar.count() === 2, `n=${await btnCandidatar.count()}`);
+    await board.getByRole("button", { name: "Candidatar Candidato UI B" }).click();
+    await p.waitForTimeout(1500);
+    ok("M2. candidatura aparece em Minhas candidaturas", await p.locator('section[aria-label="Minhas candidaturas"]').getByText(/Padeiro/).count() >= 1);
+    ok("M2. board mostra status Pendente", await board.getByText(/Pendente/).count() >= 1);
+    // botão some para o personagem já pendente
+    ok("M2. botão some após candidatura pendente", await board.getByRole("button", { name: "Candidatar Candidato UI B" }).count() === 0);
+
+    // desistir pela UI
+    await p.locator('section[aria-label="Minhas candidaturas"]').getByRole("button", { name: "Desistir" }).click();
+    await p.waitForTimeout(1500);
+    ok("M2. após desistir mostra Desistida", await p.locator('section[aria-label="Minhas candidaturas"]').getByText(/Desistida/).count() >= 1);
+    await cx.close();
+  }
+
+  // ---------- M3: gestor decide — aceitar cria vínculo ----------
+  {
+    const cx = await ctx(j1.cookie);
+    const p = await cx.newPage();
+    await abrirTrabalho(p);
+    const gestao = p.locator('section[aria-label="Vagas da empresa"]');
+    await gestao.waitFor({ timeout: 15000 });
+    ok("M3. gestor vê gestão da própria empresa", await gestao.getByText("Padaria Central").count() === 1);
+
+    // j2 se recandidata (desistiu antes) — via API para isolar a UI da decisão
+    const vagaId = (await R("GET", "/trabalho/vagas", { cookie: j2.cookie })).json?.vagas?.find((v) => v.cargo === "Padeiro")?.id;
+    await R("POST", `/companies/${empA}/vagas/${vagaId}/candidaturas`, { cookie: j2.cookie, body: { characterId: charJ2 } });
+    // reload volta ao Painel (SPA) — re-navega até a aba Trabalho
+    await abrirTrabalho(p);
+
+    const cardVaga = gestao.locator("li", { hasText: "Padeiro" });
+    ok("M3. gestor vê candidatura pendente do candidato", await cardVaga.getByText("Candidato UI").count() >= 1);
+    await cardVaga.getByRole("button", { name: "Aceitar" }).click();
+    await p.waitForTimeout(1500);
+    const nEmp = comDb(BANCO, (db) => db.prepare("select count(*) n from employments where company_id=? and character_id=? and status='ativo'").get(empA, charJ2).n);
+    ok("M3. aceite cria vínculo ativo", nEmp === 1, `n=${nEmp}`);
+    ok("M3. status Aceita na tela", await cardVaga.getByText(/Aceita/).count() >= 1);
+    await cx.close();
+  }
+
+  // ---------- M4: segunda vaga — recusar com motivo + fechar encerra pendente ----------
+  {
+    const cxM = await ctx(cookieMestre);
+    const pm = await cxM.newPage();
+    await abrirTrabalho(pm);
+    const gestaoM = pm.locator('section[aria-label="Vagas da empresa"]');
+    await gestaoM.getByRole("button", { name: "Nova vaga" }).click();
+    await gestaoM.getByLabel("Cargo").fill("Atendente");
+    await gestaoM.getByLabel("Salário (R$)").fill("1800");
+    await gestaoM.getByLabel("Periodicidade").selectOption("semanal");
+    await gestaoM.getByRole("button", { name: "Publicar vaga" }).click();
+    await pm.waitForTimeout(1500);
+    await cxM.close();
+
+    // j2 candidata Atendente com o outro personagem
+    const cxJ = await ctx(j2.cookie);
+    const pj = await cxJ.newPage();
+    await abrirTrabalho(pj);
+    const boardJ = pj.locator('section[aria-label="Vagas de emprego"]');
+    const cardAtendente = boardJ.locator("li", { hasText: "Atendente" });
+    await cardAtendente.getByRole("button", { name: "Candidatar Candidato UI B" }).click();
+    await pj.waitForTimeout(1500);
+    await cxJ.close();
+
+    // gestor recusa com motivo
+    const cxG = await ctx(j1.cookie);
+    const pg = await cxG.newPage();
+    await abrirTrabalho(pg);
+    const gestaoG = pg.locator('section[aria-label="Vagas da empresa"]');
+    const cardVaga2 = gestaoG.locator("li", { hasText: "Atendente" });
+    await cardVaga2.getByLabel(/Motivo da recusa/).fill("turno incompatível");
+    await cardVaga2.getByRole("button", { name: "Recusar" }).click();
+    await pg.waitForTimeout(1500);
+    ok("M4. recusa aparece com status Recusada", await cardVaga2.getByText(/Recusada/).count() >= 1);
+    ok("M4. motivo persistido na tela", await cardVaga2.getByText(/turno incompatível/).count() >= 1);
+    // j2 vê recusada + motivo em Minhas candidaturas
+    const cxJ2 = await ctx(j2.cookie);
+    const pj2 = await cxJ2.newPage();
+    await abrirTrabalho(pj2);
+    const minhas = pj2.locator('section[aria-label="Minhas candidaturas"]');
+    ok("M4. candidato vê Recusada + motivo", await minhas.getByText(/Recusada/).count() >= 1 && await minhas.getByText(/turno incompatível/).count() >= 1);
+    await cxJ2.close();
+    await cxG.close();
+
+    // fecha a vaga Atendente → pendentes (se houver) encerradas; aqui já recusada
+    const cxG2 = await ctx(j1.cookie);
+    const pg2 = await cxG2.newPage();
+    await abrirTrabalho(pg2);
+    const gestaoG2 = pg2.locator('section[aria-label="Vagas da empresa"]');
+    const cardFechar = gestaoG2.locator("li", { hasText: "Atendente" });
+    await cardFechar.getByRole("button", { name: "Fechar vaga" }).click();
+    await pg2.waitForTimeout(1500);
+    const cxJ3 = await ctx(j2.cookie);
+    const pj3 = await cxJ3.newPage();
+    await abrirTrabalho(pj3);
+    const sumiu = await pj3.locator('section[aria-label="Vagas de emprego"]').getByText("Atendente").count();
+    ok("M4. vaga fechada some do board do jogador", sumiu === 0, `n=${sumiu}`);
+    await cxJ3.close();
+    await cxG2.close();
+  }
+} finally {
+  if (browser) await browser.close();
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+const falhas = resultados.filter((r) => !r.ok);
+console.log(`\n===== ${resultados.length - falhas.length} passaram / ${falhas.length} falharam =====`);
+process.exit(falhas.length ? 1 : 0);

@@ -753,6 +753,40 @@ export const api = {
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
   territorioExcluir: (cid: string, id: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
+  // Board global self-scoped + descoberta gestor + gestão via
+  // acessoEmpresa. Tipos no fim do arquivo (seção F6c).
+  trabalhoVagas: (cid: string) =>
+    requisicao<{ vagas: VagaBoard[] }>(`/campaigns/${cid}/trabalho/vagas`),
+  trabalhoEmpresas: (cid: string) =>
+    requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
+  trabalhoCandidaturas: (cid: string) =>
+    requisicao<{ candidaturas: CandidaturaMinha[] }>(`/campaigns/${cid}/trabalho/candidaturas`),
+  empresasListar: (cid: string) =>
+    requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
+  empresaVagas: (cid: string, empresaId: string) =>
+    requisicao<{ vagas: VagaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`),
+  empresaVagaCriar: (cid: string, empresaId: string, dados: VagaInput) =>
+    requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`, { method: "POST", body: JSON.stringify(dados) }),
+  empresaVagaEditar: (cid: string, empresaId: string, vagaId: string, dados: Partial<VagaInput>) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  empresaVagaFechar: (cid: string, empresaId: string, vagaId: string) =>
+    requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/fechar`, { method: "POST" }),
+  empresaVagaCancelar: (cid: string, empresaId: string, vagaId: string) =>
+    requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/cancelar`, { method: "POST" }),
+  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string) =>
+    requisicao<{ candidaturas: CandidaturaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`),
+  empresaCandidaturas: (cid: string, empresaId: string) =>
+    requisicao<{ candidaturas: CandidaturaEmpresaTodas[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas`),
+  empresaCandidaturaCriar: (cid: string, empresaId: string, vagaId: string, dados: { characterId: string; requestId?: string }) =>
+    requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`, { method: "POST", body: JSON.stringify(dados) }),
+  empresaCandidaturaDesistir: (cid: string, empresaId: string, vagaId: string, candidaturaId: string) =>
+    requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/desistir`, { method: "POST" }),
+  empresaCandidaturaAceitar: (cid: string, empresaId: string, vagaId: string, candidaturaId: string) =>
+    requisicao<{ employmentId: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/aceitar`, { method: "POST" }),
+  empresaCandidaturaRecusar: (cid: string, empresaId: string, vagaId: string, candidaturaId: string, motivo?: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/recusar`, { method: "POST", body: JSON.stringify({ motivo }) }),
 };
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
@@ -2094,4 +2128,103 @@ export interface OrgaoDetalhe {
   membrosCursor?: string | null;
   /** Mestre sempre true; não-mestre só com vínculo ativo no órgão. */
   podeVerHistorico: boolean;
+}
+
+// ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
+
+export type StatusVaga = "aberta" | "fechada" | "cancelada";
+export type StatusCandidatura = "pendente" | "aceita" | "recusada" | "desistida" | "encerrada";
+export type PeriodicidadeVaga = "semanal" | "quinzenal" | "mensal";
+
+/** Vaga no board global — só 'aberta' de empresa não-extinta. */
+export interface VagaBoard {
+  id: string;
+  empresaId: string;
+  empresaNome: string;
+  cargo: string;
+  descricao: string | null;
+  salaryCents: number | null;
+  periodicidade: PeriodicidadeVaga | null;
+  createdAt: number;
+  minhasCandidaturas: {
+    id: string;
+    characterId: string;
+    characterNome: string | null;
+    status: StatusCandidatura;
+    createdAt: number;
+  }[];
+}
+
+/** Empresa que o ator gerencia (company_managers ativo). */
+export interface EmpresaGestao {
+  id: string;
+  nome: string;
+  status: string;
+  papel: string;
+}
+
+/** Candidatura do próprio ator (self-scope). */
+export interface CandidaturaMinha {
+  id: string;
+  status: StatusCandidatura;
+  motivo: string | null;
+  decididoEm: number | null;
+  createdAt: number;
+  vagaId: string;
+  empresaId: string;
+  empresaNome: string;
+  cargo: string;
+  statusDaVaga: StatusVaga;
+}
+
+/** Linha completa de vaga no lado empresa (todos os status). */
+export interface VagaEmpresa {
+  id: string;
+  campaignId: string;
+  companyId: string;
+  cargo: string;
+  descricao: string | null;
+  salaryCents: number | null;
+  periodicidade: PeriodicidadeVaga | null;
+  status: StatusVaga;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VagaInput {
+  cargo: string;
+  descricao?: string | null;
+  salaryCents?: number | null;
+  periodicidade?: PeriodicidadeVaga | null;
+  requestId?: string;
+}
+
+/** Candidatura vista pelo gestor (com nome do personagem — R10). */
+export interface CandidaturaEmpresa {
+  id: string;
+  status: StatusCandidatura;
+  motivo: string | null;
+  decididoEm: number | null;
+  decididoPor: string | null;
+  createdAt: number;
+  characterId: string;
+  characterNome: string;
+  membershipId: string | null;
+}
+
+export interface CandidaturaEmpresaTodas extends CandidaturaEmpresa {
+  openingId: string;
+  cargo: string;
+  vagaStatus: StatusVaga;
+}
+
+/** Empresa do CRUD mestre (GET /companies). */
+export interface EmpresaResumo {
+  id: string;
+  name: string;
+  category: string | null;
+  description: string | null;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
 }
