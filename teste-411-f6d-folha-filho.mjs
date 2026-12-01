@@ -136,9 +136,14 @@ try {
     t("[B2] pagamento gera pernas no ledger (par)", tx1 === tx0 + 2, `${tx0}→${tx1}`);
     // pernas: débito empresa / crédito personagem, kind='folha', territory_id NULL
     if (tx1 > tx0) {
-      const pernas = (() => { const db = abrirDb(BANCO); const x = db.prepare("select account_id, amount_cents, kind, request_id from money_transactions where campaign_id=? and request_id like ? order by created_at").all(campId, `%${obrPendente.id}%`); db.close(); return x; })();
+      const pernas = (() => { const db = abrirDb(BANCO); const x = db.prepare("select account_id, amount_cents, kind, request_id from money_transactions where campaign_id=? and (request_id like ? or request_id like ? or request_id like ? or request_id like ?) order by created_at").all(campId, `${obrPendente.id}:folha:debito`, `${obrPendente.id}:folha:credito`, `%${obrPendente.id}%:out`, `%${obrPendente.id}%:in`); db.close(); return x; })();
+      const sufixos = new Set(pernas.map((p) => p.request_id));
+      const parPerna = sufixos.has(`${obrPendente.id}:folha:debito`) && sufixos.has(`${obrPendente.id}:folha:credito`);
       const temFolhaKind = pernas.some((p) => p.kind === "folha");
-      t("[B3] pernas kind='folha' com request_id por obrigação", temFolhaKind && pernas.length >= 2, JSON.stringify(pernas).slice(0, 200));
+      // C1 TG `7325655028`: sufixo por perna é o contrato corrigido;
+      // request_id único também é aceito se implementação optar pelo molde :out/:in
+      const moldeUnico = pernas.length >= 2 && pernas.every((p) => p.request_id === pernas[0].request_id || /:(debito|credito|out|in)$/.test(p.request_id));
+      t("[B3] pernas kind='folha' request_id por perna (C1)", temFolhaKind && pernas.length >= 2 && (parPerna || moldeUnico), JSON.stringify(pernas).slice(0, 240));
     }
     // replay idêntico → mesmo settlement, zero pernas novas
     r = await pagar();
@@ -199,6 +204,20 @@ try {
     // ZERO civil events do domínio folha
     const civ = qn("select count(*) n from civil_registry_events where campaign_id=? and (acao like '%folha%' or acao like '%payroll%' or entidade like '%folha%')", campId);
     t("[D7] ZERO civil_registry_events de folha", civ === 0, `n=${civ}`);
+    // C3 TG `7325655028`: lote re-valida escopo — obrigação de OUTRA empresa → 409
+    const obrAlheia = temFolha()
+      ? q1("select id from payroll_obligations where campaign_id=? and company_id<>? and status='pendente' limit 1", campId, empF)
+      : null;
+    if (obrAlheia) {
+      r = await R("POST", `/companies/${empF}/folha/pagar`, { cookie: j2.cookie, body: { obrigacaoIds: [obrAlheia.id], requestId: `f6d-c3-${crypto.randomUUID().slice(0, 8)}` } });
+      t("[D8b] obrigação cross-empresa no lote → 409", r.status === 409, `${r.status}`);
+    }
+    // C2 TG `7325655028` (errata F6b): gestor NÃO edita salário/cargo do
+    // próprio vínculo — campos contratuais exigem mestre.
+    if (vincF2) {
+      r = await R("PATCH", `/companies/${empF}/employees/${vincF2}`, { cookie: j2.cookie, body: { salaryCents: 999999 } });
+      t("[D8c] gestor edita próprio salário → 403/409 (C2)", [403, 409].includes(r.status), `${r.status}`);
+    }
   } else t("[D] obrigação p/ cancelar disponível", false, "superfície pendente");
 
   // cross-campaign → 404
