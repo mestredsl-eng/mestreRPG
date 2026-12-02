@@ -7,13 +7,14 @@
 import { Router, type Request, type Response } from "express";
 import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { campaignTimeline, characters, civilRecords, civilRegistryEvents, memberships, orgMembers, publicOrgans } from "../db/schema.js";
+import { campaignTimeline, characters, civilRecords, civilRegistryEvents, memberships, orgMembers, procedures, procedureRequests, publicOrgans, auditLogs } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { codificarCursor, decodificarCursor } from "../lib/conta-internet.js";
 import {
   civilCompleto, civilCreateSchema, civilPatchMestreSchema, civilPatchTitularSchema,
-  civilPublico, personagemDoUsuario, personagemDoUsuarioNaTx, registrarEventoCivil,
+  civilPublico, normalizarTexto, personagemDoUsuario, personagemDoUsuarioNaTx,
+  registrarEventoCivil,
 } from "../lib/civil-organs.js";
 import { mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
@@ -61,6 +62,96 @@ function registroDoPersonagem(cid: string, characterId: string) {
   return r ?? null;
 }
 
+// ---------- P2 L5 — possivelDuplicata (advisory, sem bloqueio) ----------
+// Par normalizado (nomeCivil + dataNascimento) repetido na campanha →
+// flag na leitura para o órgão revisar. normalize() do contrato §3.1.
+type CivilRow = typeof civilRecords.$inferSelect;
+function chaveDuplicata(r: { nomeCivil: string; dataNascimento: string | null }): string {
+  return `${normalizarTexto(r.nomeCivil)}|${normalizarTexto(r.dataNascimento ?? "")}`;
+}
+function mapaDuplicatas(cid: string): Map<string, number> {
+  const rows = db.select({ nomeCivil: civilRecords.nomeCivil, dataNascimento: civilRecords.dataNascimento })
+    .from(civilRecords).where(eq(civilRecords.campaignId, cid)).all();
+  const m = new Map<string, number>();
+  for (const r of rows) {
+    const k = chaveDuplicata(r);
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return m;
+}
+function possivelDuplicata(r: CivilRow, mapa: Map<string, number>): boolean {
+  return (mapa.get(chaveDuplicata(r)) ?? 0) > 1;
+}
+
+// ---------- P2 L2 — gate de lastro civil (contrato 7333843506 §3) ----------
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+function auditNaTx(tx: Tx, actorId: string | undefined, cid: string, action: string, detail: unknown) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: actorId ?? null, campaignId: cid,
+    guildId: null, action, detail: detail ?? null, createdAt: new Date(),
+  }).run();
+}
+
+/** Campos formais sensíveis — diff neles exige lastro (contrato §3).
+ *  nomeSocial/dadosRestritos seguem PATCH livre. */
+const CAMPOS_SENSIVEIS = [
+  "situacao", "estadoCivil", "nomeCivil", "dataNascimento",
+  "nacionalidade", "sexo", "genero",
+] as const;
+
+// Conjuntos de keywords canônicas do mapa tipo↔ato (§3.1) — já
+// normalizadas (normalizarTexto remove '_' e acentos).
+const KW_OBITO = ["obito"];
+const KW_SITUACAO = ["retificacao", "registro", "nascimento", "reconhecimento", "regularizacao"];
+const KW_CASAMENTO = ["matrimonio", "uniaoestavel", "casamento"];
+const KW_DIVORCIO = ["divorcio", "separacao"];
+const KW_RETIFICACAO = ["retificacao", "registro", "nascimento", "reconhecimento", "regularizacao"];
+
+/** Campo dominante + keywords exigidas — prioridade do contrato:
+ *  situacao='falecido' > situacao outro > estadoCivil > retificáveis.
+ *  Retorna null quando não há diff sensível (PATCH livre). */
+function lastroDaMutacao(
+  depois: Record<string, unknown>, atual: CivilRow,
+): { campo: string; keywords: string[] } | null {
+  const mudou = (k: string) => JSON.stringify(depois[k] ?? null) !== JSON.stringify((atual as unknown as Record<string, unknown>)[k] ?? null);
+  if (!CAMPOS_SENSIVEIS.some(mudou)) return null;
+  if (mudou("situacao")) {
+    return depois.situacao === "falecido"
+      ? { campo: "situacao", keywords: KW_OBITO }
+      : { campo: "situacao", keywords: KW_SITUACAO };
+  }
+  if (mudou("estadoCivil")) {
+    const v = String(depois.estadoCivil ?? "");
+    if (/(casad|uniao)/.test(v)) return { campo: "estadoCivil", keywords: KW_CASAMENTO };
+    if (/(divorciad|separad)/.test(v)) return { campo: "estadoCivil", keywords: KW_DIVORCIO };
+    if (/viuv/.test(v)) return { campo: "estadoCivil", keywords: KW_OBITO };
+    return { campo: "estadoCivil", keywords: ["retificacao", "registro"] };
+  }
+  return { campo: "retificaveis", keywords: KW_RETIFICACAO };
+}
+
+/** Valida procedureRequestId NaTx: pedido deferido do MESMO personagem
+ *  na campanha, órgão emissor ATIVO (fail-closed extinto), e
+ *  procedures.tipo normalizado contém ≥1 keyword do ato dominante. */
+function lastroProcedimentoNaTx(
+  tx: Tx, cid: string, characterId: string, requestId: string, keywords: string[],
+): boolean {
+  const [row] = tx.select({ tipo: procedures.tipo })
+    .from(procedureRequests)
+    .innerJoin(procedures, eq(procedureRequests.procedureId, procedures.id))
+    .innerJoin(publicOrgans, eq(procedures.organId, publicOrgans.id))
+    .where(and(
+      eq(procedureRequests.id, requestId),
+      eq(procedureRequests.campaignId, cid),
+      eq(procedureRequests.characterId, characterId),
+      eq(procedureRequests.status, "deferido"),
+      eq(publicOrgans.status, "ativo"),
+    )).limit(1).all();
+  if (!row) return false;
+  const tipoNorm = normalizarTexto(row.tipo);
+  return keywords.some((k) => tipoNorm.includes(k));
+}
+
 /** GET /civil/personagens/:characterId — leitura com DP-civil:
  *  mestre e titular veem completo; demais membros veem só público.
  *  404 tanto para "sem registro" quanto cross-campanha (uniforme). */
@@ -70,8 +161,13 @@ civilRouter.get("/personagens/:characterId", requirePapel("mestre", "jogador"), 
   const registro = registroDoPersonagem(cid, characterId);
   if (!registro) return erro(res, 404, "registro_civil_inexistente");
   const titular = personagemDoUsuario(cid, characterId, req.usuario!.id);
-  const veCompleto = isMestre(req) || titular !== null;
-  res.json({ registro: veCompleto ? civilCompleto(registro) : civilPublico(registro) });
+  const papel = isMestre(req) ? "mestre" : titular ? "titular" : "outro";
+  const veCompleto = papel !== "outro";
+  // L5: advisory de duplicata normalizada — visível a qualquer papel
+  // (é metadado de revisão do órgão, não vaza dados restritos).
+  const dup = possivelDuplicata(registro, mapaDuplicatas(cid));
+  const base = veCompleto ? civilCompleto(registro, papel) : civilPublico(registro);
+  res.json({ registro: { ...base, possivelDuplicata: dup } });
 });
 
 /** GET /civil?q=&limite=&cursor= — busca por nome civil/social paginada
@@ -102,7 +198,12 @@ civilRouter.get("/", requirePapel("mestre", "jogador"), (req, res) => {
   const proximoCursor = rows.length > limite && pagina.length
     ? codificarCursorId(pagina[pagina.length - 1].id)
     : null;
-  res.json({ registros: pagina.map((r) => civilPublico(r)), proximoCursor });
+  // L5: mapa de duplicatas calculado uma vez por request.
+  const dups = mapaDuplicatas(cid);
+  res.json({
+    registros: pagina.map((r) => ({ ...civilPublico(r), possivelDuplicata: possivelDuplicata(r, dups) })),
+    proximoCursor,
+  });
 });
 
 /** POST /civil — mestre cria para qualquer personagem; jogador cria
@@ -205,6 +306,26 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
           dadosRestritos: d.dadosRestritos ?? atual.dadosRestritos,
           situacao: d.situacao ?? atual.situacao,
         };
+        // L2 (contrato §3): diff em campo sensível exige lastro —
+        // procedureRequestId deferido de tipo correspondente ao ato
+        // dominante, OU forcarMestre+motivo (override justificado que
+        // vai para a trilha + audit). Sem lastro → 409.
+        const dominando = lastroDaMutacao(depois, atual);
+        let overrideMotivo: string | null = null;
+        if (dominando) {
+          if (d.procedureRequestId) {
+            const ok = lastroProcedimentoNaTx(tx, cid, atual.characterId,
+              d.procedureRequestId, dominando.keywords);
+            if (!ok) throw Object.assign(new Error("lastro_invalido"), { status: 409, codigo: "lastro_invalido" });
+          } else if (d.forcarMestre === true) {
+            if (!d.motivo?.trim()) {
+              throw Object.assign(new Error("lastro_sem_motivo"), { status: 400, codigo: "lastro_sem_motivo" });
+            }
+            overrideMotivo = d.motivo;
+          } else {
+            throw Object.assign(new Error("lastro_obrigatorio"), { status: 409, codigo: "lastro_obrigatorio" });
+          }
+        }
         tx.update(civilRecords).set({ ...depois, updatedAt: agora })
           .where(eq(civilRecords.id, atual.id)).run();
         // Promoção formal pendente→validado emite marcador de domínio
@@ -218,10 +339,20 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
           // antes carrega dadosRestritos para o diff do evento; a trilha
           // é visível integral só ao mestre — não-mestre recebe projeção
           // mínima {id,acao,createdAt}.
-          antes: { ...civilPublico(atual), dadosRestritos: atual.dadosRestritos }, depois,
+          antes: { ...civilPublico(atual), dadosRestritos: atual.dadosRestritos },
+          // Override L2 declarado na trilha: motivo do forcarMestre
+          // fica em depois.lastroOverride (contrato §3.2).
+          depois: overrideMotivo && dominando
+            ? { ...depois, lastroOverride: { motivo: overrideMotivo, campo: dominando.campo } }
+            : depois,
           situacaoRegistro: { antes: atual.situacao, depois: depois.situacao },
           camposRestritosAlterados: d.dadosRestritos !== undefined,
         });
+        if (overrideMotivo) {
+          auditNaTx(tx, req.usuario!.id, cid, "civil.alterar_override_lasttro",
+            { registroId: atual.id, characterId: atual.characterId,
+              campo: dominando?.campo ?? null, motivo: overrideMotivo });
+        }
       } else {
         // titular: allowlist estrita — dadosRestritos + nomeSocial apenas
         const b = civilPatchTitularSchema.safeParse(req.body);
@@ -251,6 +382,8 @@ civilRouter.patch("/:id", requirePapel("mestre", "jogador"), (req, res) => {
     });
   } catch (e) {
     const s = (e as { status?: number }).status;
+    const cod = (e as { codigo?: string }).codigo;
+    if (cod) return erro(res, s ?? 409, cod);
     if (s === 400) return erro(res, 400, "dados_invalidos");
     if (s === 404) return erro(res, 404, "registro_inexistente");
     throw e;

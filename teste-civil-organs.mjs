@@ -88,8 +88,9 @@ try {
   t("titular só alterou campos permitidos (nomeCivil intacto)", r.json.registro.nomeCivil === "Auto Declarado" && r.json.registro.nomeSocial === "D2 Social" && r.json.registro.estadoCivil === null, JSON.stringify(r.json.registro).slice(0, 200));
   r = await R("PATCH", `/civil/${civilId}`, { cookie: j2.cookie, body: { dadosRestritos: { hack: true } } });
   t("não-titular PATCH civil alheio → 404", r.status === 404, String(r.status));
-  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { estadoCivil: "casado", situacao: "ativo" } });
-  t("mestre PATCH campos formais", r.status === 200);
+  // P2 L2: diff em campo sensível exige lastro — forcarMestre+motivo.
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { estadoCivil: "casado", situacao: "ativo", forcarMestre: true, motivo: "retificacao de estado civil" } });
+  t("mestre PATCH campos formais", r.status === 200, JSON.stringify(r.json));
 
   // busca pública não vaza dados restritos
   r = await R("GET", "/civil?q=Cidadao", { cookie: j2.cookie });
@@ -116,7 +117,7 @@ try {
   // PATCH exercita o mesmo validador sem colidir na unicidade
   r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { dataNascimento: "2023-02-29" } });
   t("PATCH dataNascimento 2023-02-29 (não-bissexto) → 400", r.status === 400, `${r.status} ${JSON.stringify(r.json)}`);
-  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { dataNascimento: "2024-02-29" } });
+  r = await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { dataNascimento: "2024-02-29", forcarMestre: true, motivo: "correcao de registro" } });
   t("PATCH dataNascimento 2024-02-29 (bissexto) → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json)}`);
 
   // P2: paginação /civil — keyset id + limite + cursor inválido + LIKE escapado
@@ -689,7 +690,7 @@ try {
   t("snapshot criado", snap.status === 201 && !!snap.json?.id, JSON.stringify(snap.json).slice(0, 120));
   // mutação civil pós-snapshot: se o domínio fosse parte do pacote,
   // o restore reverteria; preservado ⇒ valor mutado permanece.
-  await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { nacionalidade: "Valduvia" } });
+  await R("PATCH", `/civil/${civilId}`, { cookie: cookieMestre, body: { nacionalidade: "Valduvia", forcarMestre: true, motivo: "retificacao" } });
   let rest = await R("POST", `/snapshots/${snap.json.id}/restaurar`, { cookie: cookieMestre, body: { confirmacao: "RESTAURAR" } });
   t("restore executado", rest.status === 200, JSON.stringify(rest.json).slice(0, 160));
   r = await R("GET", `/civil/personagens/${charJ1}`, { cookie: cookieMestre });

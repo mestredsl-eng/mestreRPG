@@ -1749,6 +1749,42 @@ export const travelRequests = sqliteTable("travel_requests", {
     .where(sql`teste_conducao_id IS NOT NULL`),
 ]);
 
+// ---------- P2 civil/território/imóveis (1.1.3, GO Dono 7333984114, contrato TG 7333843506, migration 0073) ----------
+// Imóvel: registro público territorial, titularidade XOR personagem/empresa,
+// locação manual (sem recorrência automática nesta fatia). Pagamento de
+// compra/aluguel NÃO acopla — perna money_transactions kind='imovel_*' à parte.
+export const properties = sqliteTable("properties", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  // Refs FRACAS validadas na aplicação (mesma campanha; place/território
+  // existente, place arquivado rejeita) — SEM FK física, lição 0071/restore DAG.
+  territoryId: text("territory_id"),
+  worldPlaceId: text("world_place_id"),
+  tipo: text("tipo").notNull(), // casa|apartamento|terreno|comercial|rural|outro
+  descricao: text("descricao"),
+  enderecoLivre: text("endereco_livre"),
+  valorCents: integer("valor_cents"), // mercado; NULL = não declarado
+  // Titular: exatamente um de characterId/companyId (CHECK no DDL).
+  characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
+  companyId: text("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  occupantCharacterId: text("occupant_character_id").references(() => characters.id, { onDelete: "set null" }),
+  aluguelCents: integer("aluguel_cents"),
+  aluguelPeriodicidade: text("aluguel_periodicidade"), // mensal|semanal|anual|unico — NULL sem locação
+  // disponivel|ocupado|alugado — 'ocupado' inalcançável nesta fatia
+  // (sem rota de morador; occupant só é locatário).
+  status: text("status").notNull().default("disponivel"),
+  requestId: text("request_id"), // idempotência (com payloadHash)
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("properties_titular_unico", sql`(character_id IS NOT NULL) + (company_id IS NOT NULL) = 1`),
+  uniqueIndex("properties_idem_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  index("properties_campaign_idx").on(t.campaignId, t.status),
+  index("properties_territory_idx").on(t.campaignId, t.territoryId),
+]);
+
 // ---------- F6 fiscal público (1.1.3, GO Dono 7323345937, migration 0071) ----------
 // Erário por território + tributos + cobranças + orçamento + competência.
 // Zero ledger paralelo: toda movimentação é perna em money_transactions.

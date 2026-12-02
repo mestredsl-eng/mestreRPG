@@ -281,6 +281,13 @@ const decidirSchema = z.object({
   decisao: z.enum(["deferido", "indeferido"]),
   resultado: z.unknown().optional(),
   motivo: z.string().max(2000).optional(),
+}).superRefine((d, ctx) => {
+  // P2 L3 (adjudicação TG 7329260571, contrato 7333843506 §4):
+  // indeferimento SEM motivo é anti-transparência — obrigatório.
+  if (d.decisao === "indeferido" && !d.motivo?.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["motivo"],
+      message: "motivo_obrigatorio_indeferido" });
+  }
 });
 const motivoSchema = z.object({ motivo: z.string().min(1).max(2000) });
 const recursoSchema = z.object({ motivo: z.string().min(1).max(2000) });

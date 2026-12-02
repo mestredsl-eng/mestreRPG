@@ -43,7 +43,11 @@ export type AcaoEventoCivil =
   // F6 fiscal (#411): SOMENTE gestão — fiscal.cobranca_* nunca emite
   // evento civil (adjudicação TG 7323963279 §3, F19).
   | "fiscal.tributo_criar" | "fiscal.orcamento_criar" | "fiscal.orcamento_encerrar"
-  | "fiscal.competencia_alterar" | "fiscal.despesa" | "fiscal.despesa_estornar";
+  | "fiscal.competencia_alterar" | "fiscal.despesa" | "fiscal.despesa_estornar"
+  // P2 (#411, contrato TG 7333843506): registro imobiliário é público
+  // por natureza (cartório) — todos os 4 verbos na allowlist do
+  // classificador; verbo novo cai fail-closed 'restrita'.
+  | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -54,7 +58,7 @@ export function registrarEventoCivil(
     characterId?: string | null;
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
-      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa";
+      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
@@ -230,9 +234,14 @@ export function civilPublico(r: typeof civilRecords.$inferSelect) {
   };
 }
 
-/** Visão completa — titular do personagem ou mestre. */
-export function civilCompleto(r: typeof civilRecords.$inferSelect) {
-  return { ...civilPublico(r), dadosRestritos: r.dadosRestritos ?? {} };
+/** Visão completa — dadosRestritos FILTRADO por papel (P2 L4,
+ *  contrato 7333843506 §4): 'mestre' vê tudo; 'titular' vê só campos
+ *  classe titular; 'outro' só classe publico (hoje nenhum). */
+export function civilCompleto(
+  r: typeof civilRecords.$inferSelect,
+  papel: "mestre" | "titular" | "outro" = "titular",
+) {
+  return { ...civilPublico(r), dadosRestritos: dadosRestritosPara(r.dadosRestritos, papel) };
 }
 
 // ---------- Nome público canônico + snapshots de domínio (P2, TG 7260852877) ----------
@@ -306,6 +315,74 @@ function dataNascimentoValida(d: string): boolean {
 }
 const dataNascimentoSchema = z.string().refine(dataNascimentoValida, "data de nascimento inválida");
 
+// ---------- dadosRestritos tipado + classificado (P2 L4, contrato TG 7333843506 §4) ----------
+// Subcampos conhecidos com shape; 'outros' é o único livre. Chaves
+// desconhecidas são PRESERVADAS na escrita (looseObject) e caem na
+// classificação fail-closed 'mestre' na leitura — nunca descartadas
+// silenciosamente nem expostas por acidente.
+// endereco/documento/filiacao aceitam objeto tipado OU string livre —
+// registros legados e fixtures antigas gravam texto corrido; a
+// classificação é por CHAVE, não pelo shape do valor.
+const textoOuObjeto = (campos: Record<string, z.ZodTypeAny>) =>
+  z.union([z.looseObject(campos), z.string().max(2000)]);
+const dadosRestritosSchema = z.looseObject({
+  endereco: textoOuObjeto({
+    logradouro: z.string().max(200).optional(),
+    numero: z.string().max(40).optional(),
+    bairro: z.string().max(120).optional(),
+    cidade: z.string().max(120).optional(),
+    uf: z.string().max(2).optional(),
+    cep: z.string().max(12).optional(),
+  }).optional(),
+  documento: textoOuObjeto({
+    tipo: z.string().max(40).optional(),
+    numero: z.string().max(60).optional(),
+    orgaoEmissor: z.string().max(120).optional(),
+  }).optional(),
+  filiacao: textoOuObjeto({
+    mae: z.string().max(160).optional(),
+    pai: z.string().max(160).optional(),
+    responsavel: z.string().max(160).optional(),
+  }).optional(),
+  observacoesMestre: z.string().max(2000).optional(),
+  outros: z.record(z.string(), z.unknown()).optional(),
+});
+
+/** Classificação por campo (contrato §4): endereco|documento|filiacao
+ *  → 'titular'; observacoesMestre|outros → 'mestre'; qualquer chave
+ *  desconhecida → 'mestre' (fail-closed, mesmo padrão timeline). */
+const DADOS_RESTRITOS_CLASSE: Record<string, "publico" | "titular" | "mestre"> = {
+  endereco: "titular", documento: "titular", filiacao: "titular",
+  observacoesMestre: "mestre", outros: "mestre",
+};
+function classeDadosRestritos(campo: string): "publico" | "titular" | "mestre" {
+  return DADOS_RESTRITOS_CLASSE[campo] ?? "mestre";
+}
+
+/** Projeção de dadosRestritos por papel — 'mestre' vê tudo;
+ *  'titular' vê campos classe 'titular' (+ 'publico' se existir);
+ *  qualquer outro papel vê só 'publico' (hoje nenhum campo). */
+export function dadosRestritosPara(
+  dados: unknown, papel: "mestre" | "titular" | "outro",
+): Record<string, unknown> {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(dados as Record<string, unknown>)) {
+    const c = classeDadosRestritos(k);
+    if (papel === "mestre" || c === papel || c === "publico") out[k] = v;
+  }
+  return out;
+}
+
+/** Normalização canônica do contrato §3.1/L5: NFKD → minúsculas →
+ *  remove diacríticos → remove tudo que não é [a-z0-9]. Compartilhada
+ *  pelo gate L2 (tipo↔ato), possivelDuplicata e futuras comparações. */
+export function normalizarTexto(s: string): string {
+  return s.normalize("NFKD").toLowerCase()
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "")
+}
+
 export const civilCreateSchema = z.object({
   characterId: z.string().min(1),
   nomeCivil: z.string().min(1).max(200),
@@ -315,19 +392,26 @@ export const civilCreateSchema = z.object({
   genero: z.string().max(50).nullish(),
   estadoCivil: z.string().max(50).nullish(),
   nacionalidade: z.string().max(100).nullish(),
-  dadosRestritos: z.record(z.string(), z.unknown()).optional(),
+  dadosRestritos: dadosRestritosSchema.optional(),
   situacao: z.enum(["ativo", "falecido", "registro_pendente"]).optional(),
 });
 
-/** PATCH do mestre — qualquer campo civil. */
-export const civilPatchMestreSchema = civilCreateSchema.partial().omit({ characterId: true });
+/** PATCH do mestre — qualquer campo civil + lastro L2 (P2, contrato
+ *  7333843506 §3): procedureRequestId de pedido deferido de tipo
+ *  correspondente OU forcarMestre+motivo para campos sensíveis. */
+export const civilPatchMestreSchema = civilCreateSchema.partial().omit({ characterId: true })
+  .extend({
+    procedureRequestId: z.string().min(1).optional(),
+    forcarMestre: z.boolean().optional(),
+    motivo: z.string().max(2000).optional(),
+  });
 
 /** PATCH do titular — SOMENTE dados restritos próprios + nome social
  *  (DP-civil: campos formais são documento institucional, não auto-
  *  declaração). */
 export const civilPatchTitularSchema = z.object({
   nomeSocial: z.string().max(200).nullish(),
-  dadosRestritos: z.record(z.string(), z.unknown()).optional(),
+  dadosRestritos: dadosRestritosSchema.optional(),
 });
 
 export const territorioCreateSchema = z.object({
