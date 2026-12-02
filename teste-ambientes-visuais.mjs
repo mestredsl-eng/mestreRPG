@@ -1,5 +1,6 @@
 // Testes do catálogo de fotografias e da associação visual de lugares.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   AMBIENTES_CAMPANHA,
   AMBIENTES_LUGARES,
@@ -56,4 +57,20 @@ assert.equal(
   "tipo sem correspondência não deve receber imagem arbitrária",
 );
 
-console.log(`OK — ${catalogo.length} ambientes, ${new Set(catalogo.flatMap((x) => x.tiposLugar)).size} tipos associados e ${casos.length} casos de resolução`);
+// A vitrine real da Internet também precisa consumir o catálogo visual.
+const internetUi = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const estilosUi = readFileSync(new URL("./site/src/estilos.css", import.meta.url), "utf8");
+assert.match(internetUi, /ambienteParaLugar\(\[l\.category \?\? "", l\.name\], l\.id\)/,
+  "cartões de lojas devem resolver ambiente pela categoria/nome e ID estável");
+assert.match(internetUi, /className="loja-miniatura"/,
+  "cartões devem renderizar a miniatura do estabelecimento");
+assert.match(internetUi, /loading="lazy"/,
+  "miniaturas devem carregar sob demanda");
+assert.match(internetUi, /onError=\{\(event\) => \{ event\.currentTarget\.style\.display = "none"; \}\}/,
+  "falha de imagem remota deve esconder a miniatura sem quebrar o cartão");
+assert.match(estilosUi, /\.loja-miniatura\s*\{[^}]*width:\s*104px/s,
+  "miniatura precisa de dimensão desktop explícita");
+assert.match(estilosUi, /@media \(max-width: 700px\)\s*\{\s*\.loja-cabecalho/s,
+  "miniatura precisa de ajuste responsivo para celular");
+
+console.log(`OK — ${catalogo.length} ambientes, ${new Set(catalogo.flatMap((x) => x.tiposLugar)).size} tipos associados, ${casos.length} casos de resolução e miniaturas reais na vitrine`);
