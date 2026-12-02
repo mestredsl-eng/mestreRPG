@@ -54,7 +54,10 @@ export type AcaoEventoCivil =
   // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
   // perda de estoque por validade e exceção de horário — fatos
   // comerciais públicos por allowlist no classificador.
-  | "comercio.estoque_perdido" | "comercio.horario_excecao";
+  | "comercio.estoque_perdido" | "comercio.horario_excecao"
+  // J1 (#286): pedido de balcão atendido por funcionário NPC —
+  // observável publicamente (quem atendeu é fato do estabelecimento).
+  | "comercio.pedido_atendido_npc";
 
 export function registrarEventoCivil(
   tx: Tx,

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "53e6a69d-929a-4703-9dce-2facb3bf938a",
+  "id": "437fe8dc-8e56-47bb-aaf1-f88307fc95e2",
   "prevId": "49c81e19-4e5f-4aee-ba45-31933eea8b1e",
   "tables": {
     "admin_principal": {
@@ -320,284 +320,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "bookings": {
-      "name": "bookings",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "payload_hash": {
-          "name": "payload_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "resource_type": {
-          "name": "resource_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "resource_id": {
-          "name": "resource_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "resource_label": {
-          "name": "resource_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "customer_type": {
-          "name": "customer_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "nome_convidado": {
-          "name": "nome_convidado",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "vagas": {
-          "name": "vagas",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        },
-        "capacidade": {
-          "name": "capacidade",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "start_mundo_ms": {
-          "name": "start_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "end_mundo_ms": {
-          "name": "end_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'aberta'"
-        },
-        "preco_centavos": {
-          "name": "preco_centavos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "sinal_centavos": {
-          "name": "sinal_centavos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "conta_destino_id": {
-          "name": "conta_destino_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "conta_pagadora_id": {
-          "name": "conta_pagadora_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "pago_centavos": {
-          "name": "pago_centavos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "politica_cancelamento": {
-          "name": "politica_cancelamento",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "dados_restritos": {
-          "name": "dados_restritos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "dados": {
-          "name": "dados",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "atendente_id": {
-          "name": "atendente_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "bookings_request_idx": {
-          "name": "bookings_request_idx",
-          "columns": [
-            "campaign_id",
-            "request_id"
-          ],
-          "isUnique": true,
-          "where": "request_id IS NOT NULL"
-        },
-        "bookings_recurso_idx": {
-          "name": "bookings_recurso_idx",
-          "columns": [
-            "campaign_id",
-            "resource_type",
-            "resource_id",
-            "status"
-          ],
-          "isUnique": false
-        },
-        "bookings_cliente_idx": {
-          "name": "bookings_cliente_idx",
-          "columns": [
-            "campaign_id",
-            "customer_type",
-            "customer_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "bookings_campaign_id_campaigns_id_fk": {
-          "name": "bookings_campaign_id_campaigns_id_fk",
-          "tableFrom": "bookings",
-          "tableTo": "campaigns",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "bookings_conta_destino_id_financial_accounts_id_fk": {
-          "name": "bookings_conta_destino_id_financial_accounts_id_fk",
-          "tableFrom": "bookings",
-          "tableTo": "financial_accounts",
-          "columnsFrom": [
-            "conta_destino_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "bookings_conta_pagadora_id_financial_accounts_id_fk": {
-          "name": "bookings_conta_pagadora_id_financial_accounts_id_fk",
-          "tableFrom": "bookings",
-          "tableTo": "financial_accounts",
-          "columnsFrom": [
-            "conta_pagadora_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "bookings_atendente_id_employments_id_fk": {
-          "name": "bookings_atendente_id_employments_id_fk",
-          "tableFrom": "bookings",
-          "tableTo": "employments",
-          "columnsFrom": [
-            "atendente_id"
           ],
           "columnsTo": [
             "id"
@@ -11564,6 +11286,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "attendant_kind": {
+          "name": "attendant_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "attendant_employment_id": {
+          "name": "attendant_employment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "items": {
           "name": "items",
           "type": "text",
@@ -11702,6 +11438,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "shop_orders_attendant_employment_id_employments_id_fk": {
+          "name": "shop_orders_attendant_employment_id_employments_id_fk",
+          "tableFrom": "shop_orders",
+          "tableTo": "employments",
+          "columnsFrom": [
+            "attendant_employment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
