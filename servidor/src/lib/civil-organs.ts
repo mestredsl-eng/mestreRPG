@@ -51,6 +51,9 @@ export type AcaoEventoCivil =
   // F1 (#286): cancelamento de reserva é ato civil auditável — evento
   // público (quem cancelou o quê é dado do recurso, não sigilo).
   | "reserva.cancelada"
+  // B+C (#286): receita criada e conclusão de produção são fatos
+  // públicos do mundo (quem produziu o quê é dado da campanha).
+  | "producao.receita_criada" | "producao.concluida"
   // I1 (#286, contrato-i1 + adjudicação): status de utilidade pública
   // (interrupção/manutenção afeta todos) — motivo público vai em
   // depois.motivo; motivo_restrito em depois.data (nunca projetado).
@@ -73,7 +76,7 @@ export function registrarEventoCivil(
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
-      | "booking" | "territory_utility" | "shop" | "shop_offer" | "shop_order";
+      | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
