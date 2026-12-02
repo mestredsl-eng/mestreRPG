@@ -334,7 +334,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Emanuel Pedro",
     pagina: "https://www.pexels.com/photo/charming-urban-residential-facade-in-sao-paulo-34105082/",
-    tiposLugar: ["casa","residencia","residencial","sobrado","moradia","imovel","imovel_residencial","moradia_unifamiliar"],
+    tiposLugar: ["casa","residencia","residencial","sobrado","moradia","imovel","imovel_residencial","moradia_unifamiliar", "casa_residencial"],
   },
   {
     id: "apartamentos-rua-moderna",
@@ -343,7 +343,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Mahmoud Zakariya",
     pagina: "https://www.pexels.com/photo/modern-residential-street-with-apartment-buildings-34819643/",
-    tiposLugar: ["apartamento","apartamentos","condominio","condominio_residencial","edificio_residencial","predio_residencial","conjunto_habitacional","bairro_residencial","residencial_vertical"],
+    tiposLugar: ["apartamento","apartamentos","condominio","condominio_residencial","edificio_residencial","predio_residencial","conjunto_habitacional","bairro_residencial","residencial_vertical", "apartamento_residencial"],
   },
   {
     id: "posto-combustivel-noite",
@@ -618,19 +618,26 @@ export function ambienteParaLugar(tipos: readonly string[], referencia = ""): Am
     .replace(/^_+|_+$/g, "");
   // Tipos cadastrados podem vir como "casa residencial" ou "oficina mecânica";
   // compare também cada palavra para não perder a imagem por uma variação de escrita.
+  const entradas = tipos.map(normalizarTipo).filter(Boolean);
   const procurados = new Set(
-    tipos.flatMap((tipo) => {
-      const normalizado = normalizarTipo(tipo);
-      return [normalizado, ...normalizado.split("_")].filter((parte) => parte.length >= 3);
-    }),
+    entradas.flatMap((normalizado) =>
+      [normalizado, ...normalizado.split("_")].filter((parte) => parte.length >= 3)
+    ),
   );
-  const candidatos = CATALOGO_AMBIENTES_LUGARES.filter((ambiente) =>
-    ambiente.tiposLugar?.some((tipo) => {
-      const normalizado = normalizarTipo(tipo);
-      return procurados.has(normalizado) || normalizado.split("_").some((parte) => procurados.has(parte));
-    })
+  // Correspondência exata sempre vence a aproximação por palavras.
+  // Assim "casa residencial" não cai aleatoriamente numa foto genérica de bairro.
+  const exatos = CATALOGO_AMBIENTES_LUGARES.filter((ambiente) =>
+    ambiente.tiposLugar?.some((tipo) => entradas.includes(normalizarTipo(tipo)))
   );
+  const candidatos = exatos.length
+    ? exatos
+    : CATALOGO_AMBIENTES_LUGARES.filter((ambiente) =>
+        ambiente.tiposLugar?.some((tipo) => {
+          const normalizado = normalizarTipo(tipo);
+          return normalizado.split("_").some((parte) => procurados.has(parte));
+        })
+      );
   if (!candidatos.length) return null;
-  const chave = referencia + "|" + [...procurados].sort().join(",");
+  const chave = referencia + "|" + [...entradas].sort().join(",");
   return candidatos[hashAmbiente(chave) % candidatos.length]!;
 }
