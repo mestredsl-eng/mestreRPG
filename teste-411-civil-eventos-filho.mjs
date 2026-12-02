@@ -37,7 +37,7 @@ try {
 
   // eventos civis para charA e charB (mesmo titular j1)
   await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charA, nomeCivil: "Alfa" } });
-  await R("PATCH", `/civil/${(await R("GET", `/civil/personagens/${charA}`, { cookie: cookieMestre })).json.registro.id}`, { cookie: cookieMestre, body: { nacionalidade: "Valduvia" } });
+  await R("PATCH", `/civil/${(await R("GET", `/civil/personagens/${charA}`, { cookie: cookieMestre })).json.registro.id}`, { cookie: cookieMestre, body: { nacionalidade: "Valduvia", forcarMestre: true, motivo: "fixture eventos" } });
   await R("POST", "/civil", { cookie: cookieMestre, body: { characterId: charB, nomeCivil: "Beta" } });
   await R("POST", "/civil", { cookie: j1.cookie, body: { characterId: charA, nomeCivil: "Auto Alfa" } }).catch(() => null);
   // órgão + vínculo p/ testar AND
