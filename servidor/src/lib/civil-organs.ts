@@ -69,7 +69,14 @@ export type AcaoEventoCivil =
   | "comercio.estoque_perdido" | "comercio.horario_excecao"
   // J1 (#286): pedido de balcão atendido por funcionário NPC —
   // observável publicamente (quem atendeu é fato do estabelecimento).
-  | "comercio.pedido_atendido_npc";
+  | "comercio.pedido_atendido_npc"
+  // F9g-1 (#411, contrato TG 7357831709 §eventos): ciclo da corrida é
+  // fato público do mundo — DEPOIS sanitizado na rota (sem tarifa,
+  // comissão ou contas; valores só em audit_logs).
+  | "corrida.solicitada" | "corrida.aceita" | "corrida.a_caminho"
+  | "corrida.iniciada" | "corrida.concluida" | "corrida.cancelada"
+  | "corrida.disputada" | "corrida.expirada" | "corrida.no_show"
+  | "corrida.resolvida";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -82,7 +89,7 @@ export function registrarEventoCivil(
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
-      | "vehicle" | "vehicle_rental";
+      | "vehicle" | "vehicle_rental" | "ride_request";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

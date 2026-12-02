@@ -103,6 +103,16 @@ const PRODUCAO_EVENTOS_PUBLICOS = new Set([
 const INFRA_EVENTOS_PUBLICOS = new Set([
   "infraestrutura.utilidade_status",
 ]);
+/** F9g-1 (#411): ciclo da corrida é fato público do mundo (quem
+ *  pediu/aceitou é dado da campanha) — 'publica' por allowlist; a
+ *  projeção `depois` já sai sanitizada da rota (sem valores). Verbo
+ *  corrida.* novo → 'restrita' fail-closed. */
+const CORRIDA_EVENTOS_PUBLICOS = new Set([
+  "corrida.solicitada", "corrida.aceita", "corrida.a_caminho",
+  "corrida.iniciada", "corrida.concluida", "corrida.cancelada",
+  "corrida.disputada", "corrida.expirada", "corrida.no_show",
+  "corrida.resolvida",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -165,6 +175,11 @@ export function classificarEventoCivil(e: {
   // allowlist — verbo veiculo.* desconhecido → 'restrita'.
   if (e.acao.startsWith("veiculo.")) {
     return { statusCanonico: "confirmado", visibilidade: VEICULO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // F9g-1 corridas fail-closed: mesmos verbos do contrato são
+  // 'publica'; qualquer corrida.* futuro → 'restrita'.
+  if (e.acao.startsWith("corrida.")) {
+    return { statusCanonico: "confirmado", visibilidade: CORRIDA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

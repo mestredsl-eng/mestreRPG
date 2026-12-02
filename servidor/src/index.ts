@@ -48,6 +48,7 @@ import { navRouter } from "./routes/nav.js";
 import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
 import { bookingsRouter } from "./routes/bookings.js";
+import { corridasRouter } from "./routes/corridas.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -180,6 +181,7 @@ app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 // locação — migration 0073
 app.use("/api/campaigns/:campaignId/properties", propertiesRouter);
 app.use("/api/campaigns/:campaignId/bookings", bookingsRouter);
+app.use("/api/campaigns/:campaignId/corridas", corridasRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
