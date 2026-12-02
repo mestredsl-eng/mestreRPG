@@ -121,6 +121,14 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `loja-informatica` | Referência visual: loja de informática, computadores e eletrônicos | Andrei L | https://www.pexels.com/photo/modern-computer-store-interior-with-desks-31145467/ |
 | `torre-telecomunicacoes` | Referência visual: antenas e telefonia móvel | Ahsanjaya | https://www.pexels.com/photo/a-cell-tower-8719572/ |
 
+## Ativo de marca diegético — Marlboro
+
+- A imagem principal usada na faixa de patrocínio da Internet é uma foto de catálogo de uma embalagem Marlboro Red comercializada no Brasil, com advertência sanitária em português: https://imgprd.martinsatacado.com.br/catalogoimg/43100/01_43100_01.jpg?v=161220242814%3Bims%3D1000x
+- Página do catálogo de origem: https://www.martinsatacado.com.br/produto/cigarro-marlboro-red-box-10-unidades-marickdistribuidora_PM-103
+- A foto é servida remotamente pelo catálogo do Martins Atacado. O repositório não declara licença de redistribuição dessa fotografia; validar direitos/permissões antes de empacotar uma cópia local. A interface mantém o SVG local em `site/public/patrocinios/marlboro.svg` como reserva e esse arquivo pode ser substituído manualmente.
+- A referência é interna ao repositório e não aparece como crédito no jogo.
+
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
