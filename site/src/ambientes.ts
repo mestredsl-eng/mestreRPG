@@ -63,7 +63,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "eberhard grossgasteiger",
     pagina: "https://www.pexels.com/photo/misty-forest-of-tall-evergreen-trees-in-fog-37127518/",
-    tiposLugar: ["floresta","parque","zona_rural"],
+    tiposLugar: ["floresta","parque","praca","pracinha","jardim_publico","camping","zona_rural"],
   },
   {
     id: "catedral-noturna",
@@ -135,7 +135,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Sergio Fdez",
     pagina: "https://www.pexels.com/photo/abandoned-industrial-warehouse-with-debris-35584369/",
-    tiposLugar: ["galpao","armazem","industria","instalacao"]
+    tiposLugar: ["galpao","armazem","deposito","atacadista","centro_de_distribuicao","industria","instalacao","silo","cooperativa_agro","transportadora"]
   },
   {
     id: "corredor-escola",
@@ -153,7 +153,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "James Collington",
     pagina: "https://www.pexels.com/photo/fire-truck-in-station-garage-interior-shot-30697913/",
-    tiposLugar: ["bombeiros","defesa_civil","quartel","emergencia"]
+    tiposLugar: ["bombeiros","defesa_civil","quartel","emergencia","ambulancia","base_samu","unidade_de_resgate"]
   },
   {
     id: "garagem-estacionamento",
@@ -308,7 +308,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Quang Nguyen Vinh",
     pagina: "https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/",
-    tiposLugar: ["hotel","hospedagem","turismo","recepcao","comercio"]
+    tiposLugar: ["hotel","hospedagem","pousada","hostel","camping","turismo","recepcao","comercio"]
   },
   {
     id: "terminal-aeroporto",
@@ -361,7 +361,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Jae Park",
     pagina: "https://www.pexels.com/photo/mechanics-at-a-car-garage-15489247/",
-    tiposLugar: ["oficina","oficina_mecanica","mecanica","autopecas","centro_automotivo","reparacao_automotiva","garagem_mecanica","auto_center"],
+    tiposLugar: ["oficina","oficina_mecanica","mecanica","autopecas","borracharia","centro_automotivo","reparacao_automotiva","garagem_mecanica","auto_center","guincho","lava_rapido","lavagem_automotiva","eletroposto","locadora_de_veiculos"],
   },
   {
     id: "fazenda-trator-gado",
@@ -379,7 +379,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Bjorn Pierre",
     pagina: "https://www.pexels.com/photo/neon-motel-sign-glowing-at-night-35874862/",
-    tiposLugar: ["motel","motel_urbano","motel_de_estrada","hospedagem_transitoria"],
+    tiposLugar: ["motel","motel_urbano","motel_de_estrada","hospedagem_transitoria","casa_prostituicao","casa_de_prostituicao","prostibulo","bordel","entretenimento_adulto"],
   },
   {
     id: "bar-noturno",
@@ -488,6 +488,96 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     autor: "Simon R. Minshall",
     pagina: "https://www.pexels.com/photo/shipping-containers-at-port-dock-workers-prepare-for-loading-28438301/",
     tiposLugar: ["porto","porto_maritimo","terminal_portuario","cais","doca","terminal_de_cargas","container","logistica_portuaria","importacao","exportacao"],
+  },
+  {
+    id: "cinema-letreiro",
+    titulo: "Cinema de rua",
+    imagem: "https://images.pexels.com/photos/2927607/pexels-photo-2927607.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Darya Sannikova",
+    pagina: "https://www.pexels.com/photo/movie-title-2927607/",
+    tiposLugar: ["cinema","sala_de_cinema","cinema_de_rua","multiplex","sessao_de_cinema"],
+  },
+  {
+    id: "teatro-auditorio",
+    titulo: "Teatro e auditório",
+    imagem: "https://images.pexels.com/photos/32704160/pexels-photo-32704160.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Miff Ibra",
+    pagina: "https://www.pexels.com/photo/modern-theater-interior-with-seating-and-stage-32704160/",
+    tiposLugar: ["teatro","casa_de_shows","casa_de_espetaculos","auditorio","sala_de_eventos","centro_cultural","salao_de_eventos"],
+  },
+  {
+    id: "barbearia-salao",
+    titulo: "Barbearia e salão",
+    imagem: "https://images.pexels.com/photos/7518728/pexels-photo-7518728.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Pavel Danilyuk",
+    pagina: "https://www.pexels.com/photo/the-interior-of-a-barber-shop-7518728/",
+    tiposLugar: ["salao","salao_de_beleza","barbearia","cabeleireiro","estetica","manicure","servicos_pessoais"],
+  },
+  {
+    id: "lavanderia-self-service",
+    titulo: "Lavanderia self-service",
+    imagem: "https://images.pexels.com/photos/16674237/pexels-photo-16674237.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Joaquin Carfagna",
+    pagina: "https://www.pexels.com/photo/interior-of-laundromat-16674237/",
+    tiposLugar: ["lavanderia","lavanderia_self_service","lavanderia_industrial","lavagem_de_roupas","tinturaria"],
+  },
+  {
+    id: "escritorio-profissional",
+    titulo: "Escritório profissional",
+    imagem: "https://images.pexels.com/photos/8606292/pexels-photo-8606292.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Ryan Pilato",
+    pagina: "https://www.pexels.com/photo/modern-office-interior-8606292/",
+    tiposLugar: ["escritorio","escritorio_profissional","advocacia","contabilidade","consultoria","empresa","sede_de_empresa","imobiliaria","agencia_de_turismo","cartorio"],
+  },
+  {
+    id: "estufa-producao-rural",
+    titulo: "Estufa de produção agrícola",
+    imagem: "https://images.pexels.com/photos/15876332/pexels-photo-15876332.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jonathan Borba",
+    pagina: "https://www.pexels.com/photo/interior-of-a-vegetable-greenhouse-15876332/",
+    tiposLugar: ["plantacao","pomar","estufa","horta","horticultura","cultivo","agricultura_protegida","viveiro_de_mudas"],
+  },
+  {
+    id: "casino-sala-jogos",
+    titulo: "Salão de jogos",
+    imagem: "https://images.pexels.com/photos/7594358/pexels-photo-7594358.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Pavel Danilyuk",
+    pagina: "https://www.pexels.com/photo/a-group-of-people-sitting-at-a-gaming-table-7594358/",
+    tiposLugar: ["cassino","casino","casa_de_jogos","jogos_de_azar"],
+  },
+  {
+    id: "subestacao-energia",
+    titulo: "Subestação elétrica",
+    imagem: "https://images.pexels.com/photos/28912007/pexels-photo-28912007.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Michael Pointner",
+    pagina: "https://www.pexels.com/photo/high-voltage-transformers-at-austrian-power-plant-28912007/",
+    tiposLugar: ["subestacao","subestacao_eletrica","energia","usina","usina_eletrica","distribuidora_de_energia","transformador","rede_eletrica"],
+  },
+  {
+    id: "clinica-veterinaria",
+    titulo: "Clínica veterinária",
+    imagem: "https://images.pexels.com/photos/6816859/pexels-photo-6816859.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Gustavo Fring",
+    pagina: "https://www.pexels.com/photo/cat-at-the-veterinarian-6816859/",
+    tiposLugar: ["veterinaria","clinica_veterinaria","hospital_veterinario","pet_shop","loja_agropecuaria","atendimento_animal"],
+  },
+  {
+    id: "estudio-radio-tv",
+    titulo: "Estúdio de rádio e televisão",
+    imagem: "https://images.pexels.com/photos/14699396/pexels-photo-14699396.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Isaiah Ekele",
+    pagina: "https://www.pexels.com/photo/hand-on-a-broadcasting-mixer-14699396/",
+    tiposLugar: ["radio","radio_emissora","televisao","emissora_de_tv","estudio_de_radio","estudio_de_tv","radiodifusao","midia"],
   },
 ];
 
