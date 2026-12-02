@@ -11,10 +11,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, bookings, characters, companies, companyManagers, employments,
-  financialAccounts, memberships, placeTypes, properties, shops, worldPlaces,
+  financialAccounts, memberships, placeTypes, properties, shopManagers, shops, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
-import { requirePapel } from "../lib/permissoes.js";
+import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
@@ -128,6 +128,61 @@ function capacidadeRecursoNaTx(tx: Tx, campaignId: string, resourceType: string,
   return maxDeclarada > 0 ? maxDeclarada : 1;
 }
 
+/** Gate de titularidade (INTER P1 #475 / FILHO F1-6): quem não é
+ *  mestre só movimenta reserva própria — cliente titular
+ *  (personagem da própria membership / gestor da empresa cliente)
+ *  ou gestor do recurso (shop_manager da loja, company_manager da
+ *  empresa dona do lugar/imóvel). `generico` não tem dono → só
+ *  titular do cliente ou mestre. npc nunca tem titular de usuário. */
+function titularidadeReservaNaTx(
+  tx: Tx, campaignId: string, membership: MembershipInfo,
+  d: { resourceType: string; resourceId: string; customerType: string; customerId: string },
+): boolean {
+  if (membership.role === "mestre") return true;
+  const mid = membership.id;
+  // Titular do cliente.
+  if (d.customerType === "personagem" || d.customerType === "npc") {
+    const [ch] = tx.select({ membershipId: characters.membershipId }).from(characters)
+      .where(and(eq(characters.id, d.customerId), eq(characters.campaignId, campaignId))).limit(1).all();
+    if (ch?.membershipId === mid) return true;
+  } else {
+    const [gm] = tx.select({ id: companyManagers.id }).from(companyManagers)
+      .where(and(eq(companyManagers.companyId, d.customerId), eq(companyManagers.membershipId, mid))).limit(1).all();
+    if (gm) return true;
+  }
+  // Gestor do recurso.
+  const gestorEmpresa = (companyId: string | null | undefined): boolean => {
+    if (!companyId) return false;
+    return !!tx.select({ id: companyManagers.id }).from(companyManagers)
+      .where(and(eq(companyManagers.companyId, companyId), eq(companyManagers.membershipId, mid))).limit(1).all()[0];
+  };
+  const gestorShop = (shopId: string | null | undefined): boolean => {
+    if (!shopId) return false;
+    if (tx.select({ id: shopManagers.id }).from(shopManagers)
+      .where(and(eq(shopManagers.shopId, shopId), eq(shopManagers.membershipId, mid))).limit(1).all()[0]) return true;
+    const [s] = tx.select({ companyId: shops.companyId }).from(shops).where(eq(shops.id, shopId)).limit(1).all();
+    return gestorEmpresa(s?.companyId);
+  };
+  if (d.resourceType === "shop") return gestorShop(d.resourceId);
+  if (d.resourceType === "world_place") {
+    const [p] = tx.select({ shopId: worldPlaces.shopId }).from(worldPlaces)
+      .where(and(eq(worldPlaces.id, d.resourceId), eq(worldPlaces.campaignId, campaignId))).limit(1).all();
+    return gestorShop(p?.shopId);
+  }
+  if (d.resourceType === "property") {
+    const [p] = tx.select({ characterId: properties.characterId, companyId: properties.companyId })
+      .from(properties).where(and(eq(properties.id, d.resourceId), eq(properties.campaignId, campaignId))).limit(1).all();
+    if (!p) return false;
+    if (p.characterId) {
+      const [ch] = tx.select({ membershipId: characters.membershipId }).from(characters)
+        .where(eq(characters.id, p.characterId)).limit(1).all();
+      if (ch?.membershipId === mid) return true;
+    }
+    return gestorEmpresa(p.companyId);
+  }
+  return false; // generico: sem dono de recurso
+}
+
 /** Conta pagadora do cliente: explícita validada OU única conta do
  *  titular; múltiplas sem escolha → fail-closed (padrão fiscal T7). */
 function contaPagadoraNaTx(tx: Tx, campaignId: string, customerType: string, customerId: string, contaId?: string): ContaRow | "sem_conta" | "pagador_invalido" | "pagador_ambiguo" {
@@ -198,6 +253,14 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
           .where(and(eq(companies.id, d.customerId), eq(companies.campaignId, campaignId))).limit(1).all();
         if (!e) throw Object.assign(new Error("cliente_inexistente"), { status: 404 });
       }
+      // Titularidade ANTES de qualquer perna de ledger — jogador não
+      // movimenta reserva nem debita conta de terceiro (INTER P1).
+      if (!titularidadeReservaNaTx(tx, campaignId, membership!, {
+        resourceType: d.resourceType, resourceId: d.resourceId,
+        customerType: d.customerType, customerId: d.customerId,
+      })) {
+        throw Object.assign(new Error("sem_titularidade"), { status: 403 });
+      }
       if (d.contaDestinoId) {
         const [c] = tx.select({ id: financialAccounts.id }).from(financialAccounts)
           .where(and(eq(financialAccounts.id, d.contaDestinoId), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
@@ -264,6 +327,7 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
     const msg = (e as Error).message;
     if (s === 404) return erro(res, 404, msg);
     if (s === 400) return erro(res, 400, msg);
+    if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg === "divergente" ? "request_id_divergente" : msg);
     if (s === 422) return erro(res, 422, msg);
     throw e;
@@ -338,6 +402,12 @@ bookingsRouter.post("/:id/confirmar", requirePapel("mestre", "jogador"), async (
       const [bk] = tx.select().from(bookings)
         .where(and(eq(bookings.id, req.params.id), eq(bookings.campaignId, campaignId))).limit(1).all();
       if (!bk) throw Object.assign(new Error("reserva_inexistente"), { status: 404 });
+      if (!titularidadeReservaNaTx(tx, campaignId, req.membership!, {
+        resourceType: bk.resourceType, resourceId: bk.resourceId,
+        customerType: bk.customerType, customerId: bk.customerId,
+      })) {
+        throw Object.assign(new Error("sem_titularidade"), { status: 403 });
+      }
       if (bk.status === "confirmada" || bk.status === "em_curso") {
         return { replay: true, booking: bk, restante: Math.max(0, (bk.precoCentavos ?? 0) - bk.pagoCentavos) };
       }
@@ -371,6 +441,7 @@ bookingsRouter.post("/:id/confirmar", requirePapel("mestre", "jogador"), async (
     const s = (e as { status?: number }).status;
     const msg = (e as Error).message;
     if (s === 404) return erro(res, 404, msg);
+    if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg);
     if (s === 422) return erro(res, 422, msg);
     if (s === 400) return erro(res, 400, msg);
@@ -388,6 +459,12 @@ bookingsRouter.post("/:id/cancelar", requirePapel("mestre", "jogador"), async (r
       const [bk] = tx.select().from(bookings)
         .where(and(eq(bookings.id, req.params.id), eq(bookings.campaignId, campaignId))).limit(1).all();
       if (!bk) throw Object.assign(new Error("reserva_inexistente"), { status: 404 });
+      if (!titularidadeReservaNaTx(tx, campaignId, req.membership!, {
+        resourceType: bk.resourceType, resourceId: bk.resourceId,
+        customerType: bk.customerType, customerId: bk.customerId,
+      })) {
+        throw Object.assign(new Error("sem_titularidade"), { status: 403 });
+      }
       if (bk.status === "cancelada") return { replay: true, booking: bk, reembolso: 0 };
       if (!["aberta", "confirmada"].includes(bk.status)) {
         throw Object.assign(new Error("status_invalido"), { status: 409 });
@@ -429,6 +506,7 @@ bookingsRouter.post("/:id/cancelar", requirePapel("mestre", "jogador"), async (r
     const s = (e as { status?: number }).status;
     const msg = (e as Error).message;
     if (s === 404) return erro(res, 404, msg);
+    if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg);
     throw e;
   }
