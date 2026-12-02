@@ -2651,12 +2651,19 @@ textarea:focus-visible,
   padding: 6px 4px; border-radius: 6px;
 }
 .territorio-no:hover { background: var(--horror-superficie-elevada, #211b26); }
+.territorio-miniatura {
+  display: block; flex: 0 0 58px; width: 58px; height: 42px;
+  object-fit: cover; border-radius: 8px;
+  border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
+  background: var(--horror-superficie, #1b1720);
+}
 .territorio-vazio { display: inline-block; width: 2rem; }
 .territorio-nome { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .territorio-acoes { display: inline-flex; gap: 4px; flex: 0 0 auto; }
 @media (max-width: 700px) {
   .territorio-acoes { flex-wrap: wrap; }
   .territorio-no { flex-wrap: wrap; }
+  .territorio-miniatura { flex-basis: 48px; width: 48px; height: 36px; }
 }
 
 /* ---- #132 UX-2: índice da ficha no mobile ----
