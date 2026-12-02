@@ -439,14 +439,24 @@ export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
 export function ambienteParaLugar(tipos: readonly string[], referencia = ""): AmbienteVisual | null {
   const normalizarTipo = (tipo: string) => tipo
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  const procurados = new Set(tipos.map(normalizarTipo).filter(Boolean));
+  // Tipos cadastrados podem vir como "casa residencial" ou "oficina mecânica";
+  // compare também cada palavra para não perder a imagem por uma variação de escrita.
+  const procurados = new Set(
+    tipos.flatMap((tipo) => {
+      const normalizado = normalizarTipo(tipo);
+      return [normalizado, ...normalizado.split("_")].filter((parte) => parte.length >= 3);
+    }),
+  );
   const candidatos = CATALOGO_AMBIENTES_LUGARES.filter((ambiente) =>
-    ambiente.tiposLugar?.some((tipo) => procurados.has(normalizarTipo(tipo)))
+    ambiente.tiposLugar?.some((tipo) => {
+      const normalizado = normalizarTipo(tipo);
+      return procurados.has(normalizado) || normalizado.split("_").some((parte) => procurados.has(parte));
+    })
   );
   if (!candidatos.length) return null;
   const chave = referencia + "|" + [...procurados].sort().join(",");
