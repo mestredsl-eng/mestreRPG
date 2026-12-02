@@ -5,11 +5,11 @@
 // Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
-  characters, files, memberships, placeTypes, publicOrgans, shops, territories,
+  characters, files, memberships, placeTypes, publicOrgans, shops, territories, territoryUtilities,
   tests, travelRequests, vehicles, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -283,6 +283,55 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   if (mestre) return res.json({ lugar: lugarMestre(lugar) });
   const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
   res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false)) });
+});
+
+/** GET /lugares/:id/servicos (I1 #286): composição declarada × status
+ *  de território. `data.servicos` do lugar declara os tipos; cada um
+ *  resolve pela cadeia de territórios (self → ancestrais) no registro
+ *  mais próximo COM linha; ausência total = 'inexistente' (fail-closed).
+ *  Leitura por qualquer membro — status de utilidade é fato público. */
+navRouter.get("/lugares/:id/servicos", requirePapel(...LEITURA), async (req, res) => {
+  const cid = campanhaId(req);
+  const lugar = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
+  if (!lugar) return erro(res, 404, "lugar_inexistente");
+  if (!isMestre(req) && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
+  const dados = (lugar.data ?? {}) as Record<string, unknown>;
+  const declarados = Array.isArray(dados.servicos)
+    ? [...new Set(dados.servicos.filter((s): s is string => typeof s === "string"))]
+    : [];
+  // Cadeia territorial: self → pai → ... (teto defensivo 50 níveis).
+  const cadeia: string[] = [];
+  let cursor: string | null = lugar.territoryId ?? null;
+  const visitados = new Set<string>();
+  while (cursor && !visitados.has(cursor) && cadeia.length < 50) {
+    visitados.add(cursor);
+    cadeia.push(cursor);
+    const t = await db.select({ parentId: territories.parentId }).from(territories)
+      .where(and(eq(territories.id, cursor), eq(territories.campaignId, cid))).get();
+    cursor = t?.parentId ?? null;
+  }
+  const utils = cadeia.length
+    ? await db.select().from(territoryUtilities)
+        .where(and(eq(territoryUtilities.campaignId, cid),
+          inArray(territoryUtilities.territoryId, cadeia)))
+        .all()
+    : [];
+  const porTerritorioTipo = new Map(utils.map((u) => [`${u.territoryId}|${u.tipo}`, u]));
+  const servicos = declarados.map((tipo) => {
+    for (const tid of cadeia) {
+      const u = porTerritorioTipo.get(`${tid}|${tipo}`);
+      if (u) {
+        return {
+          tipo, status: u.status, origem: tid === lugar.territoryId ? "territorio" : "ancestral",
+          territoryId: tid, gerenciadoPor: u.gerenciadoPor, cobrancaAtiva: u.cobrancaAtiva,
+          motivo: u.motivo, fimPrevistoMundoMs: u.fimPrevistoMundoMs,
+        };
+      }
+    }
+    return { tipo, status: "inexistente", origem: null, territoryId: null };
+  });
+  res.json({ servicos });
 });
 
 navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {

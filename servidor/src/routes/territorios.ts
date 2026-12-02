@@ -2,12 +2,15 @@
 // hierárquicas por parentId. Mundo da campanha — escrita só mestre;
 // leitura por qualquer membro ativo (diretório).
 import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { characters, publicOrgans, territories } from "../db/schema.js";
+import { auditLogs, characters, companies, fiscalTributos, memberships, orgMembers, publicOrgans, territoryUtilities, territories } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { orgaoSnapshot, registrarEventoCivil, territorioCreateSchema, territorioPatchSchema, territorioSnapshot } from "../lib/civil-organs.js";
+import { mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
 export const territoriosRouter = Router({ mergeParams: true });
@@ -237,4 +240,257 @@ territoriosRouter.delete("/:id", requirePapel("mestre"), (req, res) => {
     throw e;
   }
   res.json({ ok: true });
+});
+
+// ------------------------------------------------------------------
+// I1 (#286, contrato-i1 + adjudicação): utilidades de território.
+// Escrita SÓ no território dono do registro (upsert por território+tipo);
+// hierarquia é de leitura — a composição herda do ancestral mais próximo
+// COM registro e ausência = 'inexistente' (fail-closed). Autorização de
+// escrita: mestre sempre; gerenciado_por='publico' aceita membro com
+// vínculo ativo + mandato vigente no órgão (F5b — mandato vencido nega);
+// 'empresa' é escrita de mestre nesta fatia (gestão de empresa fora do
+// corte). requestId+payloadHash: replay idêntico devolve o atual;
+// divergente → 409. Status só muda via /status com motivo público
+// obrigatório; motivo_restrito vai em depois.data (nunca público).
+// ------------------------------------------------------------------
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type UtilRow = typeof territoryUtilities.$inferSelect;
+
+const UTIL_TIPOS = ["energia", "agua", "esgoto", "residuos", "telecom", "iluminacao"] as const;
+const UTIL_STATUS = ["operante", "manutencao", "interrompido"] as const;
+
+const utilUpsertSchema = z.object({
+  tipo: z.enum(UTIL_TIPOS),
+  gerenciadoPor: z.enum(["publico", "empresa"]),
+  orgaoId: z.string().trim().min(1).optional(),
+  companyId: z.string().trim().min(1).optional(),
+  cobrancaAtiva: z.boolean().optional(),
+  valorCobrancaCents: z.number().int().nonnegative().optional(),
+  requestId: z.string().trim().min(8).max(100).optional(),
+});
+const utilStatusSchema = z.object({
+  status: z.enum(UTIL_STATUS),
+  motivo: z.string().trim().min(1).max(500),
+  motivoRestrito: z.string().max(500).optional(),
+  fimPrevistoMundoMs: z.number().int().nonnegative().optional(),
+  requestId: z.string().trim().min(8).max(100).optional(),
+});
+
+function auditNaTx(tx: Tx, actorId: string | undefined, cid: string, action: string, detail: unknown) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: actorId ?? null, campaignId: cid,
+    guildId: null, action, detail: detail ?? null, createdAt: new Date(),
+  }).run();
+}
+
+function hashUtilidade(atorMembershipId: string, partes: Record<string, unknown>): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ ator: atorMembershipId, ...partes }))
+    .digest("hex");
+}
+
+function utilidadeJson(u: UtilRow) {
+  return {
+    id: u.id, territoryId: u.territoryId, tipo: u.tipo, status: u.status,
+    gerenciadoPor: u.gerenciadoPor, orgaoId: u.orgaoId, companyId: u.companyId,
+    cobrancaAtiva: u.cobrancaAtiva, motivo: u.motivo,
+    statusDesdeMundoMs: u.statusDesdeMundoMs,
+    inicioInterrupcaoMundoMs: u.inicioInterrupcaoMundoMs,
+    fimPrevistoMundoMs: u.fimPrevistoMundoMs,
+    createdAt: u.createdAt, updatedAt: u.updatedAt,
+  };
+}
+
+/** Escrita de utilidade: mestre sempre; órgão exige vínculo ativo +
+ *  mandato vigente no orgaoId declarado (avaliado NaTx). */
+function utilidadeAutorizadaNaTx(
+  tx: Tx, cid: string, userId: string, papel: string,
+  gerenciadoPor: string, orgaoId: string | null,
+): boolean {
+  if (papel === "mestre") return true;
+  if (gerenciadoPor !== "publico" || !orgaoId) return false;
+  const vinculo = tx.select({ id: orgMembers.id }).from(orgMembers)
+    .innerJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+    .where(and(
+      eq(orgMembers.campaignId, cid), eq(orgMembers.organId, orgaoId),
+      eq(orgMembers.status, "ativo"), eq(memberships.userId, userId),
+      eq(memberships.status, "ativo"),
+      mandatoVigenteSql(mundoAgoraNaTx(tx, cid)),
+    )).limit(1).all()[0];
+  return !!vinculo;
+}
+
+territoriosRouter.get("/:id/utilities", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
+  const cid = campanhaId(req);
+  const [terr] = db.select({ id: territories.id }).from(territories)
+    .where(and(eq(territories.id, req.params.id), eq(territories.campaignId, cid)))
+    .limit(1).all();
+  if (!terr) return erro(res, 404, "territorio_inexistente");
+  const rows = db.select().from(territoryUtilities)
+    .where(and(eq(territoryUtilities.campaignId, cid), eq(territoryUtilities.territoryId, terr.id)))
+    .orderBy(asc(territoryUtilities.tipo)).all();
+  res.json({ utilities: rows.map(utilidadeJson) });
+});
+
+territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const b = utilUpsertSchema.safeParse(req.body);
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  // XOR gestor: exatamente um de orgaoId/companyId conforme gerenciadoPor.
+  if (d.gerenciadoPor === "publico" && (!d.orgaoId || d.companyId)) return erro(res, 400, "gestor_invalido");
+  if (d.gerenciadoPor === "empresa" && (!d.companyId || d.orgaoId)) return erro(res, 400, "gestor_invalido");
+  const papel = req.membership?.role ?? "";
+  const hash = d.requestId && req.membership
+    ? hashUtilidade(req.membership.id, { tipo: d.tipo, gerenciadoPor: d.gerenciadoPor,
+        orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
+        cobrancaAtiva: d.cobrancaAtiva ?? null, valorCobrancaCents: d.valorCobrancaCents ?? null })
+    : null;
+  try {
+    const resultado = db.transaction((tx) => {
+      const [terr] = tx.select({ id: territories.id }).from(territories)
+        .where(and(eq(territories.id, req.params.id), eq(territories.campaignId, cid)))
+        .limit(1).all();
+      if (!terr) throw Object.assign(new Error("inexistente"), { status: 404 });
+      if (d.orgaoId) {
+        const [org] = tx.select({ id: publicOrgans.id }).from(publicOrgans)
+          .where(and(eq(publicOrgans.id, d.orgaoId), eq(publicOrgans.campaignId, cid))).limit(1).all();
+        if (!org) throw Object.assign(new Error("orgao_inexistente"), { status: 404 });
+      }
+      if (d.companyId) {
+        const [emp] = tx.select({ id: companies.id }).from(companies)
+          .where(and(eq(companies.id, d.companyId), eq(companies.campaignId, cid))).limit(1).all();
+        if (!emp) throw Object.assign(new Error("empresa_inexistente"), { status: 404 });
+      }
+      const [existente] = tx.select().from(territoryUtilities)
+        .where(and(eq(territoryUtilities.campaignId, cid),
+          eq(territoryUtilities.territoryId, terr.id), eq(territoryUtilities.tipo, d.tipo)))
+        .limit(1).all();
+      // Idempotência por requestId gravado na linha (padrão shop_orders).
+      if (existente && d.requestId && existente.requestId === d.requestId) {
+        if (existente.payloadHash === hash) return { replay: true, row: existente };
+        throw Object.assign(new Error("divergente"), { status: 409 });
+      }
+      if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, d.gerenciadoPor, d.orgaoId ?? null)) {
+        throw Object.assign(new Error("sem_competencia"), { status: 403 });
+      }
+      const agora = new Date();
+      const mundoMs = mundoAgoraNaTx(tx, cid);
+      let row: UtilRow;
+      if (existente) {
+        tx.update(territoryUtilities).set({
+          gerenciadoPor: d.gerenciadoPor, orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
+          cobrancaAtiva: d.cobrancaAtiva ?? existente.cobrancaAtiva,
+          requestId: d.requestId ?? existente.requestId,
+          payloadHash: d.requestId ? hash : existente.payloadHash,
+          updatedAt: agora,
+        }).where(eq(territoryUtilities.id, existente.id)).run();
+        [row] = tx.select().from(territoryUtilities).where(eq(territoryUtilities.id, existente.id)).all();
+      } else {
+        const id = crypto.randomUUID();
+        tx.insert(territoryUtilities).values({
+          id, campaignId: cid, territoryId: terr.id, tipo: d.tipo,
+          status: "operante", gerenciadoPor: d.gerenciadoPor,
+          orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
+          cobrancaAtiva: d.cobrancaAtiva ?? false,
+          statusDesdeMundoMs: mundoMs, requestId: d.requestId ?? null,
+          payloadHash: hash, createdAt: agora, updatedAt: agora,
+        }).run();
+        [row] = tx.select().from(territoryUtilities).where(eq(territoryUtilities.id, id)).all();
+      }
+      // Cobrança: garante tributo utility_<tipo> no território — o valor
+      // vem SEMPRE de fiscalTributos (nunca hardcoded); a geração de
+      // fiscalCobrancas segue o fluxo fiscal existente (competência).
+      if (row.cobrancaAtiva) {
+        const trib = tx.select().from(fiscalTributos)
+          .where(and(eq(fiscalTributos.campaignId, cid), eq(fiscalTributos.territoryId, terr.id)))
+          .all()
+          .find((t) => ((t.data ?? {}) as Record<string, unknown>).utilityTipo === d.tipo);
+        if (!trib) {
+          if (d.valorCobrancaCents == null) throw Object.assign(new Error("valor_cobranca_obrigatorio"), { status: 400 });
+          tx.insert(fiscalTributos).values({
+            id: crypto.randomUUID(), campaignId: cid, territoryId: terr.id,
+            nome: `utility_${d.tipo}`, descricao: `Cobrança de ${d.tipo}`,
+            baseTipo: "ambos", formaCalculo: "valor", valorCents: d.valorCobrancaCents,
+            periodicidade: "anual", status: "ativo",
+            data: { utilityTipo: d.tipo }, createdAt: agora, updatedAt: agora,
+          }).run();
+        } else if (d.valorCobrancaCents != null && trib.valorCents !== d.valorCobrancaCents) {
+          tx.update(fiscalTributos).set({ valorCents: d.valorCobrancaCents, updatedAt: agora })
+            .where(eq(fiscalTributos.id, trib.id)).run();
+        }
+      }
+      auditNaTx(tx, req.usuario!.id, cid, "infraestrutura.utilidade_upsert",
+        { utilityId: row.id, territoryId: terr.id, tipo: d.tipo, gerenciadoPor: d.gerenciadoPor });
+      return { replay: false, row };
+    });
+    res.status(resultado.replay ? 200 : 201).json({ utility: utilidadeJson(resultado.row) });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, (e as Error).message === "orgao_inexistente" ? "orgao_inexistente" : "territorio_inexistente");
+    if (s === 400) return erro(res, 400, (e as Error).message);
+    if (s === 403) return erro(res, 403, "sem_competencia");
+    if (s === 409) return erro(res, 409, "requestId_divergente");
+    throw e;
+  }
+});
+
+territoriosRouter.post("/:id/utilities/:utilId/status", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const b = utilStatusSchema.safeParse(req.body);
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const papel = req.membership?.role ?? "";
+  try {
+    const row = db.transaction((tx) => {
+      const [u] = tx.select().from(territoryUtilities)
+        .where(and(eq(territoryUtilities.id, req.params.utilId),
+          eq(territoryUtilities.campaignId, cid), eq(territoryUtilities.territoryId, req.params.id)))
+        .limit(1).all();
+      if (!u) throw Object.assign(new Error("inexistente"), { status: 404 });
+      if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, u.gerenciadoPor, u.orgaoId)) {
+        throw Object.assign(new Error("sem_competencia"), { status: 403 });
+      }
+      const mundoMs = mundoAgoraNaTx(tx, cid);
+      const agora = new Date();
+      tx.update(territoryUtilities).set({
+        status: d.status,
+        motivo: d.motivo,
+        statusDesdeMundoMs: mundoMs,
+        inicioInterrupcaoMundoMs: d.status === "interrompido" ? mundoMs : u.inicioInterrupcaoMundoMs,
+        fimPrevistoMundoMs: d.fimPrevistoMundoMs ?? null,
+        requestId: d.requestId ?? u.requestId,
+        payloadHash: d.requestId && req.membership
+          ? hashUtilidade(req.membership.id, { op: "status", utilityId: u.id, status: d.status, motivo: d.motivo })
+          : u.payloadHash,
+        updatedAt: agora,
+      }).where(eq(territoryUtilities.id, u.id)).run();
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id,
+        organId: u.orgaoId ?? null,
+        acao: "infraestrutura.utilidade_status",
+        entidade: "territory_utility", entidadeId: u.id,
+        antes: { status: u.status, motivo: u.motivo },
+        depois: {
+          status: d.status, tipo: u.tipo, territoryId: u.territoryId,
+          gerenciadoPor: u.gerenciadoPor, motivo: d.motivo,
+          // motivo_restrito NUNCA é público — fica sob data.* que a
+          // projeção pública não atravessa (fail-closed por schema).
+          data: { motivo_restrito: d.motivoRestrito ?? null },
+        },
+      });
+      auditNaTx(tx, req.usuario!.id, cid, "infraestrutura.utilidade_status",
+        { utilityId: u.id, status: d.status });
+      const [atual] = tx.select().from(territoryUtilities).where(eq(territoryUtilities.id, u.id)).all();
+      return atual;
+    });
+    res.json({ utility: utilidadeJson(row) });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404) return erro(res, 404, "utilidade_inexistente");
+    if (s === 403) return erro(res, 403, "sem_competencia");
+    throw e;
+  }
 });

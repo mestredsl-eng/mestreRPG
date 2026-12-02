@@ -73,6 +73,12 @@ const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
 
+/** I1 (#286): interrupção/manutenção de utilidade é fato público do
+ *  território — 'publica' por allowlist; verbo novo → 'restrita'. */
+const INFRA_EVENTOS_PUBLICOS = new Set([
+  "infraestrutura.utilidade_status",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -110,6 +116,11 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // I1 infraestrutura fail-closed: status de utilidade público por
+  // allowlist — verbo desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("infraestrutura.")) {
+    return { statusCanonico: "confirmado", visibilidade: INFRA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
