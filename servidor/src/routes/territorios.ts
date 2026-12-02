@@ -380,6 +380,21 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
         if (existente.payloadHash === hash) return { replay: true, row: existente };
         throw Object.assign(new Error("divergente"), { status: 409 });
       }
+      // TG 7349073722 P1: divergência de gestor vs linha existente é
+      // competência exclusiva do Mestre — membro de órgão não pode
+      // sequestrar utility de empresa (nem o contrário) declarando o
+      // próprio órgão como gestor.
+      if (existente && papel !== "mestre" && (
+        (d.gerenciadoPor ?? null) !== existente.gerenciadoPor ||
+        (d.orgaoId ?? null) !== existente.orgaoId ||
+        (d.companyId ?? null) !== existente.companyId)) {
+        throw Object.assign(new Error("gestor_mudanca_mestre"), { status: 403 });
+      }
+      // TG 7349073722 P2-1: cobrancaAtiva/valorCobrancaCents movem
+      // competência fiscal — só Mestre nesta fatia.
+      if (papel !== "mestre" && (d.cobrancaAtiva !== undefined || d.valorCobrancaCents !== undefined)) {
+        throw Object.assign(new Error("cobranca_mestre"), { status: 403 });
+      }
       if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, d.gerenciadoPor ?? null, d.orgaoId ?? null)) {
         throw Object.assign(new Error("sem_competencia"), { status: 403 });
       }
@@ -459,6 +474,12 @@ export async function postUtilidadeStatus(req: Request, res: Response) {
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
   const papel = req.membership?.role ?? "";
+  // TG 7349073722 P2-2: hash estável por (ator,op,status,motivo) —
+  // verificado na entrada para replay idempotente de /status.
+  const hashStatus = d.requestId && req.membership
+    ? hashUtilidade(req.membership.id, { op: "status", utilityId: req.params.utilId,
+        status: d.status, motivo: d.motivo })
+    : null;
   try {
     const row = db.transaction((tx) => {
       const [u] = tx.select().from(territoryUtilities)
@@ -468,21 +489,36 @@ export async function postUtilidadeStatus(req: Request, res: Response) {
       if (!u || (req.params.id && u.territoryId !== req.params.id)) {
         throw Object.assign(new Error("inexistente"), { status: 404 });
       }
+      // Replay-check: mesmo requestId + mesmo payload → devolve a linha
+      // atual sem regravar evento civil/audit; requestId igual com
+      // payload divergente → 409 (padrão upsert).
+      if (d.requestId && u.requestId === d.requestId) {
+        if (u.payloadHash === hashStatus) return { replay: true, atual: u };
+        throw Object.assign(new Error("divergente"), { status: 409 });
+      }
       if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, u.gerenciadoPor, u.orgaoId)) {
         throw Object.assign(new Error("sem_competencia"), { status: 403 });
       }
+      // No-op: status inalterado não regrava statusDesde nem emite
+      // evento civil — retry sem requestId não duplica a trilha.
+      if (d.status === u.status) return { replay: true, atual: u };
       const mundoMs = mundoAgoraNaTx(tx, cid);
       const agora = new Date();
+      // TG 7349073722 P2-3: início da interrupção é preservado enquanto
+      // a utility segue 'interrompido' (manutenções contínuas); ao sair
+      // de 'interrompido' o marco é limpo (null), não congelado.
+      const inicioInterrupcao = d.status === "interrompido"
+        ? (u.status === "interrompido" && u.inicioInterrupcaoMundoMs != null
+            ? u.inicioInterrupcaoMundoMs : mundoMs)
+        : null;
       tx.update(territoryUtilities).set({
         status: d.status,
         motivo: d.motivo,
         statusDesdeMundoMs: mundoMs,
-        inicioInterrupcaoMundoMs: d.status === "interrompido" ? mundoMs : u.inicioInterrupcaoMundoMs,
+        inicioInterrupcaoMundoMs: inicioInterrupcao,
         fimPrevistoMundoMs: d.fimPrevistoMundoMs ?? null,
         requestId: d.requestId ?? u.requestId,
-        payloadHash: d.requestId && req.membership
-          ? hashUtilidade(req.membership.id, { op: "status", utilityId: u.id, status: d.status, motivo: d.motivo })
-          : u.payloadHash,
+        payloadHash: hashStatus ?? u.payloadHash,
         updatedAt: agora,
       }).where(eq(territoryUtilities.id, u.id)).run();
       registrarEventoCivil(tx, {
@@ -502,13 +538,14 @@ export async function postUtilidadeStatus(req: Request, res: Response) {
       auditNaTx(tx, req.usuario!.id, cid, "infraestrutura.utilidade_status",
         { utilityId: u.id, status: d.status });
       const [atual] = tx.select().from(territoryUtilities).where(eq(territoryUtilities.id, u.id)).all();
-      return atual;
+      return { replay: false, atual };
     });
-    res.json({ utility: utilidadeJson(row) });
+    res.json({ utility: utilidadeJson(row.atual) });
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 404) return erro(res, 404, "utilidade_inexistente");
     if (s === 403) return erro(res, 403, "sem_competencia");
+    if (s === 409) return erro(res, 409, "requestId_divergente");
     throw e;
   }
 }

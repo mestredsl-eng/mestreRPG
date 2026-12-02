@@ -93,8 +93,21 @@ export function gerarCobrancasUtilidadesNaTx(tx: Tx, cid: string) {
         : tx.select().from(financialAccounts)
             .where(and(eq(financialAccounts.campaignId, cid), eq(financialAccounts.companyId, cons.id))).all();
       if (!contas.length) continue; // sem conta → não há quem cobrar
-      const pagador = contas.length === 1 ? contas[0]
-        : contas.find((c) => c.type === "banco" || c.type === "especie") ?? contas[0];
+      // TG 7349073722 P2: conta pagadora NUNCA é contas[0] arbitrário.
+      // Mesmo contrato do lançamento manual (fiscal.ts): contaId
+      // explícito em trib.data.contaPagadoraId validada contra as
+      // contas do consumidor, OU conta única; ambíguas → fail-closed
+      // (pula o ciclo — o relógio não tem request para 409).
+      const contaPagadoraId = ((trib.data ?? {}) as Record<string, unknown>).contaPagadoraId;
+      let pagador;
+      if (typeof contaPagadoraId === "string" && contaPagadoraId) {
+        pagador = contas.find((c) => c.id === contaPagadoraId);
+        if (!pagador) continue; // conta configurada não pertence ao consumidor
+      } else if (contas.length === 1) {
+        pagador = contas[0];
+      } else {
+        continue; // ambígua sem contaId → não gera (fail-closed)
+      }
       let valorCents: number;
       if (trib.formaCalculo === "valor") {
         valorCents = trib.valorCents ?? 0;

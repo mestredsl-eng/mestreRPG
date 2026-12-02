@@ -4,7 +4,7 @@
 // ancestral fail-closed, tributo utility_* p/ cobrança, idempotência.
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -203,6 +203,102 @@ try {
   t("sem servicos declarados → ofertado=false em todos",
     serv4.status === 200 && Object.values(serv4.json?.servicos ?? {}).length === 6
       && Object.values(serv4.json.servicos).every((s) => s.ofertado === false), JSON.stringify(serv4.json).slice(0, 200));
+
+  await ativarMundoVivo(BASE, mestre, campId);
+
+  sec("H — achados TG 7349073722 (gestor/cobrança/replay/status/conta)");
+  // H1 — sequestro de gestor: j1 (membro do órgão) tenta tomar a energia
+  // do filho (gerenciada por 'publico'/orgaoId) declarando empresa → 403.
+  const seq = await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, {
+    cookie: j1.cookie,
+    body: { tipo: "energia", gerenciadoPor: "empresa", companyId: empId },
+  });
+  t("mudança de gestor por não-mestre → 403", seq.status === 403, `${seq.status} ${JSON.stringify(seq.json)}`);
+  // mesmo gestor, sem campos de cobrança → permitido (update normal)
+  const mesmo = await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, {
+    cookie: j1.cookie,
+    body: { tipo: "energia", gerenciadoPor: "publico", orgaoId },
+  });
+  t("mesmo gestor por membro do órgão → 201", mesmo.status === 201, `${mesmo.status}`);
+  // H2 — campos de cobrança são competência do Mestre
+  const cobJ = await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, {
+    cookie: j1.cookie,
+    body: { tipo: "agua", gerenciadoPor: "publico", orgaoId, cobrancaAtiva: true },
+  });
+  t("cobrancaAtiva por não-mestre → 403", cobJ.status === 403, `${cobJ.status}`);
+
+  // H3 — /status: replay idempotente + no-op sem status novo
+  const evCount = () => {
+    const db = abrirDb(BANCO);
+    const n = db.prepare("select count(*) c from civil_registry_events where entidade_id=? and acao='infraestrutura.utilidade_status'").get(utilEnergia)?.c ?? 0;
+    db.close();
+    return n;
+  };
+  // utilEnergia está 'interrompido' (fim da seção E) → muda p/ manutencao c/ requestId
+  const antesEv = evCount();
+  const st1 = await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "manutencao", motivo: "Replay check", requestId: "st-replay-0001" },
+  });
+  t("status c/ requestId → 200", st1.status === 200 && st1.json?.utility?.status === "manutencao", `${st1.status}`);
+  const st1b = await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "manutencao", motivo: "Replay check", requestId: "st-replay-0001" },
+  });
+  t("replay idêntico → 200 sem novo evento", st1b.status === 200 && evCount() === antesEv + 1, `ev=${evCount()} antes=${antesEv}`);
+  const stDiv = await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "operante", motivo: "Div", requestId: "st-replay-0001" },
+  });
+  t("requestId divergente → 409", stDiv.status === 409, `${stDiv.status}`);
+  const stNoop = await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "manutencao", motivo: "De novo" },
+  });
+  t("status inalterado → 200 no-op sem evento", stNoop.status === 200 && evCount() === antesEv + 1, `ev=${evCount()}`);
+
+  // H4 — inicioInterrupcaoMundoMs: limpo ao sair de 'interrompido'
+  const aguaId = (await req(BASE, "GET", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, { cookie: mestre })).json
+    ?.utilities?.find((u) => u.tipo === "agua")?.id;
+  await req(BASE, "POST", `/campaigns/${campId}/utilities/${aguaId}/status`, {
+    cookie: mestre, body: { status: "interrompido", motivo: "Rompimento" },
+  });
+  const intr = await req(BASE, "POST", `/campaigns/${campId}/utilities/${aguaId}/status`, {
+    cookie: mestre, body: { status: "manutencao", motivo: "Em obra" },
+  });
+  t("saiu de interrompido → inicioInterrupcao null", intr.json?.utility?.inicioInterrupcaoMundoMs === null, JSON.stringify(intr.json?.utility));
+
+  // H5 — conta pagadora ambígua: fail-closed no ciclo do relógio
+  const charAmb = cenario.novoPersonagem(j2.membershipId, "Morador Ambíguo", {});
+  const contaA = crypto.randomUUID(), contaB = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO); const agora = new Date().toISOString();
+    db.prepare("insert into properties (id,campaign_id,territory_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, terrFilho, "casa", charAmb, "disponivel", agora, agora);
+    for (const [id, tipo, nome] of [[contaA, "especie", "Dinheiro"], [contaB, "banco", "Conta B"]]) {
+      db.prepare("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+        .run(id, campId, charAmb, tipo, nome, 100000, agora, agora);
+    }
+    db.close();
+  }
+  await req(BASE, "POST", `/campaigns/${campId}/relogio/avancar`, { cookie: mestre, body: { tipo: "proximo_dia", comandoId: "i1-amb-1" } });
+  {
+    const db = abrirDb(BANCO);
+    const n = db.prepare("select count(*) c from fiscal_cobrancas where campaign_id=? and contribuinte_id=? and request_id like 'util:%'").get(campId, charAmb)?.c ?? 0;
+    t("consumidor c/ 2 contas sem contaId → nenhuma cobrança (fail-closed)", n === 0, `n=${n}`);
+    db.close();
+  }
+  // trib.data.contaPagadoraId explícito → cobrança na conta escolhida
+  {
+    const db = abrirDb(BANCO);
+    const trib = db.prepare("select id, data from fiscal_tributos where campaign_id=? and territory_id=? and json_extract(data,'$.utilityTipo')='iluminacao'").get(campId, terrFilho);
+    const data = JSON.parse(trib.data ?? "{}"); data.contaPagadoraId = contaA;
+    db.prepare("update fiscal_tributos set data=? where id=?").run(JSON.stringify(data), trib.id);
+    db.close();
+  }
+  await req(BASE, "POST", `/campaigns/${campId}/relogio/avancar`, { cookie: mestre, body: { tipo: "proximo_dia", comandoId: "i1-amb-2" } });
+  {
+    const db = abrirDb(BANCO);
+    const cob = db.prepare("select pagador_account_id from fiscal_cobrancas where campaign_id=? and contribuinte_id=? and request_id like 'util:%'").get(campId, charAmb);
+    t("contaPagadoraId explícito → cobrança na conta A", cob?.pagador_account_id === contaA, JSON.stringify(cob));
+    db.close();
+  }
 
   console.log(`\n${pass} ok, ${fail} falhas`);
   process.exitCode = fail ? 1 : 0;
