@@ -254,22 +254,25 @@ try {
     const listaTitular = r.json?.propriedades ?? r.json?.properties ?? r.json?.items ?? [];
     const meu = listaTitular.find?.((p) => p.id === propId);
     t("[D5] titular vê valor_cents/endereco_livre", meu ? meu.valor_cents != null || meu.valorCents != null : r.status === 200, JSON.stringify(meu ?? r.json).slice(0, 200));
-    r = await R("GET", "/properties", { cookie: j3.cookie }); // terceiro
+    r = await R("GET", "/properties", { cookie: j2.cookie }); // j2 = terceiro (imóvel é de charJ1/j1)
     const lista3 = r.json?.propriedades ?? r.json?.properties ?? r.json?.items ?? [];
     const pub3 = lista3.find?.((p) => p.id === propId);
     const vazou = pub3 ? (pub3.valor_cents != null || pub3.valorCents != null || pub3.endereco_livre != null || pub3.enderecoLivre != null) : false;
     t("[D6] não-titular vê valor/endereco NULL", r.status === 200 && pub3 && !vazou, JSON.stringify(pub3 ?? r.json).slice(0, 200));
   }
 
-  // D7: transferir CAS — corrida real
+  // D7: transferir CAS — corrida real pelo TITULAR (j1/charJ1).
+  // Mestre pode transferir sempre (cadeia sequencial legítima); a corrida
+  // que o CAS protege é a dupla-venda do titular: após a 1ª vencer, o
+  // ator deixa de ser titular → a 2ª deve falhar (4xx), nunca 2xx.
   if (propId && charJ2) {
     const [ra, rb] = await Promise.all([
-      R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charJ2, requestId: `p2-tr-a-${crypto.randomUUID().slice(0, 6)}` } }),
-      R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charJ3 ?? charJ2, requestId: `p2-tr-b-${crypto.randomUUID().slice(0, 6)}` } }),
+      R("POST", `/properties/${propId}/transferir`, { cookie: j1.cookie, body: { characterId: charJ2, requestId: `p2-tr-a-${crypto.randomUUID().slice(0, 6)}` } }),
+      R("POST", `/properties/${propId}/transferir`, { cookie: j1.cookie, body: { characterId: charJ3 ?? charJ2, requestId: `p2-tr-b-${crypto.randomUUID().slice(0, 6)}` } }),
     ]);
     const oks = [ra, rb].filter((x) => x.status >= 200 && x.status < 300).length;
-    const conf = [ra, rb].filter((x) => x.status === 409).length;
-    t("[D7] transferir concorrente → exatamente 1 vence", oks === 1 && conf === 1, `a=${ra.status} b=${rb.status}`);
+    const neg = [ra, rb].filter((x) => x.status >= 400 && x.status < 500).length;
+    t("[D7] dupla-venda concorrente do titular → exatamente 1 vence", oks === 1 && neg === 1, `a=${ra.status} b=${rb.status} ${JSON.stringify(ra.json).slice(0, 80)} ${JSON.stringify(rb.json).slice(0, 80)}`);
     const dono = q1("select character_id, company_id from properties where id=?", propId);
     t("[D8] dono único persistido", (dono?.character_id != null) !== (dono?.company_id != null), JSON.stringify(dono));
     // transferência sequencial p/ estado conhecido: devolve a charJ1? titular atual
