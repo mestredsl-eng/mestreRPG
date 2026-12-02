@@ -12,6 +12,7 @@ import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
+import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -260,6 +261,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // F1 (#286): status temporal de reservas — expirada/em_curso
       // materializados no MESMO avanço (idempotente, nunca leitura).
       materializarBookingsNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // E1 (#286): validade de estoque de lojas no mesmo avanço —
+      // idempotente via data.perdido_em_mundo_ms.
+      varrerValidadesLojasNaTx(tx, cid);
       return res;
     });
   } catch (e) {

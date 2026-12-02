@@ -1023,8 +1023,11 @@ export const shopOrders = sqliteTable("shop_orders", {
   shopId: text("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
   createdBy: text("created_by").notNull(), // user id do iniciador humano
-  direction: text("direction").notNull(), // compra | venda_para_loja
-  buyerCharacterId: text("buyer_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  direction: text("direction").notNull(), // compra | venda_para_loja | compra_para_empresa
+  // E1-b (#286): comprador XOR — personagem (balcão/LOJA-B) OU empresa
+  // (institucional). Exatamente um NOT NULL (CHECK na migration 0075).
+  buyerCharacterId: text("buyer_character_id").references(() => characters.id, { onDelete: "cascade" }),
+  buyerCompanyId: text("buyer_company_id").references(() => companies.id, { onDelete: "cascade" }),
   items: text("items", { mode: "json" }).notNull(), // [{offerId, name, qty, unitCents}]
   totalCents: integer("total_cents").notNull(),
   currency: text("currency").notNull().default("BRL"),
@@ -1036,6 +1039,10 @@ export const shopOrders = sqliteTable("shop_orders", {
   uniqueIndex("shop_order_request_idx").on(t.campaignId, t.createdBy, t.direction, t.requestId),
   index("shop_orders_shop_idx").on(t.shopId),
   index("shop_orders_buyer_idx").on(t.buyerCharacterId),
+  index("shop_orders_buyer_company_idx").on(t.buyerCompanyId),
+  // E1-b: exatamente um comprador (personagem XOR empresa) — compra
+  // institucional nunca mistura os dois titulares.
+  check("shop_order_buyer_xor", sql`(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1`),
 ]);
 
 // ---------- Internet diegética — contas e mensagens (Issue #349/#350, v1.1.1) ----------
