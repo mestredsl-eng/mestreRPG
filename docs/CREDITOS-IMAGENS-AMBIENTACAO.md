@@ -119,6 +119,6 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo reúne 60 fotografias: 33 do conjunto original e três levas novas com nove fotos cada — moradia/serviços urbanos, comércio/cultura/esporte/infraestrutura e serviços pessoais/utilidades.
+- O catálogo reúne 61 fotografias: 33 do conjunto original, nove da sexta leva (moradia e serviços essenciais), nove da sétima (comércio, cultura, esporte e infraestrutura) e dez da oitava (serviços pessoais, lazer, agricultura e utilidades).
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
