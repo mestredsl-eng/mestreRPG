@@ -1,14 +1,15 @@
 // TDD FILHO — C-V2 EMERGÊNCIA + SOCORRO (#411, contrato TG 7361594371)
-// emergency_calls: chamado → despacho NPC-operadora → resolução c/
-// custo. Rotas PROVISÓRIAS até o PAI fixar a superfície; vetores
-// pinam o contrato (status, ledger, health_record, eventos).
+// Realinhada à superfície real da PR #480: POST/GET /emergencias,
+// body snake_case, resposta {chamada}, rateio erário→chamador→
+// operadora, resolução por ticks do hook do relógio.
 //
-// Pinado: criação por personagem no place ou mestre; empresa
-// operadora companies.data.app_emergencia (espelho app_transporte);
-// custo na conta da operadora; cobrar_cidadao=true → perna extra ao
-// chamador; resolução tipo='medica' gera health_record; N ticks =
-// settings.regras.emergencia_tempo_resolucao (default 3); eventos
-// emergencia.* sanitizados (sem diagnóstico).
+// Pinado: empresa operadora companies.data.app_emergencia; custo
+// snapshot company.data.custo_emergencia {por_tipo,padrao};
+// despacho automático p/ NPC empregado livre; resolução após N ticks
+// (settings.regras.emergencia_tempo_resolucao, default 3); rateio
+// fail-soft — erário território > cobrar_cidadao>chamador > operadora
+// absorve; tipo medica → health_record; eventos emergencia.*
+// sanitizados; requestId+payloadHash idempotente.
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -53,17 +54,20 @@ try {
     db.prepare("update characters set status='aprovada', is_npc=1, current_place_id=? where id=?").run(placeId, charSoc);
     db.close();
   }
-  const contaVitima = (await C("POST", `/${charVitima}/financeiro/contas`, { cookie: j1.cookie, body: { type: "especie", name: "Carteira V2", balanceReais: 500 } })).json?.id;
-  // operadora: empresa app_emergencia + conta
+  // conta corrente da vitima (rateio cobrar_cidadao usa conta corrente)
+  const contaVitima = (await C("POST", `/${charVitima}/financeiro/contas`, { cookie: j1.cookie, body: { type: "especie", name: "Conta Vitima", balanceReais: 500 } })).json?.id;
+  // operadora: app_emergencia + custo_emergencia {por_tipo,padrao} + conta
   const E = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/companies${p}`, o);
   const empOp = (await E("POST", "/", { cookie: cookieMestre, body: { name: "Defesa Civil F9v2" } })).json?.id;
   {
     const db = dbW();
-    db.prepare("update companies set data=? where id=?").run(JSON.stringify({ app_emergencia: true, custo_chamado_cents: 8000 }), empOp);
+    db.prepare("update companies set data=? where id=?").run(JSON.stringify({
+      app_emergencia: true,
+      custo_emergencia: { por_tipo: { incendio: 8000, medica: 5000, seguranca: 4000 }, padrao: 3000 },
+    }), empOp);
     db.close();
   }
   const contaOp = empOp ? (await E("POST", `/${empOp}/contas`, { cookie: cookieMestre, body: { type: "corrente", name: "Caixa Socorro", balanceReais: 0 } })).json?.id : null;
-  // employment do socorrista na operadora
   {
     const db = dbW(); const agora = Date.now();
     db.prepare("insert into employments (id,campaign_id,company_id,character_id,membership_id,cargo,salary_cents,periodicidade,inicio,fim,inicio_mundo_ms,fim_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -72,56 +76,68 @@ try {
   }
   t("setup completo", !!placeId && !!contaVitima && !!empOp && !!contaOp, `place=${placeId} op=${empOp}`);
 
-  // endpoints PROVISÓRIOS — realinhar à superfície do PAI
-  const novoChamado = (body, cookie = j1.cookie) => R("POST", "/emergency-calls", { cookie, body });
+  const novoChamado = (body, cookie = j1.cookie) => R("POST", "/emergencias", { cookie, body });
   const avancar = (horas, cmd) => R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "periodo", periodo: { horas }, comandoId: cmd } });
+  const callDb = (id) => temTabela("emergency_calls") ? q1("select * from emergency_calls where id=?", id) : null;
 
-  sec("V2-1. criação + despacho automático + resolução c/ custo");
+  sec("V2-1. criação → despacho NPC → resolução por ticks (operadora absorve)");
   let r = await novoChamado({ placeId, characterId: charVitima, tipo: "incendio", requestId: "cv2-ch-1" });
-  t("criar chamado → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
-  const call = r.json?.chamado ?? r.json?.call ?? r.json?.emergencyCall;
-  t("status inicial aberto/despachado", ["aberto", "despachado"].includes(call?.status), String(call?.status));
-  // avança N ticks (default 3h mundo) → resolvido
-  await avancar(4, "cv2-av1");
-  const st = temTabela("emergency_calls") ? (q1("select status, despachado_para, custo_cents from emergency_calls where id=?", call?.id) ?? {}) : {};
-  t("resolvido após ticks", st.status === "resolvido", JSON.stringify(st));
-  t("despachado p/ socorrista NPC", !!st.despachado_para, `desp=${st.despachado_para}`);
-  t("custo registrado", typeof st.custo_cents === "number" && st.custo_cents > 0, `custo=${st.custo_cents}`);
-  // ledger: crédito na conta da operadora
-  const saldoOp = q1("select balance_cents b from financial_accounts where id=?", contaOp)?.b;
-  t("operadora creditada custo", temTabela("emergency_calls") && saldoOp === (st.custo_cents ?? -1), `saldoOp=${saldoOp} custo=${st.custo_cents}`);
-  // sem cobrar_cidadao → vitima NÃO debitada
-  const saldoVit = q1("select balance_cents b from financial_accounts where id=?", contaVitima)?.b;
-  t("sem cobrar_cidadao → vitima intacta", saldoVit === 50000, `saldo=${saldoVit}`);
-
-  sec("V2-2. cobrar_cidadao=true → perna extra ao chamador");
+  t("criar chamado → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  const call = r.json?.chamada;
+  t("status despachado/aberto", ["aberto", "despachado"].includes(call?.status), String(call?.status));
+  // replay requestId
+  r = await novoChamado({ placeId, characterId: charVitima, tipo: "incendio", requestId: "cv2-ch-1" });
+  t("replay requestId → 200 mesmo id", r.status === 200 && r.json?.chamada?.id === call?.id, `${r.status}`);
+  // ticks do relógio → resolvido (default 3; avanço 4x garante)
+  for (let i = 1; i <= 4; i++) await avancar(1, `cv2-av-${i}`);
+  const st = callDb(call?.id) ?? {};
+  t("resolvido após ticks", st.status === "resolvido", `st=${st.status}`);
+  t("despachado p/ NPC socorrista", st.despachado_para_id === charSoc, `desp=${st.despachado_para_id}`);
+  t("custo snapshot 8000 (incendio)", st.custo_cents === 8000, `custo=${st.custo_cents}`);
+  // sem erário e sem cobrar_cidadao → operadora absorve, zero pernas
+  const dataSt = JSON.parse(st.data ?? "{}");
+  t("rateado p/ operadora (absorve)", dataSt.custo_rateado_para === "operadora", `rateado=${dataSt.custo_rateado_para}`);
   const saldoVit0 = q1("select balance_cents b from financial_accounts where id=?", contaVitima)?.b;
   const saldoOp0 = q1("select balance_cents b from financial_accounts where id=?", contaOp)?.b;
-  r = await novoChamado({ placeId, characterId: charVitima, tipo: "medica", cobrarCidadao: true, requestId: "cv2-ch-2" });
-  const call2 = r.json?.chamado ?? r.json?.call ?? r.json?.emergencyCall;
-  await avancar(4, "cv2-av2");
-  const st2 = temTabela("emergency_calls") ? (q1("select status, custo_cents from emergency_calls where id=?", call2?.id) ?? {}) : {};
-  t("chamado 2 resolvido", st2.status === "resolvido", JSON.stringify(st2));
+  t("vitima intacta (sem cobrança)", saldoVit0 === 50000, `saldo=${saldoVit0}`);
+  t("operadora sem crédito (absorção)", saldoOp0 === 0, `saldoOp=${saldoOp0}`);
+
+  sec("V2-2. cobrar_cidadao=true → rateio chamador→operadora (medica)");
+  const saldoVitAntes = q1("select balance_cents b from financial_accounts where id=?", contaVitima)?.b;
+  const saldoOpAntes = q1("select balance_cents b from financial_accounts where id=?", contaOp)?.b;
+  r = await novoChamado({ placeId, characterId: charVitima, tipo: "medica", cobrar_cidadao: true, requestId: "cv2-ch-2", descricao: "crise hipertensiva" });
+  const call2 = r.json?.chamada;
+  t("chamado medica criado", [200, 201].includes(r.status) && !!call2?.id, `${r.status}`);
+  // socorrista ocupado pela chamada 1? resolvida → livre; se não, hook resolve
+  for (let i = 1; i <= 4; i++) await avancar(1, `cv2-av2-${i}`);
+  const st2 = callDb(call2?.id) ?? {};
+  t("chamado 2 resolvido", st2.status === "resolvido", `st=${st2.status}`);
+  const data2 = JSON.parse(st2.data ?? "{}");
+  t("rateado p/ chamador", data2.custo_rateado_para === "chamador", `rateado=${data2.custo_rateado_para}`);
   const saldoVit1 = q1("select balance_cents b from financial_accounts where id=?", contaVitima)?.b;
   const saldoOp1 = q1("select balance_cents b from financial_accounts where id=?", contaOp)?.b;
-  // vitima debitada (custo ou taxa) E operadora creditada
-  t("cobrar_cidadao → vitima debitada", saldoVit1 < saldoVit0, `antes=${saldoVit0} depois=${saldoVit1}`);
-  t("operadora creditada", saldoOp1 > saldoOp0, `antes=${saldoOp0} depois=${saldoOp1}`);
+  t("vitima debitada 5000 (medica)", saldoVit1 === saldoVitAntes - 5000, `antes=${saldoVitAntes} depois=${saldoVit1}`);
+  t("operadora creditada 5000", saldoOp1 === saldoOpAntes + 5000, `antes=${saldoOpAntes} depois=${saldoOp1}`);
 
   sec("V2-3. resolução medica → health_record automático");
-  // contrato: resolução tipo='medica' gera health_record no chamador
-  const temHR = q1("select count(*) c from sqlite_master where type='table' and name='health_records'")?.c > 0;
+  const temHR = temTabela("health_records");
   t("tabela health_records existe", temHR, "ausente");
   if (temHR) {
     const hrCount = q1("select count(*) c from health_records where campaign_id=? and character_id=?", campId, charVitima)?.c ?? 0;
-    t("≥1 health_record da vitima (chamado medica)", hrCount >= 1, `n=${hrCount}`);
+    t("≥1 health_record da vitima", hrCount >= 1, `n=${hrCount}`);
   }
 
-  sec("V2-4. validações + isolamento");
+  sec("V2-4. validações + projeção sanitizada");
   r = await novoChamado({ placeId, tipo: "inexistente", requestId: "cv2-bad" });
-  t("tipo inválido → 4xx", [400, 422].includes(r.status), `${r.status}`);
-  r = await R("GET", "/emergency-calls", { cookie: j2.cookie });
-  t("jogador lista chamados", [200].includes(r.status), `${r.status}`);
+  t("tipo inválido → 400", r.status === 400, `${r.status}`);
+  // terceira chamada p/ projeção: terceiro j2 vê pública sem custos
+  r = await novoChamado({ placeId, characterId: charVitima, tipo: "seguranca", requestId: "cv2-ch-3" });
+  const call3 = r.json?.chamada;
+  r = await R("GET", `/emergencias/${call3?.id}`, { cookie: j2.cookie });
+  const det = JSON.stringify(r.json ?? {});
+  t("GET p/ não-chamador → sem custoCents/descricao", r.status !== 200 || (!det.includes("custoCents") && !det.includes("descricao")), `${r.status} ${det.slice(0, 140)}`);
+  r = await R("GET", "/emergencias", { cookie: j2.cookie });
+  t("lista p/ jogador → 200", r.status === 200, `${r.status}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
