@@ -523,8 +523,15 @@
     {
       "idx": 76,
       "version": "6",
-      "when": 1796225427559,
-      "tag": "0076_286_bc_producao",
+      "when": 1796227215093,
+      "tag": "0076_286_j1_atendente",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1796230507024,
+      "tag": "0079_286_bc_producao",
       "breakpoints": true
     }
   ]
