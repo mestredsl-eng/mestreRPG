@@ -9,7 +9,7 @@ import { and, asc, eq, gt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
-  characters, files, memberships, publicOrgans, shops, territories,
+  characters, files, memberships, placeTypes, publicOrgans, shops, territories,
   tests, travelRequests, vehicles, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -46,6 +46,7 @@ const lugarCreateSchema = z.object({
   posX: z.number().min(0).max(1).nullish(),
   posY: z.number().min(0).max(1).nullish(),
   mapaFileId: z.string().min(1).nullish(),
+  placeTypeId: z.number().int().positive().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
@@ -79,7 +80,7 @@ function hashPayload(body: unknown): string {
 /** Projeção allowlist pública (rev3 §2): NUNCA data/notas/ocupantes. */
 function lugarPublico(l: Lugar, mapaOk: boolean) {
   const out: Record<string, unknown> = {
-    id: l.id, nome: l.nome, tipo: l.tipo,
+    id: l.id, nome: l.nome, tipo: l.tipo, placeTypeId: l.placeTypeId,
     territoryId: l.territoryId, parentId: l.parentId,
     acesso: l.acesso, acessoRegra: l.acessoRegra,
     posX: l.posX, posY: l.posY,
@@ -151,6 +152,14 @@ async function validarRefs(cid: string, b: { organId?: string | null; shopId?: s
 
 /** Valida parentId: existe na campanha, sem ciclo, profundidade ≤ 8.
  *  Retorna código de erro ou null. */
+/** place_type_id referencia o catálogo GLOBAL place_types (A1 #286):
+ *  NULL limpa; valor precisa existir (ativo ou inativo — resolvível). */
+async function validarPlaceType(placeTypeId: number | null | undefined): Promise<string | null> {
+  if (placeTypeId == null) return null;
+  const t = await db.select({ id: placeTypes.id }).from(placeTypes).where(eq(placeTypes.id, placeTypeId)).get();
+  return t ? null : "placeTypeId_invalido";
+}
+
 async function validarParent(cid: string, parentId: string | null | undefined, selfId?: string): Promise<string | null> {
   if (!parentId) return null;
   if (selfId && parentId === selfId) return "parentId_ciclo";
@@ -192,6 +201,7 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
   const invA = validarAcesso(b); if (invA) return erro(res, 400, invA);
   const invC = validarCoords(b); if (invC) return erro(res, 400, invC);
   const invR = await validarRefs(cid, b); if (invR) return erro(res, 404, invR);
+  const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
   const invP = await validarParent(cid, b.parentId); if (invP) return erro(res, 400, invP);
   const id = randomUUID();
   const agora = new Date();
@@ -203,7 +213,8 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
         territoryId: b.territoryId ?? null, parentId: b.parentId ?? null,
         acesso: b.acesso, acessoRegra: b.acesso === "condicionado" ? b.acessoRegra!.trim() : null,
         posX: b.posX ?? null, posY: b.posY ?? null,
-        mapaFileId: b.mapaFileId ?? null, data: b.data ?? {},
+        mapaFileId: b.mapaFileId ?? null, placeTypeId: b.placeTypeId ?? null,
+        data: b.data ?? {},
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
@@ -291,6 +302,9 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
   }
   const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId ?? atual.mapaFileId };
   const invR = await validarRefs(cid, refs); if (invR) return erro(res, 404, invR);
+  if (b.placeTypeId !== undefined) {
+    const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
+  }
   const novoParent = b.parentId !== undefined ? b.parentId : atual.parentId;
   const invP = await validarParent(cid, novoParent, atual.id); if (invP) return erro(res, 400, invP);
   const agora = new Date();
@@ -302,6 +316,7 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
       posX: b.posX !== undefined ? b.posX : atual.posX,
       posY: b.posY !== undefined ? b.posY : atual.posY,
       mapaFileId: refs.mapaFileId,
+      ...(b.placeTypeId !== undefined ? { placeTypeId: b.placeTypeId } : {}),
       ...(b.data !== undefined ? { data: b.data } : {}),
       updatedAt: agora,
     }).where(eq(worldPlaces.id, atual.id)).run();

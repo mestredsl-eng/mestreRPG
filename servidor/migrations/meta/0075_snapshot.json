@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3da4e705-12c9-4936-a772-55317e68c640",
+  "id": "49c81e19-4e5f-4aee-ba45-31933eea8b1e",
   "prevId": "b867e422-2e5a-4cbe-915d-5b354a4c9ba5",
   "tables": {
     "admin_principal": {
@@ -8914,6 +8914,139 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "place_types": {
+      "name": "place_types",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "categoria": {
+          "name": "categoria",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "classe": {
+          "name": "classe",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "porte_min": {
+          "name": "porte_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "sistemas": {
+          "name": "sistemas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "dependencias": {
+          "name": "dependencias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "restricoes": {
+          "name": "restricoes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "horarios_template": {
+          "name": "horarios_template",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "capacidade": {
+          "name": "capacidade",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ativo": {
+          "name": "ativo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "place_types_slug_idx": {
+          "name": "place_types_slug_idx",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        },
+        "place_types_categoria_idx": {
+          "name": "place_types_categoria_idx",
+          "columns": [
+            "categoria"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "place_types_classe_check": {
+          "name": "place_types_classe_check",
+          "value": "\"place_types\".\"classe\" in ('auto','porte','mestre','ctx')"
+        }
+      }
+    },
     "procedure_requests": {
       "name": "procedure_requests",
       "columns": {
@@ -11356,6 +11489,13 @@
           "autoincrement": false,
           "default": true
         },
+        "place_type_id": {
+          "name": "place_type_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "company_id": {
           "name": "company_id",
           "type": "text",
@@ -11414,6 +11554,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "shops_place_type_id_place_types_id_fk": {
+          "name": "shops_place_type_id_place_types_id_fk",
+          "tableFrom": "shops",
+          "tableTo": "place_types",
+          "columnsFrom": [
+            "place_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "shops_company_id_companies_id_fk": {
@@ -12385,215 +12538,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "vehicle_rentals": {
-      "name": "vehicle_rentals",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "vehicle_id": {
-          "name": "vehicle_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "locadora_company_id": {
-          "name": "locadora_company_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "locatario_character_id": {
-          "name": "locatario_character_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "inicio_mundo_ms": {
-          "name": "inicio_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "fim_mundo_ms": {
-          "name": "fim_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "diaria_cents": {
-          "name": "diaria_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "caucao_cents": {
-          "name": "caucao_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'ativa'"
-        },
-        "km_retirada": {
-          "name": "km_retirada",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "estado_retirada": {
-          "name": "estado_retirada",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "data": {
-          "name": "data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "payload_hash": {
-          "name": "payload_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "vehicle_rental_req_idx": {
-          "name": "vehicle_rental_req_idx",
-          "columns": [
-            "campaign_id",
-            "request_id"
-          ],
-          "isUnique": true,
-          "where": "request_id IS NOT NULL"
-        },
-        "vehicle_rental_vehicle_idx": {
-          "name": "vehicle_rental_vehicle_idx",
-          "columns": [
-            "vehicle_id",
-            "status"
-          ],
-          "isUnique": false
-        },
-        "vehicle_rental_locatario_idx": {
-          "name": "vehicle_rental_locatario_idx",
-          "columns": [
-            "locatario_character_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "vehicle_rentals_campaign_id_campaigns_id_fk": {
-          "name": "vehicle_rentals_campaign_id_campaigns_id_fk",
-          "tableFrom": "vehicle_rentals",
-          "tableTo": "campaigns",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vehicle_rentals_vehicle_id_vehicles_id_fk": {
-          "name": "vehicle_rentals_vehicle_id_vehicles_id_fk",
-          "tableFrom": "vehicle_rentals",
-          "tableTo": "vehicles",
-          "columnsFrom": [
-            "vehicle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "vehicle_rentals_locadora_company_id_companies_id_fk": {
-          "name": "vehicle_rentals_locadora_company_id_companies_id_fk",
-          "tableFrom": "vehicle_rentals",
-          "tableTo": "companies",
-          "columnsFrom": [
-            "locadora_company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "vehicle_rentals_locatario_character_id_characters_id_fk": {
-          "name": "vehicle_rentals_locatario_character_id_characters_id_fk",
-          "tableFrom": "vehicle_rentals",
-          "tableTo": "characters",
-          "columnsFrom": [
-            "locatario_character_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "vehicles": {
       "name": "vehicles",
       "columns": {
@@ -12608,21 +12552,7 @@
           "name": "character_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_type": {
-          "name": "owner_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "campaign_id": {
@@ -12786,12 +12716,7 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {
-        "vehicles_owner_type": {
-          "name": "vehicles_owner_type",
-          "value": "owner_type IS NULL OR owner_type IN ('personagem','empresa')"
-        }
-      }
+      "checkConstraints": {}
     },
     "world_places": {
       "name": "world_places",
@@ -12822,6 +12747,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "place_type_id": {
+          "name": "place_type_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "organ_id": {
@@ -12947,6 +12879,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "world_places_place_type_id_place_types_id_fk": {
+          "name": "world_places_place_type_id_place_types_id_fk",
+          "tableFrom": "world_places",
+          "tableTo": "place_types",
+          "columnsFrom": [
+            "place_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "world_places_territory_id_territories_id_fk": {

@@ -819,6 +819,9 @@ export const shops = sqliteTable("shops", {
   location: text("location"), // descrição livre do estabelecimento
   description: text("description"),
   isOpen: integer("is_open", { mode: "boolean" }).notNull().default(true),
+  // A1 (#286): tipo canônico do catálogo place_types; category texto
+  // permanece intocado (zero migração legada — decisão TG).
+  placeTypeId: integer("place_type_id").references(() => placeTypes.id, { onDelete: "set null" }),
   // Propriedade (F6a): NULL = loja independente; set = empresa dona (1:N).
   companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
   data: text("data", { mode: "json" }).notNull().default({}),
@@ -1735,11 +1738,39 @@ export const procedureRequests = sqliteTable("procedure_requests", {
 // no adendo N2). parentId self-ref SEM FK (ciclo/profundidade validados
 // na tx; restore insere antes dos filhos). organId/shopId/mapaFileId são
 // referências fracas validadas por aplicação (mesma campanha).
+// Catálogo tipado de lugares/estabelecimentos (#286 A1, contrato TG
+// 7336686931): seed GLOBAL canônico — não campaign-scoped no MVP.
+// id INTEGER explícito no seed → referências estáveis entre ambientes.
+// classe: auto (base mínima) | porte (por porte/região) | mestre
+// (configurável) | ctx (contextual/regulado). ativo=0 = resolúvel por
+// id mas fora da listagem padrão (ambíguos/contextuais sensíveis).
+export const placeTypes = sqliteTable("place_types", {
+  id: integer("id").primaryKey(),
+  slug: text("slug").notNull(),
+  nome: text("nome").notNull(),
+  categoria: text("categoria").notNull(), // 14 categorias da matriz 7336653033
+  classe: text("classe").notNull(), // auto|porte|mestre|ctx
+  porteMin: integer("porte_min").notNull().default(0),
+  sistemas: text("sistemas", { mode: "json" }).notNull().default([]),
+  dependencias: text("dependencias", { mode: "json" }).notNull().default([]),
+  restricoes: text("restricoes", { mode: "json" }).notNull().default([]),
+  horariosTemplate: text("horarios_template", { mode: "json" }),
+  capacidade: integer("capacidade"),
+  ativo: integer("ativo", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("place_types_slug_idx").on(t.slug),
+  index("place_types_categoria_idx").on(t.categoria),
+  check("place_types_classe_check", sql`${t.classe} in ('auto','porte','mestre','ctx')`),
+]);
+
 export const worldPlaces = sqliteTable("world_places", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   nome: text("nome").notNull(),
   tipo: text("tipo").notNull(), // orgao|poi|residencia|comercio|predio|unidade|estrada|... (texto livre)
+  placeTypeId: integer("place_type_id").references(() => placeTypes.id, { onDelete: "set null" }),
   organId: text("organ_id"), // ref fraca → public_organs.id
   shopId: text("shop_id"), // ref fraca → shops.id
   territoryId: text("territory_id").references(() => territories.id, { onDelete: "set null" }),

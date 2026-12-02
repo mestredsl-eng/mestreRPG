@@ -48,6 +48,7 @@ import { navRouter } from "./routes/nav.js";
 import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
+import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -178,9 +179,13 @@ app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 app.use("/api/campaigns/:campaignId/properties", propertiesRouter);
 // D1 (#286, contrato TG 07:14): veículos comerciais — dono
 // polimórfico, abastecimento, venda, manutenção, estacionamento,
-// locação — migration 0075
+// locação — migration 0076
 app.use("/api/campaigns/:campaignId/vehicles", vehiclesRouter);
 app.use("/api/campaigns/:campaignId/vehicle-rentals", vehicleRentalsRouter);
+// A1 (#286, contrato TG 7336686931): catálogo tipado de lugares —
+// seed global place_types; leitura autenticada + fallback por campanha
+app.use("/api/place-types", placeTypesRouter);
+app.use("/api/campaigns/:campaignId/place-types", placeTypesCampanhaRouter(["mestre", "jogador", "espectador"]));
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);
