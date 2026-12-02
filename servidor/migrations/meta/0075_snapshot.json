@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "43d6b9d6-7a7b-493c-8d9f-1734216ae269",
+  "id": "d70d557f-fd64-4b2c-9208-974ebbd6f0a2",
   "prevId": "f8c00944-68a1-4f12-ad34-a61c170c0339",
   "tables": {
     "admin_principal": {
@@ -11818,7 +11818,7 @@
           "name": "gerenciado_por",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "orgao_id": {

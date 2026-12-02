@@ -4,7 +4,7 @@ CREATE TABLE `territory_utilities` (
 	`territory_id` text NOT NULL,
 	`tipo` text NOT NULL,
 	`status` text DEFAULT 'operante' NOT NULL,
-	`gerenciado_por` text NOT NULL,
+	`gerenciado_por` text,
 	`orgao_id` text,
 	`company_id` text,
 	`cobranca_ativa` integer DEFAULT false NOT NULL,

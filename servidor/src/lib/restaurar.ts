@@ -629,7 +629,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     if (u.campaignId !== campaignId) falha("territory_utilities.campaign_id", u.campaignId);
     if (!terrIds.has(u.territoryId)) falha("territory_utilities.territory_id", u.territoryId);
     const gestores = [u.orgaoId, u.companyId].filter((x) => x !== null).length;
-    if (gestores !== 1) falha("territory_utilities.gestor_xor", u.id);
+    if (gestores > 1) falha("territory_utilities.gestor_xor", u.id);
     if (u.orgaoId && !organIds.has(u.orgaoId)) falha("territory_utilities.orgao_id", u.orgaoId);
     if (u.companyId && !companyIds.has(u.companyId)) falha("territory_utilities.company_id", u.companyId);
   }

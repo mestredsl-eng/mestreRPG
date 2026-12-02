@@ -263,7 +263,9 @@ const UTIL_STATUS = ["operante", "manutencao", "interrompido"] as const;
 
 const utilUpsertSchema = z.object({
   tipo: z.enum(UTIL_TIPOS),
-  gerenciadoPor: z.enum(["publico", "empresa"]),
+  // gestor opcional: ausente = sem gestor declarado (só mestre escreve);
+  // presente → XOR estrito orgaoId|companyId (adjudicação 7337524946).
+  gerenciadoPor: z.enum(["publico", "empresa"]).optional(),
   orgaoId: z.string().trim().min(1).optional(),
   companyId: z.string().trim().min(1).optional(),
   cobrancaAtiva: z.boolean().optional(),
@@ -307,7 +309,7 @@ function utilidadeJson(u: UtilRow) {
  *  mandato vigente no orgaoId declarado (avaliado NaTx). */
 function utilidadeAutorizadaNaTx(
   tx: Tx, cid: string, userId: string, papel: string,
-  gerenciadoPor: string, orgaoId: string | null,
+  gerenciadoPor: string | null, orgaoId: string | null,
 ): boolean {
   if (papel === "mestre") return true;
   if (gerenciadoPor !== "publico" || !orgaoId) return false;
@@ -339,9 +341,14 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
   const b = utilUpsertSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
-  // XOR gestor: exatamente um de orgaoId/companyId conforme gerenciadoPor.
-  if (d.gerenciadoPor === "publico" && (!d.orgaoId || d.companyId)) return erro(res, 400, "gestor_invalido");
-  if (d.gerenciadoPor === "empresa" && (!d.companyId || d.orgaoId)) return erro(res, 400, "gestor_invalido");
+  // XOR gestor: gerenciadoPor declarado exige exatamente um id;
+  // sem gerenciadoPor, nenhum id de gestor é aceito.
+  if (d.gerenciadoPor) {
+    if (d.gerenciadoPor === "publico" && (!d.orgaoId || d.companyId)) return erro(res, 400, "gestor_invalido");
+    if (d.gerenciadoPor === "empresa" && (!d.companyId || d.orgaoId)) return erro(res, 400, "gestor_invalido");
+  } else if (d.orgaoId || d.companyId) {
+    return erro(res, 400, "gestor_invalido");
+  }
   const papel = req.membership?.role ?? "";
   const hash = d.requestId && req.membership
     ? hashUtilidade(req.membership.id, { tipo: d.tipo, gerenciadoPor: d.gerenciadoPor,
@@ -373,7 +380,7 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
         if (existente.payloadHash === hash) return { replay: true, row: existente };
         throw Object.assign(new Error("divergente"), { status: 409 });
       }
-      if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, d.gerenciadoPor, d.orgaoId ?? null)) {
+      if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, d.gerenciadoPor ?? null, d.orgaoId ?? null)) {
         throw Object.assign(new Error("sem_competencia"), { status: 403 });
       }
       const agora = new Date();
@@ -381,7 +388,7 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
       let row: UtilRow;
       if (existente) {
         tx.update(territoryUtilities).set({
-          gerenciadoPor: d.gerenciadoPor, orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
+          gerenciadoPor: d.gerenciadoPor ?? null, orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
           cobrancaAtiva: d.cobrancaAtiva ?? existente.cobrancaAtiva,
           requestId: d.requestId ?? existente.requestId,
           payloadHash: d.requestId ? hash : existente.payloadHash,
@@ -392,7 +399,7 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
         const id = crypto.randomUUID();
         tx.insert(territoryUtilities).values({
           id, campaignId: cid, territoryId: terr.id, tipo: d.tipo,
-          status: "operante", gerenciadoPor: d.gerenciadoPor,
+          status: "operante", gerenciadoPor: d.gerenciadoPor ?? null,
           orgaoId: d.orgaoId ?? null, companyId: d.companyId ?? null,
           cobrancaAtiva: d.cobrancaAtiva ?? false,
           statusDesdeMundoMs: mundoMs, requestId: d.requestId ?? null,
@@ -409,14 +416,18 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
           .all()
           .find((t) => ((t.data ?? {}) as Record<string, unknown>).utilityTipo === d.tipo);
         if (!trib) {
-          if (d.valorCobrancaCents == null) throw Object.assign(new Error("valor_cobranca_obrigatorio"), { status: 400 });
-          tx.insert(fiscalTributos).values({
-            id: crypto.randomUUID(), campaignId: cid, territoryId: terr.id,
-            nome: `utility_${d.tipo}`, descricao: `Cobrança de ${d.tipo}`,
-            baseTipo: "ambos", formaCalculo: "valor", valorCents: d.valorCobrancaCents,
-            periodicidade: "anual", status: "ativo",
-            data: { utilityTipo: d.tipo }, createdAt: agora, updatedAt: agora,
-          }).run();
+          // Sem tributo configurado e sem valor explícito → a utility
+          // fica ativa mas o ciclo não gera cobrança até o operador
+          // criar o tributo utility_<tipo> (valor nunca hardcoded).
+          if (d.valorCobrancaCents != null) {
+            tx.insert(fiscalTributos).values({
+              id: crypto.randomUUID(), campaignId: cid, territoryId: terr.id,
+              nome: `utility_${d.tipo}`, descricao: `Cobrança de ${d.tipo}`,
+              baseTipo: "ambos", formaCalculo: "valor", valorCents: d.valorCobrancaCents,
+              periodicidade: "anual", status: "ativo",
+              data: { utilityTipo: d.tipo }, createdAt: agora, updatedAt: agora,
+            }).run();
+          }
         } else if (d.valorCobrancaCents != null && trib.valorCents !== d.valorCobrancaCents) {
           tx.update(fiscalTributos).set({ valorCents: d.valorCobrancaCents, updatedAt: agora })
             .where(eq(fiscalTributos.id, trib.id)).run();
@@ -437,7 +448,12 @@ territoriosRouter.post("/:id/utilities", requirePapel("mestre", "jogador"), asyn
   }
 });
 
-territoriosRouter.post("/:id/utilities/:utilId/status", requirePapel("mestre", "jogador"), async (req, res) => {
+/** POST status de utilidade — handler compartilhado entre os mounts
+ *  `/territorios/:id/utilities/:utilId/status` (território no path) e
+ *  `/utilities/:utilId/status` (contrato literal I1 — utilId resolve o
+ *  território). req.params.id, quando presente, é conferido contra a
+ *  linha (escopo territorial explícito). */
+export async function postUtilidadeStatus(req: Request, res: Response) {
   const cid = campanhaId(req);
   const b = utilStatusSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
@@ -447,9 +463,11 @@ territoriosRouter.post("/:id/utilities/:utilId/status", requirePapel("mestre", "
     const row = db.transaction((tx) => {
       const [u] = tx.select().from(territoryUtilities)
         .where(and(eq(territoryUtilities.id, req.params.utilId),
-          eq(territoryUtilities.campaignId, cid), eq(territoryUtilities.territoryId, req.params.id)))
+          eq(territoryUtilities.campaignId, cid)))
         .limit(1).all();
-      if (!u) throw Object.assign(new Error("inexistente"), { status: 404 });
+      if (!u || (req.params.id && u.territoryId !== req.params.id)) {
+        throw Object.assign(new Error("inexistente"), { status: 404 });
+      }
       if (!utilidadeAutorizadaNaTx(tx, cid, req.usuario!.id, papel, u.gerenciadoPor, u.orgaoId)) {
         throw Object.assign(new Error("sem_competencia"), { status: 403 });
       }
@@ -493,4 +511,6 @@ territoriosRouter.post("/:id/utilities/:utilId/status", requirePapel("mestre", "
     if (s === 403) return erro(res, 403, "sem_competencia");
     throw e;
   }
-});
+}
+
+territoriosRouter.post("/:id/utilities/:utilId/status", requirePapel("mestre", "jogador"), postUtilidadeStatus);

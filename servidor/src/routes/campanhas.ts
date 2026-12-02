@@ -11,6 +11,7 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
+import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -256,6 +257,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // (employment_id,period_index); replay não avança o relógio e a
       // geração é idempotente, então roda incondicionalmente.
       gerarObrigacoesFolhaNaTx(tx, cid, null);
+      // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
+      // idempotente por requestId determinístico; sem tributo
+      // configurado simplesmente não gera (valor nunca hardcoded).
+      gerarCobrancasUtilidadesNaTx(tx, cid);
       return res;
     });
   } catch (e) {

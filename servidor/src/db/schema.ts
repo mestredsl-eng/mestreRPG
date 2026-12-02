@@ -1535,7 +1535,7 @@ export const territoryUtilities = sqliteTable("territory_utilities", {
   territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
   tipo: text("tipo").notNull(), // energia|agua|esgoto|residuos|telecom|iluminacao
   status: text("status").notNull().default("operante"), // operante|manutencao|interrompido
-  gerenciadoPor: text("gerenciado_por").notNull(), // publico|empresa
+  gerenciadoPor: text("gerenciado_por"), // publico|empresa|NULL (sem gestor declarado — só mestre escreve)
   orgaoId: text("orgao_id").references(() => publicOrgans.id),
   companyId: text("company_id").references(() => companies.id),
   cobrancaAtiva: integer("cobranca_ativa", { mode: "boolean" }).notNull().default(false),

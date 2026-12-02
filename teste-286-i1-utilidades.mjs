@@ -140,19 +140,26 @@ try {
   const lugarId = lugar.json?.lugar?.id ?? lugar.json?.id;
   t("lugar criado", !!lugarId, `${lugar.status} ${JSON.stringify(lugar.json)}`);
   const serv = await req(BASE, "GET", `/campaigns/${campId}/lugares/${lugarId}/servicos`, { cookie: j2.cookie });
-  const lista2 = serv.json?.servicos ?? [];
-  const porTipo = Object.fromEntries(lista2.map((s) => [s.tipo, s]));
-  t("energia herdada do pai → interrompido? não: status do registro filho vence",
-    porTipo.energia?.status === "interrompido" && porTipo.energia?.origem === "territorio", JSON.stringify(porTipo.energia));
-  t("agua do filho → operante/territorio", porTipo.agua?.status === "operante" && porTipo.agua?.origem === "territorio", JSON.stringify(porTipo.agua));
-  t("esgoto ausente → inexistente", porTipo.esgoto?.status === "inexistente", JSON.stringify(porTipo.esgoto));
+  const servicos = serv.json?.servicos ?? {};
+  t("energia do filho → interrompido/territorio", servicos.energia?.status_efetivo === "interrompido" && servicos.energia?.origem === "territorio", JSON.stringify(servicos.energia));
+  t("agua do filho → operante/territorio", servicos.agua?.status_efetivo === "operante" && servicos.agua?.origem === "territorio", JSON.stringify(servicos.agua));
+  t("esgoto ausente → inexistente", servicos.esgoto?.status_efetivo === "inexistente", JSON.stringify(servicos.esgoto));
+  t("ofertado reflete declaração", servicos.energia?.ofertado === true && servicos.esgoto?.ofertado === true && servicos.residuos?.ofertado === false, JSON.stringify(servicos));
   // ancestral real: registra telecom só no pai → filho herda 'ancestral'
   await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrPai}/utilities`, {
     cookie: mestre, body: { tipo: "telecom", gerenciadoPor: "empresa", companyId: empId },
   });
   await req(BASE, "PATCH", `/campaigns/${campId}/lugares/${lugarId}`, { cookie: mestre, body: { data: { servicos: ["telecom"] } } });
   const serv2 = await req(BASE, "GET", `/campaigns/${campId}/lugares/${lugarId}/servicos`, { cookie: j2.cookie });
-  t("telecom herdada → origem ancestral", serv2.json?.servicos?.[0]?.origem === "ancestral" && serv2.json.servicos[0].territoryId === terrPai, JSON.stringify(serv2.json));
+  t("telecom herdada → origem ancestral", serv2.json?.servicos?.telecom?.origem === "ancestral" && serv2.json.servicos.telecom.territoryId === terrPai, JSON.stringify(serv2.json?.servicos?.telecom));
+  // alias literal do contrato: POST /utilities/:id/status
+  const stAlias = await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "manutencao", motivo: "Manutenção programada" },
+  });
+  t("alias /utilities/:id/status", stAlias.status === 200 && stAlias.json?.utility?.status === "manutencao", `${stAlias.status}`);
+  await req(BASE, "POST", `/campaigns/${campId}/utilities/${utilEnergia}/status`, {
+    cookie: mestre, body: { status: "interrompido", motivo: "Volta à interrupção" },
+  });
 
   sec("F — cobrança utility_* via fiscalTributos");
   const cob = await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, {
@@ -167,11 +174,18 @@ try {
     t("tributo utility_iluminacao valor 2500", !!u && u.valor_cents === 2500 && u.forma_calculo === "valor", JSON.stringify(trib));
     db.close();
   }
+  // sem valor explícito → utility criada, mas SEM tributo → ciclo não gera
   const semValor = await req(BASE, "POST", `/campaigns/${campId}/territorios/${terrFilho}/utilities`, {
     cookie: mestre,
     body: { tipo: "residuos", gerenciadoPor: "empresa", companyId: empId, cobrancaAtiva: true },
   });
-  t("cobranca sem valor → 400", semValor.status === 400, `${semValor.status}`);
+  t("cobranca sem valor → 201 sem tributo", semValor.status === 201, `${semValor.status}`);
+  {
+    const db = abrirDb(BANCO);
+    const n = db.prepare("select count(*) c from fiscal_tributos where campaign_id=? and territory_id=? and json_extract(data,'$.utilityTipo')='residuos'").get(campId, terrFilho)?.c;
+    t("sem tributo p/ residuos", n === 0, `n=${n}`);
+    db.close();
+  }
 
   sec("G — leitura membro + inexistente");
   const lugarSem = await req(BASE, "POST", `/campaigns/${campId}/lugares`, {
@@ -180,13 +194,15 @@ try {
   const lugarSemId = lugarSem.json?.lugar?.id ?? lugarSem.json?.id;
   // energia existe no filho (interrompido) → mostra; removo declaração p/ testar inexistente? uso tipo não declarado
   const serv3 = await req(BASE, "GET", `/campaigns/${campId}/lugares/${lugarSemId}/servicos`, { cookie: j1.cookie });
-  t("jogador lê composição", serv3.status === 200 && serv3.json?.servicos?.[0]?.status === "interrompido", `${serv3.status}`);
+  t("jogador lê composição", serv3.status === 200 && serv3.json?.servicos?.energia?.status_efetivo === "interrompido", `${serv3.status}`);
   const lugarVazio = await req(BASE, "POST", `/campaigns/${campId}/lugares`, {
     cookie: mestre, body: { tipo: "predio", nome: "Galpão", territoryId: terrFilho },
   });
   const lugarVazioId = lugarVazio.json?.lugar?.id ?? lugarVazio.json?.id;
   const serv4 = await req(BASE, "GET", `/campaigns/${campId}/lugares/${lugarVazioId}/servicos`, { cookie: j1.cookie });
-  t("sem servicos declarados → []", serv4.status === 200 && Array.isArray(serv4.json?.servicos) && serv4.json.servicos.length === 0, JSON.stringify(serv4.json));
+  t("sem servicos declarados → ofertado=false em todos",
+    serv4.status === 200 && Object.values(serv4.json?.servicos ?? {}).length === 6
+      && Object.values(serv4.json.servicos).every((s) => s.ofertado === false), JSON.stringify(serv4.json).slice(0, 200));
 
   console.log(`\n${pass} ok, ${fail} falhas`);
   process.exitCode = fail ? 1 : 0;
