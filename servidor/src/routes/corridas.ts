@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, financialAccounts, memberships, rideRequests,
+  auditLogs, characters, employments, financialAccounts, memberships, rideRequests,
   worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -348,6 +348,14 @@ corridasRouter.post("/:rideId/aceitar", requirePapel("mestre"), async (req, res)
         const ch = tx.select().from(characters)
           .where(and(eq(characters.id, d.motoristaCharacterId), eq(characters.campaignId, campaignId))).get();
         if (!ch || !ch.isNpc) fail(422, "motorista_invalido");
+        const empregado = tx.select({ id: employments.id }).from(employments)
+          .where(and(
+            eq(employments.campaignId, campaignId),
+            eq(employments.companyId, ride.plataformaCompanyId),
+            eq(employments.characterId, ch.id),
+            eq(employments.status, "ativo"),
+          )).limit(1).get();
+        if (!empregado) fail(422, "motorista_fora_da_frota");
         const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
           .where(and(
             eq(rideRequests.campaignId, campaignId),

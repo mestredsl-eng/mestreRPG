@@ -73,6 +73,16 @@ try {
     db.close();
   }
   const adm = empPlatId ? await R("POST", `/companies/${empPlatId}/employees`, { cookie: mestre, body: { characterId: npcId, cargo: "motorista" } }) : { status: 0 };
+  // NPC SEM vínculo empregatício na plataforma (ferreiro/guarda) —
+  // vetor P2 TG: aceitar c/ motoristaCharacterId explícito deve
+  // exigir employment ativo na plataforma → 422 motorista_fora_da_frota
+  const npcForaId = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO);
+    db.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(npcForaId, campId, cenario.membMestre, null, "NPC Sem Vínculo F9g", "{}", "{}", "aprovada", 1, agora, agora);
+    db.close();
+  }
   // conta do NPC p/ receber crédito
   exec("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
     crypto.randomUUID(), campId, npcId, "especie", "Carteira NPC", 0, "BRL", "{}", agora, agora);
@@ -129,6 +139,12 @@ try {
   // jogador NÃO-motorista não aceita (requirePapel mestre)
   r = await R("POST", `/corridas/${ride1}/aceitar`, { cookie: j1.cookie, body: {} });
   t("jogador aceitar → 403", r.status === 403, `${r.status}`);
+  // P2 TG: motorista explícito fora da frota (NPC sem employment na
+  // plataforma) → 422 motorista_fora_da_frota; corrida permanece solicitada
+  r = await R("POST", `/corridas/${ride1}/aceitar`, { cookie: mestre, body: { motoristaCharacterId: npcForaId } });
+  t("aceitar c/ NPC fora da frota → 422", r.status === 422 && JSON.stringify(r.json).includes("motorista_fora_da_frota"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  r = await R("GET", `/corridas/${ride1}`, { cookie: mestre });
+  t("corrida segue solicitada após rejeição", r.json?.corrida?.status === "solicitada" || r.json?.status === "solicitada", `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
   // mestre aceita
   r = await R("POST", `/corridas/${ride1}/aceitar`, { cookie: mestre, body: {} });
   t("mestre aceitar → aceita", r.status === 200 && r.json?.corrida?.status === "aceita", `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
