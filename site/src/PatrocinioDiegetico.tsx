@@ -1,13 +1,14 @@
 /**
  * Patrocínio diegético: marcas que existem no universo da campanha.
- * Os arquivos ficam em site/public/patrocinios/ e podem ser substituídos
- * manualmente sem alterar o componente ou a lógica financeira de patrocínios.
+ * A foto externa é a embalagem brasileira; o SVG local funciona como
+ * reserva e pode ser substituído manualmente sem mexer neste componente.
  */
 const patrocinadorEmDestaque = {
   id: "marlboro",
   nome: "Marlboro",
-  imagem: "/patrocinios/marlboro.svg",
-  alt: "Marlboro",
+  imagem: "https://imgprd.martinsatacado.com.br/catalogoimg/43100/01_43100_01.jpg?v=161220242814%3Bims%3D1000x",
+  imagemReserva: "/patrocinios/marlboro.svg",
+  alt: "Embalagem Marlboro Red com advertência sanitária brasileira",
 };
 
 export default function PatrocinioDiegetico() {
@@ -23,6 +24,13 @@ export default function PatrocinioDiegetico() {
         alt={patrocinadorEmDestaque.alt}
         loading="lazy"
         decoding="async"
+        onError={(evento) => {
+          const imagem = evento.currentTarget;
+          if (imagem.dataset.reserva !== "1") {
+            imagem.dataset.reserva = "1";
+            imagem.src = patrocinadorEmDestaque.imagemReserva;
+          }
+        }}
       />
     </aside>
   );
