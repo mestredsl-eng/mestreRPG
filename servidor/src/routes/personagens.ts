@@ -2322,3 +2322,41 @@ personagensRouter.post("/transferencias/:tid/cancelar", requireLeasePersonagem()
     { characterId: t.characterId, transferId: t.id });
   res.json({ ok: true, status: "cancelada" });
 });
+
+// F9g-1/F9g-2 (#411, pin TG 7357831709): habilitação de condução vive em
+// characters.data.habilitacao_conducao — escrita EXCLUSIVA do mestre
+// (jogador nunca se autoconcede). Só tem efeito quando a campanha liga
+// settings.regras.conducao_exigida; a flag é lida NaTx pelo consumidor
+// (F9g-2). Personagem arquivado/bloqueado também recebe a marca — a
+// elegibilidade é avaliada no uso, não no cadastro.
+const habilitacaoConducaoSchema = z.object({
+  habilitado: z.boolean(),
+  motivo: z.string().max(300).optional(),
+}).strict();
+
+personagensRouter.patch("/:characterId/habilitacao-conducao", requirePapel("mestre"), async (req, res) => {
+  const campaignId = req.params.campaignId;
+  if (!campaignId) { res.status(400).json({ erro: "campaign_obrigatoria" }); return; }
+  const b = habilitacaoConducaoSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+  const [p] = await db.select().from(characters)
+    .where(and(eq(characters.id, req.params.characterId), eq(characters.campaignId, campaignId))).limit(1);
+  if (!p) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
+  const dataAtual = (p.data ?? {}) as Record<string, unknown>;
+  const anterior = dataAtual.habilitacao_conducao ?? null;
+  const dataNova = {
+    ...dataAtual,
+    habilitacao_conducao: {
+      habilitado: b.data.habilitado,
+      motivo: b.data.motivo ?? null,
+      atualizado_em: new Date().toISOString(),
+      atualizado_por: req.usuario!.id,
+    },
+  };
+  await db.update(characters)
+    .set({ data: dataNova, updatedAt: new Date() })
+    .where(eq(characters.id, p.id)).run();
+  await audit(req, "personagem.habilitacao_conducao",
+    { characterId: p.id, habilitado: b.data.habilitado, anterior });
+  res.json({ personagem: { id: p.id, habilitacao_conducao: dataNova.habilitacao_conducao } });
+});
