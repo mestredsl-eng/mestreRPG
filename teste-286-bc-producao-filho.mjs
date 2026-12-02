@@ -31,9 +31,10 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
-  const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um" } });
+  const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um", jogador2: "jogador_dois" } });
   const { campId, cookieMestre } = c;
   const j1 = c.jogadores.jogador1;
+  const j2 = c.jogadores.jogador2;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
   await ativarMundoVivo(BASE, cookieMestre, campId);
 
@@ -219,6 +220,41 @@ try {
   } })).json?.id;
   r = await R("POST", "/production-jobs", { cookie: cookieMestre, body: { recipeId: recSemVitrine, executorType: "empresa", executorId: empSem, requestId: "bc-job-semvitrine" } });
   t("empresa sem vitrine → 400 empresa_sem_vitrine", r.status === 400 && JSON.stringify(r.json).includes("empresa_sem_vitrine"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+
+  sec("B5. gates de autorização — ofertas R$0, cancel alheio, receita envenenada");
+  // B5a: output de empresa SEM oferta prévia não pode virar oferta pública a R$0
+  const tplNovo = tpl("Peça BC", "industrial");
+  const recEmp2 = (await R("POST", "/recipes", { cookie: cookieMestre, body: {
+    slug: "peca-empresa", nome: "Peça Empresa", domain: "industrial", empresa_id: emp,
+    inputs: [{ itemTemplateId: tplFerro, qty: 1 }], outputs: [{ itemTemplateId: tplNovo, qty: 1 }], tempo_mundo_ms: 1000,
+  } })).json?.id;
+  r = await R("POST", "/production-jobs", { cookie: cookieMestre, body: { recipeId: recEmp2, executorType: "empresa", executorId: emp, requestId: "bc-job-emp2" } });
+  t("job empresa p/ template sem oferta → criado", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "bc-av2" } });
+  {
+    const db = abrirDb(BANCO);
+    const of = temTabela("shop_offers") ? db.prepare("select is_active, price_cents from shop_offers where shop_id=? and item_template_id=?").get(shopEmp, tplNovo) : null;
+    db.close();
+    t("output empresa não vira oferta pública a R$0", !(of && of.is_active === 1 && of.price_cents === 0), JSON.stringify(of));
+  }
+  // B5b: jogador cancela job em FILA de outro → negado; mestre segue podendo
+  const mw = await mundoAgora();
+  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: {
+    recipeId: recId, executorType: "personagem", executorId: charOk,
+    inicioMundoMs: mw + 3600000, requestId: "bc-job-alvo",
+  } });
+  const jobAlvo = r.json?.id ?? r.json?.job?.id;
+  t("job alvo em fila criado", !!jobAlvo, `${r.status}`);
+  r = await R("POST", `/production-jobs/${jobAlvo}/cancelar`, { cookie: j2.cookie, body: {} });
+  t("jogador cancela job alheio em fila → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+  r = await R("POST", `/production-jobs/${jobAlvo}/cancelar`, { cookie: cookieMestre, body: {} });
+  t("mestre cancela job alheio em fila → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  // B5c: receita com empresa_id de empresa que o jogador não gerencia → negado
+  r = await R("POST", "/recipes", { cookie: j1.cookie, body: {
+    slug: "rec-alheia", nome: "Receita Alheia", domain: "rural", empresa_id: emp,
+    inputs: [], outputs: [], tempo_mundo_ms: 1000,
+  } });
+  t("jogador cria receita p/ empresa alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
