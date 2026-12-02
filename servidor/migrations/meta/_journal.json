@@ -491,6 +491,13 @@
       "when": 1796158171226,
       "tag": "0071_411_fiscal",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1796165571045,
+      "tag": "0072_411_folha",
+      "breakpoints": true
     }
   ]
 }

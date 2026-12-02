@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, companies, companyManagers, jobApplications, jobOpenings,
+  payrollObligations,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -142,4 +143,34 @@ trabalhoRouter.get("/candidaturas", (req, res) => {
     .orderBy(desc(jobApplications.createdAt))
     .all();
   res.json({ candidaturas: rows });
+});
+
+/** GET /folha — self-scope F6d (#411): obrigações de folha dos
+ *  personagens DO ATOR (membership ao vivo). O empregado vê apenas os
+ *  próprios vencimentos — zero dados de colegas/empresa além do
+ *  companyId necessário para contexto. */
+trabalhoRouter.get("/folha", (req, res) => {
+  const cid = campanhaId(req);
+  const meus = personagensDoAtor(cid, req.membership!.id);
+  const meusIds = meus.map((p) => p.id);
+  if (meusIds.length === 0) { res.json({ obrigacoes: [] }); return; }
+  const rows = db.select({
+    id: payrollObligations.id,
+    companyId: payrollObligations.companyId,
+    periodicidade: payrollObligations.periodicidade,
+    periodIndex: payrollObligations.periodIndex,
+    periodStartMundoMs: payrollObligations.periodStartMundoMs,
+    periodEndMundoMs: payrollObligations.periodEndMundoMs,
+    amountCents: payrollObligations.amountCents,
+    status: payrollObligations.status,
+    paidAtMundoMs: payrollObligations.paidAtMundoMs,
+    createdAt: payrollObligations.createdAt,
+  }).from(payrollObligations)
+    .where(and(
+      eq(payrollObligations.campaignId, cid),
+      inArray(payrollObligations.characterId, meusIds),
+    ))
+    .orderBy(desc(payrollObligations.periodIndex))
+    .all();
+  res.json({ obrigacoes: rows });
 });

@@ -7,6 +7,7 @@ import {
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   employments, companyManagers, jobOpenings, jobApplications,
+  payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   users, internetPublicacoes, internetPublicacaoFontes, npcPautas,
   internetAccounts, internetContacts, internetConversations,
@@ -938,6 +939,11 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // F6b (#411): employments/company_managers referenciam companies +
   // characters/memberships — depois dos pais, antes das filhas de loja.
   inserir(tx, employments, dados.employments);
+  // F6d 0072 (#411): folha privada — settlements antes de obligations
+  // (obrigations.settlement_id é referência lógica; ambas têm FK para
+  // companies/employments/characters já inseridas acima).
+  inserir(tx, payrollSettlements, dados.payrollSettlements);
+  inserir(tx, payrollObligations, dados.payrollObligations);
   inserir(tx, companyManagers, dados.companyManagers);
   // F6c (#411): openings antes de applications (FK opening_id); ambas
   // depois de companies/characters/memberships.
@@ -1042,6 +1048,10 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // dos pais; openings antes de companies.
     limpar(jobApplications, eq(jobApplications.campaignId, campaignId));
     limpar(jobOpenings, eq(jobOpenings.campaignId, campaignId));
+    // F6d 0072: obrigações de folha (FK employments/companies/
+    // characters) antes dos pais; settlements não referencia obrigações.
+    limpar(payrollObligations, eq(payrollObligations.campaignId, campaignId));
+    limpar(payrollSettlements, eq(payrollSettlements.campaignId, campaignId));
     // F6b: filhas de companies/memberships/characters antes dos pais.
     limpar(employments, eq(employments.campaignId, campaignId));
     limpar(companyManagers, eq(companyManagers.campaignId, campaignId));

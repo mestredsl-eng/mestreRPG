@@ -11,6 +11,7 @@ import {
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   employments, companyManagers, jobOpenings, jobApplications,
+  payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
 } from "../db/schema.js";
 
@@ -38,6 +39,8 @@ export interface EstadoCampanha {
   shopOrders: (typeof shopOrders.$inferSelect)[];
   companies: (typeof companies.$inferSelect)[];
   employments: (typeof employments.$inferSelect)[];
+  payrollSettlements: (typeof payrollSettlements.$inferSelect)[];
+  payrollObligations: (typeof payrollObligations.$inferSelect)[];
   companyManagers: (typeof companyManagers.$inferSelect)[];
   jobOpenings: (typeof jobOpenings.$inferSelect)[];
   jobApplications: (typeof jobApplications.$inferSelect)[];
@@ -86,6 +89,10 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     shopOrders: await db.select().from(shopOrders).where(eq(shopOrders.campaignId, campaignId)),
     companies: await db.select().from(companies).where(eq(companies.campaignId, campaignId)),
     employments: await db.select().from(employments).where(eq(employments.campaignId, campaignId)),
+    // F6d 0072: settlements antes de obligations (referência lógica
+    // settlement_id — mesma ordem do restaurar).
+    payrollSettlements: await db.select().from(payrollSettlements).where(eq(payrollSettlements.campaignId, campaignId)),
+    payrollObligations: await db.select().from(payrollObligations).where(eq(payrollObligations.campaignId, campaignId)),
     companyManagers: await db.select().from(companyManagers).where(eq(companyManagers.campaignId, campaignId)),
     jobOpenings: await db.select().from(jobOpenings).where(eq(jobOpenings.campaignId, campaignId)),
     jobApplications: await db.select().from(jobApplications).where(eq(jobApplications.campaignId, campaignId)),

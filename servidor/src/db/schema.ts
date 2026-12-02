@@ -442,7 +442,7 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   territoryId: text("territory_id").references((): any => territories.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   // tipo: saldo_inicial|entrada|saida|pix_ficticio|ajuste_mestre|transferencia
-  // F6: + arrecadacao|despesa_publica|estorno_fiscal
+  // F6: + arrecadacao|despesa_publica|estorno_fiscal|folha (F6d 0072)
   kind: text("kind").notNull(),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("BRL"),
@@ -825,6 +825,13 @@ export const employments = sqliteTable("employments", {
   periodicidade: text("periodicidade"), // semanal|quinzenal|mensal — NULL junto de salaryCents
   inicio: integer("inicio", { mode: "timestamp_ms" }).notNull(),
   fim: integer("fim", { mode: "timestamp_ms" }), // NULL = vínculo atual
+  // F6d 0072 (contrato TG 7328222078 D1): marco zero da folha em ms de
+  // MUNDO — nunca wall-clock. NULL em vínculos pré-0072 → âncora =
+  // mundoAgoraNaTx da primeira geração (backfill único na tx).
+  inicioMundoMs: integer("inicio_mundo_ms"),
+  // F6d D1/D2: fim do vínculo em ms de mundo (pro-rata do ciclo do
+  // desligamento). NULL legado → tratado como vigente até correção.
+  fimMundoMs: integer("fim_mundo_ms"),
   status: text("status").notNull().default("ativo"), // ativo|desligado
   // Idempotência da admissão (Dono 7294056534 §2): requestId opcional
   // escopado por (campaignId, companyId) + payloadHash cobrindo
@@ -840,6 +847,57 @@ export const employments = sqliteTable("employments", {
   uniqueIndex("employment_request_idx").on(t.campaignId, t.companyId, t.requestId),
   index("employments_company_idx").on(t.companyId, t.status),
   index("employments_character_idx").on(t.characterId),
+]);
+
+// F6d folha privada (contrato TG 7328222078, migration 0072): a
+// obrigação É a folha — 1 linha por (vínculo, ciclo de mundo).
+// UNIQUE (employment_id, period_index) é a trava anti-dupla-execução
+// (tick/restart/replay não duplicam). Domínio PRIVADO: zero
+// civil_registry_events; trilha só audit_logs. amount_cents é
+// snapshot do salaryCents do ciclo — alteração contratual não
+// retroage (regra F6b prospectiva).
+export const payrollObligations = sqliteTable("payroll_obligations", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  employmentId: text("employment_id").notNull().references(() => employments.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  periodicidade: text("periodicidade").notNull(), // semanal|quinzenal|mensal (snapshot)
+  periodIndex: integer("period_index").notNull(),
+  periodStartMundoMs: integer("period_start_mundo_ms").notNull(),
+  periodEndMundoMs: integer("period_end_mundo_ms").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  status: text("status").notNull().default("pendente"), // pendente|paga|cancelada
+  settlementId: text("settlement_id"), // → payroll_settlements.id (referência lógica, sem FK)
+  paidAtMundoMs: integer("paid_at_mundo_ms"),
+  requestId: text("request_id"), // determinístico folha:{emp}:{idx}
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("payroll_obrigacao_ciclo_idx").on(t.employmentId, t.periodIndex),
+  index("payroll_obrigacoes_company_idx").on(t.companyId, t.status),
+  index("payroll_obrigacoes_character_idx").on(t.characterId, t.status),
+  index("payroll_obrigacoes_campaign_idx").on(t.campaignId, t.status),
+]);
+
+// Lote de pagamento: UNIQUE parcial (campaign_id, company_id,
+// request_id) — retry do lote devolve o mesmo settlement, zero
+// pernas novas (contrato §1/§3).
+export const payrollSettlements = sqliteTable("payroll_settlements", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  totalCents: integer("total_cents").notNull(),
+  obrigacaoIds: text("obrigacao_ids", { mode: "json" }).notNull(), // string[]
+  paidAtMundoMs: integer("paid_at_mundo_ms").notNull(),
+  createdBy: text("created_by"), // membershipId do pagador
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("payroll_settlement_request_idx").on(t.campaignId, t.companyId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
 ]);
 
 // Gestores da empresa (F6b): molde shop_managers. role gestor|proprietario
