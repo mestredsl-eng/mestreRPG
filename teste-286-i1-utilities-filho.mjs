@@ -166,6 +166,17 @@ try {
   const nCob = q1("select count(*) c from fiscal_cobrancas where campaign_id=? and territory_id=? and request_id like 'util:%'", campId, terr)?.c;
   t("replay do relógio não duplica cobrança", nCob === 1, `n=${nCob}`);
 
+  sec("I1-7. periodoAno — ruling TG: anual ⇒ anoMundo corrente (nunca trib.periodoAno)");
+  // adjudicação 7340546884+: utility tributo é 'anual' → periodo_ano da
+  // cobrança = 1 + floor(mundoAgora / 365d) derivado NaTx do relógio.
+  // trib.periodoAno é metadado de declaração (NULL aqui) — copiá-lo
+  // geraria periodo_ano NULL, violando o domain unique por ano.
+  const mundoDepois = (await R("GET", "/relogio", { cookie: cookieMestre })).json?.mundoAgora ?? 0;
+  const anoMundoEsp = 1 + Math.floor(mundoDepois / (365 * 24 * 60 * 60 * 1000));
+  const cobAno = q1("select periodo_ano from fiscal_cobrancas where campaign_id=? and territory_id=? and request_id like 'util:%'", campId, terr);
+  t("cobrança anual carrega periodo_ano = anoMundo corrente", cobAno?.periodo_ano === anoMundoEsp, `periodo_ano=${cobAno?.periodo_ano} esperado=${anoMundoEsp} mundo=${mundoDepois}`);
+  t("periodo_ano não é NULL (domain unique por ano)", typeof cobAno?.periodo_ano === "number", `periodo_ano=${cobAno?.periodo_ano}`);
+
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
   if (proc) encerrarServidor(proc);
