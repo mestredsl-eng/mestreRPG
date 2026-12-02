@@ -1,37 +1,53 @@
 /**
- * Patrocínio diegético: marcas que existem no universo da campanha.
- * A foto externa é a embalagem brasileira; o SVG local funciona como
- * reserva e pode ser substituído manualmente sem mexer neste componente.
+ * Marcas patrocinadoras do mundo da campanha.
+ * Os ativos locais são reservas; as fotos oficiais são carregadas por HTTPS.
+ * Marlboro fica fora da publicidade digital e pode existir apenas como
+ * objeto/menção neutra no cenário, sem promoção.
  */
-const patrocinadorEmDestaque = {
-  id: "marlboro",
-  nome: "Marlboro",
-  imagem: "https://imgprd.martinsatacado.com.br/catalogoimg/43100/01_43100_01.jpg?v=161220242814%3Bims%3D1000x",
-  imagemReserva: "/patrocinios/marlboro.svg",
-  alt: "Embalagem Marlboro Red com advertência sanitária brasileira",
-};
+const patrocinadores = [
+  {
+    id: "coca-cola",
+    nome: "Coca-Cola",
+    imagem: "https://www.coca-cola.com/content/dam/onexp/ch/fr/brands/coca-cola/new-packshots-december-2024/transparent_background_cco_pet.png",
+    reserva: "/patrocinios/coca-cola.svg",
+    alt: "Garrafa Coca-Cola Original Taste",
+  },
+  {
+    id: "red-bull",
+    nome: "Red Bull",
+    imagem: "https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/2094x2149/48f9749911/product-sales-large-white-background.png",
+    reserva: "/patrocinios/red-bull.svg",
+    alt: "Lata Red Bull Energy Drink",
+  },
+];
 
 export default function PatrocinioDiegetico() {
   return (
-    <aside className="patrocinio-diegetico" aria-label="Patrocínio no mundo do jogo">
-      <div className="patrocinio-diegetico__texto">
-        <span>Patrocínio no mundo do jogo</span>
-        <strong>{patrocinadorEmDestaque.nome}</strong>
-        <small>Marca presente na ambientação desta Internet</small>
+    <section className="patrocinio-diegetico" aria-label="Marcas patrocinadoras no mundo do jogo">
+      <div className="patrocinio-diegetico__cabecalho">
+        <span>Marcas no mundo da campanha</span>
+        <small>Patrocinadores e parceiros deste universo</small>
       </div>
-      <img
-        src={patrocinadorEmDestaque.imagem}
-        alt={patrocinadorEmDestaque.alt}
-        loading="lazy"
-        decoding="async"
-        onError={(evento) => {
-          const imagem = evento.currentTarget;
-          if (imagem.dataset.reserva !== "1") {
-            imagem.dataset.reserva = "1";
-            imagem.src = patrocinadorEmDestaque.imagemReserva;
-          }
-        }}
-      />
-    </aside>
+      <div className="patrocinio-diegetico__grade">
+        {patrocinadores.map((patrocinador) => (
+          <article className="patrocinio-diegetico__marca" key={patrocinador.id}>
+            <strong>{patrocinador.nome}</strong>
+            <img
+              src={patrocinador.imagem}
+              alt={patrocinador.alt}
+              loading="lazy"
+              decoding="async"
+              onError={(evento) => {
+                const imagem = evento.currentTarget;
+                if (imagem.dataset.reserva !== "1") {
+                  imagem.dataset.reserva = "1";
+                  imagem.src = patrocinador.reserva;
+                }
+              }}
+            />
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
