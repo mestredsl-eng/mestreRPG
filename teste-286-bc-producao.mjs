@@ -85,14 +85,17 @@ try {
   t("slug duplicado → 409", r.status === 409, `${r.status}`);
   r = await R("POST", "/recipes", { cookie: mestre, body: { slug: "x-bad", nome: "X", domain: "magica", inputs: [], outputs: [{ itemTemplateId: tplPao, qty: 1 }], tempo_mundo_ms: 1 } });
   t("domain inválido → 400", r.status === 400, `${r.status}`);
-  // jogador pode criar receita própria
+  // P1 (ordem Dono 7353251975): criação de receita é exclusiva do
+  // Mestre nesta fatia — jogador → 403; leitura do catálogo segue ampla.
   r = await R("POST", "/recipes", { cookie: j1.cookie, body: {
     slug: "do-jogador", nome: "Receita J1", domain: "artesanal",
     inputs: [{ itemTemplateId: tplTrigo, qty: 1 }],
     outputs: [{ itemTemplateId: tplPao, qty: 1 }],
     tempo_mundo_ms: 1000,
   } });
-  t("jogador cria receita → 201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  t("jogador cria receita → 403 (só mestre)", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("GET", "/recipes", { cookie: j1.cookie });
+  t("jogador lê catálogo de receitas", r.status === 200, `${r.status}`);
 
   sec("B — jobs: consumo atômico + idempotência + authz");
   const bid = (r) => r.json?.id ?? r.json?.job?.id;

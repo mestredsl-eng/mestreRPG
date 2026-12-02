@@ -162,7 +162,10 @@ function resolverSkillNaTx(
 
 // ---------------- recipes ----------------
 
-recipesRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
+// Criação de receita é exclusiva do Mestre nesta fatia (ordem do Dono
+// 7353251975 / P1 INTER): catálogo é conteúdo de regra — jogador não
+// semeia receita. Leitura segue ampla (GET abaixo).
+recipesRouter.post("/", requirePapel("mestre"), async (req, res) => {
   const campaignId = cid(req);
   const b = receitaSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
