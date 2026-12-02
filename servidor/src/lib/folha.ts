@@ -150,9 +150,11 @@ export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: st
     .orderBy(financialAccounts.createdAt).all();
   // P3-1 (adjudicação 7329526577): seleção determinística, fail-closed
   // só na ambiguidade real — personagem com pix+poupança é legítimo.
-  // Preferência type='pix' (transacional, criada pelo on-demand):
-  // 1 pix → usa; >1 pix → ambígua. 0 pix → 1 conta total usa, >1 →
-  // ambígua. 0 contas → cria a conta pix on-demand.
+  // Preferência type='pix' (transacional): 1 pix → usa; >1 pix →
+  // ambígua. 0 pix → 1 conta total usa, >1 → ambígua. 0 contas →
+  // cria a conta corrente ('banco') on-demand — NUNCA 'pix', senão a
+  // conta interna entraria na contagem de pix e tornaria permanente
+  // a ambiguidade de quem tem 1 pix manual + conta da folha.
   const pix = contas.filter((c) => c.type === "pix");
   if (pix.length === 1) return pix[0];
   if (pix.length > 1) return "conta_ambigua";
@@ -162,7 +164,7 @@ export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: st
   const agora = new Date();
   tx.insert(financialAccounts).values({
     id, characterId, shopId: null, companyId: null, territoryId: null,
-    campaignId: cid, type: "pix", name: "Conta corrente", currency: moeda,
+    campaignId: cid, type: "banco", name: "Conta corrente", currency: moeda,
     balanceCents: 0, data: {}, createdAt: agora, updatedAt: agora,
   }).run();
   return tx.select().from(financialAccounts).where(eq(financialAccounts.id, id)).get()!;
