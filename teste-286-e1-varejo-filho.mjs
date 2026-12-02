@@ -285,6 +285,138 @@ try {
     t("replay: um único pedido", pedidos === 1, `pedidos=${pedidos}`);
   }
 
+  sec("H. E1-b compra_para_empresa — estoque→destino, débito empresa, XOR");
+  const E = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}/companies${p}`, o);
+  const emp = (await E("POST", "/", { cookie: cookieMestre, body: { name: "Distribuidora E1" } })).json?.id;
+  t("empresa compradora criada", !!emp, "");
+  // loja destino da empresa (qualquer loja pode ser associada 1:N)
+  const lojaDestino = await R("POST", "/comercio/lojas", { cookie: cookieMestre, body: { name: "Depósito E1", category: "atacado", location: "Zona Sul" } });
+  const destinoId = lojaDestino.json?.id;
+  r = await E("PUT", `/${emp}/lojas/${destinoId}`, { cookie: cookieMestre, body: {} });
+  t("loja associada à empresa", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+  // j1 gestor da empresa + gestor da loja destino (cria ofertas dela)
+  r = await E("POST", `/${emp}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
+  t("j1 gestor da empresa", r.status === 201, JSON.stringify(r.json).slice(0, 120));
+  r = await R("POST", `/comercio/lojas/${destinoId}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
+  t("j1 gestor da loja destino", r.status === 201, JSON.stringify(r.json).slice(0, 120));
+  // conta corrente da empresa (mestre)
+  const contaEmpresa = await E("POST", `/${emp}/contas`, { cookie: cookieMestre, body: { type: "corrente", name: "Conta Distribuidora", balanceReais: 1000 } });
+  const contaEmpresaId = contaEmpresa.json?.id;
+  t("conta da empresa criada", contaEmpresa.status === 201 && !!contaEmpresaId, JSON.stringify(contaEmpresa.json).slice(0, 140));
+  // template de item compartilhado vendedora↔destino
+  const tplId = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare("insert into item_templates (id,campaign_id,name,category,data,is_active,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(tplId, campId, "Refrigerante E1", "bebida", "{}", 1, agora, agora);
+    db.close();
+  }
+  const ofB2B = await R("POST", `/comercio/lojas/${shopId}/ofertas`, { cookie: j1.cookie, body: { name: "Refri Cx E1", priceCents: 500, stockQty: 10, itemTemplateId: tplId } });
+  t("oferta vendedora com itemTemplateId", ofB2B.status === 201 && !!ofB2B.json?.id, JSON.stringify(ofB2B.json).slice(0, 140));
+  const ofDestino = await R("POST", `/comercio/lojas/${destinoId}/ofertas`, { cookie: j1.cookie, body: { name: "Refri Cx E1", priceCents: 700, stockQty: 2, itemTemplateId: tplId } });
+  t("oferta destino com mesmo template", ofDestino.status === 201 && !!ofDestino.json?.id, JSON.stringify(ofDestino.json).slice(0, 140));
+  const ofSemTpl = await mkOferta({ name: "Genérico E1" }, "b2b");
+
+  const compraEmpresa = (body, cookie = j1.cookie) =>
+    R("POST", `/comercio/lojas/${shopId}/comprar-empresa`, { cookie, body });
+
+  sec("H1. guards — acesso, destino, template");
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofSemTpl.id, qty: 1 }], requestId: "e1b-sem-tpl-1" });
+  t("item sem itemTemplateId → 400 item_sem_oferta_destino", r.status === 400 && r.json?.erro === "item_sem_oferta_destino", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await compraEmpresa({ companyId: emp, destinoShopId: shopId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 1 }], requestId: "e1b-destino-ruim-1" });
+  t("destino que não é loja da empresa → 400 destino_invalido", r.status === 400 && r.json?.erro === "destino_invalido", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  const j2 = c.jogadores.jogador2;
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 1 }], requestId: "e1b-nao-gestor-1" }, j2.cookie);
+  t("membro sem vínculo gestor → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // template sem oferta correspondente no destino → 400
+  const tplSemDestino = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare("insert into item_templates (id,campaign_id,name,category,data,is_active,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(tplSemDestino, campId, "Fósforo E1", "util", "{}", 1, agora, agora);
+    db.close();
+  }
+  const ofSemDestino = await R("POST", `/comercio/lojas/${shopId}/ofertas`, { cookie: j1.cookie, body: { name: "Fósforo Cx", priceCents: 300, stockQty: 4, itemTemplateId: tplSemDestino } });
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofSemDestino.json?.id, qty: 1 }], requestId: "e1b-sem-destino-1" });
+  t("template sem oferta no destino → 400 item_sem_oferta_destino", r.status === 400 && r.json?.erro === "item_sem_oferta_destino", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+
+  sec("H2. compra_para_empresa — fluxo feliz + ledger + estoque cruzado");
+  const saldoEmpresaAntes = abrirDb(BANCO).prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaId)?.balance_cents;
+  const caixaAntes = abrirDb(BANCO).prepare("select balance_cents from financial_accounts where id=?").get(caixaId)?.balance_cents;
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 2 }], requestId: "e1b-compra-1" });
+  t("compra institucional → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  const orderB2B = r.json?.id;
+  {
+    const db = abrirDb(BANCO);
+    const ord = db.prepare("select direction, buyer_character_id, buyer_company_id, data from shop_orders where id=?").get(orderB2B);
+    const estV = db.prepare("select stock_qty from shop_offers where id=?").get(ofB2B.json.id)?.stock_qty;
+    const estD = db.prepare("select stock_qty from shop_offers where id=?").get(ofDestino.json.id)?.stock_qty;
+    const empSaldo = db.prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaId)?.balance_cents;
+    const cxSaldo = db.prepare("select balance_cents from financial_accounts where id=?").get(caixaId)?.balance_cents;
+    const txs = db.prepare("select count(*) c from money_transactions where request_id like 'e1b-compra-1:%'").get().c;
+    db.close();
+    t("pedido direction=compra_para_empresa", ord?.direction === "compra_para_empresa", String(ord?.direction));
+    t("XOR: buyerCompanyId=empresa, buyerCharacterId NULL", ord?.buyer_company_id === emp && ord?.buyer_character_id === null, JSON.stringify({ b: ord?.buyer_company_id, c: ord?.buyer_character_id }));
+    t("estoque vendedora 10→8", estV === 8, `estV=${estV}`);
+    t("estoque destino 2→4", estD === 4, `estD=${estD}`);
+    t("empresa debitada 100000→99000", empSaldo === saldoEmpresaAntes - 1000, `emp=${empSaldo} antes=${saldoEmpresaAntes}`);
+    t("caixa creditado +1000", cxSaldo === caixaAntes + 1000, `cx=${cxSaldo} antes=${caixaAntes}`);
+    t("ledger: 2 pernas", txs === 2, `txs=${txs}`);
+  }
+
+  sec("H3. saldo insuficiente + replay + horário na vendedora");
+  // empresa quase zerada → 422 rollback total
+  {
+    const db = abrirDb(BANCO);
+    db.prepare("update financial_accounts set balance_cents=100 where id=?").run(contaEmpresaId);
+    db.close();
+  }
+  const estAntesFail = abrirDb(BANCO).prepare("select stock_qty from shop_offers where id=?").get(ofB2B.json.id)?.stock_qty;
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 5 }], requestId: "e1b-sem-saldo-1" });
+  t("saldo insuficiente → 422 saldo_insuficiente", r.status === 422 && r.json?.erro === "saldo_insuficiente", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  {
+    const db = abrirDb(BANCO);
+    const estV = db.prepare("select stock_qty from shop_offers where id=?").get(ofB2B.json.id)?.stock_qty;
+    const estD = db.prepare("select stock_qty from shop_offers where id=?").get(ofDestino.json.id)?.stock_qty;
+    const txs = db.prepare("select count(*) c from money_transactions where request_id like 'e1b-sem-saldo-1%'").get().c;
+    db.close();
+    t("rollback: vendedora intacta", estV === estAntesFail, `estV=${estV}`);
+    t("rollback: destino intacto", estD === 4, `estD=${estD}`);
+    t("rollback: zero ledger", txs === 0, `txs=${txs}`);
+  }
+  // repõe saldo e testa replay
+  {
+    const db = abrirDb(BANCO);
+    db.prepare("update financial_accounts set balance_cents=? where id=?").run(saldoEmpresaAntes - 1000, contaEmpresaId);
+    db.close();
+  }
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 2 }], requestId: "e1b-compra-1" });
+  t("replay mesmo requestId → replay mesmo pedido", r.status === 200 && (r.json?.replay === true || r.json?.id === orderB2B), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 3 }], requestId: "e1b-compra-1" });
+  t("requestId divergente → 409", r.status === 409 && r.json?.erro === "request_id_divergente", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // horário da VENDEDORA também bloqueia compra institucional
+  const m1 = (await relogio()).mundoAgora;
+  const { minuto: min1, dia: dia1 } = mundoDe(m1);
+  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { horario: { dias_semana: [dia1], janelas: [[(min1 + 300) % 1440, (min1 + 420) % 1440]] } } });
+  t("vendedora com horário fechado → 200", r.status === 200, String(r.status));
+  r = await compraEmpresa({ companyId: emp, destinoShopId: destinoId, accountId: contaEmpresaId, items: [{ offerId: ofB2B.json.id, qty: 1 }], requestId: "e1b-horario-1" });
+  t("compra_empresa fora do horário → 409 loja_fora_horario", r.status === 409 && r.json?.erro === "loja_fora_horario", `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { horario: null } });
+  t("horário removido → 200", r.status === 200, String(r.status));
+  // CHECK XOR no banco: insert direto com os dois buyer ids deve falhar
+  {
+    const db = abrirDb(BANCO);
+    let xorOk = false;
+    try {
+      db.prepare("insert into shop_orders (id,campaign_id,shop_id,request_id,created_by,direction,buyer_character_id,buyer_company_id,items,total_cents,currency,status,data,created_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), campId, shopId, "e1b-xor-probe", j1.id, "compra_para_empresa", charOk, emp, "[]", 0, "BRL", "concluido", "{}", Date.now());
+    } catch { xorOk = true; }
+    db.close();
+    t("CHECK buyer XOR rejeita os dois ids", xorOk, "");
+  }
+
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
   encerrarServidor(proc);
