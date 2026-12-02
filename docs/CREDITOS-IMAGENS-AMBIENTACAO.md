@@ -113,12 +113,20 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `clinica-veterinaria` | Referência visual: clínica veterinária | Gustavo Fring | https://www.pexels.com/photo/cat-at-the-veterinarian-6816859/ |
 | `estudio-radio-tv` | Referência visual: rádio, televisão e radiodifusão | Isaiah Ekele | https://www.pexels.com/photo/hand-on-a-broadcasting-mixer-14699396/ |
 
+## Nona leva — interiores e conectividade
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `apartamento-interior` | Referência visual: ambiente interno residencial | Max Vakhtbovych | https://www.pexels.com/photo/interior-of-modern-apartment-living-room-6588599/ |
+| `loja-informatica` | Referência visual: loja de informática, computadores e eletrônicos | Andrei L | https://www.pexels.com/photo/modern-computer-store-interior-with-desks-31145467/ |
+| `torre-telecomunicacoes` | Referência visual: antenas e telefonia móvel | Ahsanjaya | https://www.pexels.com/photo/a-cell-tower-8719572/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo reúne 61 fotografias: 33 do conjunto original, nove da sexta leva (moradia e serviços essenciais), nove da sétima (comércio, cultura, esporte e infraestrutura) e dez da oitava (serviços pessoais, lazer, agricultura e utilidades).
+- O catálogo reúne 64 fotografias: 33 do conjunto original e quatro levas novas — moradia e serviços essenciais, comércio/cultura/esporte/infraestrutura, serviços pessoais/utilidades e interiores/conectividade.
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
