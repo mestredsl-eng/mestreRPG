@@ -40,6 +40,10 @@ const casos = [
   ["concessionária", "concessionaria-showroom"],
   ["cinema", "cinema-letreiro"],
   ["rádio", "estudio-radio-tv"],
+  ["apartamento interior", "apartamento-interior"],
+  ["loja de informática", "loja-informatica"],
+  ["telecom", "torre-telecomunicacoes"],
+  ["internet", "torre-telecomunicacoes"],
 ];
 for (const [tipo, esperado] of casos) {
   const ambiente = ambienteParaLugar([tipo], "teste-" + tipo);
