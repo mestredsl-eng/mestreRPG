@@ -81,10 +81,11 @@ export function gerarObrigacoesFolhaNaTx(tx: Tx, cid: string, companyId: string 
       const start = inicioMundo + i * periodoMs;
       const end = start + periodoMs;
       // Ciclo ativo: só completo (end <= horizonte).
-      // Ciclo de desligamento: fronteira parcial (start <= fim < end)
-      // gera pro-rata; ciclos inteiros antes do fim → integral.
+      // Ciclo de desligamento: fronteira parcial (start < fim < end)
+      // gera pro-rata — fimMundo == start = zero dias trabalhados,
+      // não é fronteira (P3-2 adjudicação 7329526577).
       const completo = end <= horizonte;
-      const fronteira = !completo && desligado && fimMundo != null && start <= fimMundo && fimMundo < end;
+      const fronteira = !completo && desligado && fimMundo != null && start < fimMundo && fimMundo < end;
       if (!completo && !fronteira) continue;
       if (existentes.has(i)) continue;
 
@@ -143,11 +144,20 @@ export function pernaFolha(
  *  (campaignId, characterId); saldo inicial 0 SEM perna — conta
  *  zerada tem SUM(legs)==0==balance por construção (mesmo critério
  *  de empresas.ts: perna saldo_inicial só quando saldo ≠ 0). */
-export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: string, moeda = "BRL"): ContaRow {
-  const [existente] = tx.select().from(financialAccounts)
+export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: string, moeda = "BRL"): ContaRow | "conta_ambigua" {
+  const contas = tx.select().from(financialAccounts)
     .where(and(eq(financialAccounts.campaignId, cid), eq(financialAccounts.characterId, characterId)))
-    .orderBy(financialAccounts.createdAt).limit(1).all();
-  if (existente) return existente;
+    .orderBy(financialAccounts.createdAt).all();
+  // P3-1 (adjudicação 7329526577): seleção determinística, fail-closed
+  // só na ambiguidade real — personagem com pix+poupança é legítimo.
+  // Preferência type='pix' (transacional, criada pelo on-demand):
+  // 1 pix → usa; >1 pix → ambígua. 0 pix → 1 conta total usa, >1 →
+  // ambígua. 0 contas → cria a conta pix on-demand.
+  const pix = contas.filter((c) => c.type === "pix");
+  if (pix.length === 1) return pix[0];
+  if (pix.length > 1) return "conta_ambigua";
+  if (contas.length === 1) return contas[0];
+  if (contas.length > 1) return "conta_ambigua";
   const id = crypto.randomUUID();
   const agora = new Date();
   tx.insert(financialAccounts).values({

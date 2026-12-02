@@ -558,6 +558,7 @@ empresasRouter.post("/:id/employees", async (req, res) => {
  *  Vínculo desligado é histórico imutável → 409. */
 empresasRouter.patch("/:id/employees/:empId", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
+  const cid = campanhaId(req);
   const emp = await empregoDaEmpresa(req.params.empId, ac.empresa.id);
   if (!emp) { erro(res, 404, { erro: "Vínculo não encontrado" }); return; }
   if (emp.status !== "ativo") { erro(res, 409, { erro: "vinculo_encerrado" }); return; }
@@ -580,14 +581,39 @@ empresasRouter.patch("/:id/employees/:empId", async (req, res) => {
   const incoerente = salarioCoerente(novoSalario, novaPeriod);
   if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
   const novoCargo = d.cargo ?? emp.cargo;
-  await db.update(employments).set({
-    cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod, updatedAt: new Date(),
-  }).where(eq(employments.id, emp.id)).run();
-  await audit(req, "empresa.empregado.alterado", {
-    companyId: ac.empresa.id, employmentId: emp.id, characterId: emp.characterId,
-    antes: { cargo: emp.cargo, salaryCents: emp.salaryCents, periodicidade: emp.periodicidade },
-    depois: { cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod },
-  });
+  const mudouPeriod = novaPeriod !== emp.periodicidade;
+  try {
+    db.transaction((tx) => {
+      // P1 (adjudicação 7329526577): periodicidade é o campo estrutural
+      // da série — trocar com obrigações geradas (qualquer status:
+      // 'cancelada' também ocupa o UNIQUE) corromperia a série →
+      // 409 orientando desligar+readmitir. Sem obrigações, a troca é
+      // permitida e a régua re-ancora em inicio_mundo_ms=agora (mata o
+      // vetor NULL→valor retroativo — D3). Check+update na mesma tx.
+      let inicioMundoReset: number | null = null;
+      if (mudouPeriod) {
+        const temObrigacao = tx.select({ id: payrollObligations.id }).from(payrollObligations)
+          .where(eq(payrollObligations.employmentId, emp.id)).limit(1).get();
+        if (temObrigacao) throw new Error("periodicidade_travada");
+        inicioMundoReset = mundoAgoraNaTx(tx, cid);
+      }
+      tx.update(employments).set({
+        cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod,
+        ...(inicioMundoReset !== null ? { inicioMundoMs: inicioMundoReset } : {}),
+        updatedAt: new Date(),
+      }).where(eq(employments.id, emp.id)).run();
+      auditFolhaNaTx(tx, req.usuario!.id, cid, "empresa.empregado.alterado", {
+        companyId: ac.empresa.id, employmentId: emp.id, characterId: emp.characterId,
+        antes: { cargo: emp.cargo, salaryCents: emp.salaryCents, periodicidade: emp.periodicidade },
+        depois: { cargo: novoCargo, salaryCents: novoSalario, periodicidade: novaPeriod },
+      });
+    });
+  } catch (err) {
+    if (String(err).includes("periodicidade_travada")) {
+      erro(res, 409, { erro: "periodicidade_travada" }); return;
+    }
+    throw err;
+  }
   res.json({ ok: true });
 });
 
@@ -1086,7 +1112,12 @@ empresasRouter.post("/:id/vagas/:vid/candidaturas/:aid/aceitar", async (req, res
         id: employmentId, campaignId: cid, companyId: e.id,
         characterId: atual.characterId, membershipId: atual.membershipId,
         cargo: vaga.cargo, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade,
-        inicio: agora, status: "ativo", createdAt: agora, updatedAt: agora,
+        inicio: agora, status: "ativo",
+        // F6d D1 (P2 adjudicação 7329526577): aceite de vaga também
+        // ancora a folha no mundo da tx — sem isto os ciclos entre
+        // admissão e 1ª geração se perdiam.
+        inicioMundoMs: mundoAgoraNaTx(tx, cid),
+        createdAt: agora, updatedAt: agora,
       }).run();
       // UPDATE candidatura → aceita (CAS já garantido acima).
       tx.update(jobApplications).set({
@@ -1252,6 +1283,7 @@ empresasRouter.post("/:id/folha/pagar", async (req, res) => {
       }).run();
       for (const o of obrigações) {
         const credito = contaCorrentePersonagemNaTx(tx, cid, o.characterId, moeda);
+        if (credito === "conta_ambigua") throw new Error("conta_ambigua");
         pernaFolha(tx, debito.id, cid, {
           kind: "folha", amountCents: -o.amountCents,
           requestId: `${o.id}:folha:debito`,
