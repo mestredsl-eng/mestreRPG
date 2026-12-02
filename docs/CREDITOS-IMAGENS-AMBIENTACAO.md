@@ -121,12 +121,13 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `loja-informatica` | Referência visual: loja de informática, computadores e eletrônicos | Andrei L | https://www.pexels.com/photo/modern-computer-store-interior-with-desks-31145467/ |
 | `torre-telecomunicacoes` | Referência visual: antenas e telefonia móvel | Ahsanjaya | https://www.pexels.com/photo/a-cell-tower-8719572/ |
 
-## Ativo de marca diegético — Marlboro
+## Marcas e objetos do universo diegético
 
-- A imagem principal usada na faixa de patrocínio da Internet é uma foto de catálogo de uma embalagem Marlboro Red comercializada no Brasil, com advertência sanitária em português: https://imgprd.martinsatacado.com.br/catalogoimg/43100/01_43100_01.jpg?v=161220242814%3Bims%3D1000x
-- Página do catálogo de origem: https://www.martinsatacado.com.br/produto/cigarro-marlboro-red-box-10-unidades-marickdistribuidora_PM-103
-- A foto é servida remotamente pelo catálogo do Martins Atacado. O repositório não declara licença de redistribuição dessa fotografia; validar direitos/permissões antes de empacotar uma cópia local. A interface mantém o SVG local em `site/public/patrocinios/marlboro.svg` como reserva e esse arquivo pode ser substituído manualmente.
-- A referência é interna ao repositório e não aparece como crédito no jogo.
+- **Coca-Cola:** foto de garrafa Original Taste servida pelo domínio oficial da marca: https://www.coca-cola.com/content/dam/onexp/ch/fr/brands/coca-cola/new-packshots-december-2024/transparent_background_cco_pet.png
+- **Red Bull:** foto de lata Energy Drink servida pelo domínio oficial da marca: https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/2094x2149/48f9749911/product-sales-large-white-background.png
+- As fotos externas são carregadas por HTTPS e possuem SVGs locais de reserva em `site/public/patrocinios/`. O projeto não declara licença de redistribuição dos arquivos oficiais; não espelhar os originais sem validar os direitos.
+- **Marlboro:** mantida apenas como objeto/menção neutra de ambientação em `site/public/itens/embalagem-marlboro.svg`. Não é exibida na faixa de publicidade digital. A legislação brasileira proíbe propaganda comercial de produtos fumígenos, inclusive por meio eletrônico; a exceção é exposição neutra em ponto físico de venda com advertências e tabela de preços. Referências oficiais: https://www.gov.br/anvisa/pt-br/setorregulado/regularizacao/tabaco/propaganda-e-exposicao e https://planalto.gov.br/ccivil_03/leis/l9294.htm.
+- Essas referências são internas ao repositório e não aparecem como créditos ou avisos de fonte na interface do jogo.
 
 
 ## Implementação e desempenho
