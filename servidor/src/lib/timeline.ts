@@ -119,6 +119,12 @@ const EMERGENCIA_EVENTOS_PUBLICOS = new Set([
   "emergencia.chamado", "emergencia.despachado",
   "emergencia.resolvido", "emergencia.cancelado",
 ]);
+/** C-J1 (#411): tramitação judicial pública por allowlist — verbo
+ *  justica.* novo → 'restrita' fail-closed. */
+const JUSTICA_EVENTOS_PUBLICOS = new Set([
+  "justica.acao_aberta", "justica.audiencia", "justica.sentenca",
+  "justica.cumprida", "justica.arquivada",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -191,6 +197,11 @@ export function classificarEventoCivil(e: {
   // 'publica'; qualquer emergencia.* futuro → 'restrita'.
   if (e.acao.startsWith("emergencia.")) {
     return { statusCanonico: "confirmado", visibilidade: EMERGENCIA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-J1 justiça fail-closed: mesmos verbos do contrato são 'publica';
+  // qualquer justica.* futuro → 'restrita'.
+  if (e.acao.startsWith("justica.")) {
+    return { statusCanonico: "confirmado", visibilidade: JUSTICA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

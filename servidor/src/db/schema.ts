@@ -2360,3 +2360,40 @@ export const emergencyCalls = sqliteTable("emergency_calls", {
   index("emergency_calls_status_idx").on(t.campaignId, t.status),
   index("emergency_calls_place_idx").on(t.campaignId, t.placeId),
 ]);
+
+// C-J1 (#411, contrato TG 7361594371): processos judiciais —
+// abertura pelo mestre (delegacia/promotoria; cidadão peticiona via
+// procedure_request existente, não vira legal_case direto), audiência
+// agendada via bookings F1 em world_place tribunal/vara, sentença com
+// efeitos NaTx (multa ledger + pena_privativa flag) e cumprimento.
+// Refs places/territory/characters/companies/procedures FRACAS —
+// integridade é da rota (padrão F1/F9g/C-V2). Valores monetários
+// nunca vão ao evento civil público.
+export const legalCases = sqliteTable("legal_cases", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id"), // ref fraca → territories
+  autorCharacterId: text("autor_character_id"), // ref fraca → characters
+  reuCharacterId: text("reu_character_id"), // ref fraca → characters
+  reuCompanyId: text("reu_company_id"), // ref fraca → companies
+  // civel|criminal
+  tipo: text("tipo").notNull(),
+  // aberto|em_audiencia|sentenciado|cumprido|arquivado
+  status: text("status").notNull().default("aberto"),
+  titulo: text("titulo").notNull(),
+  descricao: text("descricao"),
+  decisao: text("decisao"),
+  multaCents: integer("multa_cents"),
+  penaMundoHoras: integer("pena_mundo_horas"),
+  procedureId: text("procedure_id"), // ref fraca → procedures (origem processual)
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // audiencia_booking_id, audiencia_mundo_ms, juiz_character_id,
+  // multa_pendente, pena flags etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("legal_cases_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("legal_cases_status_idx").on(t.campaignId, t.status),
+]);
