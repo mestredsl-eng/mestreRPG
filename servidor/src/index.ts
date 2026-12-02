@@ -47,6 +47,7 @@ import { procedimentosRouter } from "./routes/procedimentos.js";
 import { navRouter } from "./routes/nav.js";
 import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
+import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
@@ -176,6 +177,9 @@ app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 // P2 civil (#411, GO 7333984114): imóveis — registro, titularidade,
 // locação — migration 0073
 app.use("/api/campaigns/:campaignId/properties", propertiesRouter);
+// B+C (#286): produção unificada — receitas + jobs temporais
+app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
+app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
 // A1 (#286, contrato TG 7336686931): catálogo tipado de lugares —
 // seed global place_types; leitura autenticada + fallback por campanha
 app.use("/api/place-types", placeTypesRouter);

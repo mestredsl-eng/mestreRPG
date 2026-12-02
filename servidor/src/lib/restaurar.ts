@@ -16,6 +16,7 @@ import {
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
+  recipes, productionJobs,
   placeTypes,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
@@ -505,6 +506,8 @@ type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
 type FiscalCompetenciaRow = typeof fiscalCompetencias.$inferSelect;
+type RecipeRow = typeof recipes.$inferSelect;
+type ProductionJobRow = typeof productionJobs.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
@@ -515,6 +518,10 @@ interface DominioCivilPreservado {
   properties: PropertyRow[];
   // Idempotência por operação (TG 7335234514): property_id ref fraca.
   propertyRequests: PropertyRequestRow[];
+  // B+C (#286): produção unificada — recipes antes de production_jobs
+  // (FK recipe_id); empresa_id/executor são refs validadas/fracas.
+  recipes: RecipeRow[];
+  productionJobs: ProductionJobRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -544,6 +551,8 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
+    recipes: tx.select().from(recipes).where(eq(recipes.campaignId, campaignId)).all(),
+    productionJobs: tx.select().from(productionJobs).where(eq(productionJobs.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -617,6 +626,19 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const pr of d.propertyRequests) {
     if (pr.campaignId !== campaignId) falha("property_requests.campaign_id", pr.campaignId);
   }
+  // B+C: recipes — campaign_id deve bater; empresa_id é FK real
+  // (set null) → empresa fora do conjunto vira NULL na inserção.
+  const recipeIds = new Set(d.recipes.map((r) => r.id));
+  for (const r of d.recipes) {
+    if (r.campaignId !== campaignId) falha("recipes.campaign_id", r.campaignId);
+    if (r.empresaId && !companyIds.has(r.empresaId)) { /* vira NULL abaixo */ }
+  }
+  // production_jobs: recipe_id é FK real — job de receita ausente é
+  // descartado com warn (não há como restaurar sem a receita).
+  for (const j of d.productionJobs) {
+    if (j.campaignId !== campaignId) falha("production_jobs.campaign_id", j.campaignId);
+    if (!recipeIds.has(j.recipeId)) { /* descartado abaixo */ }
+  }
   // F6 fiscal: integridade de arestas — territory_id deve existir no
   // conjunto; cobrança referencia tributo do próprio conjunto.
   const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
@@ -676,6 +698,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
+    !d.recipes.length && !d.productionJobs.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -772,6 +795,33 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${pedidosOrfaos} pedido(s) de imóvel descartados — imóvel ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, propertyRequests, pedidosOk);
+
+  // B+C (#286): recipes após companies (empresa_id FK set-null);
+  // empresa fora do conjunto restaurado vira NULL (receita pública).
+  const empIdsOk = new Set(
+    tx.select({ id: companies.id }).from(companies)
+      .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id));
+  const recipesOk = d.recipes.map((r) => ({
+    ...r,
+    empresaId: r.empresaId && empIdsOk.has(r.empresaId) ? r.empresaId : null,
+  }));
+  inserir(tx, recipes, recipesOk);
+  const recipeIdsOk = new Set(recipesOk.map((r) => r.id));
+
+  // production_jobs após recipes: job de receita ausente é descartado
+  // com warn (FK real — sem receita não há como restaurar o job).
+  // concluido_mundo_ms absoluto: relógio restaurado anterior apenas
+  // atrasa a conclusão — sem efeito colateral (contrato §riscos).
+  const jobsOk: ProductionJobRow[] = [];
+  let jobsDescartados = 0;
+  for (const j of d.productionJobs) {
+    if (!recipeIdsOk.has(j.recipeId)) { jobsDescartados++; continue; }
+    jobsOk.push(j);
+  }
+  if (jobsDescartados) {
+    console.warn(`restore: ${jobsDescartados} job(s) de produção descartados — receita ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, productionJobs, jobsOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1141,6 +1191,11 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // operação) — domínio civil preservado, limpos antes dos pais.
     limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
     limpar(properties, eq(properties.campaignId, campaignId));
+    // B+C: production_jobs (FK recipe) antes de recipes; recipes
+    // referencia companies — sai antes delas também (companies é
+    // limpa adiante nesta tx).
+    limpar(productionJobs, eq(productionJobs.campaignId, campaignId));
+    limpar(recipes, eq(recipes.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
     // dos pais; openings antes de companies.
     limpar(jobApplications, eq(jobApplications.campaignId, campaignId));

@@ -73,6 +73,13 @@ const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
 
+/** B+C (#286): produção é fato público do mundo — receita criada e
+ *  job concluído são 'publica'; verbo producao.* novo → 'restrita'
+ *  fail-closed. */
+const PRODUCAO_EVENTOS_PUBLICOS = new Set([
+  "producao.receita_criada", "producao.concluida",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -110,6 +117,11 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // B+C produção fail-closed: mesmos 2 verbos do contrato são
+  // 'publica'; qualquer producao.* futuro → 'restrita'.
+  if (e.acao.startsWith("producao.")) {
+    return { statusCanonico: "confirmado", visibilidade: PRODUCAO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

@@ -11,6 +11,8 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
+import { materializarProductionNaTx } from "../lib/production.js";
+import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -256,6 +258,11 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // (employment_id,period_index); replay não avança o relógio e a
       // geração é idempotente, então roda incondicionalmente.
       gerarObrigacoesFolhaNaTx(tx, cid, null);
+      // B+C (#286): produção — fila→producao e producao→concluido
+      // materializam NA MESMA TX do avanço; outputs entregues uma
+      // única vez (transição de status é o gate idempotente).
+      materializarProductionNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
+        registrarEventoCivil(tx, e));
       return res;
     });
   } catch (e) {
