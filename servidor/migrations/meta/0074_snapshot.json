@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f8c00944-68a1-4f12-ad34-a61c170c0339",
+  "id": "b867e422-2e5a-4cbe-915d-5b354a4c9ba5",
   "prevId": "8a1adfdd-5e11-47b9-8574-37e9d5a47042",
   "tables": {
     "admin_principal": {
@@ -8914,139 +8914,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "place_types": {
-      "name": "place_types",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "nome": {
-          "name": "nome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "categoria": {
-          "name": "categoria",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "classe": {
-          "name": "classe",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "porte_min": {
-          "name": "porte_min",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "sistemas": {
-          "name": "sistemas",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "dependencias": {
-          "name": "dependencias",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "restricoes": {
-          "name": "restricoes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "horarios_template": {
-          "name": "horarios_template",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "capacidade": {
-          "name": "capacidade",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "ativo": {
-          "name": "ativo",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "place_types_slug_idx": {
-          "name": "place_types_slug_idx",
-          "columns": [
-            "slug"
-          ],
-          "isUnique": true
-        },
-        "place_types_categoria_idx": {
-          "name": "place_types_categoria_idx",
-          "columns": [
-            "categoria"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "place_types_classe_check": {
-          "name": "place_types_classe_check",
-          "value": "\"place_types\".\"classe\" in ('auto','porte','mestre','ctx')"
-        }
-      }
-    },
     "procedure_requests": {
       "name": "procedure_requests",
       "columns": {
@@ -11276,7 +11143,14 @@
           "name": "buyer_character_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "buyer_company_id": {
+          "name": "buyer_company_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "items": {
@@ -11357,6 +11231,13 @@
             "buyer_character_id"
           ],
           "isUnique": false
+        },
+        "shop_orders_buyer_company_idx": {
+          "name": "shop_orders_buyer_company_idx",
+          "columns": [
+            "buyer_company_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -11398,11 +11279,29 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "shop_orders_buyer_company_id_companies_id_fk": {
+          "name": "shop_orders_buyer_company_id_companies_id_fk",
+          "tableFrom": "shop_orders",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "buyer_company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "shop_order_buyer_xor": {
+          "name": "shop_order_buyer_xor",
+          "value": "(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1"
+        }
+      }
     },
     "shops": {
       "name": "shops",
@@ -11456,13 +11355,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": true
-        },
-        "place_type_id": {
-          "name": "place_type_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "company_id": {
           "name": "company_id",
@@ -11522,19 +11414,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shops_place_type_id_place_types_id_fk": {
-          "name": "shops_place_type_id_place_types_id_fk",
-          "tableFrom": "shops",
-          "tableTo": "place_types",
-          "columnsFrom": [
-            "place_type_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "shops_company_id_companies_id_fk": {
@@ -12717,13 +12596,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "place_type_id": {
-          "name": "place_type_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "organ_id": {
           "name": "organ_id",
           "type": "text",
@@ -12847,19 +12719,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "world_places_place_type_id_place_types_id_fk": {
-          "name": "world_places_place_type_id_place_types_id_fk",
-          "tableFrom": "world_places",
-          "tableTo": "place_types",
-          "columnsFrom": [
-            "place_type_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "world_places_territory_id_territories_id_fk": {
