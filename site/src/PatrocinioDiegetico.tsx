@@ -1,6 +1,7 @@
 /**
  * Marcas patrocinadoras do mundo da campanha.
- * Os ativos locais são reservas; as fotos oficiais são carregadas por HTTPS.
+ * Ativos 100% locais em /patrocinios/ — zero hotlink externo (ordem
+ * do Dono): a UI funciona offline e não depende de CDN de terceiros.
  * A marca de tabaco fica fora da publicidade digital e pode existir
  * apenas como objeto/menção neutra no cenário, sem promoção.
  */
@@ -8,14 +9,14 @@ const patrocinadores = [
   {
     id: "coca-cola",
     nome: "Coca-Cola",
-    imagem: "https://www.coca-cola.com/content/dam/onexp/ch/fr/brands/coca-cola/new-packshots-december-2024/transparent_background_cco_pet.png",
+    imagem: "/patrocinios/coca-cola.svg",
     reserva: "/patrocinios/coca-cola.svg",
     alt: "Garrafa Coca-Cola Original Taste",
   },
   {
     id: "red-bull",
     nome: "Red Bull",
-    imagem: "https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/2094x2149/48f9749911/product-sales-large-white-background.png",
+    imagem: "/patrocinios/red-bull.svg",
     reserva: "/patrocinios/red-bull.svg",
     alt: "Lata Red Bull Energy Drink",
   },
