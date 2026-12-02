@@ -70,6 +70,20 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `hotel-recepcao` | Referência visual: recepção e saguão de hotel | Quang Nguyen Vinh | https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/ |
 | `terminal-aeroporto` | Referência visual: terminal aeroportuário | David Gan | https://www.pexels.com/photo/serene-view-of-airport-terminal-interior-36376791/ |
 
+## Sexta leva — lugares cotidianos essenciais
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `casa-residencial-sao-paulo` | Referência visual: casa urbana brasileira | Emanuel Pedro | https://www.pexels.com/photo/charming-urban-residential-facade-in-sao-paulo-34105082/ |
+| `apartamentos-rua-moderna` | Referência visual: apartamentos e condomínio | Mahmoud Zakariya | https://www.pexels.com/photo/modern-residential-street-with-apartment-buildings-34819643/ |
+| `posto-combustivel-noite` | Referência visual: posto de combustível sem marca identificável | LJs Journey | https://www.pexels.com/photo/gas-station-at-night-18686325/ |
+| `oficina-mecanica` | Referência visual: oficina e manutenção automotiva | Jae Park | https://www.pexels.com/photo/mechanics-at-a-car-garage-15489247/ |
+| `fazenda-trator-gado` | Referência visual: fazenda, maquinário e criação | Gönüldenbirkare | https://www.pexels.com/photo/rustic-farm-scene-with-tractor-and-cow-in-field-37022189/ |
+| `motel-neon` | Referência visual: motel e hospedagem transitória | Bjorn Pierre | https://www.pexels.com/photo/neon-motel-sign-glowing-at-night-35874862/ |
+| `bar-noturno` | Referência visual: bar, pub e vida noturna | Sindre Fs | https://www.pexels.com/photo/bar-interior-during-nighttime-1398266/ |
+| `cemiterio-arborizado` | Referência visual: cemitério | RDNE Stock project | https://www.pexels.com/photo/a-gravestones-in-the-cemetery-6841112/ |
+| `concessionaria-showroom` | Referência visual: concessionária e showroom de veículos | Vitaly Gariev | https://www.pexels.com/photo/car-dealership-interaction-inside-modern-showroom-40895099/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
