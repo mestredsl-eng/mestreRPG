@@ -85,6 +85,11 @@ const COMERCIO_EVENTOS_PUBLICOS = new Set([
 const RESERVA_EVENTOS_PUBLICOS = new Set([
   "reserva.cancelada",
 ]);
+/** I1 (#286): interrupção/manutenção de utilidade é fato público do
+ *  território — 'publica' por allowlist; verbo novo → 'restrita'. */
+const INFRA_EVENTOS_PUBLICOS = new Set([
+  "infraestrutura.utilidade_status",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -126,6 +131,11 @@ export function classificarEventoCivil(e: {
   }
   if (e.acao.startsWith("reserva.")) {
     return { statusCanonico: "confirmado", visibilidade: RESERVA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // I1 infraestrutura fail-closed: status de utilidade público por
+  // allowlist — verbo desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("infraestrutura.")) {
+    return { statusCanonico: "confirmado", visibilidade: INFRA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   // E1 lojas fail-closed: perda de estoque e exceção de horário são
   // fatos comerciais públicos; verbo comercio.* desconhecido →

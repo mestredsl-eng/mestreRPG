@@ -16,7 +16,7 @@ import {
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
-  placeTypes, bookings,
+  placeTypes, bookings, territoryUtilities,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -502,6 +502,7 @@ type TravelRequestRow = typeof travelRequests.$inferSelect;
 type PropertyRow = typeof properties.$inferSelect;
 type PropertyRequestRow = typeof propertyRequests.$inferSelect;
 type BookingRow = typeof bookings.$inferSelect;
+type TerritoryUtilityRow = typeof territoryUtilities.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -519,6 +520,9 @@ interface DominioCivilPreservado {
   // F1 (#286): reservas — resource_* polimórfico fraco; contas/
   // employment são FKs reais tratadas na inserção.
   bookings: BookingRow[];
+  // I1 (#286): utilidades de território — territory_id FK real;
+  // gestor orgao/company XOR validado na captura.
+  territoryUtilities: TerritoryUtilityRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -549,6 +553,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
     bookings: tx.select().from(bookings).where(eq(bookings.campaignId, campaignId)).all(),
+    territoryUtilities: tx.select().from(territoryUtilities).where(eq(territoryUtilities.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -627,6 +632,17 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const bk of d.bookings) {
     if (bk.campaignId !== campaignId) falha("bookings.campaign_id", bk.campaignId);
   }
+  // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
+  // Gestor orgao/company são FKs reais: referência fora do conjunto
+  // falha aqui (a linha não pode nascer órfã de gestor).
+  for (const u of d.territoryUtilities) {
+    if (u.campaignId !== campaignId) falha("territory_utilities.campaign_id", u.campaignId);
+    if (!terrIds.has(u.territoryId)) falha("territory_utilities.territory_id", u.territoryId);
+    const gestores = [u.orgaoId, u.companyId].filter((x) => x !== null).length;
+    if (gestores > 1) falha("territory_utilities.gestor_xor", u.id);
+    if (u.orgaoId && !organIds.has(u.orgaoId)) falha("territory_utilities.orgao_id", u.orgaoId);
+    if (u.companyId && !companyIds.has(u.companyId)) falha("territory_utilities.company_id", u.companyId);
+  }
   // F6 fiscal: integridade de arestas — territory_id deve existir no
   // conjunto; cobrança referencia tributo do próprio conjunto.
   const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
@@ -685,7 +701,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
-    !d.properties.length && !d.propertyRequests.length && !d.bookings.length &&
+    !d.properties.length && !d.propertyRequests.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -805,6 +821,10 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     o.territoryId && !terrIds.has(o.territoryId) ? { ...o, territoryId: null } : o);
   inserir(tx, publicOrgans, organsOk);
   const organIds = new Set(organsOk.map((o) => o.id));
+
+  // I1: territory_utilities após órgãos/territórios/empresas — gestor
+  // XOR já validado na captura; territory órfão não chega aqui (falha).
+  inserir(tx, territoryUtilities, d.territoryUtilities);
 
   // Civil: sem personagem restaurado o documento não existe — descarte
   // explícito com contagem (mesmo padrão perfis/patrocínios).
@@ -1170,6 +1190,8 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(properties, eq(properties.campaignId, campaignId));
     // F1: reservas — filhas de financial_accounts/employments.
     limpar(bookings, eq(bookings.campaignId, campaignId));
+    // I1: filhas de territories/public_organs/companies — saem antes.
+    limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
     // dos pais; openings antes de companies.
     limpar(jobApplications, eq(jobApplications.campaignId, campaignId));
