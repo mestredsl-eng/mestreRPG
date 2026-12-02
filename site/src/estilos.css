@@ -2693,3 +2693,31 @@ textarea:focus-visible,
 }
 .relogio-periodo label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .relogio-periodo input { width: 6rem; }
+
+
+/* Patrocínio de marcas no universo diegético — imagem substituível em
+   site/public/patrocinios/<marca>.svg, sem afetar dados/contratos financeiros. */
+.patrocinio-diegetico {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  margin: 0 0 16px; padding: 14px 16px; min-height: 112px;
+  border: 1px solid var(--borda, #39313a); border-radius: 12px;
+  background: linear-gradient(110deg, rgba(105, 24, 34, .18), rgba(20, 18, 22, .92));
+  overflow: hidden;
+}
+.patrocinio-diegetico__texto {
+  display: flex; flex-direction: column; gap: 4px; min-width: 150px;
+}
+.patrocinio-diegetico__texto span {
+  color: var(--texto-suave, #aaa); font-size: .72rem; letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.patrocinio-diegetico__texto strong { font-size: 1.15rem; }
+.patrocinio-diegetico__texto small { color: var(--texto-suave, #aaa); }
+.patrocinio-diegetico img {
+  display: block; width: min(58%, 390px); max-height: 124px;
+  object-fit: contain; border-radius: 8px;
+}
+@media (max-width: 560px) {
+  .patrocinio-diegetico { align-items: flex-start; flex-direction: column; }
+  .patrocinio-diegetico img { width: 100%; max-height: 140px; }
+}
