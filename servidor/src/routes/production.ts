@@ -107,6 +107,24 @@ function jobJson(j: JobRow) {
   };
 }
 
+/** Gate de titularidade do executor (INTER P2 #476): quem não é
+ *  mestre só cancela job que ele mesmo executa — personagem da
+ *  própria membership ou empresa que gerencia. */
+function executorTitularNaTx(tx: Tx, campaignId: string, membership: { id: string; role: string }, job: JobRow): boolean {
+  if (membership.role === "mestre") return true;
+  if (job.executorType === "personagem") {
+    const [ch] = tx.select({ membershipId: characters.membershipId }).from(characters)
+      .where(and(eq(characters.id, job.executorId), eq(characters.campaignId, campaignId))).limit(1).all();
+    return ch?.membershipId === membership.id;
+  }
+  if (job.executorType === "empresa") {
+    return !!tx.select({ id: companyManagers.id }).from(companyManagers)
+      .where(and(eq(companyManagers.companyId, job.executorId), eq(companyManagers.campaignId, campaignId),
+        eq(companyManagers.membershipId, membership.id))).limit(1).all()[0];
+  }
+  return false;
+}
+
 /** Bônus de perícia do executor para o skill check. Personagem:
  *  data.pericias[pericia] numérico (ficha dinâmica); empresa: 0.
  *  NPC produtor fora de escopo nesta fatia. */
@@ -159,6 +177,14 @@ recipesRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         const [e] = tx.select({ id: companies.id }).from(companies)
           .where(and(eq(companies.id, d.empresa_id), eq(companies.campaignId, campaignId))).limit(1).all();
         if (!e) throw Object.assign(new Error("empresa_inexistente"), { status: 404 });
+        // Receita vinculada a empresa só por mestre ou gestor dela —
+        // caso contrário é envenenamento de catálogo (INTER P2 #476).
+        if (!isMestre(req)) {
+          const [mgr] = tx.select({ id: companyManagers.id }).from(companyManagers)
+            .where(and(eq(companyManagers.companyId, d.empresa_id), eq(companyManagers.campaignId, campaignId),
+              eq(companyManagers.membershipId, req.membership?.id ?? ""))).limit(1).all();
+          if (!mgr) throw Object.assign(new Error("empresa_nao_autorizada"), { status: 403 });
+        }
       }
       // valida templates de input/output existem e estão ativos
       const ids = [...new Set([...d.inputs, ...d.outputs].map((i) => i.itemTemplateId))];
@@ -196,6 +222,7 @@ recipesRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
     const msg = (e as Error).message;
     if (s === 404) return erro(res, 404, msg);
     if (s === 400) return erro(res, 400, msg);
+    if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg);
     throw e;
   }
@@ -334,6 +361,11 @@ productionJobsRouter.post("/:id/cancelar", requirePapel("mestre", "jogador"), as
       const [job] = tx.select().from(productionJobs)
         .where(and(eq(productionJobs.id, req.params.id), eq(productionJobs.campaignId, campaignId))).limit(1).all();
       if (!job) throw Object.assign(new Error("job_inexistente"), { status: 404 });
+      // Titularidade ANTES de qualquer mutação — terceiro não cancela
+      // produção alheia (mesmo padrão F1/I1; INTER P2 #476).
+      if (!executorTitularNaTx(tx, campaignId, req.membership!, job)) {
+        throw Object.assign(new Error("executor_nao_autorizado"), { status: 403 });
+      }
       if (job.status === "cancelado") return { replay: true, job, reembolso: false };
       if (job.status === "concluido") throw Object.assign(new Error("job_concluido_imutavel"), { status: 409 });
       if (job.status === "producao") {
@@ -364,6 +396,7 @@ productionJobsRouter.post("/:id/cancelar", requirePapel("mestre", "jogador"), as
     const s = (e as { status?: number }).status;
     const msg = (e as Error).message;
     if (s === 404) return erro(res, 404, msg);
+    if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg);
     throw e;
   }

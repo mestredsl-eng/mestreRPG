@@ -195,10 +195,14 @@ export function reembolsarInputsNaTx(
             .where(eq(shopOffers.id, oferta.id)).run();
         }
       } else {
+        // Oferta criada pelo SISTEMA (reembolso de insumo): nasce
+        // INATIVA — nunca priceCents:0 exposta na vitrine pública
+        // (INTER P1 #476). O gestor precifica/ativa depois.
         tx.insert(shopOffers).values({
           id: crypto.randomUUID(), shopId: loja.id, campaignId,
           itemTemplateId: s.itemTemplateId, name: s.nome, priceCents: 0,
-          stockQty: s.qty, isActive: true, data: {},
+          stockQty: s.qty, isActive: false,
+          data: { origem: "producao_reembolso" },
           createdAt: new Date(), updatedAt: new Date(),
         }).run();
       }
@@ -260,10 +264,14 @@ export function entregarOutputsNaTx(
             .where(eq(shopOffers.id, oferta.id)).run();
         }
       } else {
+        // Oferta criada pelo SISTEMA (output de produção): nasce
+        // INATIVA — nunca priceCents:0 exposta na vitrine pública
+        // (INTER P1 #476). O gestor precifica/ativa depois.
         tx.insert(shopOffers).values({
           id: crypto.randomUUID(), shopId: loja.id, campaignId,
           itemTemplateId: o.itemTemplateId, name: tpl?.name ?? o.itemTemplateId,
-          priceCents: 0, stockQty: o.qty, isActive: true, data: {},
+          priceCents: 0, stockQty: o.qty, isActive: false,
+          data: { origem: "producao_output" },
           createdAt: new Date(), updatedAt: new Date(),
         }).run();
       }

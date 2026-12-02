@@ -251,6 +251,49 @@ try {
   // inputs do skill foram consumidos de qualquer forma
   t("inputs consumidos mesmo com skill", estoque(charOk, "Trigo BC") === trigoAntesSkill - 1, `qty=${estoque(charOk, "Trigo BC")}`);
 
+  sec("H — INTER: cancel alheio em fila + empresa_id sem vínculo + oferta sistema inativa");
+  // j2 tenta cancelar o job em fila do j1 → 403
+  const m1 = await mundo();
+  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: {
+    recipeId: recId, executorType: "personagem", executorId: charOk,
+    inicioMundoMs: m1 + 72 * 3600000, requestId: "bc-sm-fila-alheia",
+  } });
+  const jobFilaAlheio = bid(r);
+  t("job fila do j1 criado", [200, 201].includes(r.status), `${r.status}`);
+  r = await R("POST", `/production-jobs/${jobFilaAlheio}/cancelar`, { cookie: j2.cookie, body: {} });
+  t("j2 cancela fila alheia → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+  {
+    const db = abrirDb(BANCO);
+    const st = db.prepare("select status from production_jobs where id=?").get(jobFilaAlheio)?.status;
+    db.close();
+    t("job alheio intacto (não cancelado)", st === "fila", String(st));
+  }
+  // j1 (titular) cancela a própria fila → ok
+  r = await R("POST", `/production-jobs/${jobFilaAlheio}/cancelar`, { cookie: j1.cookie, body: {} });
+  t("j1 cancela própria fila → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  // receita com empresa_id de empresa que j1 NÃO gerencia → 403
+  r = await R("POST", "/recipes", { cookie: j1.cookie, body: {
+    slug: "envenenada", nome: "Envenenada", domain: "industrial", empresa_id: emp,
+    inputs: [], outputs: [{ itemTemplateId: tplPao, qty: 1 }], tempo_mundo_ms: 1000,
+  } });
+  t("j1 receita c/ empresa alheia → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // output de empresa sem oferta prévia → oferta do SISTEMA nasce inativa
+  const tplNovo = tpl("Produto Novo BC", "industrial");
+  const recProd = (await R("POST", "/recipes", { cookie: mestre, body: {
+    slug: "produto-novo", nome: "Produto Novo", domain: "industrial", empresa_id: emp,
+    inputs: [{ itemTemplateId: tplFerro, qty: 1 }], outputs: [{ itemTemplateId: tplNovo, qty: 1 }], tempo_mundo_ms: 1000,
+  } })).json?.id;
+  r = await R("POST", "/production-jobs", { cookie: mestre, body: { recipeId: recProd, executorType: "empresa", executorId: emp, requestId: "bc-sm-novo" } });
+  const jobNovo = bid(r);
+  t("job p/ produto sem oferta → 201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  await R("POST", "/relogio/avancar", { cookie: mestre, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "bc-sm-av2" } });
+  {
+    const db = abrirDb(BANCO);
+    const of = db.prepare("select is_active, price_cents from shop_offers where item_template_id=? and shop_id=(select id from shops where company_id=?)").get(tplNovo, emp);
+    db.close();
+    t("oferta de sistema INATIVA (não R$0 pública)", !!of && of.is_active === 0, JSON.stringify(of));
+  }
+
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
   if (proc) encerrarServidor(proc);
