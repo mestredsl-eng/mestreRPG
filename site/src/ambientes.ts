@@ -597,9 +597,10 @@ function hashAmbiente(valor: string): number {
   return hash >>> 0;
 }
 
-/** Associa uma capa estável à campanha sem usar Math.random(). */
+/** Associa uma capa estável à campanha sem usar Math.random().
+ *  O catálogo inclui ambientes urbanos, rurais, comerciais e institucionais. */
 export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
-  return AMBIENTES_CAMPANHA[hashAmbiente(campanhaId) % AMBIENTES_CAMPANHA.length]!;
+  return CATALOGO_AMBIENTES_LUGARES[hashAmbiente(campanhaId) % CATALOGO_AMBIENTES_LUGARES.length]!;
 }
 
 /**
