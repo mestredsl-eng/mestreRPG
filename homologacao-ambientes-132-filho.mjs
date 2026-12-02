@@ -3,7 +3,7 @@
 // campanha (FNV-1a — reimplementado aqui p/ conferir o src esperado),
 // lazy loading, fallback onError, crédito do fotógrafo e mobile 390.
 import { chromium } from "playwright";
-import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor } from "./teste-base.mjs";
@@ -27,9 +27,18 @@ const sec = (n) => console.log("\n== " + n + " ==");
 // direto do fonte para não quebrar a cada ampliação.
 const fonte = readFileSync(new URL("./site/src/ambientes.ts", import.meta.url), "utf8");
 const IDS = [...fonte.matchAll(/id: "([^"]+)"/g)].map((m) => m[1]);
-const URLS = [...fonte.matchAll(/photos\/(\d+)/g)].map((m) => `photos/${m[1]}`);
+// #471 f17e7bb4: catálogo auto-hospedado — imagem = path local
+// /ambientes/<id>.jpg (zero hotlink externo, ordem Dono).
+const URLS = [...fonte.matchAll(/imagem: "([^"]+)"/g)].map((m) => m[1]);
 if (!URLS.length || URLS.length !== IDS.length) {
   console.error(`catalogo ambientes.ts inconsistente: ${IDS.length} ids / ${URLS.length} fotos`);
+  process.exit(1);
+}
+// todo imagem é path local e o arquivo existe em site/public
+const externas = URLS.filter((u) => /^https?:\/\//.test(u));
+const faltando = URLS.filter((u) => !existsSync(new URL(`./site/public${u}`, import.meta.url)));
+if (externas.length || faltando.length) {
+  console.error(`catalogo quebrado: ${externas.length} hotlinks / ${faltando.length} arquivos ausentes (${faltando.slice(0, 3).join(",")})`);
   process.exit(1);
 }
 function ambienteEsperado(id) {
@@ -55,7 +64,7 @@ try {
     t("container login-ambiente monta", await login.count() === 1, `count=${await login.count()}`);
     // fundo vem de --imagem-login (imagem de rua-na-neblina = AMBIENTE_LOGIN)
     const estilo = await login.evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
-    t("::before tem background-image fotográfico", estilo.includes("pexels") || estilo.includes("linear-gradient"), estilo.slice(0, 120));
+    t("::before tem background-image fotográfico", estilo.includes("/ambientes/") || estilo.includes("linear-gradient"), estilo.slice(0, 120));
     t("painel de login legível presente", await p.locator(".login-ambiente-painel").count() === 1);
     t("zero pageerror login", erros.length === 0, erros.join("|"));
     await p.screenshot({ path: join(SHOTS, "login-1366.png") });
@@ -100,8 +109,8 @@ try {
     const p = await ctx.newPage();
     const erros = [];
     p.on("pageerror", (e) => erros.push(String(e)));
-    // simula CDN fora: aborta requests p/ images.pexels.com
-    await p.route("**images.pexels.com**", (route) => route.abort());
+    // simula asset local fora: aborta requests p/ /ambientes/*.jpg
+    await p.route("**/ambientes/**", (route) => route.abort());
     await p.goto(BASE, { waitUntil: "networkidle" });
     await p.getByRole("button", { name: "Campanhas" }).click();
     await p.waitForTimeout(1200);
