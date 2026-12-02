@@ -1936,6 +1936,56 @@ export const productionJobs = sqliteTable("production_jobs", {
   index("production_jobs_executor_idx").on(t.campaignId, t.executorType, t.executorId),
 ]);
 
+// ---------- F1 bookings genérica (#286, contrato F1 + adjudicação 7337524946) ----------
+// Um primitivo de reserva temporal para hotel/lazer/saúde/jazigo.
+// resource_type polimórfico por string tipada (SEM FK física — recurso
+// pode ser place/property/recurso abstrato do mestre); integridade
+// é responsabilidade da rota NaTx. vagas = pessoas cobertas; a
+// capacidade EFETIVA nunca é coluna mutável — derivada NaTx na tx de
+// escrita (worldPlaces.data.capacidade / placeTypes.capacidade /
+// generico.capacidade declarada / property=1). Status temporal
+// (em_curso|realizada|expirada) derivado do relógio de mundo —
+// materializado no hook do avanço, nunca por wall-clock.
+// Enum adjudicado tg-286-adjudicacao.md: aberta|confirmada|em_curso|
+// realizada|cancelada|expirada|no_show; recurso inclui 'shop'.
+export const bookings = sqliteTable("bookings", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  resourceType: text("resource_type").notNull(), // world_place|property|generico|shop
+  resourceId: text("resource_id").notNull(),
+  resourceLabel: text("resource_label"),
+  customerType: text("customer_type").notNull(), // personagem|empresa|npc
+  customerId: text("customer_id").notNull(),
+  nomeConvidado: text("nome_convidado"),
+  vagas: integer("vagas").notNull().default(1),
+  // declaração de capacidade do recurso (usada p/ 'generico' sem
+  // registro próprio; ignorada nos demais tipos).
+  capacidade: integer("capacidade"),
+  startMundoMs: integer("start_mundo_ms").notNull(),
+  endMundoMs: integer("end_mundo_ms").notNull(),
+  // aberta|confirmada|em_curso|realizada|cancelada|expirada|no_show
+  status: text("status").notNull().default("aberta"),
+  precoCentavos: integer("preco_centavos"),
+  sinalCentavos: integer("sinal_centavos"),
+  contaDestinoId: text("conta_destino_id").references(() => financialAccounts.id),
+  contaPagadoraId: text("conta_pagadora_id").references(() => financialAccounts.id),
+  pagoCentavos: integer("pago_centavos").notNull().default(0),
+  politicaCancelamento: text("politica_cancelamento", { mode: "json" }),
+  dadosRestritos: integer("dados_restritos", { mode: "boolean" }).notNull().default(false),
+  // dados JSON livres p/ saúde/jazigo (adjudicação — sigilosos sob
+  // dados_restritos; nunca projetados a terceiros).
+  dados: text("dados", { mode: "json" }),
+  atendenteId: text("atendente_id").references(() => employments.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("bookings_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("bookings_recurso_idx").on(t.campaignId, t.resourceType, t.resourceId, t.status),
+  index("bookings_cliente_idx").on(t.campaignId, t.customerType, t.customerId),
+]);
+
 // ---------- F6 fiscal público (1.1.3, GO Dono 7323345937, migration 0071) ----------
 // Erário por território + tributos + cobranças + orçamento + competência.
 // Zero ledger paralelo: toda movimentação é perna em money_transactions.
