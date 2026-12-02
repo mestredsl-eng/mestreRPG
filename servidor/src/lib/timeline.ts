@@ -79,6 +79,13 @@ const IMOVEL_EVENTOS_PUBLICOS = new Set([
 const COMERCIO_EVENTOS_PUBLICOS = new Set([
   "comercio.estoque_perdido", "comercio.horario_excecao",
 ]);
+/** D1 (#286, contrato TG 07:14): fatos veiculares de titularidade/
+ *  locação são públicos (cartório/contrato); qualquer veiculo.*
+ *  fora da allowlist → 'restrita' fail-closed. */
+const VEICULO_EVENTOS_PUBLICOS = new Set([
+  "veiculo.vendido", "veiculo.locacao_criada",
+  "veiculo.locacao_devolvida", "veiculo.locacao_cancelada",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -123,6 +130,11 @@ export function classificarEventoCivil(e: {
   // 'restrita'.
   if (e.acao.startsWith("comercio.")) {
     return { statusCanonico: "confirmado", visibilidade: COMERCIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // D1 veículos fail-closed: venda e ciclo de locação públicos por
+  // allowlist — verbo veiculo.* desconhecido → 'restrita'.
+  if (e.acao.startsWith("veiculo.")) {
+    return { statusCanonico: "confirmado", visibilidade: VEICULO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

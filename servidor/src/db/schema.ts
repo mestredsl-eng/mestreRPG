@@ -403,7 +403,13 @@ export const financialAccounts = sqliteTable("financial_accounts", {
 // Veículos do personagem (Etapa 6, spec §6)
 export const vehicles = sqliteTable("vehicles", {
   id: id(),
-  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  // D1 (#286, contrato TG 07:14): dono polimórfico validado NaTx.
+  // characterId permanece para compat — sempre = owner_id quando
+  // owner_type='personagem'; NULL quando 'empresa'. Linhas legadas
+  // (owner_type NULL) são tratadas como personagem via characterId.
+  characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
+  ownerType: text("owner_type"), // personagem|empresa (NULL = legado)
+  ownerId: text("owner_id"), // characterId ou companyId conforme ownerType
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   kind: text("kind"), // carro|moto|caminhao|barco|heli|aviao|militar|futurista...
@@ -421,7 +427,38 @@ export const vehicles = sqliteTable("vehicles", {
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("vehicles_char_idx").on(t.characterId)]);
+}, (t) => [
+  index("vehicles_char_idx").on(t.characterId),
+  check("vehicles_owner_type", sql`owner_type IS NULL OR owner_type IN ('personagem','empresa')`),
+]);
+
+// Locação de veículo (D1-d, #286): contrato temporal análogo a
+// imovel_aluguel — veículo de frota comercial (owner_type='empresa')
+// cedido a personagem. data.locatario_atual no veículo marca o uso
+// vigente; devolução compara estado/km e cobra avarias via ledger.
+export const vehicleRentals = sqliteTable("vehicle_rentals", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  vehicleId: text("vehicle_id").notNull().references(() => vehicles.id, { onDelete: "cascade" }),
+  locadoraCompanyId: text("locadora_company_id").notNull().references(() => companies.id),
+  locatarioCharacterId: text("locatario_character_id").notNull().references(() => characters.id),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms").notNull(),
+  diariaCents: integer("diaria_cents").notNull(),
+  caucaoCents: integer("caucao_cents"),
+  status: text("status").notNull().default("ativa"), // ativa|devolvida|cancelada
+  kmRetirada: integer("km_retirada"),
+  estadoRetirada: text("estado_retirada", { mode: "json" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("vehicle_rental_req_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  index("vehicle_rental_vehicle_idx").on(t.vehicleId, t.status),
+  index("vehicle_rental_locatario_idx").on(t.locatarioCharacterId),
+]);
 
 // Dinheiro fictício e transações (inclui "PIX fictício" — spec §9.3)
 export const moneyTransactions = sqliteTable("money_transactions", {

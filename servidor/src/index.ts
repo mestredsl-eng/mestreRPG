@@ -47,6 +47,7 @@ import { procedimentosRouter } from "./routes/procedimentos.js";
 import { navRouter } from "./routes/nav.js";
 import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
+import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -175,6 +176,11 @@ app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 // P2 civil (#411, GO 7333984114): imóveis — registro, titularidade,
 // locação — migration 0073
 app.use("/api/campaigns/:campaignId/properties", propertiesRouter);
+// D1 (#286, contrato TG 07:14): veículos comerciais — dono
+// polimórfico, abastecimento, venda, manutenção, estacionamento,
+// locação — migration 0075
+app.use("/api/campaigns/:campaignId/vehicles", vehiclesRouter);
+app.use("/api/campaigns/:campaignId/vehicle-rentals", vehicleRentalsRouter);
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

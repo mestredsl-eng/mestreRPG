@@ -8,7 +8,7 @@ import {
 } from "./assinatura-xp.js";
 import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
-  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
+  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles, vehicleRentals,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
@@ -31,6 +31,7 @@ export interface EstadoCampanha {
   inventoryEntries: (typeof inventoryEntries.$inferSelect)[];
   equipmentEntries: (typeof equipmentEntries.$inferSelect)[];
   vehicles: (typeof vehicles.$inferSelect)[];
+  vehicleRentals: (typeof vehicleRentals.$inferSelect)[];
   financialAccounts: (typeof financialAccounts.$inferSelect)[];
   moneyTransactions: (typeof moneyTransactions.$inferSelect)[];
   shops: (typeof shops.$inferSelect)[];
@@ -81,6 +82,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     inventoryEntries: charIds.length ? await db.select().from(inventoryEntries).where(inArray(inventoryEntries.characterId, charIds)) : [],
     equipmentEntries: charIds.length ? await db.select().from(equipmentEntries).where(inArray(equipmentEntries.characterId, charIds)) : [],
     vehicles: await db.select().from(vehicles).where(eq(vehicles.campaignId, campaignId)),
+    vehicleRentals: await db.select().from(vehicleRentals).where(eq(vehicleRentals.campaignId, campaignId)),
     financialAccounts: await db.select().from(financialAccounts).where(eq(financialAccounts.campaignId, campaignId)),
     moneyTransactions: await db.select().from(moneyTransactions).where(eq(moneyTransactions.campaignId, campaignId)),
     shops: await db.select().from(shops).where(eq(shops.campaignId, campaignId)),
