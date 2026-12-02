@@ -26,7 +26,7 @@ try {
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um" } });
-  const { campId, cookieMestre } = c;
+  const { campId, cookieMestre, novoPersonagem } = c;
   const j1 = c.jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
   await ativarMundoVivo(BASE, cookieMestre, campId);
@@ -103,9 +103,13 @@ try {
   r = await R("GET", `/lugares/${lugarId}/servicos`, { cookie: j1.cookie });
   if (r.status === 404) r = await R("GET", `/places/${lugarId}/servicos`, { cookie: j1.cookie });
   t("GET servicos do lugar → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
-  const serv = r.json?.servicos ?? r.json?.services ?? [];
-  const arr = Array.isArray(serv) ? serv : Object.values(serv);
-  const eff = (tipo) => arr.find((x) => x?.tipo === tipo)?.status ?? null;
+  // shape canônico (contrato×suíte fb00ab7f): objeto por tipo
+  // {ofertado, status_efetivo, origem, territoryId, ...} — tolera array legado
+  const serv = r.json?.servicos ?? r.json?.services ?? {};
+  const eff = (tipo) => {
+    if (Array.isArray(serv)) return serv.find((x) => x?.tipo === tipo)?.status_efetivo ?? serv.find((x) => x?.tipo === tipo)?.status ?? null;
+    return serv[tipo]?.status_efetivo ?? serv[tipo]?.status ?? null;
+  };
   t("energia reflete interrompido do território", eff("energia") === "interrompido", JSON.stringify(serv).slice(0, 240));
   t("agua permanece operante", eff("agua") === "operante", JSON.stringify(serv).slice(0, 240));
   // lugar SEM declaração + território SEM utility → inexistente (fail-closed)
@@ -116,8 +120,8 @@ try {
   const serv2 = r.json?.servicos ?? r.json?.services ?? [];
   const arr2 = Array.isArray(serv2) ? serv2 : Object.values(serv2);
   // não declarado: ou ausente da lista ou status 'inexistente'
-  const esgoto = arr2.find((x) => x?.tipo === "esgoto");
-  t("serviço não declarado → inexistente (não 'operante')", r.status === 200 && (esgoto == null || esgoto.status === "inexistente"), `${r.status} ${JSON.stringify(serv2).slice(0, 160)}`);
+  const esgoto = Array.isArray(serv2) ? serv2.find((x) => x?.tipo === "esgoto") : serv2?.esgoto;
+  t("serviço não declarado → inexistente (não 'operante')", r.status === 200 && (esgoto == null || esgoto.status === "inexistente" || esgoto.status_efetivo === "inexistente" || esgoto.ofertado === false), `${r.status} ${JSON.stringify(serv2).slice(0, 160)}`);
 
   sec("I1-4. território sem cadastro → inexistente; mandato gateia escrita");
   const terrVazio = (await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Zona Rural I1", slug: "zr-i1", tipo: "zona" } })).json?.territorio?.id;
@@ -140,6 +144,27 @@ try {
   t("tributo utility_energia criado p/ cobrança", !!trib, `trib=${trib?.id ?? "ausente"}`);
   t("valor do tributo = valorCobrancaCents do upsert", trib?.valor_cents === 5000, `valor_cents=${trib?.valor_cents}`);
   t("data.utilityTipo = energia", (() => { try { return JSON.parse(trib?.data ?? "{}").utilityTipo === "energia"; } catch { return false; } })(), `data=${trib?.data}`);
+
+  sec("I1-6. cobrança utility_* — relógio gera fiscal_cobrancas idempotente");
+  // consumidor real: personagem j1 com imóvel no território + conta financeira
+  const charMorador = novoPersonagem(j1.membershipId, "Morador I1");
+  {
+    const db = abrirDb(BANCO); const agora = new Date().toISOString();
+    db.prepare("insert into properties (id,campaign_id,territory_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, terr, "casa", charMorador, "disponivel", agora, agora);
+    db.prepare("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, charMorador, "especie", "Dinheiro I1", 100000, agora, agora);
+    db.close();
+  }
+  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "proximo_dia", comandoId: "i1-cob1" } });
+  const cob = q1("select id, valor_cents, status, request_id from fiscal_cobrancas where campaign_id=? and territory_id=? and request_id like 'util:%'", campId, terr);
+  t("cobrança utility_* gerada no avanço do relógio", !!cob, `cob=${cob?.id ?? "ausente"}`);
+  t("valor da cobrança = valorCobrancaCents do tributo", cob?.valor_cents === 5000, `valor_cents=${cob?.valor_cents}`);
+  t("requestId determinístico util:*", typeof cob?.request_id === "string" && cob.request_id.startsWith("util:"), `request_id=${cob?.request_id}`);
+  // idempotência: 2º avanço não duplica (requestId único por utility×consumidor×período)
+  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "proximo_dia", comandoId: "i1-cob2" } });
+  const nCob = q1("select count(*) c from fiscal_cobrancas where campaign_id=? and territory_id=? and request_id like 'util:%'", campId, terr)?.c;
+  t("replay do relógio não duplica cobrança", nCob === 1, `n=${nCob}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
