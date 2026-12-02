@@ -98,12 +98,27 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `biblioteca-publica` | Referência visual: biblioteca e arquivo | cottonbro studio | https://www.pexels.com/photo/white-wooden-shelf-with-books-6334916/ |
 | `porto-carga-containers` | Referência visual: porto, cais e terminal de cargas | Simon R. Minshall | https://www.pexels.com/photo/shipping-containers-at-port-dock-workers-prepare-for-loading-28438301/ |
 
+## Oitava leva — serviços pessoais, cultura e utilidades
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `cinema-letreiro` | Referência visual: cinema e exibição | Darya Sannikova | https://www.pexels.com/photo/movie-title-2927607/ |
+| `teatro-auditorio` | Referência visual: teatro, auditório e eventos | Miff Ibra | https://www.pexels.com/photo/modern-theater-interior-with-seating-and-stage-32704160/ |
+| `barbearia-salao` | Referência visual: barbearia e salão de beleza | Pavel Danilyuk | https://www.pexels.com/photo/the-interior-of-a-barber-shop-7518728/ |
+| `lavanderia-self-service` | Referência visual: lavanderia | Joaquin Carfagna | https://www.pexels.com/photo/interior-of-laundromat-16674237/ |
+| `escritorio-profissional` | Referência visual: escritório e serviços profissionais | Ryan Pilato | https://www.pexels.com/photo/modern-office-interior-8606292/ |
+| `estufa-producao-rural` | Referência visual: estufa, plantação e horticultura | Jonathan Borba | https://www.pexels.com/photo/interior-of-a-vegetable-greenhouse-15876332/ |
+| `casino-sala-jogos` | Referência visual: salão de jogos e cassino contextual | Pavel Danilyuk | https://www.pexels.com/photo/a-group-of-people-sitting-at-a-gaming-table-7594358/ |
+| `subestacao-energia` | Referência visual: energia e subestação | Michael Pointner | https://www.pexels.com/photo/high-voltage-transformers-at-austrian-power-plant-28912007/ |
+| `clinica-veterinaria` | Referência visual: clínica veterinária | Gustavo Fring | https://www.pexels.com/photo/cat-at-the-veterinarian-6816859/ |
+| `estudio-radio-tv` | Referência visual: rádio, televisão e radiodifusão | Isaiah Ekele | https://www.pexels.com/photo/hand-on-a-broadcasting-mixer-14699396/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo reúne 51 fotografias: 33 do conjunto original, nove na sexta leva (moradia, combustível, oficina, fazenda, motel, vida noturna, cemitério e concessionária) e nove na sétima leva (padaria, ferragens, roupas, shopping, estádio, academia, construção, biblioteca e porto).
+- O catálogo reúne 60 fotografias: 33 do conjunto original e três levas novas com nove fotos cada — moradia/serviços urbanos, comércio/cultura/esporte/infraestrutura e serviços pessoais/utilidades.
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
