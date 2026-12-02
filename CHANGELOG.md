@@ -4,6 +4,39 @@
 
 _Sem itens pendentes._
 
+## [1.1.3] - 2026-12-02
+
+### Novidades
+
+- **Mandato temporal no relógio de mundo (F5b-B, #411, migração 0069):** vínculos de órgão/público carregam mandato com início/fim em tempo de mundo; `mandatoVigenteSql` revalidado dentro das transações de mutação (TOCTOU fechado) e escopo de consulta.
+- **NAV 2b/13b — lugares, deslocamentos e condução (migração 0070):** world_places com arquivamento, travel_requests com eventos civis próprios, condução de veículos com vínculo a personagem e eventos de domínio; lugares arquivados rejeitados em escrita.
+- **Fiscal público (F6, migração 0071):** erário por território, tributos, cobranças, despesas e orçamento — zero ledger paralelo (toda movimentação é perna em `money_transactions`); competência com cargos de arrecadação/gasto e revalidação NaTx; estorno de despesa com dotação liberada; UNIQUE parcial de erário (`type='tesouraria'`); `territory_id` por perna + invariante de coerência tx↔conta; preflight fail-closed no migrate (conta com 0/≥2 titulares aborta).
+- **Folha privada (F6d, migração 0072):** `payroll_obligations`/`payroll_settlements` + `employments.inicio/fim_mundo_ms`; geração lazy e no avanço do relógio (ciclos 7/15/30 dias de mundo completos); pagamento atômico com preferência de conta do empregado (1 pix → usa; ambíguo → `conta_ambigua`; conta interna `type='banco'` fora da contagem pix); pro-rata em desligamento; self-scope `/trabalho/folha`.
+- **Civil/imóveis P2 (migração 0073):** tabela `properties` (titular XOR personagem|empresa via CHECK, refs fracas territory/world_place validadas na app, locação manual) + rotas `/properties` (registro, transferência CAS anti-dupla-venda, locar/desocupar) com eventos `imovel.*` públicos; idempotência por operação em `property_requests`; gates L2–L5: campo civil sensível exige lastro (pedido deferido tipo↔ato ou `forcarMestre`+motivo na trilha), `indeferido` exige motivo, `dadosRestritos` classificado `publico|titular|mestre` fail-closed, `possivelDuplicata` advisory.
+
+### Integridade e segurança
+
+- **Idempotência por operação:** `property_requests` PK `(campaign_id, request_id)` cobre create e mutações de imóvel — replay devolve estado sem novo evento/audit; hash divergente → 409 (fecha o slot único que re-executava operação superada).
+- **CAS anti-dupla-venda:** `transferir` compara titular do snapshot autorizado no gate — corrida → `propriedade_alterada` 409.
+- **Lastro civil (L2):** diff em campo sensível (`situacao|estadoCivil|nomeCivil|dataNascimento|nacionalidade|sexo|genero`) exige `procedureRequestId` deferido com tipo correspondente (normalização NFKD + keywords do ato dominante) ou override justificado com motivo auditado.
+- **Privacidade:** `valor_cents`/`endereco_livre` de imóvel restritos a titular/mestre; `dadosRestritos` projetado por papel com chaves desconhecidas fail-closed `mestre`.
+- **Restore:** `properties`+`property_requests` no domínio civil preservado — captura, validação XOR/FKs, órfão→warn+discard, occupant SET NULL, inserção após `world_places`.
+- **TOCTOU:** competência fiscal, acesso a imóvel e posse civil revalidados dentro das transações de mutação.
+
+### Validação
+
+- Suítes canônicas FILHO por fatia: mandato/F5b, NAV (141+), fiscal (58), folha (47 com vetores de adjudicação), P2 civil/imóveis (45) — todas verdes no head final.
+- Regressões: civil-organs 166/0, restauracao-boot 237/0, F6a/F6b/F6c employees/vagas verdes.
+- Gate upgrade/restore GerExec: journal íntegro até 0073, `properties`+`property_requests` cobertas, zero divergência de esquema.
+- CI 6/6 verde no SHA do freeze.
+
+### Notas conhecidas (não-bloqueantes)
+
+- Drift pré-existente `/civil/eventos` (2 vetores de main anteriores a esta release) — backlog.
+- Sucessão patrimonial/óbito automático: fora do corte (decisão de produto futura).
+- `procedures.tipo` texto livre: gate L2 usa keywords canônicas; catálogo formal de tipos é melhoria futura.
+- `status='ocupado'` de imóvel inalcançável nesta fatia (sem rota de morador); cobrança de aluguel é perna `imovel_aluguel` em rotas financeiras existentes.
+
 ## [1.1.2] - 2026-11-28
 
 ### Novidades

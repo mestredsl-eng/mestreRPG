@@ -505,6 +505,13 @@
       "when": 1796187124104,
       "tag": "0073_411_p2_civil",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1796189847678,
+      "tag": "0074_release_113_publica_news",
+      "breakpoints": true
     }
   ]
 }
