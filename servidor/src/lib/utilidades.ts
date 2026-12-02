@@ -16,6 +16,7 @@ import {
   financialAccounts, fiscalCobrancas, fiscalTributos, properties,
   shops, territoryUtilities, territories, worldPlaces, moneyTransactions,
 } from "../db/schema.js";
+import { mundoAgoraNaTx } from "./relogio-mundo.js";
 
 export type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -102,7 +103,13 @@ export function gerarCobrancasUtilidadesNaTx(tx: Tx, cid: string) {
         valorCents = Math.round(Math.max(0, base) * (trib.aliquotaBp ?? 0) / 10000);
       }
       if (valorCents <= 0) continue;
-      const periodo = trib.periodoAno ?? null;
+      // I1 ruling (FILHO I1-7): tributo 'anual' ⇒ periodo_ano derivado
+      // do relógio de mundo NaTx — 1 + floor(mundoAgora / 365d).
+      // trib.periodoAno do cadastro nunca é copiado; 'unico' ⇒ NULL.
+      const ANO_MUNDO_MS = 365 * 24 * 60 * 60 * 1000;
+      const periodo = trib.periodicidade === "anual"
+        ? 1 + Math.floor(mundoAgoraNaTx(tx, cid) / ANO_MUNDO_MS)
+        : null;
       const requestId = `util:${u.id}:${cons.kind}:${cons.id}:${periodo ?? "sempre"}`;
       const [dup] = tx.select({ id: fiscalCobrancas.id }).from(fiscalCobrancas)
         .where(and(eq(fiscalCobrancas.campaignId, cid), eq(fiscalCobrancas.requestId, requestId)))
