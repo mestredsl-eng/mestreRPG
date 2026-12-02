@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -22,12 +22,14 @@ const PORTA = await portaLivre();
 const BASE = `http://localhost:${PORTA}`;
 const DIA = 24 * 60 * 60 * 1000;
 
+let proc;
 try {
   await prepararBanco(BANCO);
-  const proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um", jogador2: "jogador_dois" } });
   const { campId, cookieMestre } = c;
+  await ativarMundoVivo(BASE, cookieMestre, campId);
   const j1 = c.jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
@@ -220,7 +222,7 @@ try {
   t("oferta dentro da validade → 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
 
   sec("F. E1-a sweep no avanço do relógio — perda + evento + idempotência");
-  const ofSweep = await mkOferta({ name: "Iogurte Sweep E1", data: { validade_mundo_ms: (await relogio()).mundoAgora + 5000 } }, "sweep");
+  const ofSweep = await mkOferta({ name: "Iogurte Sweep E1", data: { validade_mundo_ms: (await relogio()).mundoAgora + 60000 } }, "sweep");
   t("oferta a vencer no curto prazo criada", ofSweep.status === 201 && !!ofSweep.id, JSON.stringify(ofSweep.json));
   // antes do avanço: estoque intacto, sem evento
   {
