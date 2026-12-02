@@ -199,8 +199,8 @@ try {
   }
   // locação vigente bloqueia booking no mesmo imóvel (property)
   // fixture: property + locação via rotas 0073 — se indisponível, vetor fica informativo
-  const prop = await R("POST", "/properties", { cookie: cookieMestre, body: { nome: "Imovel F1", tipo: "casa" } });
-  const propId = prop.json?.id ?? prop.json?.imovel?.id ?? prop.json?.property?.id;
+  const prop = await R("POST", "/properties", { cookie: cookieMestre, body: { tipo: "casa", descricao: "Imovel F1", characterId: charB, requestId: "f1-prop-fixture" } });
+  const propId = prop.json?.id ?? prop.json?.imovel?.id ?? prop.json?.property?.id ?? prop.json?.propriedade?.id;
   if (propId) {
     r = await novaReserva({
       resourceType: "property", resourceId: propId, resourceLabel: "diaria",
