@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d70d557f-fd64-4b2c-9208-974ebbd6f0a2",
-  "prevId": "f8c00944-68a1-4f12-ad34-a61c170c0339",
+  "id": "49c81e19-4e5f-4aee-ba45-31933eea8b1e",
+  "prevId": "b867e422-2e5a-4cbe-915d-5b354a4c9ba5",
   "tables": {
     "admin_principal": {
       "name": "admin_principal",
@@ -11276,7 +11276,14 @@
           "name": "buyer_character_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "buyer_company_id": {
+          "name": "buyer_company_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "items": {
@@ -11357,6 +11364,13 @@
             "buyer_character_id"
           ],
           "isUnique": false
+        },
+        "shop_orders_buyer_company_idx": {
+          "name": "shop_orders_buyer_company_idx",
+          "columns": [
+            "buyer_company_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -11398,11 +11412,29 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "shop_orders_buyer_company_id_companies_id_fk": {
+          "name": "shop_orders_buyer_company_id_companies_id_fk",
+          "tableFrom": "shop_orders",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "buyer_company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "shop_order_buyer_xor": {
+          "name": "shop_order_buyer_xor",
+          "value": "(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1"
+        }
+      }
     },
     "shops": {
       "name": "shops",
@@ -11768,207 +11800,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "territory_utilities": {
-      "name": "territory_utilities",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "territory_id": {
-          "name": "territory_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "tipo": {
-          "name": "tipo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'operante'"
-        },
-        "gerenciado_por": {
-          "name": "gerenciado_por",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "orgao_id": {
-          "name": "orgao_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "cobranca_ativa": {
-          "name": "cobranca_ativa",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "motivo": {
-          "name": "motivo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status_desde_mundo_ms": {
-          "name": "status_desde_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "inicio_interrupcao_mundo_ms": {
-          "name": "inicio_interrupcao_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "fim_previsto_mundo_ms": {
-          "name": "fim_previsto_mundo_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "payload_hash": {
-          "name": "payload_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "territory_utilities_dominio_idx": {
-          "name": "territory_utilities_dominio_idx",
-          "columns": [
-            "campaign_id",
-            "territory_id",
-            "tipo"
-          ],
-          "isUnique": true
-        },
-        "territory_utilities_campaign_idx": {
-          "name": "territory_utilities_campaign_idx",
-          "columns": [
-            "campaign_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "territory_utilities_campaign_id_campaigns_id_fk": {
-          "name": "territory_utilities_campaign_id_campaigns_id_fk",
-          "tableFrom": "territory_utilities",
-          "tableTo": "campaigns",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "territory_utilities_territory_id_territories_id_fk": {
-          "name": "territory_utilities_territory_id_territories_id_fk",
-          "tableFrom": "territory_utilities",
-          "tableTo": "territories",
-          "columnsFrom": [
-            "territory_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "territory_utilities_orgao_id_public_organs_id_fk": {
-          "name": "territory_utilities_orgao_id_public_organs_id_fk",
-          "tableFrom": "territory_utilities",
-          "tableTo": "public_organs",
-          "columnsFrom": [
-            "orgao_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "territory_utilities_company_id_companies_id_fk": {
-          "name": "territory_utilities_company_id_companies_id_fk",
-          "tableFrom": "territory_utilities",
-          "tableTo": "companies",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

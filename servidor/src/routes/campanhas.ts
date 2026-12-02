@@ -12,6 +12,7 @@ import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
+import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -261,6 +262,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).
       gerarCobrancasUtilidadesNaTx(tx, cid);
+      // E1 (#286): validade de estoque de lojas no mesmo avanço —
+      // idempotente via data.perdido_em_mundo_ms.
+      varrerValidadesLojasNaTx(tx, cid);
       return res;
     });
   } catch (e) {
