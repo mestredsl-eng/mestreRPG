@@ -85,19 +85,19 @@ try {
     resourceType: "generico", resourceId: "salao-f1", resourceLabel: "salao eventos",
     customerType: "personagem", customerId: charOk,
     startMundoMs: ini, endMundoMs: fim, capacidade: 2, requestId: "f1-res-cap1",
-  });
+  }, cookieMestre);
   const resCapId = resCap.json?.id ?? resCap.json?.booking?.id;
   r = await novaReserva({
     resourceType: "generico", resourceId: "salao-f1", resourceLabel: "salao eventos",
     customerType: "personagem", customerId: charB,
     startMundoMs: ini, endMundoMs: fim, capacidade: 2, requestId: "f1-res-cap2",
-  }, j2.cookie);
+  }, cookieMestre);
   t("capacidade=2 admite 2ª sobreposta", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   r = await novaReserva({
     resourceType: "generico", resourceId: "salao-f1", resourceLabel: "salao eventos",
     customerType: "personagem", customerId: charOk,
     startMundoMs: ini, endMundoMs: fim, capacidade: 2, requestId: "f1-res-cap3",
-  });
+  }, cookieMestre);
   t("3ª sobreposta acima da capacidade → 409", r.status === 409, `${r.status}`);
 
   sec("F1-2. status temporal — expirada/concluida só no hook do relógio");
@@ -106,7 +106,7 @@ try {
     resourceType: "generico", resourceId: "consulta-f1", resourceLabel: "consulta 08h",
     customerType: "personagem", customerId: charOk,
     startMundoMs: m0 - 3 * HORA, endMundoMs: m0 - HORA, requestId: "f1-res-passada",
-  });
+  }, cookieMestre);
   const resPassada = r.json?.id ?? r.json?.booking?.id;
   t("reserva no passado aceita (status derivado depois)", [200, 201].includes(r.status), `${r.status}`);
   await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "f1-av1" } });
@@ -140,7 +140,7 @@ try {
     customerType: "personagem", customerId: charB,
     startMundoMs: ini + 20 * HORA, endMundoMs: ini + 22 * HORA,
     precoCentavos: 99999999, contaId: contaBId, requestId: "f1-res-carof",
-  }, j2.cookie);
+  }, cookieMestre);
   t("preço acima do saldo → 4xx sem reserva", [400, 402, 409, 422].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   const saldoBDepois = q1("select balance_cents b from financial_accounts where id=?", contaBId)?.b;
   t("saldo insuficiente não debitou", saldoBDepois === 30000, `saldo=${saldoBDepois}`);
@@ -175,7 +175,7 @@ try {
     customerType: "personagem", customerId: charOk,
     startMundoMs: ini + 30 * HORA, endMundoMs: ini + 31 * HORA,
     dadosRestritos: true, requestId: "f1-res-sigilosa",
-  });
+  }, cookieMestre);
   const resSig = r.json?.id ?? r.json?.booking?.id;
   t("reserva sigilosa criada", [200, 201].includes(r.status), `${r.status}`);
   r = await R("GET", "/bookings", { cookie: j2.cookie });
@@ -189,9 +189,9 @@ try {
     customerType: "personagem", customerId: charOk,
     startMundoMs: ini + 40 * HORA, endMundoMs: ini + 41 * HORA, requestId: "f1-res-replay",
   };
-  r = await novaReserva(bodyReplay);
+  r = await novaReserva(bodyReplay, cookieMestre);
   const resReplay = r.json?.id ?? r.json?.booking?.id;
-  r = await novaReserva(bodyReplay);
+  r = await novaReserva(bodyReplay, cookieMestre);
   t("replay criação → mesmo id", r.status === 200 && (r.json?.id === resReplay || r.json?.replay === true), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   {
     const n = temTabela("bookings") ? q1("select count(*) c from bookings where campaign_id=? and request_id='f1-res-replay'", campId)?.c : 0;
@@ -234,6 +234,31 @@ try {
   t("terceiro confirma reserva alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
   r = await R("POST", `/bookings/${resPropria}/cancelar`, { cookie: j2.cookie, body: { motivo: "x" } });
   t("terceiro cancela reserva alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+
+  sec("F1-7. adjudicação TG generico — create exclusivo mestre; verbos mantêm titularidade");
+  // ruling 7353376686: create resourceType=generico exige papel mestre
+  // (guarda antes da validação polimórfica); customerId = qualquer titular.
+  r = await novaReserva({
+    resourceType: "generico", resourceId: "gate-f1", resourceLabel: "recurso abstrato",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 70 * HORA, endMundoMs: ini + 71 * HORA, requestId: "f1-res-gate-j",
+  });
+  t("jogador cria generico → 403 recurso_abstrato_mestre", r.status === 403 && JSON.stringify(r.json).includes("recurso_abstrato_mestre"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await novaReserva({
+    resourceType: "generico", resourceId: "gate-f1", resourceLabel: "recurso abstrato",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 70 * HORA, endMundoMs: ini + 71 * HORA, requestId: "f1-res-gate-m",
+  }, cookieMestre);
+  t("mestre cria generico p/ titular → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  const resGen = r.json?.id ?? r.json?.booking?.id ?? r.json?.reserva?.id;
+  // verbos: titularidade normal — terceiro não confirma/cancela reserva alheia
+  r = await R("POST", `/bookings/${resGen}/confirmar`, { cookie: j2.cookie, body: {} });
+  t("terceiro confirma reserva generico alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+  r = await R("POST", `/bookings/${resGen}/cancelar`, { cookie: j2.cookie, body: { motivo: "x" } });
+  t("terceiro cancela reserva generico alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+  // titular (j1 é dono de charOk) consegue operar a própria reserva generico
+  r = await R("POST", `/bookings/${resGen}/cancelar`, { cookie: j1.cookie, body: { motivo: "desistência" } });
+  t("titular cancela própria reserva generico → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
