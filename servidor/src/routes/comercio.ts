@@ -8,7 +8,7 @@ import { z } from "zod";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
-  campaigns, characters, financialAccounts, moneyTransactions,
+  campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions,
   shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -680,6 +680,170 @@ function creditarEstoqueLoja(
     createdAt: agora, updatedAt: agora,
   }).run();
 }
+
+const compraEmpresaSchema = z.object({
+  companyId: z.string().min(1),
+  destinoShopId: z.string().min(1), // loja da empresa compradora que recebe o estoque
+  accountId: z.string().min(1),    // conta corrente da empresa que paga
+  items: z.array(itemCompraSchema).min(1).max(50),
+  requestId: z.string().min(8).max(120),
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
+});
+
+/** POST /lojas/:shopId/comprar-empresa — E1-b (#286, contrato
+ *  7337358843): compra institucional B2B. A loja do path é a VENDEDORA;
+ *  o estoque entra nas ofertas da `destinoShopId` (loja da empresa
+ *  compradora) casadas por `itemTemplateId` — item sem oferta de
+ *  destino correspondente → 400 item_sem_oferta_destino. Pagamento:
+ *  débito da conta da empresa + crédito no caixa vendedora, ledger
+ *  padrão. XOR buyer garantido pelo CHECK shop_order_buyer_xor (0075). */
+comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = req.params.campaignId as string;
+  const userId = req.usuario!.id;
+  const b = compraEmpresaSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
+  const membership = await getMembership(campaignId, userId);
+  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
+  const ehMestre = membership.role === "mestre";
+
+  const [empresa] = await db.select().from(companies)
+    .where(and(eq(companies.id, b.data.companyId), eq(companies.campaignId, campaignId))).limit(1);
+  if (!empresa) { res.status(404).json({ erro: "Empresa não encontrada" }); return; }
+  if (!ehMestre) {
+    const [gm] = await db.select({ id: companyManagers.id }).from(companyManagers)
+      .where(and(eq(companyManagers.companyId, empresa.id), eq(companyManagers.membershipId, membership.id))).limit(1);
+    if (!gm) { res.status(403).json({ erro: "Sem vínculo de gestor nesta empresa" }); return; }
+  }
+
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
+  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
+
+  const [destino] = await db.select().from(shops)
+    .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!destino || destino.companyId !== empresa.id) { res.status(400).json({ erro: "destino_invalido" }); return; }
+
+  const fp = fingerprint({ op: "compra_para_empresa", companyId: empresa.id, destinoShopId: destino.id, shopId: loja.id, accountId: b.data.accountId, items: b.data.items });
+  const pedidoExistente = await db.select().from(shopOrders)
+    .where(and(
+      eq(shopOrders.campaignId, campaignId), eq(shopOrders.createdBy, userId),
+      eq(shopOrders.direction, "compra_para_empresa"), eq(shopOrders.requestId, b.data.requestId),
+    )).limit(1);
+  if (pedidoExistente[0]) {
+    const fpAnt = (pedidoExistente[0].data as Record<string, unknown>)?.fingerprint;
+    if (fpAnt === fp) { res.json({ id: pedidoExistente[0].id, replay: true }); return; }
+    res.status(409).json({ erro: "request_id_divergente" });
+    return;
+  }
+
+  const regras = await carregarRegras(campaignId);
+  const agora = new Date();
+  const orderId = crypto.randomUUID();
+  const txIds: string[] = [];
+  const itensEntregues: { offerId: string; name: string; qty: number; unitCents: number; destinoOfferId: string }[] = [];
+  let totalCents = 0;
+
+  try {
+    db.transaction((tx) => {
+      const [contaEmpresa] = tx.select().from(financialAccounts)
+        .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.companyId, empresa.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
+      if (!contaEmpresa) throw new ErroComercio(404, "conta_nao_encontrada");
+
+      const contasLoja = tx.select().from(financialAccounts).where(eq(financialAccounts.shopId, loja.id)).all();
+      const caixa = contaCaixaDaLoja(contasLoja);
+      if (!caixa) throw new ErroComercio(409, "loja_sem_caixa");
+
+      const linhas: { oferta: typeof shopOffers.$inferSelect; destinoOferta: typeof shopOffers.$inferSelect; qty: number }[] = [];
+      for (const item of b.data.items) {
+        const [of] = tx.select().from(shopOffers)
+          .where(and(eq(shopOffers.id, item.offerId), eq(shopOffers.shopId, loja.id),
+            eq(shopOffers.campaignId, campaignId), eq(shopOffers.isActive, true))).limit(1).all();
+        if (!of) throw new ErroComercio(409, "oferta_indisponivel", { offerId: item.offerId });
+        if (ofertaVencidaEmMundo(of.data, mundoAgoraNaTx(tx, campaignId))) {
+          throw new ErroComercio(409, "oferta_expirada", { offerId: of.id });
+        }
+        if (item.expectedUnitCents !== undefined && item.expectedUnitCents !== of.priceCents) {
+          throw new ErroComercio(409, "preco_divergente", { offerId: of.id, precoAtualCents: of.priceCents });
+        }
+        // E1-b: destino precisa de oferta ativa com o MESMO itemTemplateId.
+        if (!of.itemTemplateId) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id });
+        const [ofDestino] = tx.select().from(shopOffers)
+          .where(and(eq(shopOffers.shopId, destino.id), eq(shopOffers.campaignId, campaignId),
+            eq(shopOffers.itemTemplateId, of.itemTemplateId), eq(shopOffers.isActive, true))).limit(1).all();
+        if (!ofDestino) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id, itemTemplateId: of.itemTemplateId });
+        if (of.stockQty !== null) {
+          if (of.stockQty < item.qty) throw new ErroComercio(409, "estoque_insuficiente", { offerId: of.id });
+          const upd = tx.update(shopOffers).set({ stockQty: of.stockQty - item.qty, updatedAt: agora })
+            .where(and(eq(shopOffers.id, of.id), eq(shopOffers.stockQty, of.stockQty))).run();
+          if ((upd as { changes?: number }).changes !== 1) throw new ErroComercio(409, "estoque_insuficiente", { offerId: of.id });
+        }
+        // Incrementa estoque destino (NULL = ilimitado — nada a somar).
+        if (ofDestino.stockQty !== null) {
+          tx.update(shopOffers).set({ stockQty: ofDestino.stockQty + item.qty, updatedAt: agora })
+            .where(eq(shopOffers.id, ofDestino.id)).run();
+        }
+        if (of.currency && of.currency !== contaEmpresa.currency) {
+          throw new ErroComercio(409, "moeda_divergente", { offerId: of.id, oferta: of.currency, conta: contaEmpresa.currency });
+        }
+        linhas.push({ oferta: of, destinoOferta: ofDestino, qty: item.qty });
+        totalCents += of.priceCents * item.qty;
+      }
+
+      const moedas = new Set([contaEmpresa.currency, caixa.currency]);
+      if (moedas.size > 1) throw new ErroComercio(409, "moedas_divergentes");
+      const novoEmpresa = contaEmpresa.balanceCents - totalCents;
+      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+        : -(contaEmpresa.type === "cartao_credito" ? (contaEmpresa.creditLimitCents ?? 0) : 0);
+      if (novoEmpresa < piso) throw new ErroComercio(422, "saldo_insuficiente");
+      const novoCaixa = caixa.balanceCents + totalCents;
+
+      const casas = regras.config.financeiro.casasDecimais;
+      const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
+      txIds.push(txOut, txIn);
+      const escopoTx = `${b.data.requestId}:compra_empresa:${userId}`;
+      tx.insert(moneyTransactions).values({
+        id: txOut, companyId: empresa.id, shopId: loja.id, campaignId,
+        kind: "compra", amount: -(totalCents / 10 ** casas), currency: contaEmpresa.currency,
+        account: contaEmpresa.type, accountId: contaEmpresa.id, amountCents: -totalCents,
+        balanceBeforeCents: contaEmpresa.balanceCents, balanceAfterCents: novoEmpresa,
+        counterparty: `Loja: ${loja.name}`, description: `Compra institucional na loja ${loja.name} (${empresa.name})`,
+        requestId: `${escopoTx}:out`, createdBy: userId, createdAt: agora,
+      }).run();
+      tx.insert(moneyTransactions).values({
+        id: txIn, shopId: loja.id, campaignId, kind: "venda",
+        amount: totalCents / 10 ** casas, currency: caixa.currency,
+        account: caixa.type, accountId: caixa.id, amountCents: totalCents,
+        balanceBeforeCents: caixa.balanceCents, balanceAfterCents: novoCaixa,
+        counterparty: `Empresa: ${empresa.name}`, description: `Venda institucional loja ${loja.name} → ${empresa.name}`,
+        requestId: `${escopoTx}:in`, createdBy: userId, createdAt: agora,
+      }).run();
+      tx.update(financialAccounts).set({ balanceCents: novoEmpresa, updatedAt: agora }).where(eq(financialAccounts.id, contaEmpresa.id)).run();
+      tx.update(financialAccounts).set({ balanceCents: novoCaixa, updatedAt: agora }).where(eq(financialAccounts.id, caixa.id)).run();
+
+      for (const { oferta, destinoOferta, qty } of linhas) {
+        itensEntregues.push({ offerId: oferta.id, name: oferta.name, qty, unitCents: oferta.priceCents, destinoOfferId: destinoOferta.id });
+      }
+      tx.insert(shopOrders).values({
+        id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
+        createdBy: userId, direction: "compra_para_empresa",
+        buyerCharacterId: null, buyerCompanyId: empresa.id,
+        items: itensEntregues, totalCents, currency: contaEmpresa.currency,
+        status: "concluido", moneyTransactionIds: txIds,
+        data: { fingerprint: fp, direction: "compra_para_empresa", destinoShopId: destino.id }, createdAt: agora,
+      }).run();
+    });
+  } catch (e) {
+    if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
+    if (ehColisaoPedido(e) && await resolverColisaoPedido(res, campaignId, userId, "compra_para_empresa", b.data.requestId, fp)) return;
+    throw e;
+  }
+
+  res.status(201).json({ id: orderId, totalCents, itens: itensEntregues });
+});
 
 const venderSchema = z.object({
   shopId: z.string().min(1),
