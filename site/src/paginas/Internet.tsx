@@ -10,6 +10,7 @@ import InternetDiegetica from "./internet/InternetDiegetica";
 import { criarAdaptadorInternetApi } from "./internet/adaptador-api";
 import { AbaBotao, aoTeclarAbas } from "./internet/abas";
 import type { ConexaoRealtime } from "./internet/tipos";
+import PatrocinioDiegetico from "../PatrocinioDiegetico";
 
 interface Props {
   characterId: string;
@@ -256,6 +257,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         <div role="tabpanel" id="painel-internet-lojas" aria-labelledby="aba-lojas">
         {!lojaSel && (
         <>
+          <PatrocinioDiegetico />
           {souMestre && (
             <div className="cartao cartao-campanha">
               <div className="linha-entre">
