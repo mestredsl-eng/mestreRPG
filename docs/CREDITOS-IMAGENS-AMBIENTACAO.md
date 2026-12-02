@@ -84,12 +84,26 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `cemiterio-arborizado` | Referência visual: cemitério | RDNE Stock project | https://www.pexels.com/photo/a-gravestones-in-the-cemetery-6841112/ |
 | `concessionaria-showroom` | Referência visual: concessionária e showroom de veículos | Vitaly Gariev | https://www.pexels.com/photo/car-dealership-interaction-inside-modern-showroom-40895099/ |
 
+## Sétima leva — comércio, cultura, esporte e infraestrutura
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `padaria-artesanal` | Referência visual: padaria e confeitaria | merve emre | https://www.pexels.com/photo/woman-working-in-bakery-14220308/ |
+| `loja-materiais-construcao` | Referência visual: loja de ferramentas e ferragens | Joaquin Reyes Ramos | https://www.pexels.com/pt-br/foto/variedade-diversificada-de-ferramentas-de-hardware-exibidas-na-loja-38575493/ |
+| `loja-roupas-boutique` | Referência visual: loja de roupas e boutique | Noora | https://www.pexels.com/photo/interior-of-a-clothing-store-26292713/ |
+| `shopping-mall-interior` | Referência visual: shopping center e galeria comercial | Arunodhai V | https://www.pexels.com/photo/a-shopping-stores-inside-the-mall-11412766/ |
+| `estadio-futebol` | Referência visual: estádio e arena esportiva | Luiz Souza | https://www.pexels.com/photo/a-soccer-stadium-with-empty-seats-and-a-green-field-28034625/ |
+| `academia-fitness` | Referência visual: academia e centro fitness | Max Vakhtbovych | https://www.pexels.com/photo/interior-of-modern-fitness-club-with-various-machines-and-equipment-7031705/ |
+| `obra-construcao-civil` | Referência visual: obra e construção civil | Nguyễn Trường An Official | https://www.pexels.com/photo/aerial-view-of-construction-site-with-cranes-38930448/ |
+| `biblioteca-publica` | Referência visual: biblioteca e arquivo | cottonbro studio | https://www.pexels.com/photo/white-wooden-shelf-with-books-6334916/ |
+| `porto-carga-containers` | Referência visual: porto, cais e terminal de cargas | Simon R. Minshall | https://www.pexels.com/photo/shipping-containers-at-port-dock-workers-prepare-for-loading-28438301/ |
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo agora reúne 33 fotografias: seis da primeira leva, onze da segunda, cinco da terceira (justiça, governo, mobilidade e edifício abandonado), seis da quarta (delegacia, prefeitura, mercado, farmácia, terminal rodoviário e Correios) e cinco da quinta (banco, restaurante, estação ferroviária, hotel e aeroporto).
+- O catálogo reúne 51 fotografias: 33 do conjunto original, nove na sexta leva (moradia, combustível, oficina, fazenda, motel, vida noturna, cemitério e concessionária) e nove na sétima leva (padaria, ferragens, roupas, shopping, estádio, academia, construção, biblioteca e porto).
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
