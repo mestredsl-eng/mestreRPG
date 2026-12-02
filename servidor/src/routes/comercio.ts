@@ -8,7 +8,7 @@ import { z } from "zod";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
-  campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions,
+  campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions, placeTypes,
   shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -151,12 +151,22 @@ const lojaSchema = z.object({
   category: z.string().max(60).optional(),
   location: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
+  // A1 (#286): tipo canônico do catálogo global place_types; category
+  // texto permanece intocado (zero migração legada).
+  placeTypeId: z.number().int().positive().nullish(),
   // E1 (#286): horário comercial em tempo de mundo — persistido em
   // shops.data.horario; formato canônico {dias_semana?: number[],
   // janelas?: [[inicioMin,fimMin]]} (minutos do dia-mundo, janela
   // pode cruzar meia-noite). Shape validado pelo parser na leitura.
   horario: z.record(z.string(), z.unknown()).nullable().optional(),
 });
+
+/** place_type_id existe no catálogo global (ativo ou inativo — A1 §3). */
+async function validarPlaceTypeLoja(placeTypeId: number | null | undefined): Promise<boolean> {
+  if (placeTypeId == null) return true;
+  const row = await db.select({ id: placeTypes.id }).from(placeTypes).where(eq(placeTypes.id, placeTypeId)).get();
+  return !!row;
+}
 
 /** GET /api/campaigns/:campaignId/comercio/lojas?personagem=<id> — vitrine.
  *  Leitura da Internet do PERSONAGEM (bloqueio de aceite 7147784264): exige
@@ -205,6 +215,7 @@ comercioLojasRouter.post("/lojas", requirePapel("mestre"), async (req, res) => {
   const b = lojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
   const { horario, ...campos } = b.data;
+  if (!(await validarPlaceTypeLoja(campos.placeTypeId))) { res.status(400).json({ erro: "placeTypeId_invalido" }); return; }
   const id = crypto.randomUUID();
   const agora = new Date();
   await db.insert(shops).values({
@@ -221,6 +232,9 @@ comercioLojasRouter.patch("/lojas/:shopId", requirePapel("mestre", "jogador"), a
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = lojaSchema.partial().extend({ isOpen: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  if (b.data.placeTypeId !== undefined && !(await validarPlaceTypeLoja(b.data.placeTypeId))) {
+    res.status(400).json({ erro: "placeTypeId_invalido" }); return;
+  }
   const { horario, ...campos } = b.data;
   const set: Record<string, unknown> = { ...campos, updatedAt: new Date() };
   if (horario !== undefined) {

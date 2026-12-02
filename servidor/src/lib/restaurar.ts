@@ -16,6 +16,7 @@ import {
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
+  placeTypes,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -719,8 +720,21 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   // NAV: lugares após territórios (territory_id FK set-null se o
   // território não veio); parent_id é ref fraca — preservado como
   // está (hierarquia histórica, ciclo já validado na escrita).
-  const placesOk = d.worldPlaces.map((p) =>
-    p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p);
+  // A1 (#286): place_type_id é FK real p/ catálogo GLOBAL place_types —
+  // órfão (dado corrompido) vira NULL com warn, mesmo padrão dos demais.
+  const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  let placesTypeOrfaos = 0;
+  const placesOk = d.worldPlaces.map((p) => {
+    let row = p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p;
+    if (row.placeTypeId != null && !placeTypeIds.has(row.placeTypeId)) {
+      row = { ...row, placeTypeId: null };
+      placesTypeOrfaos++;
+    }
+    return row;
+  });
+  if (placesTypeOrfaos) {
+    console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
+  }
   inserir(tx, worldPlaces, placesOk);
   const placeIdsOk = new Set(placesOk.map((p) => p.id));
 
@@ -1015,8 +1029,21 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // depois de companies/characters/memberships.
   inserir(tx, jobOpenings, dados.jobOpenings);
   inserir(tx, jobApplications, dados.jobApplications);
-  // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas
-  inserir(tx, shops, dados.shops);
+  // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas.
+  // A1 (#286): place_type_id órfão → NULL com warn (catálogo global).
+  const placeTypeIdsGlobal = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  let shopsTypeOrfaos = 0;
+  const shopsOk = (dados.shops ?? []).map((s) => {
+    if (s.placeTypeId != null && !placeTypeIdsGlobal.has(s.placeTypeId)) {
+      shopsTypeOrfaos++;
+      return { ...s, placeTypeId: null };
+    }
+    return s;
+  });
+  if (shopsTypeOrfaos) {
+    console.warn(`restore: ${shopsTypeOrfaos} loja(s) com place_type_id órfão anulado`);
+  }
+  inserir(tx, shops, shopsOk);
   inserir(tx, shopManagers, dados.shopManagers);
   inserir(tx, shopOffers, dados.shopOffers);
   inserir(tx, financialAccounts, dados.financialAccounts);
