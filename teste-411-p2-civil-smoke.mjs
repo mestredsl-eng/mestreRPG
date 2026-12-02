@@ -52,7 +52,8 @@ try {
   // ---------- GET: projeção restrita ----------
   r = await R("GET", "/properties", { cookie: j2.cookie });
   const pub = r.json?.propriedades?.find((p) => p.id === propId);
-  t("P2-6 não-titular vê valor/endereco NULL", pub && pub.valorCents === null && pub.enderecoLivre === null && pub.characterId === null, JSON.stringify(pub).slice(0,140));
+  // TG P3-1: titular é registro público; SÓ valor/endereço restritos.
+  t("P2-6 não-titular vê titular mas valor/endereco NULL", pub && pub.valorCents === null && pub.enderecoLivre === null && pub.characterId === charA, JSON.stringify(pub).slice(0,140));
   r = await R("GET", "/properties", { cookie: j1.cookie });
   const priv = r.json?.propriedades?.find((p) => p.id === propId);
   t("P2-7 titular vê valor/endereco", priv && priv.valorCents === 50000000 && priv.enderecoLivre === "Rua A, 10");

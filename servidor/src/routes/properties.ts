@@ -96,11 +96,14 @@ function projetar(p: PropRow, veRestrito: boolean) {
     aluguelPeriodicidade: p.aluguelPeriodicidade,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
+    // TG P3-1 (#468): titular é dado público do registro imobiliário —
+    // visível a todo membro; SÓ valor/endereço são restritos (§2:
+    // "registro público, preço restrito").
+    characterId: p.characterId,
+    companyId: p.companyId,
     ...(veRestrito
-      ? { valorCents: p.valorCents, enderecoLivre: p.enderecoLivre,
-          characterId: p.characterId, companyId: p.companyId }
-      : { valorCents: null, enderecoLivre: null,
-          characterId: null, companyId: null }),
+      ? { valorCents: p.valorCents, enderecoLivre: p.enderecoLivre }
+      : { valorCents: null, enderecoLivre: null }),
   };
 }
 
