@@ -8,7 +8,7 @@ import { z } from "zod";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
-  campaigns, characters, financialAccounts, moneyTransactions,
+  campaigns, characters, financialAccounts, moneyTransactions, placeTypes,
   shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -148,7 +148,17 @@ const lojaSchema = z.object({
   category: z.string().max(60).optional(),
   location: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
+  // A1 (#286): tipo canônico do catálogo global place_types; category
+  // texto permanece intocado (zero migração legada).
+  placeTypeId: z.number().int().positive().nullish(),
 });
+
+/** place_type_id existe no catálogo global (ativo ou inativo — A1 §3). */
+async function validarPlaceTypeLoja(placeTypeId: number | null | undefined): Promise<boolean> {
+  if (placeTypeId == null) return true;
+  const row = await db.select({ id: placeTypes.id }).from(placeTypes).where(eq(placeTypes.id, placeTypeId)).get();
+  return !!row;
+}
 
 /** GET /api/campaigns/:campaignId/comercio/lojas?personagem=<id> — vitrine.
  *  Leitura da Internet do PERSONAGEM (bloqueio de aceite 7147784264): exige
@@ -191,6 +201,7 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 comercioLojasRouter.post("/lojas", requirePapel("mestre"), async (req, res) => {
   const b = lojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  if (!(await validarPlaceTypeLoja(b.data.placeTypeId))) { res.status(400).json({ erro: "placeTypeId_invalido" }); return; }
   const id = crypto.randomUUID();
   const agora = new Date();
   await db.insert(shops).values({ id, campaignId: req.params.campaignId, ...b.data, createdAt: agora, updatedAt: agora });
@@ -204,6 +215,9 @@ comercioLojasRouter.patch("/lojas/:shopId", requirePapel("mestre", "jogador"), a
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = lojaSchema.partial().extend({ isOpen: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  if (b.data.placeTypeId !== undefined && !(await validarPlaceTypeLoja(b.data.placeTypeId))) {
+    res.status(400).json({ erro: "placeTypeId_invalido" }); return;
+  }
   await db.update(shops).set({ ...b.data, updatedAt: new Date() }).where(eq(shops.id, req.params.shopId));
   await audit(req, "comercio.loja.atualizada", { shopId: req.params.shopId });
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
