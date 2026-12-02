@@ -293,6 +293,31 @@ try {
     cookie: j1.cookie, body: { estadoFinal: { motor: 50 }, requestId: "d1-dev-av01" },
   });
   t("gestor avalia avaria (50pts×50¢=2500)", devAv.status === 200 && devAv.json?.avariasCents === 2500, JSON.stringify(devAv.json));
+
+  // P2-6 residual TG: locatário com 2 contas + caução>0 → estorno
+  // fail-soft (estorno_pendente_cents), devolver NUNCA aborta 409.
+  // A 2ª conta entra DEPOIS da criação (create debita diária e
+  // rejeitaria conta_ambigua — cenário real é conta extra no meio).
+  const locF = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: mestre, body: {
+      vehicleId: vF2, locatarioCharacterId: charLoc,
+      fimMundoMs: m0 + 3 * 24 * 3600_000,
+      requestId: "d1-loc-pend1",
+    },
+  });
+  await req(BASE, "POST", `/characters/${charLoc}/financeiro/contas`, {
+    cookie: j2.cookie, body: { type: "banco", name: "Conta B", balanceReais: 10 },
+  });
+  t("locF criada p/ cenário estorno", locF.status === 201, `${locF.status} ${JSON.stringify(locF.json)}`);
+  const locFId = locF.json?.locacao?.id ?? locF.json?.id;
+  const devPend = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${locFId}/devolver`, {
+    cookie: j1.cookie, body: { requestId: "d1-dev-pend1" },
+  });
+  t("devolver c/ locatário 2 contas → 200 (estorno fail-soft)", devPend.status === 200, `${devPend.status} ${JSON.stringify(devPend.json)}`);
+  const dbp = abrirDb(BANCO);
+  const rdPend = dbp.prepare("select data from vehicle_rentals where id=?").get(locFId);
+  dbp.close();
+  t("estorno_pendente_cents=2000 gravado", JSON.parse(rdPend?.data ?? "{}").estorno_pendente_cents === 2000, rdPend?.data);
   const loc3 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: j2.cookie, body: { // titular do locatário pode locar
       vehicleId: vF2, locatarioCharacterId: charB,

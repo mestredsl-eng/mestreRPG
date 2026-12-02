@@ -775,17 +775,27 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
           avariasPendentes = avariasExcedente;
         }
       }
+      let estornoPendente = 0;
       if (estorno > 0) {
-        const pag = contaRecebedoraNaTx(tx, campaignId, { companyId: r.locadoraCompanyId, nome: "Conta da locadora" });
-        if (typeof pag === "string") throwStatus("conta_recebedora_invalida", 422);
-        const rec = contaCorrentePersonagemNaTx(tx, campaignId, r.locatarioCharacterId);
-        if (typeof rec === "string") throwStatus("conta_ambigua", 409);
-        estornarNaTx(tx, campaignId, pag, rec, estorno, `${reqBase}:caucao`, "estorno_caucao", req.usuario!.id);
+        try {
+          const pag = contaRecebedoraNaTx(tx, campaignId, { companyId: r.locadoraCompanyId, nome: "Conta da locadora" });
+          if (typeof pag === "string") throw Object.assign(new Error("conta_recebedora_invalida"), { status: 422 });
+          const rec = contaCorrentePersonagemNaTx(tx, campaignId, r.locatarioCharacterId);
+          if (typeof rec === "string") throw Object.assign(new Error("conta_ambigua"), { status: 409 });
+          estornarNaTx(tx, campaignId, pag, rec, estorno, `${reqBase}:caucao`, "estorno_caucao", req.usuario!.id);
+        } catch {
+          // P2-6 residual TG: estorno NUNCA aborta devolver — valor
+          // fica na conta da locadora e vira estorno_pendente_cents
+          // no rental (locatário resgata depois; locadora não perde).
+          estornoPendente = estorno;
+        }
       }
       const rd = (r.data ?? {}) as Record<string, unknown>;
       tx.update(vehicleRentals).set({
         status: "devolvida", updatedAt: new Date(),
-        data: { ...rd, ...(avariasPendentes > 0 ? { avarias_pendentes_cents: avariasPendentes } : {}) },
+        data: { ...rd,
+          ...(avariasPendentes > 0 ? { avarias_pendentes_cents: avariasPendentes } : {}),
+          ...(estornoPendente > 0 ? { estorno_pendente_cents: estornoPendente } : {}) },
       }).where(eq(vehicleRentals.id, r.id)).run();
       // estadoRetirada/kmRetirada = baseline da RETIRADA (checkout) —
       // não sobrescreve. Devolução avaliada pelo gestor/mestre
@@ -809,6 +819,7 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
       });
       auditNaTx(tx, req.usuario!.id, campaignId, "veiculo.locacao_devolvida",
         { rentalId: r.id, avariasCents: avarias, avariasPendentes, estornoCents: estorno,
+          estornoPendenteCents: estornoPendente,
           kmFinal: d.kmFinal ?? null, estadoAvaliado: podeAvaliar,
           alegacaoEstado: !podeAvaliar && !!d.estadoFinal });
       const [atual] = tx.select().from(vehicleRentals).where(eq(vehicleRentals.id, r.id)).all();
