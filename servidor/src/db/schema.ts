@@ -403,7 +403,13 @@ export const financialAccounts = sqliteTable("financial_accounts", {
 // Veículos do personagem (Etapa 6, spec §6)
 export const vehicles = sqliteTable("vehicles", {
   id: id(),
-  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  // D1 (#286, contrato TG 07:14): dono polimórfico validado NaTx.
+  // characterId permanece para compat — sempre = owner_id quando
+  // owner_type='personagem'; NULL quando 'empresa'. Linhas legadas
+  // (owner_type NULL) são tratadas como personagem via characterId.
+  characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
+  ownerType: text("owner_type"), // personagem|empresa (NULL = legado)
+  ownerId: text("owner_id"), // characterId ou companyId conforme ownerType
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   kind: text("kind"), // carro|moto|caminhao|barco|heli|aviao|militar|futurista...
@@ -421,7 +427,41 @@ export const vehicles = sqliteTable("vehicles", {
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("vehicles_char_idx").on(t.characterId)]);
+}, (t) => [
+  index("vehicles_char_idx").on(t.characterId),
+  check("vehicles_owner_type", sql`owner_type IS NULL OR owner_type IN ('personagem','empresa')`),
+]);
+
+// Locação de veículo (D1-d, #286): contrato temporal análogo a
+// imovel_aluguel — veículo de frota comercial (owner_type='empresa')
+// cedido a personagem. data.locatario_atual no veículo marca o uso
+// vigente; devolução compara estado/km e cobra avarias via ledger.
+export const vehicleRentals = sqliteTable("vehicle_rentals", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  vehicleId: text("vehicle_id").notNull().references(() => vehicles.id, { onDelete: "cascade" }),
+  locadoraCompanyId: text("locadora_company_id").notNull().references(() => companies.id),
+  locatarioCharacterId: text("locatario_character_id").notNull().references(() => characters.id),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms").notNull(),
+  diariaCents: integer("diaria_cents").notNull(),
+  caucaoCents: integer("caucao_cents"),
+  status: text("status").notNull().default("ativa"), // ativa|devolvida|cancelada
+  kmRetirada: integer("km_retirada"),
+  estadoRetirada: text("estado_retirada", { mode: "json" }),
+  // P2-6 TG #477: avarias_pendentes_cents + metadados da devolução
+  // quando a cobrança excede a caução e o locatário não tem conta.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("vehicle_rental_req_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  index("vehicle_rental_vehicle_idx").on(t.vehicleId, t.status),
+  index("vehicle_rental_locatario_idx").on(t.locatarioCharacterId),
+]);
 
 // Dinheiro fictício e transações (inclui "PIX fictício" — spec §9.3)
 export const moneyTransactions = sqliteTable("money_transactions", {
@@ -779,6 +819,9 @@ export const shops = sqliteTable("shops", {
   location: text("location"), // descrição livre do estabelecimento
   description: text("description"),
   isOpen: integer("is_open", { mode: "boolean" }).notNull().default(true),
+  // A1 (#286): tipo canônico do catálogo place_types; category texto
+  // permanece intocado (zero migração legada — decisão TG).
+  placeTypeId: integer("place_type_id").references(() => placeTypes.id, { onDelete: "set null" }),
   // Propriedade (F6a): NULL = loja independente; set = empresa dona (1:N).
   companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
   data: text("data", { mode: "json" }).notNull().default({}),
@@ -1020,8 +1063,17 @@ export const shopOrders = sqliteTable("shop_orders", {
   shopId: text("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
   createdBy: text("created_by").notNull(), // user id do iniciador humano
-  direction: text("direction").notNull(), // compra | venda_para_loja
-  buyerCharacterId: text("buyer_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  direction: text("direction").notNull(), // compra | venda_para_loja | compra_para_empresa
+  // E1-b (#286): comprador XOR — personagem (balcão/LOJA-B) OU empresa
+  // (institucional). Exatamente um NOT NULL (CHECK na migration 0075).
+  buyerCharacterId: text("buyer_character_id").references(() => characters.id, { onDelete: "cascade" }),
+  buyerCompanyId: text("buyer_company_id").references(() => companies.id, { onDelete: "cascade" }),
+  // J1 (#286, contrato TG 7337359508): atendimento do pedido —
+  // 'jogador'|'npc'|NULL (NULL = legado, atendimento por jogador).
+  // O NPC nunca é characterId: a autoridade é o vínculo
+  // employments (cargo/empresa/status NaTx) — membershipId NULL.
+  attendantKind: text("attendant_kind"),
+  attendantEmploymentId: text("attendant_employment_id").references(() => employments.id, { onDelete: "set null" }),
   items: text("items", { mode: "json" }).notNull(), // [{offerId, name, qty, unitCents}]
   totalCents: integer("total_cents").notNull(),
   currency: text("currency").notNull().default("BRL"),
@@ -1033,6 +1085,10 @@ export const shopOrders = sqliteTable("shop_orders", {
   uniqueIndex("shop_order_request_idx").on(t.campaignId, t.createdBy, t.direction, t.requestId),
   index("shop_orders_shop_idx").on(t.shopId),
   index("shop_orders_buyer_idx").on(t.buyerCharacterId),
+  index("shop_orders_buyer_company_idx").on(t.buyerCompanyId),
+  // E1-b: exatamente um comprador (personagem XOR empresa) — compra
+  // institucional nunca mistura os dois titulares.
+  check("shop_order_buyer_xor", sql`(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1`),
 ]);
 
 // ---------- Internet diegética — contas e mensagens (Issue #349/#350, v1.1.1) ----------
@@ -1519,6 +1575,36 @@ export const territories = sqliteTable("territories", {
   index("territories_parent_idx").on(t.parentId),
 ]);
 
+// I1 (#286): utilidades de território (energia/água/esgoto/resíduos/
+// telecom/iluminação). Registro por (território,tipo); hierarquia é de
+// LEITURA — a escrita vale só no território dono do registro e a
+// composição herda do ancestral mais próximo COM registro. Gerenciado
+// por órgão público (mandato F5b autoriza escrita) XOR empresa; o
+// status público sai em evento civil com motivo; motivo_restrito fica
+// em data do evento (nunca público).
+export const territoryUtilities = sqliteTable("territory_utilities", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
+  tipo: text("tipo").notNull(), // energia|agua|esgoto|residuos|telecom|iluminacao
+  status: text("status").notNull().default("operante"), // operante|manutencao|interrompido
+  gerenciadoPor: text("gerenciado_por"), // publico|empresa|NULL (sem gestor declarado — só mestre escreve)
+  orgaoId: text("orgao_id").references(() => publicOrgans.id),
+  companyId: text("company_id").references(() => companies.id),
+  cobrancaAtiva: integer("cobranca_ativa", { mode: "boolean" }).notNull().default(false),
+  motivo: text("motivo"),
+  statusDesdeMundoMs: integer("status_desde_mundo_ms"),
+  inicioInterrupcaoMundoMs: integer("inicio_interrupcao_mundo_ms"),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("territory_utilities_dominio_idx").on(t.campaignId, t.territoryId, t.tipo),
+  index("territory_utilities_campaign_idx").on(t.campaignId),
+]);
+
 // Registro civil do indivíduo — 1 por personagem por campanha. A ficha
 // (characters.data) é mecânica de jogo; isto é documento do mundo.
 // dadosRestritos NUNCA é público (endereço, documentos, filiação).
@@ -1688,11 +1774,39 @@ export const procedureRequests = sqliteTable("procedure_requests", {
 // no adendo N2). parentId self-ref SEM FK (ciclo/profundidade validados
 // na tx; restore insere antes dos filhos). organId/shopId/mapaFileId são
 // referências fracas validadas por aplicação (mesma campanha).
+// Catálogo tipado de lugares/estabelecimentos (#286 A1, contrato TG
+// 7336686931): seed GLOBAL canônico — não campaign-scoped no MVP.
+// id INTEGER explícito no seed → referências estáveis entre ambientes.
+// classe: auto (base mínima) | porte (por porte/região) | mestre
+// (configurável) | ctx (contextual/regulado). ativo=0 = resolúvel por
+// id mas fora da listagem padrão (ambíguos/contextuais sensíveis).
+export const placeTypes = sqliteTable("place_types", {
+  id: integer("id").primaryKey(),
+  slug: text("slug").notNull(),
+  nome: text("nome").notNull(),
+  categoria: text("categoria").notNull(), // 14 categorias da matriz 7336653033
+  classe: text("classe").notNull(), // auto|porte|mestre|ctx
+  porteMin: integer("porte_min").notNull().default(0),
+  sistemas: text("sistemas", { mode: "json" }).notNull().default([]),
+  dependencias: text("dependencias", { mode: "json" }).notNull().default([]),
+  restricoes: text("restricoes", { mode: "json" }).notNull().default([]),
+  horariosTemplate: text("horarios_template", { mode: "json" }),
+  capacidade: integer("capacidade"),
+  ativo: integer("ativo", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("place_types_slug_idx").on(t.slug),
+  index("place_types_categoria_idx").on(t.categoria),
+  check("place_types_classe_check", sql`${t.classe} in ('auto','porte','mestre','ctx')`),
+]);
+
 export const worldPlaces = sqliteTable("world_places", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   nome: text("nome").notNull(),
   tipo: text("tipo").notNull(), // orgao|poi|residencia|comercio|predio|unidade|estrada|... (texto livre)
+  placeTypeId: integer("place_type_id").references(() => placeTypes.id, { onDelete: "set null" }),
   organId: text("organ_id"), // ref fraca → public_organs.id
   shopId: text("shop_id"), // ref fraca → shops.id
   territoryId: text("territory_id").references(() => territories.id, { onDelete: "set null" }),
@@ -1795,6 +1909,121 @@ export const propertyRequests = sqliteTable("property_requests", {
   createdAt: createdAt(),
 }, (t) => [
   primaryKey({ columns: [t.campaignId, t.requestId] }),
+]);
+
+// ---------- B+C produção unificada (#286, contrato-BC + adjudicação) ----------
+// Um primitivo insumo→produto para rural/industrial/artesanal —
+// diferenças são dados (domain+JSONs), nunca código paralelo.
+// Tempo 100% ms de mundo; inputs consumidos atomicamente na criação;
+// conclusão SÓ no hook do relógio; cancel em fila reembolsa, em
+// producao é irreversível (override mestre perde inputs, auditado).
+
+// Receita campal-scoped. slug UNIQUE por campanha; inputs/outputs são
+// JSON [{itemTemplateId, qty(, destino?)}]; tempo_mundo_ms >0;
+// skill JSON {pericia, gd, perda_total?} opcional; rendimento_faixa
+// JSON {min,max} multiplicador de output (default 1..1 fixo);
+// empresa_id NULL = receita do personagem/pública, set = receita B2B.
+export const recipes = sqliteTable("recipes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull(),
+  nome: text("nome").notNull(),
+  domain: text("domain").notNull(), // rural|industrial|artesanal
+  descricao: text("descricao"),
+  inputs: text("inputs", { mode: "json" }).notNull(),
+  outputs: text("outputs", { mode: "json" }).notNull(),
+  tempoMundoMs: integer("tempo_mundo_ms").notNull(),
+  skill: text("skill", { mode: "json" }),
+  rendimentoFaixa: text("rendimento_faixa", { mode: "json" }),
+  empresaId: text("empresa_id").references(() => companies.id, { onDelete: "set null" }),
+  ativo: integer("ativo", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("recipes_slug_idx").on(t.campaignId, t.slug),
+  index("recipes_campaign_idx").on(t.campaignId, t.ativo),
+]);
+
+// Job de produção. executor_type personagem|empresa|npc (npc fora de
+// escopo nesta fatia — validado na rota); executor_id é ref fraca por
+// tipo (characterId|companyId|employmentId). iniciado/concluido em ms
+// de mundo — concluido = iniciado + tempo da receita NO INÍCIO
+// (imutável depois). local_* NULL = itinerante. inputs_snapshot JSON
+// congela o consumo p/ reembolso exato no cancel em fila;
+// output_destination JSON congela o destino na criação (vínculo
+// executor pode mudar durante a produção — decisão contrato).
+export const productionJobs = sqliteTable("production_jobs", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  recipeId: text("recipe_id").notNull().references(() => recipes.id, { onDelete: "cascade" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  status: text("status").notNull().default("fila"), // fila|producao|concluido|cancelado
+  executorType: text("executor_type").notNull(), // personagem|empresa|npc
+  executorId: text("executor_id").notNull(),
+  iniciadoMundoMs: integer("iniciado_mundo_ms").notNull(),
+  concluidoMundoMs: integer("concluido_mundo_ms").notNull(),
+  localType: text("local_type"), // world_place|property|empresa — NULL itinerante
+  localId: text("local_id"),
+  skillResult: text("skill_result", { mode: "json" }),
+  inputsSnapshot: text("inputs_snapshot", { mode: "json" }),
+  outputDestination: text("output_destination", { mode: "json" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("production_jobs_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("production_jobs_status_idx").on(t.campaignId, t.status, t.concluidoMundoMs),
+  index("production_jobs_executor_idx").on(t.campaignId, t.executorType, t.executorId),
+]);
+
+// ---------- F1 bookings genérica (#286, contrato F1 + adjudicação 7337524946) ----------
+// Um primitivo de reserva temporal para hotel/lazer/saúde/jazigo.
+// resource_type polimórfico por string tipada (SEM FK física — recurso
+// pode ser place/property/recurso abstrato do mestre); integridade
+// é responsabilidade da rota NaTx. vagas = pessoas cobertas; a
+// capacidade EFETIVA nunca é coluna mutável — derivada NaTx na tx de
+// escrita (worldPlaces.data.capacidade / placeTypes.capacidade /
+// generico.capacidade declarada / property=1). Status temporal
+// (em_curso|realizada|expirada) derivado do relógio de mundo —
+// materializado no hook do avanço, nunca por wall-clock.
+// Enum adjudicado tg-286-adjudicacao.md: aberta|confirmada|em_curso|
+// realizada|cancelada|expirada|no_show; recurso inclui 'shop'.
+export const bookings = sqliteTable("bookings", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  resourceType: text("resource_type").notNull(), // world_place|property|generico|shop
+  resourceId: text("resource_id").notNull(),
+  resourceLabel: text("resource_label"),
+  customerType: text("customer_type").notNull(), // personagem|empresa|npc
+  customerId: text("customer_id").notNull(),
+  nomeConvidado: text("nome_convidado"),
+  vagas: integer("vagas").notNull().default(1),
+  // declaração de capacidade do recurso (usada p/ 'generico' sem
+  // registro próprio; ignorada nos demais tipos).
+  capacidade: integer("capacidade"),
+  startMundoMs: integer("start_mundo_ms").notNull(),
+  endMundoMs: integer("end_mundo_ms").notNull(),
+  // aberta|confirmada|em_curso|realizada|cancelada|expirada|no_show
+  status: text("status").notNull().default("aberta"),
+  precoCentavos: integer("preco_centavos"),
+  sinalCentavos: integer("sinal_centavos"),
+  contaDestinoId: text("conta_destino_id").references(() => financialAccounts.id),
+  contaPagadoraId: text("conta_pagadora_id").references(() => financialAccounts.id),
+  pagoCentavos: integer("pago_centavos").notNull().default(0),
+  politicaCancelamento: text("politica_cancelamento", { mode: "json" }),
+  dadosRestritos: integer("dados_restritos", { mode: "boolean" }).notNull().default(false),
+  // dados JSON livres p/ saúde/jazigo (adjudicação — sigilosos sob
+  // dados_restritos; nunca projetados a terceiros).
+  dados: text("dados", { mode: "json" }),
+  atendenteId: text("atendente_id").references(() => employments.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("bookings_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("bookings_recurso_idx").on(t.campaignId, t.resourceType, t.resourceId, t.status),
+  index("bookings_cliente_idx").on(t.campaignId, t.customerType, t.customerId),
 ]);
 
 // ---------- F6 fiscal público (1.1.3, GO Dono 7323345937, migration 0071) ----------

@@ -72,6 +72,37 @@ const FISCAL_EVENTOS_PUBLICOS = new Set([
 const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
+/** E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+ *  eventos comerciais de loja — perda de estoque por validade e
+ *  exceção de horário (gestão justificada). Todo o resto de
+ *  comercio.* fica 'restrita' fail-closed. */
+const COMERCIO_EVENTOS_PUBLICOS = new Set([
+  "comercio.estoque_perdido", "comercio.horario_excecao", "comercio.pedido_atendido_npc",
+]);
+/** D1 (#286, contrato TG 07:14): fatos veiculares de titularidade/
+ *  locação são públicos (cartório/contrato); qualquer veiculo.*
+ *  fora da allowlist → 'restrita' fail-closed. */
+const VEICULO_EVENTOS_PUBLICOS = new Set([
+  "veiculo.vendido", "veiculo.locacao_criada",
+  "veiculo.locacao_devolvida", "veiculo.locacao_cancelada",
+]);
+
+/** F1 (#286): cancelamento de reserva é fato público do recurso —
+ *  'publica' por allowlist; verbo reserva.* novo → 'restrita'. */
+const RESERVA_EVENTOS_PUBLICOS = new Set([
+  "reserva.cancelada",
+]);
+/** B+C (#286): produção é fato público do mundo — receita criada e
+ *  job concluído são 'publica'; verbo producao.* novo → 'restrita'
+ *  fail-closed. */
+const PRODUCAO_EVENTOS_PUBLICOS = new Set([
+  "producao.receita_criada", "producao.concluida",
+]);
+/** I1 (#286): interrupção/manutenção de utilidade é fato público do
+ *  território — 'publica' por allowlist; verbo novo → 'restrita'. */
+const INFRA_EVENTOS_PUBLICOS = new Set([
+  "infraestrutura.utilidade_status",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -110,6 +141,30 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  if (e.acao.startsWith("reserva.")) {
+    return { statusCanonico: "confirmado", visibilidade: RESERVA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // B+C produção fail-closed: mesmos 2 verbos do contrato são
+  // 'publica'; qualquer producao.* futuro → 'restrita'.
+  if (e.acao.startsWith("producao.")) {
+    return { statusCanonico: "confirmado", visibilidade: PRODUCAO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // I1 infraestrutura fail-closed: status de utilidade público por
+  // allowlist — verbo desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("infraestrutura.")) {
+    return { statusCanonico: "confirmado", visibilidade: INFRA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // E1 lojas fail-closed: perda de estoque e exceção de horário são
+  // fatos comerciais públicos; verbo comercio.* desconhecido →
+  // 'restrita'.
+  if (e.acao.startsWith("comercio.")) {
+    return { statusCanonico: "confirmado", visibilidade: COMERCIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // D1 veículos fail-closed: venda e ciclo de locação públicos por
+  // allowlist — verbo veiculo.* desconhecido → 'restrita'.
+  if (e.acao.startsWith("veiculo.")) {
+    return { statusCanonico: "confirmado", visibilidade: VEICULO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

@@ -505,6 +505,55 @@
       "when": 1796187124104,
       "tag": "0073_411_p2_civil",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1796197964002,
+      "tag": "0074_e1_compra_empresa",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1796223172517,
+      "tag": "0075_286_a1_place_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1796227215093,
+      "tag": "0076_286_j1_atendente",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1796230107225,
+      "tag": "0077_286_i1_utilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "6",
+      "when": 1796234733270,
+      "tag": "0078_286_f1_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1796237864048,
+      "tag": "0079_286_bc_producao",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "6",
+      "when": 1796240717338,
+      "tag": "0080_286_d1_vehicles",
+      "breakpoints": true
     }
   ]
 }

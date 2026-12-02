@@ -5,11 +5,11 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
-  campaigns, characters, financialAccounts, moneyTransactions,
-  shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates,
+  campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions, placeTypes,
+  shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates, employments,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
@@ -17,6 +17,9 @@ import { carregarRegras } from "../lib/regras.js";
 import { gateInternetDoPersonagem } from "../lib/gate-internet.js";
 import { emitirCampanha, emitirComercioInternet } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
+import { lojaAbertaEmMundo, mundoAgoraCampanha, ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import { registrarEventoCivil } from "../lib/civil-organs.js";
 
 const db = getDb();
 // Dois mounts: gestão de lojas sob /api/campaigns/:campaignId/comercio e
@@ -148,7 +151,25 @@ const lojaSchema = z.object({
   category: z.string().max(60).optional(),
   location: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
+  // A1 (#286): tipo canônico do catálogo global place_types; category
+  // texto permanece intocado (zero migração legada).
+  placeTypeId: z.number().int().positive().nullish(),
+  // E1 (#286): horário comercial em tempo de mundo — persistido em
+  // shops.data.horario; formato canônico {dias_semana?: number[],
+  // janelas?: [[inicioMin,fimMin]]} (minutos do dia-mundo, janela
+  // pode cruzar meia-noite). Shape validado pelo parser na leitura.
+  horario: z.record(z.string(), z.unknown()).nullable().optional(),
+  // J1 (#286): modo de atendimento por NPC — persistido em
+  // shops.data.atendimento_npc; default 'desabilitado' (opt-in).
+  atendimentoNpc: z.enum(["habilitado", "somente_sem_jogador", "desabilitado"]).nullable().optional(),
 });
+
+/** place_type_id existe no catálogo global (ativo ou inativo — A1 §3). */
+async function validarPlaceTypeLoja(placeTypeId: number | null | undefined): Promise<boolean> {
+  if (placeTypeId == null) return true;
+  const row = await db.select({ id: placeTypes.id }).from(placeTypes).where(eq(placeTypes.id, placeTypeId)).get();
+  return !!row;
+}
 
 /** GET /api/campaigns/:campaignId/comercio/lojas?personagem=<id> — vitrine.
  *  Leitura da Internet do PERSONAGEM (bloqueio de aceite 7147784264): exige
@@ -172,6 +193,9 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
     db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
+  // E1-a: oferta vencida some da vitrine pública (gestão ainda vê,
+  // com a flag — o sweep zera o estoque no próximo avanço do relógio).
+  const mundoVitrine = mundoAgoraCampanha(campaignId);
   res.json({
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
@@ -181,8 +205,10 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
         podeGerenciar,
         ...(ehMestre ? { gestores: gestoresLoja.map((g) => ({ id: g.id, membershipId: g.membershipId, role: g.role })) } : {}),
         ofertas: ofertas
-          .filter((o) => o.shopId === l.id && (o.isActive || podeGerenciar))
-          .map((o) => ({ ...o, emEstoque: o.stockQty === null || o.stockQty > 0 })),
+          .filter((o) => o.shopId === l.id && (o.isActive || podeGerenciar)
+            && (podeGerenciar || !ofertaVencidaEmMundo(o.data, mundoVitrine)))
+          .map((o) => ({ ...o, emEstoque: o.stockQty === null || o.stockQty > 0,
+            expirada: ofertaVencidaEmMundo(o.data, mundoVitrine) })),
       };
     }),
   });
@@ -191,9 +217,17 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 comercioLojasRouter.post("/lojas", requirePapel("mestre"), async (req, res) => {
   const b = lojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  const { horario, atendimentoNpc, ...campos } = b.data;
+  if (!(await validarPlaceTypeLoja(campos.placeTypeId))) { res.status(400).json({ erro: "placeTypeId_invalido" }); return; }
   const id = crypto.randomUUID();
   const agora = new Date();
-  await db.insert(shops).values({ id, campaignId: req.params.campaignId, ...b.data, createdAt: agora, updatedAt: agora });
+  const dataLoja: Record<string, unknown> = {};
+  if (horario) dataLoja.horario = horario;
+  if (atendimentoNpc) dataLoja.atendimento_npc = atendimentoNpc;
+  await db.insert(shops).values({
+    id, campaignId: req.params.campaignId, ...campos, createdAt: agora, updatedAt: agora,
+    data: dataLoja,
+  });
   await audit(req, "comercio.loja.criada", { shopId: id, name: b.data.name });
   emitirComercioInternet(req.params.campaignId as string, { shopId: id });
   res.status(201).json({ id });
@@ -204,7 +238,21 @@ comercioLojasRouter.patch("/lojas/:shopId", requirePapel("mestre", "jogador"), a
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = lojaSchema.partial().extend({ isOpen: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  await db.update(shops).set({ ...b.data, updatedAt: new Date() }).where(eq(shops.id, req.params.shopId));
+  if (b.data.placeTypeId !== undefined && !(await validarPlaceTypeLoja(b.data.placeTypeId))) {
+    res.status(400).json({ erro: "placeTypeId_invalido" }); return;
+  }
+  const { horario, atendimentoNpc, ...campos } = b.data;
+  const set: Record<string, unknown> = { ...campos, updatedAt: new Date() };
+  if (horario !== undefined || atendimentoNpc !== undefined) {
+    // E1/J1: merge raso em data.* — null remove a chave (volta ao
+    // default); objeto/valor substitui a configuração inteira.
+    const [atual] = await db.select({ data: shops.data }).from(shops).where(eq(shops.id, req.params.shopId)).limit(1);
+    const dataAtual = { ...((atual?.data ?? {}) as Record<string, unknown>) };
+    if (horario === null) delete dataAtual.horario; else if (horario !== undefined) dataAtual.horario = horario;
+    if (atendimentoNpc === null) delete dataAtual.atendimento_npc; else if (atendimentoNpc !== undefined) dataAtual.atendimento_npc = atendimentoNpc;
+    set.data = dataAtual;
+  }
+  await db.update(shops).set(set).where(eq(shops.id, req.params.shopId));
   await audit(req, "comercio.loja.atualizada", { shopId: req.params.shopId });
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
   res.json({ ok: true });
@@ -320,6 +368,9 @@ const ofertaSchema = z.object({
   currency: z.string().max(10).optional(),
   stockQty: z.number().int().nonnegative().nullable().optional(),
   itemTemplateId: z.string().min(1).optional(),
+  // E1 (#286): metadados da oferta — validade_mundo_ms (ms de mundo),
+  // perda_total (default true) e demais chaves livres do domínio.
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 
 comercioLojasRouter.post("/lojas/:shopId/ofertas", requirePapel("mestre", "jogador"), async (req, res) => {
@@ -359,7 +410,19 @@ comercioLojasRouter.patch("/lojas/:shopId/ofertas/:offerId", requirePapel("mestr
       res.status(400).json({ erro: "Template inexistente nesta campanha" }); return;
     }
   }
-  await db.update(shopOffers).set({ ...b.data, updatedAt: new Date() }).where(eq(shopOffers.id, of.id));
+  const { data: dataPatch, ...camposOferta } = b.data;
+  const setOferta: Record<string, unknown> = { ...camposOferta, updatedAt: new Date() };
+  if (dataPatch !== undefined) {
+    // E1: data do PATCH substitui o mapa, preservando a marca de
+    // sistema gravada pela varredura (perdido_em_mundo_ms) —
+    // validade_mundo_ms/perda_total são campos do domínio e o PATCH
+    // pode sobrescrevê-los livremente.
+    const sistema = (of.data as Record<string, unknown> ?? {});
+    const preservado = sistema.perdido_em_mundo_ms !== undefined
+      ? { perdido_em_mundo_ms: sistema.perdido_em_mundo_ms } : {};
+    setOferta.data = { ...preservado, ...dataPatch };
+  }
+  await db.update(shopOffers).set(setOferta).where(eq(shopOffers.id, of.id));
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
   res.json({ ok: true });
 });
@@ -372,11 +435,41 @@ const itemCompraSchema = z.object({
   expectedUnitCents: z.number().int().nonnegative().optional(),
 });
 
+/** E1 (#286, contrato TG 7337524946): gate de horário comercial em
+ *  tempo de mundo. `isOpen=false` é veto absoluto (checado antes);
+ *  `shops.data.horario` só pode ser furado por membro mestre com
+ *  forcarMestre+motivo — a exceção vira evento civil público
+ *  (loja.horario_excecao) na mesma resposta do checkout. */
+function gateHorarioComercial(
+  res: Response, loja: typeof shops.$inferSelect, campaignId: string,
+  ehMestre: boolean, userId: string, forcarMestre: boolean | undefined, motivo: string | undefined,
+): boolean {
+  if (lojaAbertaEmMundo(loja.data, mundoAgoraCampanha(campaignId))) return true;
+  const justificativa = motivo?.trim();
+  if (!ehMestre || forcarMestre !== true || !justificativa) {
+    res.status(409).json({ erro: "loja_fora_horario" });
+    return false;
+  }
+  const mundoMs = mundoAgoraCampanha(campaignId);
+  db.transaction((tx) => registrarEventoCivil(tx, {
+    campaignId, atorId: userId, acao: "comercio.horario_excecao",
+    entidade: "shop", entidadeId: loja.id,
+    depois: { motivo: justificativa, mundoMs },
+  }));
+  return true;
+}
+
 const comprarSchema = z.object({
   shopId: z.string().min(1),
   accountId: z.string().min(1), // conta do comprador que paga
   items: z.array(itemCompraSchema).min(1).max(50),
   requestId: z.string().min(8).max(120),
+  // E1: exceção de horário — só mestre, motivo obrigatório.
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
+  // J1: escolha do comprador — 'npc' exige loja com atendimento_npc
+  // habilitado; atendente resolvido deterministicamente NaTx.
+  attendantKind: z.enum(["jogador", "npc"]).optional(),
 });
 
 /** POST /api/characters/:characterId/comercio/comprar — LOJA-A.
@@ -389,7 +482,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
     res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
     return;
   }
-  const { personagem } = acesso;
+  const { personagem, ehMestre } = acesso;
   const campaignId = personagem.campaignId;
   const b = comprarSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
@@ -398,7 +491,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
-  const fp = fingerprint({ op: "comprar", buyer: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, items: b.data.items });
+  const fp = fingerprint({ op: "comprar", buyer: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, items: b.data.items, attendantKind: b.data.attendantKind ?? null });
   // Escopo idempotente aceito (#289): campanha + ator + direção + requestId.
   const userId = req.usuario!.id;
   const pedidoExistente = await db.select().from(shopOrders)
@@ -418,6 +511,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
   const regras = await carregarRegras(campaignId);
   const agora = new Date();
@@ -449,6 +543,11 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
             eq(shopOffers.isActive, true),
           )).limit(1).all();
         if (!of) throw new ErroComercio(409, "oferta_indisponivel", { offerId: item.offerId });
+        // E1-a TOCTOU: validade revalidada dentro da tx — oferta que
+        // venceu entre a leitura da vitrine e o pedido não vende.
+        if (ofertaVencidaEmMundo(of.data, mundoAgoraNaTx(tx, campaignId))) {
+          throw new ErroComercio(409, "oferta_expirada", { offerId: of.id });
+        }
         if (item.expectedUnitCents !== undefined && item.expectedUnitCents !== of.priceCents) {
           throw new ErroComercio(409, "preco_divergente", { offerId: of.id, precoAtualCents: of.priceCents });
         }
@@ -464,6 +563,31 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
         }
         linhas.push({ oferta: of, qty: item.qty });
         totalCents += of.priceCents * item.qty;
+      }
+
+      // J1-b: resolução do atendente NPC — DENTRO da tx (TOCTOU:
+      // employment pode ser desligado entre a leitura e o commit).
+      // loja.data.atendimento_npc: desabilitado (default) rejeita;
+      // habilitado|somente_sem_jogador resolve o employment NPC ativo
+      // mais antigo da empresa dona da loja (membershipId NULL).
+      let attendantKind: string | null = b.data.attendantKind ?? null;
+      let attendantEmploymentId: string | null = null;
+      if (attendantKind === "npc") {
+        const modo = ((loja.data ?? {}) as Record<string, unknown>).atendimento_npc;
+        if (modo !== "habilitado" && modo !== "somente_sem_jogador") {
+          throw new ErroComercio(400, "atendente_npc_desabilitado");
+        }
+        if (!loja.companyId) throw new ErroComercio(409, "sem_atendente_npc");
+        const [npc] = tx.select().from(employments)
+          .where(and(
+            eq(employments.companyId, loja.companyId),
+            eq(employments.campaignId, campaignId),
+            eq(employments.status, "ativo"),
+            isNull(employments.membershipId),
+            isNull(employments.fim),
+          )).orderBy(asc(employments.inicio)).limit(1).all();
+        if (!npc) throw new ErroComercio(409, "sem_atendente_npc");
+        attendantEmploymentId = npc.id;
       }
 
       // moeda: conta do comprador deve bater com a moeda da oferta/caixa
@@ -531,10 +655,18 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
       tx.insert(shopOrders).values({
         id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
         createdBy: userId, direction: "compra",
-        buyerCharacterId: personagem.id, items: itensEntregues, totalCents, currency: contaComprador.currency,
+        buyerCharacterId: personagem.id, attendantKind, attendantEmploymentId,
+        items: itensEntregues, totalCents, currency: contaComprador.currency,
         status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "compra" }, createdAt: agora,
       }).run();
+      if (attendantKind === "npc" && attendantEmploymentId) {
+        registrarEventoCivil(tx, {
+          campaignId, acao: "comercio.pedido_atendido_npc",
+          entidade: "shop_order", entidadeId: orderId,
+          depois: { shopId: loja.id, attendantEmploymentId, totalCents },
+        });
+      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
@@ -606,6 +738,176 @@ function creditarEstoqueLoja(
   }).run();
 }
 
+const compraEmpresaSchema = z.object({
+  companyId: z.string().min(1),
+  destinoShopId: z.string().min(1), // loja da empresa compradora que recebe o estoque
+  accountId: z.string().min(1),    // conta corrente da empresa que paga
+  items: z.array(itemCompraSchema).min(1).max(50),
+  requestId: z.string().min(8).max(120),
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
+});
+
+/** POST /lojas/:shopId/comprar-empresa — E1-b (#286, contrato
+ *  7337358843): compra institucional B2B. A loja do path é a VENDEDORA;
+ *  o estoque entra nas ofertas da `destinoShopId` (loja da empresa
+ *  compradora) casadas por `itemTemplateId` — item sem oferta de
+ *  destino correspondente → 400 item_sem_oferta_destino. Pagamento:
+ *  débito da conta da empresa + crédito no caixa vendedora, ledger
+ *  padrão. XOR buyer garantido pelo CHECK shop_order_buyer_xor (0075). */
+comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = req.params.campaignId as string;
+  const userId = req.usuario!.id;
+  const b = compraEmpresaSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
+  const membership = await getMembership(campaignId, userId);
+  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
+  const ehMestre = membership.role === "mestre";
+
+  const [empresa] = await db.select().from(companies)
+    .where(and(eq(companies.id, b.data.companyId), eq(companies.campaignId, campaignId))).limit(1);
+  if (!empresa) { res.status(404).json({ erro: "Empresa não encontrada" }); return; }
+  if (!ehMestre) {
+    const [gm] = await db.select({ id: companyManagers.id }).from(companyManagers)
+      .where(and(eq(companyManagers.companyId, empresa.id), eq(companyManagers.membershipId, membership.id))).limit(1);
+    if (!gm) { res.status(403).json({ erro: "Sem vínculo de gestor nesta empresa" }); return; }
+  }
+
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
+  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
+
+  const [destino] = await db.select().from(shops)
+    .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!destino || destino.companyId !== empresa.id) { res.status(400).json({ erro: "destino_invalido" }); return; }
+
+  const fp = fingerprint({ op: "compra_para_empresa", companyId: empresa.id, destinoShopId: destino.id, shopId: loja.id, accountId: b.data.accountId, items: b.data.items });
+  const pedidoExistente = await db.select().from(shopOrders)
+    .where(and(
+      eq(shopOrders.campaignId, campaignId), eq(shopOrders.createdBy, userId),
+      eq(shopOrders.direction, "compra_para_empresa"), eq(shopOrders.requestId, b.data.requestId),
+    )).limit(1);
+  if (pedidoExistente[0]) {
+    const fpAnt = (pedidoExistente[0].data as Record<string, unknown>)?.fingerprint;
+    if (fpAnt === fp) { res.json({ id: pedidoExistente[0].id, replay: true }); return; }
+    res.status(409).json({ erro: "request_id_divergente" });
+    return;
+  }
+
+  const regras = await carregarRegras(campaignId);
+  const agora = new Date();
+  const orderId = crypto.randomUUID();
+  const txIds: string[] = [];
+  const itensEntregues: { offerId: string; name: string; qty: number; unitCents: number; destinoOfferId: string }[] = [];
+  let totalCents = 0;
+
+  try {
+    db.transaction((tx) => {
+      const [contaEmpresa] = tx.select().from(financialAccounts)
+        .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.companyId, empresa.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
+      if (!contaEmpresa) throw new ErroComercio(404, "conta_nao_encontrada");
+
+      const contasLoja = tx.select().from(financialAccounts).where(eq(financialAccounts.shopId, loja.id)).all();
+      const caixa = contaCaixaDaLoja(contasLoja);
+      if (!caixa) throw new ErroComercio(409, "loja_sem_caixa");
+
+      const linhas: { oferta: typeof shopOffers.$inferSelect; destinoOferta: typeof shopOffers.$inferSelect; qty: number }[] = [];
+      for (const item of b.data.items) {
+        const [of] = tx.select().from(shopOffers)
+          .where(and(eq(shopOffers.id, item.offerId), eq(shopOffers.shopId, loja.id),
+            eq(shopOffers.campaignId, campaignId), eq(shopOffers.isActive, true))).limit(1).all();
+        if (!of) throw new ErroComercio(409, "oferta_indisponivel", { offerId: item.offerId });
+        if (ofertaVencidaEmMundo(of.data, mundoAgoraNaTx(tx, campaignId))) {
+          throw new ErroComercio(409, "oferta_expirada", { offerId: of.id });
+        }
+        if (item.expectedUnitCents !== undefined && item.expectedUnitCents !== of.priceCents) {
+          throw new ErroComercio(409, "preco_divergente", { offerId: of.id, precoAtualCents: of.priceCents });
+        }
+        // E1-b: destino precisa de oferta ativa com o MESMO itemTemplateId.
+        // P2 TG (coordenação A–K): oferta de destino VENCIDA não pode
+        // receber estoque — filtra por validade_mundo_ms como a origem.
+        if (!of.itemTemplateId) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id });
+        const mundoTx = mundoAgoraNaTx(tx, campaignId);
+        const candidatas = tx.select().from(shopOffers)
+          .where(and(eq(shopOffers.shopId, destino.id), eq(shopOffers.campaignId, campaignId),
+            eq(shopOffers.itemTemplateId, of.itemTemplateId), eq(shopOffers.isActive, true)))
+          .orderBy(shopOffers.createdAt).all()
+          .filter((c) => !ofertaVencidaEmMundo(c.data, mundoTx));
+        const ofDestino = candidatas[0];
+        if (!ofDestino) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id, itemTemplateId: of.itemTemplateId });
+        if (of.stockQty !== null) {
+          if (of.stockQty < item.qty) throw new ErroComercio(409, "estoque_insuficiente", { offerId: of.id });
+          const upd = tx.update(shopOffers).set({ stockQty: of.stockQty - item.qty, updatedAt: agora })
+            .where(and(eq(shopOffers.id, of.id), eq(shopOffers.stockQty, of.stockQty))).run();
+          if ((upd as { changes?: number }).changes !== 1) throw new ErroComercio(409, "estoque_insuficiente", { offerId: of.id });
+        }
+        // Incrementa estoque destino (NULL = ilimitado — nada a somar).
+        if (ofDestino.stockQty !== null) {
+          tx.update(shopOffers).set({ stockQty: ofDestino.stockQty + item.qty, updatedAt: agora })
+            .where(eq(shopOffers.id, ofDestino.id)).run();
+        }
+        if (of.currency && of.currency !== contaEmpresa.currency) {
+          throw new ErroComercio(409, "moeda_divergente", { offerId: of.id, oferta: of.currency, conta: contaEmpresa.currency });
+        }
+        linhas.push({ oferta: of, destinoOferta: ofDestino, qty: item.qty });
+        totalCents += of.priceCents * item.qty;
+      }
+
+      const moedas = new Set([contaEmpresa.currency, caixa.currency]);
+      if (moedas.size > 1) throw new ErroComercio(409, "moedas_divergentes");
+      const novoEmpresa = contaEmpresa.balanceCents - totalCents;
+      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+        : -(contaEmpresa.type === "cartao_credito" ? (contaEmpresa.creditLimitCents ?? 0) : 0);
+      if (novoEmpresa < piso) throw new ErroComercio(422, "saldo_insuficiente");
+      const novoCaixa = caixa.balanceCents + totalCents;
+
+      const casas = regras.config.financeiro.casasDecimais;
+      const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
+      txIds.push(txOut, txIn);
+      const escopoTx = `${b.data.requestId}:compra_empresa:${userId}`;
+      tx.insert(moneyTransactions).values({
+        id: txOut, companyId: empresa.id, shopId: loja.id, campaignId,
+        kind: "compra", amount: -(totalCents / 10 ** casas), currency: contaEmpresa.currency,
+        account: contaEmpresa.type, accountId: contaEmpresa.id, amountCents: -totalCents,
+        balanceBeforeCents: contaEmpresa.balanceCents, balanceAfterCents: novoEmpresa,
+        counterparty: `Loja: ${loja.name}`, description: `Compra institucional na loja ${loja.name} (${empresa.name})`,
+        requestId: `${escopoTx}:out`, createdBy: userId, createdAt: agora,
+      }).run();
+      tx.insert(moneyTransactions).values({
+        id: txIn, shopId: loja.id, campaignId, kind: "venda",
+        amount: totalCents / 10 ** casas, currency: caixa.currency,
+        account: caixa.type, accountId: caixa.id, amountCents: totalCents,
+        balanceBeforeCents: caixa.balanceCents, balanceAfterCents: novoCaixa,
+        counterparty: `Empresa: ${empresa.name}`, description: `Venda institucional loja ${loja.name} → ${empresa.name}`,
+        requestId: `${escopoTx}:in`, createdBy: userId, createdAt: agora,
+      }).run();
+      tx.update(financialAccounts).set({ balanceCents: novoEmpresa, updatedAt: agora }).where(eq(financialAccounts.id, contaEmpresa.id)).run();
+      tx.update(financialAccounts).set({ balanceCents: novoCaixa, updatedAt: agora }).where(eq(financialAccounts.id, caixa.id)).run();
+
+      for (const { oferta, destinoOferta, qty } of linhas) {
+        itensEntregues.push({ offerId: oferta.id, name: oferta.name, qty, unitCents: oferta.priceCents, destinoOfferId: destinoOferta.id });
+      }
+      tx.insert(shopOrders).values({
+        id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
+        createdBy: userId, direction: "compra_para_empresa",
+        buyerCharacterId: null, buyerCompanyId: empresa.id,
+        items: itensEntregues, totalCents, currency: contaEmpresa.currency,
+        status: "concluido", moneyTransactionIds: txIds,
+        data: { fingerprint: fp, direction: "compra_para_empresa", destinoShopId: destino.id }, createdAt: agora,
+      }).run();
+    });
+  } catch (e) {
+    if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
+    if (ehColisaoPedido(e) && await resolverColisaoPedido(res, campaignId, userId, "compra_para_empresa", b.data.requestId, fp)) return;
+    throw e;
+  }
+
+  res.status(201).json({ id: orderId, totalCents, itens: itensEntregues });
+});
+
 const venderSchema = z.object({
   shopId: z.string().min(1),
   inventoryEntryId: z.string().min(1),
@@ -613,6 +915,9 @@ const venderSchema = z.object({
   accountId: z.string().min(1), // conta do vendedor que recebe
   expectedUnitCents: z.number().int().nonnegative().optional(),
   requestId: z.string().min(8).max(120),
+  // E1: exceção de horário — só mestre, motivo obrigatório.
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
 });
 
 /** POST /api/characters/:characterId/comercio/vender — LOJA-B: personagem vende
@@ -625,7 +930,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
     res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
     return;
   }
-  const { personagem } = acesso;
+  const { personagem, ehMestre } = acesso;
   const campaignId = personagem.campaignId;
   const b = venderSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
@@ -652,6 +957,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
   const regras = await carregarRegras(campaignId);
   const agora = new Date();
