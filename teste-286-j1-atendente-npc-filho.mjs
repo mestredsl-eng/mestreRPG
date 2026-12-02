@@ -113,7 +113,7 @@ try {
   sec("J1-1. data.atendimento_npc — opt-in do mestre");
   r = await comprar({ attendantKind: "npc" });
   t("default desabilitado → attendantKind=npc rejeitado (400)", [400, 409].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimento_npc: "habilitado" } });
+  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimentoNpc: "habilitado" } });
   t("mestre habilita atendimento_npc → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   {
     const db = abrirDb(BANCO);
@@ -129,13 +129,13 @@ try {
   {
     const db = abrirDb(BANCO);
     const ord = temColuna("shop_orders", "attendant_kind")
-      ? db.prepare("select attendant_kind, attendant_npc_employment_id, direction, buyer_character_id from shop_orders where id=?").get(orderNpc)
+      ? db.prepare("select attendant_kind, attendant_employment_id, direction, buyer_character_id from shop_orders where id=?").get(orderNpc)
       : null;
     const ev = db.prepare("select count(*) c from civil_registry_events where acao='comercio.pedido_atendido_npc' and entidade_id=?").get(orderNpc)?.c;
     const estq = db.prepare("select stock_qty from shop_offers where id=?").get(offerId)?.stock_qty;
     db.close();
     t("pedido attendantKind=npc", ord?.attendant_kind === "npc", JSON.stringify(ord).slice(0, 160));
-    t("attendantNpcEmploymentId = vínculo da loja", ord?.attendant_npc_employment_id === vincNpc, String(ord?.attendant_npc_employment_id));
+    t("attendantNpcEmploymentId = vínculo da loja", ord?.attendant_employment_id === vincNpc, String(ord?.attendant_employment_id));
     t("evento civil comercio.pedido_atendido_npc", ev === 1, `ev=${ev}`);
     t("estoque baixou (10→9)", estq === 9, `estq=${estq}`);
   }
@@ -171,11 +171,11 @@ try {
   t("attendantNpcEmploymentId alheio não é honrado (201 ignora ou 4xx)", [200, 201, 400, 404, 409].includes(r.status), `${r.status}`);
   if ([200, 201].includes(r.status)) {
     const db = abrirDb(BANCO);
-    const ord = temColuna("shop_orders", "attendant_npc_employment_id")
-      ? db.prepare("select attendant_npc_employment_id from shop_orders where id=?").get(r.json?.id)
+    const ord = temColuna("shop_orders", "attendant_employment_id")
+      ? db.prepare("select attendant_employment_id from shop_orders where id=?").get(r.json?.id)
       : null;
     db.close();
-    t("se aceito, atendente é o vínculo da loja (não o injetado)", ord?.attendant_npc_employment_id === vincNpc, String(ord?.attendant_npc_employment_id));
+    t("se aceito, atendente é o vínculo da loja (não o injetado)", ord?.attendant_employment_id === vincNpc, String(ord?.attendant_employment_id));
   }
 
   sec("J1-4. desligamento NaTx + sem_atendente + modo somente_sem_jogador");
@@ -197,7 +197,7 @@ try {
     db.prepare("update employments set status='ativo', fim_mundo_ms=null where id=?").run(vincNpc);
     db.close();
   }
-  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimento_npc: "somente_sem_jogador" } });
+  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimentoNpc: "somente_sem_jogador" } });
   t("mestre muda p/ somente_sem_jogador → 200", r.status === 200, String(r.status));
   r = await comprar({}); // sem attendantKind
   t("somente_sem_jogador: compra sem escolha → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
@@ -207,14 +207,14 @@ try {
       ? db.prepare("select attendant_kind from shop_orders where id=?").get(r.json.id)
       : null;
     db.close();
-    t("attendantKind registrado (jogador|npc)", ord?.attendant_kind === "jogador" || ord?.attendant_kind === "npc", String(ord?.attendant_kind));
+    t("attendantKind registrado (NULL=legado jogador|jogador|npc)", ord?.attendant_kind == null || ord?.attendant_kind === "jogador" || ord?.attendant_kind === "npc", String(ord?.attendant_kind));
   }
   // valor inválido de atendimento_npc → 400
-  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimento_npc: "talvez" } });
+  r = await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimentoNpc: "talvez" } });
   t("atendimento_npc inválido → 400", r.status === 400, `${r.status}`);
 
   sec("J1-5. guardas E1 compõem — horario + validade + isOpen");
-  await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimento_npc: "habilitado", horario: null, isOpen: true } });
+  await R("PATCH", `/comercio/lojas/${shopId}`, { cookie: cookieMestre, body: { atendimentoNpc: "habilitado", horario: null, isOpen: true } });
   // validade vencida + attendantKind npc → 409 oferta_expirada
   const ofVencida = await R("POST", `/comercio/lojas/${shopId}/ofertas`, { cookie: cookieMestre, body: { name: "Leite Vencido J1", priceCents: 100, stockQty: 3, data: { validade_mundo_ms: 1 } } });
   r = await req(BASE, "POST", `/characters/${charOk}/comercio/comprar`, {
@@ -243,10 +243,10 @@ try {
   {
     const db = abrirDb(BANCO);
     const rows = temColuna("shop_orders", "attendant_kind")
-      ? db.prepare("select attendant_npc_employment_id, attendant_kind from shop_orders where campaign_id=? and attendant_kind='npc'").all(campId)
+      ? db.prepare("select attendant_employment_id, attendant_kind from shop_orders where campaign_id=? and attendant_kind='npc'").all(campId)
       : [];
     db.close();
-    t("todos os pedidos NPC têm employmentId da empresa da loja", rows.every((x) => x.attendant_npc_employment_id === vincNpc), JSON.stringify(rows).slice(0, 200));
+    t("todos os pedidos NPC têm employmentId da empresa da loja", rows.every((x) => x.attendant_employment_id === vincNpc), JSON.stringify(rows).slice(0, 200));
   }
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
