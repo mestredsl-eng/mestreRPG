@@ -124,22 +124,22 @@ try {
 
   sec("C. venda — ledger, titularidade, locado, saldo");
   const saldoB0 = q1("select balance_cents b from financial_accounts where id=?", contaB)?.b;
-  r = await R("POST", `/vehicles/${vB}/vender`, { cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1f-venda-1" } });
-  t("venda vB→charA → 200 ownerId=charA", r.status === 200 && r.json?.veiculo?.ownerId === charA, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  r = await R("POST", `/vehicles/${vB}/vender`, { cookie: cookieMestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1f-venda-1" } });
+  t("mestre vende vB→charA → 200 ownerId=charA", r.status === 200 && r.json?.veiculo?.ownerId === charA, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
   t("ownerType permanece personagem", r.json?.veiculo?.ownerType === "personagem", String(r.json?.veiculo?.ownerType));
   const saldoA2 = q1("select balance_cents b from financial_accounts where id=?", contaA)?.b;
   const saldoB1 = q1("select balance_cents b from financial_accounts where id=?", contaB)?.b;
   t("ledger: comprador debitado 50000", saldoA2 === saldoA1 - 50000, `antes=${saldoA1} depois=${saldoA2}`);
   t("ledger: vendedor creditado 50000", saldoB1 === saldoB0 + 50000, `antes=${saldoB0} depois=${saldoB1}`);
-  r = await R("POST", `/vehicles/${vB}/vender`, { cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1f-venda-1" } });
+  r = await R("POST", `/vehicles/${vB}/vender`, { cookie: cookieMestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1f-venda-1" } });
   t("replay venda → replay/409 sem dupla perna", [200, 409].includes(r.status) && (r.json?.replay === true || r.status === 409), `${r.status}`);
   const pernasVenda = q1("select count(*) c from money_transactions where request_id like 'd1f-venda-1%'")?.c;
   t("ledger íntegro (pernas sufixadas, sem duplicata)", pernasVenda === 2, `pernas=${pernasVenda}`);
   r = await R("POST", `/vehicles/${vA}/vender`, { cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charB, precoCentavos: 100 } });
-  t("j2 vende veículo de j1 → 403", r.status === 403, `${r.status}`);
+  t("jogador vende (qualquer veículo) → 403 venda_requer_mestre", r.status === 403, `${r.status}`);
   // comprador sem conta → fail-closed, dono não muda
   const charSemConta = c.novoPersonagem(j1.membershipId, "Sem Conta");
-  r = await R("POST", `/vehicles/${vA}/vender`, { cookie: j1.cookie, body: { compradorTipo: "personagem", compradorId: charSemConta, precoCentavos: 1000, requestId: "d1f-venda-semconta" } });
+  r = await R("POST", `/vehicles/${vA}/vender`, { cookie: cookieMestre, body: { compradorTipo: "personagem", compradorId: charSemConta, precoCentavos: 1000, requestId: "d1f-venda-semconta" } });
   t("comprador sem conta → 4xx", [400, 404, 409, 422].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
   {
     const dono = q1("select owner_id from vehicles where id=?", vA)?.owner_id;
@@ -173,25 +173,38 @@ try {
   r = await R("POST", `/vehicles/${vA}/retirar`, { cookie: j1.cookie });
   t("retirar sem estar → 4xx", [400, 404, 409].includes(r.status), `${r.status}`);
 
-  sec("F. locação — criar, bloqueios, devolver avarias, cancelar");
+  sec("F. locação — consentimento titular, bloqueios, devolver, cancelar");
   const m0 = await mundo();
   const fim3d = m0 + 3 * 24 * 3600_000;
   const saldoLoc0 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
+  // P1-1: gestor da locadora NÃO cria locação p/ terceiro
   r = await R("POST", "/vehicle-rentals", { cookie: j1.cookie, body: {
+    vehicleId: vF, locatarioCharacterId: charLoc,
+    fimMundoMs: fim3d, diariaCents: 10000, caucaoCents: 5000, requestId: "d1f-loc-x",
+  } });
+  t("gestor cria locação p/ terceiro → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // self-dealing: gestor aluga frota p/ o próprio personagem → 403
+  r = await R("POST", "/vehicle-rentals", { cookie: j1.cookie, body: {
+    vehicleId: vF, locatarioCharacterId: charA,
+    fimMundoMs: fim3d, diariaCents: 10000, requestId: "d1f-loc-self",
+  } });
+  t("self-dealing gestor→próprio char → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // titular do locatário (j2 é dono de charLoc) cria → 201
+  r = await R("POST", "/vehicle-rentals", { cookie: j2.cookie, body: {
     vehicleId: vF, locatarioCharacterId: charLoc,
     fimMundoMs: fim3d, diariaCents: 10000, caucaoCents: 5000, requestId: "d1f-loc-1",
   } });
-  t("gestor j1 cria locação frota→locatário", r.status === 201 && !!r.json?.locacao?.id, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  t("titular do locatário cria locação → 201", r.status === 201 && !!r.json?.locacao?.id, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   const loc1 = r.json?.locacao?.id;
-  const totalEsp = 10000 * 3 + 5000; // 3 diárias + caução
+  const totalEsp = 10000 * 3 + 5000;
   const saldoLoc1 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
   t("cobrança = diárias×períodos + caução", saldoLoc1 === saldoLoc0 - totalEsp, `antes=${saldoLoc0} depois=${saldoLoc1} esperado=${totalEsp}`);
-  r = await R("POST", "/vehicle-rentals", { cookie: j1.cookie, body: {
+  r = await R("POST", "/vehicle-rentals", { cookie: j2.cookie, body: {
     vehicleId: vF, locatarioCharacterId: charLoc,
     fimMundoMs: fim3d, diariaCents: 10000, caucaoCents: 5000, requestId: "d1f-loc-1",
   } });
   t("replay locação → mesmo id", r.status === 200 && r.json?.locacao?.id === loc1, `${r.status}`);
-  r = await R("POST", "/vehicle-rentals", { cookie: j1.cookie, body: {
+  r = await R("POST", "/vehicle-rentals", { cookie: j2.cookie, body: {
     vehicleId: vF, locatarioCharacterId: charB,
     fimMundoMs: fim3d, diariaCents: 100, requestId: "d1f-loc-1",
   } });
@@ -201,37 +214,60 @@ try {
     fimMundoMs: m0 + 24 * 3600_000, diariaCents: 5000,
   } });
   t("locação de veículo particular → 400 locacao_requer_frota", r.status === 400, `${r.status} ${JSON.stringify(r.json)}`);
-  r = await R("POST", "/vehicle-rentals", { cookie: cookieMestre, body: {
+  r = await R("POST", "/vehicle-rentals", { cookie: j2.cookie, body: {
     vehicleId: vF, locatarioCharacterId: charB,
     fimMundoMs: fim3d, diariaCents: 100,
   } });
   t("segunda locação no mesmo veículo → 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
-  // veículo locado bloqueia venda
-  r = await R("POST", `/vehicles/${vF}/vender`, { cookie: j1.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 1000 } });
+  r = await R("POST", `/vehicles/${vF}/vender`, { cookie: cookieMestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 1000 } });
   t("venda de veículo locado → 409 veiculo_locado", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
-  // devolver com avaria: motor 100→60 = 40pts × 50¢ = 2000 + caução estornada
+  // P2-3: locatário devolve declarando estadoFinal → ALEGAÇÃO (avarias=0)
   const saldoLoc2 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
   r = await R("POST", `/vehicle-rentals/${loc1}/devolver`, { cookie: j2.cookie, body: { kmFinal: 1500, estadoFinal: { motor: 60 }, requestId: "d1f-dev-1" } });
-  t("devolução com avaria → avariasCents=2000", r.status === 200 && r.json?.avariasCents === 2000 && r.json?.locacao?.status === "devolvida", `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  t("devolução pelo locatário → avariasCents=0 (alegação)", r.status === 200 && r.json?.avariasCents === 0 && r.json?.locacao?.status === "devolvida", `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   const saldoLoc3 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
-  t("avarias debitadas + caução estornada ao locatário", saldoLoc3 === saldoLoc2 - 2000 + 5000, `antes=${saldoLoc2} depois=${saldoLoc3}`);
+  t("sem avaria: só caução estornada (+5000)", saldoLoc3 === saldoLoc2 + 5000, `antes=${saldoLoc2} depois=${saldoLoc3}`);
   r = await R("POST", `/vehicle-rentals/${loc1}/devolver`, { cookie: j2.cookie, body: {} });
   t("devolver encerrada → 409 locacao_encerrada", r.status === 409, `${r.status}`);
-  // titularidade: j1 (não locatário nem gestor-locadora? j1 É gestor da locadora!)
-  // usar charB/j2 puro: j2 é dono de charB e charLoc — charLoc é o locatário!
-  // terceiro real = j1 sem ser gestor? j1 é gestor da locadora → autorizado.
-  // criar locação com locatário charA (j1) e cancelar por j2 → 403
+  // gestor da locadora avalia: avarias reais (motor 100→60 = 40×50 = 2000)
   r = await R("POST", "/vehicle-rentals", { cookie: cookieMestre, body: {
     vehicleId: vF, locatarioCharacterId: charA,
-    fimMundoMs: m0 + 24 * 3600_000, diariaCents: 7000,
+    fimMundoMs: m0 + 24 * 3600_000, diariaCents: 7000, caucaoCents: 2000,
     requestId: "d1f-loc-2",
   } });
   const loc2 = r.json?.locacao?.id;
-  t("2ª locação criada p/ charA", !!loc2, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-  r = await R("POST", `/vehicle-rentals/${loc2}/cancelar`, { cookie: j2.cookie, body: { motivo: "x" } });
-  t("j2 cancela locação de charA → 403", r.status === 403, `${r.status}`);
-  r = await R("POST", `/vehicle-rentals/${loc2}/cancelar`, { cookie: j1.cookie, body: { motivo: "desistência", requestId: "d1f-can-1" } });
-  t("locatário cancela própria → estorno", r.status === 200 && r.json?.locacao?.status === "cancelada", `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  t("mestre cria locação p/ charA", !!loc2, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  const saldoA7 = q1("select balance_cents b from financial_accounts where id=?", contaA)?.b;
+  r = await R("POST", `/vehicle-rentals/${loc2}/devolver`, { cookie: j1.cookie, body: { kmFinal: 1500, estadoFinal: { motor: 60 }, requestId: "d1f-dev-2" } });
+  t("gestor avalia → avariasCents=2000", r.status === 200 && r.json?.avariasCents === 2000, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  const saldoA8 = q1("select balance_cents b from financial_accounts where id=?", contaA)?.b;
+  t("avaria debitada do locatário + caução estornada", saldoA8 === saldoA7 - 2000 + 2000, `antes=${saldoA7} depois=${saldoA8}`);
+  // cancelamento pós-início → 409 use_devolver (P2-4)
+  r = await R("POST", "/vehicle-rentals", { cookie: cookieMestre, body: {
+    vehicleId: vF, locatarioCharacterId: charB,
+    fimMundoMs: m0 + 48 * 3600_000, diariaCents: 7000,
+    requestId: "d1f-loc-3",
+  } });
+  const loc3 = r.json?.locacao?.id;
+  t("locação ativa p/ charB criada", !!loc3, `${r.status}`);
+  r = await R("POST", `/vehicle-rentals/${loc3}/cancelar`, { cookie: j2.cookie, body: { motivo: "cedo", requestId: "d1f-can-pos" } });
+  t("cancel pós-início → 409 use_devolver", r.status === 409 && JSON.stringify(r.json).includes("use_devolver"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // pré-início: inicioMundoMs futuro → cancel com estorno integral
+  const vF2 = insVeiculo("empresa", emp, null, "Frota2", { fuel_level: 40 });
+  r = await R("POST", "/vehicle-rentals", { cookie: j2.cookie, body: {
+    vehicleId: vF2, locatarioCharacterId: charLoc,
+    inicioMundoMs: m0 + 3600000, fimMundoMs: m0 + 25 * 3600_000,
+    diariaCents: 7000, caucaoCents: 2000, requestId: "d1f-loc-4",
+  } });
+  const loc4 = r.json?.locacao?.id;
+  t("locação pré-agendada criada", !!loc4, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  if (loc4) {
+    const saldoLoc4 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
+    r = await R("POST", `/vehicle-rentals/${loc4}/cancelar`, { cookie: j2.cookie, body: { motivo: "desistência", requestId: "d1f-can-1" } });
+    t("cancel pré-início → estorno integral", r.status === 200 && r.json?.locacao?.status === "cancelada", `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+    const saldoLoc5 = q1("select balance_cents b from financial_accounts where id=?", contaLoc)?.b;
+    t("estorno devolveu diárias+caução", saldoLoc5 === saldoLoc4 + (7000 + 2000), `antes=${saldoLoc4} depois=${saldoLoc5}`);
+  }
 
   sec("G. eventos civis veiculo.* na trilha");
   r = await R("GET", "/civil/eventos", { cookie: cookieMestre });
