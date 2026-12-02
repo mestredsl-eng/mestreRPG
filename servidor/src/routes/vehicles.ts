@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, companies, companyManagers, itemTemplates,
+  auditLogs, characters, companies, companyManagers, financialAccounts, itemTemplates,
   moneyTransactions, shopOffers, shops, vehicleRentals, vehicles,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -24,6 +24,7 @@ import {
   type ContaRow, type VehicleRow,
 } from "../lib/vehicles.js";
 import { contaCorrentePersonagemNaTx, pernaFolha } from "../lib/folha.js";
+import { ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
 
 const db = getDb();
 export const vehiclesRouter = Router({ mergeParams: true });
@@ -106,6 +107,32 @@ function replayFinanceiroNaTx(tx: Tx, campaignId: string, requestId: string | un
       eq(moneyTransactions.requestId, `${requestId}:out`))).limit(1).all()[0];
 }
 
+/** Resolve a conta do PAGADOR (P2-5 TG #477): `contaId` informado
+ *  desambigua — deve existir na campanha e pertencer ao titular;
+ *  senão cai no resolvedor canônico (conta ambígua → 409). */
+function resolverContaPagadorNaTx(
+  tx: Tx, campaignId: string,
+  titular: { characterId?: string; companyId?: string }, contaId?: string,
+): ContaRow {
+  if (contaId) {
+    const [c] = tx.select().from(financialAccounts)
+      .where(and(eq(financialAccounts.id, contaId), eq(financialAccounts.campaignId, campaignId)))
+      .limit(1).all();
+    const pertence = !!c && (titular.characterId
+      ? c.characterId === titular.characterId
+      : c.companyId === titular.companyId);
+    if (!pertence) throwStatus("conta_invalida", 404);
+    return c;
+  }
+  const r = titular.characterId
+    ? contaCorrentePersonagemNaTx(tx, campaignId, titular.characterId)
+    : contaRecebedoraNaTx(tx, campaignId, { companyId: titular.companyId, nome: "Conta da empresa" });
+  if (typeof r === "string") {
+    throwStatus(r === "ambigua" ? "conta_ambigua" : "sem_conta", r === "ambigua" ? 409 : 422);
+  }
+  return r;
+}
+
 /** Estorno direto (sem gate de saldo do pagador — padrão F1):
  *  debita `de` e credita `para` com pernas requestId-sufixed. */
 function estornarNaTx(
@@ -186,28 +213,29 @@ vehiclesRouter.post("/:id/abastecer", requirePapel("mestre", "jogador"), async (
       if (espaco <= 0) throwStatus("tanque_cheio", 409);
       const litros = Math.min(d.litros, Math.floor(espaco));
       if (litros <= 0) throwStatus("tanque_cheio", 409);
-      // oferta de combustível no posto (ou primeira da campanha)
+      // P2-1 TG #477: ofertas vencidas (E1 validade_mundo_ms) são
+      // invendáveis; ORDER BY estável torna "primeiro posto" determinístico.
+      const mundo = mundoAgoraNaTx(tx, campaignId);
       const ofertas = tx.select({ o: shopOffers, shopName: shops.name, shopId: shopOffers.shopId })
         .from(shopOffers).innerJoin(shops, eq(shopOffers.shopId, shops.id))
         .innerJoin(itemTemplates, eq(shopOffers.itemTemplateId, itemTemplates.id))
         .where(and(eq(shopOffers.campaignId, campaignId), eq(shopOffers.isActive, true),
-          eq(itemTemplates.category, "combustivel"))).all();
+          eq(itemTemplates.category, "combustivel")))
+        .orderBy(shopOffers.shopId, shopOffers.createdAt).all()
+        .filter((r) => !ofertaVencidaEmMundo(r.o.data, mundo));
       const alvo = d.postoId
         ? ofertas.find((r) => r.o.shopId === d.postoId)
         : ofertas[0];
       if (!alvo) throwStatus(d.postoId ? "combustivel_indisponivel" : "posto_nao_encontrado", 404);
       const total = alvo.o.priceCents * litros;
-      // pagador: locatário vigente > dono; contaId explícita validada
+      // pagador: locatário vigente > dono (uso — quem dirige paga);
+      // contaId do cliente desambigua contas do titular (P2-5 TG)
       const pagTitular = pagadorDoVeiculoNaTx(tx, campaignId, v);
       if (pagTitular === "sem_pagador") throwStatus("sem_pagador", 422);
-      const pag = pagTitular.characterId
-        ? contaCorrentePersonagemNaTx(tx, campaignId, pagTitular.characterId)
-        : contaRecebedoraNaTx(tx, campaignId, { companyId: pagTitular.companyId, nome: "Conta da empresa" });
-      if (typeof pag === "string") throwStatus(pag === "ambigua" ? "conta_ambigua" : "sem_conta", pag === "ambigua" ? 409 : 422);
-      if (d.contaId && pag.id !== d.contaId) throwStatus("conta_invalida", 404);
+      const pag = resolverContaPagadorNaTx(tx, campaignId, pagTitular, d.contaId);
       const rec = contaRecebedoraNaTx(tx, campaignId, { shopId: alvo.o.shopId, nome: alvo.shopName });
       if (typeof rec === "string") throwStatus("conta_destino_invalida", 422);
-      const reqBase = d.requestId ?? `abastec:${v.id}:${Date.now()}`;
+      const reqBase = d.requestId ?? `abastec:${v.id}:${crypto.randomUUID()}`;
       cobrarNaTx(tx, campaignId, pag, rec, total, reqBase, "abastecimento", req.usuario!.id);
       // estoque finito do combustível decrementa (litros inteiros)
       if (alvo.o.stockQty != null) {
@@ -264,7 +292,11 @@ vehiclesRouter.post("/:id/vender", requirePapel("mestre", "jogador"), async (req
         .where(and(eq(vehicles.id, req.params.id), eq(vehicles.campaignId, campaignId))).get();
       if (!v) throwStatus("veiculo_inexistente", 404);
       if (!gestorVeiculoNaTx(tx, campaignId, membership, v)) throwStatus("sem_titularidade", 403);
-      const mundo = mundoAgoraNaTx(tx, campaignId);
+      // P1-2 TG #477: venda debita a conta do COMPRADOR — jogador não
+      // pode forçar débito de terceiro (nem self-dealing). MVP:
+      // venda é operação do mestre; fluxo anúncio→aceite fica para
+      // evolução (mesma solução prescrita para locação P1-1).
+      if (!isMestre(req)) throwStatus("venda_requer_mestre", 403);
       if (locacaoVigenteNaTx(tx, campaignId, v.id)) throwStatus("veiculo_locado", 409);
       const dono = donoVeiculoNaTx(v);
       if (!dono) throwStatus("veiculo_sem_dono", 409);
@@ -282,11 +314,7 @@ vehiclesRouter.post("/:id/vender", requirePapel("mestre", "jogador"), async (req
       // contas: pagador = comprador; recebedor = dono atual
       const pagTitular = d.compradorTipo === "personagem"
         ? { characterId: d.compradorId } : { companyId: d.compradorId };
-      const pag = pagTitular.characterId
-        ? contaCorrentePersonagemNaTx(tx, campaignId, pagTitular.characterId)
-        : contaRecebedoraNaTx(tx, campaignId, { companyId: pagTitular.companyId, nome: "Conta da empresa" });
-      if (typeof pag === "string") throwStatus(pag === "ambigua" ? "conta_ambigua" : "sem_conta", pag === "ambigua" ? 409 : 422);
-      if (d.contaId && pag.id !== d.contaId) throwStatus("conta_invalida", 404);
+      const pag = resolverContaPagadorNaTx(tx, campaignId, pagTitular, d.contaId);
       const rec = dono.tipo === "personagem"
         ? contaCorrentePersonagemNaTx(tx, campaignId, dono.id)
         : contaRecebedoraNaTx(tx, campaignId, { companyId: dono.id, nome: "Conta da empresa" });
@@ -364,12 +392,12 @@ vehiclesRouter.post("/:id/manutencao", requirePapel("mestre", "jogador"), async 
         const [oficina] = tx.select().from(shops)
           .where(and(eq(shops.id, d.oficinaId), eq(shops.campaignId, campaignId))).limit(1).all();
         if (!oficina) throwStatus("oficina_inexistente", 404);
-        const pagTitular = pagadorDoVeiculoNaTx(tx, campaignId, v);
-        if (pagTitular === "sem_pagador") throwStatus("sem_pagador", 422);
-        const pag = pagTitular.characterId
-          ? contaCorrentePersonagemNaTx(tx, campaignId, pagTitular.characterId)
-          : contaRecebedoraNaTx(tx, campaignId, { companyId: pagTitular.companyId, nome: "Conta da empresa" });
-        if (typeof pag === "string") throwStatus(pag === "ambigua" ? "conta_ambigua" : "sem_conta", pag === "ambigua" ? 409 : 422);
+        // P2-2 TG #477: manutenção é custo do DONO (desgaste do bem),
+        // nunca do locatário — locatário paga só avarias na devolução.
+        const dono = donoVeiculoNaTx(v);
+        if (!dono) throwStatus("veiculo_sem_dono", 422);
+        const pag = resolverContaPagadorNaTx(tx, campaignId,
+          dono.tipo === "personagem" ? { characterId: dono.id } : { companyId: dono.id });
         const rec = contaRecebedoraNaTx(tx, campaignId, { shopId: oficina.id, nome: oficina.name });
         if (typeof rec === "string") throwStatus("conta_destino_invalida", 422);
         const reqBase = d.requestId ?? `manut:${v.id}:${crypto.randomUUID()}`;
@@ -433,11 +461,7 @@ vehiclesRouter.post("/:id/estacionar", requirePapel("mestre", "jogador"), async 
       const custo = tarifa * d.periodoHoras;
       const pagTitular = pagadorDoVeiculoNaTx(tx, campaignId, v);
       if (pagTitular === "sem_pagador") throwStatus("sem_pagador", 422);
-      const pag = pagTitular.characterId
-        ? contaCorrentePersonagemNaTx(tx, campaignId, pagTitular.characterId)
-        : contaRecebedoraNaTx(tx, campaignId, { companyId: pagTitular.companyId, nome: "Conta da empresa" });
-      if (typeof pag === "string") throwStatus(pag === "ambigua" ? "conta_ambigua" : "sem_conta", pag === "ambigua" ? 409 : 422);
-      if (d.contaId && pag.id !== d.contaId) throwStatus("conta_invalida", 404);
+      const pag = resolverContaPagadorNaTx(tx, campaignId, pagTitular, d.contaId);
       const rec = contaRecebedoraNaTx(tx, campaignId, { shopId: shop.id, nome: shop.name });
       if (typeof rec === "string") throwStatus("conta_destino_invalida", 422);
       const mundo = mundoAgoraNaTx(tx, campaignId);
@@ -531,26 +555,34 @@ vehicleRentalsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
       if (!v) throwStatus("veiculo_inexistente", 404);
       const dono = donoVeiculoNaTx(v);
       if (!dono || dono.tipo !== "empresa") throwStatus("locacao_requer_frota", 400);
-      // locadora: mestre ou gestor da empresa dona do veículo
-      if (!isMestre(req)) {
+      const [loc] = tx.select({ id: characters.id, isNpc: characters.isNpc, membershipId: characters.membershipId })
+        .from(characters)
+        .where(and(eq(characters.id, d.locatarioCharacterId), eq(characters.campaignId, campaignId))).limit(1).all();
+      if (!loc || loc.isNpc) throwStatus("locatario_invalido", 404);
+      // P1-1 TG #477: criar locação debita a conta do LOCATÁRIO —
+      // só o titular do locatário (personagem da própria membership)
+      // ou o mestre. Gestor da locadora NÃO cria para terceiro
+      // (fluxo balcão exigiria pendente→aceite — evolução, não MVP).
+      const titularLocatario = loc.membershipId === membership.id;
+      if (!isMestre(req) && !titularLocatario) throwStatus("sem_titularidade", 403);
+      // Self-dealing: gestor da locadora alugando frota para o
+      // próprio personagem → mestre obrigatório.
+      if (!isMestre(req) && titularLocatario) {
         const [mgr] = tx.select({ id: companyManagers.id }).from(companyManagers)
           .where(and(eq(companyManagers.companyId, dono.id), eq(companyManagers.campaignId, campaignId),
             eq(companyManagers.membershipId, membership.id))).limit(1).all();
-        if (!mgr) throwStatus("sem_titularidade", 403);
+        if (mgr) throwStatus("self_dealing_requer_mestre", 403);
       }
       const mundo = mundoAgoraNaTx(tx, campaignId);
       const inicio = d.inicioMundoMs ?? mundo;
       if (inicio < mundo) throwStatus("inicio_no_passado", 400);
       if (d.fimMundoMs <= inicio) throwStatus("intervalo_invalido", 400);
       if (locacaoVigenteNaTx(tx, campaignId, v.id)) throwStatus("veiculo_locado", 409);
-      const [loc] = tx.select({ id: characters.id, isNpc: characters.isNpc }).from(characters)
-        .where(and(eq(characters.id, d.locatarioCharacterId), eq(characters.campaignId, campaignId))).limit(1).all();
-      if (!loc || loc.isNpc) throwStatus("locatario_invalido", 404);
       // cobrança: diárias do período + caução — locatário → locadora
       const periodos = Math.max(1, Math.ceil((d.fimMundoMs - inicio) / DIA_MUNDO_MS));
       const total = d.diariaCents * periodos + (d.caucaoCents ?? 0);
       const pag = contaCorrentePersonagemNaTx(tx, campaignId, loc.id);
-      if (typeof pag === "string") throwStatus(pag === "conta_ambigua" ? "conta_ambigua" : "sem_conta", pag === "conta_ambigua" ? 409 : 422);
+      if (typeof pag === "string") throwStatus("conta_ambigua", 409);
       const rec = contaRecebedoraNaTx(tx, campaignId, { companyId: dono.id, nome: "Conta da locadora" });
       if (typeof rec === "string") throwStatus("conta_recebedora_invalida", 422);
       const reqBase = d.requestId ?? `loc:${v.id}:${crypto.randomUUID()}`;
@@ -562,6 +594,11 @@ vehicleRentalsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
         locatarioCharacterId: loc.id, inicioMundoMs: inicio, fimMundoMs: d.fimMundoMs,
         diariaCents: d.diariaCents, caucaoCents: d.caucaoCents ?? null,
         status: "ativa", requestId: d.requestId ?? null, payloadHash: hash,
+        // baseline de retirada: estado/km do veículo no início da
+        // locação — referência das avarias na devolução (P2-3).
+        kmRetirada: typeof (v.data as Record<string, unknown> | null)?.km === "number"
+          ? ((v.data as Record<string, unknown>).km as number) : null,
+        estadoRetirada: (((v.data ?? {}) as Record<string, unknown>).estado ?? {}) as Record<string, number>,
         createdAt: agora, updatedAt: agora,
       }).run();
       const dd = (v.data ?? {}) as Record<string, unknown>;
@@ -623,28 +660,37 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
       const r = tx.select().from(vehicleRentals)
         .where(and(eq(vehicleRentals.id, req.params.id), eq(vehicleRentals.campaignId, campaignId))).get();
       if (!r) throwStatus("locacao_inexistente", 404);
-      // locatário titular, gestor da locadora ou mestre
-      let autorizado = isMestre(req);
+      // locatário titular, gestor da locadora ou mestre — e quem é
+      // gestor da locadora (define se estadoFinal vira avaliação ou
+      // mera alegação do locatário — P2-3 TG #477)
+      const ehMestre = isMestre(req);
+      let autorizado = ehMestre;
+      let ehGestorLocadora = false;
       if (!autorizado) {
         const [ch] = tx.select({ membershipId: characters.membershipId }).from(characters)
           .where(eq(characters.id, r.locatarioCharacterId)).limit(1).all();
         if (ch?.membershipId === membership.id) autorizado = true;
       }
-      if (!autorizado) {
+      {
         const [mgr] = tx.select({ id: companyManagers.id }).from(companyManagers)
           .where(and(eq(companyManagers.companyId, r.locadoraCompanyId), eq(companyManagers.campaignId, campaignId),
             eq(companyManagers.membershipId, membership.id))).limit(1).all();
-        if (mgr) autorizado = true;
+        if (mgr) { autorizado = true; ehGestorLocadora = true; }
       }
       if (!autorizado) throwStatus("sem_titularidade", 403);
       if (r.status !== "ativa") throwStatus("locacao_encerrada", 409);
       const v = tx.select().from(vehicles).where(eq(vehicles.id, r.vehicleId)).get();
       if (!v) throwStatus("veiculo_inexistente", 404);
       const dd = (v.data ?? {}) as Record<string, unknown>;
-      // avarias: queda de estado vs retirada × custo_por_ponto (default 50)
+      // avarias: queda de estado vs retirada × custo_por_ponto — SÓ
+      // quando quem devolve é gestor da locadora/mestre. Locatário
+      // auto-declarando estadoFinal não pode zerar a própria avaria:
+      // o estado fica registrado como alegação (estadoRetirada) e a
+      // locadora cobra depois pelo fluxo próprio.
+      const podeAvaliar = ehMestre || ehGestorLocadora;
       let avarias = 0;
       const ret = (r.estadoRetirada ?? {}) as Record<string, number>;
-      if (d.estadoFinal) {
+      if (d.estadoFinal && podeAvaliar) {
         const custoPonto = typeof dd.avaria_cents_por_ponto === "number" ? dd.avaria_cents_por_ponto : 50;
         for (const [comp, fim] of Object.entries(d.estadoFinal)) {
           const antes = typeof ret[comp] === "number" ? ret[comp] : 100;
@@ -670,20 +716,30 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
         estornarNaTx(tx, campaignId, pag, rec, r.caucaoCents!, `${reqBase}:caucao`, "estorno_caucao", req.usuario!.id);
       }
       tx.update(vehicleRentals).set({
-        status: "devolvida", kmRetirada: d.kmFinal ?? null,
-        estadoRetirada: d.estadoFinal ?? r.estadoRetirada, updatedAt: new Date(),
+        status: "devolvida", updatedAt: new Date(),
       }).where(eq(vehicleRentals.id, r.id)).run();
+      // estadoRetirada/kmRetirada = baseline da RETIRADA (checkout) —
+      // não sobrescreve. Devolução avaliada pelo gestor/mestre
+      // atualiza o estado real do veículo; alegação do locatário vai
+      // para data.estado_alegado (sem cobrança — P2-3).
+      const ddFinal = { ...dd };
+      if (d.estadoFinal) {
+        if (podeAvaliar) ddFinal.estado = d.estadoFinal;
+        else ddFinal.estado_alegado = { em: new Date().toISOString(), estado: d.estadoFinal };
+      }
+      if (typeof d.kmFinal === "number") ddFinal.km = d.kmFinal;
       tx.update(vehicles).set({
-        data: { ...dd, locatario_atual: null }, updatedAt: new Date(),
+        data: { ...ddFinal, locatario_atual: null }, updatedAt: new Date(),
       }).where(eq(vehicles.id, r.vehicleId)).run();
       registrarEventoCivil(tx, {
         campaignId, atorId: req.usuario!.id, characterId: r.locatarioCharacterId,
         acao: "veiculo.locacao_devolvida", entidade: "vehicle_rental", entidadeId: r.id,
         antes: { status: "ativa" }, depois: { status: "devolvida", avariasCents: avarias,
-          kmRetirada: d.kmFinal ?? null },
+          kmRetirada: d.kmFinal ?? null, estadoAvaliado: podeAvaliar },
       });
       auditNaTx(tx, req.usuario!.id, campaignId, "veiculo.locacao_devolvida",
-        { rentalId: r.id, avariasCents: avarias, kmFinal: d.kmFinal ?? null });
+        { rentalId: r.id, avariasCents: avarias, kmFinal: d.kmFinal ?? null,
+          estadoAvaliado: podeAvaliar, alegacaoEstado: !podeAvaliar && !!d.estadoFinal });
       const [atual] = tx.select().from(vehicleRentals).where(eq(vehicleRentals.id, r.id)).all();
       return { rental: atual, avarias };
     });
@@ -729,6 +785,11 @@ vehicleRentalsRouter.post("/:id/cancelar", requirePapel("mestre", "jogador"), as
       }
       if (!autorizado) throwStatus("sem_titularidade", 403);
       if (r.status !== "ativa") return { replay: true, rental: r };
+      // P2-4 TG #477: cancelamento com estorno integral só ANTES do
+      // início — depois disso o correto é devolver (cobra avarias).
+      // Uso grátis por cancel pós-início não existe no MVP.
+      const mundo = mundoAgoraNaTx(tx, campaignId);
+      if (mundo >= r.inicioMundoMs) throwStatus("use_devolver", 409);
       // estorno total: diárias+caução → locatário; veículo liberado
       const periodos = Math.max(1, Math.ceil((r.fimMundoMs - r.inicioMundoMs) / DIA_MUNDO_MS));
       const total = r.diariaCents * periodos + (r.caucaoCents ?? 0);

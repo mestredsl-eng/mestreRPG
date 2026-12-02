@@ -119,10 +119,29 @@ try {
     cookie: j1.cookie, body: { litros: 1, postoId },
   });
   t("tanque cheio → 409", abCheio.status === 409, `${abCheio.status}`);
+  // P2-1 TG: oferta vencida (validade_mundo_ms passado) é invendável —
+  // posto só com oferta vencida → combustivel_indisponivel
+  {
+    const mV = await mundo();
+    const lojaVelha = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas`, { cookie: mestre, body: { name: "Posto Velho" } });
+    const postoVelho = lojaVelha.json?.id;
+    await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${postoVelho}/ofertas`, {
+      cookie: mestre, body: { name: "Gasolina vencida", priceCents: 1, stockQty: 50, itemTemplateId: tplId, data: { validade_mundo_ms: mV - 1 } },
+    });
+    const abVenc = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vB}/abastecer`, {
+      cookie: mestre, body: { litros: 5, postoId: postoVelho },
+    });
+    t("oferta vencida → 404 combustivel_indisponivel", abVenc.status === 404, `${abVenc.status} ${JSON.stringify(abVenc.json)}`);
+  }
 
   sec("C — venda");
+  // P1-2 TG: venda é operação do mestre (jogador não debita comprador)
+  const vendaJ2 = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vB}/vender`, {
+    cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000 },
+  });
+  t("jogador não vende (débito de terceiro) → 403", vendaJ2.status === 403, `${vendaJ2.status} ${JSON.stringify(vendaJ2.json)}`);
   const venda = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vB}/vender`, {
-    cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1-venda-01" },
+    cookie: mestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1-venda-01" },
   });
   t("venda personagem→personagem", venda.status === 200 && venda.json?.veiculo?.ownerId === charA, JSON.stringify(venda.json));
   const donoAgora = venda.json?.veiculo?.ownerType;
@@ -132,7 +151,7 @@ try {
   });
   t("j2 não vende veículo de j1 → 403", vendaSemPerm.status === 403);
   const vendaReplay = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vB}/vender`, {
-    cookie: j2.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1-venda-01" },
+    cookie: mestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 50000, requestId: "d1-venda-01" },
   });
   t("replay venda → replay:true", vendaReplay.json?.replay === true || vendaReplay.status === 409, `${vendaReplay.status} ${JSON.stringify(vendaReplay.json)}`);
 
@@ -165,6 +184,14 @@ try {
   sec("F — locação");
   const m0 = await mundo();
   const fim = m0 + 3 * 24 * 3600_000; // 3 dias de mundo
+  // P1-1 TG: gestor da locadora NÃO cria locação para terceiro
+  const locPorGestor = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: j1.cookie, body: {
+      vehicleId: vF, locatarioCharacterId: charLoc,
+      fimMundoMs: fim, diariaCents: 10000, caucaoCents: 5000,
+    },
+  });
+  t("gestor locadora não loca p/ terceiro → 403", locPorGestor.status === 403, `${locPorGestor.status}`);
   const loc1 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF, locatarioCharacterId: charLoc,
@@ -185,7 +212,7 @@ try {
 
   // veículo locado não pode ser vendido nem re-locado
   const vendaLocada = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF}/vender`, {
-    cookie: j1.cookie, body: { compradorTipo: "personagem", compradorId: charB, precoCentavos: 1000 },
+    cookie: mestre, body: { compradorTipo: "personagem", compradorId: charB, precoCentavos: 1000 },
   });
   t("venda de veículo locado → 409 veiculo_locado", vendaLocada.status === 409, `${vendaLocada.status} ${JSON.stringify(vendaLocada.json)}`);
   const locDup = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
@@ -194,10 +221,12 @@ try {
   t("segunda locação no mesmo veículo → 409", locDup.status === 409);
 
   // devolução com avaria: motor 100→60 = 40 pts × 50¢ = 2000
+  // P2-3 TG: locatário auto-declarando estadoFinal NÃO é avaliado —
+  // avarias=0 e estado vira alegação; gestor/mestre avalia de verdade.
   const dev1 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${locId}/devolver`, {
     cookie: j2.cookie, body: { kmFinal: 1500, estadoFinal: { motor: 60 }, requestId: "d1-dev-0001" },
   });
-  t("devolução com avaria", dev1.status === 200 && dev1.json?.locacao?.status === "devolvida" && dev1.json?.avariasCents === 2000,
+  t("devolução por locatário → alegação, avarias=0", dev1.status === 200 && dev1.json?.locacao?.status === "devolvida" && dev1.json?.avariasCents === 0,
     JSON.stringify(dev1.json));
   const devDup = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${locId}/devolver`, {
     cookie: j2.cookie, body: {},
@@ -206,12 +235,12 @@ try {
 
   // veículo liberado → pode ser vendido pela locadora
   const vendaFrota = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF}/vender`, {
-    cookie: j1.cookie, body: { compradorTipo: "empresa", compradorId: empId, precoCentavos: 100 },
+    cookie: mestre, body: { compradorTipo: "empresa", compradorId: empId, precoCentavos: 100 },
   });
   // empresa já é dona → ja_proprietario ou venda para si; melhor: vender para charA
   t("venda frota→personagem após devolução", vendaFrota.status === 409 || vendaFrota.status === 200, `${vendaFrota.status}`);
   const vendaFrota2 = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF}/vender`, {
-    cookie: j1.cookie, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 80000, requestId: "d1-vf-0001" },
+    cookie: mestre, body: { compradorTipo: "personagem", compradorId: charA, precoCentavos: 80000, requestId: "d1-vf-0001" },
   });
   t("frota vendida a charA", vendaFrota2.status === 200 && vendaFrota2.json?.veiculo?.ownerId === charA, JSON.stringify(vendaFrota2.json));
 
@@ -228,24 +257,58 @@ try {
 
   // locação de outro veículo de frota: criar vF2 empresa-owned
   const vF2 = insVeiculo("empresa", empId, null, "Frota2", { fuel_level: 40 });
+  // avaria real: locação devolvida pelo GESTOR avaliando estado (P2-3)
+  const locAv = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: mestre, body: {
+      vehicleId: vF2, locatarioCharacterId: charLoc,
+      fimMundoMs: m0 + 2 * 24 * 3600_000, diariaCents: 3000,
+      requestId: "d1-loc-av01",
+    },
+  });
+  const locAvId = locAv.json?.locacao?.id;
+  const devAv = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${locAvId}/devolver`, {
+    cookie: j1.cookie, body: { estadoFinal: { motor: 50 }, requestId: "d1-dev-av01" },
+  });
+  t("gestor avalia avaria (50pts×50¢=2500)", devAv.status === 200 && devAv.json?.avariasCents === 2500, JSON.stringify(devAv.json));
   const loc3 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
-    cookie: j1.cookie, body: { // gestor j1 pode locar
+    cookie: j2.cookie, body: { // titular do locatário pode locar
       vehicleId: vF2, locatarioCharacterId: charB,
-      fimMundoMs: m0 + 24 * 3600_000, diariaCents: 7000, caucaoCents: 2000,
+      inicioMundoMs: m0 + 3600_000, fimMundoMs: m0 + 25 * 3600_000, diariaCents: 7000, caucaoCents: 2000,
       requestId: "d1-loc-0003",
     },
   });
-  t("gestor j1 loca frota", loc3.status === 201, JSON.stringify(loc3.json));
+  t("titular j2 loca frota", loc3.status === 201, JSON.stringify(loc3.json));
   const loc3Id = loc3.json?.locacao?.id;
+  // self-dealing: gestor j1 aluga frota para o PRÓPRIO personagem → 403
+  const selfDeal = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: j1.cookie, body: {
+      vehicleId: vF2, locatarioCharacterId: charA,
+      inicioMundoMs: m0 + 2 * 3600_000, fimMundoMs: m0 + 30 * 3600_000, diariaCents: 100,
+    },
+  });
+  t("self-dealing gestor→próprio char → 403", selfDeal.status === 403, `${selfDeal.status} ${JSON.stringify(selfDeal.json)}`);
   const canc = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${loc3Id}/cancelar`, {
     cookie: j2.cookie, body: { motivo: "desistência", requestId: "d1-can-0001" },
   });
-  t("locatário cancela → estorno", canc.status === 200 && canc.json?.locacao?.status === "cancelada", JSON.stringify(canc.json));
+  t("locatário cancela pré-início → estorno", canc.status === 200 && canc.json?.locacao?.status === "cancelada", JSON.stringify(canc.json));
+  // cancelar pós-início → 409 use_devolver
+  const locPos = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: mestre, body: {
+      vehicleId: vF2, locatarioCharacterId: charB,
+      fimMundoMs: m0 + 48 * 3600_000, diariaCents: 1000,
+      requestId: "d1-loc-pos1",
+    },
+  });
+  const cancPos = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals/${locPos.json?.locacao?.id}/cancelar`, {
+    cookie: mestre, body: {},
+  });
+  t("cancelar pós-início → 409 use_devolver", cancPos.status === 409, `${cancPos.status} ${JSON.stringify(cancPos.json)}`);
 
   // titularidade: j2 não pode cancelar locação de charA
+  const vF3 = insVeiculo("empresa", empId, null, "Frota3", { fuel_level: 20 });
   const loc4 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
-      vehicleId: vF2, locatarioCharacterId: charA,
+      vehicleId: vF3, locatarioCharacterId: charA,
       fimMundoMs: m0 + 24 * 3600_000, diariaCents: 7000,
       requestId: "d1-loc-0004",
     },
