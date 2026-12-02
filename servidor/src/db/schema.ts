@@ -2284,3 +2284,45 @@ export const npcMemoria = sqliteTable("npc_memoria", {
   index("npc_memoria_personagem_idx").on(t.campaignId, t.characterId),
   index("npc_memoria_fonte_idx").on(t.campaignId, t.fonteTipo, t.fonteId),
 ]);
+
+// ---------- F9g corridas por aplicativo (#411, contrato TG 7357831709, migration 0081) ----------
+// Corrida ponto-a-ponto sob demanda — passageiro→motorista (NPC na
+// F9g-1; jogador na F9g-2). Refs de lugar/personagem/empresa são
+// FRACAS resolvidas NaTx (padrão F1/D1) — integridade é da rota.
+// tarifa/comissao são SNAPSHOT fechado na criação; valores monetários
+// nunca vão ao evento civil público (só audit_logs). Máquina de
+// estados pinada no contrato §3: solicitada→aceita→a_caminho→
+// em_andamento→concluida + cancelada_*/expirada/no_show/disputada.
+export const rideRequests = sqliteTable("ride_requests", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  passageiroCharacterId: text("passageiro_character_id").notNull(), // ref fraca → characters
+  motoristaCharacterId: text("motorista_character_id"), // NULL até designação/aceite
+  origemPlaceId: text("origem_place_id").notNull(), // ref fraca → world_places
+  destinoPlaceId: text("destino_place_id").notNull(),
+  distanciaKm: real("distancia_km").notNull(), // snapshot euclid×diametro
+  tarifaCents: integer("tarifa_cents").notNull(), // snapshot fechado
+  comissaoCents: integer("comissao_cents").notNull(), // tarifa × comissao_bp
+  // solicitada|aceita|a_caminho|em_andamento|concluida|cancelada_pelo_passageiro|
+  // cancelada_pelo_motorista|expirada|no_show|disputada|resolvida_pelo_mestre
+  status: text("status").notNull().default("solicitada"),
+  aceiteAteMundoMs: integer("aceite_ate_mundo_ms"),
+  inicioMundoMs: integer("inicio_mundo_ms"),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  startedMundoMs: integer("started_mundo_ms"),
+  endedMundoMs: integer("ended_mundo_ms"),
+  cancelamentoCents: integer("cancelamento_cents").notNull().default(0),
+  motivo: text("motivo"),
+  plataformaCompanyId: text("plataforma_company_id").notNull(), // ref fraca → companies (app_transporte)
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // snapshots da estimativa + lado do no_show + quem aceitou/cancelou
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("ride_requests_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("ride_requests_status_idx").on(t.campaignId, t.status),
+  index("ride_requests_motorista_idx").on(t.motoristaCharacterId, t.status),
+  index("ride_requests_passageiro_idx").on(t.campaignId, t.passageiroCharacterId),
+]);
