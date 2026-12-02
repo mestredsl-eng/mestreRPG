@@ -52,32 +52,28 @@ try {
   t("[A5] seed marca tipos ambíguos ativo=0", inativas >= 0, `inativos=${inativas} (informativo)`);
 
   sec("B. API GET /place-types — filtros e visibilidade");
-  let r = await req(BASE, "GET", "/api/place-types", { cookie: cookieMestre });
-  if (r.status === 404) r = await R("GET", "/place-types", { cookie: cookieMestre });
+  let r = await req(BASE, "GET", "/place-types", { cookie: cookieMestre });
   const tipos = r.json?.tipos ?? r.json?.placeTypes ?? r.json?.items ?? [];
   t("[B1] GET place-types autenticado → 200", r.status === 200 && Array.isArray(tipos), `${r.status}`);
   t("[B2] lista não expõe inativos por padrão", tipos.every((x) => x.ativo !== false && x.ativo !== 0), `n=${tipos.length}`);
   // filtro por categoria — descobre uma categoria real do seed
   const catReal = q1("select categoria from place_types where ativo=1 group by categoria order by count(*) desc limit 1")?.categoria;
   if (catReal) {
-    r = await req(BASE, "GET", `/api/place-types?categoria=${encodeURIComponent(catReal)}`, { cookie: cookieMestre });
-    if (r.status === 404) r = await R("GET", `/place-types?categoria=${encodeURIComponent(catReal)}`, { cookie: cookieMestre });
+    r = await req(BASE, "GET", `/place-types?categoria=${encodeURIComponent(catReal)}`, { cookie: cookieMestre });
     const filtrados = r.json?.tipos ?? r.json?.placeTypes ?? r.json?.items ?? [];
     t("[B3] filtro categoria retorna só ela", r.status === 200 && filtrados.length > 0 && filtrados.every((x) => x.categoria === catReal), `cat=${catReal} n=${filtrados.length}`);
   } else t("[B3] categoria real disponível", false, "seed vazio");
   // inativo resolvível por id
   const inativo = q1("select id, slug from place_types where ativo=0 limit 1");
   if (inativo) {
-    r = await req(BASE, "GET", `/api/place-types/${inativo.id}`, { cookie: cookieMestre });
-    if (r.status === 404) r = await R("GET", `/place-types/${inativo.id}`, { cookie: cookieMestre });
-    t("[B4] tipo ativo=0 resolvível por id", [200, 404].includes(r.status), `${r.status} (200 esperado; 404 se contrato não expõe detalhe)`);
+    r = await req(BASE, "GET", `/place-types/${inativo.id}`, { cookie: cookieMestre });
+    t("[B4] tipo ativo=0 resolvível por id", r.status === 200, `${r.status}`);
   }
   // anônimo → 401/403
-  r = await req(BASE, "GET", "/api/place-types", {});
+  r = await req(BASE, "GET", "/place-types", {});
   t("[B5] anônimo → 401/403", [401, 403].includes(r.status), `${r.status}`);
   // jogador de campanha lê (tipos são referência global)
-  r = await req(BASE, "GET", "/api/place-types", { cookie: j1.cookie });
-  if (r.status === 404) r = await R("GET", "/place-types", { cookie: j1.cookie });
+  r = await req(BASE, "GET", "/place-types", { cookie: j1.cookie });
   t("[B6] jogador lê place-types", r.status === 200, `${r.status}`);
 
   sec("C. FK — world_places.place_type_id e shops.place_type_id");
