@@ -321,6 +321,100 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
   }
 ] as const;
 
+/**
+ * Fotografias Pexels adicionais para lugares cotidianos ainda sem
+ * referência visual própria. Mantidas separadas das capas de campanha
+ * para não alterar a seleção determinística já existente.
+ */
+export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
+  {
+    id: "casa-residencial-sao-paulo",
+    titulo: "Casa urbana em São Paulo",
+    imagem: "https://images.pexels.com/photos/34105082/pexels-photo-34105082.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Emanuel Pedro",
+    pagina: "https://www.pexels.com/photo/charming-urban-residential-facade-in-sao-paulo-34105082/",
+    tiposLugar: ["casa","residencia","residencial","sobrado","moradia","imovel","imovel_residencial","moradia_unifamiliar"],
+  },
+  {
+    id: "apartamentos-rua-moderna",
+    titulo: "Apartamentos em rua residencial",
+    imagem: "https://images.pexels.com/photos/34819643/pexels-photo-34819643.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Mahmoud Zakariya",
+    pagina: "https://www.pexels.com/photo/modern-residential-street-with-apartment-buildings-34819643/",
+    tiposLugar: ["apartamento","apartamentos","condominio","condominio_residencial","edificio_residencial","predio_residencial","conjunto_habitacional","bairro_residencial","residencial_vertical"],
+  },
+  {
+    id: "posto-combustivel-noite",
+    titulo: "Posto de combustível à noite",
+    imagem: "https://images.pexels.com/photos/18686325/pexels-photo-18686325.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "LJs Journey",
+    pagina: "https://www.pexels.com/photo/gas-station-at-night-18686325/",
+    tiposLugar: ["posto","posto_de_combustivel","posto_de_gasolina","combustivel","gasolina","diesel","abastecimento","estacao_de_servico"],
+  },
+  {
+    id: "oficina-mecanica",
+    titulo: "Oficina mecânica",
+    imagem: "https://images.pexels.com/photos/15489247/pexels-photo-15489247.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Jae Park",
+    pagina: "https://www.pexels.com/photo/mechanics-at-a-car-garage-15489247/",
+    tiposLugar: ["oficina","oficina_mecanica","mecanica","autopecas","centro_automotivo","reparacao_automotiva","garagem_mecanica","auto_center"],
+  },
+  {
+    id: "fazenda-trator-gado",
+    titulo: "Fazenda com trator e criação",
+    imagem: "https://images.pexels.com/photos/37022189/pexels-photo-37022189.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Gönüldenbirkare",
+    pagina: "https://www.pexels.com/photo/rustic-farm-scene-with-tractor-and-cow-in-field-37022189/",
+    tiposLugar: ["fazenda","sitio","chacara","agricultura","agropecuaria","producao_rural","zona_rural","propriedade_rural","curral","estabulo","haras"],
+  },
+  {
+    id: "motel-neon",
+    titulo: "Motel com letreiro iluminado",
+    imagem: "https://images.pexels.com/photos/35874862/pexels-photo-35874862.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Bjorn Pierre",
+    pagina: "https://www.pexels.com/photo/neon-motel-sign-glowing-at-night-35874862/",
+    tiposLugar: ["motel","motel_urbano","motel_de_estrada","hospedagem_transitoria"],
+  },
+  {
+    id: "bar-noturno",
+    titulo: "Bar e clube noturno",
+    imagem: "https://images.pexels.com/photos/1398266/pexels-photo-1398266.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Sindre Fs",
+    pagina: "https://www.pexels.com/photo/bar-interior-during-nighttime-1398266/",
+    tiposLugar: ["bar","pub","boate","casa_noturna","clube_noturno","discoteca","nightclub","vida_noturna","casa_de_show","cabaré"],
+  },
+  {
+    id: "cemiterio-arborizado",
+    titulo: "Cemitério arborizado",
+    imagem: "https://images.pexels.com/photos/6841112/pexels-photo-6841112.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "RDNE Stock project",
+    pagina: "https://www.pexels.com/photo/a-gravestones-in-the-cemetery-6841112/",
+    tiposLugar: ["cemiterio","cemiterio_jardim","necropole","campo_santo"],
+  },
+  {
+    id: "concessionaria-showroom",
+    titulo: "Concessionária de veículos",
+    imagem: "https://images.pexels.com/photos/40895099/pexels-photo-40895099.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&fit=crop",
+    posicao: "50% 50%",
+    autor: "Vitaly Gariev",
+    pagina: "https://www.pexels.com/photo/car-dealership-interaction-inside-modern-showroom-40895099/",
+    tiposLugar: ["concessionaria","concessionaria_de_veiculos","revenda","revenda_de_veiculos","loja_de_veiculos","loja_veiculos","comercio_automotivo","showroom_automotivo","automoveis"],
+  },
+];
+
+const CATALOGO_AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
+  ...AMBIENTES_CAMPANHA,
+  ...AMBIENTES_LUGARES,
+];
+
 export const AMBIENTE_LOGIN = AMBIENTES_CAMPANHA[0]!;
 
 function hashAmbiente(valor: string): number {
@@ -343,9 +437,16 @@ export function ambienteDeCampanha(campanhaId: string): AmbienteVisual {
  * e jamais pode ser usada como fonte de rota ou localização física.
  */
 export function ambienteParaLugar(tipos: readonly string[], referencia = ""): AmbienteVisual | null {
-  const procurados = new Set(tipos);
-  const candidatos = AMBIENTES_CAMPANHA.filter((ambiente) =>
-    ambiente.tiposLugar?.some((tipo) => procurados.has(tipo))
+  const normalizarTipo = (tipo: string) => tipo
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const procurados = new Set(tipos.map(normalizarTipo).filter(Boolean));
+  const candidatos = CATALOGO_AMBIENTES_LUGARES.filter((ambiente) =>
+    ambiente.tiposLugar?.some((tipo) => procurados.has(normalizarTipo(tipo)))
   );
   if (!candidatos.length) return null;
   const chave = referencia + "|" + [...procurados].sort().join(",");
