@@ -69,6 +69,23 @@ try {
   t("P2-12 ex-titular → 403", (await R("POST", `/properties/${propId}/transferir`, { cookie: j1.cookie, body: { characterId: charA } })).status === 403);
   t("P2-13 novo titular transfere p/ empresa", (await R("POST", `/properties/${propId}/transferir`, { cookie: j2.cookie, body: { companyId: emp } })).status === 200);
 
+  // ---------- idempotência por operação (property_requests, TG 7335234514)
+  // transferir reqId=T1 → replay T1 devolve mesmo resultado SEM novo evento;
+  // requestId divergente → 409; requestId de OUTRA op com mesmo payload → 409.
+  r = await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charA, requestId: "tr-idem-1" } });
+  t("P2-13b transferir reqId=T1 → 200", r.status === 200, `${r.status}`);
+  const evsAntes = q1("select count(*) n from civil_registry_events where acao='imovel.transferir' and entidade_id=?", propId)?.n ?? 0;
+  r = await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charA, requestId: "tr-idem-1" } });
+  t("P2-13c replay T1 → 200 sem novo evento", r.status === 200 && (q1("select count(*) n from civil_registry_events where acao='imovel.transferir' and entidade_id=?", propId)?.n ?? 0) === evsAntes, `${r.status}`);
+  t("P2-13d requestId divergente → 409", (await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charB, requestId: "tr-idem-1" } })).status === 409);
+  // locar com requestId, desocupar sem, retry do locar → replay (não re-aluga)
+  r = await R("POST", `/properties/${propId}/locar`, { cookie: cookieMestre, body: { occupantCharacterId: charC, aluguelCents: 90000, aluguelPeriodicidade: "mensal", requestId: "loc-idem-1" } });
+  t("P2-13e locar reqId=L1 → 200", r.status === 200, `${r.status}`);
+  await R("POST", `/properties/${propId}/desocupar`, { cookie: cookieMestre, body: {} });
+  r = await R("POST", `/properties/${propId}/locar`, { cookie: cookieMestre, body: { occupantCharacterId: charC, aluguelCents: 90000, aluguelPeriodicidade: "mensal", requestId: "loc-idem-1" } });
+  const propApos = q1("select status from properties where id=?", propId);
+  t("P2-13f retry locar L1 → replay (status segue disponivel)", r.status === 200 && propApos?.status === "disponivel", `${r.status} status=${propApos?.status}`);
+
   // ---------- locar/desocupar ----------
   t("P2-14 locatario não-aprovado → 400", (await R("POST", `/properties/${propId}/locar`, { cookie: cookieMestre, body: {
     occupantCharacterId: crypto.randomUUID(), aluguelCents: 100000, aluguelPeriodicidade: "mensal" } })).status === 400);

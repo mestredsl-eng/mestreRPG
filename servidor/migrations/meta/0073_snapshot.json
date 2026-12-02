@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8743bccc-a103-4bca-876d-dd07e1924ff7",
+  "id": "8a1adfdd-5e11-47b9-8574-37e9d5a47042",
   "prevId": "32e1a203-1577-4133-96c1-6ae34327b861",
   "tables": {
     "admin_principal": {
@@ -9431,20 +9431,6 @@
           "autoincrement": false,
           "default": "'disponivel'"
         },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "payload_hash": {
-          "name": "payload_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -9461,15 +9447,6 @@
         }
       },
       "indexes": {
-        "properties_idem_idx": {
-          "name": "properties_idem_idx",
-          "columns": [
-            "campaign_id",
-            "request_id"
-          ],
-          "isUnique": true,
-          "where": "request_id IS NOT NULL"
-        },
         "properties_campaign_idx": {
           "name": "properties_campaign_idx",
           "columns": [
@@ -9549,6 +9526,80 @@
           "value": "(character_id IS NOT NULL) + (company_id IS NOT NULL) = 1"
         }
       }
+    },
+    "property_requests": {
+      "name": "property_requests",
+      "columns": {
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "property_id": {
+          "name": "property_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "op": {
+          "name": "op",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload_hash": {
+          "name": "payload_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "property_requests_campaign_id_campaigns_id_fk": {
+          "name": "property_requests_campaign_id_campaigns_id_fk",
+          "tableFrom": "property_requests",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "property_requests_campaign_id_request_id_pk": {
+          "columns": [
+            "campaign_id",
+            "request_id"
+          ],
+          "name": "property_requests_campaign_id_request_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "public_organs": {
       "name": "public_organs",

@@ -15,7 +15,7 @@ import {
   internetParticipantes, internetPatrocinios, internetPerfis, internetSeguidores, internetSites,
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
-  campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties,
+  campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -499,6 +499,7 @@ type MemoriaRow = typeof npcMemoria.$inferSelect;
 type WorldPlaceRow = typeof worldPlaces.$inferSelect;
 type TravelRequestRow = typeof travelRequests.$inferSelect;
 type PropertyRow = typeof properties.$inferSelect;
+type PropertyRequestRow = typeof propertyRequests.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -511,6 +512,8 @@ interface DominioCivilPreservado {
   // P2 0073 (#411, contrato 7333843506 §4/T7): imóveis no domínio
   // civil — refs fracas place/territory, FKs reais character/company.
   properties: PropertyRow[];
+  // Idempotência por operação (TG 7335234514): property_id ref fraca.
+  propertyRequests: PropertyRequestRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -539,6 +542,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     worldPlaces: tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all(),
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
+    propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -607,6 +611,11 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     if (p.characterId && !charIds.has(p.characterId)) falha("properties.character_id", p.characterId);
     if (p.companyId && !companyIds.has(p.companyId)) falha("properties.company_id", p.companyId);
   }
+  // property_requests: campaign_id deve bater; property_id é ref
+  // FRACA — órfão (imóvel descartado) é tolerado com warn na inserção.
+  for (const pr of d.propertyRequests) {
+    if (pr.campaignId !== campaignId) falha("property_requests.campaign_id", pr.campaignId);
+  }
   // F6 fiscal: integridade de arestas — territory_id deve existir no
   // conjunto; cobrança referencia tributo do próprio conjunto.
   const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
@@ -665,7 +674,8 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
-    !d.properties.length && !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
+    !d.properties.length && !d.propertyRequests.length &&
+    !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
     !d.orgMembers.length && !d.orgAvaliacoes.length && !d.civilEvents.length && !d.timeline.length && !d.memorias.length;
@@ -738,6 +748,16 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${propsDescartadas} imóvel(is) descartados — titular ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, properties, propsOk);
+
+  // property_requests após properties: property_id órfão (imóvel
+  // descartado acima) é descartado com warn — ref fraca por contrato.
+  const propIdsOk = new Set(propsOk.map((p) => p.id));
+  const pedidosOk = d.propertyRequests.filter((pr) => propIdsOk.has(pr.propertyId));
+  const pedidosOrfaos = d.propertyRequests.length - pedidosOk.length;
+  if (pedidosOrfaos) {
+    console.warn(`restore: ${pedidosOrfaos} pedido(s) de imóvel descartados — imóvel ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, propertyRequests, pedidosOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1090,8 +1110,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(shopOffers, eq(shopOffers.campaignId, campaignId));
     limpar(shopManagers, eq(shopManagers.campaignId, campaignId));
     limpar(shops, eq(shops.campaignId, campaignId));
-    // P2 0073: properties referencia characters/companies (FK) —
-    // sai antes dos pais; linhas já capturadas em dominioCivil.
+    // P2 0073: properties + property_requests (idempotência por
+    // operação) — domínio civil preservado, limpos antes dos pais.
+    limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
     limpar(properties, eq(properties.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
     // dos pais; openings antes de companies.

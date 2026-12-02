@@ -239,7 +239,9 @@ export function civilPublico(r: typeof civilRecords.$inferSelect) {
  *  classe titular; 'outro' só classe publico (hoje nenhum). */
 export function civilCompleto(
   r: typeof civilRecords.$inferSelect,
-  papel: "mestre" | "titular" | "outro" = "titular",
+  // INTER P3-4 (#468): default fail-closed — caller que esquecer o
+  // papel recebe visão de "outro", nunca "titular".
+  papel: "mestre" | "titular" | "outro" = "outro",
 ) {
   return { ...civilPublico(r), dadosRestritos: dadosRestritosPara(r.dadosRestritos, papel) };
 }

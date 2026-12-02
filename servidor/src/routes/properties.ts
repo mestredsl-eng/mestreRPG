@@ -18,7 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, companyManagers, memberships,
-  properties, territories, worldPlaces,
+  properties, propertyRequests, territories, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
@@ -187,6 +187,33 @@ function validarRefsNaTx(tx: Tx, cid: string, territoryId?: string, worldPlaceId
   return null;
 }
 
+// ---------- Idempotência por operação (TG 7335234514 / INTER 7334642114)
+// property_requests: PK (campaign_id, request_id) cobre create E as 3
+// mutações — o slot único na linha só lembrava a última mutação e um
+// retry de operação superada re-executava intent velho na trilha.
+type ReqRow = typeof propertyRequests.$inferSelect;
+function pedidoImovelNaTx(
+  tx: Tx, cid: string, requestId: string | undefined, payloadHash: string | null,
+): ReqRow | null {
+  if (!requestId) return null;
+  const [row] = tx.select().from(propertyRequests)
+    .where(and(eq(propertyRequests.campaignId, cid),
+      eq(propertyRequests.requestId, requestId))).limit(1).all();
+  if (!row) return null;
+  if (row.payloadHash !== payloadHash) throw new Error("requestid_divergente");
+  return row; // replay — propertyId gravado na operação original
+}
+function gravarPedidoImovelNaTx(
+  tx: Tx, cid: string, requestId: string | undefined,
+  propertyId: string, op: string, payloadHash: string | null,
+) {
+  if (!requestId) return;
+  tx.insert(propertyRequests).values({
+    campaignId: cid, requestId, propertyId, op,
+    payloadHash: payloadHash ?? "", createdAt: new Date(),
+  }).run();
+}
+
 // ---------- POST / — registro (mestre-only) ----------
 propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
@@ -209,13 +236,8 @@ propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
   try {
     const r = db.transaction((tx) => {
       if (d.requestId) {
-        const existente = tx.select().from(properties)
-          .where(and(eq(properties.campaignId, cid), eq(properties.requestId, d.requestId!)))
-          .limit(1).get();
-        if (existente) {
-          if (existente.payloadHash === payloadHash) return { id: existente.id, replay: true };
-          throw new Error("requestid_divergente");
-        }
+        const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+        if (replay) return { id: replay.propertyId, replay: true };
       }
       // Titular personagem: existe na campanha. Titular empresa: existe
       // na campanha. Validação NaTx — refs não podem vazar cross-campaign.
@@ -241,7 +263,7 @@ propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
         enderecoLivre: d.enderecoLivre ?? null, valorCents: d.valorCents ?? null,
         characterId: d.characterId ?? null, companyId: d.companyId ?? null,
         occupantCharacterId: null, aluguelCents: null, aluguelPeriodicidade: null,
-        status: "disponivel", requestId: d.requestId ?? null, payloadHash,
+        status: "disponivel",
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
@@ -254,6 +276,7 @@ propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
       });
       auditNaTx(tx, req.usuario!.id, cid, "imovel.registrado",
         { propertyId: id, tipo: d.tipo, characterId: d.characterId ?? null, companyId: d.companyId ?? null });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, id, "registrar", payloadHash);
       return { id, replay: false };
     });
     res.status(r.replay ? 200 : 201).json({ propriedade: await imovelDaCampanha(r.id, cid) });
@@ -307,17 +330,16 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
     return erro(res, 400, { erro: "titular_obrigatorio" });
 
   const payloadHash = d.requestId
-    ? hashImovel(membership.id, { op: "transferir", characterId: novoChar, companyId: novoComp })
+    ? hashImovel(membership.id, { op: "transferir", propertyId: p.id,
+        characterId: novoChar, companyId: novoComp })
     : null;
 
   try {
     const r = db.transaction((tx) => {
       const atual = tx.select().from(properties)
         .where(and(eq(properties.id, p.id), eq(properties.campaignId, cid))).get()!;
-      if (d.requestId && atual.requestId === d.requestId) {
-        if (atual.payloadHash === payloadHash) return { id: atual.id, replay: true };
-        throw new Error("requestid_divergente");
-      }
+      const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+      if (replay) return { id: replay.propertyId, replay: true };
       // Novo titular válido na campanha.
       if (novoChar) {
         const [c] = tx.select({ id: characters.id }).from(characters)
@@ -338,7 +360,7 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
       // comparar com `atual` sempre casaria e a corrida passaria).
       const res2 = tx.run(sql`
         UPDATE properties SET character_id = ${novoChar}, company_id = ${novoComp},
-          request_id = ${d.requestId ?? null}, payload_hash = ${payloadHash}, updated_at = ${Date.now()}
+          updated_at = ${Date.now()}
         WHERE id = ${p.id} AND campaign_id = ${cid}
           AND character_id IS ${p.characterId} AND company_id IS ${p.companyId}`);
       if (res2.changes !== 1) throw new Error("propriedade_alterada");
@@ -352,6 +374,7 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
       auditNaTx(tx, req.usuario!.id, cid, "imovel.transferido",
         { propertyId: p.id, de: { characterId: atual.characterId, companyId: atual.companyId },
           para: { characterId: novoChar, companyId: novoComp } });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "transferir", payloadHash);
       return { id: p.id, replay: false };
     });
     res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
@@ -373,7 +396,8 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
   const { cid, p, membership, d } = ctx;
 
   const payloadHash = d.requestId
-    ? hashImovel(membership.id, { op: "locar", occupantCharacterId: d.occupantCharacterId,
+    ? hashImovel(membership.id, { op: "locar", propertyId: p.id,
+        occupantCharacterId: d.occupantCharacterId,
         aluguelCents: d.aluguelCents, aluguelPeriodicidade: d.aluguelPeriodicidade })
     : null;
 
@@ -381,10 +405,8 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
     const r = db.transaction((tx) => {
       const atual = tx.select().from(properties)
         .where(and(eq(properties.id, p.id), eq(properties.campaignId, cid))).get()!;
-      if (d.requestId && atual.requestId === d.requestId) {
-        if (atual.payloadHash === payloadHash) return { id: atual.id, replay: true };
-        throw new Error("requestid_divergente");
-      }
+      const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+      if (replay) return { id: replay.propertyId, replay: true };
       if (atual.status === "alugado") throw new Error("imovel_ja_alugado");
       const [occ] = tx.select({ id: characters.id, status: characters.status }).from(characters)
         .where(and(eq(characters.id, d.occupantCharacterId), eq(characters.campaignId, cid))).limit(1).all();
@@ -394,7 +416,7 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
       tx.update(properties).set({
         occupantCharacterId: d.occupantCharacterId,
         aluguelCents: d.aluguelCents, aluguelPeriodicidade: d.aluguelPeriodicidade,
-        status: "alugado", requestId: d.requestId ?? null, payloadHash,
+        status: "alugado",
         updatedAt: new Date(),
       }).where(eq(properties.id, p.id)).run();
       registrarEventoCivil(tx, {
@@ -408,6 +430,7 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
       auditNaTx(tx, req.usuario!.id, cid, "imovel.alugado",
         { propertyId: p.id, occupantCharacterId: d.occupantCharacterId,
           aluguelCents: d.aluguelCents, aluguelPeriodicidade: d.aluguelPeriodicidade });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "locar", payloadHash);
       return { id: p.id, replay: false };
     });
     res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
@@ -428,17 +451,15 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
   const { cid, p, membership, d } = ctx;
 
   const payloadHash = d.requestId
-    ? hashImovel(membership.id, { op: "desocupar" })
+    ? hashImovel(membership.id, { op: "desocupar", propertyId: p.id })
     : null;
 
   try {
     const r = db.transaction((tx) => {
       const atual = tx.select().from(properties)
         .where(and(eq(properties.id, p.id), eq(properties.campaignId, cid))).get()!;
-      if (d.requestId && atual.requestId === d.requestId) {
-        if (atual.payloadHash === payloadHash) return { id: atual.id, replay: true };
-        throw new Error("requestid_divergente");
-      }
+      const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+      if (replay) return { id: replay.propertyId, replay: true };
       if (atual.status !== "alugado") throw new Error("imovel_nao_alugado");
       if (!acessoImovelNaTx(tx, cid, atual, membership.id, membership.role === "mestre"))
         throw new Error("sem_permissao");
@@ -447,7 +468,7 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
       // (leitura literal do contrato §2 — confirmada no GO).
       tx.update(properties).set({
         occupantCharacterId: null, aluguelCents: null, aluguelPeriodicidade: null,
-        status: "disponivel", requestId: d.requestId ?? null, payloadHash,
+        status: "disponivel",
         updatedAt: new Date(),
       }).where(eq(properties.id, p.id)).run();
       registrarEventoCivil(tx, {
@@ -461,6 +482,7 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
       });
       auditNaTx(tx, req.usuario!.id, cid, "imovel.desocupado",
         { propertyId: p.id, occupantAnterior: atual.occupantCharacterId });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "desocupar", payloadHash);
       return { id: p.id, replay: false };
     });
     res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });

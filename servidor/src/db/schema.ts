@@ -1773,16 +1773,28 @@ export const properties = sqliteTable("properties", {
   // disponivel|ocupado|alugado — 'ocupado' inalcançável nesta fatia
   // (sem rota de morador; occupant só é locatário).
   status: text("status").notNull().default("disponivel"),
-  requestId: text("request_id"), // idempotência (com payloadHash)
-  payloadHash: text("payload_hash"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
   check("properties_titular_unico", sql`(character_id IS NOT NULL) + (company_id IS NOT NULL) = 1`),
-  uniqueIndex("properties_idem_idx").on(t.campaignId, t.requestId)
-    .where(sql`request_id IS NOT NULL`),
   index("properties_campaign_idx").on(t.campaignId, t.status),
   index("properties_territory_idx").on(t.campaignId, t.territoryId),
+]);
+
+// Idempotência por OPERAÇÃO (TG 7335234514, adjudicação INTER
+// 7334642114): requestId+payloadHash por (campanha, requestId) cobre
+// create E mutações — o slot único na linha de properties só lembrava
+// a última mutação e replay de operação superada re-executava.
+// property_id é ref FRACA (imóvel pode ser descartado no restore).
+export const propertyRequests = sqliteTable("property_requests", {
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+  propertyId: text("property_id").notNull(), // ref fraca → properties.id
+  op: text("op").notNull(), // registrar|transferir|locar|desocupar
+  payloadHash: text("payload_hash").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.campaignId, t.requestId] }),
 ]);
 
 // ---------- F6 fiscal público (1.1.3, GO Dono 7323345937, migration 0071) ----------

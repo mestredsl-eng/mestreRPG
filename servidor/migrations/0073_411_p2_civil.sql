@@ -13,8 +13,6 @@ CREATE TABLE `properties` (
 	`aluguel_cents` integer,
 	`aluguel_periodicidade` text,
 	`status` text DEFAULT 'disponivel' NOT NULL,
-	`request_id` text,
-	`payload_hash` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -24,6 +22,15 @@ CREATE TABLE `properties` (
 	CONSTRAINT "properties_titular_unico" CHECK((character_id IS NOT NULL) + (company_id IS NOT NULL) = 1)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `properties_idem_idx` ON `properties` (`campaign_id`,`request_id`) WHERE request_id IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `properties_campaign_idx` ON `properties` (`campaign_id`,`status`);--> statement-breakpoint
-CREATE INDEX `properties_territory_idx` ON `properties` (`campaign_id`,`territory_id`);
+CREATE INDEX `properties_territory_idx` ON `properties` (`campaign_id`,`territory_id`);--> statement-breakpoint
+CREATE TABLE `property_requests` (
+	`campaign_id` text NOT NULL,
+	`request_id` text NOT NULL,
+	`property_id` text NOT NULL,
+	`op` text NOT NULL,
+	`payload_hash` text NOT NULL,
+	`created_at` integer NOT NULL,
+	PRIMARY KEY(`campaign_id`, `request_id`),
+	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE cascade
+);
