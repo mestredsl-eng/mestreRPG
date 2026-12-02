@@ -299,6 +299,26 @@ try {
     t("[D14] desocupar limpa locação", propDes && propDes.occupant_character_id == null && propDes.aluguel_cents == null, JSON.stringify(propDes));
   }
 
+  // D16: idempotência por OPERAÇÃO (property_requests, TG 7335234514) —
+  // requestId de transferir X seguido de locar Y: retry de X é REPLAY
+  // (devolve estado, zero evento novo), não re-execução.
+  if (propId) {
+    const ridX = `p2-idem-x-${crypto.randomUUID().slice(0, 8)}`;
+    const ridY = `p2-idem-y-${crypto.randomUUID().slice(0, 8)}`;
+    const evAntes = qn("select count(*) n from civil_registry_events where campaign_id=? and entidade_id=? and acao='imovel.transferir'", campId, propId);
+    r = await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charJ1, requestId: ridX } });
+    const okX = r.status >= 200 && r.status < 300;
+    r = await R("POST", `/properties/${propId}/locar`, { cookie: cookieMestre, body: { occupantCharacterId: charJ2, aluguelCents: 1000, aluguelPeriodicidade: "unico", requestId: ridY } });
+    const okY = r.status >= 200 && r.status < 300;
+    // retry da transferência X — mesmo requestId+payload → replay
+    r = await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charJ1, requestId: ridX } });
+    const evDepois = qn("select count(*) n from civil_registry_events where campaign_id=? and entidade_id=? and acao='imovel.transferir'", campId, propId);
+    t("[D16] retry transferir X após locar Y → replay sem evento novo", okX && okY && r.status < 300 && evDepois === evAntes + 1, `x=${okX} y=${okY} retry=${r.status} ev ${evAntes}→${evDepois} replay=${r.json?.replay}`);
+    // mesmo requestId, payload divergente → 409
+    r = await R("POST", `/properties/${propId}/transferir`, { cookie: cookieMestre, body: { characterId: charJ2, requestId: ridX } });
+    t("[D16b] requestId divergente → 409", r.status === 409, `${r.status}`);
+  }
+
   // D15: cross-campaign → 404
   const camp2 = await req(BASE, "POST", "/campaigns", { cookie: cookieMestre, body: { name: "Camp P2 B" } });
   const camp2Id = camp2.json?.campanha?.id;
