@@ -278,6 +278,97 @@ try {
     } else t("[D2] fim_mundo_ms presente p/ pro-rata", false, JSON.stringify(empF2));
   }
 
+  // ---------- G. Vetores adjudicação TG 7329526577 (P1/P2/P3-1/P3-2) ----------
+  sec("G. Adjudicação TG — periodicidade travada, aceite, conta ambígua, fronteira");
+
+  // G-P1a: PATCH periodicidade COM obrigações → 409 periodicidade_travada
+  if (vincF1) {
+    r = await R("PATCH", `/companies/${empF}/employees/${vincF1}`, { cookie: j2.cookie, body: { periodicidade: "semanal" } });
+    t("[G1] periodicidade c/ obrigações → 409 periodicidade_travada", r.status === 409 && JSON.stringify(r.json).includes("periodicidade_travada"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  } else t("[G1] vínculo F1 disponível", false, "ausente");
+
+  // G-P1b: PATCH periodicidade SEM obrigações → permite e reseta inicio_mundo_ms
+  {
+    const charN = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Func Reset F6d" } })).json?.personagem?.id;
+    r = await R("POST", `/companies/${empF}/employees`, { cookie: j2.cookie, body: { characterId: charN, cargo: "Tmp", salaryCents: 100000, periodicidade: "quinzenal" } });
+    const vincN = r.json?.vinculo?.id ?? r.json?.employee?.id ?? r.json?.id;
+    if (vincN) {
+      const iniAntes = q1("select inicio_mundo_ms from employments where id=?", vincN)?.inicio_mundo_ms;
+      await avancar(10); // quinzenal incompleto → zero obrigações do vínculo
+      const nObrN = qn("select count(*) n from payroll_obligations where employment_id=?", vincN);
+      r = await R("PATCH", `/companies/${empF}/employees/${vincN}`, { cookie: j2.cookie, body: { periodicidade: "mensal" } });
+      const iniDepois = q1("select inicio_mundo_ms, periodicidade from employments where id=?", vincN);
+      t("[G2] periodicidade s/ obrigações → permite", [200, 204].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      t("[G2b] inicio_mundo_ms resetado p/ novo marco", iniAntes != null && iniDepois?.inicio_mundo_ms > iniAntes, `antes=${iniAntes} depois=${iniDepois?.inicio_mundo_ms} nObr=${nObrN}`);
+    } else t("[G2] vínculo reset disponível", false, `st=${r.status}`);
+  }
+
+  // G-P2: aceite de vaga grava inicio_mundo_ms no INSERT do employment
+  {
+    const charV = (await R("POST", "/characters", { cookie: j1.cookie, body: { name: "Aceito Vaga F6d" } })).json?.personagem?.id;
+    if (charV) {
+      { const db = abrirDb(BANCO); db.prepare("update characters set status='aprovada' where id=?").run(charV); db.close(); }
+      const vagaP2 = (await R("POST", `/companies/${empF}/vagas`, { cookie: cookieMestre, body: { cargo: "Aux P2", salaryCents: 80000, periodicidade: "mensal" } })).json?.id;
+      let candP2 = null;
+      if (vagaP2) {
+        r = await R("POST", `/companies/${empF}/vagas/${vagaP2}/candidaturas`, { cookie: j1.cookie, body: { characterId: charV } });
+        candP2 = r.json?.id ?? r.json?.candidatura?.id;
+        if (candP2) {
+          r = await R("POST", `/companies/${empF}/vagas/${vagaP2}/candidaturas/${candP2}/aceitar`, { cookie: j2.cookie, body: {} });
+          const empV = q1("select inicio_mundo_ms, status from employments where character_id=? and company_id=? order by created_at desc limit 1", charV, empF);
+          t("[G3] aceite de vaga → employment criado", [200, 201, 204].includes(r.status) && !!empV, `${r.status} emp=${JSON.stringify(empV)}`);
+          t("[G3b] inicio_mundo_ms preenchido no aceite (P2)", empV?.inicio_mundo_ms != null, `inicio=${empV?.inicio_mundo_ms}`);
+        } else t("[G3] candidatura criada", false, `st=${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+      } else t("[G3] vaga P2 criada", false, "sem id");
+    } else t("[G3] personagem P2 criado", false, "sem id");
+  }
+
+  // G-P3-1: empregado com 2 contas pix → 409 conta_ambigua; 1 pix → paga
+  {
+    const obrF1 = temFolha()
+      ? q1("select id, amount_cents from payroll_obligations where campaign_id=? and company_id=? and employment_id=? and status='pendente' order by period_index limit 1", campId, empF, vincF1 ?? "")
+      : null;
+    if (obrF1 && vincF1) {
+      const idsPix = [crypto.randomUUID(), crypto.randomUUID()];
+      { const db = abrirDb(BANCO); const ag = Date.now();
+        for (const id of idsPix) db.prepare("insert into financial_accounts (id,company_id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+          .run(id, null, charF1, campId, "pix", `Pix F1 ${id.slice(0, 4)}`, "BRL", 0, "{}", ag, ag);
+        db.close(); }
+      r = await R("POST", `/companies/${empF}/folha/pagar`, { cookie: j2.cookie, body: { obrigacaoIds: [obrF1.id], requestId: `f6d-amb-${crypto.randomUUID().slice(0, 8)}` } });
+      t("[G4] 2 contas pix do empregado → 409 conta_ambigua", r.status === 409 && JSON.stringify(r.json).includes("conta_ambigua"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+      // remove uma → exatamente 1 pix → pagamento segue
+      { const db = abrirDb(BANCO); db.prepare("delete from financial_accounts where id=?").run(idsPix[1]); db.close(); }
+      r = await R("POST", `/companies/${empF}/folha/pagar`, { cookie: j2.cookie, body: { obrigacaoIds: [obrF1.id], requestId: `f6d-amb2-${crypto.randomUUID().slice(0, 8)}` } });
+      t("[G4b] 1 conta pix → pagamento 2xx", r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+    } else t("[G4] obrigação F1 pendente disponível", false, `obr=${JSON.stringify(obrF1)}`);
+  }
+
+  // ---------- H. P3-2 — fronteira fim==period_start: ciclo NÃO é fronteira ----------
+  sec("H. Fronteira — desligamento no início exato do ciclo zera dias → sem obrigação");
+  {
+    // A API tem ~30ms de deriva entre avancar e desligar — o edge exato
+    // fim==period_start éfixture-alvo: fixamos fim_mundo_ms via SQL no
+    // início exato do ciclo 1 e deixamos a geração lazy decidir.
+    const charB = (await R("POST", "/characters", { cookie: j2.cookie, body: { name: "Func Fronteira F6d" } })).json?.personagem?.id;
+    r = await R("POST", `/companies/${empF}/employees`, { cookie: j2.cookie, body: { characterId: charB, cargo: "Fronteira", salaryCents: 150000, periodicidade: "quinzenal" } });
+    const vincB = r.json?.vinculo?.id ?? r.json?.employee?.id ?? r.json?.id;
+    if (vincB && temFolha()) {
+      const iniB = q1("select inicio_mundo_ms from employments where id=?", vincB)?.inicio_mundo_ms;
+      const fimB = iniB != null ? iniB + 15 * 86400000 : null; // início exato do ciclo 1
+      if (fimB != null) {
+        { const db = abrirDb(BANCO);
+          db.prepare("update employments set status='desligado', fim_mundo_ms=? where id=?").run(fimB, vincB);
+          db.close(); }
+        await avancar(20); // ciclo 1 [fim, fim+15d) completa → seria gerado sem o fix
+        await listaFolha(empF);
+        const obrsAlem = qn("select count(*) n from payroll_obligations where employment_id=? and period_start_mundo_ms >= ?", vincB, fimB);
+        t("[H2] ciclo com fim==start NÃO gera obrigação (zero dias)", obrsAlem === 0, `n=${obrsAlem}`);
+        const obCiclo0 = q1("select amount_cents, status from payroll_obligations where employment_id=? and period_start_mundo_ms < ? order by period_index desc limit 1", vincB, fimB);
+        t("[H3] ciclo 0 integral preservado", obCiclo0?.amount_cents === 150000, `amount=${obCiclo0?.amount_cents}`);
+      } else t("[H] inicio_mundo_ms do vínculo", false, "nulo");
+    } else t("[H] vínculo fronteira disponível", false, `st=${r.status}`);
+  }
+
   // ---------- F. Restart — idempotência persistida ----------
   sec("F. Restart — obrigações estáveis");
   {
