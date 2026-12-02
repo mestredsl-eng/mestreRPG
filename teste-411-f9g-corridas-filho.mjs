@@ -54,12 +54,13 @@ try {
   const charOk = novoPersonagem(j1.membershipId, "Passageiro F9g");
   const charB = novoPersonagem(j2.membershipId, "Zé F9g");
   const npcMotorista = novoPersonagem(j2.membershipId, "Motorista NPC F9g");
+  const npcSemFrota = novoPersonagem(j3.membershipId, "Motorista Sem Frota F9g");
   {
     const db = dbW(); const agora = new Date().toISOString();
-    for (const ch of [charOk, charB, npcMotorista]) {
+    for (const ch of [charOk, charB, npcMotorista, npcSemFrota]) {
       db.prepare("update characters set status='aprovada', current_place_id=? where id=?").run(lugarA, ch);
     }
-    db.prepare("update characters set is_npc=1 where id=?").run(npcMotorista);
+    db.prepare("update characters set is_npc=1 where id in (?,?)").run(npcMotorista, npcSemFrota);
     db.close();
   }
   // conta do passageiro (saldo generoso p/ tarifa)
@@ -218,6 +219,27 @@ try {
   r = await R("GET", "/corridas", { cookie: j3.cookie });
   const listaPub = JSON.stringify(r.json ?? {});
   t("lista não expõe tarifaCents/comissaoCents", !listaPub.includes("tarifaCents") && !listaPub.includes("comissaoCents"), listaPub.slice(0, 140));
+
+  sec("F9g-6b. aceitar — motorista explícito: fora da frota / inválido / ocupado (fix 4642a78f)");
+  const rideMot = (await novaCorrida({ destinoPlaceId: lugarB, origemPlaceId: lugarA, requestId: "f9g-motorista-exp" })).json?.corrida;
+  if (rideMot?.id) {
+    // NPC sem employment ativo na plataforma → 422, corrida intacta
+    r = await R("POST", `/corridas/${rideMot.id}/aceitar`, { cookie: cookieMestre, body: { motoristaCharacterId: npcSemFrota, requestId: "f9g-ace-mot1" } });
+    t("motorista NPC sem vínculo → 422 motorista_fora_da_frota", r.status === 422 && JSON.stringify(r.json).includes("motorista_fora_da_frota"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+    let stMot = q1("select status from ride_requests where id=?", rideMot.id)?.status;
+    t("corrida permanece solicitada", stMot === "solicitada", String(stMot));
+    // personagem não-NPC → 422 motorista_invalido
+    r = await R("POST", `/corridas/${rideMot.id}/aceitar`, { cookie: cookieMestre, body: { motoristaCharacterId: charOk } });
+    t("motorista não-NPC → 422 motorista_invalido", r.status === 422 && JSON.stringify(r.json).includes("motorista_invalido"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+    // NPC empregado mas com corrida ativa (ridePobre 'solicitada' o detém) → 409
+    r = await R("POST", `/corridas/${rideMot.id}/aceitar`, { cookie: cookieMestre, body: { motoristaCharacterId: npcMotorista } });
+    t("motorista ocupado → 409 motorista_indisponivel", r.status === 409 && JSON.stringify(r.json).includes("motorista_indisponivel"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+    stMot = q1("select status from ride_requests where id=?", rideMot.id)?.status;
+    t("corrida segue solicitada após rejeições", stMot === "solicitada", String(stMot));
+    // aceite sem corpo: pool sem motorista livre → 409
+    r = await R("POST", `/corridas/${rideMot.id}/aceitar`, { cookie: cookieMestre, body: {} });
+    t("aceite s/ motorista livre → 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  }
 
   sec("F9g-7. cancelar por titular + disputa freeze + resolver mestre");
   const rideCanc = (await novaCorrida({ destinoPlaceId: lugarB, origemPlaceId: lugarA, requestId: "f9g-cancela" })).json?.corrida;
