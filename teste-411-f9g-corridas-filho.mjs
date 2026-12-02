@@ -205,7 +205,9 @@ try {
   sec("F9g-6. autorização + projeção — jogador não-motorista não aceita; valores fora da pública");
   const rideGate = (await novaCorrida({ destinoPlaceId: lugarB, origemPlaceId: lugarA, requestId: "f9g-gate" })).json?.corrida;
   r = await R("POST", `/corridas/${rideGate?.id}/aceitar`, { cookie: j1.cookie, body: {} });
-  t("jogador aceita corrida → 403 (só mestre/NPC)", r.status === 403, `${r.status}`);
+  // F9g-2: jogador pode tentar aceitar → negação 4xx (self_corrida/
+  // sem veículo/etc); nunca 2xx. Antes era 403 fixo (só mestre).
+  t("jogador aceita corrida → negado 4xx", [400, 403, 404, 409, 422].includes(r.status), `${r.status}`);
   // terceiro NÃO envolvido (j3 sem personagens na corrida) → projeção
   // sanitizada ou negação — nunca valores monetários
   r = await R("GET", `/corridas/${rideGate?.id}`, { cookie: j3.cookie });

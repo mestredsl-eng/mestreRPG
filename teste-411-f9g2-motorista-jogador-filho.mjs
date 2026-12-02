@@ -118,7 +118,9 @@ try {
     R("PATCH", `/characters/${charId}/habilitacao-conducao`, { cookie: cookieMestre, body: { habilitado } });
   const setConducaoExigida = (on) => {
     const db = dbW();
-    db.prepare("update campaigns set settings=json_set(coalesce(settings,'{}'),'$.regras.conducao_exigida',?) where id=?").run(on ? 1 : 0, campId);
+    const atual = JSON.parse(q1("select settings s from campaigns where id=?", campId)?.s ?? "{}");
+    atual.regras = { ...(atual.regras ?? {}), conducao_exigida: on };
+    db.prepare("update campaigns set settings=? where id=?").run(JSON.stringify(atual), campId);
     db.close();
   };
   const novaCorrida = (body, cookie = j1.cookie) => R("POST", "/corridas", { cookie, body });
