@@ -329,12 +329,15 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
       // Revalidação TOCTOU do acesso dentro da tx.
       if (!acessoImovelNaTx(tx, cid, atual, membership.id, membership.role === "mestre"))
         throw new Error("sem_permissao");
-      // CAS: UPDATE condicionado ao titular atual — corrida → 0 changes.
+      // CAS: UPDATE condicionado ao titular do SNAPSHOT autorizado no
+      // gate (p), não ao atual relido na tx — se outro transferir
+      // comitou no intervalo, changes=0 → 409 (anti-dupla-venda real;
+      // comparar com `atual` sempre casaria e a corrida passaria).
       const res2 = tx.run(sql`
         UPDATE properties SET character_id = ${novoChar}, company_id = ${novoComp},
           request_id = ${d.requestId ?? null}, payload_hash = ${payloadHash}, updated_at = ${Date.now()}
         WHERE id = ${p.id} AND campaign_id = ${cid}
-          AND character_id IS ${atual.characterId} AND company_id IS ${atual.companyId}`);
+          AND character_id IS ${p.characterId} AND company_id IS ${p.companyId}`);
       if (res2.changes !== 1) throw new Error("propriedade_alterada");
       registrarEventoCivil(tx, {
         campaignId: cid, atorId: req.usuario!.id,
