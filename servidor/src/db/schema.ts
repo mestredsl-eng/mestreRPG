@@ -1535,6 +1535,36 @@ export const territories = sqliteTable("territories", {
   index("territories_parent_idx").on(t.parentId),
 ]);
 
+// I1 (#286): utilidades de território (energia/água/esgoto/resíduos/
+// telecom/iluminação). Registro por (território,tipo); hierarquia é de
+// LEITURA — a escrita vale só no território dono do registro e a
+// composição herda do ancestral mais próximo COM registro. Gerenciado
+// por órgão público (mandato F5b autoriza escrita) XOR empresa; o
+// status público sai em evento civil com motivo; motivo_restrito fica
+// em data do evento (nunca público).
+export const territoryUtilities = sqliteTable("territory_utilities", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
+  tipo: text("tipo").notNull(), // energia|agua|esgoto|residuos|telecom|iluminacao
+  status: text("status").notNull().default("operante"), // operante|manutencao|interrompido
+  gerenciadoPor: text("gerenciado_por"), // publico|empresa|NULL (sem gestor declarado — só mestre escreve)
+  orgaoId: text("orgao_id").references(() => publicOrgans.id),
+  companyId: text("company_id").references(() => companies.id),
+  cobrancaAtiva: integer("cobranca_ativa", { mode: "boolean" }).notNull().default(false),
+  motivo: text("motivo"),
+  statusDesdeMundoMs: integer("status_desde_mundo_ms"),
+  inicioInterrupcaoMundoMs: integer("inicio_interrupcao_mundo_ms"),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("territory_utilities_dominio_idx").on(t.campaignId, t.territoryId, t.tipo),
+  index("territory_utilities_campaign_idx").on(t.campaignId),
+]);
+
 // Registro civil do indivíduo — 1 por personagem por campanha. A ficha
 // (characters.data) é mecânica de jogo; isto é documento do mundo.
 // dadosRestritos NUNCA é público (endereço, documentos, filiação).

@@ -13,6 +13,7 @@ import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
@@ -264,6 +265,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // única vez (transição de status é o gate idempotente).
       materializarProductionNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
         registrarEventoCivil(tx, e));
+      // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
+      // idempotente por requestId determinístico; sem tributo
+      // configurado simplesmente não gera (valor nunca hardcoded).
+      gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —
       // idempotente via data.perdido_em_mundo_ms.
       varrerValidadesLojasNaTx(tx, cid);
