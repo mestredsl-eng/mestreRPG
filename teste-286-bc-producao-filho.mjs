@@ -256,6 +256,21 @@ try {
   } });
   t("jogador cria receita p/ empresa alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
 
+  sec("B6. ordem Dono — POST /recipes exclusivo mestre; leitura ampla");
+  // Gate do P1 Dono: criação de receita é exclusiva do Mestre nesta fatia.
+  r = await R("POST", "/recipes", { cookie: j1.cookie, body: {
+    slug: "rec-jogador-b6", nome: "Receita do Jogador", domain: "rural",
+    inputs: [], outputs: [], tempo_mundo_ms: 1000,
+  } });
+  t("jogador cria receita própria → 403 (só mestre)", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await R("GET", "/recipes", { cookie: j1.cookie });
+  t("jogador lê catálogo de receitas → 200", r.status === 200, `${r.status}`);
+  r = await R("POST", "/recipes", { cookie: cookieMestre, body: {
+    slug: "rec-mestre-b6", nome: "Receita Mestre B6", domain: "rural",
+    inputs: [], outputs: [], tempo_mundo_ms: 1000,
+  } });
+  t("mestre cria receita → 2xx", [200, 201].includes(r.status), `${r.status}`);
+
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
   if (proc) encerrarServidor(proc);

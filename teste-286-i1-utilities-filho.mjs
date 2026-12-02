@@ -25,9 +25,10 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
-  const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um" } });
+  const c = await criarCenario(BASE, BANCO, { jogadores: { jogador1: "jogador_um", jogador2: "jogador_dois" } });
   const { campId, cookieMestre, novoPersonagem } = c;
   const j1 = c.jogadores.jogador1;
+  const j2 = c.jogadores.jogador2;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
   await ativarMundoVivo(BASE, cookieMestre, campId);
 
@@ -176,6 +177,83 @@ try {
   const cobAno = q1("select periodo_ano from fiscal_cobrancas where campaign_id=? and territory_id=? and request_id like 'util:%'", campId, terr);
   t("cobrança anual carrega periodo_ano = anoMundo corrente", cobAno?.periodo_ano === anoMundoEsp, `periodo_ano=${cobAno?.periodo_ano} esperado=${anoMundoEsp} mundo=${mundoDepois}`);
   t("periodo_ano não é NULL (domain unique por ano)", typeof cobAno?.periodo_ano === "number", `periodo_ano=${cobAno?.periodo_ano}`);
+
+  sec("I1-8. ordem Dono — gestor/cobrança só mestre, status replay/no-op, marco interrupção, conta ambígua");
+  // Gate das 5 correções PAI pendentes no head — falhas esperadas até o fix.
+  const mundoAgora = async () => (await R("GET", "/relogio", { cookie: cookieMestre })).json?.mundoAgora ?? 0;
+  // fixtures: 2º órgão + j2 gestor com mandato vigente em AMBOS
+  const orgao2 = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Camara I1", tipo: "outro", sigla: "CMI1", territoryId: terr } })).json?.orgao?.id;
+  const charGestor = novoPersonagem(j2.membershipId, "Gestor I1");
+  const memIds = [];
+  for (const og of [orgao, orgao2]) {
+    const mem = (await R("POST", `/orgaos/${og}/membros`, { cookie: cookieMestre, body: { characterId: charGestor, membershipId: j2.membershipId, cargo: "gestor" } })).json?.membro?.id;
+    if (mem) memIds.push(mem);
+  }
+  t("j2 gestor nos 2 órgãos c/ mandato vigente", memIds.length === 2, `mems=${memIds.length}`);
+  if (memIds.length === 2) {
+    const mw = await mundoAgora();
+    const dbM = abrirDb(BANCO);
+    for (const m of memIds) dbM.prepare("update org_members set mandato_inicio_mundo_ms=0, mandato_fim_mundo_ms=? where id=?").run(mw + 100000, m);
+    dbM.close();
+  }
+  const uAgua = q1("select id from territory_utilities where campaign_id=? and territory_id=? and tipo='agua'", campId, terr)?.id;
+
+  // achado 1: mudança de gestor só com Mestre — j2 (gestor vigente) troca orgaoId
+  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: j2.cookie, body: { tipo: "energia", gerenciadoPor: "publico", orgaoId: orgao2 } });
+  t("gestor troca orgaoId da utility → 403 (só mestre)", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  const gestorApos = q1("select orgao_id from territory_utilities where id=?", utilId)?.orgao_id;
+  t("orgaoId permanece o original após tentativa", gestorApos === orgao, `orgao_id=${gestorApos}`);
+
+  // achado 2: cobrancaAtiva/valorCobrancaCents só com competência do Mestre
+  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: j2.cookie, body: { tipo: "energia", gerenciadoPor: "publico", orgaoId: orgao, cobrancaAtiva: true, valorCobrancaCents: 7000 } });
+  t("gestor altera cobranca/valor → 403 (só mestre)", r.status === 403, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  const tribApos = q1("select valor_cents from fiscal_tributos where campaign_id=? and territory_id=? and nome='utility_energia'", campId, terr)?.valor_cents;
+  t("valor do tributo intacto após tentativa", tribApos === 5000, `valor_cents=${tribApos}`);
+
+  // achado 3: /status — replay requestId+payloadHash, no-op sem mudança, divergente 409
+  const nEv0 = q1("select count(*) c from civil_registry_events where campaign_id=? and acao='infraestrutura.utilidade_status' and entidade_id=?", campId, uAgua)?.c ?? 0;
+  r = await R("POST", `/territorios/${terr}/utilities/${uAgua}/status`, { cookie: cookieMestre, body: { status: "manutencao", motivo: "vazamento na rede", requestId: "i1-st-001" } });
+  t("status manutencao → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  const nEv1 = q1("select count(*) c from civil_registry_events where campaign_id=? and acao='infraestrutura.utilidade_status' and entidade_id=?", campId, uAgua)?.c ?? 0;
+  t("1 evento civil na transição", nEv1 === nEv0 + 1, `${nEv0}→${nEv1}`);
+  r = await R("POST", `/territorios/${terr}/utilities/${uAgua}/status`, { cookie: cookieMestre, body: { status: "manutencao", motivo: "vazamento na rede", requestId: "i1-st-001" } });
+  t("replay mesmo requestId+payload → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  const nEv2 = q1("select count(*) c from civil_registry_events where campaign_id=? and acao='infraestrutura.utilidade_status' and entidade_id=?", campId, uAgua)?.c ?? 0;
+  t("replay não gera evento civil duplicado", nEv2 === nEv1, `${nEv1}→${nEv2}`);
+  r = await R("POST", `/territorios/${terr}/utilities/${uAgua}/status`, { cookie: cookieMestre, body: { status: "manutencao", motivo: "vazamento na rede" } });
+  t("mesmo status sem mudança → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  const nEv3 = q1("select count(*) c from civil_registry_events where campaign_id=? and acao='infraestrutura.utilidade_status' and entidade_id=?", campId, uAgua)?.c ?? 0;
+  t("no-op de status não gera evento civil", nEv3 === nEv1, `${nEv1}→${nEv3}`);
+  r = await R("POST", `/territorios/${terr}/utilities/${uAgua}/status`, { cookie: cookieMestre, body: { status: "interrompido", motivo: "payload divergente", requestId: "i1-st-001" } });
+  t("requestId divergente → 409", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+
+  // achado 4: inicioInterrupcaoMundoMs — preserva na interrupção contínua, limpa ao sair
+  const uE = () => q1("select status, inicio_interrupcao_mundo_ms from territory_utilities where id=?", utilId);
+  const marco0 = uE()?.inicio_interrupcao_mundo_ms;
+  t("energia tem marco de interrupção", typeof marco0 === "number", `marco=${marco0}`);
+  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "proximo_dia", comandoId: "i1-marco-1" } });
+  r = await R("POST", `/territorios/${terr}/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "interrompido", motivo: "reavaliação de campo" } });
+  t("re-interrupção → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  t("marco preservado na interrupção contínua", uE()?.inicio_interrupcao_mundo_ms === marco0, `antes=${marco0} depois=${uE()?.inicio_interrupcao_mundo_ms}`);
+  r = await R("POST", `/territorios/${terr}/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "operante", motivo: "subestação restabelecida" } });
+  t("volta a operante → 2xx", [200, 201].includes(r.status), `${r.status}`);
+  t("marco limpo ao sair de interrompido", uE()?.inicio_interrupcao_mundo_ms == null, `marco=${uE()?.inicio_interrupcao_mundo_ms}`);
+
+  // achado 5: conta pagadora ambígua — 2 contas 'especie' → nunca escolhe contas[0]
+  const charAmb = novoPersonagem(j1.membershipId, "Ambíguo I1");
+  {
+    const db = abrirDb(BANCO); const agora = new Date().toISOString();
+    db.prepare("insert into properties (id,campaign_id,territory_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, terr, "casa", charAmb, "disponivel", agora, agora);
+    for (const nome of ["Dinheiro A", "Dinheiro B"]) {
+      db.prepare("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), campId, charAmb, "especie", nome, 50000, agora, agora);
+    }
+    db.close();
+  }
+  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "proximo_dia", comandoId: "i1-amb-1" } });
+  const nAmb = q1("select count(*) c from fiscal_cobrancas where campaign_id=? and contribuinte_id=?", campId, charAmb)?.c ?? 0;
+  t("consumidor com contas ambíguas → zero cobrança silenciosa", nAmb === 0, `cobranças=${nAmb}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
