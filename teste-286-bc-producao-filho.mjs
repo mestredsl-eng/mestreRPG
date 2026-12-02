@@ -141,8 +141,8 @@ try {
     db.close();
     t("job concluído no hook", j1r?.status === "concluido", String(j1r?.status));
     t("evento civil producao.concluida", ev >= 1, `ev=${ev}`);
-    t("outputs entregues (pão 3)", po === 3, `pao=${po}`);
-    t("outputs entregues (farinha 1)", fa === 1, `farinha=${fa}`);
+    t("outputs entregues (pão 6 = 2 jobs × 3)", po === 6, `pao=${po}`);
+    t("outputs entregues (farinha 2 = 2 jobs × 1)", fa === 2, `farinha=${fa}`);
   }
   // job concluído é imutável: cancelar → 409/4xx
   r = await R("POST", `/production-jobs/${job1}/cancelar`, { cookie: j1.cookie, body: {} });
@@ -161,9 +161,9 @@ try {
     t("reembolso: trigo devolvido", estoque(charOk, "Trigo BC") === trigoAposJob + 2, `qty=${estoque(charOk, "Trigo BC")} esperado=${trigoAposJob + 2}`);
   }
   // override mestre em producao → perde inputs
-  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: { recipeId: recInd, executorType: "personagem", executorId: charOk, requestId: "bc-job-ind" } });
-  const jobInd = r.json?.id ?? r.json?.job?.id;
   const ferroAntes = estoque(charOk, "Minério BC");
+  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: { recipeId: recIndId, executorType: "personagem", executorId: charOk, requestId: "bc-job-ind" } });
+  const jobInd = r.json?.id ?? r.json?.job?.id;
   t("job industrial criado (minério consumido)", estoque(charOk, "Minério BC") === ferroAntes - 1, `qty=${estoque(charOk, "Minério BC")}`);
   r = await R("POST", `/production-jobs/${jobInd}/cancelar`, { cookie: cookieMestre, body: { forcarMundo: true, motivo: "desistência auditada" } });
   t("override mestre → 200/201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
@@ -185,7 +185,7 @@ try {
   r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: { recipeId: recId, executorType: "personagem", executorId: charOk, requestId: "bc-job-idem" } });
   t("replay requestId → mesmo job", [200, 201].includes(r.status) && (r.json?.id === jobIdem || r.json?.replay === true), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   t("replay não consome de novo", estoque(charOk, "Trigo BC") === trigoAntesReplay, `qty=${estoque(charOk, "Trigo BC")}`);
-  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: { recipeId: recInd, executorType: "personagem", executorId: charOk, requestId: "bc-job-idem" } });
+  r = await R("POST", "/production-jobs", { cookie: j1.cookie, body: { recipeId: recIndId, executorType: "personagem", executorId: charOk, requestId: "bc-job-idem" } });
   t("requestId divergente → 409", r.status === 409, `${r.status}`);
 
   // executor empresa: consome/entrega via shopOffers da vitrine
