@@ -519,6 +519,13 @@
       "when": 1796223172517,
       "tag": "0075_286_a1_place_types",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1796227215093,
+      "tag": "0076_286_j1_atendente",
+      "breakpoints": true
     }
   ]
 }
