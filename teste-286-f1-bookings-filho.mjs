@@ -210,6 +210,31 @@ try {
     t("booking em property sem locação → 2xx ou 4xx documentado", [200, 201, 400, 404, 409].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   } else t("property fixture disponível", false, `${prop.status} ${JSON.stringify(prop.json).slice(0, 120)}`);
 
+  sec("F1-6. titularidade — terceiro não movimenta reserva alheia (gate INTER P1)");
+  const saldo3rdAntes = q1("select balance_cents from financial_accounts where character_id=?", charOk)?.balance_cents;
+  r = await novaReserva({
+    resourceType: "world_place", resourceId: lugarId, resourceLabel: "quarto 103",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 60 * HORA, endMundoMs: ini + 61 * HORA,
+    precoCentavos: 1000, sinalCentavos: 1000, contaDestinoId: contaDestino,
+    requestId: "f1-res-3rd",
+  }, j2.cookie);
+  t("jogador cria reserva p/ cliente alheio → negado", [401, 403, 404].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  const saldoDepois = q1("select balance_cents from financial_accounts where character_id=?", charOk)?.balance_cents;
+  t("conta do cliente alheio NÃO debitada", saldoDepois === saldo3rdAntes, `antes=${saldo3rdAntes} depois=${saldoDepois}`);
+  r = await novaReserva({
+    resourceType: "world_place", resourceId: lugarId, resourceLabel: "quarto 104",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 62 * HORA, endMundoMs: ini + 63 * HORA,
+    precoCentavos: 500, sinalCentavos: 100, contaDestinoId: contaDestino,
+    requestId: "f1-res-propria",
+  }, j1.cookie);
+  const resPropria = r.json?.id ?? r.json?.booking?.id ?? r.json?.reserva?.id;
+  r = await R("POST", `/bookings/${resPropria}/confirmar`, { cookie: j2.cookie, body: {} });
+  t("terceiro confirma reserva alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+  r = await R("POST", `/bookings/${resPropria}/cancelar`, { cookie: j2.cookie, body: { motivo: "x" } });
+  t("terceiro cancela reserva alheia → negado", [401, 403, 404].includes(r.status), `${r.status}`);
+
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
   if (proc) encerrarServidor(proc);
