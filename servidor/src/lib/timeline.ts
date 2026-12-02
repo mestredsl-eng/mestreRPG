@@ -65,6 +65,14 @@ const FISCAL_EVENTOS_PUBLICOS = new Set([
   "fiscal.competencia_alterar", "fiscal.despesa", "fiscal.despesa_estornar",
 ]);
 
+/** P2 (#411, contrato TG 7333843506 §1): registro imobiliário é ato
+ *  público por natureza (cartório/território) — os 4 verbos do corte
+ *  são 'publica'; qualquer imovel.* futuro fora da allowlist →
+ *  'restrita' fail-closed. */
+const IMOVEL_EVENTOS_PUBLICOS = new Set([
+  "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -97,6 +105,11 @@ export function classificarEventoCivil(e: {
   // 'restrita'.
   if (e.acao.startsWith("fiscal.")) {
     return { statusCanonico: "confirmado", visibilidade: FISCAL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // P2 imóveis fail-closed: registro público por allowlist — verbo
+  // imovel.* desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("imovel.")) {
+    return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
