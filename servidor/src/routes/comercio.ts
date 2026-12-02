@@ -813,10 +813,16 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
           throw new ErroComercio(409, "preco_divergente", { offerId: of.id, precoAtualCents: of.priceCents });
         }
         // E1-b: destino precisa de oferta ativa com o MESMO itemTemplateId.
+        // P2 TG (coordenação A–K): oferta de destino VENCIDA não pode
+        // receber estoque — filtra por validade_mundo_ms como a origem.
         if (!of.itemTemplateId) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id });
-        const [ofDestino] = tx.select().from(shopOffers)
+        const mundoTx = mundoAgoraNaTx(tx, campaignId);
+        const candidatas = tx.select().from(shopOffers)
           .where(and(eq(shopOffers.shopId, destino.id), eq(shopOffers.campaignId, campaignId),
-            eq(shopOffers.itemTemplateId, of.itemTemplateId), eq(shopOffers.isActive, true))).limit(1).all();
+            eq(shopOffers.itemTemplateId, of.itemTemplateId), eq(shopOffers.isActive, true)))
+          .orderBy(shopOffers.createdAt).all()
+          .filter((c) => !ofertaVencidaEmMundo(c.data, mundoTx));
+        const ofDestino = candidatas[0];
         if (!ofDestino) throw new ErroComercio(400, "item_sem_oferta_destino", { offerId: of.id, itemTemplateId: of.itemTemplateId });
         if (of.stockQty !== null) {
           if (of.stockQty < item.qty) throw new ErroComercio(409, "estoque_insuficiente", { offerId: of.id });

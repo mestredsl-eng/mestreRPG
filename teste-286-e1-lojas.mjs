@@ -233,6 +233,27 @@ try {
       body: { companyId: empId, destinoShopId: destinoId, accountId: contaEmpId, items: [{ offerId: ofPerm.json.id, qty: 1 }], requestId: "e1-b2b-2" },
     });
     t("item sem template → 400 item_sem_oferta_destino", semTpl.status === 400 && semTpl.json?.erro === "item_sem_oferta_destino", `${semTpl.status} ${JSON.stringify(semTpl.json)}`);
+
+    // Coordenação A–K (P2 TG): oferta de destino VENCIDA não pode
+    // receber estoque — destino só com oferta expirada do mesmo
+    // itemTemplateId deve falhar com item_sem_oferta_destino.
+    const lojaVencida = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas`, { cookie: mestre, body: { name: "Drogaria Vencida" } });
+    const destinoVencidoId = lojaVencida.json?.id;
+    await req(BASE, "PUT", `/campaigns/${campId}/companies/${empId}/lojas/${destinoVencidoId}`, { cookie: mestre });
+    const mundoB = await mundo();
+    await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${destinoVencidoId}/ofertas`, {
+      cookie: mestre, body: { name: "Remédio X", priceCents: 200, stockQty: 0, itemTemplateId: tpl, data: { validade_mundo_ms: mundoB - 1000 } },
+    });
+    const ofOrigV = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+      cookie: mestre, body: { name: "Remédio X", priceCents: 200, stockQty: 5, itemTemplateId: tpl },
+    });
+    const compraVencidaDestino = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: { companyId: empId, destinoShopId: destinoVencidoId, accountId: contaEmpId, items: [{ offerId: ofOrigV.json.id, qty: 2 }], requestId: "e1-b2b-vencida" },
+    });
+    t("destino só com oferta vencida → 400 item_sem_oferta_destino",
+      compraVencidaDestino.status === 400 && compraVencidaDestino.json?.erro === "item_sem_oferta_destino",
+      `${compraVencidaDestino.status} ${JSON.stringify(compraVencidaDestino.json)}`);
     db2.close();
   }
 
