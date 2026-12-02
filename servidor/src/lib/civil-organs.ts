@@ -48,10 +48,10 @@ export type AcaoEventoCivil =
   // por natureza (cartório) — todos os 4 verbos na allowlist do
   // classificador; verbo novo cai fail-closed 'restrita'.
   | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
-  // E1 (#286, contrato TG 7337524946): estoque de loja é público
-  // (vitrine/aviso de perda) e exceção de horário é ato de gestão
-  // auditável — ambos por allowlist no classificador.
-  | "loja.perda_estoque" | "loja.horario_excecao";
+  // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+  // perda de estoque por validade e exceção de horário — fatos
+  // comerciais públicos por allowlist no classificador.
+  | "comercio.estoque_perdido" | "comercio.horario_excecao";
 
 export function registrarEventoCivil(
   tx: Tx,

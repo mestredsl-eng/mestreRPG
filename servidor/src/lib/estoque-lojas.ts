@@ -23,10 +23,10 @@ export function mundoAgoraCampanha(cid: string, agoraMs = Date.now()): number {
 /**
  * Varre ofertas com `data.validade_mundo_ms` vencida no tempo de mundo
  * atual. `data.perda_total` (default true) zera o estoque; false
- * conserva o restante sem repor. Emite `loja.perda_estoque` (público,
- * fail-closed via classificador de eventos civis).
- * Idempotente por construção: oferta zerada não volta a disparar
- * (stockQty=0 + flag data.perda_registrada_mundo_ms).
+ * conserva o restante sem repor. Emite `comercio.estoque_perdido`
+ * (público, fail-closed via allowlist do classificador).
+ * Idempotente por construção: oferta já varrida não volta a disparar
+ * (marca `data.perdido_em_mundo_ms`, contrato E1-a).
  */
 export function varrerValidadesLojasNaTx(tx: Tx, cid: string): number {
   const mundo = mundoAgoraNaTx(tx, cid);
@@ -37,29 +37,31 @@ export function varrerValidadesLojasNaTx(tx: Tx, cid: string): number {
     const d = (of.data ?? {}) as Record<string, unknown>;
     const validade = typeof d.validade_mundo_ms === "number" ? d.validade_mundo_ms : null;
     if (validade == null || validade > mundo) continue;
-    if (d.perda_registrada_mundo_ms != null) continue; // já varrida
+    if (d.perdido_em_mundo_ms != null) continue; // já varrida
     const perdaTotal = d.perda_total !== false;
     const novoEstoque = perdaTotal ? 0 : of.stockQty;
-    if (of.stockQty !== null) {
-      tx.update(shopOffers).set({
-        stockQty: novoEstoque,
-        data: { ...d, perda_registrada_mundo_ms: mundo },
-        updatedAt: new Date(),
-      }).where(eq(shopOffers.id, of.id)).run();
-    } else {
-      tx.update(shopOffers).set({
-        data: { ...d, perda_registrada_mundo_ms: mundo },
-        updatedAt: new Date(),
-      }).where(eq(shopOffers.id, of.id)).run();
-    }
+    tx.update(shopOffers).set({
+      ...(of.stockQty !== null ? { stockQty: novoEstoque } : {}),
+      data: { ...d, perdido_em_mundo_ms: mundo },
+      updatedAt: new Date(),
+    }).where(eq(shopOffers.id, of.id)).run();
     registrarEventoCivil(tx, {
-      campaignId: cid, acao: "loja.perda_estoque", entidade: "shop_offer",
+      campaignId: cid, acao: "comercio.estoque_perdido", entidade: "shop_offer",
       entidadeId: of.id,
       depois: { shopId: of.shopId, offerId: of.id, validadeMundoMs: validade, estoqueAnterior: of.stockQty, perdaTotal },
     });
     perdas++;
   }
   return perdas;
+}
+
+/** Oferta vendável AGORA em tempo de mundo: validade (se definida) ainda
+ *  não venceu. Usado no filtro da vitrine e revalidado NaTx no pedido
+ *  (TOCTOU — contrato E1-a: 409 oferta_expirada). */
+export function ofertaVencidaEmMundo(data: unknown, mundoMs: number): boolean {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const validade = typeof d.validade_mundo_ms === "number" ? d.validade_mundo_ms : null;
+  return validade != null && validade <= mundoMs;
 }
 
 /** Minutos do dia-mundo [0,1440) e dia-da-semana [0,6] derivados do
@@ -74,23 +76,34 @@ export function diaSemanaMundo(mundoMs: number): number {
 
 export interface JanelaHorario { ini: number; fim: number }
 
-/** Interpreta `shops.data.horario` = { dias_semana?: number[], janelas?: [[ini,fim]...] }.
- *  Formato canônico do contrato: `{dias_semana:[[abertura,fechamento]]}` —
- *  chaves alternativas aceitas por tolerância: janelas como array de pares
- *  ou `horarios` (mesmo shape). Minutos do dia-mundo; janela que cruza
- *  meia-noite (fim<ini) é suportada. Sem horário configurado → sempre aberto. */
+/** Interpreta `shops.data.horario`. Formato canônico do contrato E1-c
+ *  (adjudicação 7337524946): `{dias_semana:[[abertura,fechamento]]}` —
+ *  janelas múltiplas; alternativa aceita: `{dias_semana:[0-6],
+ *  janelas:[[ini,fim]]}` (dias_semana numérico = filtro de dias).
+ *  Minutos do dia-mundo; janela que cruza meia-noite (fim<ini) é
+ *  suportada. Sem janelas válidas → sempre aberto. */
 export function lojaAbertaEmMundo(data: unknown, mundoMs: number): boolean {
   const h = (data ?? {}) as Record<string, unknown>;
   const horario = (h.horario ?? h.horarios) as Record<string, unknown> | undefined;
   if (!horario || typeof horario !== "object") return true;
-  const janelasRaw = horario.janelas ?? horario.dias_semana;
-  const diasRaw = horario.dias ?? horario.diasSemana ?? horario.dias_semana_dias;
-  if (!Array.isArray(janelasRaw) || janelasRaw.length === 0) return true;
+  // Resolve janelas × dias_semana sem ambiguidade: elementos array →
+  // janelas (formato contrato); elementos número → filtro de dias.
+  let janelas: unknown[] | null = null;
+  let dias: unknown[] | null = null;
+  const dj = horario.janelas;
+  if (Array.isArray(dj)) janelas = dj;
+  const ds = horario.dias_semana;
+  if (Array.isArray(ds) && ds.length > 0) {
+    if (Array.isArray(ds[0])) { janelas = janelas ?? ds; }
+    else { dias = ds; }
+  }
+  const dd = horario.dias ?? horario.diasSemana;
+  if (Array.isArray(dd) && dd.length > 0) dias = dd;
+  if (!janelas || janelas.length === 0) return true;
   const dia = diaSemanaMundo(mundoMs);
   const minuto = minutoDoDiaMundo(mundoMs);
-  // dias_semana opcional: ausente = todos os dias
-  if (Array.isArray(diasRaw) && diasRaw.length > 0 && !diasRaw.includes(dia)) return false;
-  for (const j of janelasRaw) {
+  if (dias && !dias.map(Number).includes(dia)) return false;
+  for (const j of janelas) {
     if (!Array.isArray(j) || j.length < 2) continue;
     const ini = Number(j[0]); const fim = Number(j[1]);
     if (!Number.isFinite(ini) || !Number.isFinite(fim)) continue;

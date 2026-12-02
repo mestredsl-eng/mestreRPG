@@ -97,18 +97,35 @@ try {
   let rowW = db.prepare("select stock_qty, data from shop_offers where id=?").get(ofW.json.id);
   t("V zerada após vencer", rowV.stock_qty === 0, `stock=${rowV.stock_qty}`);
   t("W ainda válida (3h > 2h)", rowW.stock_qty === 5, `stock=${rowW.stock_qty}`);
-  const ev1 = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='loja.perda_estoque'").get(campId).c;
-  t("evento perda emitido", ev1 === 1, `eventos=${ev1}`);
+  const ev1 = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='comercio.estoque_perdido'").get(campId).c;
+  t("evento estoque_perdido emitido", ev1 === 1, `eventos=${ev1}`);
 
   await avancar(2, "a2"); // mundo: 2h→4h — W (3h) vence com perda_total=false
   rowW = db.prepare("select stock_qty, data from shop_offers where id=?").get(ofW.json.id);
   rowV = db.prepare("select stock_qty, data from shop_offers where id=?").get(ofV.json.id);
   t("W vencida conserva estoque (perda_total=false)", rowW.stock_qty === 5, `stock=${rowW.stock_qty}`);
   t("V permanece zerada", rowV.stock_qty === 0, `stock=${rowV.stock_qty}`);
+  t("marca perdido_em_mundo_ms gravada", JSON.parse(rowV.data).perdido_em_mundo_ms != null);
 
   await avancar(1, "a3"); // idempotência: nenhuma nova perda
-  const ev2 = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='loja.perda_estoque'").get(campId).c;
+  const ev2 = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='comercio.estoque_perdido'").get(campId).c;
   t("varredura idempotente (2 eventos: V+W)", ev2 === 2, `eventos=${ev2}`);
+
+  // E1-a: oferta vencida é INVENDÁVEL mesmo antes do sweep —
+  // cria oferta curta, avança além do prazo e tenta comprar.
+  const m1 = await mundo();
+  const ofCurta = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: mestre, body: { name: "Relâmpago", priceCents: 50, stockQty: 3, data: { validade_mundo_ms: m1 + 600_000 } },
+  });
+  await avancar(1, "a4"); // +1h > 10min de validade
+  const compraVencida = await req(BASE, "POST", `/characters/${charOk}/comercio/comprar`, {
+    cookie: j1.cookie,
+    body: { shopId, accountId: contaId, items: [{ offerId: ofCurta.json.id, qty: 1 }], requestId: "e1-venc-1" },
+  });
+  t("oferta vencida → 409 oferta_expirada", compraVencida.status === 409 && compraVencida.json?.erro === "oferta_expirada", `${compraVencida.status} ${JSON.stringify(compraVencida.json)}`);
+  const vitrine = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: j1.cookie });
+  const ofertasPub = vitrine.json?.lojas?.find((l) => l.id === shopId)?.ofertas ?? [];
+  t("vitrine pública omite vencida", !ofertasPub.some((o) => o.id === ofCurta.json.id), JSON.stringify(ofertasPub.map((o) => o.name)));
   db.close();
 
   sec("B — horário comercial");
@@ -142,7 +159,7 @@ try {
   });
   t("mestre+motivo compra fora do horário", forcaOk.status === 200 || forcaOk.status === 201, `${forcaOk.status} ${JSON.stringify(forcaOk.json)}`);
   db = abrirDb(BANCO);
-  const evHor = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='loja.horario_excecao'").get(campId).c;
+  const evHor = db.prepare("select count(*) c from civil_registry_events where campaign_id=? and acao='comercio.horario_excecao'").get(campId).c;
   t("evento horario_excecao registrado", evHor === 1, `eventos=${evHor}`);
 
   // Remove horário → sempre aberto

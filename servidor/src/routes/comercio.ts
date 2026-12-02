@@ -17,7 +17,8 @@ import { carregarRegras } from "../lib/regras.js";
 import { gateInternetDoPersonagem } from "../lib/gate-internet.js";
 import { emitirCampanha, emitirComercioInternet } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
-import { lojaAbertaEmMundo, mundoAgoraCampanha } from "../lib/estoque-lojas.js";
+import { lojaAbertaEmMundo, mundoAgoraCampanha, ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 
 const db = getDb();
@@ -179,6 +180,9 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
     db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
+  // E1-a: oferta vencida some da vitrine pública (gestão ainda vê,
+  // com a flag — o sweep zera o estoque no próximo avanço do relógio).
+  const mundoVitrine = mundoAgoraCampanha(campaignId);
   res.json({
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
@@ -188,8 +192,10 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
         podeGerenciar,
         ...(ehMestre ? { gestores: gestoresLoja.map((g) => ({ id: g.id, membershipId: g.membershipId, role: g.role })) } : {}),
         ofertas: ofertas
-          .filter((o) => o.shopId === l.id && (o.isActive || podeGerenciar))
-          .map((o) => ({ ...o, emEstoque: o.stockQty === null || o.stockQty > 0 })),
+          .filter((o) => o.shopId === l.id && (o.isActive || podeGerenciar)
+            && (podeGerenciar || !ofertaVencidaEmMundo(o.data, mundoVitrine)))
+          .map((o) => ({ ...o, emEstoque: o.stockQty === null || o.stockQty > 0,
+            expirada: ofertaVencidaEmMundo(o.data, mundoVitrine) })),
       };
     }),
   });
@@ -387,12 +393,12 @@ comercioLojasRouter.patch("/lojas/:shopId/ofertas/:offerId", requirePapel("mestr
   const setOferta: Record<string, unknown> = { ...camposOferta, updatedAt: new Date() };
   if (dataPatch !== undefined) {
     // E1: data do PATCH substitui o mapa, preservando a marca de
-    // sistema gravada pela varredura (perda_registrada_mundo_ms) —
+    // sistema gravada pela varredura (perdido_em_mundo_ms) —
     // validade_mundo_ms/perda_total são campos do domínio e o PATCH
     // pode sobrescrevê-los livremente.
     const sistema = (of.data as Record<string, unknown> ?? {});
-    const preservado = sistema.perda_registrada_mundo_ms !== undefined
-      ? { perda_registrada_mundo_ms: sistema.perda_registrada_mundo_ms } : {};
+    const preservado = sistema.perdido_em_mundo_ms !== undefined
+      ? { perdido_em_mundo_ms: sistema.perdido_em_mundo_ms } : {};
     setOferta.data = { ...preservado, ...dataPatch };
   }
   await db.update(shopOffers).set(setOferta).where(eq(shopOffers.id, of.id));
@@ -425,7 +431,7 @@ function gateHorarioComercial(
   }
   const mundoMs = mundoAgoraCampanha(campaignId);
   db.transaction((tx) => registrarEventoCivil(tx, {
-    campaignId, atorId: userId, acao: "loja.horario_excecao",
+    campaignId, atorId: userId, acao: "comercio.horario_excecao",
     entidade: "shop", entidadeId: loja.id,
     depois: { motivo: justificativa, mundoMs },
   }));
@@ -513,6 +519,11 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
             eq(shopOffers.isActive, true),
           )).limit(1).all();
         if (!of) throw new ErroComercio(409, "oferta_indisponivel", { offerId: item.offerId });
+        // E1-a TOCTOU: validade revalidada dentro da tx — oferta que
+        // venceu entre a leitura da vitrine e o pedido não vende.
+        if (ofertaVencidaEmMundo(of.data, mundoAgoraNaTx(tx, campaignId))) {
+          throw new ErroComercio(409, "oferta_expirada", { offerId: of.id });
+        }
         if (item.expectedUnitCents !== undefined && item.expectedUnitCents !== of.priceCents) {
           throw new ErroComercio(409, "preco_divergente", { offerId: of.id, precoAtualCents: of.priceCents });
         }
