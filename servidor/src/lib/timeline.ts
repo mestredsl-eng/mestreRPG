@@ -77,7 +77,7 @@ const IMOVEL_EVENTOS_PUBLICOS = new Set([
  *  exceção de horário (gestão justificada). Todo o resto de
  *  comercio.* fica 'restrita' fail-closed. */
 const COMERCIO_EVENTOS_PUBLICOS = new Set([
-  "comercio.estoque_perdido", "comercio.horario_excecao",
+  "comercio.estoque_perdido", "comercio.horario_excecao", "comercio.pedido_atendido_npc",
 ]);
 /** D1 (#286, contrato TG 07:14): fatos veiculares de titularidade/
  *  locação são públicos (cartório/contrato); qualquer veiculo.*

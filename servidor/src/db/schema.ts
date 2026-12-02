@@ -1068,6 +1068,12 @@ export const shopOrders = sqliteTable("shop_orders", {
   // (institucional). Exatamente um NOT NULL (CHECK na migration 0075).
   buyerCharacterId: text("buyer_character_id").references(() => characters.id, { onDelete: "cascade" }),
   buyerCompanyId: text("buyer_company_id").references(() => companies.id, { onDelete: "cascade" }),
+  // J1 (#286, contrato TG 7337359508): atendimento do pedido —
+  // 'jogador'|'npc'|NULL (NULL = legado, atendimento por jogador).
+  // O NPC nunca é characterId: a autoridade é o vínculo
+  // employments (cargo/empresa/status NaTx) — membershipId NULL.
+  attendantKind: text("attendant_kind"),
+  attendantEmploymentId: text("attendant_employment_id").references(() => employments.id, { onDelete: "set null" }),
   items: text("items", { mode: "json" }).notNull(), // [{offerId, name, qty, unitCents}]
   totalCents: integer("total_cents").notNull(),
   currency: text("currency").notNull().default("BRL"),
