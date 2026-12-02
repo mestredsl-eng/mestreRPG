@@ -225,6 +225,16 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
           throw Object.assign(new Error("divergente"), { status: 409 });
         }
       }
+      // Adjudicação TG 7353541821: 'generico' é recurso abstrato do
+      // mestre — não existe dono de recurso nem self-service. Create
+      // exclusivo do mestre ANTES da validação polimórfica; confirmar/
+      // cancelar seguem titularidade normal (cliente paga a própria
+      // reserva). capacidadeRecursoNaTx fica correta por invariante:
+      // todo `capacidade` gravado em reserva generico é declaração do
+      // mestre — jogador não injeta número (anti-inflação).
+      if (d.resourceType === "generico" && membership?.role !== "mestre") {
+        throw Object.assign(new Error("recurso_abstrato_mestre"), { status: 403 });
+      }
       // Recurso polimórfico — validação NaTx por tipo (sem FK física).
       if (d.resourceType === "world_place") {
         const [p] = tx.select({ id: worldPlaces.id, arquivado: worldPlaces.arquivado })

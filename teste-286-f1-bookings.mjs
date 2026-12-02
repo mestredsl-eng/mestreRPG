@@ -54,7 +54,13 @@ try {
 
   const m0 = await mundo();
   const ini = m0 + HORA, fim = ini + 2 * HORA;
-  const novaReserva = (body, cookie = j1.cookie) => R("POST", "/bookings", { cookie, body });
+  const novaReserva = (body, cookie) => {
+    // adjudicação TG 7353541821: create de 'generico' é exclusivo do
+    // mestre — vetores de overlap/capacidade usam o cookie do mestre
+    // (customerId continua sendo o jogador/personagem do cenário).
+    const ck = cookie ?? (body.resourceType === "generico" ? mestre : j1.cookie);
+    return R("POST", "/bookings", { cookie: ck, body });
+  };
   const bid = (r) => r.json?.id ?? r.json?.booking?.id ?? r.json?.reserva?.id;
 
   sec("A — criação + overlap NaTx + capacidade");
@@ -90,7 +96,7 @@ try {
     resourceType: "generico", resourceId: "salao-sm", resourceLabel: "salao",
     customerType: "personagem", customerId: charB,
     startMundoMs: ini, endMundoMs: fim, capacidade: 2, requestId: "f1-sm-cap2",
-  }, j2.cookie);
+  }, mestre);
   t("genérico capacidade=2 #2 sobreposta", [200, 201].includes(r.status), `${r.status}`);
   r = await novaReserva({
     resourceType: "generico", resourceId: "salao-sm", resourceLabel: "salao",
@@ -136,7 +142,7 @@ try {
     customerType: "personagem", customerId: charB,
     startMundoMs: ini + 20 * HORA, endMundoMs: ini + 22 * HORA,
     precoCentavos: 99999999, contaId: contaBId, requestId: "f1-sm-carof",
-  }, j2.cookie);
+  }, mestre);
   t("preço acima do saldo → 4xx", [400, 402, 409, 422].includes(r.status), `${r.status}`);
   t("saldo insuficiente não debitou", q1("select balance_cents b from financial_accounts where id=?", contaBId)?.b === 30000);
 
@@ -282,6 +288,36 @@ try {
     const st = q1("select status from bookings where id=?", resShow)?.status;
     t("confirmada em janela → em_curso|realizada", ["em_curso", "realizada"].includes(st), String(st));
   }
+
+  sec("I — adjudicação TG: generico = recurso abstrato do mestre");
+  // (a) jogador NÃO cria reserva generico — 403 recurso_abstrato_mestre
+  r = await novaReserva({
+    resourceType: "generico", resourceId: "self-service",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 90 * HORA, endMundoMs: ini + 91 * HORA, requestId: "f1-sm-gen-jogador",
+  }, j1.cookie);
+  t("jogador cria generico → 403 recurso_abstrato_mestre",
+    r.status === 403 && JSON.stringify(r.json).includes("recurso_abstrato_mestre"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  // (b) mestre cria generico em nome do jogador → 201
+  r = await novaReserva({
+    resourceType: "generico", resourceId: "show-mestre", resourceLabel: "show mestre",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 90 * HORA, endMundoMs: ini + 92 * HORA, capacidade: 50,
+    requestId: "f1-sm-gen-mestre",
+  });
+  t("mestre cria generico p/ jogador → 201", [200, 201].includes(r.status), `${r.status}`);
+  const resGen = bid(r);
+  // (c) jogador confirma/cancela a PRÓPRIA reserva generico → 200
+  r = await R("POST", `/bookings/${resGen}/confirmar`, { cookie: j1.cookie, body: {} });
+  t("jogador confirma reserva generico própria → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+  r = await novaReserva({
+    resourceType: "generico", resourceId: "cancela-mestre",
+    customerType: "personagem", customerId: charOk,
+    startMundoMs: ini + 95 * HORA, endMundoMs: ini + 96 * HORA, requestId: "f1-sm-gen-cancela",
+  });
+  const resGen2 = bid(r);
+  r = await R("POST", `/bookings/${resGen2}/cancelar`, { cookie: j1.cookie, body: { motivo: "desistência", requestId: "f1-sm-gen-canc2" } });
+  t("jogador cancela reserva generico própria → 2xx", [200, 201].includes(r.status), `${r.status}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
