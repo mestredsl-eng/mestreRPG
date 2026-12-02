@@ -509,15 +509,22 @@
     {
       "idx": 74,
       "version": "6",
-      "when": 1796195542618,
-      "tag": "0074_286_a1_place_types",
+      "when": 1796197964002,
+      "tag": "0074_e1_compra_empresa",
       "breakpoints": true
     },
     {
       "idx": 75,
       "version": "6",
-      "when": 1796206857993,
-      "tag": "0075_286_bc_producao",
+      "when": 1796223172517,
+      "tag": "0075_286_a1_place_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1796225427559,
+      "tag": "0076_286_bc_producao",
       "breakpoints": true
     }
   ]

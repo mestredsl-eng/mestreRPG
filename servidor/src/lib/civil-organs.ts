@@ -50,7 +50,11 @@ export type AcaoEventoCivil =
   | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
   // B+C (#286): receita criada e conclusão de produção são fatos
   // públicos do mundo (quem produziu o quê é dado da campanha).
-  | "producao.receita_criada" | "producao.concluida";
+  | "producao.receita_criada" | "producao.concluida"
+  // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+  // perda de estoque por validade e exceção de horário — fatos
+  // comerciais públicos por allowlist no classificador.
+  | "comercio.estoque_perdido" | "comercio.horario_excecao";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -62,7 +66,7 @@ export function registrarEventoCivil(
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
-      | "recipe" | "production_job";
+      | "recipe" | "production_job" | "shop" | "shop_offer" | "shop_order";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

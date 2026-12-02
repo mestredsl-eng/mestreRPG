@@ -13,6 +13,7 @@ import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -263,6 +264,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // única vez (transição de status é o gate idempotente).
       materializarProductionNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
         registrarEventoCivil(tx, e));
+      // E1 (#286): validade de estoque de lojas no mesmo avanço —
+      // idempotente via data.perdido_em_mundo_ms.
+      varrerValidadesLojasNaTx(tx, cid);
       return res;
     });
   } catch (e) {

@@ -18,8 +18,8 @@ CREATE TABLE `place_types` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `place_types_slug_idx` ON `place_types` (`slug`);--> statement-breakpoint
 CREATE INDEX `place_types_categoria_idx` ON `place_types` (`categoria`);--> statement-breakpoint
-ALTER TABLE `shops` ADD `place_type_id` integer REFERENCES place_types(id);--> statement-breakpoint
-ALTER TABLE `world_places` ADD `place_type_id` integer REFERENCES place_types(id);
+ALTER TABLE `shops` ADD `place_type_id` integer REFERENCES place_types(id) ON DELETE SET NULL;--> statement-breakpoint
+ALTER TABLE `world_places` ADD `place_type_id` integer REFERENCES place_types(id) ON DELETE SET NULL;
 --> statement-breakpoint
 
 INSERT OR IGNORE INTO place_types (
@@ -122,7 +122,7 @@ INSERT OR IGNORE INTO place_types (
   (94, 'delegacia', 'Delegacia', 'governo_protecao', 'porte', 3, '["public_organs", "procedures"]', '["seguranca"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
   (95, 'bombeiros', 'Bombeiros/Defesa Civil', 'governo_protecao', 'porte', 3, '["public_organs", "procedures"]', '["emergencia"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
   (96, 'tribunais', 'Tribunais/defensoria', 'governo_protecao', 'porte', 4, '["public_organs", "procedures"]', '["justica"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
-  (97, 'prisaos', 'Prisão', 'governo_protecao', 'porte', 4, '["public_organs", "procedures"]', '["prisional"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
+  (97, 'prisoes', 'Prisão', 'governo_protecao', 'porte', 4, '["public_organs", "procedures"]', '["prisional"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
   (98, 'assistencia_social', 'Assistência social/centro emergência', 'governo_protecao', 'porte', 2, '["public_organs", "companies"]', '["assistencia"]', '[]', NULL, NULL, 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
   (99, 'casa_prostituicao', 'Casa de prostituição', 'contextuais', 'ctx', 3, '["shops", "companies"]', '["regulado"]', '[]', NULL, NULL, 0, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
   (100, 'negocio_clandestino', 'Negócios clandestinos/ilícitos', 'contextuais', 'ctx', 0, '["companies"]', '["ilegal"]', '[]', NULL, NULL, 0, CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
