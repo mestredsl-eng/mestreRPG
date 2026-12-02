@@ -16,7 +16,7 @@ import {
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
-  placeTypes,
+  placeTypes, bookings,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -501,6 +501,7 @@ type WorldPlaceRow = typeof worldPlaces.$inferSelect;
 type TravelRequestRow = typeof travelRequests.$inferSelect;
 type PropertyRow = typeof properties.$inferSelect;
 type PropertyRequestRow = typeof propertyRequests.$inferSelect;
+type BookingRow = typeof bookings.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -515,6 +516,9 @@ interface DominioCivilPreservado {
   properties: PropertyRow[];
   // Idempotência por operação (TG 7335234514): property_id ref fraca.
   propertyRequests: PropertyRequestRow[];
+  // F1 (#286): reservas — resource_* polimórfico fraco; contas/
+  // employment são FKs reais tratadas na inserção.
+  bookings: BookingRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -544,6 +548,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
+    bookings: tx.select().from(bookings).where(eq(bookings.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -617,6 +622,11 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const pr of d.propertyRequests) {
     if (pr.campaignId !== campaignId) falha("property_requests.campaign_id", pr.campaignId);
   }
+  // F1: bookings — campaign_id deve bater; refs de conta/emprego são
+  // FKs reais resolvidas na inserção (órfão → NULL, reserva preservada).
+  for (const bk of d.bookings) {
+    if (bk.campaignId !== campaignId) falha("bookings.campaign_id", bk.campaignId);
+  }
   // F6 fiscal: integridade de arestas — territory_id deve existir no
   // conjunto; cobrança referencia tributo do próprio conjunto.
   const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
@@ -675,7 +685,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
-    !d.properties.length && !d.propertyRequests.length &&
+    !d.properties.length && !d.propertyRequests.length && !d.bookings.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -772,6 +782,23 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${pedidosOrfaos} pedido(s) de imóvel descartados — imóvel ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, propertyRequests, pedidosOk);
+
+  // F1 (#286): bookings após properties — contas/empregos já restaurados
+  // por inserirEstado; refs órfãs viram NULL (reserva histórica
+  // preservada; recurso polimórfico é ref fraca por contrato).
+  const contaIdsOk = new Set(
+    tx.select({ id: financialAccounts.id }).from(financialAccounts)
+      .where(eq(financialAccounts.campaignId, campaignId)).all().map((r) => r.id));
+  const empIdsOk = new Set(
+    tx.select({ id: employments.id }).from(employments)
+      .where(eq(employments.campaignId, campaignId)).all().map((r) => r.id));
+  const bookingsOk = d.bookings.map((bk) => ({
+    ...bk,
+    contaDestinoId: bk.contaDestinoId && contaIdsOk.has(bk.contaDestinoId) ? bk.contaDestinoId : null,
+    contaPagadoraId: bk.contaPagadoraId && contaIdsOk.has(bk.contaPagadoraId) ? bk.contaPagadoraId : null,
+    atendenteId: bk.atendenteId && empIdsOk.has(bk.atendenteId) ? bk.atendenteId : null,
+  }));
+  inserir(tx, bookings, bookingsOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1141,6 +1168,8 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // operação) — domínio civil preservado, limpos antes dos pais.
     limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
     limpar(properties, eq(properties.campaignId, campaignId));
+    // F1: reservas — filhas de financial_accounts/employments.
+    limpar(bookings, eq(bookings.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
     // dos pais; openings antes de companies.
     limpar(jobApplications, eq(jobApplications.campaignId, campaignId));

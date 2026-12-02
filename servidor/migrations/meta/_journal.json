@@ -512,6 +512,13 @@
       "when": 1796195542618,
       "tag": "0074_286_a1_place_types",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1796204860871,
+      "tag": "0075_286_f1_bookings",
+      "breakpoints": true
     }
   ]
 }

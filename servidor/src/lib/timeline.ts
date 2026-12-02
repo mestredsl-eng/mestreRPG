@@ -73,6 +73,12 @@ const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
 
+/** F1 (#286): cancelamento de reserva é fato público do recurso —
+ *  'publica' por allowlist; verbo reserva.* novo → 'restrita'. */
+const RESERVA_EVENTOS_PUBLICOS = new Set([
+  "reserva.cancelada",
+]);
+
 export function classificarEventoCivil(e: {
   acao: string;
   situacaoRegistro?: { antes: string | null; depois: string | null } | null;
@@ -110,6 +116,9 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  if (e.acao.startsWith("reserva.")) {
+    return { statusCanonico: "confirmado", visibilidade: RESERVA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
