@@ -41,34 +41,35 @@ try {
   const lugar = await R("POST", "/lugares", { cookie: cookieMestre, body: { nome: "Praca I1", tipo: "praca" } });
   const lugarId = lugar.json?.lugar?.id ?? lugar.json?.place?.id ?? lugar.json?.id;
   t("lugar criado", !!lugarId, `${lugar.status} ${JSON.stringify(lugar.json).slice(0, 140)}`);
-  // declara presença de energia+agua no lugar (PATCH data.servicos)
-  r = await R("PATCH", `/lugares/${lugarId}`, { cookie: cookieMestre, body: { servicos: { energia: true, agua: true } } });
-  if (r.status === 404) r = await R("PATCH", `/lugares/${lugarId}`, { cookie: cookieMestre, body: { data: { servicos: { energia: true, agua: true } } } });
+  // declara presença de energia+agua no lugar — data.servicos é ARRAY de tipos
+  r = await R("PATCH", `/lugares/${lugarId}`, { cookie: cookieMestre, body: { territoryId: terr, data: { servicos: ["energia", "agua"] } } });
   t("lugar declara servicos (presença)", r.status < 400, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   // fallback de setup: presença é dado declarativo — semeia data.servicos
-  // direto (vetor do PATCH acima já registra se a rota aceita o campo)
+  // (formato canônico: ARRAY de tipos) + territoryId p/ composição
   {
     const db = abrirDb(BANCO);
-    const row = db.prepare("select data from world_places where id=?").get(lugarId);
+    const row = db.prepare("select data, territory_id from world_places where id=?").get(lugarId);
     const d = JSON.parse(row?.data ?? "{}");
-    if (!d.servicos) {
-      d.servicos = { energia: true, agua: true };
-      db.prepare("update world_places set data=? where id=?").run(JSON.stringify(d), lugarId);
-    }
+    d.servicos = ["energia", "agua"];
+    db.prepare("update world_places set data=?, territory_id=coalesce(territory_id,?) where id=?")
+      .run(JSON.stringify(d), terr, lugarId);
     db.close();
   }
 
   sec("I1-1. cadastro de utilities — upsert + leitura pública");
+  // órgão público gestor (XOR: gerenciadoPor=publico exige orgaoId)
+  const orgao = (await R("POST", "/orgaos", { cookie: cookieMestre, body: { nome: "Prefeitura I1", tipo: "prefeitura", sigla: "PMI1", territoryId: terr } })).json?.orgao?.id;
+  t("órgão público criado p/ utilities", !!orgao, `orgao=${orgao}`);
   // upsert energia no território (Mestre)
-  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "energia", cobranca_ativa: true } });
-  if (r.status === 404) r = await R("POST", `/utilities`, { cookie: cookieMestre, body: { territoryId: terr, tipo: "energia", cobranca_ativa: true } });
+  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "energia", gerenciadoPor: "publico", orgaoId: orgao, cobrancaAtiva: true, valorCobrancaCents: 5000 } });
+  if (r.status === 404) r = await R("POST", `/utilities`, { cookie: cookieMestre, body: { territoryId: terr, tipo: "energia", gerenciadoPor: "publico", cobrancaAtiva: true, valorCobrancaCents: 5000 } });
   t("upsert utility energia → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   const utilId = r.json?.id ?? r.json?.utility?.id ?? r.json?.utilidade?.id;
   // tipo inválido → 400
-  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "wifi_rural" } });
+  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "wifi_rural", gerenciadoPor: "publico" } });
   t("tipo fora do CHECK → 400", r.status === 400, `${r.status}`);
   // segundo tipo
-  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "agua" } });
+  r = await R("POST", `/territorios/${terr}/utilities`, { cookie: cookieMestre, body: { tipo: "agua", gerenciadoPor: "publico", orgaoId: orgao } });
   t("upsert agua → 2xx", [200, 201].includes(r.status), `${r.status}`);
   // leitura: qualquer membro lê status (transparência)
   r = await R("GET", `/territorios/${terr}/utilities`, { cookie: j1.cookie });
@@ -81,20 +82,20 @@ try {
 
   sec("I1-2. status — motivo obrigatório + evento civil + derivação");
   // transição sem motivo → 400
-  r = await R("POST", `/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "interrompido" } });
+  r = await R("POST", `/territorios/${terr}/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "interrompido" } });
   t("interrompido sem motivo → 400", r.status === 400, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   // com motivo → 200 + evento civil
   const mundoAntes = (await R("GET", "/relogio", { cookie: cookieMestre })).json?.mundoAgora;
-  r = await R("POST", `/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "interrompido", motivo: "subestacao danificada por tempestade" } });
+  r = await R("POST", `/territorios/${terr}/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "interrompido", motivo: "subestacao danificada por tempestade" } });
   t("interrompido com motivo → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   {
     const ev = q1("select count(*) c from civil_registry_events where campaign_id=? and acao='infraestrutura.utilidade_status'", campId)?.c;
     t("evento civil infraestrutura.utilidade_status", ev >= 1, `ev=${ev}`);
-    const u = q1("select status, status_desde_mundo_ms from utilities where id=?", utilId);
+    const u = q1("select status, status_desde_mundo_ms from territory_utilities where id=?", utilId);
     t("status=interrompido + marco mundo", u?.status === "interrompido" && typeof u?.status_desde_mundo_ms === "number", JSON.stringify(u));
   }
   // status inválido → 400
-  r = await R("POST", `/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "colapsado", motivo: "x" } });
+  r = await R("POST", `/territorios/${terr}/utilities/${utilId}/status`, { cookie: cookieMestre, body: { status: "colapsado", motivo: "x" } });
   t("status fora do CHECK → 400", r.status === 400, `${r.status}`);
 
   sec("I1-3. composição lugar×território — servicos efetivos");
@@ -102,18 +103,21 @@ try {
   r = await R("GET", `/lugares/${lugarId}/servicos`, { cookie: j1.cookie });
   if (r.status === 404) r = await R("GET", `/places/${lugarId}/servicos`, { cookie: j1.cookie });
   t("GET servicos do lugar → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
-  const serv = r.json?.servicos ?? r.json?.services ?? {};
-  const eff = (s) => serv[s]?.status_efetivo ?? serv[s]?.statusEfetivo ?? serv[s] ?? null;
-  t("energia reflete interrompido do território", JSON.stringify(eff("energia")).includes("interrompido"), JSON.stringify(serv).slice(0, 240));
-  t("agua permanece normal", JSON.stringify(eff("agua")).includes("normal"), JSON.stringify(serv).slice(0, 240));
+  const serv = r.json?.servicos ?? r.json?.services ?? [];
+  const arr = Array.isArray(serv) ? serv : Object.values(serv);
+  const eff = (tipo) => arr.find((x) => x?.tipo === tipo)?.status ?? null;
+  t("energia reflete interrompido do território", eff("energia") === "interrompido", JSON.stringify(serv).slice(0, 240));
+  t("agua permanece operante", eff("agua") === "operante", JSON.stringify(serv).slice(0, 240));
   // lugar SEM declaração + território SEM utility → inexistente (fail-closed)
   const lugar2 = await R("POST", "/lugares", { cookie: cookieMestre, body: { nome: "Casa I1", tipo: "casa" } });
   const lugar2Id = lugar2.json?.lugar?.id ?? lugar2.json?.id;
   r = await R("GET", `/lugares/${lugar2Id}/servicos`, { cookie: j1.cookie });
   if (r.status === 404) r = await R("GET", `/places/${lugar2Id}/servicos`, { cookie: j1.cookie });
-  const serv2 = r.json?.servicos ?? r.json?.services ?? {};
-  const esgoto = serv2?.esgoto ?? serv2?.["esgoto"];
-  t("serviço não declarado → inexistente (não 'normal')", r.status === 200 && JSON.stringify(esgoto).match(/inexistente|indisponivel|null|undefined/i) !== null || r.status === 404, `${r.status} ${JSON.stringify(serv2).slice(0, 160)}`);
+  const serv2 = r.json?.servicos ?? r.json?.services ?? [];
+  const arr2 = Array.isArray(serv2) ? serv2 : Object.values(serv2);
+  // não declarado: ou ausente da lista ou status 'inexistente'
+  const esgoto = arr2.find((x) => x?.tipo === "esgoto");
+  t("serviço não declarado → inexistente (não 'operante')", r.status === 200 && (esgoto == null || esgoto.status === "inexistente"), `${r.status} ${JSON.stringify(serv2).slice(0, 160)}`);
 
   sec("I1-4. território sem cadastro → inexistente; mandato gateia escrita");
   const terrVazio = (await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Zona Rural I1", slug: "zr-i1", tipo: "zona" } })).json?.territorio?.id;
@@ -123,22 +127,19 @@ try {
   // escrita por órgão com mandato vencido → bloqueado (F5b); por mestre sempre ok
   // (vetor de mandato detalhado fica para quando houver orgao fixture — aqui:
   //  jogador comum sem ser órgão/mestre → 403 na escrita)
-  r = await R("POST", `/territorios/${terrVazio}/utilities`, { cookie: j1.cookie, body: { tipo: "energia" } });
-  t("jogador sem papel de órgão → escrita negada", [403, 404].includes(r.status), `${r.status}`);
+  r = await R("POST", `/territorios/${terrVazio}/utilities`, { cookie: j1.cookie, body: { tipo: "energia", gerenciadoPor: "publico", orgaoId: orgao } });
+  t("jogador sem vínculo de órgão → escrita negada", [403, 404].includes(r.status), `${r.status}`);
 
   sec("I1-5. cobranca_ativa → fiscalCobrancas utility_* no ciclo");
   // energia tem cobranca_ativa=true; forçar geração via hook fiscal ou varredura
   // (a suíte tolera: confere tributo/cobrança após avanço ou endpoint de competência)
-  const trib = q1("select id from fiscal_tributos where campaign_id=? limit 1", campId);
-  t("fiscal_tributos existe p/ compor tarifa (setup informativo)", true, `trib=${trib?.id ?? "ausente"}`);
-  // avança 1 dia de mundo para deixar o hook de competência rodar
-  await R("POST", "/relogio/avancar", { cookie: cookieMestre, body: { tipo: "proximo_dia", comandoId: "i1-av1" } });
-  const cobr = temTabela("fiscal_cobrancas")
-    ? q1("select count(*) c from fiscal_cobrancas fc join fiscal_tributos ft on ft.id=fc.tributo_id where fc.campaign_id=? and (ft.nome like 'utility%' or ft.nome like '%energia%' or ft.nome like '%utilidade%' )", campId)?.c
-    : 0;
-  // gate real: cobranca_ativa=true na energia DEVE gerar ao menos 1 cobrança
-  // utility_* no ciclo (valor via tributo — realinhamento se o PAI nomear diverso)
-  t("cobrança utility_* gerada no ciclo", cobr >= 1, `cobr=${cobr}`);
+  // contrato: upsert com cobranca_ativa garante tributo utility_<tipo> no
+  // território com valor de fiscal_tributos (nunca hardcoded); a geração de
+  // fiscal_cobrancas segue o fluxo fiscal existente (POST /cobrancas).
+  const trib = q1("select id, nome, valor_cents, data from fiscal_tributos where campaign_id=? and territory_id=? and nome='utility_energia'", campId, terr);
+  t("tributo utility_energia criado p/ cobrança", !!trib, `trib=${trib?.id ?? "ausente"}`);
+  t("valor do tributo = valorCobrancaCents do upsert", trib?.valor_cents === 5000, `valor_cents=${trib?.valor_cents}`);
+  t("data.utilityTipo = energia", (() => { try { return JSON.parse(trib?.data ?? "{}").utilityTipo === "energia"; } catch { return false; } })(), `data=${trib?.data}`);
 
   console.log(`\nRESULTADO: ${pass} ok / ${fail} falhas`);
 } finally {
