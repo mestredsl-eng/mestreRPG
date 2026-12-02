@@ -49,6 +49,7 @@ import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
 import { bookingsRouter } from "./routes/bookings.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
+import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
@@ -182,6 +183,11 @@ app.use("/api/campaigns/:campaignId/bookings", bookingsRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
+// D1 (#286, contrato TG 07:14): veículos comerciais — dono
+// polimórfico, abastecimento, venda, manutenção, estacionamento,
+// locação — migration 0080
+app.use("/api/campaigns/:campaignId/vehicles", vehiclesRouter);
+app.use("/api/campaigns/:campaignId/vehicle-rentals", vehicleRentalsRouter);
 // A1 (#286, contrato TG 7336686931): catálogo tipado de lugares —
 // seed global place_types; leitura autenticada + fallback por campanha
 app.use("/api/place-types", placeTypesRouter);

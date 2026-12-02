@@ -4,7 +4,7 @@ import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
-  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
+  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles, vehicleRentals,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
@@ -1122,6 +1122,9 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, payrollSettlements, dados.payrollSettlements);
   inserir(tx, payrollObligations, dados.payrollObligations);
   inserir(tx, companyManagers, dados.companyManagers);
+  // D1 (#286): locações referenciam vehicles+companies+characters —
+  // depois dos três pais.
+  inserir(tx, vehicleRentals, dados.vehicleRentals ?? []);
   // F6c (#411): openings antes de applications (FK opening_id); ambas
   // depois de companies/characters/memberships.
   inserir(tx, jobOpenings, dados.jobOpenings);
@@ -1258,6 +1261,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // F6b: filhas de companies/memberships/characters antes dos pais.
     limpar(employments, eq(employments.campaignId, campaignId));
     limpar(companyManagers, eq(companyManagers.campaignId, campaignId));
+    // D1: vehicle_rentals referencia vehicles+companies+characters —
+    // filha antes dos três pais.
+    limpar(vehicleRentals, eq(vehicleRentals.campaignId, campaignId));
     // companies depois das filhas que a referenciam (shops.companyId,
     // financial_accounts/money_transactions.companyId — F6a).
     limpar(companies, eq(companies.campaignId, campaignId));
