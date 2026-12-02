@@ -62,6 +62,15 @@ try {
   };
   const vA = insVeiculo("personagem", charA, charA, "CarroA", { fuel_level: 10, fuel_tank_litros: 50, km: 1000, estado: { motor: 80 } });
   const vF = insVeiculo("empresa", empId, null, "Frota1", { fuel_level: 30, estado: {} });
+  // P1-3 TG: rate card da locadora — diária/caução NÃO vêm do locatário
+  const cfgF = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF}/locacao-config`, {
+    cookie: j1.cookie, body: { diariaCents: 10000, caucaoCents: 5000, requestId: "d1-cfg-f001" },
+  });
+  t("rate card frota1 (gestor)", cfgF.status === 200, JSON.stringify(cfgF.json));
+  const cfgSemPerm = await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vA}/locacao-config`, {
+    cookie: j1.cookie, body: { diariaCents: 100, caucaoCents: 0 },
+  });
+  t("locacao-config em veículo particular → 400", cfgSemPerm.status === 400, `${cfgSemPerm.status}`);
   const vB = insVeiculo("personagem", charB, charB, "CarroB", {});
 
   // Posto com oferta de combustível (template categoria combustivel)
@@ -188,14 +197,14 @@ try {
   const locPorGestor = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: j1.cookie, body: {
       vehicleId: vF, locatarioCharacterId: charLoc,
-      fimMundoMs: fim, diariaCents: 10000, caucaoCents: 5000,
+      fimMundoMs: fim,
     },
   });
   t("gestor locadora não loca p/ terceiro → 403", locPorGestor.status === 403, `${locPorGestor.status}`);
   const loc1 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF, locatarioCharacterId: charLoc,
-      fimMundoMs: fim, diariaCents: 10000, caucaoCents: 5000,
+      fimMundoMs: fim,
       requestId: "d1-loc-0001",
     },
   });
@@ -204,7 +213,7 @@ try {
   const locReplay = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF, locatarioCharacterId: charLoc,
-      fimMundoMs: fim, diariaCents: 10000, caucaoCents: 5000,
+      fimMundoMs: fim,
       requestId: "d1-loc-0001",
     },
   });
@@ -216,7 +225,7 @@ try {
   });
   t("venda de veículo locado → 409 veiculo_locado", vendaLocada.status === 409, `${vendaLocada.status} ${JSON.stringify(vendaLocada.json)}`);
   const locDup = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
-    cookie: mestre, body: { vehicleId: vF, locatarioCharacterId: charB, fimMundoMs: fim, diariaCents: 100 },
+    cookie: mestre, body: { vehicleId: vF, locatarioCharacterId: charB, fimMundoMs: fim },
   });
   t("segunda locação no mesmo veículo → 409", locDup.status === 409);
 
@@ -248,7 +257,7 @@ try {
   const loc2 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vA, locatarioCharacterId: charB,
-      fimMundoMs: m0 + 2 * 24 * 3600_000, diariaCents: 5000, caucaoCents: 1000,
+      fimMundoMs: m0 + 2 * 24 * 3600_000,
       requestId: "d1-loc-0002",
     },
   });
@@ -257,11 +266,25 @@ try {
 
   // locação de outro veículo de frota: criar vF2 empresa-owned
   const vF2 = insVeiculo("empresa", empId, null, "Frota2", { fuel_level: 40 });
+  await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF2}/locacao-config`, {
+    cookie: mestre, body: { diariaCents: 3000, caucaoCents: 2000, requestId: "d1-cfg-f002" },
+  });
+  // frota sem rate card → 422 locacao_nao_configurada
+  const vF4 = insVeiculo("empresa", empId, null, "Frota4", {});
+  const locSemCfg = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: mestre, body: { vehicleId: vF4, locatarioCharacterId: charB, fimMundoMs: m0 + 24 * 3600_000 },
+  });
+  t("locação sem rate card → 422", locSemCfg.status === 422, `${locSemCfg.status} ${JSON.stringify(locSemCfg.json)}`);
+  // locatário não dita preço — body com diariaCents → 400 strict
+  const locPrecoBody = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
+    cookie: mestre, body: { vehicleId: vF2, locatarioCharacterId: charB, fimMundoMs: m0 + 24 * 3600_000, diariaCents: 1 },
+  });
+  t("diariaCents no body → 400", locPrecoBody.status === 400, `${locPrecoBody.status}`);
   // avaria real: locação devolvida pelo GESTOR avaliando estado (P2-3)
   const locAv = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF2, locatarioCharacterId: charLoc,
-      fimMundoMs: m0 + 2 * 24 * 3600_000, diariaCents: 3000,
+      fimMundoMs: m0 + 2 * 24 * 3600_000,
       requestId: "d1-loc-av01",
     },
   });
@@ -273,7 +296,7 @@ try {
   const loc3 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: j2.cookie, body: { // titular do locatário pode locar
       vehicleId: vF2, locatarioCharacterId: charB,
-      inicioMundoMs: m0 + 3600_000, fimMundoMs: m0 + 25 * 3600_000, diariaCents: 7000, caucaoCents: 2000,
+      inicioMundoMs: m0 + 3600_000, fimMundoMs: m0 + 25 * 3600_000,
       requestId: "d1-loc-0003",
     },
   });
@@ -283,7 +306,7 @@ try {
   const selfDeal = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: j1.cookie, body: {
       vehicleId: vF2, locatarioCharacterId: charA,
-      inicioMundoMs: m0 + 2 * 3600_000, fimMundoMs: m0 + 30 * 3600_000, diariaCents: 100,
+      inicioMundoMs: m0 + 2 * 3600_000, fimMundoMs: m0 + 30 * 3600_000,
     },
   });
   t("self-dealing gestor→próprio char → 403", selfDeal.status === 403, `${selfDeal.status} ${JSON.stringify(selfDeal.json)}`);
@@ -295,7 +318,7 @@ try {
   const locPos = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF2, locatarioCharacterId: charB,
-      fimMundoMs: m0 + 48 * 3600_000, diariaCents: 1000,
+      fimMundoMs: m0 + 48 * 3600_000,
       requestId: "d1-loc-pos1",
     },
   });
@@ -306,10 +329,13 @@ try {
 
   // titularidade: j2 não pode cancelar locação de charA
   const vF3 = insVeiculo("empresa", empId, null, "Frota3", { fuel_level: 20 });
+  await req(BASE, "POST", `/campaigns/${campId}/vehicles/${vF3}/locacao-config`, {
+    cookie: mestre, body: { diariaCents: 1000, caucaoCents: 0, requestId: "d1-cfg-f003" },
+  });
   const loc4 = await req(BASE, "POST", `/campaigns/${campId}/vehicle-rentals`, {
     cookie: mestre, body: {
       vehicleId: vF3, locatarioCharacterId: charA,
-      fimMundoMs: m0 + 24 * 3600_000, diariaCents: 7000,
+      fimMundoMs: m0 + 24 * 3600_000,
       requestId: "d1-loc-0004",
     },
   });

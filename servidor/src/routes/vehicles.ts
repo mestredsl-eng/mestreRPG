@@ -77,6 +77,8 @@ function rentalJson(r: typeof vehicleRentals.$inferSelect) {
     inicioMundoMs: r.inicioMundoMs, fimMundoMs: r.fimMundoMs,
     diariaCents: r.diariaCents, caucaoCents: r.caucaoCents, status: r.status,
     kmRetirada: r.kmRetirada, createdAt: r.createdAt, updatedAt: r.updatedAt,
+    avariasPendentesCents: typeof (r.data as Record<string, unknown> | null)?.avarias_pendentes_cents === "number"
+      ? (r.data as Record<string, unknown>).avarias_pendentes_cents : 0,
   };
 }
 
@@ -522,15 +524,62 @@ vehiclesRouter.post("/:id/retirar", requirePapel("mestre", "jogador"), async (re
 
 // ---------------- locação (D1-d) ----------------
 
+const locacaoConfigSchema = z.object({
+  diariaCents: z.number().int().positive(),
+  caucaoCents: z.number().int().nonnegative().default(0),
+  requestId: z.string().trim().min(8).max(100).optional(),
+}).strict();
+
+/** P1-3 TG #477: rate card da locadora — a empresa dona precifica a
+ *  própria frota em vehicle.data.locacao. O locatário NÃO dita preço;
+ *  o create da locação lê daqui. */
+vehiclesRouter.post("/:id/locacao-config", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = locacaoConfigSchema.safeParse(req.body);
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const membership = req.membership!;
+  try {
+    const out = db.transaction((tx) => {
+      const v = tx.select().from(vehicles)
+        .where(and(eq(vehicles.id, req.params.id), eq(vehicles.campaignId, campaignId))).get();
+      if (!v) throwStatus("veiculo_inexistente", 404);
+      const dono = donoVeiculoNaTx(v);
+      if (!dono || dono.tipo !== "empresa") throwStatus("locacao_requer_frota", 400);
+      if (!gestorVeiculoNaTx(tx, campaignId, membership, v)) throwStatus("sem_titularidade", 403);
+      const dd = (v.data ?? {}) as Record<string, unknown>;
+      const locacao = {
+        diaria_cents: d.diariaCents, caucao_cents: d.caucaoCents,
+        configurado_em: mundoAgoraNaTx(tx, campaignId),
+        request_id: d.requestId ?? null,
+      };
+      tx.update(vehicles).set({
+        data: { ...dd, locacao }, updatedAt: new Date(),
+      }).where(eq(vehicles.id, v.id)).run();
+      auditNaTx(tx, req.usuario!.id, campaignId, "veiculo.locacao_configurada",
+        { veiculoId: v.id, diariaCents: d.diariaCents, caucaoCents: d.caucaoCents });
+      const [atual] = tx.select().from(vehicles).where(eq(vehicles.id, v.id)).all();
+      return { veiculo: atual };
+    });
+    res.json({ veiculo: veiculoJson(out.veiculo) });
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    const msg = (e as Error).message;
+    if (s === 403) return erro(res, 403, msg);
+    if (s === 404) return erro(res, 404, msg);
+    if (s === 400) return erro(res, 400, msg);
+    throw e;
+  }
+});
+
 const rentalCreateSchema = z.object({
   vehicleId: z.string().min(1),
   locatarioCharacterId: z.string().min(1),
   inicioMundoMs: z.number().int().optional(),
   fimMundoMs: z.number().int(),
-  diariaCents: z.number().int().positive(),
-  caucaoCents: z.number().int().nonnegative().optional(),
   requestId: z.string().trim().min(8).max(100).optional(),
 }).strict();
+const TETO_LOCACAO_MS = 366 * DIA_MUNDO_MS; // P3-d TG: saneamento de duração
 
 vehicleRentalsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
@@ -577,10 +626,17 @@ vehicleRentalsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
       const inicio = d.inicioMundoMs ?? mundo;
       if (inicio < mundo) throwStatus("inicio_no_passado", 400);
       if (d.fimMundoMs <= inicio) throwStatus("intervalo_invalido", 400);
+      if (d.fimMundoMs - inicio > TETO_LOCACAO_MS) throwStatus("locacao_longa_demais", 400);
       if (locacaoVigenteNaTx(tx, campaignId, v.id)) throwStatus("veiculo_locado", 409);
+      // P1-3 TG #477: preço vem do rate card da locadora
+      // (vehicle.data.locacao) — locatário não dita diária/caução.
+      const rate = (((v.data ?? {}) as Record<string, unknown>).locacao ?? {}) as Record<string, unknown>;
+      const diariaCents = typeof rate.diaria_cents === "number" ? rate.diaria_cents : null;
+      const caucaoCents = typeof rate.caucao_cents === "number" ? rate.caucao_cents : 0;
+      if (diariaCents == null || diariaCents <= 0) throwStatus("locacao_nao_configurada", 422);
       // cobrança: diárias do período + caução — locatário → locadora
       const periodos = Math.max(1, Math.ceil((d.fimMundoMs - inicio) / DIA_MUNDO_MS));
-      const total = d.diariaCents * periodos + (d.caucaoCents ?? 0);
+      const total = diariaCents * periodos + caucaoCents;
       const pag = contaCorrentePersonagemNaTx(tx, campaignId, loc.id);
       if (typeof pag === "string") throwStatus("conta_ambigua", 409);
       const rec = contaRecebedoraNaTx(tx, campaignId, { companyId: dono.id, nome: "Conta da locadora" });
@@ -592,7 +648,7 @@ vehicleRentalsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
       tx.insert(vehicleRentals).values({
         id, campaignId, vehicleId: v.id, locadoraCompanyId: dono.id,
         locatarioCharacterId: loc.id, inicioMundoMs: inicio, fimMundoMs: d.fimMundoMs,
-        diariaCents: d.diariaCents, caucaoCents: d.caucaoCents ?? null,
+        diariaCents, caucaoCents: caucaoCents > 0 ? caucaoCents : null,
         status: "ativa", requestId: d.requestId ?? null, payloadHash: hash,
         // baseline de retirada: estado/km do veículo no início da
         // locação — referência das avarias na devolução (P2-3).
@@ -699,24 +755,37 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
         avarias = Math.round(avarias);
       }
       const reqBase = d.requestId ?? `devol:${r.id}:${crypto.randomUUID()}`;
-      // avarias: locatário → locadora
-      if (avarias > 0) {
-        const pag = contaCorrentePersonagemNaTx(tx, campaignId, r.locatarioCharacterId);
-        if (typeof pag === "string") throwStatus("conta_ambigua", 409);
-        const rec = contaRecebedoraNaTx(tx, campaignId, { companyId: r.locadoraCompanyId, nome: "Conta da locadora" });
-        if (typeof rec === "string") throwStatus("conta_recebedora_invalida", 422);
-        cobrarNaTx(tx, campaignId, pag, rec, avarias, `${reqBase}:avaria`, "avaria_locacao", req.usuario!.id);
+      // P2-6 TG #477 — caução como DEPÓSITO: avarias apuradas abatem
+      // primeiro da caução; excedente cobra o locatário; estorno =
+      // caucao - avarias_aplicadas. Devolver NUNCA falha por conta
+      // do locatário: sem conta/saldo → avarias_pendentes no rental.
+      const caucao = r.caucaoCents ?? 0;
+      const avariasNaCaucao = Math.min(avarias, caucao);
+      const estorno = caucao - avariasNaCaucao;
+      const avariasExcedente = avarias - avariasNaCaucao;
+      let avariasPendentes = 0;
+      if (avariasExcedente > 0) {
+        try {
+          const pag = contaCorrentePersonagemNaTx(tx, campaignId, r.locatarioCharacterId);
+          if (typeof pag === "string") throw Object.assign(new Error("conta_indisponivel"), { status: 422 });
+          const rec = contaRecebedoraNaTx(tx, campaignId, { companyId: r.locadoraCompanyId, nome: "Conta da locadora" });
+          if (typeof rec === "string") throw Object.assign(new Error("conta_indisponivel"), { status: 422 });
+          cobrarNaTx(tx, campaignId, pag, rec, avariasExcedente, `${reqBase}:avaria`, "avaria_locacao", req.usuario!.id);
+        } catch {
+          avariasPendentes = avariasExcedente;
+        }
       }
-      // caução devolvida integral (avarias cobradas à parte)
-      if ((r.caucaoCents ?? 0) > 0) {
+      if (estorno > 0) {
         const pag = contaRecebedoraNaTx(tx, campaignId, { companyId: r.locadoraCompanyId, nome: "Conta da locadora" });
         if (typeof pag === "string") throwStatus("conta_recebedora_invalida", 422);
         const rec = contaCorrentePersonagemNaTx(tx, campaignId, r.locatarioCharacterId);
         if (typeof rec === "string") throwStatus("conta_ambigua", 409);
-        estornarNaTx(tx, campaignId, pag, rec, r.caucaoCents!, `${reqBase}:caucao`, "estorno_caucao", req.usuario!.id);
+        estornarNaTx(tx, campaignId, pag, rec, estorno, `${reqBase}:caucao`, "estorno_caucao", req.usuario!.id);
       }
+      const rd = (r.data ?? {}) as Record<string, unknown>;
       tx.update(vehicleRentals).set({
         status: "devolvida", updatedAt: new Date(),
+        data: { ...rd, ...(avariasPendentes > 0 ? { avarias_pendentes_cents: avariasPendentes } : {}) },
       }).where(eq(vehicleRentals.id, r.id)).run();
       // estadoRetirada/kmRetirada = baseline da RETIRADA (checkout) —
       // não sobrescreve. Devolução avaliada pelo gestor/mestre
@@ -735,15 +804,17 @@ vehicleRentalsRouter.post("/:id/devolver", requirePapel("mestre", "jogador"), as
         campaignId, atorId: req.usuario!.id, characterId: r.locatarioCharacterId,
         acao: "veiculo.locacao_devolvida", entidade: "vehicle_rental", entidadeId: r.id,
         antes: { status: "ativa" }, depois: { status: "devolvida", avariasCents: avarias,
+          avariasNaCaucao, avariasExcedente, estornoCents: estorno, avariasPendentes,
           kmRetirada: d.kmFinal ?? null, estadoAvaliado: podeAvaliar },
       });
       auditNaTx(tx, req.usuario!.id, campaignId, "veiculo.locacao_devolvida",
-        { rentalId: r.id, avariasCents: avarias, kmFinal: d.kmFinal ?? null,
-          estadoAvaliado: podeAvaliar, alegacaoEstado: !podeAvaliar && !!d.estadoFinal });
+        { rentalId: r.id, avariasCents: avarias, avariasPendentes, estornoCents: estorno,
+          kmFinal: d.kmFinal ?? null, estadoAvaliado: podeAvaliar,
+          alegacaoEstado: !podeAvaliar && !!d.estadoFinal });
       const [atual] = tx.select().from(vehicleRentals).where(eq(vehicleRentals.id, r.id)).all();
-      return { rental: atual, avarias };
+      return { rental: atual, avarias, avariasPendentes };
     });
-    res.json({ locacao: rentalJson(out.rental), avariasCents: out.avarias });
+    res.json({ locacao: rentalJson(out.rental), avariasCents: out.avarias, avariasPendentesCents: out.avariasPendentes });
   } catch (e) {
     const s = (e as { status?: number }).status;
     const msg = (e as Error).message;

@@ -449,6 +449,9 @@ export const vehicleRentals = sqliteTable("vehicle_rentals", {
   status: text("status").notNull().default("ativa"), // ativa|devolvida|cancelada
   kmRetirada: integer("km_retirada"),
   estadoRetirada: text("estado_retirada", { mode: "json" }),
+  // P2-6 TG #477: avarias_pendentes_cents + metadados da devolução
+  // quando a cobrança excede a caução e o locatário não tem conta.
+  data: text("data", { mode: "json" }).notNull().default({}),
   requestId: text("request_id"),
   payloadHash: text("payload_hash"),
   createdAt: createdAt(),

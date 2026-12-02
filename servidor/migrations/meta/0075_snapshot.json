@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e6cc7eab-d9af-4489-af01-0f301363e9f6",
+  "id": "3da4e705-12c9-4936-a772-55317e68c640",
   "prevId": "b867e422-2e5a-4cbe-915d-5b354a4c9ba5",
   "tables": {
     "admin_principal": {
@@ -12472,6 +12472,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "data": {
+          "name": "data",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
         },
         "request_id": {
           "name": "request_id",

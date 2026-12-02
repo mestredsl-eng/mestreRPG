@@ -11,6 +11,7 @@ CREATE TABLE `vehicle_rentals` (
 	`status` text DEFAULT 'ativa' NOT NULL,
 	`km_retirada` integer,
 	`estado_retirada` text,
+	`data` text DEFAULT '{}' NOT NULL,
 	`request_id` text,
 	`payload_hash` text,
 	`created_at` integer NOT NULL,
