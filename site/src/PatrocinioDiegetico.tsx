@@ -1,8 +1,8 @@
 /**
  * Marcas patrocinadoras do mundo da campanha.
  * Os ativos locais são reservas; as fotos oficiais são carregadas por HTTPS.
- * Marlboro fica fora da publicidade digital e pode existir apenas como
- * objeto/menção neutra no cenário, sem promoção.
+ * A marca de tabaco fica fora da publicidade digital e pode existir
+ * apenas como objeto/menção neutra no cenário, sem promoção.
  */
 const patrocinadores = [
   {
