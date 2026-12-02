@@ -17,6 +17,8 @@ import { carregarRegras } from "../lib/regras.js";
 import { gateInternetDoPersonagem } from "../lib/gate-internet.js";
 import { emitirCampanha, emitirComercioInternet } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
+import { lojaAbertaEmMundo, mundoAgoraCampanha } from "../lib/estoque-lojas.js";
+import { registrarEventoCivil } from "../lib/civil-organs.js";
 
 const db = getDb();
 // Dois mounts: gestão de lojas sob /api/campaigns/:campaignId/comercio e
@@ -148,6 +150,11 @@ const lojaSchema = z.object({
   category: z.string().max(60).optional(),
   location: z.string().max(200).optional(),
   description: z.string().max(2000).optional(),
+  // E1 (#286): horário comercial em tempo de mundo — persistido em
+  // shops.data.horario; formato canônico {dias_semana?: number[],
+  // janelas?: [[inicioMin,fimMin]]} (minutos do dia-mundo, janela
+  // pode cruzar meia-noite). Shape validado pelo parser na leitura.
+  horario: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 /** GET /api/campaigns/:campaignId/comercio/lojas?personagem=<id> — vitrine.
@@ -191,9 +198,13 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 comercioLojasRouter.post("/lojas", requirePapel("mestre"), async (req, res) => {
   const b = lojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  const { horario, ...campos } = b.data;
   const id = crypto.randomUUID();
   const agora = new Date();
-  await db.insert(shops).values({ id, campaignId: req.params.campaignId, ...b.data, createdAt: agora, updatedAt: agora });
+  await db.insert(shops).values({
+    id, campaignId: req.params.campaignId, ...campos, createdAt: agora, updatedAt: agora,
+    data: horario ? { horario } : {},
+  });
   await audit(req, "comercio.loja.criada", { shopId: id, name: b.data.name });
   emitirComercioInternet(req.params.campaignId as string, { shopId: id });
   res.status(201).json({ id });
@@ -204,7 +215,17 @@ comercioLojasRouter.patch("/lojas/:shopId", requirePapel("mestre", "jogador"), a
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = lojaSchema.partial().extend({ isOpen: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  await db.update(shops).set({ ...b.data, updatedAt: new Date() }).where(eq(shops.id, req.params.shopId));
+  const { horario, ...campos } = b.data;
+  const set: Record<string, unknown> = { ...campos, updatedAt: new Date() };
+  if (horario !== undefined) {
+    // E1: merge raso em data.horario — null remove o horário (volta a
+    // sempre-aberto); objeto substitui a configuração inteira.
+    const [atual] = await db.select({ data: shops.data }).from(shops).where(eq(shops.id, req.params.shopId)).limit(1);
+    const dataAtual = { ...((atual?.data ?? {}) as Record<string, unknown>) };
+    if (horario === null) delete dataAtual.horario; else dataAtual.horario = horario;
+    set.data = dataAtual;
+  }
+  await db.update(shops).set(set).where(eq(shops.id, req.params.shopId));
   await audit(req, "comercio.loja.atualizada", { shopId: req.params.shopId });
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
   res.json({ ok: true });
@@ -320,6 +341,9 @@ const ofertaSchema = z.object({
   currency: z.string().max(10).optional(),
   stockQty: z.number().int().nonnegative().nullable().optional(),
   itemTemplateId: z.string().min(1).optional(),
+  // E1 (#286): metadados da oferta — validade_mundo_ms (ms de mundo),
+  // perda_total (default true) e demais chaves livres do domínio.
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 
 comercioLojasRouter.post("/lojas/:shopId/ofertas", requirePapel("mestre", "jogador"), async (req, res) => {
@@ -359,7 +383,19 @@ comercioLojasRouter.patch("/lojas/:shopId/ofertas/:offerId", requirePapel("mestr
       res.status(400).json({ erro: "Template inexistente nesta campanha" }); return;
     }
   }
-  await db.update(shopOffers).set({ ...b.data, updatedAt: new Date() }).where(eq(shopOffers.id, of.id));
+  const { data: dataPatch, ...camposOferta } = b.data;
+  const setOferta: Record<string, unknown> = { ...camposOferta, updatedAt: new Date() };
+  if (dataPatch !== undefined) {
+    // E1: data do PATCH substitui o mapa, preservando a marca de
+    // sistema gravada pela varredura (perda_registrada_mundo_ms) —
+    // validade_mundo_ms/perda_total são campos do domínio e o PATCH
+    // pode sobrescrevê-los livremente.
+    const sistema = (of.data as Record<string, unknown> ?? {});
+    const preservado = sistema.perda_registrada_mundo_ms !== undefined
+      ? { perda_registrada_mundo_ms: sistema.perda_registrada_mundo_ms } : {};
+    setOferta.data = { ...preservado, ...dataPatch };
+  }
+  await db.update(shopOffers).set(setOferta).where(eq(shopOffers.id, of.id));
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
   res.json({ ok: true });
 });
@@ -372,11 +408,38 @@ const itemCompraSchema = z.object({
   expectedUnitCents: z.number().int().nonnegative().optional(),
 });
 
+/** E1 (#286, contrato TG 7337524946): gate de horário comercial em
+ *  tempo de mundo. `isOpen=false` é veto absoluto (checado antes);
+ *  `shops.data.horario` só pode ser furado por membro mestre com
+ *  forcarMestre+motivo — a exceção vira evento civil público
+ *  (loja.horario_excecao) na mesma resposta do checkout. */
+function gateHorarioComercial(
+  res: Response, loja: typeof shops.$inferSelect, campaignId: string,
+  ehMestre: boolean, userId: string, forcarMestre: boolean | undefined, motivo: string | undefined,
+): boolean {
+  if (lojaAbertaEmMundo(loja.data, mundoAgoraCampanha(campaignId))) return true;
+  const justificativa = motivo?.trim();
+  if (!ehMestre || forcarMestre !== true || !justificativa) {
+    res.status(409).json({ erro: "loja_fora_horario" });
+    return false;
+  }
+  const mundoMs = mundoAgoraCampanha(campaignId);
+  db.transaction((tx) => registrarEventoCivil(tx, {
+    campaignId, atorId: userId, acao: "loja.horario_excecao",
+    entidade: "shop", entidadeId: loja.id,
+    depois: { motivo: justificativa, mundoMs },
+  }));
+  return true;
+}
+
 const comprarSchema = z.object({
   shopId: z.string().min(1),
   accountId: z.string().min(1), // conta do comprador que paga
   items: z.array(itemCompraSchema).min(1).max(50),
   requestId: z.string().min(8).max(120),
+  // E1: exceção de horário — só mestre, motivo obrigatório.
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
 });
 
 /** POST /api/characters/:characterId/comercio/comprar — LOJA-A.
@@ -389,7 +452,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
     res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
     return;
   }
-  const { personagem } = acesso;
+  const { personagem, ehMestre } = acesso;
   const campaignId = personagem.campaignId;
   const b = comprarSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
@@ -418,6 +481,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
   const regras = await carregarRegras(campaignId);
   const agora = new Date();
@@ -613,6 +677,9 @@ const venderSchema = z.object({
   accountId: z.string().min(1), // conta do vendedor que recebe
   expectedUnitCents: z.number().int().nonnegative().optional(),
   requestId: z.string().min(8).max(120),
+  // E1: exceção de horário — só mestre, motivo obrigatório.
+  forcarMestre: z.boolean().optional(),
+  motivo: z.string().max(500).optional(),
 });
 
 /** POST /api/characters/:characterId/comercio/vender — LOJA-B: personagem vende
@@ -625,7 +692,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
     res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
     return;
   }
-  const { personagem } = acesso;
+  const { personagem, ehMestre } = acesso;
   const campaignId = personagem.campaignId;
   const b = venderSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
@@ -652,6 +719,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
   const regras = await carregarRegras(campaignId);
   const agora = new Date();
