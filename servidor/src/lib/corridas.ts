@@ -5,7 +5,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   campaigns, characters, companies, employments, financialAccounts,
-  memberships, rideRequests, worldPlaces,
+  memberships, rideRequests, vehicleRentals, vehicles, worldPlaces,
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
 
@@ -160,6 +160,31 @@ export function passageiroDoUsuarioNaTx(
   return rows.length === 1 ? rows[0].character : null;
 }
 
+/** Veículos autorizados do motorista-jogador (F9g-2, contrato TG
+ *  7360322246 §1-E3): próprio (`vehicles.characterId` = candidato —
+ *  cobre owner_type 'personagem' e legado NULL; empresa tem
+ *  characterId NULL → nunca entra) + locação vigente
+ *  (`vehicle_rentals` status='ativa', locatário = candidato,
+ *  fim_mundo_ms > agora_mundo). Veículo de terceiro fora do conjunto
+ *  → caller rejeita com 422 veiculo_nao_autorizado. */
+export function veiculosElegiveisMotoristaNaTx(
+  tx: Tx, campaignId: string, characterId: string, mundoMs: number,
+): Set<string> {
+  const ids = new Set<string>();
+  const proprios = tx.select({ id: vehicles.id }).from(vehicles)
+    .where(and(eq(vehicles.campaignId, campaignId), eq(vehicles.characterId, characterId))).all();
+  for (const v of proprios) ids.add(v.id);
+  const locados = tx.select({ vehicleId: vehicleRentals.vehicleId }).from(vehicleRentals)
+    .where(and(
+      eq(vehicleRentals.campaignId, campaignId),
+      eq(vehicleRentals.locatarioCharacterId, characterId),
+      eq(vehicleRentals.status, "ativa"),
+      sql`${vehicleRentals.fimMundoMs} > ${mundoMs}`,
+    )).all();
+  for (const r of locados) ids.add(r.vehicleId);
+  return ids;
+}
+
 /** Materialização temporal no hook do relógio (5º hook, mesma tx —
  *  contrato F9g-1):
  *  - `solicitada` com aceite_ate_mundo_ms vencido → `expirada`;
@@ -266,6 +291,13 @@ export function cobrarTarifaCorridaNaTx(
   const motorista = ride.motoristaCharacterId
     ? contaCorridaNaTx(tx, campaignId, ride.motoristaCharacterId)
     : "sem_conta";
+  // F9g-2 C1: motorista-jogador NUNCA pode ficar sem perna de crédito
+  // (contaCorridaNaTx cria on-demand — sem_conta aqui = motorista
+  // designado ausente, o que para jogador é falha dura, não skip).
+  const motoristaTipo = ((ride.data ?? {}) as Record<string, unknown>).motorista_tipo;
+  if (motorista === "sem_conta" && motoristaTipo === "jogador") {
+    throw Object.assign(new Error("motorista_sem_conta"), { status: 422 });
+  }
   if (typeof motorista === "string" && motorista !== "sem_conta") {
     throw Object.assign(new Error(motorista === "conta_ambigua" ? "motorista_conta_ambigua" : motorista), { status: 422 });
   }

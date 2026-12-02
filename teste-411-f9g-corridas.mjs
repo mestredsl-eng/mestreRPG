@@ -136,9 +136,10 @@ try {
   t("origem==destino → 422", r.status === 422, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
 
   sec("C — máquina de estados + aceite (mestre/NPC)");
-  // jogador NÃO-motorista não aceita (requirePapel mestre)
+  // F9g-2: jogador PODE aceitar da fila aberta, mas corrida com
+  // motorista já designado (NPC) → 409 corrida_designada
   r = await R("POST", `/corridas/${ride1}/aceitar`, { cookie: j1.cookie, body: {} });
-  t("jogador aceitar → 403", r.status === 403, `${r.status}`);
+  t("jogador aceitar designada → 409 corrida_designada", r.status === 409 && JSON.stringify(r.json).includes("corrida_designada"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   // P2 TG: motorista explícito fora da frota (NPC sem employment na
   // plataforma) → 422 motorista_fora_da_frota; corrida permanece solicitada
   r = await R("POST", `/corridas/${ride1}/aceitar`, { cookie: mestre, body: { motoristaCharacterId: npcForaId } });

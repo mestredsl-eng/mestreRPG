@@ -20,9 +20,9 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
-  cobrarTarifaCorridaNaTx, contaCorridaNaTx, contaPlataformaNaTx, taxaCancelamentoPassageiroNaTx,
+  campanhaDataNaTx, cobrarTarifaCorridaNaTx, contaCorridaNaTx, contaPlataformaNaTx, taxaCancelamentoPassageiroNaTx,
   motoristaNpcDisponivelNaTx, passageiroDoUsuarioNaTx, plataformaNaTx,
-  STATUS_CORRIDA_ATIVOS,
+  STATUS_CORRIDA_ATIVOS, veiculosElegiveisMotoristaNaTx,
   tarifaCentsNaTx, tarifaParamsNaTx, kmEstimadoNaTx,
 } from "../lib/corridas.js";
 
@@ -51,6 +51,9 @@ const createSchema = z.object({
 
 const aceitarSchema = z.object({
   motoristaCharacterId: z.string().trim().min(1).max(200).optional(),
+  // F9g-2: veículo próprio/locado — omisso só quando há exatamente 1
+  // elegível; múltiplos → 422 veiculo_ambiguo.
+  veiculoId: z.string().trim().min(1).max(200).optional(),
   requestId: requestIdCampo,
 }).strict();
 
@@ -133,6 +136,18 @@ function corridaDetalheJson(r: RideRow) {
     tarifaCents: r.tarifaCents, comissaoCents: r.comissaoCents,
     cancelamentoCents: r.cancelamentoCents,
     plataformaCompanyId: r.plataformaCompanyId,
+  };
+}
+
+/** Projeção da fila aberta (F9g-2 §2): pública + valores que o
+ *  motorista precisa para decidir (tarifa/comissão) + nomes dos
+ *  lugares — nunca ids de conta nem dados do passageiro. */
+function corridaOfertaJson(r: RideRow, nomes: Map<string, string>) {
+  return {
+    ...corridaPublicaJson(r),
+    tarifaCents: r.tarifaCents, comissaoCents: r.comissaoCents,
+    origemNome: nomes.get(r.origemPlaceId) ?? null,
+    destinoNome: nomes.get(r.destinoPlaceId) ?? null,
   };
 }
 
@@ -291,6 +306,31 @@ corridasRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
 corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
   const meus = personagensDoUsuarioNaTx(db, campaignId, req.usuario!.id);
+  // F9g-2 §2: fila aberta = solicitada SEM motorista designado
+  // (pool aberto) — visão de despacho para qualquer jogador; NÃO
+  // passa pelo filtro de envolvimento (a corrida é de outro passageiro).
+  const filaAbertas = req.query.fila === "abertas";
+  if (filaAbertas) {
+    const abertas = db.select().from(rideRequests)
+      .where(and(
+        eq(rideRequests.campaignId, campaignId),
+        eq(rideRequests.status, "solicitada"),
+        sql`${rideRequests.motoristaCharacterId} IS NULL`,
+      )).all();
+    const placeIds = [...new Set(abertas.flatMap((r) => [r.origemPlaceId, r.destinoPlaceId]))];
+    const nomes = new Map(
+      (placeIds.length
+        ? db.select({ id: worldPlaces.id, nome: worldPlaces.nome }).from(worldPlaces)
+            .where(and(eq(worldPlaces.campaignId, campaignId), inArray(worldPlaces.id, placeIds))).all()
+        : []
+      ).map((p) => [p.id, p.nome]),
+    );
+    return res.json({
+      corridas: abertas.map((r) => isMestre(req)
+        ? corridaDetalheJson(r)
+        : corridaOfertaJson(r, nomes)),
+    });
+  }
   const rows = db.select().from(rideRequests)
     .where(eq(rideRequests.campaignId, campaignId)).all()
     .filter((r) => isMestre(req) || meus.includes(r.passageiroCharacterId) ||
@@ -326,50 +366,121 @@ function transicaoOuErro(atual: string, proximo: string, papelOk: boolean, rideI
   void rideId;
 }
 
-// POST /:rideId/aceitar — mestre (F9g-1: motorista NPC é simulado
-// pelo mestre; jogador-motorista real chega na F9g-2).
-corridasRouter.post("/:rideId/aceitar", requirePapel("mestre"), async (req, res) => {
+// POST /:rideId/aceitar — mestre designa/executa NPC (F9g-1, inalterado)
+// ou jogador aceita da fila aberta como motorista (F9g-2, contrato TG
+// 7360322246): personagem próprio + veículo autorizado + habilitação.
+corridasRouter.post("/:rideId/aceitar", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
   const b = aceitarSchema.safeParse(req.body ?? {});
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
+  const mestre = isMestre(req);
+  const hash = d.requestId ? hashCorrida(req.membership!.id, { ...d }) : null;
   try {
     const out = db.transaction((tx) => {
       const ride = corridaNaTx(tx, campaignId, req.params.rideId);
-      transicaoOuErro(ride.status, "aceita", true, ride.id);
+      // Idempotência do aceite (F9g-2 §2): requestId+payloadHash por
+      // membership gravados em data.aceite — replay devolve a corrida,
+      // payload divergente → 409 (requestId da criação não se aplica).
+      if (d.requestId) {
+        const ace = ((ride.data ?? {}) as Record<string, unknown>).aceite as
+          { request_id?: string; payload_hash?: string } | undefined;
+        if (ace?.request_id === d.requestId) {
+          if (ace.payload_hash === hash) return { replay: true, ride };
+          fail(409, "request_divergente");
+        }
+      }
       const mundoMs = mundoAgoraNaTx(tx, campaignId);
-      if (ride.aceiteAteMundoMs != null && ride.aceiteAteMundoMs < mundoMs) fail(409, "janela_aceite_vencida");
-      // Motorista: explícito (NPC empregado da plataforma, sem corrida
-      // ativa — checado direto, não via "primeiro livre" que pode ser
-      // outro), o designado na criação, ou auto-designação do pool
-      // (corrida ficou 'solicitada' sem motorista = pool aberto).
-      let motoristaId = ride.motoristaCharacterId;
-      if (d.motoristaCharacterId) {
-        const ch = tx.select().from(characters)
-          .where(and(eq(characters.id, d.motoristaCharacterId), eq(characters.campaignId, campaignId))).get();
-        if (!ch || !ch.isNpc) fail(422, "motorista_invalido");
-        const empregado = tx.select({ id: employments.id }).from(employments)
-          .where(and(
-            eq(employments.campaignId, campaignId),
-            eq(employments.companyId, ride.plataformaCompanyId),
-            eq(employments.characterId, ch.id),
-            eq(employments.status, "ativo"),
-          )).limit(1).get();
-        if (!empregado) fail(422, "motorista_fora_da_frota");
+      let motoristaId: string;
+      let motoristaTipo: "npc" | "jogador";
+      let veiculoId: string | null = null;
+      let aceitoPor: string;
+      if (mestre) {
+        transicaoOuErro(ride.status, "aceita", true, ride.id);
+        if (ride.aceiteAteMundoMs != null && ride.aceiteAteMundoMs < mundoMs) fail(409, "janela_aceite_vencida");
+        // Motorista: explícito (NPC empregado da plataforma, sem corrida
+        // ativa — checado direto, não via "primeiro livre" que pode ser
+        // outro), o designado na criação, ou auto-designação do pool
+        // (corrida ficou 'solicitada' sem motorista = pool aberto).
+        let id = ride.motoristaCharacterId;
+        if (d.motoristaCharacterId) {
+          const ch = tx.select().from(characters)
+            .where(and(eq(characters.id, d.motoristaCharacterId), eq(characters.campaignId, campaignId))).get();
+          if (!ch || !ch.isNpc) fail(422, "motorista_invalido");
+          const empregado = tx.select({ id: employments.id }).from(employments)
+            .where(and(
+              eq(employments.campaignId, campaignId),
+              eq(employments.companyId, ride.plataformaCompanyId),
+              eq(employments.characterId, ch.id),
+              eq(employments.status, "ativo"),
+            )).limit(1).get();
+          if (!empregado) fail(422, "motorista_fora_da_frota");
+          const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
+            .where(and(
+              eq(rideRequests.campaignId, campaignId),
+              eq(rideRequests.motoristaCharacterId, ch.id),
+              inArray(rideRequests.status, [...STATUS_CORRIDA_ATIVOS]),
+              sql`${rideRequests.id} != ${ride.id}`,
+            )).limit(1).get();
+          if (ocupada) fail(409, "motorista_indisponivel");
+          id = ch.id;
+        }
+        if (!id) {
+          id = motoristaNpcDisponivelNaTx(tx, campaignId, ride.plataformaCompanyId, ride.id)?.id ?? null;
+        }
+        if (!id) fail(409, "sem_motorista_disponivel");
+        motoristaId = id;
+        motoristaTipo = "npc";
+        aceitoPor = "mestre";
+      } else {
+        // F9g-2 — motorista-jogador. Corrida já designada (NPC na
+        // criação ou aceite anterior) não entra na fila do jogador.
+        if (ride.motoristaCharacterId != null) fail(409, "corrida_designada");
+        transicaoOuErro(ride.status, "aceita", true, ride.id);
+        if (ride.aceiteAteMundoMs != null && ride.aceiteAteMundoMs < mundoMs) fail(409, "janela_aceite_vencida");
+        // Titularidade: motoristaCharacterId deve ser personagem do
+        // próprio requisitante (is_npc=false + membership ativo).
+        const motorista = passageiroDoUsuarioNaTx(tx, campaignId, req.usuario!.id, d.motoristaCharacterId);
+        if (!motorista) fail(422, "motorista_invalido");
+        // E1 anti-self-ride — jogador não aceita a própria corrida.
+        if (motorista.id === ride.passageiroCharacterId) fail(409, "self_corrida");
+        // E2 zero corrida ativa do candidato.
         const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
           .where(and(
             eq(rideRequests.campaignId, campaignId),
-            eq(rideRequests.motoristaCharacterId, ch.id),
+            eq(rideRequests.motoristaCharacterId, motorista.id),
             inArray(rideRequests.status, [...STATUS_CORRIDA_ATIVOS]),
             sql`${rideRequests.id} != ${ride.id}`,
           )).limit(1).get();
-        if (ocupada) fail(409, "motorista_indisponivel");
-        motoristaId = ch.id;
+        if (ocupada) fail(409, "motorista_ocupado");
+        // E3 veículo autorizado: próprio ou locação vigente; terceiro
+        // negado (ordem Dono). Sem veiculoId: 1 elegível → usa;
+        // >1 → veiculo_ambiguo; 0 → veiculo_ausente.
+        const elegiveis = veiculosElegiveisMotoristaNaTx(tx, campaignId, motorista.id, mundoMs);
+        if (d.veiculoId) {
+          if (!elegiveis.has(d.veiculoId)) fail(422, "veiculo_nao_autorizado");
+          veiculoId = d.veiculoId;
+        } else if (elegiveis.size === 1) {
+          veiculoId = [...elegiveis][0];
+        } else if (elegiveis.size > 1) {
+          fail(422, "veiculo_ambiguo");
+        } else {
+          fail(422, "veiculo_ausente");
+        }
+        // E4 habilitação — somente quando a campanha exige CNH
+        // (settings.regras.conducao_exigida); isenção = mestre marca
+        // habilitado:true via PATCH existente.
+        const settings = campanhaDataNaTx(tx, campaignId);
+        const regras = (settings.regras ?? {}) as Record<string, unknown>;
+        if (regras.conducao_exigida === true) {
+          const hab = ((motorista.data ?? {}) as Record<string, unknown>).habilitacao_conducao as
+            Record<string, unknown> | undefined;
+          if (hab?.habilitado !== true) fail(409, "habilitacao_exigida");
+        }
+        motoristaId = motorista.id;
+        motoristaTipo = "jogador";
+        aceitoPor = "jogador";
       }
-      if (!motoristaId) {
-        motoristaId = motoristaNpcDisponivelNaTx(tx, campaignId, ride.plataformaCompanyId, ride.id)?.id ?? null;
-      }
-      if (!motoristaId) fail(409, "sem_motorista_disponivel");
       // Aceite exige saldo do passageiro ≥ tarifa (verificação, não
       // hold — contrato §6). Resolve a conta determinística.
       const pagadora = contaCorridaNaTx(tx, campaignId, ride.passageiroCharacterId);
@@ -378,7 +489,10 @@ corridasRouter.post("/:rideId/aceitar", requirePapel("mestre"), async (req, res)
       const params = (ride.data as Record<string, unknown> | null)?.tarifa_params as { cancelamento_bp?: number } | undefined;
       const data = {
         ...((ride.data ?? {}) as Record<string, unknown>),
-        aceito_por: "mestre", aceite_mundo_ms: mundoMs,
+        aceito_por: aceitoPor, aceite_mundo_ms: mundoMs,
+        motorista_tipo: motoristaTipo,
+        ...(veiculoId ? { veiculo_id: veiculoId } : {}),
+        ...(d.requestId ? { aceite: { request_id: d.requestId, payload_hash: hash } } : {}),
         cancelamento_bp: params?.cancelamento_bp ?? 2000,
       };
       tx.update(rideRequests).set({
@@ -389,10 +503,13 @@ corridasRouter.post("/:rideId/aceitar", requirePapel("mestre"), async (req, res)
       eventoCorrida(tx, campaignId, "corrida.aceita", atual);
       auditNaTx(tx, req.usuario!.id, campaignId, "corrida.aceita", {
         rideId: ride.id, motoristaCharacterId: motoristaId,
+        motoristaTipo, veiculoId,
       });
-      return { ride: atual };
+      return { replay: false, ride: atual };
     });
-    res.json({ corrida: corridaDetalheJson(out.ride) });
+    res.json({
+      corrida: corridaDetalheJson(out.ride), ...(out.replay ? { replay: true } : {}),
+    });
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 404) return erro(res, 404, (e as Error).message);
