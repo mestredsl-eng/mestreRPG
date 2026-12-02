@@ -2326,3 +2326,37 @@ export const rideRequests = sqliteTable("ride_requests", {
   index("ride_requests_motorista_idx").on(t.motoristaCharacterId, t.status),
   index("ride_requests_passageiro_idx").on(t.campaignId, t.passageiroCharacterId),
 ]);
+
+// C-V2 (#411, contrato TG 7361594371): chamados de emergência —
+// socorro despachado por NPC empregado da empresa-operadora
+// (companies.data.app_emergencia), resolução materializada por ticks
+// do relógio (settings.regras.emergencia_tempo_resolucao, default 3).
+// place/character são refs FRACAS resolvidas NaTx (padrão F1/F9g);
+// valores monetários nunca vão ao evento civil público.
+export const emergencyCalls = sqliteTable("emergency_calls", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  placeId: text("place_id").notNull(), // ref fraca → world_places
+  characterId: text("character_id"), // ref fraca → characters (chamador; NULL no cancelamento de órfão)
+  // medica|incendio|seguranca|desastre
+  tipo: text("tipo").notNull(),
+  // aberto|despachado|em_campo|resolvido|cancelado
+  status: text("status").notNull().default("aberto"),
+  despachadoParaId: text("despachado_para_id"), // ref fraca → characters (NPC); NULL até despacho
+  despachadoParaTipo: text("despachado_para_tipo"), // 'npc'|'empresa' — reserva p/ despacho não-NPC
+  custoCents: integer("custo_cents"), // snapshot tarifário; NULL = sem custo configurado
+  cobrarCidadao: integer("cobrar_cidadao", { mode: "boolean" }).notNull().default(false),
+  descricao: text("descricao"),
+  abertoMundoMs: integer("aberto_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms"), // resolvido ou cancelado
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // ticks decorridos, custo_rateado_para, cobranca_pendente, etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("emergency_calls_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("emergency_calls_status_idx").on(t.campaignId, t.status),
+  index("emergency_calls_place_idx").on(t.campaignId, t.placeId),
+]);

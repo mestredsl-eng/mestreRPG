@@ -113,6 +113,12 @@ const CORRIDA_EVENTOS_PUBLICOS = new Set([
   "corrida.disputada", "corrida.expirada", "corrida.no_show",
   "corrida.resolvida",
 ]);
+/** C-V2 (#411): chamado de emergência é fato público do mundo —
+ *  'publica' por allowlist; verbo emergencia.* novo → 'restrita'. */
+const EMERGENCIA_EVENTOS_PUBLICOS = new Set([
+  "emergencia.chamado", "emergencia.despachado",
+  "emergencia.resolvido", "emergencia.cancelado",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -180,6 +186,11 @@ export function classificarEventoCivil(e: {
   // 'publica'; qualquer corrida.* futuro → 'restrita'.
   if (e.acao.startsWith("corrida.")) {
     return { statusCanonico: "confirmado", visibilidade: CORRIDA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-V2 emergências fail-closed: mesmos verbos do contrato são
+  // 'publica'; qualquer emergencia.* futuro → 'restrita'.
+  if (e.acao.startsWith("emergencia.")) {
+    return { statusCanonico: "confirmado", visibilidade: EMERGENCIA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

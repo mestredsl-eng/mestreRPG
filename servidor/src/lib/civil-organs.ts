@@ -76,7 +76,11 @@ export type AcaoEventoCivil =
   | "corrida.solicitada" | "corrida.aceita" | "corrida.a_caminho"
   | "corrida.iniciada" | "corrida.concluida" | "corrida.cancelada"
   | "corrida.disputada" | "corrida.expirada" | "corrida.no_show"
-  | "corrida.resolvida";
+  | "corrida.resolvida"
+  // C-V2 (#411, contrato TG 7361594371): chamado de emergência é fato
+  // público do mundo — DEPOIS sanitizado (sem descrição/custos).
+  | "emergencia.chamado" | "emergencia.despachado"
+  | "emergencia.resolvido" | "emergencia.cancelado";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -89,7 +93,7 @@ export function registrarEventoCivil(
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
-      | "vehicle" | "vehicle_rental" | "ride_request";
+      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

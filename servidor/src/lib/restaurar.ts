@@ -17,7 +17,7 @@ import {
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
   recipes, productionJobs,
-  placeTypes, bookings, territoryUtilities, rideRequests,
+  placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -505,6 +505,7 @@ type PropertyRequestRow = typeof propertyRequests.$inferSelect;
 type BookingRow = typeof bookings.$inferSelect;
 type TerritoryUtilityRow = typeof territoryUtilities.$inferSelect;
 type RideRequestRow = typeof rideRequests.$inferSelect;
+type EmergencyCallRow = typeof emergencyCalls.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -536,6 +537,10 @@ interface DominioCivilPreservado {
   // pendentes mesmo órfãs (mesmo critério resource_* de bookings);
   // motorista_character_id NULL-able vira NULL com warn.
   rideRequests: RideRequestRow[];
+  // C-V2 (#411): emergências — refs places/characters fracas;
+  // place_id NOT NULL fica pendente mesmo órfão; character_id e
+  // despachado_para_id NULL-able viram NULL com warn.
+  emergencyCalls: EmergencyCallRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -570,6 +575,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     bookings: tx.select().from(bookings).where(eq(bookings.campaignId, campaignId)).all(),
     territoryUtilities: tx.select().from(territoryUtilities).where(eq(territoryUtilities.campaignId, campaignId)).all(),
     rideRequests: tx.select().from(rideRequests).where(eq(rideRequests.campaignId, campaignId)).all(),
+    emergencyCalls: tx.select().from(emergencyCalls).where(eq(emergencyCalls.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -666,6 +672,10 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const rr of d.rideRequests) {
     if (rr.campaignId !== campaignId) falha("ride_requests.campaign_id", rr.campaignId);
   }
+  // C-V2: emergency_calls — só campaign_id é validável; refs fracas.
+  for (const ec of d.emergencyCalls) {
+    if (ec.campaignId !== campaignId) falha("emergency_calls.campaign_id", ec.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -737,7 +747,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
-    !d.rideRequests.length &&
+    !d.rideRequests.length && !d.emergencyCalls.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -897,6 +907,21 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${motoristasNulos} corrida(s) com motorista órfão — motorista_character_id anulado (campanha ${campaignId})`);
   }
   inserir(tx, rideRequests, ridesOk);
+
+  // C-V2 (#411): emergency_calls após ride_requests — chamador e
+  // despachado órfãos viram NULL com warn (mesmo critério do
+  // motorista); place_id NOT NULL é ref fraca preservada.
+  let chamadoresNulos = 0, despachosNulos = 0;
+  const emergenciasOk = d.emergencyCalls.map((ec) => {
+    let out = ec;
+    if (ec.characterId && !charsOk.has(ec.characterId)) { chamadoresNulos++; out = { ...out, characterId: null }; }
+    if (ec.despachadoParaId && !charsOk.has(ec.despachadoParaId)) { despachosNulos++; out = { ...out, despachadoParaId: null, despachadoParaTipo: null }; }
+    return out;
+  });
+  if (chamadoresNulos || despachosNulos) {
+    console.warn(`restore: ${chamadoresNulos} chamado(s) sem chamador e ${despachosNulos} sem despacho — refs anuladas (campanha ${campaignId})`);
+  }
+  inserir(tx, emergencyCalls, emergenciasOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1281,6 +1306,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // F1: reservas — filhas de financial_accounts/employments.
     limpar(bookings, eq(bookings.campaignId, campaignId));
     limpar(rideRequests, eq(rideRequests.campaignId, campaignId));
+    limpar(emergencyCalls, eq(emergencyCalls.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
