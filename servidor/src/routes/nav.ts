@@ -5,17 +5,18 @@
 // Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
-  characters, files, memberships, placeTypes, publicOrgans, shops, territories,
+  characters, files, memberships, placeTypes, publicOrgans, shops, territories, territoryUtilities,
   tests, travelRequests, vehicles, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { postUtilidadeStatus } from "./territorios.js";
 
 const db = getDb();
 export const navRouter = Router({ mergeParams: true });
@@ -52,6 +53,9 @@ const lugarCreateSchema = z.object({
 
 const lugarPatchSchema = lugarCreateSchema.partial().omit({ tipo: true }).extend({
   nome: z.string().min(1).max(200).optional(),
+  // I1: atalho de conveniência — `servicos` no topo grava em
+  // data.servicos (presença declarativa de utilidades do lugar).
+  servicos: z.union([z.record(z.string(), z.unknown()), z.array(z.string())]).optional(),
 });
 
 const deslocamentoSchema = z.object({
@@ -285,6 +289,76 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false)) });
 });
 
+// I1: alias literal do contrato — POST /utilities/:id/status (o
+// handler resolve o território pela própria linha da utilidade).
+navRouter.post("/utilities/:utilId/status", requirePapel("mestre", "jogador"), postUtilidadeStatus);
+
+/** GET /lugares/:id/servicos (I1 #286): composição declarada × status
+ *  de território. `data.servicos` do lugar declara os tipos; cada um
+ *  resolve pela cadeia de territórios (self → ancestrais) no registro
+ *  mais próximo COM linha; ausência total = 'inexistente' (fail-closed).
+ *  Leitura por qualquer membro — status de utilidade é fato público. */
+navRouter.get("/lugares/:id/servicos", requirePapel(...LEITURA), async (req, res) => {
+  const cid = campanhaId(req);
+  const lugar = await db.select().from(worldPlaces)
+    .where(and(eq(worldPlaces.id, req.params.id), eq(worldPlaces.campaignId, cid))).get();
+  if (!lugar) return erro(res, 404, "lugar_inexistente");
+  if (!isMestre(req) && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
+  const dados = (lugar.data ?? {}) as Record<string, unknown>;
+  // Presença declarativa: objeto {tipo:true} (contrato) OU array de
+  // tipos — ambos aceitos; chaves truthy declaram oferta do serviço.
+  const brutos = dados.servicos;
+  const declarados = new Set<string>();
+  if (Array.isArray(brutos)) {
+    for (const s of brutos) if (typeof s === "string") declarados.add(s);
+  } else if (brutos && typeof brutos === "object") {
+    for (const [k, v] of Object.entries(brutos as Record<string, unknown>)) {
+      if (v) declarados.add(k);
+    }
+  }
+  // Cadeia territorial: self → pai → ... (teto defensivo 50 níveis).
+  const cadeia: string[] = [];
+  let cursor: string | null = lugar.territoryId ?? null;
+  const visitados = new Set<string>();
+  while (cursor && !visitados.has(cursor) && cadeia.length < 50) {
+    visitados.add(cursor);
+    cadeia.push(cursor);
+    const t = await db.select({ parentId: territories.parentId }).from(territories)
+      .where(and(eq(territories.id, cursor), eq(territories.campaignId, cid))).get();
+    cursor = t?.parentId ?? null;
+  }
+  const utils = cadeia.length
+    ? await db.select().from(territoryUtilities)
+        .where(and(eq(territoryUtilities.campaignId, cid),
+          inArray(territoryUtilities.territoryId, cadeia)))
+        .all()
+    : [];
+  const porTerritorioTipo = new Map(utils.map((u) => [`${u.territoryId}|${u.tipo}`, u]));
+  // Objeto por tipo (contrato): ofertado = presença declarada do lugar;
+  // status_efetivo = registro territorial mais próximo COM linha —
+  // ausência total = 'inexistente' (fail-closed, nunca 'normal').
+  const TIPOS_SERVICO = ["energia", "agua", "esgoto", "residuos", "telecom", "iluminacao"];
+  const servicos: Record<string, unknown> = {};
+  for (const tipo of TIPOS_SERVICO) {
+    let resolvido: (typeof utils)[number] | undefined;
+    let origem: string | null = null;
+    for (const tid of cadeia) {
+      const u = porTerritorioTipo.get(`${tid}|${tipo}`);
+      if (u) { resolvido = u; origem = tid === lugar.territoryId ? "territorio" : "ancestral"; break; }
+    }
+    servicos[tipo] = resolvido
+      ? {
+          ofertado: declarados.has(tipo),
+          status_efetivo: resolvido.status,
+          origem, territoryId: resolvido.territoryId,
+          gerenciadoPor: resolvido.gerenciadoPor, cobrancaAtiva: resolvido.cobrancaAtiva,
+          motivo: resolvido.motivo, fimPrevistoMundoMs: resolvido.fimPrevistoMundoMs,
+        }
+      : { ofertado: declarados.has(tipo), status_efetivo: "inexistente", origem: null, territoryId: null };
+  }
+  res.json({ servicos });
+});
+
 navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
   const parsed = lugarPatchSchema.safeParse(req.body);
@@ -317,7 +391,9 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
       posY: b.posY !== undefined ? b.posY : atual.posY,
       mapaFileId: refs.mapaFileId,
       ...(b.placeTypeId !== undefined ? { placeTypeId: b.placeTypeId } : {}),
-      ...(b.data !== undefined ? { data: b.data } : {}),
+      ...(b.data !== undefined || b.servicos !== undefined
+        ? { data: { ...(atual.data ?? {}), ...(b.data ?? {}), ...(b.servicos !== undefined ? { servicos: b.servicos } : {}) } }
+        : {}),
       updatedAt: agora,
     }).where(eq(worldPlaces.id, atual.id)).run();
     registrarEventoCivil(tx, {

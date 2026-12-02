@@ -48,6 +48,10 @@ export type AcaoEventoCivil =
   // por natureza (cartório) — todos os 4 verbos na allowlist do
   // classificador; verbo novo cai fail-closed 'restrita'.
   | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
+  // I1 (#286, contrato-i1 + adjudicação): status de utilidade pública
+  // (interrupção/manutenção afeta todos) — motivo público vai em
+  // depois.motivo; motivo_restrito em depois.data (nunca projetado).
+  | "infraestrutura.utilidade_status"
   // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
   // perda de estoque por validade e exceção de horário — fatos
   // comerciais públicos por allowlist no classificador.
@@ -66,7 +70,7 @@ export function registrarEventoCivil(
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
-      | "shop" | "shop_offer" | "shop_order";
+      | "territory_utility" | "shop" | "shop_offer" | "shop_order";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
