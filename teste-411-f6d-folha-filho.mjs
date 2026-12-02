@@ -326,13 +326,14 @@ try {
   // G-P3-1: empregado com 2 contas pix → 409 conta_ambigua; 1 pix → paga
   {
     const obrF1 = temFolha()
-      ? q1("select id, amount_cents from payroll_obligations where campaign_id=? and company_id=? and employment_id=? and status='pendente' order by period_index limit 1", campId, empF, vincF1 ?? "")
+      ? q1("select id, amount_cents, character_id, employment_id from payroll_obligations where campaign_id=? and company_id=? and status='pendente' and employment_id is not null order by period_index limit 1", campId, empF)
       : null;
-    if (obrF1 && vincF1) {
+    if (obrF1) {
+      const charAlvo = obrF1.character_id;
       const idsPix = [crypto.randomUUID(), crypto.randomUUID()];
       { const db = abrirDb(BANCO); const ag = Date.now();
         for (const id of idsPix) db.prepare("insert into financial_accounts (id,company_id,character_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
-          .run(id, null, charF1, campId, "pix", `Pix F1 ${id.slice(0, 4)}`, "BRL", 0, "{}", ag, ag);
+          .run(id, null, charAlvo, campId, "pix", `Pix Amb ${id.slice(0, 4)}`, "BRL", 0, "{}", ag, ag);
         db.close(); }
       r = await R("POST", `/companies/${empF}/folha/pagar`, { cookie: j2.cookie, body: { obrigacaoIds: [obrF1.id], requestId: `f6d-amb-${crypto.randomUUID().slice(0, 8)}` } });
       t("[G4] 2 contas pix do empregado → 409 conta_ambigua", r.status === 409 && JSON.stringify(r.json).includes("conta_ambigua"), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
