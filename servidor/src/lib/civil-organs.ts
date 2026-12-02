@@ -47,7 +47,11 @@ export type AcaoEventoCivil =
   // P2 (#411, contrato TG 7333843506): registro imobiliário é público
   // por natureza (cartório) — todos os 4 verbos na allowlist do
   // classificador; verbo novo cai fail-closed 'restrita'.
-  | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar";
+  | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
+  // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+  // perda de estoque por validade e exceção de horário — fatos
+  // comerciais públicos por allowlist no classificador.
+  | "comercio.estoque_perdido" | "comercio.horario_excecao";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -58,7 +62,8 @@ export function registrarEventoCivil(
     characterId?: string | null;
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
-      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property";
+      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
+      | "shop" | "shop_offer" | "shop_order";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

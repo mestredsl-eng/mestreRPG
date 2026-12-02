@@ -72,6 +72,13 @@ const FISCAL_EVENTOS_PUBLICOS = new Set([
 const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
+/** E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+ *  eventos comerciais de loja — perda de estoque por validade e
+ *  exceção de horário (gestão justificada). Todo o resto de
+ *  comercio.* fica 'restrita' fail-closed. */
+const COMERCIO_EVENTOS_PUBLICOS = new Set([
+  "comercio.estoque_perdido", "comercio.horario_excecao",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -110,6 +117,12 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // E1 lojas fail-closed: perda de estoque e exceção de horário são
+  // fatos comerciais públicos; verbo comercio.* desconhecido →
+  // 'restrita'.
+  if (e.acao.startsWith("comercio.")) {
+    return { statusCanonico: "confirmado", visibilidade: COMERCIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
