@@ -5,11 +5,11 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
   campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions,
-  shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates,
+  shopManagers, shopOffers, shopOrders, shops, memberships, inventoryEntries, equipmentEntries, itemTemplates, employments,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
@@ -156,6 +156,9 @@ const lojaSchema = z.object({
   // janelas?: [[inicioMin,fimMin]]} (minutos do dia-mundo, janela
   // pode cruzar meia-noite). Shape validado pelo parser na leitura.
   horario: z.record(z.string(), z.unknown()).nullable().optional(),
+  // J1 (#286): modo de atendimento por NPC — persistido em
+  // shops.data.atendimento_npc; default 'desabilitado' (opt-in).
+  atendimentoNpc: z.enum(["habilitado", "somente_sem_jogador", "desabilitado"]).nullable().optional(),
 });
 
 /** GET /api/campaigns/:campaignId/comercio/lojas?personagem=<id> — vitrine.
@@ -204,12 +207,15 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 comercioLojasRouter.post("/lojas", requirePapel("mestre"), async (req, res) => {
   const b = lojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  const { horario, ...campos } = b.data;
+  const { horario, atendimentoNpc, ...campos } = b.data;
   const id = crypto.randomUUID();
   const agora = new Date();
+  const dataLoja: Record<string, unknown> = {};
+  if (horario) dataLoja.horario = horario;
+  if (atendimentoNpc) dataLoja.atendimento_npc = atendimentoNpc;
   await db.insert(shops).values({
     id, campaignId: req.params.campaignId, ...campos, createdAt: agora, updatedAt: agora,
-    data: horario ? { horario } : {},
+    data: dataLoja,
   });
   await audit(req, "comercio.loja.criada", { shopId: id, name: b.data.name });
   emitirComercioInternet(req.params.campaignId as string, { shopId: id });
@@ -221,14 +227,15 @@ comercioLojasRouter.patch("/lojas/:shopId", requirePapel("mestre", "jogador"), a
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = lojaSchema.partial().extend({ isOpen: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  const { horario, ...campos } = b.data;
+  const { horario, atendimentoNpc, ...campos } = b.data;
   const set: Record<string, unknown> = { ...campos, updatedAt: new Date() };
-  if (horario !== undefined) {
-    // E1: merge raso em data.horario — null remove o horário (volta a
-    // sempre-aberto); objeto substitui a configuração inteira.
+  if (horario !== undefined || atendimentoNpc !== undefined) {
+    // E1/J1: merge raso em data.* — null remove a chave (volta ao
+    // default); objeto/valor substitui a configuração inteira.
     const [atual] = await db.select({ data: shops.data }).from(shops).where(eq(shops.id, req.params.shopId)).limit(1);
     const dataAtual = { ...((atual?.data ?? {}) as Record<string, unknown>) };
-    if (horario === null) delete dataAtual.horario; else dataAtual.horario = horario;
+    if (horario === null) delete dataAtual.horario; else if (horario !== undefined) dataAtual.horario = horario;
+    if (atendimentoNpc === null) delete dataAtual.atendimento_npc; else if (atendimentoNpc !== undefined) dataAtual.atendimento_npc = atendimentoNpc;
     set.data = dataAtual;
   }
   await db.update(shops).set(set).where(eq(shops.id, req.params.shopId));
@@ -446,6 +453,9 @@ const comprarSchema = z.object({
   // E1: exceção de horário — só mestre, motivo obrigatório.
   forcarMestre: z.boolean().optional(),
   motivo: z.string().max(500).optional(),
+  // J1: escolha do comprador — 'npc' exige loja com atendimento_npc
+  // habilitado; atendente resolvido deterministicamente NaTx.
+  attendantKind: z.enum(["jogador", "npc"]).optional(),
 });
 
 /** POST /api/characters/:characterId/comercio/comprar — LOJA-A.
@@ -467,7 +477,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
-  const fp = fingerprint({ op: "comprar", buyer: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, items: b.data.items });
+  const fp = fingerprint({ op: "comprar", buyer: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, items: b.data.items, attendantKind: b.data.attendantKind ?? null });
   // Escopo idempotente aceito (#289): campanha + ator + direção + requestId.
   const userId = req.usuario!.id;
   const pedidoExistente = await db.select().from(shopOrders)
@@ -541,6 +551,31 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
         totalCents += of.priceCents * item.qty;
       }
 
+      // J1-b: resolução do atendente NPC — DENTRO da tx (TOCTOU:
+      // employment pode ser desligado entre a leitura e o commit).
+      // loja.data.atendimento_npc: desabilitado (default) rejeita;
+      // habilitado|somente_sem_jogador resolve o employment NPC ativo
+      // mais antigo da empresa dona da loja (membershipId NULL).
+      let attendantKind: string | null = b.data.attendantKind ?? null;
+      let attendantEmploymentId: string | null = null;
+      if (attendantKind === "npc") {
+        const modo = ((loja.data ?? {}) as Record<string, unknown>).atendimento_npc;
+        if (modo !== "habilitado" && modo !== "somente_sem_jogador") {
+          throw new ErroComercio(400, "atendente_npc_desabilitado");
+        }
+        if (!loja.companyId) throw new ErroComercio(409, "sem_atendente_npc");
+        const [npc] = tx.select().from(employments)
+          .where(and(
+            eq(employments.companyId, loja.companyId),
+            eq(employments.campaignId, campaignId),
+            eq(employments.status, "ativo"),
+            isNull(employments.membershipId),
+            isNull(employments.fim),
+          )).orderBy(asc(employments.inicio)).limit(1).all();
+        if (!npc) throw new ErroComercio(409, "sem_atendente_npc");
+        attendantEmploymentId = npc.id;
+      }
+
       // moeda: conta do comprador deve bater com a moeda da oferta/caixa
       const moedas = new Set([contaComprador.currency, caixa.currency]);
       if (moedas.size > 1) throw new ErroComercio(409, "moedas_divergentes");
@@ -606,10 +641,18 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
       tx.insert(shopOrders).values({
         id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
         createdBy: userId, direction: "compra",
-        buyerCharacterId: personagem.id, items: itensEntregues, totalCents, currency: contaComprador.currency,
+        buyerCharacterId: personagem.id, attendantKind, attendantEmploymentId,
+        items: itensEntregues, totalCents, currency: contaComprador.currency,
         status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "compra" }, createdAt: agora,
       }).run();
+      if (attendantKind === "npc" && attendantEmploymentId) {
+        registrarEventoCivil(tx, {
+          campaignId, acao: "comercio.pedido_atendido_npc",
+          entidade: "shop_order", entidadeId: orderId,
+          depois: { shopId: loja.id, attendantEmploymentId, totalCents },
+        });
+      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
