@@ -1,6 +1,6 @@
 // Testes do catálogo de fotografias e da associação visual de lugares.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   AMBIENTES_CAMPANHA,
   AMBIENTES_LUGARES,
@@ -14,8 +14,12 @@ const ids = catalogo.map((ambiente) => ambiente.id);
 assert.ok(catalogo.length >= 60, "catálogo deve manter pelo menos 60 ambientes");
 assert.equal(new Set(ids).size, ids.length, "IDs dos ambientes devem ser únicos");
 assert.ok(
-  catalogo.every((ambiente) => ambiente.imagem.startsWith("https://images.pexels.com/photos/")),
-  "todos os ambientes devem usar imagens HTTPS do CDN de fotos",
+  catalogo.every((ambiente) => ambiente.imagem.startsWith("/ambientes/")),
+  "todos os ambientes devem usar assets locais em /ambientes/ (sem hotlink)",
+);
+assert.ok(
+  catalogo.every((ambiente) => existsSync(new URL(`./site/public${ambiente.imagem}`, import.meta.url))),
+  "todo ambiente precisa ter o arquivo de imagem correspondente em site/public",
 );
 assert.ok(
   catalogo.every((ambiente) => Array.isArray(ambiente.tiposLugar) && ambiente.tiposLugar.length > 0),
