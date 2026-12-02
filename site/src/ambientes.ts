@@ -27,7 +27,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "Elina Volkova",
     pagina: "https://www.pexels.com/photo/fog-over-street-at-night-16154272/",
-    tiposLugar: ["rua","avenida","cidade"],
+    tiposLugar: ["rua", "avenida", "cidade", "quadra", "logradouro", "vias", "ponte", "iluminacao_publica", "iluminacao", "centro", "territorio", "bairro", "praca"],
   },
   {
     id: "beco-noturno",
@@ -54,7 +54,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 48%",
     autor: "Sonny Vermeer",
     pagina: "https://www.pexels.com/photo/abandoned-church-hall-20272755/",
-    tiposLugar: ["igreja","templo"],
+    tiposLugar: ["igreja", "templo", "centro_comunitario_religioso", "comunidade_religiosa"],
   },
   {
     id: "floresta-nevoa",
@@ -63,7 +63,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 55%",
     autor: "eberhard grossgasteiger",
     pagina: "https://www.pexels.com/photo/misty-forest-of-tall-evergreen-trees-in-fog-37127518/",
-    tiposLugar: ["floresta","parque","praca","pracinha","jardim_publico","camping","zona_rural"],
+    tiposLugar: ["floresta", "parque", "praca", "pracinha", "jardim_publico", "camping", "zona_rural", "pesqueiro", "area_de_lazer"],
   },
   {
     id: "catedral-noturna",
@@ -99,7 +99,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Juan Moccagatta",
     pagina: "https://www.pexels.com/photo/empty-hospital-corridor-with-medical-equipment-36595248/",
-    tiposLugar: ["hospital","clinica","saude","emergencia"]
+    tiposLugar: ["hospital", "clinica", "posto_de_saude", "saude", "emergencia", "laboratorio", "laboratorio_de_analises", "ambulancia", "base_samu", "unidade_de_resgate"]
   },
   {
     id: "bairro-aereo",
@@ -108,7 +108,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Max Grakov",
     pagina: "https://www.pexels.com/photo/aerial-view-of-residential-neighborhood-with-roads-33025687/",
-    tiposLugar: ["bairro","cidade","residencial","territorio"]
+    tiposLugar: ["bairro", "cidade", "residencial", "territorio", "quadra", "logradouro", "terreno", "terreno_urbano", "imovel_comercial", "condominio", "imovel"]
   },
   {
     id: "vizinhanca-aerea",
@@ -117,7 +117,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Pavel Danilyuk",
     pagina: "https://www.pexels.com/photo/aerial-shot-of-city-houses-and-buildings-7937310/",
-    tiposLugar: ["bairro","cidade","residencial","territorio"]
+    tiposLugar: ["bairro", "cidade", "residencial", "territorio", "quadra", "logradouro", "terreno", "terreno_urbano", "imovel_comercial", "condominio", "imovel"]
   },
   {
     id: "fabrica-antiga",
@@ -126,7 +126,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 48%",
     autor: "Robert Schwarz",
     pagina: "https://www.pexels.com/photo/interior-of-an-abandoned-industrial-facility-40819906/",
-    tiposLugar: ["fabrica","industria","instalacao","galpao"]
+    tiposLugar: ["fabrica", "industria", "instalacao", "galpao", "metalurgica", "textil", "industria_textil", "industria_alimenticia", "frigorifico", "madeireira", "industria_da_madeira", "usina", "mineracao", "extrativismo", "industria_quimica"]
   },
   {
     id: "galpao-abandonado",
@@ -135,7 +135,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Sergio Fdez",
     pagina: "https://www.pexels.com/photo/abandoned-industrial-warehouse-with-debris-35584369/",
-    tiposLugar: ["galpao","armazem","deposito","atacadista","centro_de_distribuicao","industria","instalacao","silo","cooperativa_agro","transportadora"]
+    tiposLugar: ["galpao", "armazem", "deposito", "atacadista", "centro_de_distribuicao", "industria", "instalacao", "silo", "cooperativa_agro", "transportadora", "estoque", "deposito_logistico", "centro_logistico"]
   },
   {
     id: "corredor-escola",
@@ -144,7 +144,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Caleb Oquendo",
     pagina: "https://www.pexels.com/photo/empty-school-corridor-with-shiny-floor-35758721/",
-    tiposLugar: ["escola","universidade","educacao"]
+    tiposLugar: ["escola", "universidade", "educacao", "creche", "centro_de_formacao", "centro_de_estudos", "centro_comunitario", "assistencia_social"]
   },
   {
     id: "quartel-bombeiros",
@@ -162,7 +162,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Jan van der Wolf",
     pagina: "https://www.pexels.com/photo/empty-underground-parking-garage-with-arrows-29601851/",
-    tiposLugar: ["garagem","estacionamento","edificio"]
+    tiposLugar: ["garagem", "estacionamento", "edificio", "locadora_de_veiculos", "estacionamento_publico", "garagem_publica"]
   },
   {
     id: "predio-residencial",
@@ -171,7 +171,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 40%",
     autor: "Emmanuel Codden",
     pagina: "https://www.pexels.com/photo/exterior-of-a-residential-block-in-city-2909671/",
-    tiposLugar: ["apartamento","moradia","residencial","bairro"]
+    tiposLugar: ["apartamento", "moradia", "residencial", "bairro", "edificio_residencial", "condominio", "imovel_residencial"]
   },
   {
     id: "tribunal-madeira",
@@ -180,7 +180,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Christian Wasserfallen",
     pagina: "https://www.pexels.com/photo/wooden-interior-of-a-courthouse-14766052/",
-    tiposLugar: ["justica","tribunal","forum","judiciario"]
+    tiposLugar: ["justica", "tribunal", "forum", "judiciario", "defensoria", "defensoria_publica", "cartorio", "registro_publico"]
   },
   {
     id: "camara-legislativa",
@@ -189,7 +189,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Héctor Berganza",
     pagina: "https://www.pexels.com/photo/historic-legislative-assembly-chamber-interior-32266769/",
-    tiposLugar: ["camara","legislativo","governo","orgaos_publicos","audiencia"]
+    tiposLugar: ["camara", "legislativo", "governo", "orgaos_publicos", "audiencia", "prefeitura", "orgao_municipal"]
   },
   {
     id: "estacao-metro",
@@ -198,7 +198,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Willian Santos",
     pagina: "https://www.pexels.com/photo/underground-hallway-of-subway-station-7443603/",
-    tiposLugar: ["metro","estacao","transporte_publico","mobilidade","terminal"]
+    tiposLugar: ["metro", "estacao", "transporte_publico", "mobilidade", "terminal", "onibus", "transporte_coletivo", "terminal_rodoviario"]
   },
   {
     id: "corredor-escuro",
@@ -207,7 +207,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Julio Agreda",
     pagina: "https://www.pexels.com/photo/a-dark-hallway-of-a-building-9358725/",
-    tiposLugar: ["corredor","edificio","predio_publico","instituicao"]
+    tiposLugar: ["corredor", "edificio", "predio_publico", "instituicao", "prisao", "presidio", "penitenciaria", "centro_de_detencao", "unidade_prisional"]
   },
   {
     id: "predio-abandonado-corredor",
@@ -226,7 +226,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Zak Mir",
     pagina: "https://www.pexels.com/photo/modern-police-station-in-iceland-with-clock-35429950/",
-    tiposLugar: ["policia","delegacia","seguranca_publica","orgao_publico","governo"]
+    tiposLugar: ["policia", "delegacia", "seguranca_publica", "orgao_publico", "governo", "unidade_policial"]
   },
   {
     id: "prefeitura-fachada",
@@ -235,7 +235,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Atypeek Dgn",
     pagina: "https://www.pexels.com/photo/city-hall-building-7486749/",
-    tiposLugar: ["prefeitura","governo_municipal","orgaos_publicos","governo","edificio_publico"]
+    tiposLugar: ["prefeitura", "governo_municipal", "orgaos_publicos", "governo", "edificio_publico", "orgao_municipal", "secretaria_municipal", "assistencia_social", "centro_comunitario"]
   },
   {
     id: "mercado-corredor",
@@ -244,7 +244,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Nothing Ahead",
     pagina: "https://www.pexels.com/photo/empty-hall-in-modern-supermarket-7451936/",
-    tiposLugar: ["mercado","supermercado","comercio","abastecimento","varejo"]
+    tiposLugar: ["mercado", "mercearia", "supermercado", "comercio", "abastecimento", "varejo", "acougue", "peixaria", "hortifruti", "loja_de_conveniencia", "feira", "feira_informal", "mercado_informal", "cooperativa_de_credito", "caixa", "servicos_de_pagamento"]
   },
   {
     id: "farmacia-interior-historico",
@@ -262,7 +262,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Yender Fonseca",
     pagina: "https://www.pexels.com/photo/urban-bus-station-at-dusk-with-modern-architecture-30164057/",
-    tiposLugar: ["onibus","terminal","transporte_publico","mobilidade","estacao"]
+    tiposLugar: ["onibus", "terminal", "transporte_publico", "mobilidade", "estacao", "terminal_rodoviario", "transporte_coletivo"]
   },
   {
     id: "correios-caixas-postais",
@@ -271,7 +271,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "David McElwee",
     pagina: "https://www.pexels.com/photo/room-with-lockers-12032762/",
-    tiposLugar: ["correios","agencia_postal","servico_postal","edificio_publico","atendimento"]
+    tiposLugar: ["correios", "agencia_postal", "servico_postal", "edificio_publico", "atendimento", "servico_de_entrega"]
 
   },
   {
@@ -281,7 +281,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Alec Adriano",
     pagina: "https://www.pexels.com/photo/modern-atm-machine-in-quiet-bank-lobby-36328523/",
-    tiposLugar: ["banco","agencia_bancaria","financeiro","caixa_eletronico","servicos_financeiros"]
+    tiposLugar: ["banco", "agencia_bancaria", "financeiro", "caixa_eletronico", "servicos_financeiros", "cooperativa_de_credito", "cooperativa_credito", "seguradora", "corretora", "servicos_pagamento"]
   },
   {
     id: "restaurante-mesas",
@@ -290,7 +290,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Jonathan Cooper",
     pagina: "https://www.pexels.com/photo/photo-of-a-dining-room-in-a-bar-12835289/",
-    tiposLugar: ["restaurante","bar","alimentacao","comercio","hospitalidade"]
+    tiposLugar: ["restaurante", "lanchonete", "cafeteria", "bar", "alimentacao", "comercio", "hospitalidade", "boteco", "cafe", "bistro"]
   },
   {
     id: "estacao-ferroviaria",
@@ -308,7 +308,7 @@ export const AMBIENTES_CAMPANHA: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Quang Nguyen Vinh",
     pagina: "https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/",
-    tiposLugar: ["hotel","hospedagem","pousada","hostel","camping","turismo","recepcao","comercio"]
+    tiposLugar: ["hotel", "hospedagem", "pousada", "hostel", "camping", "turismo", "recepcao", "comercio", "agencia_de_turismo"]
   },
   {
     id: "terminal-aeroporto",
@@ -352,7 +352,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "LJs Journey",
     pagina: "https://www.pexels.com/photo/gas-station-at-night-18686325/",
-    tiposLugar: ["posto","posto_de_combustivel","posto_de_gasolina","combustivel","gasolina","diesel","abastecimento","estacao_de_servico"],
+    tiposLugar: ["posto", "posto_de_combustivel", "posto_de_gasolina", "combustivel", "gasolina", "diesel", "abastecimento", "estacao_de_servico", "eletroposto"],
   },
   {
     id: "oficina-mecanica",
@@ -361,7 +361,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Jae Park",
     pagina: "https://www.pexels.com/photo/mechanics-at-a-car-garage-15489247/",
-    tiposLugar: ["oficina","oficina_mecanica","mecanica","autopecas","borracharia","centro_automotivo","reparacao_automotiva","garagem_mecanica","auto_center","guincho","lava_rapido","lavagem_automotiva","eletroposto","locadora_de_veiculos"],
+    tiposLugar: ["oficina", "oficina_mecanica", "mecanica", "autopecas", "borracharia", "centro_automotivo", "reparacao_automotiva", "garagem_mecanica", "auto_center", "guincho", "lava_rapido", "lavagem_automotiva", "eletroposto", "locadora_de_veiculos", "chaveiro", "grafica", "oficina_tecnica"],
   },
   {
     id: "fazenda-trator-gado",
@@ -370,7 +370,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Gönüldenbirkare",
     pagina: "https://www.pexels.com/photo/rustic-farm-scene-with-tractor-and-cow-in-field-37022189/",
-    tiposLugar: ["fazenda","sitio","chacara","agricultura","agropecuaria","producao_rural","zona_rural","propriedade_rural","curral","estabulo","haras"],
+    tiposLugar: ["fazenda", "sitio", "chacara", "ranch", "agricultura", "agropecuaria", "producao_rural", "zona_rural", "propriedade_rural", "curral", "estabulo", "haras", "criacao_animal", "granja", "laticinio", "pesqueiro", "cooperativa_agro", "consultoria_agronomica", "silo"],
   },
   {
     id: "motel-neon",
@@ -379,7 +379,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Bjorn Pierre",
     pagina: "https://www.pexels.com/photo/neon-motel-sign-glowing-at-night-35874862/",
-    tiposLugar: ["motel","motel_urbano","motel_de_estrada","hospedagem_transitoria","casa_prostituicao","casa_de_prostituicao","prostibulo","bordel","entretenimento_adulto"],
+    tiposLugar: ["motel", "motel_urbano", "motel_de_estrada", "hospedagem_transitoria", "casa_prostituicao", "casa_de_prostituicao", "prostibulo", "bordel", "entretenimento_adulto"],
   },
   {
     id: "bar-noturno",
@@ -388,7 +388,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Sindre Fs",
     pagina: "https://www.pexels.com/photo/bar-interior-during-nighttime-1398266/",
-    tiposLugar: ["bar","pub","boate","casa_noturna","clube_noturno","discoteca","nightclub","vida_noturna","casa_de_show","cabaré"],
+    tiposLugar: ["bar", "pub", "boteco", "boate", "casa_noturna", "clube_noturno", "discoteca", "nightclub", "vida_noturna", "casa_de_show", "cabaré", "clube", "centro_esportivo", "salao_de_eventos"],
   },
   {
     id: "cemiterio-arborizado",
@@ -397,7 +397,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "RDNE Stock project",
     pagina: "https://www.pexels.com/photo/a-gravestones-in-the-cemetery-6841112/",
-    tiposLugar: ["cemiterio","cemiterio_jardim","necropole","campo_santo"],
+    tiposLugar: ["cemiterio", "cemiterio_jardim", "necropole", "campo_santo", "funeraria", "velorio", "crematorio", "jazigo", "floricultura_funeraria", "servico_funerario"],
   },
   {
     id: "concessionaria-showroom",
@@ -424,7 +424,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Joaquin Reyes Ramos",
     pagina: "https://www.pexels.com/pt-br/foto/variedade-diversificada-de-ferramentas-de-hardware-exibidas-na-loja-38575493/",
-    tiposLugar: ["material_de_construcao","materiais_de_construcao","loja_de_material","loja_de_ferragens","ferragem","ferramentas","construcao","home_center","deposito_de_material"],
+    tiposLugar: ["material_de_construcao", "materiais_de_construcao", "loja_de_material", "loja_de_ferragens", "ferragem", "ferramentas", "construcao", "home_center", "deposito_de_material", "chaveiro", "grafica", "oficina_tecnica"],
   },
   {
     id: "loja-roupas-boutique",
@@ -460,7 +460,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Max Vakhtbovych",
     pagina: "https://www.pexels.com/photo/interior-of-modern-fitness-club-with-various-machines-and-equipment-7031705/",
-    tiposLugar: ["academia","academia_de_ginastica","fitness","musculacao","centro_fitness","centro_de_treinamento","crossfit","clube_esportivo"],
+    tiposLugar: ["academia", "academia_de_ginastica", "fitness", "musculacao", "centro_fitness", "centro_de_treinamento", "crossfit", "clube_esportivo", "clube", "centro_esportivo"],
   },
   {
     id: "obra-construcao-civil",
@@ -487,7 +487,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Simon R. Minshall",
     pagina: "https://www.pexels.com/photo/shipping-containers-at-port-dock-workers-prepare-for-loading-28438301/",
-    tiposLugar: ["porto","porto_maritimo","terminal_portuario","cais","doca","terminal_de_cargas","container","logistica_portuaria","importacao","exportacao"],
+    tiposLugar: ["porto", "porto_maritimo", "terminal_portuario", "cais", "doca", "terminal_de_cargas", "container", "logistica_portuaria", "importacao", "exportacao", "pesqueiro", "transportadora", "logistica"],
   },
   {
     id: "cinema-letreiro",
@@ -532,7 +532,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Ryan Pilato",
     pagina: "https://www.pexels.com/photo/modern-office-interior-8606292/",
-    tiposLugar: ["escritorio","escritorio_profissional","advocacia","contabilidade","consultoria","empresa","sede_de_empresa","imobiliaria","agencia_de_turismo","cartorio"],
+    tiposLugar: ["escritorio", "escritorio_profissional", "advocacia", "contabilidade", "consultoria", "empresa", "sede_de_empresa", "imobiliaria", "agencia_de_turismo", "cartorio", "corretora", "seguradora"],
   },
   {
     id: "estufa-producao-rural",
@@ -550,7 +550,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Pavel Danilyuk",
     pagina: "https://www.pexels.com/photo/a-group-of-people-sitting-at-a-gaming-table-7594358/",
-    tiposLugar: ["cassino","casino","casa_de_jogos","jogos_de_azar"],
+    tiposLugar: ["cassino", "casino", "casa_de_jogos", "jogos_de_azar"],
   },
   {
     id: "subestacao-energia",
@@ -559,7 +559,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Michael Pointner",
     pagina: "https://www.pexels.com/photo/high-voltage-transformers-at-austrian-power-plant-28912007/",
-    tiposLugar: ["subestacao","subestacao_eletrica","energia","usina","usina_eletrica","distribuidora_de_energia","transformador","rede_eletrica"],
+    tiposLugar: ["subestacao", "subestacao_eletrica", "energia", "usina", "usina_eletrica", "distribuidora_de_energia", "transformador", "rede_eletrica", "mina", "mineracao", "extrativismo", "infraestrutura_energia"],
   },
   {
     id: "clinica-veterinaria",
@@ -568,7 +568,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Gustavo Fring",
     pagina: "https://www.pexels.com/photo/cat-at-the-veterinarian-6816859/",
-    tiposLugar: ["veterinaria","clinica_veterinaria","hospital_veterinario","pet_shop","loja_agropecuaria","atendimento_animal"],
+    tiposLugar: ["veterinaria", "clinica_veterinaria", "hospital_veterinario", "pet_shop", "loja_agropecuaria", "atendimento_animal"],
   },
   {
     id: "estudio-radio-tv",
@@ -577,7 +577,7 @@ export const AMBIENTES_LUGARES: readonly AmbienteVisual[] = [
     posicao: "50% 50%",
     autor: "Isaiah Ekele",
     pagina: "https://www.pexels.com/photo/hand-on-a-broadcasting-mixer-14699396/",
-    tiposLugar: ["radio","radio_emissora","televisao","emissora_de_tv","estudio_de_radio","estudio_de_tv","radiodifusao","midia"],
+    tiposLugar: ["radio", "radio_emissora", "televisao", "emissora_de_tv", "estudio_de_radio", "estudio_de_tv", "radiodifusao", "midia", "telecom", "internet", "provedor_de_internet", "provedor_internet"],
   },
 ];
 
