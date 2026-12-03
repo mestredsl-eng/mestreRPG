@@ -52,13 +52,24 @@ try {
   const emp = (await E("POST", "/", { cookie: mestre, body: { name: "Comercio L2b" } })).json?.id;
   t("setup", !!terrId && !!orgId && !!emp, `t=${terrId}`);
 
+  sec("L2b-1. gate inerte sem lei / sem exigência");
+  // empresa em território SEM lei → operação livre
+  const empLivre = (await E("POST", "/", { cookie: mestre, body: { name: "Comercio Livre L2b" } })).json?.id;
+  {
+    const db = dbW();
+    db.prepare("update companies set data=json_set(coalesce(data,'{}'),'$.territory_id',?) where id=?").run(terrId, empLivre);
+    db.close();
+  }
+  const rLivre = (await assocLoja(empLivre)).r;
+  t("sem lei vigente → operação livre (gate inerte)", [200, 201].includes(rLivre.status), `${rLivre.status} ${JSON.stringify(rLivre.json).slice(0, 140)}`);
+
   // lei vigente 'licenca_exigencia' mapeando atividade 'comercio' no território
   // (shape do mapeamento pinado na implementação — data.atividades[])
   // shape do mapeamento tipoAtividade será pinado na implementação —
   // tenta licenca_exigencia; fallback lei genérica no território.
   let r = await R("POST", "/leis", { cookie: mestre, body: {
     tipo: "licenca_exigencia", numero: "L2b/1", ementa: "Exige licença p/ comércio",
-    texto: "Todo comércio exige licença municipal.", territory_id: terrId,
+    texto: "Todo comércio exige licença municipal.",
     requestId: "l2b-lei-1",
   } });
   if (![200, 201].includes(r.status)) {
@@ -69,17 +80,6 @@ try {
     } });
   }
   t("lei de exigência publicada → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
-
-  sec("L2b-1. gate inerte sem lei / sem exigência");
-  // empresa em território SEM lei → operação livre
-  const empLivre = (await E("POST", "/", { cookie: mestre, body: { name: "Comercio Livre L2b" } })).json?.id;
-  {
-    const db = dbW();
-    db.prepare("update companies set data=json_set(coalesce(data,'{}'),'$.territory_id',?) where id=?").run(terrId, empLivre);
-    db.close();
-  }
-  r = (await assocLoja(empLivre)).r;
-  t("sem lei vigente → operação livre (gate inerte)", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
   sec("L2b-2. gate ativo — sem licença → bloqueio");
   {

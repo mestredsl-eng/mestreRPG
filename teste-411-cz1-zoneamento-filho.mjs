@@ -46,9 +46,9 @@ try {
   t("setup", !!tZona && !!tLivre && !!place && !!char, `z=${tZona}`);
 
   sec("Z1-1. escrita do zoneamento — authz + validação zod");
-  r = await R("PATCH", `/territorios/${tZona}`, { cookie: j1.cookie, body: { data: { zoneamento: { zone_rules: [{ tipo: "uso", valor: "residencial", descricao: "só residencial" }] } } } });
+  r = await R("PATCH", `/territorios/${tZona}`, { cookie: j1.cookie, body: { data: { zoneamento: { zone_rules: [{ tipo: "uso", valor: "casa", descricao: "só casas" }] } } } });
   t("jogador edita zoneamento → 403", r.status === 403, `${r.status}`);
-  r = await R("PATCH", `/territorios/${tZona}`, { cookie: mestre, body: { data: { zoneamento: { zone_rules: [{ tipo: "uso", valor: "residencial", descricao: "só residencial" }] } } } });
+  r = await R("PATCH", `/territorios/${tZona}`, { cookie: mestre, body: { data: { zoneamento: { zone_rules: [{ tipo: "uso", valor: "casa", descricao: "só casas" }] } } } });
   t("mestre grava zoneamento válido → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   r = await R("PATCH", `/territorios/${tZona}`, { cookie: mestre, body: { data: { zoneamento: { zone_rules: [{ tipo: "invalido", valor: "x" }] } } } });
   t("zone_rule tipo fora do enum → 4xx", r.status >= 400, `${r.status}`);
@@ -61,7 +61,7 @@ try {
   r = await R("POST", "/properties", { cookie: mestre, body: { tipo: "comercial", territoryId: tZona, characterId: char } });
   t("imóvel incompatível c/ zoneamento → 422 zoneamento_invalido", r.status === 422 && JSON.stringify(r.json).includes("zoneamento_invalido"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
   r = await R("POST", "/properties", { cookie: mestre, body: { tipo: "casa", territoryId: tZona, characterId: char } });
-  t("imóvel compatível (uso residencial) → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  t("imóvel compatível (uso casa) → 2xx", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
   r = await R("POST", "/properties", { cookie: mestre, body: { tipo: "comercial", territoryId: tLivre, characterId: char } });
   t("território sem zoneamento → inerte", [200, 201].includes(r.status), `${r.status}`);
 
@@ -85,7 +85,7 @@ try {
       recipeId: recId, executorType: "personagem", executorId: char,
       localType: "world_place", localId: place,
     } });
-    // zoneamento 'uso=residencial' vs job industrial/comercial → conforme mapeamento da impl.
+    // zoneamento 'uso=casa' vs job (domain receita) → conforme mapeamento da impl.
     // Baseline: se zoneamento cobre 'producao'/'industria', espera bloqueio; senão passa.
     t("production_job respeita zoneamento (ou inerte se tipo não mapeado)", r.status < 500, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
   }
