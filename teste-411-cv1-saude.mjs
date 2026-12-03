@@ -168,6 +168,47 @@ try {
   const saldoEmp = sql1("select balance_cents from financial_accounts where id=?", contaEmpId)?.balance_cents;
   t("conta empresa creditada 3000", saldoEmp === 3000, `saldo=${saldoEmp}`);
 
+  sec("G. ponte emergência→prontuário (adjudicação TG 7362279760)");
+  // callBackfill: já resolvida (histórica) — place NÃO-saúde (praça)
+  // prova que origem='emergencia' basta p/ entrar no prontuário.
+  const callBack = crypto.randomUUID();
+  exec(`insert into emergency_calls (id,campaign_id,place_id,character_id,tipo,status,custo_cents,cobrar_cidadao,descricao,aberto_mundo_ms,fim_mundo_ms,request_id,payload_hash,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    callBack, campId, pracId, char1, "medica", "resolvido", 1500, 0, "urgência histórica", mundo0, mundo0 + 3600000, "cv1-em-back", null, "{}", agora, agora);
+  // callFutura: em_campo → resolve via hook do relógio na mesma tx
+  const callFut = crypto.randomUUID();
+  exec(`insert into emergency_calls (id,campaign_id,place_id,character_id,tipo,status,despachado_para_id,despachado_para_tipo,custo_cents,cobrar_cidadao,descricao,aberto_mundo_ms,fim_mundo_ms,request_id,payload_hash,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    callFut, campId, pracId, char1, "medica", "em_campo", char1, "npc", 1500, 0, "urgência futura", mundo0, null, "cv1-em-fut", null, JSON.stringify({ ticks: 0 }), agora, agora);
+  // callIncendio: resolvida não-médica → NÃO gera prontuário
+  const callInc = crypto.randomUUID();
+  exec(`insert into emergency_calls (id,campaign_id,place_id,character_id,tipo,status,custo_cents,cobrar_cidadao,descricao,aberto_mundo_ms,fim_mundo_ms,request_id,payload_hash,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    callInc, campId, pracId, char1, "incendio", "resolvido", 900, 0, "fogo", mundo0, mundo0 + 1800000, "cv1-em-inc", null, "{}", agora, agora);
+  // backfill lazy: GET /prontuario materializa sem avanço de relógio
+  r = await R("GET", `/saude/prontuario/${char1}`, { cookie: j1.cookie });
+  const origens = (r.json?.atendimentos ?? []).map((a) => a.saude?.origem);
+  t("prontuário contém origem=emergencia (backfill lazy)", r.status === 200 && origens.includes("emergencia"), `${r.status} origens=${origens}`);
+  const recBack = (r.json?.atendimentos ?? []).find((a) => a.saude?.origem === "emergencia" && a.saude?.tratamento === "urgência histórica");
+  t("registro da call histórica: concluido + origem=emergencia", !!recBack && recBack.saude?.status === "concluido" && recBack.saude?.origem === "emergencia", JSON.stringify(recBack?.saude ?? null).slice(0, 200));
+  t("sem registro p/ call incendio", !(r.json?.atendimentos ?? []).some((a) => a.saude?.tratamento === "fogo" && a.saude?.origem === "emergencia"));
+  // booking gerado: requestId determinístico + sigilo
+  const bkEmerg = sql1("select status, dados_restritos, dados from bookings where campaign_id=? and request_id=?", campId, `emergencia-prontuario:${callBack}`);
+  t("booking 'realizada' + dadosRestritos gerado", bkEmerg?.status === "realizada" && bkEmerg?.dados_restritos === 1, JSON.stringify(bkEmerg).slice(0, 160));
+  t("dados.saude carrega origem/ref_call_id", JSON.stringify(bkEmerg?.dados ?? "").includes("emergencia") && JSON.stringify(bkEmerg?.dados ?? "").includes(callBack));
+  // futura: resolve via hook (3 ticks) → prontuário na mesma tx
+  for (let i = 0; i < 3; i++) {
+    await R("POST", "/relogio/avancar", { cookie: mestre, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: `cv1-em-tick-${i}` } });
+  }
+  const callFutFim = sql1("select status from emergency_calls where id=?", callFut);
+  t("call futura resolvida pelo relógio", callFutFim?.status === "resolvido", callFutFim?.status);
+  const bkFut = sql1("select id from bookings where campaign_id=? and request_id=?", campId, `emergencia-prontuario:${callFut}`);
+  t("prontuário da call futura gerado na mesma tx", !!bkFut?.id, JSON.stringify(bkFut));
+  // idempotência: mais avanços não duplicam
+  await R("POST", "/relogio/avancar", { cookie: mestre, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "cv1-em-tick-9" } });
+  const nEmerg = sql("select count(*) c from bookings where campaign_id=? and request_id like 'emergencia-prontuario:%'", campId)[0].c;
+  t("idempotente: exatamente 2 registros (back+fut)", nEmerg === 2, `n=${nEmerg}`);
+  // sigilo mantido: terceiro não vê o prontuário
+  r = await R("GET", `/saude/prontuario/${char1}`, { cookie: j3.cookie });
+  t("terceiro → 403 no prontuário c/ registros emergência", r.status === 403, `${r.status}`);
+
   console.log(`\n==== ${pass} ok / ${fail} falhas ====`);
 } finally {
   if (proc) await encerrarServidor(proc);
