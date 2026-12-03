@@ -81,6 +81,12 @@ try {
   const novaCorrida = (body, cookie) => R("POST", "/corridas", { cookie: cookie ?? j1.cookie, body });
   const aceita = (rideId, body, cookie) => R("POST", `/corridas/${rideId}/aceitar`, { cookie: cookie ?? j2.cookie, body: body ?? {} });
   t("setup completo", !!charP && !!charM && !!empPlatId && !!vProprio, `plat=${empPlatId}`);
+  // F9g-3c: motorista-jogador exige modo_motorista (default OFF) —
+  // liga a presença do charM para os aceites/fila desta suíte.
+  {
+    const pr = await R("POST", "/corridas/presenca", { cookie: j2.cookie, body: { character_id: charM, modo_motorista: true } });
+    if (pr.status !== 200) { t("presenca modo_motorista", false, `${pr.status} ${JSON.stringify(pr.json).slice(0,120)}`); }
+  }
 
   sec("A — fila aberta (despacho)");
   // cria corrida SEM motorista designado: pool NPC vazio → fica aberta
