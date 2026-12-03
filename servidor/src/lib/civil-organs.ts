@@ -112,7 +112,11 @@ export type AcaoEventoCivil =
   | "seguranca.incidente" | "seguranca.resolucao"
   // C-DC1 (#411, contratos-iii): desastre/verba de emergência são
   // fatos públicos do mundo — DEPOIS sanitizado (sem custos).
-  | "defesa.incidente" | "defesa.verba" | "defesa.resposta";
+  | "defesa.incidente" | "defesa.verba" | "defesa.resposta"
+  // C-T2 (#411, contratos-iii): transporte público/carga — fatos
+  // públicos do mundo (rota criada, frete mudou de status), DEPOIS
+  // sanitizado sem valores monetários.
+  | "transporte.rota" | "transporte.frete" | "transporte.entregue";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -126,7 +130,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
