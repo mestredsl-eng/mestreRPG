@@ -110,6 +110,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         } else {
           setPlataforma(null); setDetalheEmpresa(null);
         }
+        const fila = await api.corridasAbertas(campaignId);
+        setAbertas(fila.corridas);
       }
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
@@ -169,8 +171,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   };
 
   const aceitar = (rideId: string) => executar(() => api.corridaAceitar(campaignId, rideId, {
-    motoristaCharacterId: personagemMotorista,
-    ...(veiculoId ? { veiculoId } : {}),
+    ...(souMestre ? {} : { motoristaCharacterId: personagemMotorista, ...(veiculoId ? { veiculoId } : {}) }),
     requestId: crypto.randomUUID(),
   }));
   const acaminho = (rideId: string) => executar(() => api.corridaACaminho(campaignId, rideId));
@@ -194,6 +195,20 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       await carregar();
     } catch (e) {
       setErroConfig(e instanceof Error ? e.message : "Não foi possível configurar a plataforma.");
+    } finally { setOcupado(false); }
+  };
+
+  const criarContaOperacional = async () => {
+    if (!plataforma) return;
+    setOcupado(true); setErroConfig(null);
+    try {
+      await api.empresaContaCriar(campaignId, plataforma.id, {
+        type: "corrente", name: nomeContaPlataforma.trim() || "Conta operacional Uber",
+        balanceReais: 0, currency: "BRL",
+      });
+      await carregar();
+    } catch (e) {
+      setErroConfig(e instanceof Error ? e.message : "Não foi possível criar a conta operacional.");
     } finally { setOcupado(false); }
   };
 
@@ -229,7 +244,18 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               </section>
             )}
             {souMestre && plataformaDetectada.length === 1 && (
-              <p className="meta">Plataforma: {plataforma?.name} · Contas cadastradas: {detalheEmpresa?.contas.length ?? "verificando"} (o motor exige exatamente uma).</p>
+              <div>
+                <p className="meta">Plataforma: {plataforma?.name} · Contas cadastradas: {detalheEmpresa?.contas.length ?? "verificando"} (o motor exige exatamente uma).</p>
+                {detalheEmpresa?.contas.length === 0 && (
+                  <div className="linha">
+                    <label>Nome da conta operacional<input value={nomeContaPlataforma} onChange={(e) => setNomeContaPlataforma(e.target.value)} maxLength={120} /></label>
+                    <button type="button" onClick={() => void criarContaOperacional()} disabled={ocupado}>Criar conta operacional</button>
+                  </div>
+                )}
+                {!!detalheEmpresa && detalheEmpresa.contas.length > 1 && (
+                  <p className="erro">A empresa tem mais de uma conta. O motor exige exatamente uma conta operacional; remova/regularize as duplicadas na gestão financeira antes de iniciar corridas.</p>
+                )}
+              </div>
             )}
             {!temCoordenadas && <p className="erro">Cadastre pelo menos dois lugares com posição X/Y na aba Lugares antes de solicitar uma corrida.</p>}
             <div className="abas" role="tablist" aria-label="Fluxo Uber">
@@ -275,6 +301,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                 {["solicitada", "aceita", "a_caminho"].includes(r.status) && r.passageiroCharacterId === personagemPassageiro && (
                   <button type="button" className="secundario" onClick={() => void cancelar(r.id)} disabled={ocupado}>Cancelar corrida</button>
                 )}
+                {souMestre && r.status === "solicitada" && (
+                  <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado}>Aceitar e despachar motorista NPC</button>
+                )}
+                {souMestre && r.status === "aceita" && <button type="button" onClick={() => void acaminho(r.id)} disabled={ocupado}>Motorista a caminho</button>}
+                {souMestre && r.status === "a_caminho" && <button type="button" onClick={() => void iniciar(r.id)} disabled={ocupado}>Confirmar embarque e iniciar</button>}
+                {souMestre && r.status === "em_andamento" && <button type="button" onClick={() => void concluir(r.id)} disabled={ocupado}>Concluir e cobrar corrida</button>}
               </article>
             ))}
           </section>
@@ -284,6 +316,21 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       {!carregando && aba === "motorista" && (
         <>
           <section className="cartao">
+            {souMestre ? (
+              <>
+                <h3>Fila de chamadas para despacho</h3>
+                <p className="meta">O Mestre pode aceitar uma chamada e atribuir automaticamente um motorista NPC empregado na plataforma de transporte.</p>
+                <button type="button" className="secundario" onClick={() => void carregarOfertas()} disabled={ocupado}>Atualizar chamadas abertas</button>
+                {abertas.length === 0 ? <p className="meta">Nenhuma chamada aberta sem motorista.</p> : abertas.map((r) => (
+                  <article className="corrida-card" key={r.id}>
+                    <strong>{dinheiro(r.tarifaCents)} · {r.distanciaKm.toFixed(1)} km</strong>
+                    <p>{r.origemNome ?? lugares.find((l) => l.id === r.origemPlaceId)?.nome ?? "Origem"} → {r.destinoNome ?? lugares.find((l) => l.id === r.destinoPlaceId)?.nome ?? "Destino"}</p>
+                    <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado}>Aceitar e despachar motorista NPC</button>
+                  </article>
+                ))}
+              </>
+            ) : (
+              <>
             <h3>Entrar como motorista</h3>
             <label>Personagem motorista
               <select value={personagemMotorista} onChange={(e) => setPersonagemMotorista(e.target.value)}>
@@ -313,8 +360,10 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                 ))}
               </>
             )}
+              </>
+            )}
           </section>
-          {corridas.filter((r) => r.motoristaCharacterId === personagemMotorista && ["aceita", "a_caminho", "em_andamento"].includes(r.status)).map((r) => (
+          {!souMestre && corridas.filter((r) => r.motoristaCharacterId === personagemMotorista && ["aceita", "a_caminho", "em_andamento"].includes(r.status)).map((r) => (
             <section className="cartao" key={r.id}>
               <h3>Corrida em serviço</h3>
               <strong>{STATUS[r.status] ?? r.status}</strong>
