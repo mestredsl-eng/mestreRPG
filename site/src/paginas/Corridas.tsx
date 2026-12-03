@@ -86,7 +86,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     typeof l.posX === "number" && typeof l.posY === "number" && !l.arquivado
   ), [lugares]);
   const nomesLugar = useMemo(() => mapaNomes(lugares), [lugares]);
-  const plataformaDetectada = useMemo(() => empresas.filter((e) => (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
+  const plataformaDetectada = useMemo(() => empresas.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
 
   const carregar = useCallback(async () => {
     setErro(null); setCarregando(true);
@@ -127,12 +127,27 @@ export default function Corridas({ campaignId, souMestre }: Props) {
 
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => {
-    if (!personagemMotorista) { setVeiculos([]); return; }
+    if (!personagemMotorista || souMestre) {
+      setVeiculos([]);
+      if (souMestre) setModoMotorista(false);
+      return;
+    }
     let vivo = true;
-    api.listarVeiculos(personagemMotorista).then((r) => { if (vivo) setVeiculos(r.veiculos); })
-      .catch(() => { if (vivo) setVeiculos([]); });
+    setModoMotorista(false);
+    Promise.all([
+      api.listarVeiculos(personagemMotorista),
+      api.corridaModoMotoristaObter(campaignId, personagemMotorista),
+    ]).then(([v, p]) => {
+      if (!vivo) return;
+      setVeiculos(v.veiculos);
+      setModoMotorista(p.modo_motorista);
+    }).catch(() => {
+      if (!vivo) return;
+      setVeiculos([]);
+      setModoMotorista(false);
+    });
     return () => { vivo = false; };
-  }, [personagemMotorista]);
+  }, [campaignId, personagemMotorista, souMestre]);
 
   const atualizar = async () => {
     setOcupado(true);
