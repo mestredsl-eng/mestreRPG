@@ -14,6 +14,7 @@ import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
+import { materializarLicencasNaTx } from "../lib/licencas.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -295,6 +296,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: call.id, antes: null,
           depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
         }));
+      // C-L2 (#411): licenças aprovadas com validade vencida →
+      // 'vencida' (derivado, sem evento — V1 não bloqueia operação).
+      materializarLicencasNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).

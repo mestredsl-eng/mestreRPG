@@ -89,7 +89,12 @@ export type AcaoEventoCivil =
   // publicação do diário são fatos públicos do mundo — DEPOIS
   // sanitizado (sem texto integral sensível).
   | "legislacao.proposta" | "legislacao.promulgada" | "legislacao.revogada"
-  | "diario.publicado";
+  | "diario.publicado"
+  // C-L2 (#411, contrato TG 7361605249): ciclo da licença é fato
+  // público do mundo — publicado no diário oficial; DEPOIS
+  // sanitizado (sem dados internos da empresa).
+  | "licenca.pedida" | "licenca.aprovada" | "licenca.negada"
+  | "licenca.revogada";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -103,7 +108,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue";
+      | "law" | "gazette_issue" | "company_license";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
