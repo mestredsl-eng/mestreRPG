@@ -70,12 +70,72 @@ A licença da foto não concede automaticamente direitos sobre marcas, logotipos
 | `hotel-recepcao` | Referência visual: recepção e saguão de hotel | Quang Nguyen Vinh | https://www.pexels.com/photo/reception-desk-in-hotel-lobby-14025913/ |
 | `terminal-aeroporto` | Referência visual: terminal aeroportuário | David Gan | https://www.pexels.com/photo/serene-view-of-airport-terminal-interior-36376791/ |
 
+## Sexta leva — lugares cotidianos essenciais
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `casa-residencial-sao-paulo` | Referência visual: casa urbana brasileira | Emanuel Pedro | https://www.pexels.com/photo/charming-urban-residential-facade-in-sao-paulo-34105082/ |
+| `apartamentos-rua-moderna` | Referência visual: apartamentos e condomínio | Mahmoud Zakariya | https://www.pexels.com/photo/modern-residential-street-with-apartment-buildings-34819643/ |
+| `posto-combustivel-noite` | Referência visual: posto de combustível sem marca identificável | LJs Journey | https://www.pexels.com/photo/gas-station-at-night-18686325/ |
+| `oficina-mecanica` | Referência visual: oficina e manutenção automotiva | Jae Park | https://www.pexels.com/photo/mechanics-at-a-car-garage-15489247/ |
+| `fazenda-trator-gado` | Referência visual: fazenda, maquinário e criação | Gönüldenbirkare | https://www.pexels.com/photo/rustic-farm-scene-with-tractor-and-cow-in-field-37022189/ |
+| `motel-neon` | Referência visual: motel e hospedagem transitória | Bjorn Pierre | https://www.pexels.com/photo/neon-motel-sign-glowing-at-night-35874862/ |
+| `bar-noturno` | Referência visual: bar, pub e vida noturna | Sindre Fs | https://www.pexels.com/photo/bar-interior-during-nighttime-1398266/ |
+| `cemiterio-arborizado` | Referência visual: cemitério | RDNE Stock project | https://www.pexels.com/photo/a-gravestones-in-the-cemetery-6841112/ |
+| `concessionaria-showroom` | Referência visual: concessionária e showroom de veículos | Vitaly Gariev | https://www.pexels.com/photo/car-dealership-interaction-inside-modern-showroom-40895099/ |
+
+## Sétima leva — comércio, cultura, esporte e infraestrutura
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `padaria-artesanal` | Referência visual: padaria e confeitaria | merve emre | https://www.pexels.com/photo/woman-working-in-bakery-14220308/ |
+| `loja-materiais-construcao` | Referência visual: loja de ferramentas e ferragens | Joaquin Reyes Ramos | https://www.pexels.com/pt-br/foto/variedade-diversificada-de-ferramentas-de-hardware-exibidas-na-loja-38575493/ |
+| `loja-roupas-boutique` | Referência visual: loja de roupas e boutique | Noora | https://www.pexels.com/photo/interior-of-a-clothing-store-26292713/ |
+| `shopping-mall-interior` | Referência visual: shopping center e galeria comercial | Arunodhai V | https://www.pexels.com/photo/a-shopping-stores-inside-the-mall-11412766/ |
+| `estadio-futebol` | Referência visual: estádio e arena esportiva | Luiz Souza | https://www.pexels.com/photo/a-soccer-stadium-with-empty-seats-and-a-green-field-28034625/ |
+| `academia-fitness` | Referência visual: academia e centro fitness | Max Vakhtbovych | https://www.pexels.com/photo/interior-of-modern-fitness-club-with-various-machines-and-equipment-7031705/ |
+| `obra-construcao-civil` | Referência visual: obra e construção civil | Nguyễn Trường An Official | https://www.pexels.com/photo/aerial-view-of-construction-site-with-cranes-38930448/ |
+| `biblioteca-publica` | Referência visual: biblioteca e arquivo | cottonbro studio | https://www.pexels.com/photo/white-wooden-shelf-with-books-6334916/ |
+| `porto-carga-containers` | Referência visual: porto, cais e terminal de cargas | Simon R. Minshall | https://www.pexels.com/photo/shipping-containers-at-port-dock-workers-prepare-for-loading-28438301/ |
+
+## Oitava leva — serviços pessoais, cultura e utilidades
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `cinema-letreiro` | Referência visual: cinema e exibição | Darya Sannikova | https://www.pexels.com/photo/movie-title-2927607/ |
+| `teatro-auditorio` | Referência visual: teatro, auditório e eventos | Miff Ibra | https://www.pexels.com/photo/modern-theater-interior-with-seating-and-stage-32704160/ |
+| `barbearia-salao` | Referência visual: barbearia e salão de beleza | Pavel Danilyuk | https://www.pexels.com/photo/the-interior-of-a-barber-shop-7518728/ |
+| `lavanderia-self-service` | Referência visual: lavanderia | Joaquin Carfagna | https://www.pexels.com/photo/interior-of-laundromat-16674237/ |
+| `escritorio-profissional` | Referência visual: escritório e serviços profissionais | Ryan Pilato | https://www.pexels.com/photo/modern-office-interior-8606292/ |
+| `estufa-producao-rural` | Referência visual: estufa, plantação e horticultura | Jonathan Borba | https://www.pexels.com/photo/interior-of-a-vegetable-greenhouse-15876332/ |
+| `casino-sala-jogos` | Referência visual: salão de jogos e cassino contextual | Pavel Danilyuk | https://www.pexels.com/photo/a-group-of-people-sitting-at-a-gaming-table-7594358/ |
+| `subestacao-energia` | Referência visual: energia e subestação | Michael Pointner | https://www.pexels.com/photo/high-voltage-transformers-at-austrian-power-plant-28912007/ |
+| `clinica-veterinaria` | Referência visual: clínica veterinária | Gustavo Fring | https://www.pexels.com/photo/cat-at-the-veterinarian-6816859/ |
+| `estudio-radio-tv` | Referência visual: rádio, televisão e radiodifusão | Isaiah Ekele | https://www.pexels.com/photo/hand-on-a-broadcasting-mixer-14699396/ |
+
+## Nona leva — interiores e conectividade
+
+| Arquivo lógico | Uso/tema | Fotógrafo | Origem |
+|---|---|---|---|
+| `apartamento-interior` | Referência visual: ambiente interno residencial | Max Vakhtbovych | https://www.pexels.com/photo/interior-of-modern-apartment-living-room-6588599/ |
+| `loja-informatica` | Referência visual: loja de informática, computadores e eletrônicos | Andrei L | https://www.pexels.com/photo/modern-computer-store-interior-with-desks-31145467/ |
+| `torre-telecomunicacoes` | Referência visual: antenas e telefonia móvel | Ahsanjaya | https://www.pexels.com/photo/a-cell-tower-8719572/ |
+
+## Marcas e objetos do universo diegético
+
+- **Coca-Cola:** foto de garrafa Original Taste servida pelo domínio oficial da marca: https://www.coca-cola.com/content/dam/onexp/ch/fr/brands/coca-cola/new-packshots-december-2024/transparent_background_cco_pet.png
+- **Red Bull:** foto de lata Energy Drink servida pelo domínio oficial da marca: https://www.redbull.com/energydrink/v1/resources/storyblok/images/f/287059/2094x2149/48f9749911/product-sales-large-white-background.png
+- As fotos externas são carregadas por HTTPS e possuem SVGs locais de reserva em `site/public/patrocinios/`. O projeto não declara licença de redistribuição dos arquivos oficiais; não espelhar os originais sem validar os direitos.
+- **Marlboro:** mantida apenas como objeto/menção neutra de ambientação em `site/public/itens/embalagem-marlboro.svg`. Não é exibida na faixa de publicidade digital. A legislação brasileira proíbe propaganda comercial de produtos fumígenos, inclusive por meio eletrônico; a exceção é exposição neutra em ponto físico de venda com advertências e tabela de preços. Referências oficiais: https://www.gov.br/anvisa/pt-br/setorregulado/regularizacao/tabaco/propaganda-e-exposicao e https://planalto.gov.br/ccivil_03/leis/l9294.htm.
+- Essas referências são internas ao repositório e não aparecem como créditos ou avisos de fonte na interface do jogo.
+
+
 ## Implementação e desempenho
 
 - A aplicação solicita variantes redimensionadas pelo CDN do Pexels (`w=1260`) para evitar carregar os originais de resolução máxima.
 - Cores, escurecimento e gradientes são aplicados no CSS; os arquivos de origem não são apresentados como obras produzidas pelo Mestre RPG.
 - As imagens de cartão usam carregamento tardio (`loading="lazy"`) e texto alternativo vazio porque são decorativas.
 - As imagens ainda são remotas. Se o servidor/jogadores precisarem funcionar sem acesso externo, a próxima etapa será espelhar versões otimizadas em `site/public/ambientes/`, mantendo estes créditos e validando os arquivos antes do commit.
-- O catálogo agora reúne 33 fotografias: seis da primeira leva, onze da segunda, cinco da terceira (justiça, governo, mobilidade e edifício abandonado), seis da quarta (delegacia, prefeitura, mercado, farmácia, terminal rodoviário e Correios) e cinco da quinta (banco, restaurante, estação ferroviária, hotel e aeroporto).
+- O catálogo reúne 64 fotografias: 33 do conjunto original e quatro levas novas — moradia e serviços essenciais, comércio/cultura/esporte/infraestrutura, serviços pessoais/utilidades e interiores/conectividade.
 - A escolha da capa é determinística por ID da campanha; referências por tipo de lugar também são determinísticas. Nenhuma imagem fornece geolocalização, endereço, geometria, escala ou rota; a navegação física depende dos dados próprios do mundo.
 - As fotos são usadas como fundos integrados a cartões e telas, com texto/gradientes e créditos. Não distribuir arquivos fotográficos isoladamente.
