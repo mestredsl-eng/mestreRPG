@@ -19,7 +19,7 @@ import {
   recipes, productionJobs,
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
-  elections, ballots,
+  elections, ballots, courses, certificates, enrollments,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -516,6 +516,9 @@ type CompanyLicenseRow = typeof companyLicenses.$inferSelect;
 type BankLoanRow = typeof bankLoans.$inferSelect;
 type ElectionRow = typeof elections.$inferSelect;
 type BallotRow = typeof ballots.$inferSelect;
+type CourseRow = typeof courses.$inferSelect;
+type CertificateRow = typeof certificates.$inferSelect;
+type EnrollmentRow = typeof enrollments.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -569,6 +572,12 @@ interface DominioCivilPreservado {
   // reais (órfãs descartam; voto sem eleição não existe).
   elections: ElectionRow[];
   ballots: BallotRow[];
+  // C-ED1 (#411): educação — courses por campaign_id; certificates/
+  // enrollments são filhas (course_id) — enrollments.certificate_id é
+  // ref fraca (ciclo course→cert→enrollment).
+  courses: CourseRow[];
+  certificates: CertificateRow[];
+  enrollments: EnrollmentRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -612,6 +621,11 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     bankLoans: tx.select().from(bankLoans).where(eq(bankLoans.campaignId, campaignId)).all(),
     elections: tx.select().from(elections).where(eq(elections.campaignId, campaignId)).all(),
     ballots: tx.select().from(ballots).where(eq(ballots.electionId, sql`(select id from elections where campaign_id = ${campaignId})`)).all(),
+    courses: tx.select().from(courses).where(eq(courses.campaignId, campaignId)).all(),
+    certificates: tx.select().from(certificates)
+      .where(eq(certificates.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
+    enrollments: tx.select().from(enrollments)
+      .where(eq(enrollments.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -744,6 +758,12 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const el of d.elections) {
     if (el.campaignId !== campaignId) falha("elections.campaign_id", el.campaignId);
   }
+  // C-ED1: courses/enrollments/certificates — certificates e
+  // enrollments não têm campaign_id (filhas de course) — validadas
+  // por pertinência na inserção.
+  for (const cu of d.courses) {
+    if (cu.campaignId !== campaignId) falha("courses.campaign_id", cu.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -819,6 +839,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
     !d.companyLicenses.length && !d.bankLoans.length &&
     !d.elections.length && !d.ballots.length &&
+    !d.courses.length && !d.certificates.length && !d.enrollments.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -1090,6 +1111,35 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${votosDescartados} voto(s) com arestas órfãs — descartados (campanha ${campaignId})`);
   }
   inserir(tx, ballots, votosOk);
+
+  // C-ED1 (#411): courses — world_place_id é FK real com SET NULL;
+  // lugar ausente no estado restaurado vira NULL (curso segue
+  // global) em vez de descartar. certificates/enrollments exigem
+  // course+character reais — órfã descarta com warn.
+  const cursosOk: CourseRow[] = d.courses.map((cu) =>
+    cu.worldPlaceId && !placeIdsOk.has(cu.worldPlaceId) ? { ...cu, worldPlaceId: null } : cu);
+  const cursosDescartados = d.courses.filter((cu) => cu.worldPlaceId && !placeIdsOk.has(cu.worldPlaceId)).length;
+  if (cursosDescartados) {
+    console.warn(`restore: ${cursosDescartados} curso(s) com world_place ausente — place_id anulado (campanha ${campaignId})`);
+  }
+  inserir(tx, courses, cursosOk);
+  const cursoIds = new Set(cursosOk.map((cu) => cu.id));
+  const certsOk = d.certificates.filter((ce) =>
+    cursoIds.has(ce.courseId) && charsPresentes.has(ce.characterId));
+  const certsDescartados = d.certificates.length - certsOk.length;
+  if (certsDescartados) {
+    console.warn(`restore: ${certsDescartados} certificado(s) com arestas órfãs — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, certificates, certsOk);
+  const certIdsOk = new Set(certsOk.map((ce) => ce.id));
+  const matsOk = d.enrollments.filter((en) =>
+    cursoIds.has(en.courseId) && charsPresentes.has(en.characterId) &&
+    (en.certificateId === null || certIdsOk.has(en.certificateId)));
+  const matsDescartados = d.enrollments.length - matsOk.length;
+  if (matsDescartados) {
+    console.warn(`restore: ${matsDescartados} matrícula(s) com arestas órfãs — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, enrollments, matsOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1486,6 +1536,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // C-E1: ballots (filha de elections, sem campaign_id) antes de elections.
     limpar(ballots, sql`${ballots.electionId} in (select id from elections where campaign_id = ${campaignId})`);
     limpar(elections, eq(elections.campaignId, campaignId));
+    limpar(enrollments, sql`${enrollments.courseId} in (select id from courses where campaign_id = ${campaignId})`);
+    limpar(certificates, sql`${certificates.courseId} in (select id from courses where campaign_id = ${campaignId})`);
+    limpar(courses, eq(courses.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
