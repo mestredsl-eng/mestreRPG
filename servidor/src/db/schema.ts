@@ -2457,3 +2457,33 @@ export const gazetteEntries = sqliteTable("gazette_entries", {
   index("gazette_entries_issue_idx").on(t.issueId),
   index("gazette_entries_ref_idx").on(t.campaignId, t.refTipo, t.refId),
 ]);
+
+// C-L2 (#411, contrato TG 7361605249): licenciamento empresa↔órgão.
+// V1 = registro + publicação no diário (C-D1); bloqueio de operação
+// por licença vencida fica V2. organ_id é ref fraca polimórfica
+// (world_places.id ou public_organs.id). Decisão só mestre; taxa é
+// fail-soft (sem conta → taxa_pendente em dados, licença aprova).
+export const companyLicenses = sqliteTable("company_licenses", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  organId: text("organ_id"), // world_places.id | public_organs.id — NULL = pedido genérico
+  tipoLicenca: text("tipo_licenca").notNull(), // alvara|registro|certidao|outro (texto livre)
+  numero: text("numero"), // atribuído na aprovação se ausente
+  // pedida|aprovada|negada|vencida|revogada
+  status: text("status").notNull().default("pedida"),
+  pedidaMundoMs: integer("pedida_mundo_ms").notNull(),
+  decididaMundoMs: integer("decidida_mundo_ms"),
+  validadeMundoMs: integer("validade_mundo_ms"),
+  taxaCents: integer("taxa_cents"),
+  procedureId: text("procedure_id"), // ref fraca → procedures.id
+  motivo: text("motivo"), // razão da negativa/revogação
+  dados: text("dados", { mode: "json" }).notNull().default({}),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("company_licenses_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("company_licenses_company_idx").on(t.campaignId, t.companyId, t.status),
+]);

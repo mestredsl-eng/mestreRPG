@@ -134,6 +134,11 @@ const LEGISLACAO_EVENTOS_PUBLICOS = new Set([
 const DIARIO_EVENTOS_PUBLICOS = new Set([
   "diario.publicado",
 ]);
+/** C-L2 (#411): ciclo da licença pública por allowlist — verbo
+ *  licenca.* novo → 'restrita' fail-closed. */
+const LICENCA_EVENTOS_PUBLICOS = new Set([
+  "licenca.pedida", "licenca.aprovada", "licenca.negada", "licenca.revogada",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -219,6 +224,11 @@ export function classificarEventoCivil(e: {
   }
   if (e.acao.startsWith("diario.")) {
     return { statusCanonico: "confirmado", visibilidade: DIARIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-L2 licenças fail-closed: mesmos verbos do contrato são
+  // 'publica'; licenca.* novo → 'restrita'.
+  if (e.acao.startsWith("licenca.")) {
+    return { statusCanonico: "confirmado", visibilidade: LICENCA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

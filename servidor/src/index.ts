@@ -52,6 +52,7 @@ import { corridasRouter } from "./routes/corridas.js";
 import { emergenciaRouter } from "./routes/emergencia.js";
 import { processosRouter } from "./routes/justica.js";
 import { leisRouter, diarioRouter } from "./routes/legislacao.js";
+import { licencasRouter } from "./routes/licencas.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -192,6 +193,8 @@ app.use("/api/campaigns/:campaignId/processos", processosRouter);
 // C-L1+C-D1 (#411): legislação vigente + diário oficial imutável
 app.use("/api/campaigns/:campaignId/leis", leisRouter);
 app.use("/api/campaigns/:campaignId/diario", diarioRouter);
+// C-L2 (#411): licenciamento empresa↔órgão — registro + diário
+app.use("/api/campaigns/:campaignId/licencas", licencasRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
