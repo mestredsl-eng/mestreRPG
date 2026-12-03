@@ -1,0 +1,331 @@
+// Interface do aplicativo de transporte da campanha (F9g).
+// Passageiro solicita uma corrida; motorista-jogador ativa presença e aceita
+// chamadas; Mestre acompanha/despacha motoristas NPC. Tarifas e transições
+// são sempre calculadas/validadas pelo servidor.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
+
+interface Props { campaignId: string; souMestre: boolean; }
+
+const STATUS: Record<string, string> = {
+  solicitada: "Procurando motorista",
+  aceita: "Motorista aceitou",
+  a_caminho: "Motorista a caminho",
+  em_andamento: "Corrida em andamento",
+  concluida: "Concluída",
+  expirada: "Expirada",
+  cancelada_pelo_passageiro: "Cancelada pelo passageiro",
+  cancelada_pelo_motorista: "Cancelada pelo motorista",
+  no_show: "Não comparecimento",
+  disputada: "Em disputa",
+  resolvida_pelo_mestre: "Resolvida pelo Mestre",
+};
+const ERROS: Record<string, string> = {
+  origem_nao_fixada: "Escolha um local de partida.",
+  origem_inexistente: "O local de partida não existe ou foi arquivado.",
+  destino_inexistente: "O destino não existe ou foi arquivado.",
+  origem_igual_destino: "Escolha locais diferentes para partida e destino.",
+  localizacao_insuficiente: "A partida e o destino precisam ter coordenadas X e Y cadastradas na aba Lugares.",
+  plataforma_ausente: "Ainda não há uma empresa configurada como plataforma do Uber nesta campanha. O Mestre pode configurar abaixo.",
+  plataforma_ambigua: "Há mais de uma plataforma marcada como aplicativo de transporte. Deixe somente uma ativa.",
+  plataforma_sem_conta: "A empresa-plataforma precisa ter exatamente uma conta financeira.",
+  saldo_insuficiente: "O passageiro não tem saldo suficiente para aceitar esta corrida.",
+  pagador_ambiguo: "O personagem passageiro tem mais de uma conta possível. O Mestre precisa definir a conta de pagamento.",
+  sem_motorista_disponivel: "Não há motorista disponível para aceitar esta chamada.",
+  motorista_ausente: "Este personagem não possui uma conta financeira para receber corridas.",
+  motorista_invalido: "Escolha um personagem de jogador válido como motorista.",
+  motorista_fora_da_frota: "O motorista NPC precisa estar empregado na plataforma de transporte.",
+  motorista_ocupado: "Este motorista já está em outra corrida.",
+  motorista_indisponivel: "Este motorista não está disponível.",
+  modo_motorista_off: "Ative o modo motorista antes de aceitar chamadas.",
+  veiculo_ausente: "O motorista precisa ter um veículo próprio ou locado elegível.",
+  veiculo_ambiguo: "Escolha qual veículo será usado nesta corrida.",
+  veiculo_nao_autorizado: "Este veículo não pertence ao motorista nem está locado para ele.",
+  habilitacao_exigida: "A campanha exige habilitação de condução para trabalhar como motorista.",
+  janela_aceite_vencida: "O prazo para aceitar esta chamada terminou.",
+  transicao_invalida: "Esta etapa não está mais disponível para a corrida.",
+  corrida_designada: "Esta corrida já foi atribuída a outro motorista.",
+  motorista_sem_conta: "O motorista precisa ter uma conta financeira para receber.",
+  request_divergente: "O pedido foi alterado; atualize a lista e tente novamente.",
+};
+
+function dinheiro(cents?: number) {
+  if (typeof cents !== "number") return "—";
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+}
+function labelLugar(l: LugarCampanha | undefined) { return l?.nome ?? "Local indisponível"; }
+function mapaNomes(lugares: LugarCampanha[]) { return new Map(lugares.map((l) => [l.id, l.nome])); }
+
+export default function Corridas({ campaignId, souMestre }: Props) {
+  const [aba, setAba] = useState<"passageiro" | "motorista">("passageiro");
+  const [lugares, setLugares] = useState<LugarCampanha[]>([]);
+  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [corridas, setCorridas] = useState<CorridaResumo[]>([]);
+  const [abertas, setAbertas] = useState<CorridaResumo[]>([]);
+  const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
+  const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
+  const [plataforma, setPlataforma] = useState<EmpresaResumo | null>(null);
+  const [detalheEmpresa, setDetalheEmpresa] = useState<{ contas: { id: string; name: string }[] } | null>(null);
+  const [personagemPassageiro, setPersonagemPassageiro] = useState("");
+  const [origemId, setOrigemId] = useState("");
+  const [destinoId, setDestinoId] = useState("");
+  const [personagemMotorista, setPersonagemMotorista] = useState("");
+  const [veiculoId, setVeiculoId] = useState("");
+  const [modoMotorista, setModoMotorista] = useState(false);
+  const [nomePlataforma, setNomePlataforma] = useState("Uber da Campanha");
+  const [nomeContaPlataforma, setNomeContaPlataforma] = useState("Conta operacional Uber");
+  const [erro, setErro] = useState<string | null>(null);
+  const [erroConfig, setErroConfig] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+
+  const personagensJogaveis = useMemo(() => personagens.filter((p) =>
+    !p.isNpc && (souMestre || p.ehEu) && ["aprovada", "reaberta"].includes(p.status)
+  ), [personagens, souMestre]);
+  const lugaresComCoordenadas = useMemo(() => lugares.filter((l) =>
+    typeof l.posX === "number" && typeof l.posY === "number" && !l.arquivado
+  ), [lugares]);
+  const nomesLugar = useMemo(() => mapaNomes(lugares), [lugares]);
+  const plataformaDetectada = useMemo(() => empresas.filter((e) => (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
+
+  const carregar = useCallback(async () => {
+    setErro(null); setCarregando(true);
+    try {
+      const [l, p, r] = await Promise.all([
+        api.corridasLugares(campaignId),
+        api.listarPersonagens(campaignId, false, { limite: 200 }),
+        api.corridasMinhas(campaignId),
+      ]);
+      setLugares(l.lugares);
+      setPersonagens(p.personagens.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
+      setCorridas(r.corridas);
+      if (souMestre) {
+        const { empresas: lista } = await api.empresasListar(campaignId);
+        setEmpresas(lista);
+        const marcadas = lista.filter((e) => (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
+        if (marcadas.length === 1) {
+          setPlataforma(marcadas[0]);
+          const d = await api.empresaObter(campaignId, marcadas[0].id);
+          setDetalheEmpresa({ contas: d.contas ?? [] });
+        } else {
+          setPlataforma(null); setDetalheEmpresa(null);
+        }
+      }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
+    } finally { setCarregando(false); }
+  }, [campaignId, souMestre]);
+
+  const carregarOfertas = useCallback(async () => {
+    try {
+      const { corridas: fila } = await api.corridasAbertas(campaignId);
+      setAbertas(fila);
+    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas."); }
+  }, [campaignId]);
+
+  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => {
+    if (!personagemMotorista) { setVeiculos([]); return; }
+    let vivo = true;
+    api.listarVeiculos(personagemMotorista).then((r) => { if (vivo) setVeiculos(r.veiculos); })
+      .catch(() => { if (vivo) setVeiculos([]); });
+    return () => { vivo = false; };
+  }, [personagemMotorista]);
+
+  const atualizar = async () => {
+    setOcupado(true);
+    try {
+      await carregar();
+      if (modoMotorista || souMestre) await carregarOfertas();
+    } finally { setOcupado(false); }
+  };
+
+  const executar = async (acao: () => Promise<unknown>) => {
+    setOcupado(true); setErro(null);
+    try {
+      await acao();
+      await carregar();
+      if (modoMotorista || souMestre) await carregarOfertas();
+    } catch (e) {
+      const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
+      setErro(mensagem);
+    } finally { setOcupado(false); }
+  };
+
+  const pedirCorrida = async () => {
+    if (!personagemPassageiro || !origemId || !destinoId) { setErro("Selecione personagem, partida e destino."); return; }
+    await executar(() => api.corridaSolicitar(campaignId, {
+      passageiroCharacterId: personagemPassageiro, origemPlaceId: origemId, destinoPlaceId: destinoId,
+      requestId: crypto.randomUUID(),
+    }));
+  };
+
+  const definirModo = async (ativo: boolean) => {
+    if (!personagemMotorista) { setErro("Escolha o personagem que será motorista."); return; }
+    await executar(async () => {
+      await api.corridaModoMotorista(campaignId, personagemMotorista, ativo);
+      setModoMotorista(ativo);
+    });
+  };
+
+  const aceitar = (rideId: string) => executar(() => api.corridaAceitar(campaignId, rideId, {
+    motoristaCharacterId: personagemMotorista,
+    ...(veiculoId ? { veiculoId } : {}),
+    requestId: crypto.randomUUID(),
+  }));
+  const acaminho = (rideId: string) => executar(() => api.corridaACaminho(campaignId, rideId));
+  const iniciar = (rideId: string) => executar(() => api.corridaIniciar(campaignId, rideId));
+  const concluir = (rideId: string) => executar(() => api.corridaConcluir(campaignId, rideId));
+  const cancelar = (rideId: string) => executar(() => api.corridaCancelar(campaignId, rideId));
+
+  const configurarPlataforma = async () => {
+    setOcupado(true); setErroConfig(null);
+    try {
+      const criada = await api.empresaCriar(campaignId, {
+        name: nomePlataforma.trim() || "Uber da Campanha",
+        category: "transporte",
+        description: "Plataforma de transporte por aplicativo da campanha",
+        data: {
+          app_transporte: true,
+          tarifa_app: { base_cents: 500, por_km_cents: 150, por_min_cents: 30, comissao_bp: 2000, velocidade_media_kmh: 30 },
+        },
+      });
+      await api.empresaContaCriar(campaignId, criada.id, { type: "corrente", name: nomeContaPlataforma.trim() || "Conta operacional Uber", balanceReais: 0, currency: "BRL" });
+      await carregar();
+    } catch (e) {
+      setErroConfig(e instanceof Error ? e.message : "Não foi possível configurar a plataforma.");
+    } finally { setOcupado(false); }
+  };
+
+  const temCoordenadas = lugaresComCoordenadas.length >= 2;
+  const motoristasVisiveis = personagensJogaveis;
+
+  return (
+    <div className="corridas-app">
+      <section className="cartao">
+        <div className="linha-entre">
+          <div>
+            <h2>Uber da campanha</h2>
+            <p className="meta">Corridas usam os lugares físicos cadastrados e as coordenadas do mapa. Não usa GPS real.</p>
+          </div>
+          <button type="button" className="secundario" onClick={() => void atualizar()} disabled={ocupado}>Atualizar</button>
+        </div>
+        {erro && <p className="erro" role="alert">{erro}</p>}
+        {carregando ? <p className="meta">Carregando…</p> : (
+          <>
+            {souMestre && plataformaDetectada.length !== 1 && (
+              <section className="cartao">
+                <h3>Configuração da plataforma</h3>
+                {plataformaDetectada.length > 1 ? (
+                  <p className="erro">Há {plataformaDetectada.length} empresas com app_transporte ativo. Deixe exatamente uma para habilitar as corridas.</p>
+                ) : (
+                  <>
+                    <p className="meta">Ainda não existe uma empresa-plataforma. Crie a empresa do aplicativo e sua conta financeira operacional. A tarifa inicial será configurada pelo sistema.</p>
+                    <label>Nome da plataforma<input value={nomePlataforma} onChange={(e) => setNomePlataforma(e.target.value)} maxLength={160} /></label>
+                    <label>Nome da conta<input value={nomeContaPlataforma} onChange={(e) => setNomeContaPlataforma(e.target.value)} maxLength={120} /></label>
+                    <button type="button" onClick={() => void configurarPlataforma()} disabled={ocupado || !nomePlataforma.trim() || !nomeContaPlataforma.trim()}>Configurar aplicativo de transporte</button>
+                  </>
+                )}
+              </section>
+            )}
+            {souMestre && plataformaDetectada.length === 1 && (
+              <p className="meta">Plataforma: {plataforma?.name} · Contas cadastradas: {detalheEmpresa?.contas.length ?? "verificando"} (o motor exige exatamente uma).</p>
+            )}
+            {!temCoordenadas && <p className="erro">Cadastre pelo menos dois lugares com posição X/Y na aba Lugares antes de solicitar uma corrida.</p>}
+            <div className="abas" role="tablist" aria-label="Fluxo Uber">
+              <button type="button" className={aba === "passageiro" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "passageiro"} onClick={() => setAba("passageiro")}>Passageiro</button>
+              <button type="button" className={aba === "motorista" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "motorista"} onClick={() => setAba("motorista")}>Motorista</button>
+            </div>
+          </>
+        )}
+      </section>
+
+      {!carregando && aba === "passageiro" && (
+        <>
+          <section className="cartao">
+            <h3>Solicitar uma corrida</h3>
+            <label>Personagem passageiro
+              <select value={personagemPassageiro} onChange={(e) => setPersonagemPassageiro(e.target.value)}>
+                <option value="">Selecione…</option>
+                {personagensJogaveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            <label>Local de partida
+              <select value={origemId} onChange={(e) => setOrigemId(e.target.value)}>
+                <option value="">Selecione…</option>
+                {lugaresComCoordenadas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              </select>
+            </label>
+            <label>Destino
+              <select value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
+                <option value="">Selecione…</option>
+                {lugaresComCoordenadas.filter((l) => l.id !== origemId).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => void pedirCorrida()} disabled={ocupado || !temCoordenadas || !personagemPassageiro || !origemId || !destinoId || origemId === destinoId}>Solicitar Uber</button>
+            <p className="meta">O sistema estima distância e tarifa com base nas coordenadas cadastradas; o saldo é verificado pelo servidor no aceite e cobrado ao concluir.</p>
+          </section>
+          <section className="cartao">
+            <h3>Minhas corridas</h3>
+            {corridas.length === 0 ? <p className="meta">Nenhuma corrida solicitada.</p> : corridas.map((r) => (
+              <article className="corrida-card" key={r.id}>
+                <strong>{STATUS[r.status] ?? r.status}</strong>
+                <p>{labelLugar(nomesLugar.get(r.origemPlaceId) ? lugares.find((l) => l.id === r.origemPlaceId) : undefined)} → {labelLugar(lugares.find((l) => l.id === r.destinoPlaceId))}</p>
+                <p>{r.distanciaKm.toFixed(1)} km · {dinheiro(r.tarifaCents)}</p>
+                {["solicitada", "aceita", "a_caminho"].includes(r.status) && r.passageiroCharacterId === personagemPassageiro && (
+                  <button type="button" className="secundario" onClick={() => void cancelar(r.id)} disabled={ocupado}>Cancelar corrida</button>
+                )}
+              </article>
+            ))}
+          </section>
+        </>
+      )}
+
+      {!carregando && aba === "motorista" && (
+        <>
+          <section className="cartao">
+            <h3>Entrar como motorista</h3>
+            <label>Personagem motorista
+              <select value={personagemMotorista} onChange={(e) => setPersonagemMotorista(e.target.value)}>
+                <option value="">Selecione…</option>
+                {motoristasVisiveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => void definirModo(!modoMotorista)} disabled={ocupado || !personagemMotorista}>
+              {modoMotorista ? "Ficar offline" : "Ficar online para corridas"}
+            </button>
+            {modoMotorista && (
+              <>
+                <label>Veículo para aceitar chamadas
+                  <select value={veiculoId} onChange={(e) => setVeiculoId(e.target.value)}>
+                    <option value="">Escolha se houver mais de um…</option>
+                    {veiculos.map((v) => <option key={v.id} value={v.id}>{v.name}{v.brand ? ` · ${v.brand}` : ""}{v.model ? ` ${v.model}` : ""}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="secundario" onClick={() => void carregarOfertas()}>Atualizar chamadas</button>
+                {veiculos.length === 0 && <p className="erro">Este personagem não tem veículo próprio/locado válido. Cadastre ou alugue um veículo antes de aceitar corridas.</p>}
+                {abertas.length === 0 ? <p className="meta">Nenhuma chamada aberta agora.</p> : abertas.map((r) => (
+                  <article className="corrida-card" key={r.id}>
+                    <strong>{dinheiro(r.tarifaCents)} · {r.distanciaKm.toFixed(1)} km</strong>
+                    <p>{r.origemNome ?? lugares.find((l) => l.id === r.origemPlaceId)?.nome ?? "Origem"} → {r.destinoNome ?? lugares.find((l) => l.id === r.destinoPlaceId)?.nome ?? "Destino"}</p>
+                    <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado || !personagemMotorista || !veiculos.length || (veiculos.length > 1 && !veiculoId)}>Aceitar chamada</button>
+                  </article>
+                ))}
+              </>
+            )}
+          </section>
+          {corridas.filter((r) => r.motoristaCharacterId === personagemMotorista && ["aceita", "a_caminho", "em_andamento"].includes(r.status)).map((r) => (
+            <section className="cartao" key={r.id}>
+              <h3>Corrida em serviço</h3>
+              <strong>{STATUS[r.status] ?? r.status}</strong>
+              <p>{lugares.find((l) => l.id === r.origemPlaceId)?.nome} → {lugares.find((l) => l.id === r.destinoPlaceId)?.nome}</p>
+              {r.status === "aceita" && <button type="button" onClick={() => void acaminho(r.id)} disabled={ocupado}>Marcar que estou a caminho</button>}
+              {r.status === "a_caminho" && <button type="button" onClick={() => void iniciar(r.id)} disabled={ocupado}>Confirmar embarque e iniciar</button>}
+              {r.status === "em_andamento" && <button type="button" onClick={() => void concluir(r.id)} disabled={ocupado}>Concluir corrida e cobrar</button>}
+            </section>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
