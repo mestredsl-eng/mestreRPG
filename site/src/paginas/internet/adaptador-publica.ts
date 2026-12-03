@@ -13,7 +13,7 @@ import type {
   MinhaPublicacao, PaginaPagina, PaginaPublica, PerfilProprio,
   LiveResumo, PerfilPublico, PerfilResumoBusca, PublicacaoDetalhe,
   PublicacaoNova, PublicacaoResumo, SitePublico, SitePublicoResumo,
-  TipoPublicacao,
+  TipoPublicacao, OfertaEstoqueAnuncio,
 } from "./tipos-publica";
 
 const API = "/api";
@@ -50,7 +50,7 @@ const paraResumo = (s: SiteApi): SitePublicoResumo => ({
   owner: s.owner, paginasPublicadas: s.paginasPublicadas ?? 0, criadoEm: s.criadoEm,
 });
 
-export function criarAdaptadorInternetPublica({ campaignId }: { campaignId: string }) {
+export function criarAdaptadorInternetPublica({ campaignId, characterId }: { campaignId: string; characterId?: string }) {
   const base = `/campaigns/${campaignId}/internet`;
 
   return {
@@ -75,6 +75,23 @@ export function criarAdaptadorInternetPublica({ campaignId }: { campaignId: stri
       };
     },
 
+    /** Produtos anunciáveis: apenas estoque ativo de lojas que o personagem administra. */
+    async listarEstoqueParaAnuncio(): Promise<OfertaEstoqueAnuncio[]> {
+      if (!characterId) return [];
+      const caminho = `/campaigns/${campaignId}/comercio/lojas?personagem=${encodeURIComponent(characterId)}`;
+      const r = await requisicao<{ lojas: {
+        id: string; name: string; podeGerenciar?: boolean;
+        ofertas: { id: string; name: string; description: string | null; priceCents: number;
+          currency: string; stockQty: number | null; isActive: boolean; expirada?: boolean }[];
+      }[] }>(caminho);
+      return r.lojas.flatMap((loja) => !loja.podeGerenciar ? [] : loja.ofertas
+        .filter((oferta) => oferta.isActive && oferta.stockQty !== null && oferta.stockQty > 0 && !oferta.expirada)
+        .map((oferta) => ({
+          shopOfferId: oferta.id, shopId: loja.id, nomeLoja: loja.name, nome: oferta.name,
+          descricao: oferta.description, precoBaseCents: oferta.priceCents, moeda: oferta.currency,
+          estoqueDisponivel: oferta.stockQty!,
+        })));
+    },
     // ---------- Publicações (W4/W5 leitura + W8-subset escrita) ----------
 
     async listarPublicacoes(opts?: {
