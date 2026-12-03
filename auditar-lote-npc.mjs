@@ -258,7 +258,7 @@ try {
         }
       }
       if (poderes.length) {
-        if (rotuloNatureza && /^human[oa](?:\\b|\\s|$)/.test(normalizar(rotuloNatureza)) && regraNatureza?.metaHumanoComPoder !== true) {
+        if (rotuloNatureza && /^human[oa](?:\b|\s|$)/.test(normalizar(rotuloNatureza)) && regraNatureza?.metaHumanoComPoder !== true) {
           achados.push({ categoria: "poder_em_humano_sem_justificativa", severidade: "critica", campo: campoNaturezaId, evidencia: { natureza: rotuloNatureza, poderes } });
         } else if (!regraNatureza || regraNatureza.metaHumanoComPoder !== true) {
           contagem.naturezaAusenteOuDesconhecida++;
