@@ -72,7 +72,7 @@ export default function ContaInternet({ adaptador }: { adaptador: AdaptadorInter
               placeholder="ex.: ada.exe"
               minLength={3}
               maxLength={24}
-              pattern="[a-z0-9._-]{3,24}"
+              pattern="[a-z0-9._\-]{3,24}"
               autoComplete="off"
               required
               disabled={criando}

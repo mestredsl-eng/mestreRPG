@@ -223,6 +223,11 @@ try {
   await abrirPersonagem(pgJ1, "Conectado E2E");
   await abrirModulo(pgJ1, "Internet");
   sec("Cadastro de conta e ativação de perfil público pela UI");
+  // Conta/Explorar/Perfis/Lojas são sub-abas do painel "Rede" da
+  // Internet do comércio — sem abrir "Rede" o tablist interno
+  // (InternetDiegetica) não é renderizado (CI 144647440653).
+  await abaInternet(pgJ1, "Rede");
+  await pgJ1.getByRole("tab", { name: "Conta", exact: true }).waitFor({ timeout: 15000 });
   await pgJ1.getByRole("tab", { name: "Conta", exact: true }).click();
   await pgJ1.getByLabel("@Usuário do personagem").fill("conectado.e2e");
   await pgJ1.getByLabel("Nome exibido (opcional)").fill("Conectado E2E");
