@@ -2397,3 +2397,63 @@ export const legalCases = sqliteTable("legal_cases", {
   uniqueIndex("legal_cases_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("legal_cases_status_idx").on(t.campaignId, t.status),
 ]);
+
+// C-L1+C-D1 (#411, contrato TG 7361605249): legislação por
+// território/empresa + diário oficial imutável. Revogação nunca
+// deleta (histórico); issue publicada congela entradas — retificação
+// é nova entrada apontando a anterior. Refs territory/company/proc
+// FRACAS; numero_seq por campanha via MAX+1 NaTx.
+export const laws = sqliteTable("laws", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id"), // NULL = vale para a campanha toda
+  companyId: text("company_id"), // NULL = não restrita a empresa
+  // lei|decreto|portaria|resolucao
+  tipo: text("tipo").notNull(),
+  numero: text("numero").notNull(),
+  ementa: text("ementa").notNull(),
+  texto: text("texto").notNull(),
+  // vigente|revogada — revogação nunca deleta a linha
+  status: text("status").notNull().default("vigente"),
+  vigenteDeMundoMs: integer("vigente_de_mundo_ms").notNull(),
+  criadaPor: text("criada_por"), // users.id do mestre autor
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("laws_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("laws_scope_idx").on(t.campaignId, t.status, t.territoryId, t.tipo),
+]);
+
+export const gazetteIssues = sqliteTable("gazette_issues", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  numeroSeq: integer("numero_seq").notNull(), // sequencial por campanha (MAX+1 NaTx)
+  dataMundoMs: integer("data_mundo_ms").notNull(), // dia de mundo da edição
+  // rascunho|publicado
+  status: text("status").notNull().default("rascunho"),
+  publicadaEmMundoMs: integer("publicada_em_mundo_ms"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("gazette_issues_seq_idx").on(t.campaignId, t.numeroSeq),
+  index("gazette_issues_dia_idx").on(t.campaignId, t.dataMundoMs),
+]);
+
+export const gazetteEntries = sqliteTable("gazette_entries", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  issueId: text("issue_id").notNull().references(() => gazetteIssues.id, { onDelete: "cascade" }),
+  // lei|edital|licitacao|nomeacao|retificacao|outro
+  tipo: text("tipo").notNull(),
+  refTipo: text("ref_tipo"), // lei|company_license|election|procedure|...
+  refId: text("ref_id"),
+  titulo: text("titulo").notNull(),
+  resumo: text("resumo"),
+  dados: text("dados", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [
+  index("gazette_entries_issue_idx").on(t.issueId),
+  index("gazette_entries_ref_idx").on(t.campaignId, t.refTipo, t.refId),
+]);

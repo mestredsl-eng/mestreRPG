@@ -84,7 +84,12 @@ export type AcaoEventoCivil =
   // C-J1 (#411, contrato TG 7361594371): tramitação judicial é fato
   // público do mundo — DEPOIS sanitizado (sem partes/valores/decisão).
   | "justica.acao_aberta" | "justica.audiencia" | "justica.sentenca"
-  | "justica.cumprida" | "justica.arquivada";
+  | "justica.cumprida" | "justica.arquivada"
+  // C-L1+C-D1 (#411, contrato TG 7361605249): ato legislativo e
+  // publicação do diário são fatos públicos do mundo — DEPOIS
+  // sanitizado (sem texto integral sensível).
+  | "legislacao.proposta" | "legislacao.promulgada" | "legislacao.revogada"
+  | "diario.publicado";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -97,7 +102,8 @@ export function registrarEventoCivil(
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
-      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case";
+      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
+      | "law" | "gazette_issue";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
