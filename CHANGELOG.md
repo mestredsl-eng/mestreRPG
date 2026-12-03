@@ -4,6 +4,54 @@
 
 _Sem itens pendentes._
 
+## [1.1.3] - 2026-12-02
+
+### Novidades
+
+- **Mandato temporal no relógio de mundo (F5b-B, #411, migração 0069):** vínculos de órgão/público carregam mandato com início/fim em tempo de mundo; `mandatoVigenteSql` revalidado dentro das transações de mutação (TOCTOU fechado) e escopo de consulta.
+- **NAV 2b/13b — lugares, deslocamentos e condução (migração 0070):** world_places com arquivamento, travel_requests com eventos civis próprios, condução de veículos com vínculo a personagem e eventos de domínio; lugares arquivados rejeitados em escrita.
+- **Fiscal público (F6, migração 0071):** erário por território, tributos, cobranças, despesas e orçamento — zero ledger paralelo (toda movimentação é perna em `money_transactions`); competência com cargos de arrecadação/gasto e revalidação NaTx; estorno de despesa com dotação liberada; UNIQUE parcial de erário (`type='tesouraria'`); `territory_id` por perna + invariante de coerência tx↔conta; preflight fail-closed no migrate (conta com 0/≥2 titulares aborta).
+- **Folha privada (F6d, migração 0072):** `payroll_obligations`/`payroll_settlements` + `employments.inicio/fim_mundo_ms`; geração lazy e no avanço do relógio (ciclos 7/15/30 dias de mundo completos); pagamento atômico com preferência de conta do empregado (1 pix → usa; ambíguo → `conta_ambigua`; conta interna `type='banco'` fora da contagem pix); pro-rata em desligamento; self-scope `/trabalho/folha`.
+- **Civil/imóveis P2 (migração 0073):** tabela `properties` (titular XOR personagem|empresa via CHECK, refs fracas territory/world_place validadas na app, locação manual) + rotas `/properties` (registro, transferência CAS anti-dupla-venda, locar/desocupar) com eventos `imovel.*` públicos; idempotência por operação em `property_requests`; gates L2–L5: campo civil sensível exige lastro (pedido deferido tipo↔ato ou `forcarMestre`+motivo na trilha), `indeferido` exige motivo, `dadosRestritos` classificado `publico|titular|mestre` fail-closed, `possivelDuplicata` advisory.
+- **Compra por empresa, lugares tipados e atendente (migrações 0074–0076):** compra de insumos/estoque por empresa, `world_places` com tipos de lugar (A1) e fluxo de atendente (J1).
+- **Utilidades, agendamentos e produção (migrações 0077–0079):** contas de consumo com cobrança recorrente no relógio (I1), `bookings` — reservas de recursos do mundo com sinal, confirmação e realização automática (F1), e `production_jobs` — ordens de produção com insumos, execução e conclusão (BC).
+- **Veículos e corridas por aplicativo (migrações 0080–0081, F9g):** `vehicles` com proprietário personagem/empresa e locação; corridas de transporte por aplicativo — solicitação, fila, aceite (NPC ou motorista-jogador), ciclo de status no relógio, taxa de cancelamento e vínculo a empresa (F9g-1/2/3).
+- **Emergências e saúde (migração 0082 + zero-migration, C-V2/C-V1):** `emergency_calls` — chamados de emergência despachados por NPC, resolução após ticks de mundo e rateio de custo fail-soft; saúde com prontuário sigiloso reutilizando `bookings` (`dadosRestritos`), cobrança via ledger e ponte automática: chamada `medica` resolvida gera registro clínico na mesma transação, com backfill lazy.
+- **Justiça (migração 0083, C-J1):** `legal_cases` — processos com partes, tipificação, audiência e decisão no relógio de mundo; gravidade grave abre caso automaticamente.
+- **Estado e transparência (migração 0084, C-L1+D1):** legislativo com proposições e votações; diário oficial com publicações e arquivamento; snapshot de contas públicas.
+- **Licenças (migração 0085 + gate zero-migration, C-L2/C-L2b):** `licenses` — pedido, análise e aprovação de licenças com validade; lei `licenca_exigencia` vigente liga o gate: operação comercial/de produção/cobrança exige licença aprovada, com `licenca.gate_bloqueio` auditado.
+- **Bancos (migração 0086, C-B1):** `bank_loans` — empréstimos com principal, juros por período e parcelas processadas no relógio; inadimplência → `vencido` com evento civil restrito; self-emprestimo bloqueado, override de banco só por mestre.
+- **Eleições (migração 0087, C-E1):** `elections`+`ballots` — candidaturas, votação secreta por personagem, apuração no `fim_mundo_ms` e registro no diário oficial.
+- **Educação (migração 0088, C-ED1):** `courses`/`enrollments`/`certificates` — cursos pagos ou gratuitos, matrícula com débito no ledger, conclusão por tempo de mundo no relógio e certificado consultável; evasão e rematrícula.
+- **Segurança (migração 0089, C-S1):** `incidents` — ocorrências com gravidade, despacho de guarda NPC, resolução e rateio de custo erário→chamador→operadora; gravidade grave gera `legal_case`.
+- **Defesa civil (migração 0090, C-DC1):** `disasters` — desastres com ciclo monitoramento→ativo→contido→encerrado, fundo de emergência com doações e verbas contábeis, resposta em massa gerando `emergency_calls` e rateio de custo no encerramento.
+- **Transporte de cargas (migração 0091, C-T2):** `freights` — fretes com origem/destino, rota, carga e recompensa; ciclo solicitação→aceite→em_transito→entregue no relógio.
+- **Prisional (migração 0092, C-P1):** unidades prisionais com lotação, detidos com entrada/saída e progressão de pena no relógio de mundo.
+- **Zoneamento territorial (zero-migration, C-Z1):** `territories.data.zoneamento` estruturado (`zone_rules` de uso/altura/lotes/recuo) validado por zod; gates em `POST /properties` e `production_jobs` por regra vigente.
+
+### Integridade e segurança
+
+- **Idempotência por operação:** `property_requests` PK `(campaign_id, request_id)` cobre create e mutações de imóvel — replay devolve estado sem novo evento/audit; hash divergente → 409 (fecha o slot único que re-executava operação superada).
+- **CAS anti-dupla-venda:** `transferir` compara titular do snapshot autorizado no gate — corrida → `propriedade_alterada` 409.
+- **Lastro civil (L2):** diff em campo sensível (`situacao|estadoCivil|nomeCivil|dataNascimento|nacionalidade|sexo|genero`) exige `procedureRequestId` deferido com tipo correspondente (normalização NFKD + keywords do ato dominante) ou override justificado com motivo auditado.
+- **Privacidade:** `valor_cents`/`endereco_livre` de imóvel restritos a titular/mestre; `dadosRestritos` projetado por papel com chaves desconhecidas fail-closed `mestre`.
+- **Restore:** `properties`+`property_requests` no domínio civil preservado — captura, validação XOR/FKs, órfão→warn+discard, occupant SET NULL, inserção após `world_places`.
+- **TOCTOU:** competência fiscal, acesso a imóvel e posse civil revalidados dentro das transações de mutação.
+
+### Validação
+
+- Suítes canônicas FILHO por fatia: mandato/F5b, NAV (141+), fiscal (58), folha (47 com vetores de adjudicação), P2 civil/imóveis (45), corridas F9g (49+33+29), emergência C-V2 (38), justiça C-J1 (38), Estado C-L1/D1 (44), licenças C-L2 (33), bancos C-B1 (39), eleições C-E1 (35), educação C-ED1 (37), segurança C-S1 (35), defesa civil C-DC1 (55), transporte C-T2 (63), prisional C-P1 (36), saúde C-V1 (41) — todas verdes nos heads integrados.
+- Regressões: civil-organs 166/0, restauracao-boot 237/0, F6a/F6b/F6c employees/vagas verdes.
+- Gate upgrade/restore GerExec: journal íntegro até 0093, todas as tabelas da cadeia cobertas pelo restore, zero divergência de esquema.
+- CI 6/6 verde no SHA do freeze.
+
+### Notas conhecidas (não-bloqueantes)
+
+- Drift pré-existente `/civil/eventos` (2 vetores de main anteriores a esta release) — backlog.
+- Sucessão patrimonial/óbito automático: fora do corte (decisão de produto futura).
+- `procedures.tipo` texto livre: gate L2 usa keywords canônicas; catálogo formal de tipos é melhoria futura.
+- `status='ocupado'` de imóvel inalcançável nesta fatia (sem rota de morador); cobrança de aluguel é perna `imovel_aluguel` em rotas financeiras existentes.
+
 ## [1.1.2] - 2026-11-28
 
 ### Novidades
