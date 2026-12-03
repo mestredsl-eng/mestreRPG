@@ -59,6 +59,12 @@ try {
   const charMotorC = novoPersonagem(j3.membershipId, "Motorista CNH F9g2");
   const charTerceiro = novoPersonagem(j3.membershipId, "Dono de Outro Carro");
   const npcMotor = novoPersonagem(j2.membershipId, "Motorista NPC F9g2");
+  // F9g-3c: motoristas-jogador precisam de modo_motorista ON p/ aceitar
+  // e ver a fila — realinhamento pós-#492 (antes: sem flag).
+  const presenca = (character_id, cookie) => R("POST", "/corridas/presenca", { cookie, body: { character_id, modo_motorista: true } });
+  await presenca(charMotor, j2.cookie);
+  await presenca(charMotorB, j3.cookie);
+  await presenca(charMotorC, j3.cookie);
   {
     const db = dbW();
     for (const ch of [charPax, charMotor, charMotorB, charMotorC, charTerceiro]) {
