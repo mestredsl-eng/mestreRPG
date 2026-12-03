@@ -1033,7 +1033,10 @@ internetEscritaRouter.post("/publicacoes", requirePapel("mestre", "jogador"), as
       cid, req.usuario!.id, auth?.membership.id ?? null, ehMestre,
       d.shopOfferId!, d.precoVendaCents!, d.quantidadeAnunciada!,
     );
-    if ("erro" in validacao) { erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 400, validacao.erro); return; }
+    if (typeof validacao.erro === "string") {
+      erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 400, validacao.erro);
+      return;
+    }
     ofertaAnuncio = validacao.oferta;
     tituloFinal = ofertaAnuncio.name;
     corpoFinal = ofertaAnuncio.description ?? "";
@@ -1151,7 +1154,7 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
       d.precoVendaCents ?? referencia.precoVendaCents,
       d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
     );
-    if ("erro" in validacao) {
+    if (typeof validacao.erro === "string") {
       erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 409, validacao.erro);
       return;
     }
