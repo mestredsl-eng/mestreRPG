@@ -230,6 +230,11 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("licenca.")) {
     return { statusCanonico: "confirmado", visibilidade: LICENCA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
+  // C-B1 empréstimos fail-closed TOTAL: domínio financeiro privado —
+  // todo emprestimo.* é 'restrita' mesmo nos verbos do contrato.
+  if (e.acao.startsWith("emprestimo.")) {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).

@@ -15,6 +15,7 @@ import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
 import { materializarLicencasNaTx } from "../lib/licencas.js";
+import { materializarEmprestimosNaTx } from "../lib/bancos.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -299,6 +300,15 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // C-L2 (#411): licenças aprovadas com validade vencida →
       // 'vencida' (derivado, sem evento — V1 não bloqueia operação).
       materializarLicencasNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // C-B1 (#411): parcelas de empréstimos vencidas — débito
+      // mutuário/crédito banco; inadimplência → 'vencido' + evento
+      // civil RESTRITO (domínio privado).
+      materializarEmprestimosNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, loan }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "bank_loan" as never,
+          entidadeId: loan.id, antes: null,
+          depois: { status: loan.status, pagoCents: loan.pagoCents, parcelas: loan.parcelas },
+        }));
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).

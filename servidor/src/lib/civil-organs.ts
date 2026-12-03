@@ -94,7 +94,13 @@ export type AcaoEventoCivil =
   // público do mundo — publicado no diário oficial; DEPOIS
   // sanitizado (sem dados internos da empresa).
   | "licenca.pedida" | "licenca.aprovada" | "licenca.negada"
-  | "licenca.revogada";
+  | "licenca.revogada"
+  // C-B1 (#411, contrato TG 7361605249): ciclo do empréstimo é
+  // registrado civilmente por exigência do contrato, mas o domínio
+  // é financeiro PRIVADO — classificador fail-closed mantém
+  // 'restrita' em todos os verbos emprestimo.* (nunca 'publica').
+  | "emprestimo.concedido" | "emprestimo.parcela" | "emprestimo.quitado"
+  | "emprestimo.vencido" | "emprestimo.perdoado";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -108,7 +114,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

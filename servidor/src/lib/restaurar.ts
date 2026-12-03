@@ -18,7 +18,7 @@ import {
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
   recipes, productionJobs,
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
-  laws, gazetteIssues, gazetteEntries, companyLicenses,
+  laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -512,6 +512,7 @@ type LawRow = typeof laws.$inferSelect;
 type GazetteIssueRow = typeof gazetteIssues.$inferSelect;
 type GazetteEntryRow = typeof gazetteEntries.$inferSelect;
 type CompanyLicenseRow = typeof companyLicenses.$inferSelect;
+type BankLoanRow = typeof bankLoans.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -558,6 +559,9 @@ interface DominioCivilPreservado {
   // C-L2 (#411): licenças — company_id FK real (órfã descarta);
   // organ_id/procedure_id refs fracas preservadas.
   companyLicenses: CompanyLicenseRow[];
+  // C-B1 (#411): empréstimos — conta/company/character são FKs
+  // reais (qualquer órfã descarta); lender_company_id é SET NULL.
+  bankLoans: BankLoanRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -598,6 +602,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     gazetteIssues: tx.select().from(gazetteIssues).where(eq(gazetteIssues.campaignId, campaignId)).all(),
     gazetteEntries: tx.select().from(gazetteEntries).where(eq(gazetteEntries.campaignId, campaignId)).all(),
     companyLicenses: tx.select().from(companyLicenses).where(eq(companyLicenses.campaignId, campaignId)).all(),
+    bankLoans: tx.select().from(bankLoans).where(eq(bankLoans.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -718,6 +723,12 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const cl of d.companyLicenses) {
     if (cl.campaignId !== campaignId) falha("company_licenses.campaign_id", cl.campaignId);
   }
+  // C-B1: bank_loans — só campaign_id; arestas FK reais validadas
+  // na inserção (qualquer órfã descarta — empréstimo sem conta não
+  // pode existir).
+  for (const bl of d.bankLoans) {
+    if (bl.campaignId !== campaignId) falha("bank_loans.campaign_id", bl.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -791,7 +802,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
     !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
-    !d.companyLicenses.length &&
+    !d.companyLicenses.length && !d.bankLoans.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -1024,6 +1035,24 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${licencasDescartadas} licença(s) de empresa ausente — descartadas (campanha ${campaignId})`);
   }
   inserir(tx, companyLicenses, licencasOk);
+
+  // C-B1 (#411): bank_loans — conta/company/character/lender são
+  // FKs reais já restauradas (financial_accounts por inserirEstado,
+  // companies/characters idem); qualquer aresta órfã descarta o
+  // empréstimo com warn (sem conta não há como amortizar).
+  const contasIds = new Set(
+    tx.select({ id: financialAccounts.id }).from(financialAccounts)
+      .where(eq(financialAccounts.campaignId, campaignId)).all().map((r) => r.id));
+  const emprestimosOk = d.bankLoans.filter((bl) =>
+    contasIds.has(bl.contaId) &&
+    (bl.companyId === null || companyIdsOk.has(bl.companyId)) &&
+    (bl.characterId === null || charsPresentes.has(bl.characterId)) &&
+    (bl.lenderCompanyId === null || companyIdsOk.has(bl.lenderCompanyId)));
+  const emprestimosDescartados = d.bankLoans.length - emprestimosOk.length;
+  if (emprestimosDescartados) {
+    console.warn(`restore: ${emprestimosDescartados} empréstimo(s) com arestas órfãs — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, bankLoans, emprestimosOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1416,6 +1445,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(gazetteIssues, eq(gazetteIssues.campaignId, campaignId));
     limpar(laws, eq(laws.campaignId, campaignId));
     limpar(companyLicenses, eq(companyLicenses.campaignId, campaignId));
+    limpar(bankLoans, eq(bankLoans.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
