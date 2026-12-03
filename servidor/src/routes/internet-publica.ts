@@ -27,6 +27,7 @@ import {
 } from "../lib/conta-internet.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { fontesSegurasDasPublicacoes, orgaosEmissores } from "../lib/internet-fontes.js";
+import { mundoAgoraCampanha, ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
 
 const db = getDb();
 export const internetPublicaRouter = Router({ mergeParams: true });
@@ -294,7 +295,8 @@ async function produtosDeAnuncios(
     if (!oferta) continue;
     const quantidadeDisponivel = oferta.stockQty == null ? 0 : Math.min(item.ref.quantidadeAnunciada, Math.max(0, oferta.stockQty));
     const disponivel = oferta.isActive && oferta.stockQty != null && oferta.stockQty > 0
-      && item.ref.precoVendaCents >= oferta.priceCents;
+      && item.ref.precoVendaCents >= oferta.priceCents
+      && !ofertaVencidaEmMundo(oferta.data, mundoAgoraCampanha(cid));
     porPublicacao.set(item.publicacaoId, {
       shopOfferId: oferta.id,
       nome: oferta.name,
