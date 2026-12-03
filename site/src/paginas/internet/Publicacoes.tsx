@@ -20,7 +20,7 @@ import { ApiError } from "../../api";
 import type { AdaptadorInternetPublica } from "./adaptador-publica";
 import type {
   MinhaPublicacao, PublicacaoDetalhe, PublicacaoNova, PublicacaoResumo,
-  TipoPublicacao, VisibilidadePublicacao,
+  TipoPublicacao, VisibilidadePublicacao, OfertaEstoqueAnuncio,
 } from "./tipos-publica";
 import { Carregando, ErroRetry, Vazio } from "./estados";
 
@@ -50,7 +50,7 @@ function nomeAutor(p: { autor?: PublicacaoResumo["autor"] }): string {
   return `@${p.autor.handle}`;
 }
 
-export default function Publicacoes({ adaptador }: { adaptador: AdaptadorInternetPublica }) {
+export default function Publicacoes({ adaptador, characterId }: { adaptador: AdaptadorInternetPublica; characterId?: string }) {
   const [pilha, setPilha] = useState<VisaoPub[]>([{ tipo: "feed" }]);
   const visao = pilha[pilha.length - 1];
   const irPara = (v: VisaoPub) => setPilha((p) => [...p, v]);
@@ -85,6 +85,7 @@ export default function Publicacoes({ adaptador }: { adaptador: AdaptadorInterne
         <FormPublicacao
           key={visao.editando?.id ?? "novo"}
           adaptador={adaptador}
+          characterId={characterId}
           editando={visao.editando}
           aoConcluir={() => setPilha((p) => {
             // volta ao feed (ou a "minhas" se a edição veio de lá)
@@ -293,6 +294,13 @@ function MateriaView({ adaptador, id, aoEditar }: {
         {sistema && " · notícia automática"}
       </p>
       <h4 className="internet-pagina-titulo">{pub.titulo}</h4>
+      {pub.tipo === "anuncio" && pub.anuncioProduto && (
+        <p className="meta">
+          {new Intl.NumberFormat("pt-BR", { style: "currency", currency: pub.anuncioProduto.moeda }).format(pub.anuncioProduto.precoVendaCents / 100)}
+          {" · "}{pub.anuncioProduto.quantidadeDisponivel} unidade(s) disponível(is)
+          {" · "}{pub.anuncioProduto.disponivel ? "Em estoque" : "Sem estoque"}
+        </p>
+      )}
       <div className="internet-pagina-corpo">
         {pub.corpo.split(/\n{2,}/).map((paragrafo, i) => <p key={i}>{paragrafo}</p>)}
       </div>
@@ -329,6 +337,7 @@ function MateriaView({ adaptador, id, aoEditar }: {
               autorModo: pub.autorModo ?? "identificado", pseudoNome: pub.pseudoNome ?? null,
               origem: pub.origem, publicadoEm: pub.publicadoEm,
               expiresAt: pub.expiresAt ?? null,
+              anuncioProduto: pub.anuncioProduto ?? null,
               version: pub.version!, criadoEm: pub.criadoEm, atualizadoEm: pub.atualizadoEm,
             })}
           >Editar</button>
@@ -355,8 +364,9 @@ function MateriaView({ adaptador, id, aoEditar }: {
 
 // ---------- W8-subset: publicar / editar ----------
 
-function FormPublicacao({ adaptador, editando, aoConcluir }: {
+function FormPublicacao({ adaptador, characterId, editando, aoConcluir }: {
   adaptador: AdaptadorInternetPublica;
+  characterId?: string;
   editando?: MinhaPublicacao;
   aoConcluir: () => void;
 }) {
@@ -377,6 +387,44 @@ function FormPublicacao({ adaptador, editando, aoConcluir }: {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [conflito, setConflito] = useState(false);
+  const [ofertasEstoque, setOfertasEstoque] = useState<OfertaEstoqueAnuncio[]>([]);
+  const [carregandoEstoque, setCarregandoEstoque] = useState(false);
+  const [shopOfferId, setShopOfferId] = useState(editando?.anuncioProduto?.shopOfferId ?? "");
+  const [precoVenda, setPrecoVenda] = useState(
+    editando?.anuncioProduto ? (editando.anuncioProduto.precoVendaCents / 100).toFixed(2) : "");
+  const [quantidadeAnunciada, setQuantidadeAnunciada] = useState(
+    editando?.anuncioProduto ? String(editando.anuncioProduto.quantidadeAnunciada) : "1");
+
+  // Para venda, a fonte de opções é a vitrine de estoque da loja que
+  // o personagem efetivamente administra; nunca um catálogo livre.
+  useEffect(() => {
+    if (tipo !== "anuncio" || !characterId) return;
+    let vivo = true;
+    setCarregandoEstoque(true);
+    adaptador.listarEstoqueParaAnuncio()
+      .then((lista) => {
+        if (!vivo) return;
+        setOfertasEstoque(lista);
+        const inicial = lista.find((x) => x.shopOfferId === editando?.anuncioProduto?.shopOfferId) ?? lista[0];
+        if (!shopOfferId && inicial) {
+          setShopOfferId(inicial.shopOfferId);
+          setPrecoVenda((inicial.precoBaseCents / 100).toFixed(2));
+          setQuantidadeAnunciada(String(inicial.estoqueDisponivel));
+        } else if (shopOfferId) {
+          const selecionada = lista.find((x) => x.shopOfferId === shopOfferId);
+          if (selecionada && !editando?.anuncioProduto) {
+            setPrecoVenda((selecionada.precoBaseCents / 100).toFixed(2));
+            setQuantidadeAnunciada(String(selecionada.estoqueDisponivel));
+          }
+        }
+      })
+      .catch(() => { if (vivo) setErro("Não foi possível consultar o estoque real da loja."); })
+      .finally(() => { if (vivo) setCarregandoEstoque(false); });
+    return () => { vivo = false; };
+  }, [adaptador, characterId, tipo, editando?.anuncioProduto?.shopOfferId]);
+
+  const ofertaSelecionada = ofertasEstoque.find((o) => o.shopOfferId === shopOfferId);
+  const precoCentavos = Math.round(Number(precoVenda.replace(",", ".")) * 100);
 
   // Edição carrega o corpo completo via detalhe privilegiado.
   const [carregandoCorpo, setCarregandoCorpo] = useState(!!editando);
@@ -410,17 +458,38 @@ function FormPublicacao({ adaptador, editando, aoConcluir }: {
     setConflito(false);
     try {
       const expiresIso = expiresAt ? new Date(expiresAt).toISOString() : null;
+      const dadosAnuncio = tipo === "anuncio" ? {
+        shopOfferId,
+        precoVendaCents: precoCentavos,
+        quantidadeAnunciada: Number(quantidadeAnunciada),
+      } : {};
+      if (tipo === "anuncio" && (!shopOfferId || !Number.isSafeInteger(precoCentavos)
+        || precoCentavos < 1 || !Number.isSafeInteger(Number(quantidadeAnunciada))
+        || Number(quantidadeAnunciada) < 1 || !ofertaSelecionada
+        || Number(quantidadeAnunciada) > ofertaSelecionada.estoqueDisponivel)) {
+        setErro("Selecione um item com estoque e informe preço e quantidade dentro dos limites.");
+        return;
+      }
       if (editando) {
         await adaptador.atualizarPublicacao(editando.id, {
-          titulo, corpo, visibilidade, autorModo,
-          pseudoNome: autorModo === "pseudonimo" ? pseudoNome : null,
-          expiresAt: expiresIso,
+          ...(tipo === "anuncio" ? {
+            precoVendaCents: precoCentavos,
+            quantidadeAnunciada: Number(quantidadeAnunciada),
+          } : {
+            titulo, corpo,
+            autorModo,
+            pseudoNome: autorModo === "pseudonimo" ? pseudoNome : null,
+            expiresAt: expiresIso,
+          }),
+          visibilidade,
           status: statusAlvo,
           expectedVersion: editando.version,
         });
       } else {
         const nova: PublicacaoNova = {
-          tipo, titulo, corpo, visibilidade, autorModo,
+          tipo,
+          ...(tipo === "anuncio" ? dadosAnuncio : { titulo, corpo }),
+          visibilidade, autorModo,
           ...(autorModo === "pseudonimo" ? { pseudoNome } : {}),
           ...(expiresIso ? { expiresAt: expiresIso } : {}),
         };
@@ -451,14 +520,73 @@ function FormPublicacao({ adaptador, editando, aoConcluir }: {
           <label><input type="radio" name="pub-tipo" checked={tipo === "classificado"} onChange={() => { setTipo("classificado"); if (autorModo === "anonimo") setAutorModo("identificado"); }} /> Classificado</label>
         </fieldset>
       )}
-      <label>
-        Título
-        <input type="text" value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} required />
-      </label>
-      <label>
-        Corpo
-        <textarea value={corpo} onChange={(e) => setCorpo(e.target.value)} rows={8} maxLength={50000} required disabled={carregandoCorpo} />
-      </label>
+      {tipo === "anuncio" ? (
+        <fieldset className="internet-form-grupo" aria-label="Produto anunciado">
+          <legend>Produto do estoque da loja</legend>
+          {carregandoEstoque ? <p className="meta">Consultando estoque…</p> : null}
+          {!carregandoEstoque && ofertasEstoque.length === 0 && (
+            <p className="meta">Não há itens ativos com estoque real nas lojas que este personagem administra.</p>
+          )}
+          <label>
+            Item disponível
+            <select
+              value={shopOfferId}
+              onChange={(e) => {
+                const escolha = ofertasEstoque.find((o) => o.shopOfferId === e.target.value);
+                setShopOfferId(e.target.value);
+                if (escolha) {
+                  setPrecoVenda((escolha.precoBaseCents / 100).toFixed(2));
+                  setQuantidadeAnunciada(String(escolha.estoqueDisponivel));
+                }
+              }}
+              required
+              disabled={carregandoEstoque || !!editando}
+            >
+              <option value="">Selecione um item real do estoque</option>
+              {ofertasEstoque.map((o) => (
+                <option key={o.shopOfferId} value={o.shopOfferId}>
+                  {o.nomeLoja} · {o.nome} · {o.estoqueDisponivel} em estoque
+                </option>
+              ))}
+            </select>
+          </label>
+          {ofertaSelecionada && (
+            <p className="meta">
+              **{ofertaSelecionada.nome}** — {ofertaSelecionada.descricao || "Sem descrição cadastrada."}
+              {" · "}Valor-base: {new Intl.NumberFormat("pt-BR", { style: "currency", currency: ofertaSelecionada.moeda }).format(ofertaSelecionada.precoBaseCents / 100)}
+            </p>
+          )}
+          <label>
+            Preço anunciado (pode aumentar, não reduzir o valor-base)
+            <input
+              type="number" min={(ofertaSelecionada?.precoBaseCents ?? 1) / 100}
+              step="0.01" value={precoVenda} onChange={(e) => setPrecoVenda(e.target.value)}
+              required disabled={!ofertaSelecionada}
+            />
+          </label>
+          <label>
+            Quantidade anunciada (máximo {ofertaSelecionada?.estoqueDisponivel ?? 0})
+            <input
+              type="number" min="1" max={ofertaSelecionada?.estoqueDisponivel ?? 0}
+              step="1" value={quantidadeAnunciada}
+              onChange={(e) => setQuantidadeAnunciada(e.target.value)}
+              required disabled={!ofertaSelecionada}
+            />
+          </label>
+          {editando && <p className="meta">Nome e descrição são lidos do estoque; apenas preço e quantidade podem ser ajustados.</p>}
+        </fieldset>
+      ) : (
+        <>
+          <label>
+            Título
+            <input type="text" value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} required />
+          </label>
+          <label>
+            Corpo
+            <textarea value={corpo} onChange={(e) => setCorpo(e.target.value)} rows={8} maxLength={50000} required disabled={carregandoCorpo} />
+          </label>
+        </>
+      )}
       <fieldset className="internet-form-grupo">
         <legend>Quem pode ver</legend>
         <label><input type="radio" name="pub-vis" checked={visibilidade === "campanha"} onChange={() => setVisibilidade("campanha")} /> Toda a campanha</label>
@@ -487,7 +615,7 @@ function FormPublicacao({ adaptador, editando, aoConcluir }: {
           </label>
         )}
       </fieldset>
-      {(tipo === "anuncio" || tipo === "classificado") && (
+      {tipo === "classificado" && (
         <label>
           Validade (opcional — vazio = permanente)
           <input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
