@@ -21,8 +21,8 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { pernaFolha } from "../lib/folha.js";
 import {
-  contaDestinoSaudeNaTx, contaPagadoraSaudeNaTx, placeSaudeNaTx,
-  podeAtenderSaudeNaTx, saudeDoBooking,
+  contaDestinoSaudeNaTx, contaPagadoraSaudeNaTx, materializarProntuariosEmergenciaNaTx,
+  placeSaudeNaTx, podeAtenderSaudeNaTx, saudeDoBooking,
   type SaudeBookingData,
 } from "../lib/saude.js";
 
@@ -84,7 +84,8 @@ function bookingSaudeJson(b: BookingRow, place: typeof worldPlaces.$inferSelect 
       status: s.status ?? "aberto",
       custo_cents: s.custo_cents ?? null,
       concluido_em_mundo_ms: s.concluido_em_mundo_ms ?? null,
-      ...(detalhado ? { concluido_por: s.concluido_por ?? null } : {}),
+      origem: s.origem ?? null,
+      ...(detalhado ? { concluido_por: s.concluido_por ?? null, ref_call_id: s.ref_call_id ?? null } : {}),
     } : null,
   };
 }
@@ -140,6 +141,11 @@ saudeRouter.get("/prontuario/:characterId", requirePapel("mestre", "jogador"), (
   const characterId = req.params.characterId;
   try {
     const out = db.transaction((tx) => {
+      // C-V1 ponte emergência (adjudicação 7362279760): materializa
+      // prontuários de chamadas 'medica' resolvidas — backfill lazy
+      // idempotente garante que o prontuário está completo mesmo sem
+      // avanço de relógio desde a resolução.
+      materializarProntuariosEmergenciaNaTx(tx, campaignId);
       const ch = tx.select({ id: characters.id, membershipId: characters.membershipId })
         .from(characters).where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).get();
       if (!ch) fail(404, "personagem_inexistente");
@@ -157,8 +163,12 @@ saudeRouter.get("/prontuario/:characterId", requirePapel("mestre", "jogador"), (
       )).all();
       const atendimentos = rows
         .map((b) => {
+          const s = saudeDoBooking(b);
           const p = placeDoBookingSaudeNaTx(tx, campaignId, b);
-          return p ? bookingSaudeJson(b, p, mestre) : null;
+          // Ponte emergência: place da chamada pode não ser unidade
+          // de saúde — o registro vale pelo origem='emergencia'.
+          if (!p && s?.origem !== "emergencia") return null;
+          return bookingSaudeJson(b, p, mestre);
         })
         .filter((x): x is NonNullable<typeof x> => x != null)
         .sort((a, b) => (b.startMundoMs ?? 0) - (a.startMundoMs ?? 0));

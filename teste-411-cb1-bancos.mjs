@@ -157,6 +157,30 @@ try {
   t("GET detalhe inexistente → 404", (await R("GET", "/emprestimos/emp-fake", { cookie: mestre })).status === 404);
   const evsAll = sql("select distinct acao from civil_registry_events where campaign_id=? and entidade='bank_loan'", campId).map((e) => e.acao).sort();
   t("5 verbos emprestimo.* emitidos", ["emprestimo.concedido", "emprestimo.parcela", "emprestimo.quitado", "emprestimo.vencido", "emprestimo.perdoado"].every((a) => evsAll.includes(a)), evsAll.join(","));
+
+  sec("F — fixes adjudicados: self_emprestimo + override banco_company_id");
+  // personagem do próprio gestor j1 + conta banco
+  const charJ1 = cenario.novoPersonagem(j1.membershipId, "Gestor PF");
+  const contaJ1Id = crypto.randomUUID();
+  exec(`insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    contaJ1Id, campId, charJ1, "banco", "Conta Gestor", 0, "BRL", "{}", agora, agora);
+  // TG P1: gestor do banco concede a si mesmo → 409 self_emprestimo
+  r = await conceder({ character_id: charJ1, conta_id: contaJ1Id, principal_cents: 500000, juros_bp_ao_periodo: 0, parcelas: 50 }, j1.cookie);
+  t("self_emprestimo personagem → 409", r.status === 409 && JSON.stringify(r.json).includes("self_emprestimo"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  // gestor também controla a empresa mutuária → 409
+  exec(`insert into company_managers (id,company_id,campaign_id,membership_id,role,created_at) values (?,?,?,?,?,?)`,
+    crypto.randomUUID(), empresaMutId, campId, j1.membershipId, "socio", agora);
+  r = await conceder({ company_id: empresaMutId, conta_id: contaEmpresaId, principal_cents: 1000, parcelas: 1 }, j1.cookie);
+  t("self_emprestimo empresa → 409", r.status === 409 && JSON.stringify(r.json).includes("self_emprestimo"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  // mestre isento do self-check (concede à empresa que j1 gerencia)
+  r = await conceder({ company_id: empresaMutId, conta_id: contaEmpresaId, principal_cents: 1000, parcelas: 1, banco_company_id: bancoId });
+  t("mestre self-check isento + override ok → 201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  // INTER P2: jogador não-mestre não pode usar banco_company_id
+  r = await conceder({ character_id: charA, conta_id: contaCharId, principal_cents: 1000, parcelas: 1, banco_company_id: bancoId }, j1.cookie);
+  t("jogador c/ banco_company_id → 403 override_mestre", r.status === 403 && JSON.stringify(r.json).includes("override_mestre"), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  // P3: juros_bp acima do teto → 400
+  r = await conceder({ character_id: charA, conta_id: contaCharId, principal_cents: 1000, parcelas: 1, juros_bp_ao_periodo: 10001 });
+  t("juros_bp 10001 → 400", r.status === 400, `${r.status}`);
 } finally {
   encerrarServidor(proc);
   limparDir(DIR);
