@@ -14,6 +14,7 @@ import {
   type RegrasCampanha, type ElementoRegra, validarRegras, pontosEfetivos,
 } from "./regras.js";
 import { comSeloPontos } from "./pontos.js";
+import { resolverNaturezaSangue } from "./sangue.js";
 import type { PerfilNpc } from "./npc-perfis.js";
 
 type Rng = () => number;
@@ -105,14 +106,10 @@ function dataAdulto(rng: Rng): string {
 
 // ---------- Geração por tipo de campo ----------
 
-function valorColuna(col: { tipo: string; opcoes?: string[] }, rng: Rng): unknown {
-  switch (col.tipo) {
-    case "inteiro": return 1 + rand(rng, 5);
-    case "decimal": case "moeda": return 1 + rand(rng, 5);
-    case "data": return dataAdulto(rng);
-    case "selecao": return col.opcoes?.length ? escolha(rng, col.opcoes) : "—";
-    default: return textoCurto(null, rng);
-  }
+/** Poder sobrenatural é opcional e só é gerado quando a natureza
+ *  resolvida pela configuração canônica da campanha o autoriza. */
+function campoEhPoder(campo: CampoDef): boolean {
+  return campo.semantico === "poder" || (campo.regraKind ?? campo.regra?.kind) === "poder";
 }
 
 /** Nível de atributo distribuído: ~metade dos atributos recebe
@@ -132,7 +129,11 @@ function gerarValorCampo(
   rng: Rng,
   perfil: PerfilNpc | null,
   nome?: string,
+  permitirPoder = false,
 ): unknown {
+  // O gate vem ANTES dos padrões para que um default de campo não
+  // conceda Poder sobrenatural a uma natureza não autorizada.
+  if (campoEhPoder(campo) && !permitirPoder) return undefined;
   if (campo.padrao !== undefined) return campo.padrao;
   const ehAtributo = campo.semantico === "atributo" || (campo.regraKind ?? campo.regra?.kind) === "atributo";
   switch (campo.tipo) {
@@ -182,12 +183,11 @@ function gerarValorCampo(
       const nivel = ehAtrib ? nivelAtributo(el, rng) : 1;
       return [{ key: el.key, nivel }];
     }
-    case "tabela": {
-      const linha: Record<string, unknown> = {};
-      for (const col of campo.colunas ?? []) linha[col.key] = valorColuna(col, rng);
-      if (campo.carteira) linha.__saldo = 0;
-      return [linha];
-    }
+    case "tabela":
+      // Tabelas de inventário, equipamentos, veículos e movimentos são
+      // patrimônio real: sem fonte de dados válida, permanecem ausentes.
+      // Nunca preencher marca/ano/item/descrição com traços de perfil.
+      return undefined;
     case "referencia": return undefined; // resolvido pelo chamador
     default: return undefined;
   }
@@ -208,15 +208,26 @@ export function gerarFichaNpc(
   const dados: Record<string, unknown> = {};
   const campos = todosCampos(estrutura);
   const idsValidos = new Set(campos.map((c) => c.id));
-  for (const campo of campos) {
-    if (campo.tipo === "calculado") continue;
-    let v = gerarValorCampo(campo, regras, rng, perfil, ctx?.nome);
+  const preencherCampo = (campo: CampoDef, permitirPoder: boolean) => {
+    if (campo.tipo === "calculado") return;
+    let v = gerarValorCampo(campo, regras, rng, perfil, ctx?.nome, permitirPoder);
     if (campo.tipo === "referencia") {
       const chave = campo.referencia ?? Object.keys(dados).find((k) => idsValidos.has(k)) ?? campos.find((c) => c.tipo !== "calculado")?.id;
       v = chave ?? undefined;
     }
     if (campo.carteira) dados[`${campo.id}::saldo`] = 0;
     if (v !== undefined) dados[campo.id] = v;
+  };
+
+  // A natureza é preenchida junto aos demais campos antes de qualquer
+  // Poder, sem depender da ordem das seções escolhida pelo Mestre.
+  for (const campo of campos) {
+    if (!campoEhPoder(campo)) preencherCampo(campo, false);
+  }
+  const natureza = resolverNaturezaSangue(estrutura, dados, regras?.config.sangue);
+  const permitirPoder = natureza.metaHumanoComPoder === true;
+  for (const campo of campos) {
+    if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
   }
   const carteirasSaldo = new Set(campos.filter((c) => c.carteira).map((c) => c.id));
   const validacao = validarFicha(estrutura, dados, { estrito: true, aplicarPadroes: false, carteirasSaldo });
