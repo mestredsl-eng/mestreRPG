@@ -169,6 +169,29 @@ try {
   const evJson = JSON.stringify(evs);
   t("evento sanitizado (sem diagnóstico)", !evJson.includes("gripe") && !evJson.includes("fratura"), evJson.slice(0, 200));
 
+  sec("CV1-4. ponte emergência→prontuário (adjudicação TG 7362279760)");
+  // emergency_calls resolvida tipo='medica' → materialização lazy
+  // idempotente em booking world_place dados.saude.origem='emergencia'.
+  const callEmerg = crypto.randomUUID();
+  exec(`insert into emergency_calls (id,campaign_id,place_id,character_id,tipo,status,custo_cents,descricao,aberto_mundo_ms,fim_mundo_ms,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    callEmerg, campId, hospId, charPobre, "medica", "resolvido", 5000, "crise hipertensiva", agora, agora + 60000, "{}", agora, agora);
+  r = await R("GET", `/saude/prontuario/${charPobre}`, { cookie: j3.cookie });
+  t("titular lê prontuário c/ atendimento emergência → 200", r.status === 200, `${r.status}`);
+  const prEmerg = JSON.stringify(r.json);
+  t("atendimento origem='emergencia' no prontuário", prEmerg.includes('"origem":"emergencia"') || prEmerg.includes('"origem": "emergencia"'), prEmerg.slice(0, 240));
+  // ref_call_id vive em dados.saude (projeção detalhada só p/ mestre)
+  const bkEmergRow = sql1("select dados from bookings where campaign_id=? and request_id=?", campId, `emergencia-prontuario:${callEmerg}`)?.dados;
+  const bkEmergDados = bkEmergRow ? JSON.parse(bkEmergRow) : {};
+  t("ref_call_id aponta p/ a chamada (dados.saude)", bkEmergDados?.saude?.ref_call_id === callEmerg, JSON.stringify(bkEmergDados?.saude ?? {}).slice(0, 200));
+  r = await R("GET", `/saude/prontuario/${charPobre}`, { cookie: mestre });
+  t("mestre vê ref_call_id na projeção detalhada", JSON.stringify(r.json).includes(callEmerg), `${r.status}`);
+  // idempotência: segunda leitura não duplica o booking materializado
+  const bkEmerg = sql1("select count(*) n from bookings where campaign_id=? and request_id=?", campId, `emergencia-prontuario:${callEmerg}`)?.n;
+  t("exatamente 1 booking materializado", bkEmerg === 1, `n=${bkEmerg}`);
+  await R("GET", `/saude/prontuario/${charPobre}`, { cookie: j3.cookie });
+  const bkEmerg2 = sql1("select count(*) n from bookings where campaign_id=? and request_id=?", campId, `emergencia-prontuario:${callEmerg}`)?.n;
+  t("releitura não duplica (idempotente)", bkEmerg2 === 1, `n=${bkEmerg2}`);
+
 } finally {
   if (proc) await encerrarServidor(proc);
   limparDir(DIR);
