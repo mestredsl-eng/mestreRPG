@@ -2487,3 +2487,33 @@ export const companyLicenses = sqliteTable("company_licenses", {
   uniqueIndex("company_licenses_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("company_licenses_company_idx").on(t.campaignId, t.companyId, t.status),
 ]);
+
+// C-B1 (#411, contrato TG 7361605249): empréstimos — mutuario é
+// empresa (app_banco concede) OU personagem, XOR; conta_id é a conta
+// type='banco' do mutuário. Amortização mensal dirigida pelo relógio
+// de mundo (âncora inicio_mundo_ms, periodIndex em dados.json —
+// mesmo padrão folha F6d). Inadimplência → 'vencido' + evento civil
+// restrito. Domínio financeiro privado: eventos nunca públicos.
+export const bankLoans = sqliteTable("bank_loans", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  companyId: text("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  characterId: text("character_id").references(() => characters.id, { onDelete: "cascade" }),
+  contaId: text("conta_id").notNull().references(() => financialAccounts.id, { onDelete: "cascade" }),
+  lenderCompanyId: text("lender_company_id").references(() => companies.id, { onDelete: "set null" }),
+  principalCents: integer("principal_cents").notNull(),
+  jurosBpAoPeriodo: integer("juros_bp_ao_periodo").notNull().default(0), // basis points/mês
+  parcelas: integer("parcelas").notNull(),
+  pagoCents: integer("pago_cents").notNull().default(0),
+  // ativo|quitado|vencido|perdoado
+  status: text("status").notNull().default("ativo"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  dados: text("dados", { mode: "json" }).notNull().default({}), // parcelas_pagas, amort_cents, quitacao
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("bank_loans_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("bank_loans_status_idx").on(t.campaignId, t.status),
+]);
