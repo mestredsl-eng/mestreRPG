@@ -18,6 +18,7 @@ import { materializarLicencasNaTx } from "../lib/licencas.js";
 import { materializarEmprestimosNaTx } from "../lib/bancos.js";
 import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
 import { materializarCursosNaTx } from "../lib/educacao.js";
+import { materializarIncidentesNaTx } from "../lib/seguranca.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -315,6 +316,15 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // fim_mundo_ms (evento + diário emitidos dentro da lib, mesma tx).
       materializarEleicoesNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
       materializarCursosNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // C-S1 (#411): incidentes — despacho de NPC guarda e resolução
+      // após N ticks (settings.regras.seguranca_tempo_resolucao,
+      // default 3); rateio fail-soft nunca aborta o avanço.
+      materializarIncidentesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, incidente }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "security_incident" as never,
+          entidadeId: incidente.id, antes: null,
+          depois: { status: incidente.status, tipo: incidente.tipo, gravidade: incidente.gravidade, placeId: incidente.placeId },
+        }));
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).
