@@ -379,7 +379,7 @@ function FormPublicacao({ adaptador, characterId, editando, aoConcluir }: {
     editando?.autorModo === "pseudonimo" ? "pseudonimo"
       : editando?.autorModo === "anonimo" ? "anonimo" : "identificado");
   const [pseudoNome, setPseudoNome] = useState(editando?.pseudoNome ?? "");
-  // D11: expiresAt opcional — só anuncio|classificado; datetime-local
+  // D11: expiresAt opcional — só classificado; datetime-local
   // (ISO local) → o servidor valida e deriva o estado na leitura.
   const [expiresAt, setExpiresAt] = useState(
     editando?.expiresAt ? editando.expiresAt.slice(0, 16) : "");
@@ -441,7 +441,13 @@ function FormPublicacao({ adaptador, characterId, editando, aoConcluir }: {
 
   const erroAmigavel = (e: unknown): string => {
     if (e instanceof ApiError) {
-      if (e.status === 409) return "Conflito de versão — recarregue e tente de novo.";
+      if (e.status === 409) {
+        const codigo = String((e.detalhes as { erro?: string } | undefined)?.erro ?? "");
+        if (codigo.includes("anuncio_item") || codigo.includes("anuncio_quantidade") || codigo.includes("anuncio_preco")) {
+          return "O estoque ou o valor-base mudou. Atualize o estoque e revise o anúncio.";
+        }
+        return "Conflito de versão — recarregue e tente de novo.";
+      }
       if (e.status === 403 && String((e.detalhes as { erro?: string } | undefined)?.erro ?? "").includes("jornalista")) {
         return "Publicar notícia exige a profissão de jornalista na ficha.";
       }
