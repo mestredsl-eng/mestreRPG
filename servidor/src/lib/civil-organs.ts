@@ -116,7 +116,10 @@ export type AcaoEventoCivil =
   // C-T2 (#411, contratos-iii): transporte público/carga — fatos
   // públicos do mundo (rota criada, frete mudou de status), DEPOIS
   // sanitizado sem valores monetários.
-  | "transporte.rota" | "transporte.frete" | "transporte.entregue";
+  | "transporte.rota" | "transporte.frete" | "transporte.entregue"
+  // C-P1 (#411, contratos-I): custódia prisional — fatos públicos
+  // (entrada/libertação/fuga/progressão), DEPOIS sanitizado.
+  | "prisao.registro" | "prisao.liberacao" | "prisao.fuga" | "prisao.progressao";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -130,7 +133,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
