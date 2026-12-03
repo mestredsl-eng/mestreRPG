@@ -664,7 +664,10 @@ try {
   // (e) TG 7261846555/7261846779 — allowlist territorial deny-by-default:
   // data NUNCA sai para não-mestre; mestre recebe linha integral.
   {
-    r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Terra Secreta", slug: "terra-secreta", data: { zoneamento: "Z1", notaSecreta: "bastidor" } } });
+    // C-Z1 (#411): zoneamento virou chave estruturada validada — a
+    // fixture usa o shape novo; deny-by-default segue provado por
+    // notaSecreta (e zoneamento também não sai: allowlist vazia).
+    r = await R("POST", "/territorios", { cookie: cookieMestre, body: { nome: "Terra Secreta", slug: "terra-secreta", data: { zoneamento: { zone_rules: [{ tipo: "uso", valor: "comercial" }] }, notaSecreta: "bastidor" } } });
     t("território com data sensível criado", r.status === 201, JSON.stringify(r.json));
     const terrSecreta = r.json.territorio.id;
     r = await R("GET", "/territorios", { cookie: j1.cookie });

@@ -10,6 +10,7 @@ import { auditLogs, characters, companies, fiscalTributos, memberships, orgMembe
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { orgaoSnapshot, registrarEventoCivil, territorioCreateSchema, territorioPatchSchema, territorioSnapshot } from "../lib/civil-organs.js";
+import { zoneamentoEmDataValido } from "../lib/zoneamento.js";
 import { mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 
 const db = getDb();
@@ -65,6 +66,9 @@ territoriosRouter.post("/", requirePapel("mestre"), (req, res) => {
   const cid = campanhaId(req);
   const b = territorioCreateSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
+  // C-Z1 (#411): data.zoneamento é estrutura validada — texto livre
+  // legado não é mais aceito na escrita.
+  if (!zoneamentoEmDataValido(b.data.data)) return erro(res, 400, "zoneamento_invalido");
   const agora = new Date();
   const id = crypto.randomUUID();
   try {
@@ -91,6 +95,15 @@ territoriosRouter.post("/", requirePapel("mestre"), (req, res) => {
           tipo: b.data.tipo ?? null, data: b.data.data ?? {},
         }),
       });
+      // C-Z1: zoneamento declarado na criação também emite o verbo.
+      const zona0 = (b.data.data as Record<string, unknown> | undefined)?.zoneamento;
+      if (zona0 != null) {
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id,
+          acao: "territorio.zoneamento", entidade: "territory", entidadeId: id,
+          antes: null, depois: { zoneamento: zona0 },
+        });
+      }
     });
   } catch (e) {
     const s = (e as { status?: number }).status;
@@ -108,6 +121,9 @@ territoriosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
   const cid = campanhaId(req);
   const b = territorioPatchSchema.safeParse(req.body);
   if (!b.success) return erro(res, 400, "dados_invalidos");
+  // C-Z1 (#411): data.zoneamento é estrutura validada — texto livre
+  // legado não é mais aceito na escrita.
+  if (!zoneamentoEmDataValido(b.data.data)) return erro(res, 400, "zoneamento_invalido");
   const agora = new Date();
   try {
     db.transaction((tx) => {
@@ -147,6 +163,16 @@ territoriosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
         // P2: snapshot completo — inclui data (zoneamento/urbanismo).
         antes: territorioSnapshot(atual), depois: territorioSnapshot(estadoNovo),
       });
+      // C-Z1: zoneamento mudou → verbo próprio (contrato fechamento).
+      const zonaAntes = ((atual.data ?? {}) as Record<string, unknown>).zoneamento ?? null;
+      const zonaDepois = ((estadoNovo.data ?? {}) as Record<string, unknown>).zoneamento ?? null;
+      if (JSON.stringify(zonaAntes) !== JSON.stringify(zonaDepois)) {
+        registrarEventoCivil(tx, {
+          campaignId: cid, atorId: req.usuario!.id,
+          acao: "territorio.zoneamento", entidade: "territory", entidadeId: atual.id,
+          antes: zonaAntes, depois: zonaDepois,
+        });
+      }
     });
   } catch (e) {
     const s = (e as { status?: number }).status;

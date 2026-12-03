@@ -19,6 +19,7 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { erarioTerritorioNaTx } from "../lib/defesa.js";
+import { empresaOperaNaTx } from "../lib/licencas.js";
 
 const db = getDb();
 export const bookingsRouter = Router({ mergeParams: true });
@@ -311,6 +312,39 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
       })) {
         throw Object.assign(new Error("sem_titularidade"), { status: 403 });
       }
+      // C-L2b (#411, contrato fechamento 7365202040): reserva COBRADA
+      // cujo recurso é operado por empresa → gate de licença vigente.
+      // transit_route (transporte público/erário) e generico (recurso
+      // abstrato do mestre) não têm empresa operadora → fora do gate.
+      if ((sinal > 0 || (preco ?? 0) > 0)
+          && d.resourceType !== "transit_route" && d.resourceType !== "generico") {
+        let empOp: string | null = null;
+        let terrOp: string | null = null;
+        let tipoAt = "comercio";
+        if (d.resourceType === "shop") {
+          const [s] = tx.select({ companyId: shops.companyId }).from(shops)
+            .where(and(eq(shops.id, d.resourceId), eq(shops.campaignId, campaignId))).limit(1).all();
+          empOp = s?.companyId ?? null;
+        } else if (d.resourceType === "property") {
+          const [p] = tx.select({ companyId: properties.companyId, territoryId: properties.territoryId })
+            .from(properties).where(and(eq(properties.id, d.resourceId), eq(properties.campaignId, campaignId))).limit(1).all();
+          empOp = p?.companyId ?? null; terrOp = p?.territoryId ?? null; tipoAt = "imobiliaria";
+        } else if (d.resourceType === "world_place") {
+          const [p] = tx.select({ companyId: shops.companyId, territoryId: worldPlaces.territoryId })
+            .from(worldPlaces)
+            .leftJoin(shops, and(eq(shops.id, worldPlaces.shopId), eq(shops.campaignId, campaignId)))
+            .where(and(eq(worldPlaces.id, d.resourceId), eq(worldPlaces.campaignId, campaignId))).limit(1).all();
+          empOp = p?.companyId ?? null; terrOp = p?.territoryId ?? null; tipoAt = "servicos";
+        }
+        if (empOp) {
+          const gateLic = empresaOperaNaTx(tx, campaignId, empOp, tipoAt, terrOp);
+          if (!gateLic.ok) {
+            // audit no catch (fora da tx) — ver production.ts.
+            throw Object.assign(new Error(gateLic.erro!), { status: 422,
+              gateDetail: { companyId: empOp, tipoAtividade: tipoAt, erro: gateLic.erro } });
+          }
+        }
+      }
       if (d.contaDestinoId) {
         const [c] = tx.select({ id: financialAccounts.id }).from(financialAccounts)
           .where(and(eq(financialAccounts.id, d.contaDestinoId), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
@@ -379,6 +413,16 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
     if (s === 400) return erro(res, 400, msg);
     if (s === 403) return erro(res, 403, msg);
     if (s === 409) return erro(res, 409, msg === "divergente" ? "request_id_divergente" : msg);
+    // C-L2b: bloqueio de licença auditado fora da tx (rollback).
+    if (s === 422 && (msg === "licenca_exigida" || msg === "licenca_vencida")) {
+      db.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId,
+        guildId: null, action: "licenca.gate_bloqueio",
+        detail: (e as { gateDetail?: unknown }).gateDetail ?? { erro: msg },
+        createdAt: new Date(),
+      }).run();
+      return erro(res, 422, msg);
+    }
     if (s === 422) return erro(res, 422, msg);
     throw e;
   }

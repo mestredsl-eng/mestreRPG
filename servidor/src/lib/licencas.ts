@@ -9,8 +9,9 @@ import {
   companyLicenses, companies, financialAccounts, publicOrgans, worldPlaces,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
-import { entradaDiarioNaTx, issueDoDiaNaTx } from "./legislacao.js";
+import { entradaDiarioNaTx, issueDoDiaNaTx, leiVigenteNaTx } from "./legislacao.js";
 import { registrarEventoCivil } from "./civil-organs.js";
+import { mundoAgoraNaTx } from "./relogio-mundo.js";
 
 export const STATUS_LICENCA = ["pedida", "aprovada", "negada", "vencida", "revogada"] as const;
 
@@ -107,6 +108,38 @@ export function eventoLicencaNaTx(
       companyId: lic.companyId, organId: lic.organId,
     },
   });
+}
+
+/** C-L2b (#411, contrato fechamento 7365202040): gate de operação
+ *  por licença. `leiVigenteNaTx(tipo='licenca_exigencia')` liga o
+ *  gate no território — sem lei vigente o gate é INERTE (licença
+ *  continua registro). Com lei: exige company_licenses 'aprovada'
+ *  com tipo_licenca = tipoAtividade e validade_mundo_ms nula ou
+ *  futura; status 'vencida' (materializado pelo hook do relógio)
+ *  conta como ausente. licenca_vencida = houve aprovação que expirou;
+ *  licenca_exigida = nunca houve aprovação vigente. O bloqueio é
+ *  auditado pela rota ('licenca.gate_bloqueio' em audit_logs —
+ *  operação interna, nunca timeline pública). */
+export function empresaOperaNaTx(
+  tx: Tx, campaignId: string, companyId: string, tipoAtividade: string,
+  territorioId?: string | null,
+): { ok: boolean; erro?: "licenca_exigida" | "licenca_vencida" } {
+  const mundo = mundoAgoraNaTx(tx, campaignId);
+  const lei = leiVigenteNaTx(tx, campaignId, territorioId ?? null, "licenca_exigencia", mundo);
+  if (!lei) return { ok: true };
+  const rows = tx.select().from(companyLicenses).where(and(
+    eq(companyLicenses.campaignId, campaignId),
+    eq(companyLicenses.companyId, companyId),
+    eq(companyLicenses.tipoLicenca, tipoAtividade),
+  )).all();
+  const vigente = rows.some((l) =>
+    l.status === "aprovada" &&
+    (l.validadeMundoMs == null || l.validadeMundoMs > mundo));
+  if (vigente) return { ok: true };
+  const teveAprovada = rows.some((l) =>
+    l.status === "vencida" ||
+    (l.status === "aprovada" && l.validadeMundoMs != null && l.validadeMundoMs <= mundo));
+  return { ok: false, erro: teveAprovada ? "licenca_vencida" : "licenca_exigida" };
 }
 
 /** Hook do relógio: aprovada com validade vencida → 'vencida'.
