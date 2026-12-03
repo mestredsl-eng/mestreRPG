@@ -8,7 +8,10 @@ import {
 } from "../db/schema.js";
 import type { Tx } from "./folha.js";
 
-export const TIPOS_LEI = ["lei", "decreto", "portaria", "resolucao"] as const;
+// C-L2b (#411, contrato fechamento 7365202040): 'licenca_exigencia'
+// é tipo de lei que LIGA o gate de operação por licença
+// (empresaOperaNaTx) — mapeia território→atividades reguladas.
+export const TIPOS_LEI = ["lei", "decreto", "portaria", "resolucao", "licenca_exigencia"] as const;
 export const TIPOS_ENTRADA = ["lei", "edital", "licitacao", "nomeacao", "retificacao", "outro"] as const;
 
 const DIA_MUNDO_MS = 24 * 3600 * 1000;

@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, companyManagers, itemTemplates,
-  productionJobs, recipes,
+  productionJobs, properties, recipes, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -20,6 +20,8 @@ import {
   consumirInputsNaTx, reembolsarInputsNaTx, vitrineDaEmpresaNaTx,
   type ItemRef,
 } from "../lib/production.js";
+import { empresaOperaNaTx } from "../lib/licencas.js";
+import { checarZoneamentoNaTx } from "../lib/zoneamento.js";
 
 const db = getDb();
 export const recipesRouter = Router({ mergeParams: true });
@@ -292,6 +294,29 @@ productionJobsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
         if (!vitrineDaEmpresaNaTx(tx, campaignId, d.executorId)) {
           throw Object.assign(new Error("empresa_sem_vitrine"), { status: 400 });
         }
+        // C-L2b (#411): job de empresa = operação → gate de licença.
+        const gateLic = empresaOperaNaTx(tx, campaignId, d.executorId, "producao");
+        if (!gateLic.ok) {
+          // audit no catch (fora da tx) — throw aqui faria rollback
+          // do próprio registro do bloqueio.
+          throw Object.assign(new Error(gateLic.erro!), { status: 422,
+            gateDetail: { companyId: d.executorId, tipoAtividade: "producao", erro: gateLic.erro } });
+        }
+      }
+      // C-Z1 (#411): zoneamento do território do local — uso da
+      // receita (domain) é o candidato; sem local/território → inerte.
+      if (d.localType === "world_place" || d.localType === "property") {
+        const terrId = d.localType === "world_place"
+          ? tx.select({ territoryId: worldPlaces.territoryId }).from(worldPlaces)
+              .where(and(eq(worldPlaces.id, d.localId!), eq(worldPlaces.campaignId, campaignId))).get()?.territoryId
+          : tx.select({ territoryId: properties.territoryId }).from(properties)
+              .where(and(eq(properties.id, d.localId!), eq(properties.campaignId, campaignId))).get()?.territoryId;
+        if (terrId) {
+          const zona = checarZoneamentoNaTx(tx, campaignId, terrId, { uso: rec.domain });
+          if (!zona.ok) {
+            throw Object.assign(new Error("zoneamento_invalido"), { status: 422, motivo: zona.motivo });
+          }
+        }
       }
       // skill + rendimento congelados na criação; perda_total → cancelado
       const skill = resolverSkillNaTx(tx, rec, d.executorType, d.executorId);
@@ -330,7 +355,22 @@ productionJobsRouter.post("/", requirePapel("mestre", "jogador"), async (req, re
     if (s === 404) return erro(res, 404, msg);
     if (s === 400) return erro(res, 400, msg);
     if (s === 409) return erro(res, 409, msg);
-    if (s === 422) return erro(res, 422, msg);
+    // C-L2b: bloqueio de licença é auditado FORA da tx (o throw teria
+    // revertido o registro do bloqueio).
+    if (s === 422 && (msg === "licenca_exigida" || msg === "licenca_vencida")) {
+      db.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId,
+        guildId: null, action: "licenca.gate_bloqueio",
+        detail: (e as { gateDetail?: unknown }).gateDetail ?? { erro: msg },
+        createdAt: new Date(),
+      }).run();
+      return erro(res, 422, msg);
+    }
+    if (s === 422) {
+      // C-Z1: zoneamento_invalido carrega o motivo da regra violada.
+      const motivo = (e as { motivo?: string }).motivo;
+      return res.status(422).json(motivo ? { erro: msg, motivo } : { erro: msg });
+    }
     throw e;
   }
 });

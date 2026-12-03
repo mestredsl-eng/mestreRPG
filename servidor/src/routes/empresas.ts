@@ -26,6 +26,7 @@ import {
   contaCorrentePersonagemNaTx, contaDebitoEmpresaNaTx,
   gerarObrigacoesFolhaNaTx, pernaFolha,
 } from "../lib/folha.js";
+import { empresaOperaNaTx } from "../lib/licencas.js";
 
 const db = getDb();
 export const empresasRouter = Router({ mergeParams: true });
@@ -154,6 +155,15 @@ empresasRouter.put("/:id/lojas/:shopId", requirePapel("mestre"), async (req, res
     erro(res, 409, { erro: "loja_ja_proprietaria" }); return;
   }
   if (loja.companyId === e.id) { res.json({ ok: true, replay: true }); return; }
+  // C-L2b (#411, contrato fechamento 7365202040): associar loja =
+  // início de funcionamento comercial → gate de licença vigente.
+  // Sem lei 'licenca_exigencia' vigente → inerte.
+  const gate = db.transaction((tx) => empresaOperaNaTx(tx, cid, e.id, "comercio"));
+  if (!gate.ok) {
+    await audit(req, "licenca.gate_bloqueio",
+      { companyId: e.id, shopId: loja.id, tipoAtividade: "comercio", erro: gate.erro });
+    erro(res, 422, { erro: gate.erro }); return;
+  }
   await db.update(shops).set({ companyId: e.id, updatedAt: new Date() })
     .where(eq(shops.id, loja.id)).run();
   await audit(req, "empresa.loja.associada", { companyId: e.id, shopId: loja.id });

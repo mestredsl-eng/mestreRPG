@@ -19,6 +19,7 @@ const db = getDb();
 export type AcaoEventoCivil =
   | "territorio.criar" | "territorio.alterar" | "territorio.excluir"
   | "territorio.rebaixar" // filho direto perdeu parentId na exclusão do pai (TG 7269128655)
+  | "territorio.zoneamento" // C-Z1 (#411): zone_rules de data.zoneamento mudaram
   | "civil.criar" | "civil.alterar" | "civil.validar"
   | "orgao.criar" | "orgao.alterar"
   | "orgao.nomear" | "orgao.exonerar" | "orgao.sucessao"
