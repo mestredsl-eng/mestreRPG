@@ -157,10 +157,11 @@ try {
   const blocoVazio = painel.locator(".defeito-personagem", { hasText: "Vazio" });
   t("personagem sem defeitos mostra mensagem", await blocoVazio.getByText("Nenhum defeito registrado.").isVisible());
 
-  // NPC separado
-  t("seção NPCs presente", await painel.getByText("NPCs", { exact: true }).isVisible());
-  const blocoNpc = painel.locator(".defeito-personagem", { hasText: "Bruto NPC" });
-  t("NPC listado com defeito", await blocoNpc.locator(".defeito-nome", { hasText: "Fobia social" }).count() === 1);
+  // NPC permanece cadastrado e a API continua sendo consultiva, mas a
+  // Mesa não deve exibir NPCs neste painel: somente personagens de jogadores.
+  t("seção NPCs ausente do painel", (await painel.getByText("NPCs", { exact: true }).count()) === 0);
+  t("NPC não aparece no painel", (await painel.getByText("Bruto NPC", { exact: true }).count()) === 0);
+  t("os três personagens de jogadores continuam listados", (await painel.locator(".defeito-personagem").count()) === 3);
 
   // recolher/expandir personagem
   await blocoAlpha.locator(".defeito-cabecalho").click();
