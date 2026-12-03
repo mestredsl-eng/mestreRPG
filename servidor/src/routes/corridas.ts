@@ -20,7 +20,7 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
-  campanhaDataNaTx, cobrarTarifaCorridaNaTx, contaCorridaNaTx, contaPlataformaNaTx, taxaCancelamentoPassageiroNaTx,
+  campanhaDataNaTx, cobrarTarifaCorridaNaTx, contaCorridaNaTx, contaPlataformaNaTx, taxaCancelamentoPassageiroNaTx, taxaNoShowMotoristaNaTx, personagemEmModoMotoristaNaTx,
   motoristaNpcDisponivelNaTx, passageiroDoUsuarioNaTx, plataformaNaTx,
   STATUS_CORRIDA_ATIVOS, veiculosElegiveisMotoristaNaTx,
   tarifaCentsNaTx, tarifaParamsNaTx, kmEstimadoNaTx,
@@ -302,6 +302,51 @@ corridasRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
   }
 });
 
+// ------------------------------------------------- PRESENÇA (F9g-3c)
+// modo_motorista: jogador "fica online" como motorista — flag em
+// characters.data (default OFF). Titular liga/desliga o próprio
+// personagem; mestre pode marcar qualquer não-NPC da campanha.
+const presencaSchema = z.object({
+  character_id: z.string().trim().min(1).max(200),
+  modo_motorista: z.boolean(),
+}).strict();
+
+corridasRouter.post("/presenca", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = presencaSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  try {
+    const out = db.transaction((tx) => {
+      const ch = tx.select().from(characters)
+        .where(and(eq(characters.id, d.character_id), eq(characters.campaignId, campaignId))).get();
+      if (!ch || ch.isNpc) fail(404, "personagem_inexistente");
+      if (!isMestre(req)) {
+        const meu = tx.select({ id: memberships.id }).from(memberships)
+          .where(and(
+            eq(memberships.id, ch.membershipId!),
+            eq(memberships.userId, req.usuario!.id),
+            eq(memberships.status, "ativo"),
+          )).get();
+        if (!meu) fail(403, "sem_titularidade");
+      }
+      const dados = { ...((ch.data ?? {}) as Record<string, unknown>) };
+      if (d.modo_motorista) dados.modo_motorista = true; else delete dados.modo_motorista;
+      tx.update(characters).set({ data: dados, updatedAt: new Date() })
+        .where(eq(characters.id, ch.id)).run();
+      auditNaTx(tx, req.usuario!.id, campaignId, "corrida.presenca", {
+        characterId: ch.id, modo_motorista: d.modo_motorista,
+      });
+      return { characterId: ch.id, modo_motorista: d.modo_motorista };
+    });
+    res.json(out);
+  } catch (e) {
+    const s = (e as { status?: number }).status;
+    if (s === 404 || s === 403) return erro(res, s, (e as Error).message);
+    throw e;
+  }
+});
+
 // ---------------------------------------------------------------- GETs
 corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
@@ -311,6 +356,14 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   // passa pelo filtro de envolvimento (a corrida é de outro passageiro).
   const filaAbertas = req.query.fila === "abertas";
   if (filaAbertas) {
+    // F9g-3c: a fila de motoristas-jogadores só existe para quem está
+    // em modo_motorista — sem nenhum personagem "online", a visão é
+    // vazia (mestre/dispatch enxerga tudo, inalterado).
+    if (!isMestre(req)) {
+      const emModo = meus.some((cid2) =>
+        personagemEmModoMotoristaNaTx(db as never, campaignId, cid2));
+      if (!emModo) return res.json({ corridas: [] });
+    }
     const abertas = db.select().from(rideRequests)
       .where(and(
         eq(rideRequests.campaignId, campaignId),
@@ -444,6 +497,10 @@ corridasRouter.post("/:rideId/aceitar", requirePapel("mestre", "jogador"), async
         if (!motorista) fail(422, "motorista_invalido");
         // E1 anti-self-ride — jogador não aceita a própria corrida.
         if (motorista.id === ride.passageiroCharacterId) fail(409, "self_corrida");
+        // F9g-3c: motorista-jogador precisa estar em modo_motorista.
+        if (!personagemEmModoMotoristaNaTx(tx, campaignId, motorista.id)) {
+          fail(403, "modo_motorista_off");
+        }
         // E2 zero corrida ativa do candidato.
         const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
           .where(and(
@@ -718,6 +775,9 @@ corridasRouter.post("/:rideId/no-show", requirePapel("mestre", "jogador"), async
       const contaPlataformaId = contaPlataformaNaTx(tx, campaignId, ride.plataformaCompanyId);
       const base = d.requestId ?? `noshow:${ride.id}`;
       if (d.lado === "passageiro") cobrarTarifaCorridaNaTx(tx, campaignId, ride, undefined, req.usuario!.id, base, contaPlataformaId);
+      // F9g-3b: no_show do motorista → taxa cancelamento_bp do
+      // motorista ao passageiro (espelho best-effort).
+      if (d.lado === "motorista") taxaNoShowMotoristaNaTx(tx, campaignId, ride, req.usuario!.id, base);
       tx.update(rideRequests).set({
         status: "no_show", endedMundoMs: mundoMs, data, updatedAt: new Date(),
       }).where(and(eq(rideRequests.id, ride.id), inArray(rideRequests.status, ["aceita", "a_caminho"]))).run();

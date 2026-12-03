@@ -262,7 +262,9 @@ try {
   // no_show passageiro cobrou tarifa integral (saldo era 100000−gastos)
   const pernasNs = sql("select count(*) c from money_transactions where campaign_id=? and request_id like ?", campId, `noshow-hook:${rideNs}%`);
   t("no_show_passageiro → pernas tarifa integral", pernasNs[0].c >= 3, JSON.stringify(pernasNs));
-  // no_show motorista: marca lado e avança — sem custo
+  // no_show motorista: marca lado e avança — F9g-3b: taxa é do
+  // MOTORISTA ao passageiro (best-effort); NPC sem saldo → sem
+  // pernas, passageiro nunca é cobrado.
   r = await novaCorrida({ destinoPlaceId: lugBId, origemPlaceId: lugAId, requestId: "f9g-sm-ns2" });
   const rideNs2 = cid2(r);
   await R("POST", `/corridas/${rideNs2}/aceitar`, { cookie: mestre, body: {} });
@@ -273,7 +275,7 @@ try {
   {
     const row = sql1("select status from ride_requests where id=?", rideNs2);
     const saldoPDepois = sql1("select balance_cents b from financial_accounts where character_id=?", charP).b;
-    t("no_show_motorista → sem custo passageiro", row?.status === "no_show" && saldoPDepois === saldoPAntes, `${row?.status} ${saldoPAntes}→${saldoPDepois}`);
+    t("no_show_motorista → passageiro não cobrado (taxa é do motorista, NPC sem saldo → skip)", row?.status === "no_show" && saldoPDepois >= saldoPAntes, `${row?.status} ${saldoPAntes}→${saldoPDepois}`);
   }
 
   sec("I — GET envolvimento + projeção sanitizada");

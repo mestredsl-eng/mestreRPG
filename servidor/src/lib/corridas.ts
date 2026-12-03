@@ -160,13 +160,17 @@ export function passageiroDoUsuarioNaTx(
   return rows.length === 1 ? rows[0].character : null;
 }
 
-/** Veículos autorizados do motorista-jogador (F9g-2, contrato TG
- *  7360322246 §1-E3): próprio (`vehicles.characterId` = candidato —
- *  cobre owner_type 'personagem' e legado NULL; empresa tem
- *  characterId NULL → nunca entra) + locação vigente
- *  (`vehicle_rentals` status='ativa', locatário = candidato,
- *  fim_mundo_ms > agora_mundo). Veículo de terceiro fora do conjunto
- *  → caller rejeita com 422 veiculo_nao_autorizado. */
+/** Veículos autorizados do motorista-jogador (F9g-2 §1-E3 + F9g-3a):
+ *  próprio (`vehicles.characterId` = candidato — cobre owner_type
+ *  'personagem' e legado NULL) + locação vigente (`vehicle_rentals`
+ *  status='ativa', locatário = candidato, fim_mundo_ms > agora_mundo)
+ *  + VEÍCULO DE EMPRESA (F9g-3a): owner_type='empresa' com owner_id
+ *  = companyId onde o candidato tem `employments.status='ativo'` —
+ *  threat model INTER: só entra se houver vínculo empregatício
+ *  ATIVO na empresa dona NA HORA do aceite; veículo de empresa sem
+ *  vínculo ou de empresa alheia nunca entra no conjunto. Veículo de
+ *  terceiro fora do conjunto → caller rejeita 422
+ *  veiculo_nao_autorizado. */
 export function veiculosElegiveisMotoristaNaTx(
   tx: Tx, campaignId: string, characterId: string, mundoMs: number,
 ): Set<string> {
@@ -182,7 +186,37 @@ export function veiculosElegiveisMotoristaNaTx(
       sql`${vehicleRentals.fimMundoMs} > ${mundoMs}`,
     )).all();
   for (const r of locados) ids.add(r.vehicleId);
+  // F9g-3a: frota da empresa — employment ATIVO do candidato na
+  // empresa dona do veículo (owner_type='empresa', owner_id=companyId).
+  const empresasVinculo = tx.select({ companyId: employments.companyId }).from(employments)
+    .where(and(
+      eq(employments.campaignId, campaignId),
+      eq(employments.characterId, characterId),
+      eq(employments.status, "ativo"),
+    )).all().map((e) => e.companyId);
+  if (empresasVinculo.length) {
+    const frota = tx.select({ id: vehicles.id }).from(vehicles)
+      .where(and(
+        eq(vehicles.campaignId, campaignId),
+        eq(vehicles.ownerType, "empresa"),
+        inArray(vehicles.ownerId, empresasVinculo),
+      )).all();
+    for (const v of frota) ids.add(v.id);
+  }
   return ids;
+}
+
+/** F9g-3c: presença/modo motorista — flag `characters.data.
+ *  modo_motorista` (default OFF). Jogador "fica online" como
+ *  motorista; corrida só aparece na fila e só aceita com a flag
+ *  ligada no personagem usado. Sem heartbeat/WS — polling GET. */
+export function personagemEmModoMotoristaNaTx(
+  tx: Tx, campaignId: string, characterId: string,
+): boolean {
+  const ch = tx.select({ data: characters.data }).from(characters)
+    .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).get();
+  const dados = (ch?.data ?? {}) as Record<string, unknown>;
+  return dados.modo_motorista === true;
 }
 
 /** Materialização temporal no hook do relógio (5º hook, mesma tx —
@@ -231,6 +265,12 @@ export function materializarCorridasNaTx(
         cobrarTarifaCorridaNaTx(tx, campaignId, r, undefined, null,
           `noshow-hook:${r.id}`, contaPlataformaId);
       }
+    }
+    // F9g-3b: no_show do motorista → taxa cancelamento_bp do
+    // motorista ao passageiro (espelho best-effort — nunca aborta
+    // o avanço; requestId determinístico por corrida+lado).
+    if (lado === "motorista") {
+      taxaNoShowMotoristaNaTx(tx, campaignId, r, null, `noshow-hook:${r.id}`);
     }
     const upd = tx.update(rideRequests).set({
       status: "no_show",
@@ -350,6 +390,32 @@ function cobrancaNoShowViavelNaTx(tx: Tx, campaignId: string, ride: RideRow): bo
     return false;
   }
   return true;
+}
+
+/** Taxa de no-show do MOTORISTA (F9g-3b): no_show lado='motorista'
+ *  cobra `cancelamentoCents` (cancelamento_bp do snapshot) do
+ *  motorista AO passageiro — espelho exato de
+ *  taxaCancelamentoPassageiroNaTx. Best-effort idêntico: sem perna
+ *  quando taxa=0, sem passageiro, conta ausente/ambígua ou saldo
+ *  insuficiente — a falta nunca fica refém de pobreza. */
+export function taxaNoShowMotoristaNaTx(
+  tx: Tx, campaignId: string, ride: RideRow,
+  actorId: string | null, baseRequestId: string,
+) {
+  const taxa = ride.cancelamentoCents;
+  if (taxa <= 0 || !ride.motoristaCharacterId) return;
+  const pagadora = contaCorridaNaTx(tx, campaignId, ride.motoristaCharacterId);
+  const recebedor = contaCorridaNaTx(tx, campaignId, ride.passageiroCharacterId);
+  if (typeof pagadora === "string" || typeof recebedor === "string") return;
+  if (pagadora.balanceCents < taxa) return;
+  pernaFolha(tx, pagadora.id, campaignId, {
+    kind: "corrida_cancelamento", amountCents: -taxa,
+    requestId: `${baseRequestId}:noshow-mot:debito`, counterparty: ride.passageiroCharacterId, createdBy: actorId,
+  });
+  pernaFolha(tx, recebedor.id, campaignId, {
+    kind: "corrida_cancelamento", amountCents: taxa,
+    requestId: `${baseRequestId}:noshow-mot:credito`, counterparty: ride.motoristaCharacterId, createdBy: actorId,
+  });
 }
 
 /** Taxa de cancelamento passageiro→motorista (cancelamento_bp do
