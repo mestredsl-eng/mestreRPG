@@ -19,7 +19,7 @@ import {
   recipes, productionJobs,
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
-  elections, ballots, courses, certificates, enrollments, incidents,
+  elections, ballots, courses, certificates, enrollments, incidents, disasters,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -520,6 +520,7 @@ type CourseRow = typeof courses.$inferSelect;
 type CertificateRow = typeof certificates.$inferSelect;
 type EnrollmentRow = typeof enrollments.$inferSelect;
 type IncidentRow = typeof incidents.$inferSelect;
+type DisasterRow = typeof disasters.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -583,6 +584,9 @@ interface DominioCivilPreservado {
   // despachado/procedure fracas; place_id NOT NULL fica pendente
   // mesmo órfão (mesmo critério emergency_calls).
   incidents: IncidentRow[];
+  // C-DC1 (#411): desastres — territory_id FK real (órfã descarta);
+  // emergency_calls gerados são domínio próprio (já restaurado).
+  disasters: DisasterRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -632,6 +636,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     enrollments: tx.select().from(enrollments)
       .where(eq(enrollments.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
     incidents: tx.select().from(incidents).where(eq(incidents.campaignId, campaignId)).all(),
+    disasters: tx.select().from(disasters).where(eq(disasters.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -773,6 +778,9 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const inc of d.incidents) {
     if (inc.campaignId !== campaignId) falha("incidents.campaign_id", inc.campaignId);
   }
+  for (const ds of d.disasters) {
+    if (ds.campaignId !== campaignId) falha("disasters.campaign_id", ds.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -849,7 +857,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     !d.companyLicenses.length && !d.bankLoans.length &&
     !d.elections.length && !d.ballots.length &&
     !d.courses.length && !d.certificates.length && !d.enrollments.length &&
-    !d.incidents.length &&
+    !d.incidents.length && !d.disasters.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -1169,6 +1177,16 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${incsDescartados} incidente(s) de segurança com place ausente — descartados (campanha ${campaignId})`);
   }
   inserir(tx, incidents, incsOk);
+
+  // C-DC1 (#411): disasters — territory_id é FK real (territories já
+  // restaurados); desastre de território ausente descarta com warn
+  // (mesmo critério elections/incidents).
+  const desastresOk = d.disasters.filter((ds) => terrIds.has(ds.territoryId));
+  const desastresDescartados = d.disasters.length - desastresOk.length;
+  if (desastresDescartados) {
+    console.warn(`restore: ${desastresDescartados} desastre(s) de território ausente — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, disasters, desastresOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1569,6 +1587,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(certificates, sql`${certificates.courseId} in (select id from courses where campaign_id = ${campaignId})`);
     limpar(courses, eq(courses.campaignId, campaignId));
     limpar(incidents, eq(incidents.campaignId, campaignId));
+    limpar(disasters, eq(disasters.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes

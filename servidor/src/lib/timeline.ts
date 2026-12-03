@@ -253,6 +253,12 @@ export function classificarEventoCivil(e: {
     const publica = e.acao === "seguranca.incidente" || e.acao === "seguranca.resolucao";
     return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
+  // C-DC1 defesa civil fail-closed: incidente/verba/resposta
+  // públicos por allowlist; defesa.* novo → 'restrita'.
+  if (e.acao.startsWith("defesa.")) {
+    const publica = e.acao === "defesa.incidente" || e.acao === "defesa.verba" || e.acao === "defesa.resposta";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).

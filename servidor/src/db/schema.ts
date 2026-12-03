@@ -394,6 +394,10 @@ export const financialAccounts = sqliteTable("financial_accounts", {
   // de erarioNaTx sem bloquear contas territory genéricas (F25).
   uniqueIndex("fin_accounts_territory_unico").on(t.campaignId, t.territoryId)
     .where(sql`territory_id IS NOT NULL AND type = 'tesouraria'`),
+  // C-DC1 (#411): um fundo de emergência por território por campanha
+  // — mesmo padrão do erário (UNIQUE parcial fecha duplicata).
+  uniqueIndex("fin_accounts_fundo_unico").on(t.campaignId, t.territoryId)
+    .where(sql`territory_id IS NOT NULL AND type = 'fundo_emergencia'`),
   // F6 0071: exatamente um titular entre os 4 — CHECK DB-level
   // (adjudicação 7322603366: só em financial_accounts; pernas de
   // money_transactions podem ter character_id+shop_id históricos).
@@ -2648,4 +2652,37 @@ export const incidents = sqliteTable("incidents", {
   uniqueIndex("incidents_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("incidents_status_idx").on(t.campaignId, t.status),
   index("incidents_place_idx").on(t.campaignId, t.placeId),
+]);
+
+// C-DC1 (#411, contrato contratos-iii): defesa civil + fundo de
+// emergência — desastres por território com ciclo manual do mestre
+// (V1: sem gatilho automático/cron); resposta em massa reusa
+// emergency_calls tipo 'desastre' (dedupe por requestId); verbas e
+// doações movimentam a conta financial_accounts tipo
+// 'fundo_emergencia' do território (UNIQUE parcial acima). Custo do
+// desastre rateado na encerramento: fundo→erário, fail-soft.
+export const disasters = sqliteTable("disasters", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
+  // enchente|incendio_floresta|colapso|outro
+  tipo: text("tipo").notNull(),
+  // leve|moderada|grave|extrema
+  intensidade: text("intensidade").notNull().default("moderada"),
+  // monitoramento|ativo|contido|encerrado
+  status: text("status").notNull().default("ativo"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms"),
+  affectedPlaces: text("affected_places", { mode: "json" }).notNull().default([]), // [{place_id, severidade?}]
+  custoCents: integer("custo_cents"), // custo estimado da resposta — rateado no encerramento
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // chamadas_gerados, custo_rateado_para, custo_pendente etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("disasters_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("disasters_status_idx").on(t.campaignId, t.status),
+  index("disasters_territory_idx").on(t.campaignId, t.territoryId),
 ]);
