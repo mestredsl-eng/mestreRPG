@@ -146,6 +146,10 @@ jobs:
           fi
       - name: Testes unitários do catálogo visual (Issue #132, etapa 2.2a)
         run: npx tsx teste-temas-visuais.mjs
+      - name: Testes unitários do catálogo de ambientes (imagens e tipos de lugar)
+        run: npx tsx teste-ambientes-visuais.mjs
+      - name: Testes unitários de patrocínio diegético e imagem substituível
+        run: node teste-patrocinio-diegetico.mjs
       - name: Testes unitários do limitador Socket.IO
         run: npx tsx servidor/testes/socket-rate-limit.test.ts
       - name: Testes unitários da iniciativa
