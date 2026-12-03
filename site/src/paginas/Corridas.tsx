@@ -102,7 +102,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
         setEmpresas(lista);
-        const marcadas = lista.filter((e) => (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
+        const marcadas = lista.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
         if (marcadas.length === 1) {
           setPlataforma(marcadas[0]);
           const d = await api.empresaObter(campaignId, marcadas[0].id);
@@ -162,7 +162,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     try {
       await acao();
       await carregar();
-      if (modoMotorista || souMestre) await carregarOfertas();
+      await carregarOfertas();
     } catch (e) {
       const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
       setErro(mensagem);
