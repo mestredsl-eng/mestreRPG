@@ -23,6 +23,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { checarZoneamentoNaTx } from "../lib/zoneamento.js";
 
 const db = getDb();
 export const propertiesRouter = Router({ mergeParams: true });
@@ -253,6 +254,14 @@ propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
       }
       const refErro = validarRefsNaTx(tx, cid, d.territoryId, d.worldPlaceId);
       if (refErro) throw new Error(refErro);
+      // C-Z1 (#411): zoneamento do território — regra violada →
+      // 422 zoneamento_invalido com motivo (uso do imóvel = tipo).
+      if (d.territoryId) {
+        const zona = checarZoneamentoNaTx(tx, cid, d.territoryId, { uso: d.tipo });
+        if (!zona.ok) {
+          throw Object.assign(new Error("zoneamento_invalido"), { status: 422, motivo: zona.motivo });
+        }
+      }
 
       const id = crypto.randomUUID();
       const agora = new Date();
@@ -287,6 +296,11 @@ propertiesRouter.post("/", requirePapel("mestre"), async (req, res) => {
       return erro(res, 404, { erro: msg });
     if (["territorio_inexistente", "lugar_inexistente", "lugar_arquivado"].includes(msg))
       return erro(res, 400, { erro: msg });
+    // C-Z1: zoneamento_invalido carrega o motivo da regra violada.
+    if (msg === "zoneamento_invalido") {
+      const motivo = (e as { motivo?: string }).motivo;
+      return erro(res, 422, { erro: msg, ...(motivo ? { motivo } : {}) });
+    }
     if (msg.includes("properties_titular_unico") || msg.includes("UNIQUE"))
       return erro(res, 409, { erro: "conflito_unicidade" });
     throw e;
