@@ -11,7 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, bankLoans, characters, companies, companyManagers,
-  financialAccounts,
+  financialAccounts, memberships,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -39,7 +39,7 @@ const concederSchema = z.object({
   character_id: z.string().trim().min(1).max(200).optional(),
   conta_id: z.string().trim().min(1).max(200),
   principal_cents: z.number().int().positive().max(1_000_000_000),
-  juros_bp_ao_periodo: z.number().int().min(0).max(100000).optional(),
+  juros_bp_ao_periodo: z.number().int().min(0).max(10000).optional(),
   parcelas: z.number().int().min(1).max(360),
   banco_company_id: z.string().trim().min(1).max(200).optional(),
   requestId: requestIdCampo,
@@ -99,6 +99,11 @@ emprestimosRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
   if (!!d.company_id === !!d.character_id) return erro(res, 422, "mutuario_xor");
+  // INTER P2 (7363355536): banco_company_id é override do mestre —
+  // jogador não pode designar banco arbitrário (contornaria app_banco).
+  if (d.banco_company_id && req.membership?.role !== "mestre") {
+    return erro(res, 403, "override_mestre");
+  }
   // Banco concedente (resolve antes do gate — preciso do id p/ gestor)
   const lender = db.transaction((tx) => bancoDaCampanhaNaTx(tx, campaignId, d.banco_company_id ?? null));
   if (!lender) return erro(res, 422, "banco_inexistente");
@@ -117,6 +122,7 @@ emprestimosRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
       // Mutuário: exatamente um; empresa/character existem na campanha.
       let mutuarioCompanyId: string | null = null;
       let mutuarioCharacterId: string | null = null;
+      let mutuarioMembershipId: string | null = null;
       if (d.company_id) {
         const emp = tx.select().from(companies)
           .where(and(eq(companies.id, d.company_id), eq(companies.campaignId, campaignId))).get();
@@ -127,6 +133,21 @@ emprestimosRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
           .where(and(eq(characters.id, d.character_id!), eq(characters.campaignId, campaignId))).get();
         if (!ch) fail(404, "personagem_inexistente");
         mutuarioCharacterId = ch.id;
+        mutuarioMembershipId = ch.membershipId;
+      }
+      // TG P1 (7363253972): self_emprestimo — gestor do banco não
+      // pode conceder a entidade que ELE MESMO controla (mesma
+      // classe do self-dealing de veículos/lojas). Mestre isento.
+      if (req.membership?.role !== "mestre") {
+        const controla = mutuarioCompanyId
+          ? !!tx.select({ id: companyManagers.id }).from(companyManagers)
+              .where(and(eq(companyManagers.companyId, mutuarioCompanyId),
+                eq(companyManagers.membershipId, req.membership!.id))).get()
+          : (mutuarioMembershipId != null && !!tx.select({ id: memberships.id }).from(memberships)
+              .where(and(eq(memberships.id, mutuarioMembershipId),
+                eq(memberships.userId, req.usuario!.id),
+                eq(memberships.status, "ativo"))).get());
+        if (controla) fail(409, "self_emprestimo");
       }
       // Conta: type='banco', da campanha, pertence ao mutuário.
       const conta = tx.select().from(financialAccounts)
