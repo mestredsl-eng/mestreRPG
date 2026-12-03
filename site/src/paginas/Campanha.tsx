@@ -15,6 +15,7 @@ import Arquivos from "./Arquivos";
 import Orgaos from "./Orgaos";
 import RelogioMundo from "../RelogioMundo";
 import TerritorioPagina from "./Territorio";
+import Lugares from "./Lugares";
 import Trabalho from "./Trabalho";
 import IconeInterface, { type NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
@@ -29,7 +30,7 @@ const STATUS_OPCOES = [
 ] as const;
 
 const PAPEL_LABEL: Record<string, string> = { mestre: "Mestre", jogador: "Jogador", espectador: "Espectador" };
-type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "trabalho" | "fichas" | "regras" | "participantes" | "convites";
+type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "trabalho" | "fichas" | "regras" | "participantes" | "convites";
 
 // Abas servidas pelo GET do shell (campanha+membros+convites). A aba Mesa
 // tem ciclo próprio e não recebe marca do shell.
@@ -209,6 +210,7 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
     { id: "arquivos", rotulo: "Arquivos", icone: "arquivos" },
     { id: "orgaos", rotulo: "Órgãos", icone: "orgaos" },
     { id: "territorio", rotulo: "Território", icone: "territorio" },
+    { id: "lugares", rotulo: "Lugares", icone: "territorio" },
     ...(vePersonagens ? [{ id: "trabalho" as Aba, rotulo: "Trabalho", icone: "trabalho" as NomeIconeInterface }] : []),
     ...(souMestre
       ? ([
@@ -277,6 +279,7 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
       {aba === "arquivos" && <div role="tabpanel" id="painel-arquivos" aria-labelledby="aba-arquivos"><Arquivos campaignId={id} campanha={campanha} /></div>}
       {aba === "orgaos" && <div role="tabpanel" id="painel-orgaos" aria-labelledby="aba-orgaos"><Orgaos campaignId={id} souMestre={souMestre} /></div>}
       {aba === "territorio" && <div role="tabpanel" id="painel-territorio" aria-labelledby="aba-territorio"><TerritorioPagina campaignId={id} souMestre={souMestre} /></div>}
+      {aba === "lugares" && <div role="tabpanel" id="painel-lugares" aria-labelledby="aba-lugares"><Lugares campaignId={id} souMestre={souMestre} /></div>}
       {aba === "trabalho" && vePersonagens && <div role="tabpanel" id="painel-trabalho" aria-labelledby="aba-trabalho"><Trabalho campaignId={id} souMestre={souMestre} meuPapel={campanha.meuPapel} /></div>}
       {aba === "fichas" && souMestre && <div role="tabpanel" id="painel-fichas" aria-labelledby="aba-fichas"><ModelosFicha campaignId={id} /></div>}
       {aba === "regras" && souMestre && <div role="tabpanel" id="painel-regras" aria-labelledby="aba-regras"><Regras campaignId={id} /></div>}
