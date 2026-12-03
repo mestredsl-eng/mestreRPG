@@ -806,6 +806,8 @@ export const api = {
     requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
   corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas`, { method: "POST", body: JSON.stringify(dados) }),
+  corridaModoMotoristaObter: (cid: string, characterId: string) =>
+    requisicao<{ characterId: string; modo_motorista: boolean }>(`/campaigns/${cid}/corridas/presenca?character_id=${encodeURIComponent(characterId)}`),
   corridaModoMotorista: (cid: string, characterId: string, modo: boolean) =>
     requisicao<{ characterId: string; modo_motorista: boolean }>(`/campaigns/${cid}/corridas/presenca`, { method: "POST", body: JSON.stringify({ character_id: characterId, modo_motorista: modo }) }),
   corridaAceitar: (cid: string, rideId: string, dados: { motoristaCharacterId?: string; veiculoId?: string; requestId: string }) =>
