@@ -18,6 +18,7 @@ import {
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
   recipes, productionJobs,
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
+  laws, gazetteIssues, gazetteEntries,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -507,6 +508,9 @@ type TerritoryUtilityRow = typeof territoryUtilities.$inferSelect;
 type RideRequestRow = typeof rideRequests.$inferSelect;
 type EmergencyCallRow = typeof emergencyCalls.$inferSelect;
 type LegalCaseRow = typeof legalCases.$inferSelect;
+type LawRow = typeof laws.$inferSelect;
+type GazetteIssueRow = typeof gazetteIssues.$inferSelect;
+type GazetteEntryRow = typeof gazetteEntries.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -545,6 +549,11 @@ interface DominioCivilPreservado {
   // C-J1 (#411): processos — refs characters/companies/territory/
   // procedures fracas; NULL-able viram NULL com warn na inserção.
   legalCases: LegalCaseRow[];
+  // C-L1+C-D1 (#411): legislação + diário — refs fracas (territory/
+  // company/criada_por) viram NULL com warn; entries após issues.
+  laws: LawRow[];
+  gazetteIssues: GazetteIssueRow[];
+  gazetteEntries: GazetteEntryRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -581,6 +590,9 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     rideRequests: tx.select().from(rideRequests).where(eq(rideRequests.campaignId, campaignId)).all(),
     emergencyCalls: tx.select().from(emergencyCalls).where(eq(emergencyCalls.campaignId, campaignId)).all(),
     legalCases: tx.select().from(legalCases).where(eq(legalCases.campaignId, campaignId)).all(),
+    laws: tx.select().from(laws).where(eq(laws.campaignId, campaignId)).all(),
+    gazetteIssues: tx.select().from(gazetteIssues).where(eq(gazetteIssues.campaignId, campaignId)).all(),
+    gazetteEntries: tx.select().from(gazetteEntries).where(eq(gazetteEntries.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -685,6 +697,17 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const lc of d.legalCases) {
     if (lc.campaignId !== campaignId) falha("legal_cases.campaign_id", lc.campaignId);
   }
+  // C-L1+C-D1: laws/gazette_issues/gazette_entries — só campaign_id;
+  // ref_id polimórfica é fraca por contrato.
+  for (const lw of d.laws) {
+    if (lw.campaignId !== campaignId) falha("laws.campaign_id", lw.campaignId);
+  }
+  for (const gi of d.gazetteIssues) {
+    if (gi.campaignId !== campaignId) falha("gazette_issues.campaign_id", gi.campaignId);
+  }
+  for (const ge of d.gazetteEntries) {
+    if (ge.campaignId !== campaignId) falha("gazette_entries.campaign_id", ge.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -757,6 +780,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     !d.properties.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
+    !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -950,6 +974,34 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${partesNulas} processo(s) com refs órfãs anuladas (campanha ${campaignId})`);
   }
   inserir(tx, legalCases, casosOk);
+
+  // C-L1+C-D1 (#411): laws — refs fracas (territory/company/criada_por)
+  // órfãs viram NULL com warn (lei preservada; escopo perdido é
+  // degradável). gazette_entries exige issue_id (FK real) — entry
+  // órfã é descartada com warn; depois issues, depois laws.
+  const companyIdsOk = new Set(d.companyIds);
+  let escoposNulos = 0;
+  const leisOk = d.laws.map((lw) => {
+    const out = { ...lw };
+    let tocou = false;
+    if (out.territoryId && !terrIds.has(out.territoryId)) { out.territoryId = null; tocou = true; }
+    if (out.companyId && !companyIdsOk.has(out.companyId)) { out.companyId = null; tocou = true; }
+    if (tocou) escoposNulos++;
+    return out;
+  });
+  if (escoposNulos) {
+    console.warn(`restore: ${escoposNulos} lei(s) com escopo órfão anulado (campanha ${campaignId})`);
+  }
+  inserir(tx, laws, leisOk);
+  // gazette_issues antes de entries (FK issue_id).
+  inserir(tx, gazetteIssues, d.gazetteIssues);
+  const issuesOk = new Set(d.gazetteIssues.map((gi) => gi.id));
+  const entriesOk = d.gazetteEntries.filter((ge) => issuesOk.has(ge.issueId));
+  const entriesDescartadas = d.gazetteEntries.length - entriesOk.length;
+  if (entriesDescartadas) {
+    console.warn(`restore: ${entriesDescartadas} entrada(s) do diário com issue ausente — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, gazetteEntries, entriesOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1336,6 +1388,11 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(rideRequests, eq(rideRequests.campaignId, campaignId));
     limpar(emergencyCalls, eq(emergencyCalls.campaignId, campaignId));
     limpar(legalCases, eq(legalCases.campaignId, campaignId));
+    // C-L1+C-D1: entries (filha de issues) antes de issues; laws
+    // sem filhos civis — sai junto.
+    limpar(gazetteEntries, eq(gazetteEntries.campaignId, campaignId));
+    limpar(gazetteIssues, eq(gazetteIssues.campaignId, campaignId));
+    limpar(laws, eq(laws.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes

@@ -125,6 +125,15 @@ const JUSTICA_EVENTOS_PUBLICOS = new Set([
   "justica.acao_aberta", "justica.audiencia", "justica.sentenca",
   "justica.cumprida", "justica.arquivada",
 ]);
+/** C-L1+C-D1 (#411): atos legislativos e publicação do diário são
+ *  fatos públicos por allowlist — verbo legislacao/diario novo
+ *  → 'restrita' fail-closed. */
+const LEGISLACAO_EVENTOS_PUBLICOS = new Set([
+  "legislacao.proposta", "legislacao.promulgada", "legislacao.revogada",
+]);
+const DIARIO_EVENTOS_PUBLICOS = new Set([
+  "diario.publicado",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -202,6 +211,14 @@ export function classificarEventoCivil(e: {
   // qualquer justica.* futuro → 'restrita'.
   if (e.acao.startsWith("justica.")) {
     return { statusCanonico: "confirmado", visibilidade: JUSTICA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-L1+C-D1 estado fail-closed: mesmos verbos do contrato são
+  // 'publica'; legislacao/diario novo → 'restrita'.
+  if (e.acao.startsWith("legislacao.")) {
+    return { statusCanonico: "confirmado", visibilidade: LEGISLACAO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  if (e.acao.startsWith("diario.")) {
+    return { statusCanonico: "confirmado", visibilidade: DIARIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

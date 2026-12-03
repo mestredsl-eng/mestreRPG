@@ -51,6 +51,7 @@ import { bookingsRouter } from "./routes/bookings.js";
 import { corridasRouter } from "./routes/corridas.js";
 import { emergenciaRouter } from "./routes/emergencia.js";
 import { processosRouter } from "./routes/justica.js";
+import { leisRouter, diarioRouter } from "./routes/legislacao.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -188,6 +189,9 @@ app.use("/api/campaigns/:campaignId/corridas", corridasRouter);
 app.use("/api/campaigns/:campaignId/emergencias", emergenciaRouter);
 // C-J1 (#411): processos judiciais — audiência via booking, sentença NaTx
 app.use("/api/campaigns/:campaignId/processos", processosRouter);
+// C-L1+C-D1 (#411): legislação vigente + diário oficial imutável
+app.use("/api/campaigns/:campaignId/leis", leisRouter);
+app.use("/api/campaigns/:campaignId/diario", diarioRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
