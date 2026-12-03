@@ -124,6 +124,12 @@ try {
     await abrirPersonagens(page);
     await page.locator("tr.clicavel", { hasText: nome }).first().click();
     await page.waitForSelector(".progressao-xp", { timeout: 15000 });
+    // #503: o painel XP inicia recolhido (<details> sem open) — decisão
+    // de produto mantida; esta suíte interage com os controles, então
+    // expande o painel antes de qualquer assert/ação interna.
+    await page.locator(".progressao-xp").evaluate((el) => {
+      if (el instanceof HTMLDetailsElement && !el.open) el.open = true;
+    });
   };
 
   // ---------- 1. Dono vê selo + aviso + compra 0→1 ----------
