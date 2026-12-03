@@ -16,6 +16,18 @@ export class ApiErrorSangue extends Error {
   }
 }
 
+/** Evento de janela disparado SOMENTE com saldo já confirmado pelo
+ *  ACK do servidor (nunca otimista): permite que o painel e a prévia
+ *  de custo reflitam a mutação no mesmo instante do ACK, sem esperar
+ *  o round-trip de `personagens:atualizados` → GET /sangue. O detalhe
+ *  carrega apenas { characterId, saldo } — o mesmo dado que o ACK já
+ *  entregou ao cliente autorizado. */
+export const EVENTO_SANGUE_ATUALIZADO = "mestre-rpg:sangue-atualizado";
+export interface DetalheSangueAtualizado { characterId: string; saldo: number }
+export function notificarSangueAtualizado(detail: DetalheSangueAtualizado): void {
+  window.dispatchEvent(new CustomEvent(EVENTO_SANGUE_ATUALIZADO, { detail }));
+}
+
 /** Estado seguro devolvido pelo GET /characters/:id/sangue. */
 export type EstadoSangue =
   | "ok"
