@@ -463,6 +463,14 @@ try {
     t("UI. replay após ACK perdido não cobra pela segunda vez", saldoDe(CHAR) === 4, `db=${saldoDe(CHAR)}`);
     t("UI. confirmação mostra saldo restante", /4 Pontos de Sangue restantes/.test(await page.locator(".ficha-poder-acoes").innerText()));
     t("UI. painel atualiza saldo em tempo real", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
+    // Regressão #411-sangue: após a releitura autoritativa
+    // (personagens:atualizados → GET /sangue), o painel continua
+    // exibindo o saldo confirmado — nunca volta ao valor antigo.
+    await page.waitForFunction(() => {
+      const p = document.querySelector(".painel-sangue-leitura");
+      return p && !p.innerText.includes("Atualizando") && !p.innerText.includes("Carregando");
+    }, { timeout: 15000 });
+    t("UI. painel mantém saldo correto após releitura autoritativa", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
