@@ -292,6 +292,78 @@ try {
   r = await R("GET", "/npc/lotes", { cookie: j1.cookie });
   t("jogador não lista lotes → 403", r.status === 403, String(r.status));
 
+  sec("Regressão da fábrica — natureza, Poder e patrimônio estruturado");
+  // Usa o template isolado deste teste e a configuração canônica de natureza.
+  // A natureza vem antes do Poder no algoritmo, mesmo se o campo Poder for
+  // colocado antes dela na estrutura publicada.
+  {
+    const dbw = abrirDb(BANCO);
+    try {
+      const tpl = dbw.prepare("select current_version_id from sheet_templates where campaign_id=? and is_active=1 and is_default=1").get(campId);
+      const ver = dbw.prepare("select structure from sheet_versions where id=?").get(tpl.current_version_id);
+      const estrutura = JSON.parse(ver.structure);
+      estrutura.secoes[0].campos.push(
+        { id: "poderes", label: "Poderes", tipo: "selecao_multipla", semantico: "poder", regraKind: "poder" },
+        { id: "natureza", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta-humano", "Vampiro", "Lobisomem"] },
+        { id: "inventario", label: "Inventário", tipo: "tabela", semantico: "item", colunas: [
+          { key: "nome", label: "Item", tipo: "texto" },
+          { key: "quantidade", label: "Quantidade", tipo: "inteiro" },
+          { key: "peso", label: "Peso", tipo: "decimal" },
+          { key: "valor", label: "Valor", tipo: "moeda" },
+          { key: "descricao", label: "Descrição", tipo: "texto" },
+        ] },
+        { id: "veiculos", label: "Veículos", tipo: "tabela", regraKind: "veiculo", colunas: [
+          { key: "marca", label: "Marca", tipo: "texto" },
+          { key: "modelo", label: "Modelo", tipo: "texto" },
+          { key: "ano", label: "Ano", tipo: "inteiro" },
+          { key: "placa", label: "Placa", tipo: "texto" },
+          { key: "cor", label: "Cor", tipo: "texto" },
+          { key: "combustivel", label: "Combustível", tipo: "texto" },
+          { key: "condicao", label: "Condição", tipo: "texto" },
+          { key: "valor", label: "Valor", tipo: "moeda" },
+        ] },
+      );
+      dbw.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(estrutura), tpl.current_version_id);
+      const rs = dbw.prepare("select id,config from rule_sets where campaign_id=? and is_active=1").get(campId);
+      const cfg = JSON.parse(rs.config || "{}");
+      cfg.sangue = {
+        habilitado: true, campoNaturezaId: "natureza", naturezas: {
+          "Humano": { recuperacao: "descansar" },
+          "Meta-humano": { metaHumanoComPoder: true, recuperacao: "descansar" },
+          "Vampiro": { recuperacao: "alimentar" },
+          "Lobisomem": { recuperacao: "descansar" },
+        },
+      };
+      dbw.prepare("update rule_sets set config=? where id=?").run(JSON.stringify(cfg), rs.id);
+    } finally { dbw.close(); }
+  }
+  const poderCriado = await R("POST", "/regras/elementos", { cookie: cookieMestre, body: {
+    kind: "poder", key: "foco", name: "Foco mental", definition: { custoPontos: 0, disponivel: true },
+  } });
+  t("regra de Poder de teste criada", poderCriado.status === 201 || poderCriado.status === 200, `${poderCriado.status} ${JSON.stringify(poderCriado.json)}`);
+
+  const loteRegressao = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: {
+    quantidade: 40, perfil: "cidadao", blocoTamanho: 10, requestId: "factory-regression-40", seed: "factory-regression-40",
+  } });
+  const loteReg = loteRegressao.json?.lote;
+  t("lote de regressão das 4 naturezas criado", loteRegressao.status === 201 && !!loteReg?.id, `${loteRegressao.status} ${JSON.stringify(loteRegressao.json).slice(0,180)}`);
+  const commitReg = loteReg?.id ? await R("POST", `/npc/lotes/${loteReg.id}/commit`, { cookie: cookieMestre }) : { status: 0, json: null };
+  t("lote de regressão materializado", commitReg.status === 200 && commitReg.json?.concluido === true, `${commitReg.status} ${JSON.stringify(commitReg.json).slice(0,180)}`);
+  if (loteReg?.id && commitReg.status === 200) {
+    const audit = comDb(BANCO, (d) => d.prepare("select c.data from characters c join npc_lote_itens i on i.character_id=c.id where i.lote_id=? and i.status_item='materializado' order by i.indice").all(loteReg.id).map((row) => JSON.parse(row.data)));
+    const naturezas = new Set(audit.map((d) => d.natureza));
+    const meta = audit.filter((d) => d.natureza === "Meta-humano");
+    const comuns = audit.filter((d) => d.natureza !== "Meta-humano");
+    const contamPoder = comuns.filter((d) => d.poderes !== undefined);
+    const metaSemPoder = meta.filter((d) => !Array.isArray(d.poderes) || !d.poderes.includes("foco"));
+    const tabelasInventadas = audit.filter((d) => d.inventario !== undefined || d.veiculos !== undefined);
+    t("40 fichas auditadas", audit.length === 40, String(audit.length));
+    t("as quatro naturezas aparecem na amostra", ["Humano", "Meta-humano", "Vampiro", "Lobisomem"].every((n) => naturezas.has(n)), JSON.stringify([...naturezas]));
+    t("Meta-humanos explicitamente mapeados recebem Poder", meta.length > 0 && metaSemPoder.length === 0, `meta=${meta.length} semPoder=${metaSemPoder.length}`);
+    t("Humanos, Vampiros e Lobisomens não recebem Poder genérico", comuns.length > 0 && contamPoder.length === 0, `comuns=${comuns.length} comPoder=${contamPoder.length}`);
+    t("inventário e veículos permanecem ausentes sem dados de origem", tabelasInventadas.length === 0, String(tabelasInventadas.length));
+  }
+
   console.log(`\n=== ${pass} ok / ${fail} falhas ===`);
 } finally {
   if (proc) await encerrarServidor(proc);
