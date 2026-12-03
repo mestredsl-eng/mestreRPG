@@ -19,6 +19,7 @@ import { materializarEmprestimosNaTx } from "../lib/bancos.js";
 import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
 import { materializarCursosNaTx } from "../lib/educacao.js";
 import { materializarIncidentesNaTx } from "../lib/seguranca.js";
+import { materializarDesastresNaTx } from "../lib/defesa.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -328,6 +329,14 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).
+      // C-DC1 (#411): desastres com fim_mundo_ms vencido →
+      // 'encerrado' + rateio de custo fail-soft.
+      materializarDesastresNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, desastre }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "disaster" as never,
+          entidadeId: desastre.id, antes: null,
+          depois: { status: desastre.status, tipo: desastre.tipo, territoryId: desastre.territoryId },
+        }));
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —
       // idempotente via data.perdido_em_mundo_ms.
