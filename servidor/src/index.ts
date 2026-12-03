@@ -57,6 +57,7 @@ import { emprestimosRouter } from "./routes/bancos.js";
 import { eleicoesRouter } from "./routes/eleicoes.js";
 import { educacaoRouter } from "./routes/educacao.js";
 import { segurancaRouter } from "./routes/seguranca.js";
+import { defesaRouter } from "./routes/defesa.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -207,6 +208,8 @@ app.use("/api/campaigns/:campaignId/eleicoes", eleicoesRouter);
 app.use("/api/campaigns/:campaignId/educacao", educacaoRouter);
 // C-S1 (#411): incidentes de segurança — despacho guarda + resolução
 app.use("/api/campaigns/:campaignId/seguranca", segurancaRouter);
+// C-DC1 (#411): defesa civil + fundo de emergência
+app.use("/api/campaigns/:campaignId/defesa-civil", defesaRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
