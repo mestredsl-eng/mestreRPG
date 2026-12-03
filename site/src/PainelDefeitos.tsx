@@ -60,8 +60,9 @@ export default function PainelDefeitos({ campaignId }: { campaignId: string }) {
     });
   };
 
+  // A Mesa mostra somente personagens de jogadores neste painel.
+  // NPCs continuam persistidos e disponíveis nos fluxos próprios do Mestre.
   const jogadores = (personagens ?? []).filter((p) => !p.ehNpc);
-  const npcs = (personagens ?? []).filter((p) => p.ehNpc);
 
   const blocoPersonagem = (p: PersonagemComDefeitos) => {
     const aberto = !recolhidos.has(p.id);
@@ -112,16 +113,10 @@ export default function PainelDefeitos({ campaignId }: { campaignId: string }) {
       <h3>Defeitos dos personagens</h3>
       {erro && <p className="erro">{erro}</p>}
       {personagens === null && !erro && <p className="meta">Carregando…</p>}
-      {personagens !== null && jogadores.length === 0 && npcs.length === 0 && (
-        <p className="meta">Nenhum personagem ativo na campanha.</p>
+      {personagens !== null && jogadores.length === 0 && (
+        <p className="meta">Nenhum personagem de jogador ativo na campanha.</p>
       )}
       {jogadores.map(blocoPersonagem)}
-      {npcs.length > 0 && (
-        <>
-          <h4 className="meta">NPCs</h4>
-          {npcs.map(blocoPersonagem)}
-        </>
-      )}
     </section>
   );
 }
