@@ -632,7 +632,7 @@ sec("Migration em banco existente preserva dados");
       JSON.stringify(anuncio112));
 
     const anuncio113 = db2.prepare("select titulo, versao, categoria, estado, publicado_em from novidades where id=?").get(ID_NOVIDADE_113);
-    t("migration 0074 publica território/fiscal/folha/imóveis v1.1.3 na Central",
+    t("migration 0093 publica mundo vivo v1.1.3 na Central",
       anuncio113?.versao === "1.1.3" && anuncio113?.categoria === "novidade" && anuncio113?.estado === "publicada" && !!anuncio113?.publicado_em,
       JSON.stringify(anuncio113));
 
