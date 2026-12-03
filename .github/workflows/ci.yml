@@ -536,6 +536,7 @@ jobs:
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
             teste-lugares-ui.mjs
+            teste-corridas-ui.mjs
             homologacao-orgaos-crud-ui.mjs
           )
           falhas=()
