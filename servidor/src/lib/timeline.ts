@@ -247,6 +247,12 @@ export function classificarEventoCivil(e: {
     const publica = e.acao === "educacao.matricula" || e.acao === "educacao.conclusao";
     return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
+  // C-S1 segurança fail-closed: incidente/resolução públicos por
+  // allowlist (sanitizados); seguranca.* novo → 'restrita'.
+  if (e.acao.startsWith("seguranca.")) {
+    const publica = e.acao === "seguranca.incidente" || e.acao === "seguranca.resolucao";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).
