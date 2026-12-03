@@ -153,7 +153,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     setOcupado(true);
     try {
       await carregar();
-      if (modoMotorista || souMestre) await carregarOfertas();
+      await carregarOfertas();
     } finally { setOcupado(false); }
   };
 
@@ -209,6 +209,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       await api.empresaContaCriar(campaignId, criada.id, { type: "corrente", name: nomeContaPlataforma.trim() || "Conta operacional Uber", balanceReais: 0, currency: "BRL" });
       await carregar();
     } catch (e) {
+      await carregar();
       setErroConfig(e instanceof Error ? e.message : "Não foi possível configurar a plataforma.");
     } finally { setOcupado(false); }
   };
