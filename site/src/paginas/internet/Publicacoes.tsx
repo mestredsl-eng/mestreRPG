@@ -193,6 +193,7 @@ function FeedPublicacoes({ adaptador, aoAbrir, aoPublicar, aoMinhas }: {
                     {" · "}{ROTULO_DATA.format(new Date(p.publicadoEm ?? p.atualizadoEm))}
                     {p.expiresAt && ` · até ${ROTULO_DATA.format(new Date(p.expiresAt))}`}
                     {p.visibilidade === "contatos" && " · só contatos"}
+                    {p.anuncioProduto && ` · ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: p.anuncioProduto.moeda }).format(p.anuncioProduto.precoVendaCents / 100)} · ${p.anuncioProduto.quantidadeDisponivel} em estoque`}
                   </span>
                 </span>
               </button>
@@ -552,7 +553,7 @@ function FormPublicacao({ adaptador, characterId, editando, aoConcluir }: {
           </label>
           {ofertaSelecionada && (
             <p className="meta">
-              **{ofertaSelecionada.nome}** — {ofertaSelecionada.descricao || "Sem descrição cadastrada."}
+              <strong>{ofertaSelecionada.nome}</strong> — {ofertaSelecionada.descricao || "Sem descrição cadastrada."}
               {" · "}Valor-base: {new Intl.NumberFormat("pt-BR", { style: "currency", currency: ofertaSelecionada.moeda }).format(ofertaSelecionada.precoBaseCents / 100)}
             </p>
           )}
@@ -691,6 +692,7 @@ function MinhasView({ adaptador, aoEditar, aoAbrir }: {
                 {m.autorModo === "anonimo" && " · anônimo"}
                 {m.autorModo === "anonimo" && m.status === "publicado" && " · imutável"}
                 {m.origem === "sistema" && " · automática"}
+                {m.anuncioProduto && ` · ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: m.anuncioProduto.moeda }).format(m.anuncioProduto.precoVendaCents / 100)} · ${m.anuncioProduto.quantidadeDisponivel} em estoque`}
               </span>
             </span>
           </button>
