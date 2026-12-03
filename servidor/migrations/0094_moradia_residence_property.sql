@@ -1,0 +1,1 @@
+ALTER TABLE `characters` ADD `residence_property_id` text;

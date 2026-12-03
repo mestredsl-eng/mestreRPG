@@ -72,6 +72,16 @@ const locarSchema = z.object({
 const desocuparSchema = z.object({
   requestId: z.string().trim().min(1).max(100).optional(),
 });
+// #286 (regra Dono 7394306776): moradia ≠ titularidade ≠ locação —
+// vínculo geral de morador em characters.residence_property_id.
+const morarSchema = z.object({
+  characterId: z.string().min(1),
+  requestId: z.string().trim().min(1).max(100).optional(),
+});
+const moradorSairSchema = z.object({
+  characterId: z.string().min(1),
+  requestId: z.string().trim().min(1).max(100).optional(),
+});
 
 function hashImovel(atorMembershipId: string, partes: Record<string, unknown>): string {
   return createHash("sha256")
@@ -314,9 +324,47 @@ propertiesRouter.get("/", async (req, res) => {
   if (!membership || membership.status !== "ativo") return erro(res, 403, { erro: "Sem permissão" });
   const rows = await db.select().from(properties)
     .where(eq(properties.campaignId, cid)).all();
-  const lista = await Promise.all(rows.map(async (p) =>
-    projetar(p, await veRestritoImovel(cid, p, membership))));
-  res.json({ propriedades: lista });
+  // Moradores (#286): personagens com residence_property_id apontando
+  // para o imóvel — registro público como occupant_character_id.
+  const moradoresRows = rows.length
+    ? await db.select({ id: characters.id, name: characters.name,
+        isNpc: characters.isNpc, residencePropertyId: characters.residencePropertyId })
+        .from(characters)
+        .where(and(eq(characters.campaignId, cid),
+          sql`${characters.residencePropertyId} IS NOT NULL`)).all()
+    : [];
+  const moradoresPorProp = new Map<string, { id: string; name: string; isNpc: boolean }[]>();
+  for (const m of moradoresRows) {
+    if (!m.residencePropertyId) continue;
+    const arr = moradoresPorProp.get(m.residencePropertyId) ?? [];
+    arr.push({ id: m.id, name: m.name, isNpc: m.isNpc });
+    moradoresPorProp.set(m.residencePropertyId, arr);
+  }
+  // Campos restritos resolvidos por linha (mesmo critério de antes).
+  const out = await Promise.all(rows.map(async (p) => ({
+    ...projetar(p, await veRestritoImovel(cid, p, membership)),
+    moradores: moradoresPorProp.get(p.id) ?? [],
+  })));
+  res.json({ propriedades: out });
+});
+
+// ---------- GET /moradia/:characterId — moradia do personagem ----------
+propertiesRouter.get("/moradia/:characterId", async (req, res) => {
+  const cid = campanhaId(req);
+  const membership = await getMembership(cid, req.usuario!.id);
+  if (!membership || membership.status !== "ativo") return erro(res, 403, { erro: "Sem permissão" });
+  const [ch] = await db.select({ id: characters.id, residencePropertyId: characters.residencePropertyId })
+    .from(characters)
+    .where(and(eq(characters.id, req.params.characterId), eq(characters.campaignId, cid))).limit(1).all();
+  if (!ch) return erro(res, 404, { erro: "personagem_inexistente" });
+  if (!ch.residencePropertyId) return res.json({ moradia: null });
+  const p = await imovelDaCampanha(ch.residencePropertyId, cid);
+  if (!p) return res.json({ moradia: null }); // ref fraca órfã (restore fail-closed impede, mas leitura não quebra)
+  const veRestrito = await veRestritoImovel(cid, p, membership);
+  res.json({ moradia: { ...projetar(p, veRestrito),
+    moradores: (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
+      .from(characters)
+      .where(and(eq(characters.campaignId, cid), eq(characters.residencePropertyId, p.id))).all()) } });
 });
 
 // ---------- helpers das mutações ----------
@@ -477,12 +525,16 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
       if (atual.status !== "alugado") throw new Error("imovel_nao_alugado");
       if (!acessoImovelNaTx(tx, cid, atual, membership.id, membership.role === "mestre"))
         throw new Error("sem_permissao");
-      // 'ocupado' inalcançável nesta fatia: occupant é locatário e é
-      // limpo aqui; sem campo de morador → sempre 'disponivel'
-      // (leitura literal do contrato §2 — confirmada no GO).
+      // #286: 'ocupado' agora é alcançável — morador (residence_property_id)
+      // independe da locação. Ao encerrar a locação, se ainda houver
+      // moradores o imóvel fica 'ocupado'; sem moradores, 'disponivel'.
+      const restantes = tx.select({ id: characters.id }).from(characters)
+        .where(and(eq(characters.campaignId, cid),
+          eq(characters.residencePropertyId, p.id))).all().length;
+      const novoStatus = restantes > 0 ? "ocupado" : "disponivel";
       tx.update(properties).set({
         occupantCharacterId: null, aluguelCents: null, aluguelPeriodicidade: null,
-        status: "disponivel",
+        status: novoStatus,
         updatedAt: new Date(),
       }).where(eq(properties.id, p.id)).run();
       registrarEventoCivil(tx, {
@@ -491,11 +543,11 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
         acao: "imovel.desocupar", entidade: "property", entidadeId: p.id,
         antes: { status: atual.status, occupantCharacterId: atual.occupantCharacterId,
           aluguelCents: atual.aluguelCents, aluguelPeriodicidade: atual.aluguelPeriodicidade },
-        depois: { status: "disponivel", occupantCharacterId: null,
+        depois: { status: novoStatus, occupantCharacterId: null,
           aluguelCents: null, aluguelPeriodicidade: null },
       });
       auditNaTx(tx, req.usuario!.id, cid, "imovel.desocupado",
-        { propertyId: p.id, occupantAnterior: atual.occupantCharacterId });
+        { propertyId: p.id, occupantAnterior: atual.occupantCharacterId, status: novoStatus });
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "desocupar", payloadHash);
       return { id: p.id, replay: false };
     });
@@ -504,6 +556,143 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
     if (msg === "imovel_nao_alugado") return erro(res, 409, { erro: "imovel_nao_alugado" });
+    if (msg === "sem_permissao") return erro(res, 403, { erro: "Sem permissão sobre este imóvel" });
+    throw e;
+  }
+});
+
+// ---------- #286 moradia: POST /:id/morar ----------
+// Vínculo geral de morador (characters.residence_property_id) —
+// independente de titularidade e de locação. Um personagem tem no
+// máximo UMA moradia: mudar de imóvel desocupa o anterior na mesma tx.
+propertiesRouter.post("/:id/morar", async (req, res) => {
+  const ctx = await carregarMutacao(req, res, morarSchema);
+  if (!ctx) return;
+  const { cid, p, membership, d } = ctx;
+
+  const payloadHash = d.requestId
+    ? hashImovel(membership.id, { op: "morar", propertyId: p.id, characterId: d.characterId })
+    : null;
+
+  try {
+    const r = db.transaction((tx) => {
+      const atual = tx.select().from(properties)
+        .where(and(eq(properties.id, p.id), eq(properties.campaignId, cid))).get()!;
+      const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+      if (replay) return { id: replay.propertyId, replay: true };
+      const [ch] = tx.select().from(characters)
+        .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid))).limit(1).all();
+      if (!ch) throw new Error("personagem_inexistente");
+      if (ch.status === "arquivado") throw new Error("personagem_arquivado");
+      if (!acessoImovelNaTx(tx, cid, atual, membership.id, membership.role === "mestre"))
+        throw new Error("sem_permissao");
+      // Já mora aqui → no-op idempotente sem novo evento.
+      if (ch.residencePropertyId === p.id) return { id: p.id, replay: true };
+      // Mudança de moradia: limpa o vínculo anterior e recomputa o
+      // status do imóvel antigo ('ocupado' sem moradores → 'disponivel';
+      // 'alugado' não é afetado pela saída de morador).
+      const imovelAnteriorId = ch.residencePropertyId;
+      if (imovelAnteriorId) {
+        const [ant] = tx.select().from(properties)
+          .where(and(eq(properties.id, imovelAnteriorId), eq(properties.campaignId, cid))).limit(1).all();
+        if (ant && ant.status === "ocupado") {
+          const restantes = tx.select({ id: characters.id }).from(characters)
+            .where(and(eq(characters.campaignId, cid),
+              eq(characters.residencePropertyId, imovelAnteriorId),
+              sql`${characters.id} <> ${ch.id}`)).all().length;
+          if (restantes === 0) {
+            tx.update(properties).set({ status: "disponivel", updatedAt: new Date() })
+              .where(eq(properties.id, imovelAnteriorId)).run();
+          }
+        }
+      }
+      tx.update(characters).set({ residencePropertyId: p.id, updatedAt: new Date() })
+        .where(eq(characters.id, ch.id)).run();
+      // 'disponivel' → 'ocupado'; 'alugado'/'ocupado' preservados
+      // (locatário e moradores coexistem — moradia ≠ locação).
+      const novoStatus = atual.status === "disponivel" ? "ocupado" : atual.status;
+      if (novoStatus !== atual.status) {
+        tx.update(properties).set({ status: novoStatus, updatedAt: new Date() })
+          .where(eq(properties.id, p.id)).run();
+      }
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id,
+        characterId: ch.id,
+        acao: "imovel.morar", entidade: "property", entidadeId: p.id,
+        antes: { residencePropertyId: imovelAnteriorId },
+        depois: { residencePropertyId: p.id, status: novoStatus },
+      });
+      auditNaTx(tx, req.usuario!.id, cid, "imovel.morador_definido",
+        { propertyId: p.id, characterId: ch.id, imovelAnteriorId });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morar", payloadHash);
+      return { id: p.id, replay: false };
+    });
+    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
+    if (msg === "personagem_inexistente") return erro(res, 404, { erro: msg });
+    if (msg === "personagem_arquivado") return erro(res, 422, { erro: msg });
+    if (msg === "sem_permissao") return erro(res, 403, { erro: "Sem permissão sobre este imóvel" });
+    throw e;
+  }
+});
+
+// ---------- #286 moradia: POST /:id/morador_sair ----------
+propertiesRouter.post("/:id/morador_sair", async (req, res) => {
+  const ctx = await carregarMutacao(req, res, moradorSairSchema);
+  if (!ctx) return;
+  const { cid, p, membership, d } = ctx;
+
+  const payloadHash = d.requestId
+    ? hashImovel(membership.id, { op: "morador_sair", propertyId: p.id, characterId: d.characterId })
+    : null;
+
+  try {
+    const r = db.transaction((tx) => {
+      const atual = tx.select().from(properties)
+        .where(and(eq(properties.id, p.id), eq(properties.campaignId, cid))).get()!;
+      const replay = pedidoImovelNaTx(tx, cid, d.requestId, payloadHash);
+      if (replay) return { id: replay.propertyId, replay: true };
+      const [ch] = tx.select().from(characters)
+        .where(and(eq(characters.id, d.characterId), eq(characters.campaignId, cid))).limit(1).all();
+      if (!ch) throw new Error("personagem_inexistente");
+      if (!acessoImovelNaTx(tx, cid, atual, membership.id, membership.role === "mestre"))
+        throw new Error("sem_permissao");
+      if (ch.residencePropertyId !== p.id) throw new Error("morador_inexistente");
+      tx.update(characters).set({ residencePropertyId: null, updatedAt: new Date() })
+        .where(eq(characters.id, ch.id)).run();
+      // Último morador de imóvel 'ocupado' → 'disponivel'; 'alugado'
+      // permanece (a locação independe de quem reside).
+      let novoStatus = atual.status;
+      if (atual.status === "ocupado") {
+        const restantes = tx.select({ id: characters.id }).from(characters)
+          .where(and(eq(characters.campaignId, cid),
+            eq(characters.residencePropertyId, p.id))).all().length;
+        if (restantes === 0) {
+          novoStatus = "disponivel";
+          tx.update(properties).set({ status: novoStatus, updatedAt: new Date() })
+            .where(eq(properties.id, p.id)).run();
+        }
+      }
+      registrarEventoCivil(tx, {
+        campaignId: cid, atorId: req.usuario!.id,
+        characterId: ch.id,
+        acao: "imovel.morador_sair", entidade: "property", entidadeId: p.id,
+        antes: { residencePropertyId: p.id },
+        depois: { residencePropertyId: null, status: novoStatus },
+      });
+      auditNaTx(tx, req.usuario!.id, cid, "imovel.morador_removido",
+        { propertyId: p.id, characterId: ch.id });
+      gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morador_sair", payloadHash);
+      return { id: p.id, replay: false };
+    });
+    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
+    if (msg === "personagem_inexistente") return erro(res, 404, { erro: msg });
+    if (msg === "morador_inexistente") return erro(res, 409, { erro: msg });
     if (msg === "sem_permissao") return erro(res, 403, { erro: "Sem permissão sobre este imóvel" });
     throw e;
   }

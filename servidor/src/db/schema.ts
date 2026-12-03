@@ -203,6 +203,11 @@ export const characters = sqliteTable("characters", {
   // (adjudicação Dono: sem FK física; characters é inserido antes de
   // world_places no restore e validarIntegridade falha em órfão).
   currentPlaceId: text("current_place_id"),
+  // Moradia (#286 regra Dono 7394306776): imóvel onde o personagem
+  // reside — referência FRACA a properties.id, independente de
+  // titularidade e de locação (occupant_character_id). Um personagem
+  // tem no máximo UMA moradia; um imóvel pode ter N moradores.
+  residencePropertyId: text("residence_property_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index("characters_campaign_idx").on(t.campaignId)]);
