@@ -17,7 +17,8 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { characters, internetAccounts, internetPages, internetPublicacoes, internetSites } from "../db/schema.js";
+import { characters, internetAccounts, internetPages, internetPublicacoes, internetSites, shopOffers } from "../db/schema.js";
+import { lerRefAnuncioEstoque } from "../lib/anuncio-estoque.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import {
@@ -267,6 +268,48 @@ internetPublicaRouter.get("/sites/:slug/paginas/:pageSlug", requirePapel("mestre
 // vigente com o autor sem bloqueio P3). `contatos` nunca aparece em
 // busca/agregados — aqui só filtra linhas; agregados são fatias W2/W6.
 
+async function produtosDeAnuncios(
+  cid: string,
+  publicacoes: (typeof internetPublicacoes.$inferSelect)[],
+) {
+  const refs = publicacoes
+    .filter((p) => p.tipo === "anuncio")
+    .map((p) => ({ publicacaoId: p.id, ref: lerRefAnuncioEstoque(p.fonteRef) }))
+    .filter((x): x is { publicacaoId: string; ref: NonNullable<ReturnType<typeof lerRefAnuncioEstoque>> } => !!x.ref);
+  const ids = [...new Set(refs.map((x) => x.ref.shopOfferId))];
+  const ofertas = ids.length
+    ? await db.select().from(shopOffers).where(and(
+        eq(shopOffers.campaignId, cid),
+        inArray(shopOffers.id, ids),
+      ))
+    : [];
+  const ofertaPorId = new Map(ofertas.map((o) => [o.id, o]));
+  const porPublicacao = new Map<string, {
+    shopOfferId: string; nome: string; descricao: string | null;
+    precoBaseCents: number; precoVendaCents: number; moeda: string;
+    quantidadeAnunciada: number; quantidadeDisponivel: number; disponivel: boolean;
+  }>();
+  for (const item of refs) {
+    const oferta = ofertaPorId.get(item.ref.shopOfferId);
+    if (!oferta) continue;
+    const quantidadeDisponivel = oferta.stockQty == null ? 0 : Math.min(item.ref.quantidadeAnunciada, Math.max(0, oferta.stockQty));
+    const disponivel = oferta.isActive && oferta.stockQty != null && oferta.stockQty > 0
+      && item.ref.precoVendaCents >= oferta.priceCents;
+    porPublicacao.set(item.publicacaoId, {
+      shopOfferId: oferta.id,
+      nome: oferta.name,
+      descricao: oferta.description,
+      precoBaseCents: oferta.priceCents,
+      precoVendaCents: item.ref.precoVendaCents,
+      moeda: oferta.currency,
+      quantidadeAnunciada: item.ref.quantidadeAnunciada,
+      quantidadeDisponivel,
+      disponivel,
+    });
+  }
+  return porPublicacao;
+}
+
 function contaIdsDoLeitor(leitor: LeitorPublico) {
   return leitor.contas.map((c) => c.id);
 }
@@ -370,17 +413,21 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
     if (visiveis.length >= limit) break;
     if (await visivelParaLeitor(pub, leitor, cid)) visiveis.push(pub);
   }
+  const produtos = await produtosDeAnuncios(cid, visiveis);
+  const publicacoesDisponiveis = visiveis.filter((p) =>
+    p.tipo !== "anuncio" || produtos.get(p.id)?.disponivel === true,
+  );
   const proximoCursor = rows.length > limit * 3 && visiveis.length
     ? codificarCursor(visiveis[visiveis.length - 1].publicadoEm!, visiveis[visiveis.length - 1].id)
     : null;
 
-  const contaIds = [...new Set(visiveis.map((p) => p.autorContaId).filter((x): x is string => !!x))];
+  const contaIds = [...new Set(publicacoesDisponiveis.map((p) => p.autorContaId).filter((x): x is string => !!x))];
   const contas = contaIds.length
     ? await db.select().from(internetAccounts).where(inArray(internetAccounts.id, contaIds))
     : [];
   const contaPorId = new Map(contas.map((c) => [c.id, c]));
   // #411: nomes dos NPCs autores (lote único — sem N+1).
-  const npcIds = [...new Set(visiveis.filter((p) => p.origem === "npc" && p.personagemId).map((p) => p.personagemId!))];
+  const npcIds = [...new Set(publicacoesDisponiveis.filter((p) => p.origem === "npc" && p.personagemId).map((p) => p.personagemId!))];
   const npcs = npcIds.length
     ? await db.select({ id: characters.id, name: characters.name }).from(characters)
       .where(and(inArray(characters.id, npcIds), eq(characters.campaignId, cid)))
@@ -389,13 +436,14 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   // #411 editorial: selo institucional do comunicado + fontes tipadas
   // como metadado seguro (tipo+rótulo+data — nunca conteúdo do ato).
   const [fontesPorPub, orgaosPorId] = await Promise.all([
-    fontesSegurasDasPublicacoes(cid, visiveis.map((p) => p.id)),
-    orgaosEmissores(cid, visiveis.map((p) => p.orgaoEmissorId).filter((x): x is string => !!x)),
+    fontesSegurasDasPublicacoes(cid, publicacoesDisponiveis.map((p) => p.id)),
+    orgaosEmissores(cid, publicacoesDisponiveis.map((p) => p.orgaoEmissorId).filter((x): x is string => !!x)),
   ]);
 
   res.json({
-    publicacoes: visiveis.map((p) => ({
-      id: p.id, tipo: p.tipo, titulo: p.titulo,
+    publicacoes: publicacoesDisponiveis.map((p) => ({
+      id: p.id, tipo: p.tipo, titulo: produtos.get(p.id)?.nome ?? p.titulo,
+      anuncioProduto: produtos.get(p.id) ?? null,
       autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
         p.personagemId ? npcNomePorId.get(p.personagemId) ?? null : null),
       origem: p.origem, natureza: p.natureza, visibilidade: p.visibilidade,
@@ -453,7 +501,12 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     : false;
   const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
   const privilegiado = ehAutor || ehMestre;
+  const produtos = await produtosDeAnuncios(cid, [pub]);
+  const anuncioProduto = produtos.get(pub.id) ?? null;
 
+  if (pub.tipo === "anuncio" && !anuncioProduto?.disponivel && !privilegiado) {
+    erroHttp(res, 404, "Publicação não encontrada"); return;
+  }
   if (!privilegiado && !(await visivelParaLeitor(pub, leitor, cid))) {
     erroHttp(res, 404, "Publicação não encontrada"); return;
   }
@@ -488,8 +541,9 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
   if (pub.autorModo === "anonimo") {
     res.json({
       publicacao: {
-        id: pub.id, tipo: pub.tipo, titulo: pub.titulo, corpo: pub.corpo,
+        id: pub.id, tipo: pub.tipo, titulo: anuncioProduto?.nome ?? pub.titulo, corpo: anuncioProduto?.descricao ?? pub.corpo,
         formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
+        anuncioProduto,
         anonimo: true, origem: pub.origem,
         publicadoEm: pub.publicadoEm, expiresAt: pub.expiresAt,
         expirado, views, criadoEm: pub.createdAt, atualizadoEm: pub.updatedAt,
@@ -521,8 +575,9 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
 
   res.json({
     publicacao: {
-      id: pub.id, tipo: pub.tipo, titulo: pub.titulo, corpo: pub.corpo,
+      id: pub.id, tipo: pub.tipo, titulo: anuncioProduto?.nome ?? pub.titulo, corpo: anuncioProduto?.descricao ?? pub.corpo,
       formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
+      anuncioProduto,
       autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
       autor: autorPublico(pub, conta, npcAutor?.name ?? null),
       // Minimização (Dono 7264512987): personagemId é UUID interno —
