@@ -311,6 +311,30 @@ const presencaSchema = z.object({
   modo_motorista: z.boolean(),
 }).strict();
 
+// Leitura mínima do modo motorista — nunca expõe data da ficha.
+const presencaQuerySchema = z.object({ character_id: z.string().trim().min(1).max(200) }).strict();
+corridasRouter.get("/presenca", requirePapel("mestre", "jogador"), async (req, res) => {
+  const q = presencaQuerySchema.safeParse(req.query ?? {});
+  if (!q.success) return erro(res, 400, "dados_invalidos");
+  const campaignId = cid(req);
+  const ch = db.select().from(characters).where(and(
+    eq(characters.id, q.data.character_id),
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, false),
+  )).get();
+  if (!ch) return erro(res, 404, "personagem_inexistente");
+  if (!isMestre(req)) {
+    const meu = db.select({ id: memberships.id }).from(memberships).where(and(
+      eq(memberships.id, ch.membershipId!),
+      eq(memberships.userId, req.usuario!.id),
+      eq(memberships.status, "ativo"),
+    )).get();
+    if (!meu) return erro(res, 403, "sem_titularidade");
+  }
+  const dados = (ch.data ?? {}) as Record<string, unknown>;
+  res.json({ characterId: ch.id, modo_motorista: dados.modo_motorista === true });
+});
+
 corridasRouter.post("/presenca", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
   const b = presencaSchema.safeParse(req.body ?? {});
