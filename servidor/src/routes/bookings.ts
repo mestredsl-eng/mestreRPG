@@ -11,13 +11,14 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, bookings, characters, companies, companyManagers, employments,
-  financialAccounts, memberships, placeTypes, properties, shopManagers, shops, worldPlaces,
+  financialAccounts, memberships, placeTypes, properties, shopManagers, shops, transitRoutes, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import { erarioTerritorioNaTx } from "../lib/defesa.js";
 
 const db = getDb();
 export const bookingsRouter = Router({ mergeParams: true });
@@ -34,7 +35,7 @@ type ContaRow = typeof financialAccounts.$inferSelect;
 const ATIVOS = ["aberta", "confirmada", "em_curso"] as const;
 
 const createSchema = z.object({
-  resourceType: z.enum(["world_place", "property", "generico", "shop"]),
+  resourceType: z.enum(["world_place", "property", "generico", "shop", "transit_route"]),
   resourceId: z.string().trim().min(1).max(200),
   resourceLabel: z.string().max(200).optional(),
   customerType: z.enum(["personagem", "empresa", "npc"]),
@@ -118,6 +119,14 @@ function capacidadeRecursoNaTx(tx: Tx, campaignId: string, resourceType: string,
       .where(and(eq(worldPlaces.shopId, resourceId), eq(worldPlaces.campaignId, campaignId))).limit(1).all();
     const dc = (pl?.data as Record<string, unknown> | undefined)?.capacidade;
     return typeof dc === "number" && dc > 0 ? dc : 1;
+  }
+  // C-T2 (#411): ônibus/transporte público — capacidade = lotação da
+  // rota (transit_routes.capacidade); rota ausente → 0 → 404
+  // recurso_inexistente (mesma régua dos demais tipos).
+  if (resourceType === "transit_route") {
+    const rota = tx.select({ capacidade: transitRoutes.capacidade }).from(transitRoutes)
+      .where(and(eq(transitRoutes.id, resourceId), eq(transitRoutes.campaignId, campaignId))).limit(1).get();
+    return rota?.capacidade && rota.capacidade > 0 ? rota.capacidade : 0;
   }
   // generico: capacidade vem da maior declaração entre reservas ativas
   // do recurso + a declaração da nova reserva.
@@ -210,8 +219,8 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
   const hash = d.requestId && membership
     ? hashBooking(membership.id, { ...d })
     : null;
-  const sinal = d.sinalCentavos ?? ((d.precoCentavos ?? 0) > 0 ? d.precoCentavos! : 0);
-  const preco = d.precoCentavos ?? null;
+  let sinal = d.sinalCentavos ?? ((d.precoCentavos ?? 0) > 0 ? d.precoCentavos! : 0);
+  let preco = d.precoCentavos ?? null;
   if (sinal > 0 && (preco == null || sinal > preco)) return erro(res, 400, "sinal_invalido");
   try {
     const out = db.transaction((tx) => {
@@ -252,6 +261,37 @@ bookingsRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => 
         const [s] = tx.select({ id: shops.id }).from(shops)
           .where(and(eq(shops.id, d.resourceId), eq(shops.campaignId, campaignId))).limit(1).all();
         if (!s) throw Object.assign(new Error("recurso_inexistente"), { status: 404 });
+      } else if (d.resourceType === "transit_route") {
+        // C-T2 (#411): embarque só em horário programado da rota;
+        // tarifa default = tarifa_cents da rota (passageiro não
+        // escolhe preço); destino default = erário do território do
+        // ponto de origem; duração do dados.duracao_ms da rota
+        // fecha a janela [start,end) da viagem (lotação correta).
+        const rota = tx.select().from(transitRoutes)
+          .where(and(eq(transitRoutes.id, d.resourceId), eq(transitRoutes.campaignId, campaignId))).limit(1).get();
+        if (!rota) throw Object.assign(new Error("recurso_inexistente"), { status: 404 });
+        const horarios = Array.isArray(rota.horariosMundoMs)
+          ? (rota.horariosMundoMs as unknown[]).filter((x): x is number => typeof x === "number")
+          : [];
+        if (!horarios.includes(d.startMundoMs)) {
+          throw Object.assign(new Error("horario_invalido"), { status: 422 });
+        }
+        const dadosRota = (rota.dados ?? {}) as Record<string, unknown>;
+        const durMs = typeof dadosRota.duracao_ms === "number" && dadosRota.duracao_ms > 0
+          ? dadosRota.duracao_ms : null;
+        if (durMs != null) d.endMundoMs = d.startMundoMs + durMs;
+        if (d.precoCentavos == null && d.sinalCentavos == null && rota.tarifaCents > 0) {
+          preco = rota.tarifaCents;
+          sinal = rota.tarifaCents;
+        }
+        if (sinal > 0 && !d.contaDestinoId) {
+          const terrId = tx.select({ territoryId: worldPlaces.territoryId }).from(worldPlaces)
+            .where(and(eq(worldPlaces.id, rota.origemPlaceId), eq(worldPlaces.campaignId, campaignId))).limit(1).get()?.territoryId;
+          if (terrId) {
+            const erario = erarioTerritorioNaTx(tx, campaignId, terrId);
+            d.contaDestinoId = erario.id;
+          }
+        }
       }
       // Cliente existe na campanha (npc = is_npc=1).
       if (d.customerType === "personagem" || d.customerType === "npc") {
