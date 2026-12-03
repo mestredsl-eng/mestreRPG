@@ -898,7 +898,7 @@ const publicacaoCriarSchema = z.object({
   // transição posterior via PATCH + expectedVersion (D3).
 }).strict().superRefine((d, ctx) => {
   if (d.tipo === "anuncio") {
-    if (!d.shopOfferId || d.precoVendaCents == null) {
+    if (!d.shopOfferId || d.precoVendaCents == null || d.quantidadeAnunciada == null) {
       ctx.addIssue({ code: "custom", message: "anuncio_produto_estoque_obrigatorio" });
     }
     if (d.titulo !== undefined || d.corpo !== undefined) {
@@ -908,7 +908,7 @@ const publicacaoCriarSchema = z.object({
     if (!d.titulo || d.corpo === undefined) {
       ctx.addIssue({ code: "custom", message: "titulo_e_corpo_obrigatorios" });
     }
-    if (d.shopOfferId !== undefined || d.precoVendaCents !== undefined) {
+    if (d.shopOfferId !== undefined || d.precoVendaCents !== undefined || d.quantidadeAnunciada !== undefined) {
       ctx.addIssue({ code: "custom", message: "produto_estoque_apenas_anuncio" });
     }
   }
@@ -918,6 +918,7 @@ const publicacaoPatchSchema = z.object({
   titulo: z.string().trim().min(1).max(200).optional(),
   corpo: z.string().max(50_000).optional(),
   precoVendaCents: z.number().int().positive().optional(),
+  quantidadeAnunciada: z.number().int().positive().optional(),
   formato: z.enum(["texto", "markdown-subset"]).optional(),
   visibilidade: z.enum(["campanha", "contatos"]).optional(),
   autorModo: z.enum(["identificado", "pseudonimo", "anonimo"]).optional(),
@@ -1134,8 +1135,36 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
   const body = publicacaoPatchSchema.safeParse(req.body);
   if (!body.success) { erroHttp(res, 400, "Dados inválidos", { detalhes: body.error.issues }); return; }
   const d = body.data;
-  const corpoFinal = d.corpo ?? pub.corpo;
+  let tituloFinal = d.titulo ?? pub.titulo;
+  let corpoFinal = d.corpo ?? pub.corpo;
   const formatoFinal = d.formato ?? pub.formato;
+  let fonteRefFinal = pub.fonteRef;
+  if (pub.tipo === "anuncio") {
+    const referencia = lerRefAnuncioEstoque(pub.fonteRef);
+    if (!referencia) { erroHttp(res, 409, "anuncio_estoque_sem_referencia_legada"); return; }
+    if (d.titulo !== undefined || d.corpo !== undefined || d.formato !== undefined) {
+      erroHttp(res, 400, "anuncio_texto_derivado_do_estoque"); return;
+    }
+    const validacao = await validarOfertaDoAnuncio(
+      cid, req.usuario!.id, auth?.membership.id ?? null, ehMestre,
+      referencia.shopOfferId,
+      d.precoVendaCents ?? referencia.precoVendaCents,
+      d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
+    );
+    if ("erro" in validacao) {
+      erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 409, validacao.erro);
+      return;
+    }
+    tituloFinal = validacao.oferta.name;
+    corpoFinal = validacao.oferta.description ?? "";
+    fonteRefFinal = criarRefAnuncioEstoque({
+      shopOfferId: referencia.shopOfferId,
+      precoVendaCents: d.precoVendaCents ?? referencia.precoVendaCents,
+      quantidadeAnunciada: d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
+    });
+  } else if (d.precoVendaCents !== undefined || d.quantidadeAnunciada !== undefined) {
+    erroHttp(res, 400, "produto_estoque_apenas_anuncio"); return;
+  }
   if (formatoFinal === "markdown-subset") {
     const invalido = formatoInvalido(corpoFinal);
     if (invalido) { erroHttp(res, 400, "formato_invalido", { motivo: invalido }); return; }
@@ -1182,6 +1211,7 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
     (d.autorModo !== undefined && d.autorModo !== pub.autorModo) ||
     (d.pseudoNome !== undefined && pseudoFinal !== pub.pseudoNome) ||
     (d.expiresAt !== undefined && expiresFinal?.getTime() !== pub.expiresAt?.getTime()) ||
+    (d.precoVendaCents !== undefined || d.quantidadeAnunciada !== undefined) ||
     (d.status !== undefined && d.status !== pub.status);
   if (!mudou) {
     res.json({ ok: true, publicacao: publicacaoSerializada(pub) });
@@ -1196,9 +1226,10 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
   await db.transaction((tx) => {
     if (auth && !titularNaTx(tx, pub.autorContaId!, req.usuario!.id, cid)) { falhaTitular = true; return; }
     const sets: Record<string, unknown> = {
-      titulo: d.titulo ?? pub.titulo,
+      titulo: tituloFinal,
       corpo: corpoFinal,
       formato: formatoFinal,
+      fonteRef: fonteRefFinal,
       visibilidade: d.visibilidade ?? pub.visibilidade,
       autorModo: modoFinal,
       pseudoNome: modoFinal === "pseudonimo" ? pseudoFinal : null,
