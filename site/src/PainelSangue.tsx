@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSocket } from "./socket";
 import { api } from "./api";
-import { apiSangue, ApiErrorSangue, type SangueLeitura } from "./api-sangue";
+import { apiSangue, ApiErrorSangue, EVENTO_SANGUE_ATUALIZADO, notificarSangueAtualizado, type DetalheSangueAtualizado, type SangueLeitura } from "./api-sangue";
 
 /**
  * Pontos de Sangue integrados à ficha (Issue #186 — correção .9).
@@ -46,6 +46,10 @@ const ROTULO_ACAO = { descansar: "Descansar", alimentar: "Alimentar-se" } as con
 
 export default function PainelSangue({ characterId, ehMestre = false }: { characterId: string; ehMestre?: boolean }) {
   const [sangue, setSangue] = useState<SangueLeitura | null>(null);
+  // Personagem dono do `sangue` exibido: impede que a troca de ficha
+  // mostre saldo do personagem anterior enquanto a nova leitura
+  // não chega (stale-while-revalidate só vale para o MESMO id).
+  const [dadoDe, setDadoDe] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [semAcesso, setSemAcesso] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -77,7 +81,6 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
         api.obterPersonagem(characterId).catch(() => null),
       ]);
       if (g !== geracao.current) return; // resposta obsoleta
-      setSangue(r);
       setSemAcesso(false);
       setErro(null);
       // ehEu do GET /characters/:id não distingue dono de mestre (o
@@ -95,11 +98,16 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
         ehDono = lista?.personagens?.some((p) => p.id === characterId && p.ehEu === true) === true;
       }
       setEhEu(ehDono);
+      // Publica saldo e posse na MESMA batida: os controles de dono
+      // (ehEu) nunca aparecem um render antes dos dados que autorizam.
+      setSangue(r);
+      setDadoDe(characterId);
     } catch (e) {
       if (g !== geracao.current) return; // resposta obsoleta
       if (e instanceof ApiErrorSangue && (e.status === 403 || e.status === 404)) {
         setSemAcesso(true);
         setSangue(null);
+        setDadoDe(null);
         setErro(null);
       } else {
         setErro(e instanceof Error ? e.message : "Falha ao carregar Sangue");
@@ -110,6 +118,19 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
   }, [characterId]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // Saldo confirmado pelo ACK (ativação de Poder na ficha): aplica o
+  // valor imediatamente — é dado do servidor, não otimista. A
+  // releitura por personagens:atualizados continua como autoridade.
+  useEffect(() => {
+    const aoSangue = (e: Event) => {
+      const d = (e as CustomEvent<DetalheSangueAtualizado>).detail;
+      if (d?.characterId !== characterId || typeof d?.saldo !== "number") return;
+      setSangue((prev) => (prev ? { ...prev, saldo: d.saldo } : prev));
+    };
+    window.addEventListener(EVENTO_SANGUE_ATUALIZADO, aoSangue);
+    return () => window.removeEventListener(EVENTO_SANGUE_ATUALIZADO, aoSangue);
+  }, [characterId]);
 
   // Tempo real: mutações do personagem emitem personagens:atualizados.
   useEffect(() => {
@@ -156,6 +177,13 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
     if (ack.ok) {
       reqIdRef.current = null; // operação concluída — próxima é nova
       setMsgAcao({ tipo: "ok", texto: ack.replay ? `${okMsg} (repetição já processada)` : okMsg });
+      // Saldo do ACK é confirmado pelo servidor — reflete já, sem
+      // esperar a releitura; carregar() abaixo segue autoridade final.
+      const saldoAck = ack.estado?.saldo;
+      if (typeof saldoAck === "number") {
+        setSangue((prev) => (prev ? { ...prev, saldo: saldoAck } : prev));
+        notificarSangueAtualizado({ characterId, saldo: saldoAck });
+      }
       void carregar();
     } else {
       setMsgAcao({ tipo: "erro", texto: ack.erro ?? `Falha (${ack.codigo ?? "erro"})` });
@@ -170,14 +198,15 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
 
   return (
     <div className="painel-sangue-leitura">
-      {carregando && <p className="meta" role="status">Carregando…</p>}
+      {carregando && !(sangue && dadoDe === characterId) && <p className="meta" role="status">Carregando…</p>}
+      {carregando && sangue && dadoDe === characterId && <p className="meta" role="status">Atualizando…</p>}
       {erro && <p className="ficha-aviso" role="alert">{erro}</p>}
       {msgAcao && (
         <p className={msgAcao.tipo === "ok" ? "sucesso" : "ficha-aviso"} role={msgAcao.tipo === "ok" ? "status" : "alert"}>
           {msgAcao.texto}
         </p>
       )}
-      {!carregando && !erro && sangue && (
+      {!erro && sangue && dadoDe === characterId && (
         <>
           {sangue.estado === "ok" || (sangue.utilizavel && sangue.saldo !== null) ? (
             <div className="grade-2">

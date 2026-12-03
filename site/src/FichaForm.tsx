@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type CampoDef, type ConfigPoderes, type ElementoVinculavel, type MetadadoPoder, type EstruturaFicha, type PoolPontos, type ResultadoPontos, type SimulacaoResultado, type VidaResumo } from "./api";
-import { apiSangue, type SangueLeitura } from "./api-sangue";
+import { apiSangue, notificarSangueAtualizado, type SangueLeitura } from "./api-sangue";
 import { AjudaPopover } from "./Modal";
 import ProgressaoXp from "./ProgressaoXp";
 import PainelSangue from "./PainelSangue";
@@ -182,6 +182,15 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
     };
   }, [personagemId, podeAtivarPoder, simulacao]);
 
+  // Saldo confirmado pelo ACK de uma ação de Sangue (ativação de
+  // Poder): atualiza a prévia de custo na hora e avisa o painel —
+  // ambos exibem dado já confirmado pelo servidor, nunca otimista.
+  const aoSaldoSangueConfirmado = (saldo: number) => {
+    if (!personagemId) return;
+    setSangueLeitura((prev) => (prev ? { ...prev, saldo } : prev));
+    notificarSangueAtualizado({ characterId: personagemId, saldo });
+  };
+
   /** Chaves de elementos selecionadas num campo (strings ou {key,nivel}). */
   const chavesSelecionadas = (c: CampoDef): string[] => {
     const v = valores[c.id];
@@ -253,6 +262,7 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
             insuficienteSangue={insuficiente}
             aoAtualizarPersonagem={aoAtualizarPersonagem}
             aoMudarAtivacaoPoder={aoMudarAtivacaoPoder}
+            aoSaldoConfirmado={aoSaldoSangueConfirmado}
           />;
         })}
         <span className="meta">Ativação sem rolagem. Quando o Poder exigir teste, use o D10 na Mesa — o custo será cobrado por lá.</span>
@@ -435,7 +445,7 @@ function limparRequestIdSangue(chave: string, requestId: string): void {
  * A intenção fica persistida até um ACK conclusivo; reabrir a ficha
  * reenvia o mesmo requestId e o ledger impede o segundo débito.
  * O uso com teste continua passando exclusivamente pelo D10 da Mesa. */
-function AtivacaoPoderNarrativa({ characterId, poderKey, nome, custoSangue = 0, saldoSangue = null, insuficienteSangue = false, aoAtualizarPersonagem, aoMudarAtivacaoPoder }: {
+function AtivacaoPoderNarrativa({ characterId, poderKey, nome, custoSangue = 0, saldoSangue = null, insuficienteSangue = false, aoAtualizarPersonagem, aoMudarAtivacaoPoder, aoSaldoConfirmado }: {
   characterId: string;
   poderKey: string;
   nome: string;
@@ -447,6 +457,8 @@ function AtivacaoPoderNarrativa({ characterId, poderKey, nome, custoSangue = 0, 
   insuficienteSangue?: boolean;
   aoAtualizarPersonagem?: () => void | Promise<void>;
   aoMudarAtivacaoPoder?: (andamento: boolean) => void;
+  /** Saldo pós-commit devolvido no ACK — confirmado, nunca otimista. */
+  aoSaldoConfirmado?: (saldo: number) => void;
 }) {
   const [ocupado, setOcupado] = useState(false);
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -509,6 +521,7 @@ function AtivacaoPoderNarrativa({ characterId, poderKey, nome, custoSangue = 0, 
           }
           requestId.current = null;
           const saldo = ack.estado?.saldo;
+          if (typeof saldo === "number") aoSaldoConfirmado?.(saldo);
           void (async () => {
             try {
               await aoAtualizarPersonagem?.();
