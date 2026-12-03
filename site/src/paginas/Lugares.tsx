@@ -175,7 +175,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         {lugares === null && !erro && <EstadoCarregando>Carregando lugares…</EstadoCarregando>}
         {lugares !== null && lugares.length === 0 && <EstadoVazio icone="vazio-lista">Nenhum lugar cadastrado com esse filtro.</EstadoVazio>}
         {lugares !== null && lugares.length > 0 && (
-          <div className="cartoes-registro">
+          // .lista-lugares (não .cartoes-registro): esta página não tem
+          // tabela .tabela-responsiva — cartoes-registro é display:none
+          // no desktop por ser a contraparte mobile da tabela.
+          <div className="lista-lugares">
             {lugares.map((l) => {
               const tipo = l.placeTypeId ? tipoPorId.get(String(l.placeTypeId)) : null;
               return (
