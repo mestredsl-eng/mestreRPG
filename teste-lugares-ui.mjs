@@ -1,0 +1,104 @@
+// Homologação visual da aba Lugares físicos da campanha.
+// Prova cadastro via UI de casa, igreja/templo e tipo personalizado,
+// associação ao território e posição utilizável pelo estimador de distância.
+import { chromium } from "playwright";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("lugares-ui");
+const BANCO = join(DIR, "banco", "mestre-rpg.db");
+const ARQ = join(DIR, "arquivos", "campanhas");
+const BKS = join(DIR, "backups");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc, browser, pass = 0, fail = 0;
+const t = (nome, ok, detalhe = "") => {
+  if (ok) { pass++; console.log("  ok", nome); }
+  else { fail++; console.log("  FALHOU", nome, detalhe); }
+};
+
+async function login(page) {
+  await page.goto(BASE);
+  await page.getByLabel("Usuário").fill("mestre_teste");
+  await page.getByLabel("Senha").fill("senha-forte-123");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByText("Servidor online").waitFor({ timeout: 15000 });
+}
+
+async function abrirCampanha(page) {
+  await page.getByRole("button", { name: "Campanhas" }).click();
+  await page.getByText("Campanha Lugares UI", { exact: true }).first().click();
+  await page.locator(".abas button", { hasText: "Lugares" }).click();
+  await page.getByRole("heading", { name: "Lugares físicos", exact: true }).waitFor({ timeout: 10000 });
+}
+
+async function cadastrar(page, { nome, tipo, custom, territorio, x, y }) {
+  await page.getByRole("button", { name: "Cadastrar lugar", exact: true }).first().click();
+  const form = page.locator("form.formulario").last();
+  await form.getByLabel("Nome").fill(nome);
+  await form.getByLabel("Tipo de lugar").selectOption(String(tipo));
+  if (tipo === "__custom__") await form.getByLabel("Tipo personalizado").fill(custom);
+  if (territorio) await form.getByLabel("Território").selectOption(territorio);
+  if (x !== undefined && y !== undefined) {
+    await form.getByLabel("Coordenada X").fill(String(x));
+    await form.getByLabel("Coordenada Y").fill(String(y));
+  }
+  await form.getByRole("button", { name: "Cadastrar lugar", exact: true }).click();
+  await page.getByText(nome, { exact: true }).waitFor({ timeout: 10000 });
+  return true;
+}
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
+  proc.stderr.on("data", () => {});
+  await esperarSaudavel(BASE, proc);
+  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Lugares UI" });
+  const { campId, cookieMestre } = c;
+
+  const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
+    cookie: cookieMestre,
+    body: { nome: "Manhattan UI", slug: "manhattan-ui", tipo: "borough" },
+  });
+  const territoryId = terr.json?.territorio?.id;
+  t("território de teste criado", terr.status === 201 && !!territoryId, JSON.stringify(terr.json));
+
+  const tipoResp = await req(BASE, "GET", "/place-types", { cookie: cookieMestre });
+  const casa = tipoResp.json?.tipos?.find((x) => x.slug === "casa");
+  const templo = tipoResp.json?.tipos?.find((x) => x.slug === "templo");
+  t("catálogo contém casa e igreja/templo", !!casa && !!templo, JSON.stringify(tipoResp.json?.tipos?.map((x) => x.slug)));
+
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page);
+  await abrirCampanha(page);
+
+  await cadastrar(page, { nome: "Casa da Avenida", tipo: casa.id, territorio: territoryId, x: 0.12, y: 0.24 });
+  t("casa cadastrada pela interface", await page.getByText("Casa da Avenida", { exact: true }).isVisible());
+  t("casa mostra posição para estimativa de distância", await page.getByText(/X 0\.120 · Y 0\.240/).count() === 1);
+
+  await cadastrar(page, { nome: "Igreja da Praça", tipo: templo.id, territorio: territoryId, x: 0.2, y: 0.3 });
+  t("igreja/templo cadastrado pela interface", await page.getByText("Igreja da Praça", { exact: true }).isVisible());
+
+  await cadastrar(page, { nome: "Casa Noturna Privada", tipo: "__custom__", custom: "casa_prostituicao", territorio: territoryId, x: 0.35, y: 0.4 });
+  t("tipo não catalogado cadastrado como personalizado", await page.getByText("Casa Noturna Privada", { exact: true }).isVisible()
+    && await page.getByText("casa_prostituicao", { exact: true }).isVisible());
+
+  const lugares = await req(BASE, "GET", `/campaigns/${campId}/lugares?limite=200`, { cookie: cookieMestre });
+  t("três lugares persistidos no backend", lugares.status === 200 && lugares.json?.lugares?.length === 3, JSON.stringify(lugares.json?.lugares?.map((x) => x.nome)));
+  const territorios = await req(BASE, "GET", `/campaigns/${campId}/territorios`, { cookie: cookieMestre });
+  t("cadastro de lugares não alterou a hierarquia territorial", territorios.json?.territorios?.length === 1
+    && territorios.json.territorios[0].id === territoryId);
+  t("sem erros de página", errors.length === 0, errors.join(" | "));
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (proc) await encerrarServidor(proc).catch(() => {});
+  limparDir(DIR);
+}
+console.log(`\n${pass} ok / ${fail} falhas`);
+process.exit(fail ? 1 : 0);
