@@ -22,6 +22,7 @@ import { materializarIncidentesNaTx } from "../lib/seguranca.js";
 import { materializarDesastresNaTx } from "../lib/defesa.js";
 import { materializarFretesNaTx } from "../lib/transporte.js";
 import { materializarPrisoesNaTx } from "../lib/prisional.js";
+import { materializarProntuariosEmergenciaNaTx } from "../lib/saude.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -303,6 +304,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: call.id, antes: null,
           depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
         }));
+      // C-V1 (#411, adjudicação TG 7362279760): chamada 'medica'
+      // resolvida gera prontuário na mesma tx — idempotente por
+      // requestId; backfill lazy cobre históricas.
+      materializarProntuariosEmergenciaNaTx(tx, cid);
       // C-L2 (#411): licenças aprovadas com validade vencida →
       // 'vencida' (derivado, sem evento — V1 não bloqueia operação).
       materializarLicencasNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
