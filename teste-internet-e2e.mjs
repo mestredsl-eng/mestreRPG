@@ -223,7 +223,6 @@ try {
   await abrirPersonagem(pgJ1, "Conectado E2E");
   await abrirModulo(pgJ1, "Internet");
   sec("Cadastro de conta e ativação de perfil público pela UI");
-  await abaInternet(pgJ1, "Rede");
   await pgJ1.getByRole("tab", { name: "Conta", exact: true }).click();
   await pgJ1.getByLabel("@Usuário do personagem").fill("conectado.e2e");
   await pgJ1.getByLabel("Nome exibido (opcional)").fill("Conectado E2E");
