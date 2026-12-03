@@ -20,6 +20,9 @@ import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
 import { materializarCursosNaTx } from "../lib/educacao.js";
 import { materializarIncidentesNaTx } from "../lib/seguranca.js";
 import { materializarDesastresNaTx } from "../lib/defesa.js";
+import { materializarFretesNaTx } from "../lib/transporte.js";
+import { materializarPrisoesNaTx } from "../lib/prisional.js";
+import { materializarProntuariosEmergenciaNaTx } from "../lib/saude.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -301,6 +304,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: call.id, antes: null,
           depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
         }));
+      // C-V1 (#411, adjudicação TG 7362279760): chamada 'medica'
+      // resolvida gera prontuário na mesma tx — idempotente por
+      // requestId; backfill lazy cobre históricas.
+      materializarProntuariosEmergenciaNaTx(tx, cid);
       // C-L2 (#411): licenças aprovadas com validade vencida →
       // 'vencida' (derivado, sem evento — V1 não bloqueia operação).
       materializarLicencasNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
@@ -336,6 +343,24 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           campaignId: cid, acao: acao as never, entidade: "disaster" as never,
           entidadeId: desastre.id, antes: null,
           depois: { status: desastre.status, tipo: desastre.tipo, territoryId: desastre.territoryId },
+        }));
+      // C-T2 (#411): fretes em_transito com fim_previsto vencido →
+      // entregue + pagamento contratante→motorista (fail-soft —
+      // cobranca_pendente nunca aborta o avanço).
+      materializarFretesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, frete }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "freight_job" as never,
+          entidadeId: frete.id, antes: null,
+          depois: { status: frete.status, cargaTipo: frete.cargaTipo, origemPlaceId: frete.origemPlaceId, destinoPlaceId: frete.destinoPlaceId },
+        }));
+      // C-P1 (#411): custódias ativas — dia de mundo decorrido →
+      // faltam_dias--; fim_previsto/faltam=0 → soltura automática +
+      // evento (fail-soft — nunca aborta o avanço).
+      materializarPrisoesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, prisao }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "prison_record" as never,
+          entidadeId: prisao.id, antes: null,
+          depois: { status: prisao.status, characterId: prisao.characterId, unidadePlaceId: prisao.unidadePlaceId },
         }));
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —

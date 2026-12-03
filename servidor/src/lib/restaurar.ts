@@ -17,9 +17,9 @@ import {
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
   recipes, productionJobs,
-  placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
+  placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
-  elections, ballots, courses, certificates, enrollments, incidents, disasters,
+  elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -521,6 +521,9 @@ type CertificateRow = typeof certificates.$inferSelect;
 type EnrollmentRow = typeof enrollments.$inferSelect;
 type IncidentRow = typeof incidents.$inferSelect;
 type DisasterRow = typeof disasters.$inferSelect;
+type TransitRouteRow = typeof transitRoutes.$inferSelect;
+type FreightJobRow = typeof freightJobs.$inferSelect;
+type PrisonRecordRow = typeof prisonRecords.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
@@ -587,6 +590,14 @@ interface DominioCivilPreservado {
   // C-DC1 (#411): desastres — territory_id FK real (órfã descarta);
   // emergency_calls gerados são domínio próprio (já restaurado).
   disasters: DisasterRow[];
+  // C-T2 (#411): transporte — rotas fixas (refs de place FRACAS
+  // preservadas, mesmo critério emergency_calls) e fretes (motorista/
+  // contratante/veículo órfãos → NULL com warn).
+  transitRoutes: TransitRouteRow[];
+  freightJobs: FreightJobRow[];
+  // C-P1 (#411): custódias — character/unidade/legal_case são refs
+  // FRACAS; personagem ausente → descarte (mesmo critério civil).
+  prisonRecords: PrisonRecordRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -637,6 +648,9 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
       .where(eq(enrollments.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
     incidents: tx.select().from(incidents).where(eq(incidents.campaignId, campaignId)).all(),
     disasters: tx.select().from(disasters).where(eq(disasters.campaignId, campaignId)).all(),
+    transitRoutes: tx.select().from(transitRoutes).where(eq(transitRoutes.campaignId, campaignId)).all(),
+    freightJobs: tx.select().from(freightJobs).where(eq(freightJobs.campaignId, campaignId)).all(),
+    prisonRecords: tx.select().from(prisonRecords).where(eq(prisonRecords.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -781,6 +795,15 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const ds of d.disasters) {
     if (ds.campaignId !== campaignId) falha("disasters.campaign_id", ds.campaignId);
   }
+  for (const tr of d.transitRoutes) {
+    if (tr.campaignId !== campaignId) falha("transit_routes.campaign_id", tr.campaignId);
+  }
+  for (const fj of d.freightJobs) {
+    if (fj.campaignId !== campaignId) falha("freight_jobs.campaign_id", fj.campaignId);
+  }
+  for (const pr of d.prisonRecords) {
+    if (pr.campaignId !== campaignId) falha("prison_records.campaign_id", pr.campaignId);
+  }
   // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
   // Gestor orgao/company são FKs reais: referência fora do conjunto
   // falha aqui (a linha não pode nascer órfã de gestor).
@@ -857,7 +880,8 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     !d.companyLicenses.length && !d.bankLoans.length &&
     !d.elections.length && !d.ballots.length &&
     !d.courses.length && !d.certificates.length && !d.enrollments.length &&
-    !d.incidents.length && !d.disasters.length &&
+    !d.incidents.length && !d.disasters.length && !d.transitRoutes.length && !d.freightJobs.length &&
+    !d.prisonRecords.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -1187,6 +1211,45 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${desastresDescartados} desastre(s) de território ausente — descartados (campanha ${campaignId})`);
   }
   inserir(tx, disasters, desastresOk);
+
+  // C-T2 (#411): transit_routes — origem/destino são refs FRACAS
+  // NOT NULL preservadas (mesmo critério place_id de
+  // emergency_calls: integridade é da rota NaTx, não do restore).
+  inserir(tx, transitRoutes, d.transitRoutes);
+
+  // freight_jobs — lugares NOT NULL fracos preservados; motorista/
+  // contratante órfãos → NULL com warn; vehicle_id órfão → NULL.
+  const vehIds = new Set(
+    tx.select({ id: vehicles.id }).from(vehicles)
+      .where(eq(vehicles.campaignId, campaignId)).all().map((r) => r.id));
+  let motoristasNulosF = 0, contratantesNulos = 0, veiculosNulos = 0;
+  const fretesOk = d.freightJobs.map((fj) => {
+    let out = fj;
+    if (fj.driverCharacterId && !charsOk.has(fj.driverCharacterId)) {
+      motoristasNulosF++; out = { ...out, driverCharacterId: null };
+    }
+    if (fj.contratanteCharacterId && !charsOk.has(fj.contratanteCharacterId)) {
+      contratantesNulos++; out = { ...out, contratanteCharacterId: null };
+    }
+    if (fj.vehicleId && !vehIds.has(fj.vehicleId)) {
+      veiculosNulos++; out = { ...out, vehicleId: null };
+    }
+    return out;
+  });
+  if (motoristasNulosF || contratantesNulos || veiculosNulos) {
+    console.warn(`restore: ${motoristasNulosF} frete(s) sem motorista, ${contratantesNulos} sem contratante e ${veiculosNulos} sem veículo — refs anuladas (campanha ${campaignId})`);
+  }
+  inserir(tx, freightJobs, fretesOk);
+
+  // C-P1 (#411): prison_records — personagem ausente descarta com
+  // warn (custódia sem detido é órfã); unidade/legal_case são refs
+  // FRACAS preservadas (mesmo critério emergency_calls.place_id).
+  const custociasOk = d.prisonRecords.filter((pr) => charsPresentes.has(pr.characterId));
+  const custociasDescartadas = d.prisonRecords.length - custociasOk.length;
+  if (custociasDescartadas) {
+    console.warn(`restore: ${custociasDescartadas} custódia(s) sem personagem — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, prisonRecords, custociasOk);
 
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
@@ -1588,6 +1651,8 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(courses, eq(courses.campaignId, campaignId));
     limpar(incidents, eq(incidents.campaignId, campaignId));
     limpar(disasters, eq(disasters.campaignId, campaignId));
+    limpar(transitRoutes, eq(transitRoutes.campaignId, campaignId));
+    limpar(freightJobs, eq(freightJobs.campaignId, campaignId));
     // I1: filhas de territories/public_organs/companies — saem antes.
     limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes

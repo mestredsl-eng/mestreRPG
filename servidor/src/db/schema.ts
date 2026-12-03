@@ -2686,3 +2686,102 @@ export const disasters = sqliteTable("disasters", {
   index("disasters_status_idx").on(t.campaignId, t.status),
   index("disasters_territory_idx").on(t.campaignId, t.territoryId),
 ]);
+
+// C-T2 (#411, contrato contratos-iii 7361619933): transporte público
+// e carga — fecha a linha transporte (app-corridas F9g + público/
+// agendado + carga = domínio completo). transit_routes = rotas fixas
+// com horários de mundo; embarque reusa bookings F1 com
+// resourceType 'transit_route' (lotação pela capacidade da rota,
+// overlap semiaberto [start,end) já canônico). freight_jobs =
+// análogo a ride_requests sem passageiro: aceite com titularidade+
+// habilitação+veículo autorizado (mesma régua F9g-2), entrega
+// materializada no relógio por distância×mundo_km_diametro.
+// Refs de place/character/vehicle FRACAS — integridade NaTx.
+export const transitRoutes = sqliteTable("transit_routes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  origemPlaceId: text("origem_place_id").notNull(), // ref fraca → world_places
+  destinoPlaceId: text("destino_place_id").notNull(),
+  // onibus|trem|barco|aviao
+  tipo: text("tipo").notNull(),
+  // horários de partida em mundo_ms — embarque só nestes instantes
+  horariosMundoMs: text("horarios_mundo_ms", { mode: "json" }).notNull().default([]),
+  tarifaCents: integer("tarifa_cents").notNull().default(0),
+  // lotação por viagem (assentos/lugares) — capacidade do recurso F1
+  capacidade: integer("capacidade").notNull().default(1),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // empresa_id operadora (motoristas NPC), duracao_ms padrão da
+  // viagem, conta_destino_id do erário/operação etc.
+  dados: text("dados", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("transit_routes_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("transit_routes_par_idx").on(t.campaignId, t.origemPlaceId, t.destinoPlaceId),
+]);
+
+// Carga sob demanda — espelho enxuto de ride_requests: quem contrata
+// (contratante, opcional — mestre pode criar carga pública/erário),
+// motorista designado (jogador ou NPC de frota), veículo, recompensa
+// snapshot. Pagamento na entrega: contratante→motorista integral
+// (sem plataforma/comissão — contrato não pinha split).
+export const freightJobs = sqliteTable("freight_jobs", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  origemPlaceId: text("origem_place_id").notNull(), // ref fraca → world_places
+  destinoPlaceId: text("destino_place_id").notNull(),
+  cargaTipo: text("carga_tipo").notNull(), // mercadoria|equipamento|pessoa|outro
+  pesoKg: real("peso_kg").notNull().default(0),
+  recompensaCents: integer("recompensa_cents").notNull().default(0),
+  // aberta|aceita|em_transito|entregue|cancelada
+  status: text("status").notNull().default("aberta"),
+  vehicleId: text("vehicle_id"), // ref fraca → vehicles
+  driverCharacterId: text("driver_character_id"), // ref fraca → characters
+  // contratanteCharacterId NULL = carga pública (sem pagamento na entrega)
+  contratanteCharacterId: text("contratante_character_id"),
+  distanciaKm: real("distancia_km"), // snapshot euclid×diametro (NULL se sem coords)
+  inicioMundoMs: integer("inicio_mundo_ms"),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  endedMundoMs: integer("ended_mundo_ms"),
+  motivo: text("motivo"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // motorista_tipo, cobranca_pendente, aceito_por etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("freight_jobs_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("freight_jobs_status_idx").on(t.campaignId, t.status),
+  index("freight_jobs_driver_idx").on(t.driverCharacterId, t.status),
+]);
+
+// C-P1 (#411, contrato contratos-I): custódia prisional — entrada,
+// regime, progressão, soltura. Origem: flag manual do mestre (V1) ou
+// legal_case.sentenciado com pena (integração C-J1). person/character
+// e unidade são refs FRACAS; legal_case_id FK fraca (processo pode
+// não existir em restores parciais). characters.data.custodia é a
+// ponte leve de consulta — sem coluna nova em characters.
+export const prisonRecords = sqliteTable("prison_records", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull(), // ref fraca → characters
+  legalCaseId: text("legal_case_id"), // ref fraca → legal_cases
+  unidadePlaceId: text("unidade_place_id").notNull(), // ref fraca → world_places (prisão)
+  // preventiva|condenado|progredido|solto|fuga
+  status: text("status").notNull().default("preventiva"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  faltamDias: integer("faltam_dias"), // dias de mundo restantes (null = indeterminado)
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // regime, motivo, progredido_em, solto_em, fuga_em etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("prison_records_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("prison_records_status_idx").on(t.campaignId, t.status),
+  index("prison_records_char_idx").on(t.characterId, t.status),
+]);
