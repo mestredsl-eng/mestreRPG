@@ -8,7 +8,7 @@
 // despacho automático p/ NPC empregado livre; resolução após N ticks
 // (settings.regras.emergencia_tempo_resolucao, default 3); rateio
 // fail-soft — erário território > cobrar_cidadao>chamador > operadora
-// absorve; tipo medica → health_record; eventos emergencia.*
+// absorve; tipo medica → lastro p/ health_record (C-V1, emenda TG 7362279760); eventos emergencia.*
 // sanitizados; requestId+payloadHash idempotente.
 import { join } from "node:path";
 import {
@@ -119,13 +119,17 @@ try {
   t("vitima debitada 5000 (medica)", saldoVit1 === saldoVitAntes - 5000, `antes=${saldoVitAntes} depois=${saldoVit1}`);
   t("operadora creditada 5000", saldoOp1 === saldoOpAntes + 5000, `antes=${saldoOpAntes} depois=${saldoOp1}`);
 
-  sec("V2-3. resolução medica → health_record automático");
-  const temHR = temTabela("health_records");
-  t("tabela health_records existe", temHR, "ausente");
-  if (temHR) {
-    const hrCount = q1("select count(*) c from health_records where campaign_id=? and character_id=?", campId, charVitima)?.c ?? 0;
-    t("≥1 health_record da vitima", hrCount >= 1, `n=${hrCount}`);
-  }
+  sec("V2-3. resolução medica → lastro p/ C-V1 (emenda TG 7362279760)");
+  // C-V2 não cria health_records (descopo p/ fatia C-V1). A call medica
+  // resolvida deve persistir tipo+characterId+fim_mundo_ms+custo —
+  // é o lastro que C-V1 consumirá no backfill/registros futuros.
+  const stMed = temTabela("emergency_calls") ? (callDb(call2?.id) ?? {}) : {};
+  const medData = JSON.stringify(stMed.data ?? {});
+  t("call medica resolvida carrega lastro C-V1",
+    stMed.tipo === "medica" && stMed.status === "resolvido" &&
+    stMed.character_id === charVitima && typeof stMed.fim_mundo_ms === "number" && stMed.fim_mundo_ms > 0 &&
+    (stMed.custo_cents ?? 0) > 0 && medData.includes("custo_rateado_para"),
+    JSON.stringify({ tipo: stMed.tipo, st: stMed.status, ch: stMed.character_id, fim: stMed.fim_mundo_ms, custo: stMed.custo_cents }).slice(0, 200));
 
   sec("V2-4. validações + projeção sanitizada");
   r = await novoChamado({ placeId, tipo: "inexistente", requestId: "cv2-bad" });
