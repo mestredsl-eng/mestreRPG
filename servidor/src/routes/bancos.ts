@@ -19,7 +19,7 @@ import { pernaFolha } from "../lib/folha.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
   bancoDaCampanhaNaTx, contaBancoNaTx, eventoEmprestimoNaTx,
-  quitarAntecipadoNaTx,
+  quitarAntecipadoNaTx, STATUS_EMPRESTIMO,
 } from "../lib/bancos.js";
 
 const db = getDb();
@@ -132,6 +132,10 @@ emprestimosRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
         const ch = tx.select().from(characters)
           .where(and(eq(characters.id, d.character_id!), eq(characters.campaignId, campaignId))).get();
         if (!ch) fail(404, "personagem_inexistente");
+        // #286 (regra Dono 7394306776): patrimônio de NPC é restrito ao
+        // Mestre — jogador não concede nem opera dívida de NPC.
+        if (ch.isNpc && req.membership?.role !== "mestre")
+          fail(403, "patrimonio_npc_somente_mestre");
         mutuarioCharacterId = ch.id;
         mutuarioMembershipId = ch.membershipId;
       }
@@ -211,10 +215,46 @@ emprestimosRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
 
 emprestimosRouter.get("/", requirePapel("mestre"), async (req, res) => {
   const campaignId = cid(req);
+  // #286: filtros de consulta para a área de dívidas — mutuário
+  // (personagem/empresa) e status. Listagem segue mestre-only
+  // (patrimônio de NPC e de jogadores é gestão do Mestre).
+  const conds = [eq(bankLoans.campaignId, campaignId)];
+  const characterId = typeof req.query.character_id === "string" ? req.query.character_id : null;
+  const companyId = typeof req.query.company_id === "string" ? req.query.company_id : null;
+  const status = typeof req.query.status === "string" ? req.query.status : null;
+  if (characterId) conds.push(eq(bankLoans.characterId, characterId));
+  if (companyId) conds.push(eq(bankLoans.companyId, companyId));
+  if (status && (STATUS_EMPRESTIMO as readonly string[]).includes(status))
+    conds.push(eq(bankLoans.status, status));
   const rows = db.select().from(bankLoans)
-    .where(eq(bankLoans.campaignId, campaignId)).all()
+    .where(and(...conds)).all()
     .sort((a, b) => b.inicioMundoMs - a.inicioMundoMs);
   res.json({ emprestimos: rows.map(emprestimoJson) });
+});
+
+// #286: resumo de dívidas por mutuário — base da área de dívidas do
+// painel do Mestre (contagem, principal e amortizado dos ativos).
+emprestimosRouter.get("/resumo", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const rows = db.select().from(bankLoans)
+    .where(and(eq(bankLoans.campaignId, campaignId), eq(bankLoans.status, "ativo"))).all();
+  const porMutuario = new Map<string, {
+    mutuario: string; tipo: "personagem" | "empresa";
+    emprestimosAtivos: number; principalCents: number; pagoCents: number;
+  }>();
+  for (const l of rows) {
+    const chave = l.characterId ? `character:${l.characterId}` : `company:${l.companyId}`;
+    const tipo = l.characterId ? "personagem" : "empresa";
+    const refId = (l.characterId ?? l.companyId) as string;
+    const acc = porMutuario.get(chave) ?? {
+      mutuario: refId, tipo, emprestimosAtivos: 0, principalCents: 0, pagoCents: 0,
+    };
+    acc.emprestimosAtivos += 1;
+    acc.principalCents += l.principalCents;
+    acc.pagoCents += l.pagoCents;
+    porMutuario.set(chave, acc);
+  }
+  res.json({ resumo: [...porMutuario.values()] });
 });
 
 emprestimosRouter.get("/:emprestimoId", requirePapel("mestre"), async (req, res) => {

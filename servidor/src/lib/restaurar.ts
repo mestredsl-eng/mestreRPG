@@ -1317,6 +1317,17 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.error(`restore: characters.current_place_id órfão — ${orfaos.length} personagem(ns) apontam para world_places ausente (campanha ${campaignId})`);
     throw new Error("restore: current_place_id órfão — restauração abortada");
   }
+  // #286: residence_property_id é ref fraca a properties — mesma
+  // barreira fail-closed do current_place_id (nunca reescreve dado).
+  // propIdsOk (linha ~974) já é o conjunto de imóveis efetivamente
+  // restaurados (descartados por titular ausente ficam de fora).
+  const orfaosMoradia = tx.select({ id: characters.id, residencePropertyId: characters.residencePropertyId })
+    .from(characters).where(eq(characters.campaignId, campaignId)).all()
+    .filter((c) => c.residencePropertyId && !propIdsOk.has(c.residencePropertyId));
+  if (orfaosMoradia.length) {
+    console.error(`restore: characters.residence_property_id órfão — ${orfaosMoradia.length} personagem(ns) apontam para properties ausente (campanha ${campaignId})`);
+    throw new Error("restore: residence_property_id órfão — restauração abortada");
+  }
   inserir(tx, travelRequests, travelOk);
 
   // F5b-A: avaliações depois dos membros (FK member_id), antes dos

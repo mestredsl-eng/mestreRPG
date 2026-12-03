@@ -49,6 +49,9 @@ export type AcaoEventoCivil =
   // por natureza (cartório) — todos os 4 verbos na allowlist do
   // classificador; verbo novo cai fail-closed 'restrita'.
   | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
+  // #286 (regra Dono 7394306776): vínculo de moradia é fato civil
+  // público do registro — onde cada personagem reside.
+  | "imovel.morar" | "imovel.morador_sair"
   // F1 (#286): cancelamento de reserva é ato civil auditável — evento
   // público (quem cancelou o quê é dado do recurso, não sigilo).
   | "reserva.cancelada"

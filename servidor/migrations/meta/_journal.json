@@ -645,6 +645,13 @@
       "when": 1796309934868,
       "tag": "0093_release_113_publica_news",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "6",
+      "when": 1796337614446,
+      "tag": "0094_moradia_residence_property",
+      "breakpoints": true
     }
   ]
 }
