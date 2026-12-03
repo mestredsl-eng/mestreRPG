@@ -71,6 +71,11 @@ function criarAdaptadorFixture(): AdaptadorInternet {
   const enviadas = new Map<string, MensagemInternet[]>();
   return {
     obterConta: () => Promise.resolve(conta),
+    criarConta: async (handle, displayName) => ({
+      id: `cta-harness-${handle}`,
+      handle,
+      nomePersonagem: displayName?.trim() || conta.nomePersonagem,
+    }),
     listarContatos: () => Promise.resolve(contatos),
     enviarPedidoContato: () => Promise.resolve(),
     responderPedidoContato: () => Promise.resolve(),
