@@ -51,7 +51,7 @@ function contemVazamentoDePerfil(valor) {
   const texto = normalizar(valor);
   const ocupacao = OCUPACOES.some((termo) => texto.includes(termo));
   const traco = TRACOS.some((termo) => texto.includes(termo));
-  return (ocupacao && traco) || /ocupacao habitual|ficha gerada em lote|a historia real se constroi/.test(texto);
+  return ocupacao || traco || /ocupacao habitual|ficha gerada em lote|a historia real se constroi/.test(texto);
 }
 
 function classificarTabela(campo) {
