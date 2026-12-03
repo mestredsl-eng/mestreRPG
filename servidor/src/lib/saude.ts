@@ -9,10 +9,10 @@
 // dadosRestritos, atendenteId e dados JSON "p/ saúde/jazigo".
 // Sem triagem automática na V1; NPC-médico = employment ativo na
 // empresa do place (mesmo padrão J1/F9g-2).
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import {
-  bookings, characters, companies, employments, financialAccounts,
-  placeTypes, shops, worldPlaces,
+  bookings, characters, companies, emergencyCalls, employments,
+  financialAccounts, placeTypes, shops, worldPlaces,
 } from "../db/schema.js";
 import type { Tx } from "./folha.js";
 
@@ -40,6 +40,62 @@ export interface SaudeBookingData {
   concluido_em_mundo_ms?: number;
   concluido_por?: string; // atorId (user) ou 'npc:<employmentId>'
   criado_em_mundo_ms?: number;
+  // C-V1 ponte emergência (adjudicação TG 7362279760): registros
+  // gerados de emergency_calls tipo='medica' resolvidas.
+  origem?: "emergencia";
+  ref_call_id?: string;
+}
+
+/** C-V1 ponte emergência→prontuário (adjudicação TG 7362279760):
+ *  toda emergency_calls 'resolvido' tipo='medica' com chamador gera
+ *  registro de prontuário — representado como booking 'realizada'
+ *  em world_place com dados.saude{origem:'emergencia',ref_call_id}
+ *  (prontuário C-V1 = bookings, zero migration). Idempotente por
+ *  requestId determinístico 'emergencia-prontuario:{callId}':
+ *  backfill lazy — chamadas históricas resolvidas são cobertas na
+ *  primeira passada do hook do relógio (e no GET /prontuario). */
+export function materializarProntuariosEmergenciaNaTx(tx: Tx, campaignId: string) {
+  const calls = tx.select().from(emergencyCalls).where(and(
+    eq(emergencyCalls.campaignId, campaignId),
+    eq(emergencyCalls.status, "resolvido"),
+    eq(emergencyCalls.tipo, "medica"),
+    isNotNull(emergencyCalls.characterId),
+  )).all();
+  for (const call of calls) {
+    const requestId = `emergencia-prontuario:${call.id}`;
+    const existe = tx.select({ id: bookings.id }).from(bookings)
+      .where(and(eq(bookings.campaignId, campaignId), eq(bookings.requestId, requestId))).get();
+    if (existe) continue;
+    const fim = call.fimMundoMs ?? call.abertoMundoMs;
+    const agora = new Date();
+    tx.insert(bookings).values({
+      id: crypto.randomUUID(), campaignId,
+      requestId, payloadHash: null,
+      resourceType: "world_place", resourceId: call.placeId,
+      resourceLabel: "Atendimento de emergência",
+      customerType: "personagem", customerId: call.characterId!,
+      vagas: 1, capacidade: null,
+      startMundoMs: call.abertoMundoMs, endMundoMs: Math.max(fim, call.abertoMundoMs),
+      status: "realizada",
+      precoCentavos: null, sinalCentavos: null,
+      pagoCentavos: 0, politicaCancelamento: null,
+      dadosRestritos: true,
+      dados: {
+        saude: {
+          diagnostico: "Atendimento de emergência — chamado médico",
+          tratamento: call.descricao ?? null,
+          status: "concluido",
+          origem: "emergencia",
+          ref_call_id: call.id,
+          custo_cents: call.custoCents ?? null,
+          criado_em_mundo_ms: call.abertoMundoMs,
+          concluido_em_mundo_ms: fim,
+          concluido_por: "sistema:emergencia",
+        },
+      },
+      atendenteId: null, createdAt: agora, updatedAt: agora,
+    }).run();
+  }
 }
 
 /** Place é unidade de saúde? Devolve a row ou null. */
