@@ -203,7 +203,6 @@ export default function Campanhas({ aoAbrir }: { aoAbrir: (id: string) => void }
               <p className="campanha-meta">
                 {dataAtualizacao(c.updatedAt) && `Atualizada em ${dataAtualizacao(c.updatedAt)}`}
               </p>
-              <small className="campanha-foto-credito">Ambiente: {ambiente.autor} · Pexels</small>
               </div>
             </section>
             );
