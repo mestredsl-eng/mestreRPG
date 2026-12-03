@@ -415,7 +415,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   }
   const produtos = await produtosDeAnuncios(cid, visiveis);
   const publicacoesDisponiveis = visiveis.filter((p) =>
-    p.tipo !== "anuncio" || produtos.get(p.id)?.disponivel === true,
+    p.tipo !== "anuncio" || !lerRefAnuncioEstoque(p.fonteRef) || produtos.get(p.id)?.disponivel === true,
   );
   const proximoCursor = rows.length > limit * 3 && visiveis.length
     ? codificarCursor(visiveis[visiveis.length - 1].publicadoEm!, visiveis[visiveis.length - 1].id)
@@ -472,11 +472,13 @@ internetPublicaRouter.get("/publicacoes/minhas", requirePapel("mestre", "jogador
     ))
     .orderBy(sql`${internetPublicacoes.updatedAt} DESC`)
     .limit(100);
+  const produtos = await produtosDeAnuncios(cid, rows);
   res.json({
     publicacoes: rows.map((p) => ({
-      id: p.id, tipo: p.tipo, titulo: p.titulo, status: p.status,
+      id: p.id, tipo: p.tipo, titulo: produtos.get(p.id)?.nome ?? p.titulo, status: p.status,
       visibilidade: p.visibilidade, autorModo: p.autorModo,
       pseudoNome: p.pseudoNome, origem: p.origem,
+      anuncioProduto: produtos.get(p.id) ?? null,
       publicadoEm: p.publicadoEm, expiresAt: p.expiresAt, version: p.version,
       criadoEm: p.createdAt, atualizadoEm: p.updatedAt,
     })),
@@ -504,7 +506,8 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
   const produtos = await produtosDeAnuncios(cid, [pub]);
   const anuncioProduto = produtos.get(pub.id) ?? null;
 
-  if (pub.tipo === "anuncio" && !anuncioProduto?.disponivel && !privilegiado) {
+  if (pub.tipo === "anuncio" && lerRefAnuncioEstoque(pub.fonteRef)
+    && !anuncioProduto?.disponivel && !privilegiado) {
     erroHttp(res, 404, "Publicação não encontrada"); return;
   }
   if (!privilegiado && !(await visivelParaLeitor(pub, leitor, cid))) {
