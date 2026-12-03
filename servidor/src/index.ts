@@ -60,6 +60,7 @@ import { segurancaRouter } from "./routes/seguranca.js";
 import { defesaRouter } from "./routes/defesa.js";
 import { transporteRouter } from "./routes/transporte.js";
 import { prisionalRouter } from "./routes/prisional.js";
+import { saudeRouter } from "./routes/saude.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -215,6 +216,7 @@ app.use("/api/campaigns/:campaignId/defesa-civil", defesaRouter);
 // C-T2 (#411): transporte público + carga
 app.use("/api/campaigns/:campaignId/transporte", transporteRouter);
 app.use("/api/campaigns/:campaignId/prisional", prisionalRouter);
+app.use("/api/campaigns/:campaignId/saude", saudeRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);

@@ -117,6 +117,9 @@ export type AcaoEventoCivil =
   // públicos do mundo (rota criada, frete mudou de status), DEPOIS
   // sanitizado sem valores monetários.
   | "transporte.rota" | "transporte.frete" | "transporte.entregue"
+  // C-V1 (#411, contratos-I): atendimento de saúde é fato público
+  // do mundo — DEPOIS sanitizado (diagnóstico NUNCA sai).
+  | "saude.atendimento"
   // C-P1 (#411, contratos-I): custódia prisional — fatos públicos
   // (entrada/libertação/fuga/progressão), DEPOIS sanitizado.
   | "prisao.registro" | "prisao.liberacao" | "prisao.fuga" | "prisao.progressao";
