@@ -104,6 +104,29 @@ try {
   t("replay requestId → mesmo id", r.status === 200 && r.json?.emprestimo?.id === emp1?.id, `${r.status}`);
   r = await novoEmprestimo({ character_id: charMut, conta_id: contaCharMut, principal_cents: 999, parcelas: 4, requestId: "cb1-emp-001" });
   t("requestId divergente → 409", r.status === 409, `${r.status}`);
+  // gestores do banco p/ alcançar o gate self_emprestimo
+  {
+    const db = dbW();
+    for (const [mem, emp] of [[j1.membershipId, empBanco], [j2.membershipId, empBanco]]) {
+      db.prepare("insert into company_managers (id,campaign_id,company_id,membership_id,role,created_at) values (?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), campId, emp, mem, "gestor", Date.now());
+    }
+    db.close();
+  }
+  // TG P1 fix (7363253972): self_emprestimo — gestor não concede a
+  // entidade que controla; banco_company_id override mestre-only.
+  r = await novoEmprestimo({ character_id: charMut, conta_id: contaCharMut, principal_cents: 1000, parcelas: 1 }, j1.cookie);
+  t("self_emprestimo (dono do char) → 409", r.status === 409 && JSON.stringify(r.json).includes("self_emprestimo"), `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+  r = await novoEmprestimo({ character_id: charSemSaldo, conta_id: contaCharSem, principal_cents: 1000, parcelas: 1, banco_company_id: empSemBanco }, j1.cookie);
+  t("banco_company_id por jogador → 403 override_mestre", r.status === 403, `${r.status}`);
+  {
+    const db = dbW();
+    db.prepare("insert into company_managers (id,campaign_id,company_id,membership_id,role,created_at) values (?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), campId, empMut, j2.membershipId, "gestor", Date.now());
+    db.close();
+  }
+  r = await novoEmprestimo({ company_id: empMut, conta_id: contaMutEmp, principal_cents: 1000, parcelas: 1 }, j2.cookie);
+  t("self_emprestimo (gestor da empresa) → 409", r.status === 409 && JSON.stringify(r.json).includes("self_emprestimo"), `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
   // mutuário empresa também funciona
   r = await novoEmprestimo({ company_id: empMut, conta_id: contaMutEmp, principal_cents: 50000, parcelas: 2, requestId: "cb1-emp-002" });
   t("mutuário empresa → 201", r.status === 201 && r.json?.emprestimo?.companyId === empMut, `${r.status}`);
