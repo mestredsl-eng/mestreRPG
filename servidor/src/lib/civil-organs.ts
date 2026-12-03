@@ -80,7 +80,11 @@ export type AcaoEventoCivil =
   // C-V2 (#411, contrato TG 7361594371): chamado de emergência é fato
   // público do mundo — DEPOIS sanitizado (sem descrição/custos).
   | "emergencia.chamado" | "emergencia.despachado"
-  | "emergencia.resolvido" | "emergencia.cancelado";
+  | "emergencia.resolvido" | "emergencia.cancelado"
+  // C-J1 (#411, contrato TG 7361594371): tramitação judicial é fato
+  // público do mundo — DEPOIS sanitizado (sem partes/valores/decisão).
+  | "justica.acao_aberta" | "justica.audiencia" | "justica.sentenca"
+  | "justica.cumprida" | "justica.arquivada";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -93,7 +97,7 @@ export function registrarEventoCivil(
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
-      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call";
+      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;
