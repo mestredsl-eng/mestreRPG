@@ -12,6 +12,7 @@ import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 import { Modal } from "../Modal";
 import { ModalConfirmar } from "../Modal";
+import { ambienteParaLugar } from "../ambientes";
 
 function slugDe(nome: string) {
   return nome
@@ -211,6 +212,7 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
     const filhos = filhosDe.get(t.id) ?? [];
     const nOrgaos = orgaosPorTerritorio.get(t.id) ?? 0;
     const recolhido = recolhidos.has(t.id);
+    const ambiente = t.tipo ? ambienteParaLugar([t.tipo], t.id) : null;
     return (
       <li key={t.id}>
         <div className="territorio-no" style={{ paddingLeft: `${prof * 1.25}rem` }}>
@@ -223,6 +225,17 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
               onClick={() => alternar(t.id)}
             >{recolhido ? "▸" : "▾"}</button>
           ) : <span className="territorio-vazio" aria-hidden="true" />}
+          {ambiente && (
+            <img
+              className="territorio-miniatura"
+              src={ambiente.imagem}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              onError={(event) => { event.currentTarget.style.display = "none"; }}
+            />
+          )}
           <span className="territorio-nome">
             <strong>{t.nome}</strong>
             {t.tipo && <span className="meta"> · {t.tipo}</span>}
