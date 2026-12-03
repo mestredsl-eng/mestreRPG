@@ -242,6 +242,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
           <button type="button" className="secundario" onClick={() => void atualizar()} disabled={ocupado}>Atualizar</button>
         </div>
         {erro && <p className="erro" role="alert">{erro}</p>}
+        {erroConfig && <p className="erro" role="alert">{erroConfig}</p>}
         {carregando ? <p className="meta">Carregando…</p> : (
           <>
             {souMestre && plataformaDetectada.length !== 1 && (
