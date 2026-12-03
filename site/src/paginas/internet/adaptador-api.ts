@@ -115,6 +115,16 @@ export function criarAdaptadorInternetApi({ campaignId, characterId }: {
 
   return {
     obterConta: () => minhaConta(),
+    async criarConta(handle: string, displayName?: string) {
+      const r = await requisicao<{ conta: ContaPublica }>(`${base}/account`, {
+        method: "POST",
+        body: JSON.stringify({ characterId, handle: handle.trim().toLowerCase().replace(/^@/, ""), ...(displayName?.trim() ? { displayName: displayName.trim() } : {}) }),
+      });
+      contaCache = Promise.resolve({
+        id: r.conta.id, handle: r.conta.handle, nomePersonagem: r.conta.displayName,
+      });
+      return await contaCache;
+    },
 
     // ---------- contatos ----------
     async listarContatos(): Promise<ContatosInternet> {
