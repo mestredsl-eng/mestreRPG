@@ -100,7 +100,10 @@ export type AcaoEventoCivil =
   // é financeiro PRIVADO — classificador fail-closed mantém
   // 'restrita' em todos os verbos emprestimo.* (nunca 'publica').
   | "emprestimo.concedido" | "emprestimo.parcela" | "emprestimo.quitado"
-  | "emprestimo.vencido" | "emprestimo.perdoado";
+  | "emprestimo.vencido" | "emprestimo.perdoado"
+  // C-E1 (#411, contratos-iii): apuração/encerramento de eleição são
+  // fatos públicos — DEPOIS sanitizado (agregado, nunca votos).
+  | "eleicao.apurada" | "eleicao.encerrada";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -114,7 +117,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

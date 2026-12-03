@@ -235,6 +235,12 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("emprestimo.")) {
     return { statusCanonico: "confirmado", visibilidade: "restrita" };
   }
+  // C-E1 eleições fail-closed: apuração/encerramento públicos por
+  // allowlist (agregado sanitizado); eleicao.* novo → 'restrita'.
+  if (e.acao.startsWith("eleicao.")) {
+    const publica = e.acao === "eleicao.apurada" || e.acao === "eleicao.encerrada";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).

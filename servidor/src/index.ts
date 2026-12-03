@@ -54,6 +54,7 @@ import { processosRouter } from "./routes/justica.js";
 import { leisRouter, diarioRouter } from "./routes/legislacao.js";
 import { licencasRouter } from "./routes/licencas.js";
 import { emprestimosRouter } from "./routes/bancos.js";
+import { eleicoesRouter } from "./routes/eleicoes.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
@@ -198,6 +199,8 @@ app.use("/api/campaigns/:campaignId/diario", diarioRouter);
 app.use("/api/campaigns/:campaignId/licencas", licencasRouter);
 // C-B1 (#411): empréstimos — banco app_banco, amortização no relógio
 app.use("/api/campaigns/:campaignId/emprestimos", emprestimosRouter);
+// C-E1 (#411): eleições — voto secreto, apuração no relógio + diário
+app.use("/api/campaigns/:campaignId/eleicoes", eleicoesRouter);
 // B+C (#286): produção unificada — receitas + jobs temporais
 app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
 app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);

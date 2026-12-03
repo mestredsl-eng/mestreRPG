@@ -2517,3 +2517,43 @@ export const bankLoans = sqliteTable("bank_loans", {
   uniqueIndex("bank_loans_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("bank_loans_status_idx").on(t.campaignId, t.status),
 ]);
+
+// C-E1 (#411, contrato TG contratos-iii): eleições — voto secreto
+// (ballots nunca projetados; só agregado após apuração). Candidatos
+// em elections.candidatos json (character_ids registrados pelo
+// mestre). Apuração no hook do relógio em fim_mundo_ms → vencedores
+// + evento civil público + entrada no diário oficial (C-D1).
+// Segundo turno/campanha política/coligações = V2 (fora do contrato).
+export const elections = sqliteTable("elections", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
+  // cargo_executivo|vereador|outro
+  tipo: text("tipo").notNull(),
+  titulo: text("titulo").notNull(),
+  // convocatoria|em_campanha|votacao|apurada|encerrada
+  status: text("status").notNull().default("convocatoria"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms").notNull(),
+  candidatos: text("candidatos", { mode: "json" }).notNull().default([]), // character_ids
+  vencedores: text("vencedores", { mode: "json" }), // [{characterId, votos}] — só após apuração
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("elections_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("elections_territory_idx").on(t.campaignId, t.territoryId, t.status),
+]);
+
+export const ballots = sqliteTable("ballots", {
+  id: id(),
+  electionId: text("election_id").notNull().references(() => elections.id, { onDelete: "cascade" }),
+  voterCharacterId: text("voter_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  candidateCharacterId: text("candidate_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  castMundoMs: integer("cast_mundo_ms").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("ballots_voto_unico_idx").on(t.electionId, t.voterCharacterId),
+  index("ballots_election_idx").on(t.electionId),
+]);

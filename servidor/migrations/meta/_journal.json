@@ -596,6 +596,13 @@
       "when": 1796256934138,
       "tag": "0086_411_cb1_bancos",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "6",
+      "when": 1796257798929,
+      "tag": "0087_411_ce1_eleicoes",
+      "breakpoints": true
     }
   ]
 }
