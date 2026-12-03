@@ -120,10 +120,13 @@ export function criarAdaptadorInternetApi({ campaignId, characterId }: {
         method: "POST",
         body: JSON.stringify({ characterId, handle: handle.trim().toLowerCase().replace(/^@/, ""), ...(displayName?.trim() ? { displayName: displayName.trim() } : {}) }),
       });
-      contaCache = Promise.resolve({
-        id: r.conta.id, handle: r.conta.handle, nomePersonagem: r.conta.displayName,
-      });
-      return await contaCache;
+      const novaConta: ContaInternet = {
+        id: r.conta.id,
+        handle: r.conta.handle,
+        nomePersonagem: r.conta.displayName,
+      };
+      contaCache = Promise.resolve(novaConta);
+      return novaConta;
     },
 
     // ---------- contatos ----------
