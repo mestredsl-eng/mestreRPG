@@ -145,8 +145,12 @@ export default function ProgressaoXp({ characterId, ehMestre }: { characterId: s
   return (
     // minWidth:0 — o painel é item do grid .ficha; sem isso o min-content
     // da tabela de elementos alarga o grid e estoura a viewport mobile.
-    <div className="cartao progressao-xp" style={{ minWidth: 0 }}>
-      <h3>Progressão — XP</h3>
+    <details className="cartao progressao-xp" style={{ minWidth: 0 }}>
+      <summary className="progressao-xp-resumo" style={{ cursor: "pointer" }}>
+        <strong>Progressão — XP</strong>
+        <span className="meta">Saldo: <strong>{prog.xp.saldo}</strong> XP</span>
+      </summary>
+      <div className="progressao-xp-conteudo">
       <div className="grade-2">
         <div>
           <p className="meta">Saldo de XP</p>
@@ -254,6 +258,7 @@ export default function ProgressaoXp({ characterId, ehMestre }: { characterId: s
           </li>
         ))}
       </ul>
-    </div>
+      </div>
+    </details>
   );
 }
