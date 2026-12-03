@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
       - feat/mesa-virtual-nevoa-backend
       - feat/mesa-virtual-nevoa-frontend
