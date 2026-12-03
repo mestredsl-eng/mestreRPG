@@ -127,6 +127,7 @@ export function criarAdaptadorInternetPublica({ campaignId, characterId }: { cam
       titulo?: string; corpo?: string; visibilidade?: string;
       autorModo?: string; pseudoNome?: string | null;
       expiresAt?: string | null;
+      precoVendaCents?: number; quantidadeAnunciada?: number;
       status?: "rascunho" | "publicado";
       expectedVersion: number;
     }): Promise<PublicacaoDetalhe> {
