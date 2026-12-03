@@ -2557,3 +2557,59 @@ export const ballots = sqliteTable("ballots", {
   uniqueIndex("ballots_voto_unico_idx").on(t.electionId, t.voterCharacterId),
   index("ballots_election_idx").on(t.electionId),
 ]);
+
+// C-ED1 (#411, contratos-iii): educação — cursos globais ou por
+// lugar; matrícula cobra via ledger (conta corrente do personagem,
+// padrão F6d) e gera certificado na conclusão (hook do relógio em
+// fim_mundo_ms). EAD = enrollments puro com timer; presencial usa
+// bookings F1 no place (camada de app, não aqui). UNIQUE parcial
+// impede matrícula dupla ativa no mesmo curso.
+export const courses = sqliteTable("courses", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  worldPlaceId: text("world_place_id").references(() => worldPlaces.id, { onDelete: "set null" }), // NULL = curso global/EAD
+  titulo: text("titulo").notNull(),
+  disciplina: text("disciplina").notNull(),
+  nivel: text("nivel").notNull(), // basico|intermediario|avancado|livre
+  duracaoMundoHoras: integer("duracao_mundo_horas").notNull(),
+  custoCents: integer("custo_cents"), // NULL = gratuito
+  dados: text("dados", { mode: "json" }).notNull().default({}),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("courses_campaign_idx").on(t.campaignId),
+]);
+
+export const certificates = sqliteTable("certificates", {
+  id: id(),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  courseId: text("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  codigo: text("codigo").notNull(),
+  emitidoMundoMs: integer("emitido_mundo_ms").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("certificates_codigo_idx").on(t.codigo),
+  index("certificates_character_idx").on(t.characterId),
+]);
+
+export const enrollments = sqliteTable("enrollments", {
+  id: id(),
+  courseId: text("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  // matriculado|cursando|concluido|evadido
+  status: text("status").notNull().default("matriculado"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms").notNull(),
+  certificateId: text("certificate_id"), // ref fraca → certificates.id (ciclo)
+  dados: text("dados", { mode: "json" }).notNull().default({}), // mensalidade_pendente etc.
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("enrollments_ativa_idx").on(t.courseId, t.characterId)
+    .where(sql`status IN ('matriculado','cursando')`),
+  index("enrollments_character_idx").on(t.characterId, t.status),
+]);

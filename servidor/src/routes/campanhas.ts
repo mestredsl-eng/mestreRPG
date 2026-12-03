@@ -17,6 +17,7 @@ import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
 import { materializarLicencasNaTx } from "../lib/licencas.js";
 import { materializarEmprestimosNaTx } from "../lib/bancos.js";
 import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
+import { materializarCursosNaTx } from "../lib/educacao.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -313,6 +314,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // C-E1 (#411): eleições — convocatoria→votacao e apuração em
       // fim_mundo_ms (evento + diário emitidos dentro da lib, mesma tx).
       materializarEleicoesNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      materializarCursosNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).
