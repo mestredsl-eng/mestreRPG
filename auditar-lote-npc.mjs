@@ -120,20 +120,17 @@ try {
     SELECT
       c.id, c.name, c.data, c.template_version_id, c.status,
       sv.structure,
-      json_extract(c.data, '$."__npc".loteId') AS lote_id,
+      l.id AS lote_id,
       l.request_id
     FROM characters c
+    INNER JOIN npc_lote_itens i ON i.character_id = c.id
+    INNER JOIN npc_lotes l ON l.id = i.lote_id
     LEFT JOIN sheet_versions sv ON sv.id = c.template_version_id
-    LEFT JOIN npc_lotes l ON l.id = json_extract(c.data, '$."__npc".loteId')
     WHERE c.campaign_id = ?
       AND c.is_npc = 1
-      AND (
-        COALESCE(l.id, '') LIKE ?
-        OR COALESCE(l.request_id, '') LIKE ?
-        OR COALESCE(json_extract(c.data, '$."__npc".loteId'), '') LIKE ?
-      )
+      AND (COALESCE(l.id, '') LIKE ? OR COALESCE(l.request_id, '') LIKE ?)
     ORDER BY c.name COLLATE NOCASE, c.id
-  `).all(CAMPAIGN_ID, prefixo, prefixo, prefixo);
+  `).all(CAMPAIGN_ID, prefixo, prefixo);
 
   if (rows.length === 0) {
     console.error(`Nenhum NPC encontrado para campanha ${CAMPAIGN_ID} e lote/prefixo ${LOTE_PREFIX}.`);
