@@ -13,6 +13,7 @@ import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
+import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -284,6 +285,15 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
             origemPlaceId: ride.origemPlaceId,
             destinoPlaceId: ride.destinoPlaceId,
           },
+        }));
+      // C-V2 (#411): emergências — despacho de NPC livre e resolução
+      // após N ticks (settings.regras.emergencia_tempo_resolucao,
+      // default 3); rateio de custo fail-soft nunca aborta o avanço.
+      materializarEmergenciasNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, call }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "emergency_call" as never,
+          entidadeId: call.id, antes: null,
+          depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
         }));
       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
