@@ -2756,3 +2756,32 @@ export const freightJobs = sqliteTable("freight_jobs", {
   index("freight_jobs_status_idx").on(t.campaignId, t.status),
   index("freight_jobs_driver_idx").on(t.driverCharacterId, t.status),
 ]);
+
+// C-P1 (#411, contrato contratos-I): custódia prisional — entrada,
+// regime, progressão, soltura. Origem: flag manual do mestre (V1) ou
+// legal_case.sentenciado com pena (integração C-J1). person/character
+// e unidade são refs FRACAS; legal_case_id FK fraca (processo pode
+// não existir em restores parciais). characters.data.custodia é a
+// ponte leve de consulta — sem coluna nova em characters.
+export const prisonRecords = sqliteTable("prison_records", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull(), // ref fraca → characters
+  legalCaseId: text("legal_case_id"), // ref fraca → legal_cases
+  unidadePlaceId: text("unidade_place_id").notNull(), // ref fraca → world_places (prisão)
+  // preventiva|condenado|progredido|solto|fuga
+  status: text("status").notNull().default("preventiva"),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimPrevistoMundoMs: integer("fim_previsto_mundo_ms"),
+  faltamDias: integer("faltam_dias"), // dias de mundo restantes (null = indeterminado)
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  // regime, motivo, progredido_em, solto_em, fuga_em etc.
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("prison_records_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("prison_records_status_idx").on(t.campaignId, t.status),
+  index("prison_records_char_idx").on(t.characterId, t.status),
+]);

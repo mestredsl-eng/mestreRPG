@@ -21,6 +21,7 @@ import { materializarCursosNaTx } from "../lib/educacao.js";
 import { materializarIncidentesNaTx } from "../lib/seguranca.js";
 import { materializarDesastresNaTx } from "../lib/defesa.js";
 import { materializarFretesNaTx } from "../lib/transporte.js";
+import { materializarPrisoesNaTx } from "../lib/prisional.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -346,6 +347,15 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           campaignId: cid, acao: acao as never, entidade: "freight_job" as never,
           entidadeId: frete.id, antes: null,
           depois: { status: frete.status, cargaTipo: frete.cargaTipo, origemPlaceId: frete.origemPlaceId, destinoPlaceId: frete.destinoPlaceId },
+        }));
+      // C-P1 (#411): custódias ativas — dia de mundo decorrido →
+      // faltam_dias--; fim_previsto/faltam=0 → soltura automática +
+      // evento (fail-soft — nunca aborta o avanço).
+      materializarPrisoesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, prisao }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "prison_record" as never,
+          entidadeId: prisao.id, antes: null,
+          depois: { status: prisao.status, characterId: prisao.characterId, unidadePlaceId: prisao.unidadePlaceId },
         }));
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —
