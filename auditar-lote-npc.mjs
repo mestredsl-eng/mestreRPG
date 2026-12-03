@@ -158,9 +158,12 @@ try {
     const contagem = {
       total: rows.length,
       comAchados: 0,
-      inventario: 0,
-      veiculos: 0,
-      poder: 0,
+      totalAchados: 0,
+      linhasInventario: 0,
+      linhasVeiculos: 0,
+      achadosInventario: 0,
+      achadosVeiculos: 0,
+      achadosPoder: 0,
       estruturaAusente: 0,
       naturezaAusenteOuDesconhecida: 0,
     };
@@ -232,7 +235,7 @@ try {
               achados.push({ categoria: `${categoria}_texto_de_perfil_coluna_desconhecida`, severidade: "critica", campo: campo.id, linha: indice, coluna: chave, evidencia: valor });
             }
           }
-          contagem[categoria]++;
+          contagem[categoria === "inventario" ? "linhasInventario" : "linhasVeiculos"]++;
         }
       }
 
@@ -255,7 +258,7 @@ try {
         }
       }
       if (poderes.length) {
-        if (rotuloNatureza && normalizar(rotuloNatureza) === "humano" && regraNatureza?.metaHumanoComPoder !== true) {
+        if (rotuloNatureza && /^human[oa](?:\\b|\\s|$)/.test(normalizar(rotuloNatureza)) && regraNatureza?.metaHumanoComPoder !== true) {
           achados.push({ categoria: "poder_em_humano_sem_justificativa", severidade: "critica", campo: campoNaturezaId, evidencia: { natureza: rotuloNatureza, poderes } });
         } else if (!regraNatureza || regraNatureza.metaHumanoComPoder !== true) {
           contagem.naturezaAusenteOuDesconhecida++;
@@ -265,9 +268,10 @@ try {
       if (achados.length) contagem.comAchados++;
 
       for (const achado of achados) {
-        if (achado.categoria.startsWith("inventario_")) contagem.inventario++;
-        if (achado.categoria.startsWith("veiculos_") || achado.categoria.startsWith("veiculo_")) contagem.veiculos++;
-        if (achado.categoria.startsWith("poder_")) contagem.poder++;
+        contagem.totalAchados++;
+        if (achado.categoria.startsWith("inventario_")) contagem.achadosInventario++;
+        if (achado.categoria.startsWith("veiculos_") || achado.categoria.startsWith("veiculo_")) contagem.achadosVeiculos++;
+        if (achado.categoria.startsWith("poder_")) contagem.achadosPoder++;
       }
       registros.push({
         id: row.id,
