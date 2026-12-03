@@ -28,6 +28,8 @@ import type {
 export interface AdaptadorInternet {
   /** Conta diegética da personagem logado; null = personagem sem conta (opt-in F2). */
   obterConta(): Promise<ContaInternet | null>;
+  /** Cria a conta opcional do personagem atual após validação de titularidade e requisitos no servidor. */
+  criarConta(handle: string, displayName?: string): Promise<ContaInternet>;
 
   // ---------- contatos (arestas dirigidas, §4) ----------
   listarContatos(): Promise<ContatosInternet>;
@@ -87,6 +89,7 @@ export const ERRO_API_PENDENTE = "internet_api_pendente";
  */
 export const adaptadorInternetIndisponivel: AdaptadorInternet = {
   obterConta: () => Promise.reject(new ApiError("API da Internet diegética ainda não disponível", undefined, 0)),
+  criarConta: () => Promise.reject(new ApiError("API da Internet diegética ainda não disponível", undefined, 0)),
   listarContatos: () => Promise.reject(new ApiError("API da Internet diegética ainda não disponível", undefined, 0)),
   enviarPedidoContato: () => Promise.reject(new ApiError("API da Internet diegética ainda não disponível", undefined, 0)),
   responderPedidoContato: () => Promise.reject(new ApiError("API da Internet diegética ainda não disponível", undefined, 0)),
