@@ -23,7 +23,7 @@ import {
   auditLogs, characters, internetAccounts, internetContacts,
   internetConversations, internetDenuncias, internetPages,
   internetParticipantes, internetPublicacoes, internetSites, memberships,
-  sheetVersions,
+  shopManagers, shopOffers, shops, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -37,6 +37,8 @@ import { emitirUsuario } from "../lib/io.js";
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { carregarRegrasSincrono, extrairEscolhas } from "../lib/regras.js";
 import { ehJornalistaD8 } from "../lib/jornalista.js";
+import { criarRefAnuncioEstoque, lerRefAnuncioEstoque } from "../lib/anuncio-estoque.js";
+import { mundoAgoraCampanha, ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
 
 const db = getDb();
 export const internetEscritaRouter = Router({ mergeParams: true });
@@ -872,8 +874,12 @@ internetEscritaRouter.get("/sites/:slug/paginas", requirePapel("mestre", "jogado
 
 const publicacaoCriarSchema = z.object({
   tipo: z.enum(["noticia", "post_perfil", "anuncio", "classificado"]),
-  titulo: z.string().trim().min(1).max(200),
-  corpo: z.string().max(50_000),
+  // Anúncio de venda não recebe texto livre: título e descrição vêm
+  // da oferta real escolhida em shop_offers. Os outros tipos mantêm texto.
+  titulo: z.string().trim().min(1).max(200).optional(),
+  corpo: z.string().max(50_000).optional(),
+  shopOfferId: z.string().min(1).optional(),
+  precoVendaCents: z.number().int().positive().optional(),
   formato: z.enum(["texto", "markdown-subset"]).optional(),
   // W8: declaração de visibilidade é OBRIGATÓRIA já na criação.
   visibilidade: z.enum(["campanha", "contatos"]),
@@ -889,11 +895,28 @@ const publicacaoCriarSchema = z.object({
   contaId: z.string().min(1).optional(),
   // statusInicial removido: POST sempre cria 'rascunho' — publicar é
   // transição posterior via PATCH + expectedVersion (D3).
-}).strict();
+}).strict().superRefine((d, ctx) => {
+  if (d.tipo === "anuncio") {
+    if (!d.shopOfferId || d.precoVendaCents == null) {
+      ctx.addIssue({ code: "custom", message: "anuncio_produto_estoque_obrigatorio" });
+    }
+    if (d.titulo !== undefined || d.corpo !== undefined) {
+      ctx.addIssue({ code: "custom", message: "anuncio_texto_derivado_do_estoque" });
+    }
+  } else {
+    if (!d.titulo || d.corpo === undefined) {
+      ctx.addIssue({ code: "custom", message: "titulo_e_corpo_obrigatorios" });
+    }
+    if (d.shopOfferId !== undefined || d.precoVendaCents !== undefined) {
+      ctx.addIssue({ code: "custom", message: "produto_estoque_apenas_anuncio" });
+    }
+  }
+});
 
 const publicacaoPatchSchema = z.object({
   titulo: z.string().trim().min(1).max(200).optional(),
   corpo: z.string().max(50_000).optional(),
+  precoVendaCents: z.number().int().positive().optional(),
   formato: z.enum(["texto", "markdown-subset"]).optional(),
   visibilidade: z.enum(["campanha", "contatos"]).optional(),
   autorModo: z.enum(["identificado", "pseudonimo", "anonimo"]).optional(),
@@ -925,6 +948,7 @@ function publicacaoSerializada(p: typeof internetPublicacoes.$inferSelect) {
     autorModo: p.autorModo, pseudoNome: p.pseudoNome,
     autorContaId: p.autorContaId, origem: p.origem,
     fonteRef: p.fonteRef, personagemId: p.personagemId,
+    anuncioProduto: p.tipo === "anuncio" ? lerRefAnuncioEstoque(p.fonteRef) : null,
     publicadoEm: p.publicadoEm, expiresAt: p.expiresAt,
     retiradoEm: p.retiradoEm,
     retiradoMotivo: p.retiradoMotivo, version: p.version,
