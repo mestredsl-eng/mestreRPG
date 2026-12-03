@@ -131,8 +131,12 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         acessoRegra: form.acesso === "condicionado" ? form.acessoRegra.trim() : null,
         posX: x, posY: y, data,
       };
-      if (form.alvo) await api.lugarAtualizar(campaignId, form.alvo.id, payload);
-      else await api.lugarCriar(campaignId, payload);
+      if (form.alvo) {
+        // O contrato PATCH permite mudar placeTypeId, mas o tipo textual
+        // é imutável após a criação; a UI mantém o tipo original no modo editar.
+        const { tipo: _tipoImutavel, ...patch } = payload;
+        await api.lugarAtualizar(campaignId, form.alvo.id, patch);
+      } else await api.lugarCriar(campaignId, payload);
       setForm(null);
       await carregar();
     } catch (e) {
@@ -202,7 +206,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           <form className="formulario" onSubmit={(e) => void salvar(e)}>
             <label>Nome<input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} maxLength={200} required /></label>
             <label>Tipo de lugar
-              <select value={form.placeTypeId} onChange={(e) => setForm({ ...form, placeTypeId: e.target.value, tipoCustom: "" })} required>
+              <select value={form.placeTypeId} onChange={(e) => setForm({ ...form, placeTypeId: e.target.value, tipoCustom: "" })} required disabled={!!form.alvo}>
                 <option value="">Escolha um tipo…</option>
                 {grupos.map(([categoria, lista]) => (
                   <optgroup key={categoria} label={CATEGORIAS[categoria] ?? categoria}>
@@ -213,7 +217,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               </select>
             </label>
             {form.placeTypeId === "__custom__" && (
-              <label>Tipo personalizado<input value={form.tipoCustom} onChange={(e) => setForm({ ...form, tipoCustom: e.target.value })} placeholder="ex.: casa_prostituicao" maxLength={60} required /></label>
+              <label>Tipo personalizado<input value={form.tipoCustom} onChange={(e) => setForm({ ...form, tipoCustom: e.target.value })} placeholder="ex.: casa_prostituicao" maxLength={60} required disabled={!!form.alvo} /></label>
             )}
             <label>Território
               <select value={form.territoryId} onChange={(e) => setForm({ ...form, territoryId: e.target.value })}>
