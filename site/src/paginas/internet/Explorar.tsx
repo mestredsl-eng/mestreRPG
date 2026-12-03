@@ -39,7 +39,7 @@ interface Props {
 const ROTULO_DATA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
 export default function Explorar({ campaignId, adaptador, characterId }: Props) {
-  const adapt = adaptador ?? criarAdaptadorInternetPublica({ campaignId });
+  const adapt = adaptador ?? criarAdaptadorInternetPublica({ campaignId, characterId });
   // Pilha de navegação: o último elemento é a visão atual; "voltar"
   // desempilha preservando o contexto (diretório → site → página).
   const [pilha, setPilha] = useState<Visao[]>([{ tipo: "inicio" }]);
@@ -186,7 +186,7 @@ function InicioPublico({ adaptador, campaignId, characterId, aoAbrirSite, aoAbri
       ) : secao === "ao-vivo" ? (
         <AosVivo adaptador={adaptador} characterId={characterId} />
       ) : secao === "publicacoes" ? (
-        <Publicacoes adaptador={adaptador} />
+        <Publicacoes adaptador={adaptador} characterId={characterId} />
       ) : (
       <>
       <form className="internet-rede-form" role="search" onSubmit={submeter}>
