@@ -133,7 +133,8 @@ function gerarValorCampo(
 ): unknown {
   // O gate vem ANTES dos padrões para que um default de campo não
   // conceda Poder sobrenatural a uma natureza não autorizada.
-  if (campoEhPoder(campo) && !permitirPoder) return undefined;
+  const kind = campo.regraKind ?? campo.regra?.kind;
+  if (campoEhPoder(campo) && (!permitirPoder || kind !== "poder")) return undefined;
   if (campo.padrao !== undefined) return campo.padrao;
   const ehAtributo = campo.semantico === "atributo" || (campo.regraKind ?? campo.regra?.kind) === "atributo";
   switch (campo.tipo) {
@@ -160,11 +161,21 @@ function gerarValorCampo(
     case "data": return dataAdulto(rng);
     case "checkbox": return rng() < 0.5;
     case "selecao_unica": {
+      // Poder vem exclusivamente da biblioteca da campanha, nunca de
+      // opções livres que contornem pré-requisitos e validação do ruleset.
+      if (kind === "poder") {
+        const el = sortearElemento(campo, regras, perfil, rng);
+        return el?.key ?? undefined;
+      }
       if (campo.opcoes?.length) return escolha(rng, campo.opcoes);
       const el = sortearElemento(campo, regras, perfil, rng);
       return el?.key ?? undefined;
     }
     case "selecao_multipla": case "lista": {
+      if (kind === "poder") {
+        const el = sortearElemento(campo, regras, perfil, rng);
+        return el ? [el.key] : undefined;
+      }
       if (campo.opcoes?.length) {
         // 1–2 opções reais distintas, determinísticas via rng
         const n = 1 + rand(rng, Math.min(2, campo.opcoes.length));
