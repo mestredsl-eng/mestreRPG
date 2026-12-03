@@ -47,7 +47,69 @@ export type AcaoEventoCivil =
   // P2 (#411, contrato TG 7333843506): registro imobiliário é público
   // por natureza (cartório) — todos os 4 verbos na allowlist do
   // classificador; verbo novo cai fail-closed 'restrita'.
-  | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar";
+  | "imovel.registrar" | "imovel.transferir" | "imovel.locar" | "imovel.desocupar"
+  // F1 (#286): cancelamento de reserva é ato civil auditável — evento
+  // público (quem cancelou o quê é dado do recurso, não sigilo).
+  | "reserva.cancelada"
+  // B+C (#286): receita criada e conclusão de produção são fatos
+  // públicos do mundo (quem produziu o quê é dado da campanha).
+  | "producao.receita_criada" | "producao.concluida"
+  // I1 (#286, contrato-i1 + adjudicação): status de utilidade pública
+  // (interrupção/manutenção afeta todos) — motivo público vai em
+  // depois.motivo; motivo_restrito em depois.data (nunca projetado).
+  | "infraestrutura.utilidade_status"
+  // D1 (#286, contrato TG 07:14): fatos veiculares públicos —
+  // venda e ciclo de locação; abastecimento/manutenção/estacionamento
+  // ficam em audit_logs (uso privado do bem, não fato civil).
+  | "veiculo.vendido" | "veiculo.locacao_criada"
+  | "veiculo.locacao_devolvida" | "veiculo.locacao_cancelada"
+  // E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+  // perda de estoque por validade e exceção de horário — fatos
+  // comerciais públicos por allowlist no classificador.
+  | "comercio.estoque_perdido" | "comercio.horario_excecao"
+  // J1 (#286): pedido de balcão atendido por funcionário NPC —
+  // observável publicamente (quem atendeu é fato do estabelecimento).
+  | "comercio.pedido_atendido_npc"
+  // F9g-1 (#411, contrato TG 7357831709 §eventos): ciclo da corrida é
+  // fato público do mundo — DEPOIS sanitizado na rota (sem tarifa,
+  // comissão ou contas; valores só em audit_logs).
+  | "corrida.solicitada" | "corrida.aceita" | "corrida.a_caminho"
+  | "corrida.iniciada" | "corrida.concluida" | "corrida.cancelada"
+  | "corrida.disputada" | "corrida.expirada" | "corrida.no_show"
+  | "corrida.resolvida"
+  // C-V2 (#411, contrato TG 7361594371): chamado de emergência é fato
+  // público do mundo — DEPOIS sanitizado (sem descrição/custos).
+  | "emergencia.chamado" | "emergencia.despachado"
+  | "emergencia.resolvido" | "emergencia.cancelado"
+  // C-J1 (#411, contrato TG 7361594371): tramitação judicial é fato
+  // público do mundo — DEPOIS sanitizado (sem partes/valores/decisão).
+  | "justica.acao_aberta" | "justica.audiencia" | "justica.sentenca"
+  | "justica.cumprida" | "justica.arquivada"
+  // C-L1+C-D1 (#411, contrato TG 7361605249): ato legislativo e
+  // publicação do diário são fatos públicos do mundo — DEPOIS
+  // sanitizado (sem texto integral sensível).
+  | "legislacao.proposta" | "legislacao.promulgada" | "legislacao.revogada"
+  | "diario.publicado"
+  // C-L2 (#411, contrato TG 7361605249): ciclo da licença é fato
+  // público do mundo — publicado no diário oficial; DEPOIS
+  // sanitizado (sem dados internos da empresa).
+  | "licenca.pedida" | "licenca.aprovada" | "licenca.negada"
+  | "licenca.revogada"
+  // C-B1 (#411, contrato TG 7361605249): ciclo do empréstimo é
+  // registrado civilmente por exigência do contrato, mas o domínio
+  // é financeiro PRIVADO — classificador fail-closed mantém
+  // 'restrita' em todos os verbos emprestimo.* (nunca 'publica').
+  | "emprestimo.concedido" | "emprestimo.parcela" | "emprestimo.quitado"
+  | "emprestimo.vencido" | "emprestimo.perdoado"
+  // C-E1 (#411, contratos-iii): apuração/encerramento de eleição são
+  // fatos públicos — DEPOIS sanitizado (agregado, nunca votos).
+  | "eleicao.apurada" | "eleicao.encerrada"
+  // C-ED1 (#411, contratos-iii): matrícula e conclusão de curso são
+  // fatos do mundo — DEPOIS sanitizado (sem dados de pagamento).
+  | "educacao.matricula" | "educacao.conclusao"
+  // C-S1 (#411, contratos-iii): incidente de segurança é fato público
+  // do mundo — DEPOIS sanitizado (sem descrição/custos/partes).
+  | "seguranca.incidente" | "seguranca.resolucao";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -58,7 +120,10 @@ export function registrarEventoCivil(
     characterId?: string | null;
     acao: AcaoEventoCivil;
     entidade: "territory" | "civil_record" | "public_organ" | "org_member" | "procedure_request" | "world_place" | "travel_request"
-      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property";
+      | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
+      | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
+      | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

@@ -72,6 +72,73 @@ const FISCAL_EVENTOS_PUBLICOS = new Set([
 const IMOVEL_EVENTOS_PUBLICOS = new Set([
   "imovel.registrar", "imovel.transferir", "imovel.locar", "imovel.desocupar",
 ]);
+/** E1 (#286, contrato TG 7337358843 + adjudicação 7337524946):
+ *  eventos comerciais de loja — perda de estoque por validade e
+ *  exceção de horário (gestão justificada). Todo o resto de
+ *  comercio.* fica 'restrita' fail-closed. */
+const COMERCIO_EVENTOS_PUBLICOS = new Set([
+  "comercio.estoque_perdido", "comercio.horario_excecao", "comercio.pedido_atendido_npc",
+]);
+/** D1 (#286, contrato TG 07:14): fatos veiculares de titularidade/
+ *  locação são públicos (cartório/contrato); qualquer veiculo.*
+ *  fora da allowlist → 'restrita' fail-closed. */
+const VEICULO_EVENTOS_PUBLICOS = new Set([
+  "veiculo.vendido", "veiculo.locacao_criada",
+  "veiculo.locacao_devolvida", "veiculo.locacao_cancelada",
+]);
+
+/** F1 (#286): cancelamento de reserva é fato público do recurso —
+ *  'publica' por allowlist; verbo reserva.* novo → 'restrita'. */
+const RESERVA_EVENTOS_PUBLICOS = new Set([
+  "reserva.cancelada",
+]);
+/** B+C (#286): produção é fato público do mundo — receita criada e
+ *  job concluído são 'publica'; verbo producao.* novo → 'restrita'
+ *  fail-closed. */
+const PRODUCAO_EVENTOS_PUBLICOS = new Set([
+  "producao.receita_criada", "producao.concluida",
+]);
+/** I1 (#286): interrupção/manutenção de utilidade é fato público do
+ *  território — 'publica' por allowlist; verbo novo → 'restrita'. */
+const INFRA_EVENTOS_PUBLICOS = new Set([
+  "infraestrutura.utilidade_status",
+]);
+/** F9g-1 (#411): ciclo da corrida é fato público do mundo (quem
+ *  pediu/aceitou é dado da campanha) — 'publica' por allowlist; a
+ *  projeção `depois` já sai sanitizada da rota (sem valores). Verbo
+ *  corrida.* novo → 'restrita' fail-closed. */
+const CORRIDA_EVENTOS_PUBLICOS = new Set([
+  "corrida.solicitada", "corrida.aceita", "corrida.a_caminho",
+  "corrida.iniciada", "corrida.concluida", "corrida.cancelada",
+  "corrida.disputada", "corrida.expirada", "corrida.no_show",
+  "corrida.resolvida",
+]);
+/** C-V2 (#411): chamado de emergência é fato público do mundo —
+ *  'publica' por allowlist; verbo emergencia.* novo → 'restrita'. */
+const EMERGENCIA_EVENTOS_PUBLICOS = new Set([
+  "emergencia.chamado", "emergencia.despachado",
+  "emergencia.resolvido", "emergencia.cancelado",
+]);
+/** C-J1 (#411): tramitação judicial pública por allowlist — verbo
+ *  justica.* novo → 'restrita' fail-closed. */
+const JUSTICA_EVENTOS_PUBLICOS = new Set([
+  "justica.acao_aberta", "justica.audiencia", "justica.sentenca",
+  "justica.cumprida", "justica.arquivada",
+]);
+/** C-L1+C-D1 (#411): atos legislativos e publicação do diário são
+ *  fatos públicos por allowlist — verbo legislacao/diario novo
+ *  → 'restrita' fail-closed. */
+const LEGISLACAO_EVENTOS_PUBLICOS = new Set([
+  "legislacao.proposta", "legislacao.promulgada", "legislacao.revogada",
+]);
+const DIARIO_EVENTOS_PUBLICOS = new Set([
+  "diario.publicado",
+]);
+/** C-L2 (#411): ciclo da licença pública por allowlist — verbo
+ *  licenca.* novo → 'restrita' fail-closed. */
+const LICENCA_EVENTOS_PUBLICOS = new Set([
+  "licenca.pedida", "licenca.aprovada", "licenca.negada", "licenca.revogada",
+]);
 
 export function classificarEventoCivil(e: {
   acao: string;
@@ -110,6 +177,81 @@ export function classificarEventoCivil(e: {
   // imovel.* desconhecido nunca vaza 'publica' por default.
   if (e.acao.startsWith("imovel.")) {
     return { statusCanonico: "confirmado", visibilidade: IMOVEL_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  if (e.acao.startsWith("reserva.")) {
+    return { statusCanonico: "confirmado", visibilidade: RESERVA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // B+C produção fail-closed: mesmos 2 verbos do contrato são
+  // 'publica'; qualquer producao.* futuro → 'restrita'.
+  if (e.acao.startsWith("producao.")) {
+    return { statusCanonico: "confirmado", visibilidade: PRODUCAO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // I1 infraestrutura fail-closed: status de utilidade público por
+  // allowlist — verbo desconhecido nunca vaza 'publica' por default.
+  if (e.acao.startsWith("infraestrutura.")) {
+    return { statusCanonico: "confirmado", visibilidade: INFRA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // E1 lojas fail-closed: perda de estoque e exceção de horário são
+  // fatos comerciais públicos; verbo comercio.* desconhecido →
+  // 'restrita'.
+  if (e.acao.startsWith("comercio.")) {
+    return { statusCanonico: "confirmado", visibilidade: COMERCIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // D1 veículos fail-closed: venda e ciclo de locação públicos por
+  // allowlist — verbo veiculo.* desconhecido → 'restrita'.
+  if (e.acao.startsWith("veiculo.")) {
+    return { statusCanonico: "confirmado", visibilidade: VEICULO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // F9g-1 corridas fail-closed: mesmos verbos do contrato são
+  // 'publica'; qualquer corrida.* futuro → 'restrita'.
+  if (e.acao.startsWith("corrida.")) {
+    return { statusCanonico: "confirmado", visibilidade: CORRIDA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-V2 emergências fail-closed: mesmos verbos do contrato são
+  // 'publica'; qualquer emergencia.* futuro → 'restrita'.
+  if (e.acao.startsWith("emergencia.")) {
+    return { statusCanonico: "confirmado", visibilidade: EMERGENCIA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-J1 justiça fail-closed: mesmos verbos do contrato são 'publica';
+  // qualquer justica.* futuro → 'restrita'.
+  if (e.acao.startsWith("justica.")) {
+    return { statusCanonico: "confirmado", visibilidade: JUSTICA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-L1+C-D1 estado fail-closed: mesmos verbos do contrato são
+  // 'publica'; legislacao/diario novo → 'restrita'.
+  if (e.acao.startsWith("legislacao.")) {
+    return { statusCanonico: "confirmado", visibilidade: LEGISLACAO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  if (e.acao.startsWith("diario.")) {
+    return { statusCanonico: "confirmado", visibilidade: DIARIO_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-L2 licenças fail-closed: mesmos verbos do contrato são
+  // 'publica'; licenca.* novo → 'restrita'.
+  if (e.acao.startsWith("licenca.")) {
+    return { statusCanonico: "confirmado", visibilidade: LICENCA_EVENTOS_PUBLICOS.has(e.acao) ? "publica" : "restrita" };
+  }
+  // C-B1 empréstimos fail-closed TOTAL: domínio financeiro privado —
+  // todo emprestimo.* é 'restrita' mesmo nos verbos do contrato.
+  if (e.acao.startsWith("emprestimo.")) {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
+  // C-E1 eleições fail-closed: apuração/encerramento públicos por
+  // allowlist (agregado sanitizado); eleicao.* novo → 'restrita'.
+  if (e.acao.startsWith("eleicao.")) {
+    const publica = e.acao === "eleicao.apurada" || e.acao === "eleicao.encerrada";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
+  // C-ED1 educação fail-closed: matrícula/conclusão públicos por
+  // allowlist (fatos do mundo sanitizados); educacao.* novo → 'restrita'.
+  if (e.acao.startsWith("educacao.")) {
+    const publica = e.acao === "educacao.matricula" || e.acao === "educacao.conclusao";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
+  // C-S1 segurança fail-closed: incidente/resolução públicos por
+  // allowlist (sanitizados); seguranca.* novo → 'restrita'.
+  if (e.acao.startsWith("seguranca.")) {
+    const publica = e.acao === "seguranca.incidente" || e.acao === "seguranca.resolucao";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +

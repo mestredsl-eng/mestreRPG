@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { and, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
-  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles,
+  ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles, vehicleRentals,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
@@ -16,6 +16,10 @@ import {
   territories, civilRecords, publicOrgans, orgMembers, orgMemberAvaliacoes, civilRegistryEvents,
   fiscalTributos, fiscalCobrancas, fiscalOrcamentos, fiscalCompetencias,
   campaignTimeline, npcMemoria, worldPlaces, travelRequests, properties, propertyRequests,
+  recipes, productionJobs,
+  placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases,
+  laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
+  elections, ballots, courses, certificates, enrollments, incidents,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -500,10 +504,28 @@ type WorldPlaceRow = typeof worldPlaces.$inferSelect;
 type TravelRequestRow = typeof travelRequests.$inferSelect;
 type PropertyRow = typeof properties.$inferSelect;
 type PropertyRequestRow = typeof propertyRequests.$inferSelect;
+type BookingRow = typeof bookings.$inferSelect;
+type TerritoryUtilityRow = typeof territoryUtilities.$inferSelect;
+type RideRequestRow = typeof rideRequests.$inferSelect;
+type EmergencyCallRow = typeof emergencyCalls.$inferSelect;
+type LegalCaseRow = typeof legalCases.$inferSelect;
+type LawRow = typeof laws.$inferSelect;
+type GazetteIssueRow = typeof gazetteIssues.$inferSelect;
+type GazetteEntryRow = typeof gazetteEntries.$inferSelect;
+type CompanyLicenseRow = typeof companyLicenses.$inferSelect;
+type BankLoanRow = typeof bankLoans.$inferSelect;
+type ElectionRow = typeof elections.$inferSelect;
+type BallotRow = typeof ballots.$inferSelect;
+type CourseRow = typeof courses.$inferSelect;
+type CertificateRow = typeof certificates.$inferSelect;
+type EnrollmentRow = typeof enrollments.$inferSelect;
+type IncidentRow = typeof incidents.$inferSelect;
 type FiscalTributoRow = typeof fiscalTributos.$inferSelect;
 type FiscalCobrancaRow = typeof fiscalCobrancas.$inferSelect;
 type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
 type FiscalCompetenciaRow = typeof fiscalCompetencias.$inferSelect;
+type RecipeRow = typeof recipes.$inferSelect;
+type ProductionJobRow = typeof productionJobs.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
@@ -514,6 +536,53 @@ interface DominioCivilPreservado {
   properties: PropertyRow[];
   // Idempotência por operação (TG 7335234514): property_id ref fraca.
   propertyRequests: PropertyRequestRow[];
+  // B+C (#286): produção unificada — recipes antes de production_jobs
+  // (FK recipe_id); empresa_id/executor são refs validadas/fracas.
+  recipes: RecipeRow[];
+  productionJobs: ProductionJobRow[];
+  // F1 (#286): reservas — resource_* polimórfico fraco; contas/
+  // employment são FKs reais tratadas na inserção.
+  bookings: BookingRow[];
+  // I1 (#286): utilidades de território — territory_id FK real;
+  // gestor orgao/company XOR validado na captura.
+  territoryUtilities: TerritoryUtilityRow[];
+  // F9g-1 (#411): corridas — refs places/characters/companies são
+  // fracas; passageiro/origem/destino/plataforma NOT NULL ficam
+  // pendentes mesmo órfãs (mesmo critério resource_* de bookings);
+  // motorista_character_id NULL-able vira NULL com warn.
+  rideRequests: RideRequestRow[];
+  // C-V2 (#411): emergências — refs places/characters fracas;
+  // place_id NOT NULL fica pendente mesmo órfão; character_id e
+  // despachado_para_id NULL-able viram NULL com warn.
+  emergencyCalls: EmergencyCallRow[];
+  // C-J1 (#411): processos — refs characters/companies/territory/
+  // procedures fracas; NULL-able viram NULL com warn na inserção.
+  legalCases: LegalCaseRow[];
+  // C-L1+C-D1 (#411): legislação + diário — refs fracas (territory/
+  // company/criada_por) viram NULL com warn; entries após issues.
+  laws: LawRow[];
+  gazetteIssues: GazetteIssueRow[];
+  gazetteEntries: GazetteEntryRow[];
+  // C-L2 (#411): licenças — company_id FK real (órfã descarta);
+  // organ_id/procedure_id refs fracas preservadas.
+  companyLicenses: CompanyLicenseRow[];
+  // C-B1 (#411): empréstimos — conta/company/character são FKs
+  // reais (qualquer órfã descarta); lender_company_id é SET NULL.
+  bankLoans: BankLoanRow[];
+  // C-E1 (#411): eleições + votos — territory/characters são FKs
+  // reais (órfãs descartam; voto sem eleição não existe).
+  elections: ElectionRow[];
+  ballots: BallotRow[];
+  // C-ED1 (#411): educação — courses por campaign_id; certificates/
+  // enrollments são filhas (course_id) — enrollments.certificate_id é
+  // ref fraca (ciclo course→cert→enrollment).
+  courses: CourseRow[];
+  certificates: CertificateRow[];
+  enrollments: EnrollmentRow[];
+  // C-S1 (#411): incidentes de segurança — refs place/character/
+  // despachado/procedure fracas; place_id NOT NULL fica pendente
+  // mesmo órfão (mesmo critério emergency_calls).
+  incidents: IncidentRow[];
   companyIds: string[];
   // F6 fiscal 0071: capturado no domínio civil (territory_id FK) —
   // inserido após territories E financial_accounts (restaurados por
@@ -543,6 +612,26 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
+    recipes: tx.select().from(recipes).where(eq(recipes.campaignId, campaignId)).all(),
+    productionJobs: tx.select().from(productionJobs).where(eq(productionJobs.campaignId, campaignId)).all(),
+    bookings: tx.select().from(bookings).where(eq(bookings.campaignId, campaignId)).all(),
+    territoryUtilities: tx.select().from(territoryUtilities).where(eq(territoryUtilities.campaignId, campaignId)).all(),
+    rideRequests: tx.select().from(rideRequests).where(eq(rideRequests.campaignId, campaignId)).all(),
+    emergencyCalls: tx.select().from(emergencyCalls).where(eq(emergencyCalls.campaignId, campaignId)).all(),
+    legalCases: tx.select().from(legalCases).where(eq(legalCases.campaignId, campaignId)).all(),
+    laws: tx.select().from(laws).where(eq(laws.campaignId, campaignId)).all(),
+    gazetteIssues: tx.select().from(gazetteIssues).where(eq(gazetteIssues.campaignId, campaignId)).all(),
+    gazetteEntries: tx.select().from(gazetteEntries).where(eq(gazetteEntries.campaignId, campaignId)).all(),
+    companyLicenses: tx.select().from(companyLicenses).where(eq(companyLicenses.campaignId, campaignId)).all(),
+    bankLoans: tx.select().from(bankLoans).where(eq(bankLoans.campaignId, campaignId)).all(),
+    elections: tx.select().from(elections).where(eq(elections.campaignId, campaignId)).all(),
+    ballots: tx.select().from(ballots).where(eq(ballots.electionId, sql`(select id from elections where campaign_id = ${campaignId})`)).all(),
+    courses: tx.select().from(courses).where(eq(courses.campaignId, campaignId)).all(),
+    certificates: tx.select().from(certificates)
+      .where(eq(certificates.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
+    enrollments: tx.select().from(enrollments)
+      .where(eq(enrollments.courseId, sql`(select id from courses where campaign_id = ${campaignId})`)).all(),
+    incidents: tx.select().from(incidents).where(eq(incidents.campaignId, campaignId)).all(),
     companyIds: tx.select({ id: companies.id }).from(companies)
       .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
     fiscalTributos: tx.select().from(fiscalTributos).where(eq(fiscalTributos.campaignId, campaignId)).all(),
@@ -616,6 +705,85 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   for (const pr of d.propertyRequests) {
     if (pr.campaignId !== campaignId) falha("property_requests.campaign_id", pr.campaignId);
   }
+  // B+C: recipes — campaign_id deve bater; empresa_id é FK real
+  // (set null) → empresa fora do conjunto vira NULL na inserção.
+  const recipeIds = new Set(d.recipes.map((r) => r.id));
+  for (const r of d.recipes) {
+    if (r.campaignId !== campaignId) falha("recipes.campaign_id", r.campaignId);
+    if (r.empresaId && !companyIds.has(r.empresaId)) { /* vira NULL abaixo */ }
+  }
+  // production_jobs: recipe_id é FK real — job de receita ausente é
+  // descartado com warn (não há como restaurar sem a receita).
+  for (const j of d.productionJobs) {
+    if (j.campaignId !== campaignId) falha("production_jobs.campaign_id", j.campaignId);
+    if (!recipeIds.has(j.recipeId)) { /* descartado abaixo */ }
+  }
+  // F1: bookings — campaign_id deve bater; refs de conta/emprego são
+  // FKs reais resolvidas na inserção (órfão → NULL, reserva preservada).
+  for (const bk of d.bookings) {
+    if (bk.campaignId !== campaignId) falha("bookings.campaign_id", bk.campaignId);
+  }
+  // F9g-1: ride_requests — só campaign_id é validável aqui; refs são
+  // fracas resolvidas na inserção (órfãs → NULL-warn onde nullable).
+  for (const rr of d.rideRequests) {
+    if (rr.campaignId !== campaignId) falha("ride_requests.campaign_id", rr.campaignId);
+  }
+  // C-V2: emergency_calls — só campaign_id é validável; refs fracas.
+  for (const ec of d.emergencyCalls) {
+    if (ec.campaignId !== campaignId) falha("emergency_calls.campaign_id", ec.campaignId);
+  }
+  // C-J1: legal_cases — só campaign_id é validável; refs fracas.
+  for (const lc of d.legalCases) {
+    if (lc.campaignId !== campaignId) falha("legal_cases.campaign_id", lc.campaignId);
+  }
+  // C-L1+C-D1: laws/gazette_issues/gazette_entries — só campaign_id;
+  // ref_id polimórfica é fraca por contrato.
+  for (const lw of d.laws) {
+    if (lw.campaignId !== campaignId) falha("laws.campaign_id", lw.campaignId);
+  }
+  for (const gi of d.gazetteIssues) {
+    if (gi.campaignId !== campaignId) falha("gazette_issues.campaign_id", gi.campaignId);
+  }
+  for (const ge of d.gazetteEntries) {
+    if (ge.campaignId !== campaignId) falha("gazette_entries.campaign_id", ge.campaignId);
+  }
+  // C-L2: company_licenses — só campaign_id; company_id FK real
+  // validada na inserção (órfã descarta com warn).
+  for (const cl of d.companyLicenses) {
+    if (cl.campaignId !== campaignId) falha("company_licenses.campaign_id", cl.campaignId);
+  }
+  // C-B1: bank_loans — só campaign_id; arestas FK reais validadas
+  // na inserção (qualquer órfã descarta — empréstimo sem conta não
+  // pode existir).
+  for (const bl of d.bankLoans) {
+    if (bl.campaignId !== campaignId) falha("bank_loans.campaign_id", bl.campaignId);
+  }
+  // C-E1: elections — territory_id FK real validada na inserção;
+  // ballots não tem campaign_id (filha de election) — validação por
+  // aresta na inserção.
+  for (const el of d.elections) {
+    if (el.campaignId !== campaignId) falha("elections.campaign_id", el.campaignId);
+  }
+  // C-ED1: courses/enrollments/certificates — certificates e
+  // enrollments não têm campaign_id (filhas de course) — validadas
+  // por pertinência na inserção.
+  for (const cu of d.courses) {
+    if (cu.campaignId !== campaignId) falha("courses.campaign_id", cu.campaignId);
+  }
+  for (const inc of d.incidents) {
+    if (inc.campaignId !== campaignId) falha("incidents.campaign_id", inc.campaignId);
+  }
+  // I1: territory_id é FK real (cascade) — ausente = backup corrompido.
+  // Gestor orgao/company são FKs reais: referência fora do conjunto
+  // falha aqui (a linha não pode nascer órfã de gestor).
+  for (const u of d.territoryUtilities) {
+    if (u.campaignId !== campaignId) falha("territory_utilities.campaign_id", u.campaignId);
+    if (!terrIds.has(u.territoryId)) falha("territory_utilities.territory_id", u.territoryId);
+    const gestores = [u.orgaoId, u.companyId].filter((x) => x !== null).length;
+    if (gestores > 1) falha("territory_utilities.gestor_xor", u.id);
+    if (u.orgaoId && !organIds.has(u.orgaoId)) falha("territory_utilities.orgao_id", u.orgaoId);
+    if (u.companyId && !companyIds.has(u.companyId)) falha("territory_utilities.company_id", u.companyId);
+  }
   // F6 fiscal: integridade de arestas — territory_id deve existir no
   // conjunto; cobrança referencia tributo do próprio conjunto.
   const tributoIds = new Set(d.fiscalTributos.map((t) => t.id));
@@ -675,6 +843,13 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
   const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
+    !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
+    !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
+    !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
+    !d.companyLicenses.length && !d.bankLoans.length &&
+    !d.elections.length && !d.ballots.length &&
+    !d.courses.length && !d.certificates.length && !d.enrollments.length &&
+    !d.incidents.length &&
     !d.fiscalTributos.length && !d.fiscalCobrancas.length && !d.fiscalOrcamentos.length &&
     !d.fiscalCompetencias.length &&
     !d.civilRecords.length && !d.publicOrgans.length &&
@@ -719,8 +894,21 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   // NAV: lugares após territórios (territory_id FK set-null se o
   // território não veio); parent_id é ref fraca — preservado como
   // está (hierarquia histórica, ciclo já validado na escrita).
-  const placesOk = d.worldPlaces.map((p) =>
-    p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p);
+  // A1 (#286): place_type_id é FK real p/ catálogo GLOBAL place_types —
+  // órfão (dado corrompido) vira NULL com warn, mesmo padrão dos demais.
+  const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  let placesTypeOrfaos = 0;
+  const placesOk = d.worldPlaces.map((p) => {
+    let row = p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p;
+    if (row.placeTypeId != null && !placeTypeIds.has(row.placeTypeId)) {
+      row = { ...row, placeTypeId: null };
+      placesTypeOrfaos++;
+    }
+    return row;
+  });
+  if (placesTypeOrfaos) {
+    console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
+  }
   inserir(tx, worldPlaces, placesOk);
   const placeIdsOk = new Set(placesOk.map((p) => p.id));
 
@@ -759,11 +947,238 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   }
   inserir(tx, propertyRequests, pedidosOk);
 
+  // B+C (#286): recipes após companies (empresa_id FK set-null);
+  // empresa fora do conjunto restaurado vira NULL (receita pública).
+  const empIdsOk = new Set(
+    tx.select({ id: companies.id }).from(companies)
+      .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id));
+  const recipesOk = d.recipes.map((r) => ({
+    ...r,
+    empresaId: r.empresaId && empIdsOk.has(r.empresaId) ? r.empresaId : null,
+  }));
+  inserir(tx, recipes, recipesOk);
+  const recipeIdsOk = new Set(recipesOk.map((r) => r.id));
+
+  // production_jobs após recipes: job de receita ausente é descartado
+  // com warn (FK real — sem receita não há como restaurar o job).
+  // concluido_mundo_ms absoluto: relógio restaurado anterior apenas
+  // atrasa a conclusão — sem efeito colateral (contrato §riscos).
+  const jobsOk: ProductionJobRow[] = [];
+  let jobsDescartados = 0;
+  for (const j of d.productionJobs) {
+    if (!recipeIdsOk.has(j.recipeId)) { jobsDescartados++; continue; }
+    jobsOk.push(j);
+  }
+  if (jobsDescartados) {
+    console.warn(`restore: ${jobsDescartados} job(s) de produção descartados — receita ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, productionJobs, jobsOk);
+
+  // F1 (#286): bookings após properties — contas/empregos já restaurados
+  // por inserirEstado; refs órfãs viram NULL (reserva histórica
+  // preservada; recurso polimórfico é ref fraca por contrato).
+  const contaIdsOk = new Set(
+    tx.select({ id: financialAccounts.id }).from(financialAccounts)
+      .where(eq(financialAccounts.campaignId, campaignId)).all().map((r) => r.id));
+  const empregosIdsOk = new Set(
+    tx.select({ id: employments.id }).from(employments)
+      .where(eq(employments.campaignId, campaignId)).all().map((r) => r.id));
+  const bookingsOk = d.bookings.map((bk) => ({
+    ...bk,
+    contaDestinoId: bk.contaDestinoId && contaIdsOk.has(bk.contaDestinoId) ? bk.contaDestinoId : null,
+    contaPagadoraId: bk.contaPagadoraId && contaIdsOk.has(bk.contaPagadoraId) ? bk.contaPagadoraId : null,
+    atendenteId: bk.atendenteId && empregosIdsOk.has(bk.atendenteId) ? bk.atendenteId : null,
+  }));
+  inserir(tx, bookings, bookingsOk);
+
+  // F9g-1 (#411): ride_requests após bookings — places/characters/
+  // companies já restaurados; refs fracas NOT NULL preservadas
+  // (pendentes), motorista órfão vira NULL com warn.
+  const charsOk = new Set(
+    tx.select({ id: characters.id }).from(characters)
+      .where(eq(characters.campaignId, campaignId)).all().map((r) => r.id));
+  let motoristasNulos = 0;
+  const ridesOk = d.rideRequests.map((rr) => {
+    if (rr.motoristaCharacterId && !charsOk.has(rr.motoristaCharacterId)) {
+      motoristasNulos++;
+      return { ...rr, motoristaCharacterId: null };
+    }
+    return rr;
+  });
+  if (motoristasNulos) {
+    console.warn(`restore: ${motoristasNulos} corrida(s) com motorista órfão — motorista_character_id anulado (campanha ${campaignId})`);
+  }
+  inserir(tx, rideRequests, ridesOk);
+
+  // C-V2 (#411): emergency_calls após ride_requests — chamador e
+  // despachado órfãos viram NULL com warn (mesmo critério do
+  // motorista); place_id NOT NULL é ref fraca preservada.
+  let chamadoresNulos = 0, despachosNulos = 0;
+  const emergenciasOk = d.emergencyCalls.map((ec) => {
+    let out = ec;
+    if (ec.characterId && !charsOk.has(ec.characterId)) { chamadoresNulos++; out = { ...out, characterId: null }; }
+    if (ec.despachadoParaId && !charsOk.has(ec.despachadoParaId)) { despachosNulos++; out = { ...out, despachadoParaId: null, despachadoParaTipo: null }; }
+    return out;
+  });
+  if (chamadoresNulos || despachosNulos) {
+    console.warn(`restore: ${chamadoresNulos} chamado(s) sem chamador e ${despachosNulos} sem despacho — refs anuladas (campanha ${campaignId})`);
+  }
+  inserir(tx, emergencyCalls, emergenciasOk);
+
+  // C-J1 (#411): legal_cases após emergency_calls — refs NULL-able
+  // (autor/reu-character/territory) órfãs viram NULL com warn;
+  // reu_company/procedure são refs fracas preservadas (mesmo critério
+  // resource_* de bookings); título/decisão nunca se apagam.
+  let partesNulas = 0;
+  const casosOk = d.legalCases.map((lc) => {
+    const out = { ...lc };
+    let tocou = false;
+    if (out.autorCharacterId && !charsOk.has(out.autorCharacterId)) { out.autorCharacterId = null; tocou = true; }
+    if (out.reuCharacterId && !charsOk.has(out.reuCharacterId)) { out.reuCharacterId = null; tocou = true; }
+    if (out.territoryId && !terrIds.has(out.territoryId)) { out.territoryId = null; tocou = true; }
+    if (tocou) partesNulas++;
+    return out;
+  });
+  if (partesNulas) {
+    console.warn(`restore: ${partesNulas} processo(s) com refs órfãs anuladas (campanha ${campaignId})`);
+  }
+  inserir(tx, legalCases, casosOk);
+
+  // C-L1+C-D1 (#411): laws — refs fracas (territory/company/criada_por)
+  // órfãs viram NULL com warn (lei preservada; escopo perdido é
+  // degradável). gazette_entries exige issue_id (FK real) — entry
+  // órfã é descartada com warn; depois issues, depois laws.
+  const companyIdsOk = new Set(d.companyIds);
+  let escoposNulos = 0;
+  const leisOk = d.laws.map((lw) => {
+    const out = { ...lw };
+    let tocou = false;
+    if (out.territoryId && !terrIds.has(out.territoryId)) { out.territoryId = null; tocou = true; }
+    if (out.companyId && !companyIdsOk.has(out.companyId)) { out.companyId = null; tocou = true; }
+    if (tocou) escoposNulos++;
+    return out;
+  });
+  if (escoposNulos) {
+    console.warn(`restore: ${escoposNulos} lei(s) com escopo órfão anulado (campanha ${campaignId})`);
+  }
+  inserir(tx, laws, leisOk);
+  // gazette_issues antes de entries (FK issue_id).
+  inserir(tx, gazetteIssues, d.gazetteIssues);
+  const issuesOk = new Set(d.gazetteIssues.map((gi) => gi.id));
+  const entriesOk = d.gazetteEntries.filter((ge) => issuesOk.has(ge.issueId));
+  const entriesDescartadas = d.gazetteEntries.length - entriesOk.length;
+  if (entriesDescartadas) {
+    console.warn(`restore: ${entriesDescartadas} entrada(s) do diário com issue ausente — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, gazetteEntries, entriesOk);
+
+  // C-L2 (#411): company_licenses — company_id é FK real (companies
+  // restauradas por inserirEstado); licença de empresa ausente é
+  // descartada com warn (mesmo critério de properties). organ_id e
+  // procedure_id são refs fracas preservadas (app revalida na escrita).
+  const licencasOk = d.companyLicenses.filter((cl) => companyIdsOk.has(cl.companyId));
+  const licencasDescartadas = d.companyLicenses.length - licencasOk.length;
+  if (licencasDescartadas) {
+    console.warn(`restore: ${licencasDescartadas} licença(s) de empresa ausente — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, companyLicenses, licencasOk);
+
+  // C-B1 (#411): bank_loans — conta/company/character/lender são
+  // FKs reais já restauradas (financial_accounts por inserirEstado,
+  // companies/characters idem); qualquer aresta órfã descarta o
+  // empréstimo com warn (sem conta não há como amortizar).
+  const contasIds = new Set(
+    tx.select({ id: financialAccounts.id }).from(financialAccounts)
+      .where(eq(financialAccounts.campaignId, campaignId)).all().map((r) => r.id));
+  const emprestimosOk = d.bankLoans.filter((bl) =>
+    contasIds.has(bl.contaId) &&
+    (bl.companyId === null || companyIdsOk.has(bl.companyId)) &&
+    (bl.characterId === null || charsPresentes.has(bl.characterId)) &&
+    (bl.lenderCompanyId === null || companyIdsOk.has(bl.lenderCompanyId)));
+  const emprestimosDescartados = d.bankLoans.length - emprestimosOk.length;
+  if (emprestimosDescartados) {
+    console.warn(`restore: ${emprestimosDescartados} empréstimo(s) com arestas órfãs — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, bankLoans, emprestimosOk);
+
+  // C-E1 (#411): elections — territory_id FK real (territories já
+  // restaurados); eleição de território ausente descarta com warn.
+  // ballots depois (FK election + 2× character reais): voto órfão
+  // de qualquer aresta descarta — sigilo preservado (nunca completa).
+  const eleicoesOk = d.elections.filter((el) => terrIds.has(el.territoryId));
+  const eleicoesDescartadas = d.elections.length - eleicoesOk.length;
+  if (eleicoesDescartadas) {
+    console.warn(`restore: ${eleicoesDescartadas} eleição(ões) de território ausente — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, elections, eleicoesOk);
+  const eleicoesIds = new Set(eleicoesOk.map((el) => el.id));
+  const votosOk = d.ballots.filter((bl) =>
+    eleicoesIds.has(bl.electionId) &&
+    charsPresentes.has(bl.voterCharacterId) &&
+    charsPresentes.has(bl.candidateCharacterId));
+  const votosDescartados = d.ballots.length - votosOk.length;
+  if (votosDescartados) {
+    console.warn(`restore: ${votosDescartados} voto(s) com arestas órfãs — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, ballots, votosOk);
+
+  // C-ED1 (#411): courses — world_place_id é FK real com SET NULL;
+  // lugar ausente no estado restaurado vira NULL (curso segue
+  // global) em vez de descartar. certificates/enrollments exigem
+  // course+character reais — órfã descarta com warn.
+  const cursosOk: CourseRow[] = d.courses.map((cu) =>
+    cu.worldPlaceId && !placeIdsOk.has(cu.worldPlaceId) ? { ...cu, worldPlaceId: null } : cu);
+  const cursosDescartados = d.courses.filter((cu) => cu.worldPlaceId && !placeIdsOk.has(cu.worldPlaceId)).length;
+  if (cursosDescartados) {
+    console.warn(`restore: ${cursosDescartados} curso(s) com world_place ausente — place_id anulado (campanha ${campaignId})`);
+  }
+  inserir(tx, courses, cursosOk);
+  const cursoIds = new Set(cursosOk.map((cu) => cu.id));
+  const certsOk = d.certificates.filter((ce) =>
+    cursoIds.has(ce.courseId) && charsPresentes.has(ce.characterId));
+  const certsDescartados = d.certificates.length - certsOk.length;
+  if (certsDescartados) {
+    console.warn(`restore: ${certsDescartados} certificado(s) com arestas órfãs — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, certificates, certsOk);
+  const certIdsOk = new Set(certsOk.map((ce) => ce.id));
+  const matsOk = d.enrollments.filter((en) =>
+    cursoIds.has(en.courseId) && charsPresentes.has(en.characterId) &&
+    (en.certificateId === null || certIdsOk.has(en.certificateId)));
+  const matsDescartados = d.enrollments.length - matsOk.length;
+  if (matsDescartados) {
+    console.warn(`restore: ${matsDescartados} matrícula(s) com arestas órfãs — descartadas (campanha ${campaignId})`);
+  }
+  inserir(tx, enrollments, matsOk);
+
+  // C-S1 (#411): incidents — place_id é NOT NULL com ref fraca:
+  // place ausente no estado restaurado → incidente pendente não
+  // restaurado (mesmo critério place_id de emergency_calls).
+  // character_id/despachado/procedure NULL-able viram NULL com warn.
+  const incsOk: IncidentRow[] = [];
+  let incsDescartados = 0;
+  for (const inc of d.incidents) {
+    if (!placeIdsOk.has(inc.placeId)) { incsDescartados++; continue; }
+    incsOk.push({
+      ...inc,
+      characterId: inc.characterId && !charsPresentes.has(inc.characterId) ? null : inc.characterId,
+      despachadoParaId: inc.despachadoParaId && !charsPresentes.has(inc.despachadoParaId) ? null : inc.despachadoParaId,
+    });
+  }
+  if (incsDescartados) {
+    console.warn(`restore: ${incsDescartados} incidente(s) de segurança com place ausente — descartados (campanha ${campaignId})`);
+  }
+  inserir(tx, incidents, incsOk);
+
   // Órgãos: sede (territoryId) ausente vira NULL.
   const organsOk = d.publicOrgans.map((o) =>
     o.territoryId && !terrIds.has(o.territoryId) ? { ...o, territoryId: null } : o);
   inserir(tx, publicOrgans, organsOk);
   const organIds = new Set(organsOk.map((o) => o.id));
+
+  // I1: territory_utilities após órgãos/territórios/empresas — gestor
+  // XOR já validado na captura; territory órfão não chega aqui (falha).
+  inserir(tx, territoryUtilities, d.territoryUtilities);
 
   // Civil: sem personagem restaurado o documento não existe — descarte
   // explícito com contagem (mesmo padrão perfis/patrocínios).
@@ -1011,12 +1426,28 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, payrollSettlements, dados.payrollSettlements);
   inserir(tx, payrollObligations, dados.payrollObligations);
   inserir(tx, companyManagers, dados.companyManagers);
+  // D1 (#286): locações referenciam vehicles+companies+characters —
+  // depois dos três pais.
+  inserir(tx, vehicleRentals, dados.vehicleRentals ?? []);
   // F6c (#411): openings antes de applications (FK opening_id); ambas
   // depois de companies/characters/memberships.
   inserir(tx, jobOpenings, dados.jobOpenings);
   inserir(tx, jobApplications, dados.jobApplications);
-  // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas
-  inserir(tx, shops, dados.shops);
+  // lojas antes de financialAccounts/moneyTransactions: shop_id é FK delas.
+  // A1 (#286): place_type_id órfão → NULL com warn (catálogo global).
+  const placeTypeIdsGlobal = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  let shopsTypeOrfaos = 0;
+  const shopsOk = (dados.shops ?? []).map((s) => {
+    if (s.placeTypeId != null && !placeTypeIdsGlobal.has(s.placeTypeId)) {
+      shopsTypeOrfaos++;
+      return { ...s, placeTypeId: null };
+    }
+    return s;
+  });
+  if (shopsTypeOrfaos) {
+    console.warn(`restore: ${shopsTypeOrfaos} loja(s) com place_type_id órfão anulado`);
+  }
+  inserir(tx, shops, shopsOk);
   inserir(tx, shopManagers, dados.shopManagers);
   inserir(tx, shopOffers, dados.shopOffers);
   inserir(tx, financialAccounts, dados.financialAccounts);
@@ -1114,6 +1545,32 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // operação) — domínio civil preservado, limpos antes dos pais.
     limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
     limpar(properties, eq(properties.campaignId, campaignId));
+    // B+C: production_jobs (FK recipe) antes de recipes; recipes
+    // referencia companies — sai antes delas também (companies é
+    // limpa adiante nesta tx).
+    limpar(productionJobs, eq(productionJobs.campaignId, campaignId));
+    limpar(recipes, eq(recipes.campaignId, campaignId));
+    // F1: reservas — filhas de financial_accounts/employments.
+    limpar(bookings, eq(bookings.campaignId, campaignId));
+    limpar(rideRequests, eq(rideRequests.campaignId, campaignId));
+    limpar(emergencyCalls, eq(emergencyCalls.campaignId, campaignId));
+    limpar(legalCases, eq(legalCases.campaignId, campaignId));
+    // C-L1+C-D1: entries (filha de issues) antes de issues; laws
+    // sem filhos civis — sai junto.
+    limpar(gazetteEntries, eq(gazetteEntries.campaignId, campaignId));
+    limpar(gazetteIssues, eq(gazetteIssues.campaignId, campaignId));
+    limpar(laws, eq(laws.campaignId, campaignId));
+    limpar(companyLicenses, eq(companyLicenses.campaignId, campaignId));
+    limpar(bankLoans, eq(bankLoans.campaignId, campaignId));
+    // C-E1: ballots (filha de elections, sem campaign_id) antes de elections.
+    limpar(ballots, sql`${ballots.electionId} in (select id from elections where campaign_id = ${campaignId})`);
+    limpar(elections, eq(elections.campaignId, campaignId));
+    limpar(enrollments, sql`${enrollments.courseId} in (select id from courses where campaign_id = ${campaignId})`);
+    limpar(certificates, sql`${certificates.courseId} in (select id from courses where campaign_id = ${campaignId})`);
+    limpar(courses, eq(courses.campaignId, campaignId));
+    limpar(incidents, eq(incidents.campaignId, campaignId));
+    // I1: filhas de territories/public_organs/companies — saem antes.
+    limpar(territoryUtilities, eq(territoryUtilities.campaignId, campaignId));
     // F6c: applications (filha de openings/companies/characters) antes
     // dos pais; openings antes de companies.
     limpar(jobApplications, eq(jobApplications.campaignId, campaignId));
@@ -1125,6 +1582,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // F6b: filhas de companies/memberships/characters antes dos pais.
     limpar(employments, eq(employments.campaignId, campaignId));
     limpar(companyManagers, eq(companyManagers.campaignId, campaignId));
+    // D1: vehicle_rentals referencia vehicles+companies+characters —
+    // filha antes dos três pais.
+    limpar(vehicleRentals, eq(vehicleRentals.campaignId, campaignId));
     // companies depois das filhas que a referenciam (shops.companyId,
     // financial_accounts/money_transactions.companyId — F6a).
     limpar(companies, eq(companies.campaignId, campaignId));

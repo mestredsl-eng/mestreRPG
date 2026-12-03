@@ -10,6 +10,8 @@ import InternetDiegetica from "./internet/InternetDiegetica";
 import { criarAdaptadorInternetApi } from "./internet/adaptador-api";
 import { AbaBotao, aoTeclarAbas } from "./internet/abas";
 import type { ConexaoRealtime } from "./internet/tipos";
+import PatrocinioDiegetico from "../PatrocinioDiegetico";
+import { ambienteParaLugar } from "../ambientes";
 
 interface Props {
   characterId: string;
@@ -256,6 +258,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         <div role="tabpanel" id="painel-internet-lojas" aria-labelledby="aba-lojas">
         {!lojaSel && (
         <>
+          <PatrocinioDiegetico />
           {souMestre && (
             <div className="cartao cartao-campanha">
               <div className="linha-entre">
@@ -277,24 +280,40 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
             <p className="meta">Nenhuma loja registrada nesta campanha.</p>
           ) : (
             <ul className="lista-lojas">
-              {lojas.map((l) => (
-                <li key={l.id} className="cartao cartao-campanha">
-                  <div className="linha-entre">
-                    <div>
-                      <strong>{l.name}</strong>
-                      {l.category && <span className="meta"> · {l.category}</span>}
-                      {l.location && <span className="meta"> · {l.location}</span>}
+              {lojas.map((l) => {
+                const ambiente = ambienteParaLugar([l.category ?? "", l.name], l.id);
+                return (
+                  <li key={l.id} className="cartao cartao-campanha">
+                    <div className="linha-entre">
+                      <div className="loja-cabecalho">
+                        {ambiente && (
+                          <img
+                            className="loja-miniatura"
+                            src={ambiente.imagem}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            decoding="async"
+                            onError={(event) => { event.currentTarget.style.display = "none"; }}
+                          />
+                        )}
+                        <div className="loja-info">
+                          <strong>{l.name}</strong>
+                          {l.category && <span className="meta"> · {l.category}</span>}
+                          {l.location && <span className="meta"> · {l.location}</span>}
+                        </div>
+                      </div>
+                      <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
                     </div>
-                    <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
-                  </div>
-                  {l.description && <p className="meta">{l.description}</p>}
-                  <p className="meta">{l.ofertas.filter((o) => o.isActive).length} ofertas publicadas</p>
-                  <div className="linha">
-                    <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
-                    {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
-                  </div>
-                </li>
-              ))}
+                    {l.description && <p className="meta">{l.description}</p>}
+                    <p className="meta">{l.ofertas.filter((o) => o.isActive).length} ofertas publicadas</p>
+                    <div className="linha">
+                      <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
+                      {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </>

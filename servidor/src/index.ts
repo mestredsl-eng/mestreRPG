@@ -47,6 +47,19 @@ import { procedimentosRouter } from "./routes/procedimentos.js";
 import { navRouter } from "./routes/nav.js";
 import { fiscalRouter } from "./routes/fiscal.js";
 import { propertiesRouter } from "./routes/properties.js";
+import { bookingsRouter } from "./routes/bookings.js";
+import { corridasRouter } from "./routes/corridas.js";
+import { emergenciaRouter } from "./routes/emergencia.js";
+import { processosRouter } from "./routes/justica.js";
+import { leisRouter, diarioRouter } from "./routes/legislacao.js";
+import { licencasRouter } from "./routes/licencas.js";
+import { emprestimosRouter } from "./routes/bancos.js";
+import { eleicoesRouter } from "./routes/eleicoes.js";
+import { educacaoRouter } from "./routes/educacao.js";
+import { segurancaRouter } from "./routes/seguranca.js";
+import { recipesRouter, productionJobsRouter } from "./routes/production.js";
+import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
+import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -175,6 +188,37 @@ app.use("/api/campaigns/:campaignId/fiscal", fiscalRouter);
 // P2 civil (#411, GO 7333984114): imóveis — registro, titularidade,
 // locação — migration 0073
 app.use("/api/campaigns/:campaignId/properties", propertiesRouter);
+app.use("/api/campaigns/:campaignId/bookings", bookingsRouter);
+app.use("/api/campaigns/:campaignId/corridas", corridasRouter);
+// C-V2 (#411): chamados de emergência — despacho NPC + resolução por ticks
+app.use("/api/campaigns/:campaignId/emergencias", emergenciaRouter);
+// C-J1 (#411): processos judiciais — audiência via booking, sentença NaTx
+app.use("/api/campaigns/:campaignId/processos", processosRouter);
+// C-L1+C-D1 (#411): legislação vigente + diário oficial imutável
+app.use("/api/campaigns/:campaignId/leis", leisRouter);
+app.use("/api/campaigns/:campaignId/diario", diarioRouter);
+// C-L2 (#411): licenciamento empresa↔órgão — registro + diário
+app.use("/api/campaigns/:campaignId/licencas", licencasRouter);
+// C-B1 (#411): empréstimos — banco app_banco, amortização no relógio
+app.use("/api/campaigns/:campaignId/emprestimos", emprestimosRouter);
+// C-E1 (#411): eleições — voto secreto, apuração no relógio + diário
+app.use("/api/campaigns/:campaignId/eleicoes", eleicoesRouter);
+// C-ED1 (#411): educação — cursos, matrículas, certificados
+app.use("/api/campaigns/:campaignId/educacao", educacaoRouter);
+// C-S1 (#411): incidentes de segurança — despacho guarda + resolução
+app.use("/api/campaigns/:campaignId/seguranca", segurancaRouter);
+// B+C (#286): produção unificada — receitas + jobs temporais
+app.use("/api/campaigns/:campaignId/recipes", recipesRouter);
+app.use("/api/campaigns/:campaignId/production-jobs", productionJobsRouter);
+// D1 (#286, contrato TG 07:14): veículos comerciais — dono
+// polimórfico, abastecimento, venda, manutenção, estacionamento,
+// locação — migration 0080
+app.use("/api/campaigns/:campaignId/vehicles", vehiclesRouter);
+app.use("/api/campaigns/:campaignId/vehicle-rentals", vehicleRentalsRouter);
+// A1 (#286, contrato TG 7336686931): catálogo tipado de lugares —
+// seed global place_types; leitura autenticada + fallback por campanha
+app.use("/api/place-types", placeTypesRouter);
+app.use("/api/campaigns/:campaignId/place-types", placeTypesCampanhaRouter(["mestre", "jogador", "espectador"]));
 app.use("/api/campaigns/:campaignId/inventario", catalogoRouter);
 app.use("/api/campaigns/:campaignId/sessoes", sessoesRouter);
 app.use("/api/campaigns/:campaignId/anotacoes", anotacoesRouter);

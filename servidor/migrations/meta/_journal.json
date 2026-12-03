@@ -509,8 +509,113 @@
     {
       "idx": 74,
       "version": "6",
-      "when": 1796189847678,
-      "tag": "0074_release_113_publica_news",
+      "when": 1796197964002,
+      "tag": "0074_e1_compra_empresa",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1796223172517,
+      "tag": "0075_286_a1_place_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1796227215093,
+      "tag": "0076_286_j1_atendente",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1796230107225,
+      "tag": "0077_286_i1_utilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "6",
+      "when": 1796234733270,
+      "tag": "0078_286_f1_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1796237864048,
+      "tag": "0079_286_bc_producao",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "6",
+      "when": 1796240717338,
+      "tag": "0080_286_d1_vehicles",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1796243612831,
+      "tag": "0081_411_f9g_corridas",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1796253388341,
+      "tag": "0082_411_cv2_emergencia",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "6",
+      "when": 1796254475943,
+      "tag": "0083_411_cj1_justica",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "6",
+      "when": 1796255500626,
+      "tag": "0084_411_cl1d1_estado",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "6",
+      "when": 1796256454445,
+      "tag": "0085_411_cl2_licencas",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "6",
+      "when": 1796256934138,
+      "tag": "0086_411_cb1_bancos",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "6",
+      "when": 1796257798929,
+      "tag": "0087_411_ce1_eleicoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "6",
+      "when": 1796258603112,
+      "tag": "0088_411_ced1_educacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "6",
+      "when": 1796259551381,
+      "tag": "0089_411_cs1_seguranca",
       "breakpoints": true
     }
   ]

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8a1adfdd-5e11-47b9-8574-37e9d5a47042",
-  "prevId": "32e1a203-1577-4133-96c1-6ae34327b861",
+  "id": "b867e422-2e5a-4cbe-915d-5b354a4c9ba5",
+  "prevId": "8a1adfdd-5e11-47b9-8574-37e9d5a47042",
   "tables": {
     "admin_principal": {
       "name": "admin_principal",
@@ -11143,7 +11143,14 @@
           "name": "buyer_character_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "buyer_company_id": {
+          "name": "buyer_company_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "items": {
@@ -11224,6 +11231,13 @@
             "buyer_character_id"
           ],
           "isUnique": false
+        },
+        "shop_orders_buyer_company_idx": {
+          "name": "shop_orders_buyer_company_idx",
+          "columns": [
+            "buyer_company_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -11265,11 +11279,29 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "shop_orders_buyer_company_id_companies_id_fk": {
+          "name": "shop_orders_buyer_company_id_companies_id_fk",
+          "tableFrom": "shop_orders",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "buyer_company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "shop_order_buyer_xor": {
+          "name": "shop_order_buyer_xor",
+          "value": "(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1"
+        }
+      }
     },
     "shops": {
       "name": "shops",

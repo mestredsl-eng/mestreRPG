@@ -11,6 +11,18 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
+import { materializarBookingsNaTx } from "../lib/bookings.js";
+import { materializarCorridasNaTx } from "../lib/corridas.js";
+import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
+import { materializarLicencasNaTx } from "../lib/licencas.js";
+import { materializarEmprestimosNaTx } from "../lib/bancos.js";
+import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
+import { materializarCursosNaTx } from "../lib/educacao.js";
+import { materializarIncidentesNaTx } from "../lib/seguranca.js";
+import { materializarProductionNaTx } from "../lib/production.js";
+import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
+import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 
 const db = getDb();
@@ -256,6 +268,70 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // (employment_id,period_index); replay não avança o relógio e a
       // geração é idempotente, então roda incondicionalmente.
       gerarObrigacoesFolhaNaTx(tx, cid, null);
+      // B+C (#286): produção — fila→producao e producao→concluido
+      // materializam NA MESMA TX do avanço; outputs entregues uma
+      // única vez (transição de status é o gate idempotente).
+      materializarProductionNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
+        registrarEventoCivil(tx, e));
+      // F1 (#286): status temporal de reservas — expirada/em_curso
+      // materializados no MESMO avanço (idempotente, nunca leitura).
+      materializarBookingsNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // F9g-1 (#411): corridas — expirada por aceite vencido e
+      // no_show por janela de embarque; no_show_passageiro tenta a
+      // tarifa integral fail-soft (cobranca_pendente se sem saldo).
+      materializarCorridasNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, ride }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "ride_request" as never,
+          entidadeId: ride.id, antes: null,
+          depois: {
+            status: ride.status,
+            passageiroCharacterId: ride.passageiroCharacterId,
+            motoristaCharacterId: ride.motoristaCharacterId,
+            origemPlaceId: ride.origemPlaceId,
+            destinoPlaceId: ride.destinoPlaceId,
+          },
+        }));
+      // C-V2 (#411): emergências — despacho de NPC livre e resolução
+      // após N ticks (settings.regras.emergencia_tempo_resolucao,
+      // default 3); rateio de custo fail-soft nunca aborta o avanço.
+      materializarEmergenciasNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, call }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "emergency_call" as never,
+          entidadeId: call.id, antes: null,
+          depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
+        }));
+      // C-L2 (#411): licenças aprovadas com validade vencida →
+      // 'vencida' (derivado, sem evento — V1 não bloqueia operação).
+      materializarLicencasNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // C-B1 (#411): parcelas de empréstimos vencidas — débito
+      // mutuário/crédito banco; inadimplência → 'vencido' + evento
+      // civil RESTRITO (domínio privado).
+      materializarEmprestimosNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, loan }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "bank_loan" as never,
+          entidadeId: loan.id, antes: null,
+          depois: { status: loan.status, pagoCents: loan.pagoCents, parcelas: loan.parcelas },
+        }));
+      // C-E1 (#411): eleições — convocatoria→votacao e apuração em
+      // fim_mundo_ms (evento + diário emitidos dentro da lib, mesma tx).
+      materializarEleicoesNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      materializarCursosNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+      // C-S1 (#411): incidentes — despacho de NPC guarda e resolução
+      // após N ticks (settings.regras.seguranca_tempo_resolucao,
+      // default 3); rateio fail-soft nunca aborta o avanço.
+      materializarIncidentesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), ({ acao, incidente }) =>
+        registrarEventoCivil(tx, {
+          campaignId: cid, acao: acao as never, entidade: "security_incident" as never,
+          entidadeId: incidente.id, antes: null,
+          depois: { status: incidente.status, tipo: incidente.tipo, gravidade: incidente.gravidade, placeId: incidente.placeId },
+        }));
+      // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
+      // idempotente por requestId determinístico; sem tributo
+      // configurado simplesmente não gera (valor nunca hardcoded).
+      gerarCobrancasUtilidadesNaTx(tx, cid);
+      // E1 (#286): validade de estoque de lojas no mesmo avanço —
+      // idempotente via data.perdido_em_mundo_ms.
+      varrerValidadesLojasNaTx(tx, cid);
       return res;
     });
   } catch (e) {
