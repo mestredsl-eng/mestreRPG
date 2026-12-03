@@ -880,6 +880,7 @@ const publicacaoCriarSchema = z.object({
   corpo: z.string().max(50_000).optional(),
   shopOfferId: z.string().min(1).optional(),
   precoVendaCents: z.number().int().positive().optional(),
+  quantidadeAnunciada: z.number().int().positive().optional(),
   formato: z.enum(["texto", "markdown-subset"]).optional(),
   // W8: declaração de visibilidade é OBRIGATÓRIA já na criação.
   visibilidade: z.enum(["campanha", "contatos"]),
@@ -934,6 +935,52 @@ const denunciaSchema = z.object({
   denunciaGrave: z.boolean().optional(),
 }).strict();
 
+async function validarOfertaDoAnuncio(
+  cid: string,
+  userId: string,
+  membershipId: string | null,
+  ehMestre: boolean,
+  shopOfferId: string,
+  precoVendaCents: number,
+  quantidadeAnunciada: number,
+) {
+  const [oferta] = await db.select().from(shopOffers)
+    .where(and(eq(shopOffers.id, shopOfferId), eq(shopOffers.campaignId, cid)))
+    .limit(1);
+  if (!oferta || !oferta.isActive || oferta.stockQty == null || oferta.stockQty < 1) {
+    return { erro: "anuncio_item_sem_estoque" as const };
+  }
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, oferta.shopId), eq(shops.campaignId, cid)))
+    .limit(1);
+  if (!loja) return { erro: "anuncio_loja_indisponivel" as const };
+
+  // Jogador anuncia apenas itens da loja que administra. Mestre pode
+  // atuar administrativamente, inclusive sem conta diegética.
+  if (!ehMestre) {
+    if (!membershipId) return { erro: "anuncio_sem_permissao_loja" as const };
+    const [gestor] = await db.select({ id: shopManagers.id }).from(shopManagers)
+      .where(and(
+        eq(shopManagers.shopId, loja.id),
+        eq(shopManagers.campaignId, cid),
+        eq(shopManagers.membershipId, membershipId),
+      )).limit(1);
+    if (!gestor) return { erro: "anuncio_sem_permissao_loja" as const };
+  }
+
+  if (oferta.priceCents < 1 || precoVendaCents < oferta.priceCents) {
+    return { erro: "anuncio_preco_abaixo_valor_base" as const };
+  }
+  if (!Number.isSafeInteger(quantidadeAnunciada) || quantidadeAnunciada < 1
+    || quantidadeAnunciada > oferta.stockQty) {
+    return { erro: "anuncio_quantidade_acima_estoque" as const };
+  }
+  if (ofertaVencidaEmMundo(oferta.data, mundoAgoraCampanha(cid))) {
+    return { erro: "anuncio_item_expirado" as const };
+  }
+  return { oferta, loja };
+}
+
 async function publicacaoPorId(cid: string, id: string) {
   const [p] = await db.select().from(internetPublicacoes)
     .where(and(eq(internetPublicacoes.id, id), eq(internetPublicacoes.campaignId, cid)))
@@ -967,8 +1014,39 @@ internetEscritaRouter.post("/publicacoes", requirePapel("mestre", "jogador"), as
   const body = publicacaoCriarSchema.safeParse(req.body);
   if (!body.success) { erroHttp(res, 400, "Dados inválidos", { detalhes: body.error.issues }); return; }
   const d = body.data;
-  const formato = d.formato ?? "markdown-subset";
-  const invalido = formato === "markdown-subset" ? formatoInvalido(d.corpo) : null;
+  const ehAnuncioVenda = d.tipo === "anuncio";
+  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
+  // anúncio de venda sempre aponta para uma oferta real da própria
+  // campanha; nome/descrição nunca são recebidos do cliente.
+  const resolucao = await resolverContaCriacaoOpcional(req, cid, d.contaId);
+  if (resolucao.falha) { erroHttp(res, resolucao.falha.status, resolucao.falha.erro, { detalhes: resolucao.falha.detalhes }); return; }
+  const auth = resolucao.auth;
+  if (!auth && !ehMestre) { erroHttp(res, 403, "internet_sem_conta_ou_elegibilidade"); return; }
+
+  let ofertaAnuncio: typeof shopOffers.$inferSelect | null = null;
+  let referenciaAnuncio: string | null = null;
+  let tituloFinal = d.titulo ?? "";
+  let corpoFinal = d.corpo ?? "";
+  if (ehAnuncioVenda) {
+    const validacao = await validarOfertaDoAnuncio(
+      cid, req.usuario!.id, auth?.membership.id ?? null, ehMestre,
+      d.shopOfferId!, d.precoVendaCents!, d.quantidadeAnunciada!,
+    );
+    if ("erro" in validacao) { erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 400, validacao.erro); return; }
+    ofertaAnuncio = validacao.oferta;
+    tituloFinal = ofertaAnuncio.name;
+    corpoFinal = ofertaAnuncio.description ?? "";
+    referenciaAnuncio = criarRefAnuncioEstoque({
+      shopOfferId: ofertaAnuncio.id,
+      precoVendaCents: d.precoVendaCents!,
+      quantidadeAnunciada: d.quantidadeAnunciada!,
+    });
+  } else if (!auth && !ehMestre) {
+    erroHttp(res, 403, "internet_sem_conta_ou_elegibilidade"); return;
+  }
+
+  const formato = d.formato ?? (ehAnuncioVenda ? "texto" : "markdown-subset");
+  const invalido = formato === "markdown-subset" ? formatoInvalido(corpoFinal) : null;
   if (invalido) { erroHttp(res, 400, "formato_invalido", { motivo: invalido }); return; }
   const autorModo = d.autorModo ?? "identificado";
   // DP-6: anonimato só existe em anuncio|classificado — nos demais
@@ -984,14 +1062,7 @@ internetEscritaRouter.post("/publicacoes", requirePapel("mestre", "jogador"), as
     erroHttp(res, 400, "expiresAt_apenas_anuncio_ou_classificado"); return;
   }
 
-  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
-  // Personagem primeiro: se o requisitante tem conta elegível, publica
-  // como titular dela (mesmo sendo mestre — decide C é sobre o papel
-  // mestre SEM personagem, não bypass de conta).
-  const resolucao = await resolverContaCriacaoOpcional(req, cid, d.contaId);
-  if (resolucao.falha) { erroHttp(res, resolucao.falha.status, resolucao.falha.erro, { detalhes: resolucao.falha.detalhes }); return; }
-  const auth = resolucao.auth;
-  if (!auth && !ehMestre) { erroHttp(res, 403, "internet_sem_conta_ou_elegibilidade"); return; }
+  // Notícia de jogador continua exigindo a profissão de jornalista.
   if (auth && d.tipo === "noticia" && !ehMestre
     && !(await ehJornalistaD8(cid, auth.conta.characterId))) {
     erroHttp(res, 403, "profissao_jornalista_obrigatoria"); return;
@@ -1006,10 +1077,11 @@ internetEscritaRouter.post("/publicacoes", requirePapel("mestre", "jogador"), as
   await db.transaction((tx) => {
     if (auth && !titularNaTx(tx, auth.conta.id, req.usuario!.id, cid)) { falhaTitular = true; return; }
     tx.insert(internetPublicacoes).values({
-      id, campaignId: cid, tipo: d.tipo, titulo: d.titulo, corpo: d.corpo,
+      id, campaignId: cid, tipo: d.tipo, titulo: tituloFinal, corpo: corpoFinal,
       formato, status, visibilidade: d.visibilidade,
       autorModo, pseudoNome: autorModo === "pseudonimo" ? d.pseudoNome! : null,
       autorContaId: auth?.conta.id ?? null, origem: "usuario",
+      fonteRef: referenciaAnuncio,
       publicadoEm: null,
       expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
       createdAt: agora, updatedAt: agora,
