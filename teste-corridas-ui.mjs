@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, ativarMundoVivo, comDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, comDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("corridas-ui");
@@ -29,11 +29,21 @@ async function login(page, username, password) {
   await page.getByText("Servidor online").waitFor({ timeout: 15000 });
 }
 
-async function abrirUber(page) {
+async function abrirUber(page, nomePersonagem) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(CAMPANHA, { exact: true }).first().click();
-  await page.getByRole("tab", { name: "Uber", exact: true }).click();
+  t("Uber não aparece no menu geral da campanha", await page.getByRole("tab", { name: "Uber", exact: true }).count() === 0);
+  await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+  const linha = page.locator("tr.clicavel", { hasText: nomePersonagem }).first();
+  await linha.waitFor({ timeout: 15000 });
+  await linha.click();
+  await page.getByRole("group", { name: "Módulos do personagem" })
+    .getByRole("button", { name: "Internet", exact: true }).click();
+  const internet = page.locator("section[aria-label='Internet']");
+  await internet.getByRole("button", { name: "Aplicativos", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir aplicativo Uber", exact: true }).click();
   await page.getByRole("heading", { name: "Uber da campanha", exact: true }).waitFor({ timeout: 15000 });
+  t("Uber é aberto pelo celular do personagem", await page.getByRole("heading", { name: "Uber da campanha", exact: true }).isVisible());
 }
 
 try {
@@ -49,9 +59,39 @@ try {
   const { campId, cookieMestre, jogadores } = c;
   await ativarMundoVivo(BASE, cookieMestre, campId);
 
+  // Gate da Internet diegética: Computador + celular físico canônico.
+  // O Uber só é alcançado pelo módulo de Internet/celular do personagem.
+  {
+    const db = abrirDb(BANCO);
+    const rs = db.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
+    const agora = Date.now();
+    const ins = db.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?, '{}',?,?)");
+    ins.run(crypto.randomUUID(), rs.id, "pericia", "computador", "Computador", null, null, agora, agora);
+    ins.run(crypto.randomUUID(), rs.id, "item", "celular_descartavel", "Celular descartável", null, null, agora, agora);
+    const ver = db.prepare("select id, structure from sheet_versions order by created_at desc limit 1").get();
+    const est = JSON.parse(ver.structure);
+    est.secoes[0].campos.push({
+      id: "comp", label: "Computador", tipo: "inteiro",
+      regra: { kind: "pericia", key: "computador" },
+    });
+    db.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(est), ver.id);
+    db.close();
+  }
+
   // Personagens e contas financeiras (dados do cenário descartável).
-  const passageiro = c.novoPersonagem(jogadores.passageiro.membershipId, "Passageiro Uber UI");
-  const motorista = c.novoPersonagem(jogadores.motorista.membershipId, "Motorista Uber UI");
+  const passageiro = c.novoPersonagem(jogadores.passageiro.membershipId, "Passageiro Uber UI", { comp: 1 });
+  const motorista = c.novoPersonagem(jogadores.motorista.membershipId, "Motorista Uber UI", { comp: 1 });
+  const personagemMestre = c.novoPersonagem(c.membMestre, "Mestre Uber UI", { comp: 1 });
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const insItem = db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)");
+    for (const characterId of [passageiro, motorista, personagemMestre]) {
+      insItem.run(crypto.randomUUID(), characterId, "Celular", 1, null, "equipamento", "bolso", "novo", 0.2,
+        JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
+    }
+    db.close();
+  }
   const contaP = await req(BASE, "POST", `/characters/${passageiro}/financeiro/contas`, {
     cookie: jogadores.passageiro.cookie,
     body: { type: "especie", name: "Carteira Passageiro", balanceReais: 500 },
@@ -95,7 +135,7 @@ try {
   const pageM = await ctxM.newPage();
   vigiar(pageM, "mestre");
   await login(pageM, "mestre_teste", "senha-forte-123");
-  await abrirUber(pageM);
+  await abrirUber(pageM, "Mestre Uber UI");
   await pageM.getByRole("heading", { name: "Configuração da plataforma", exact: true }).waitFor();
   await pageM.getByLabel("Nome da plataforma").fill("Uber de Homologação");
   await pageM.getByLabel("Nome da conta").fill("Operação Uber UI");
@@ -109,7 +149,7 @@ try {
   const pageP = await ctxP.newPage();
   vigiar(pageP, "passageiro");
   await login(pageP, "passageiro_ui", "senha-jogador-123");
-  await abrirUber(pageP);
+  await abrirUber(pageP, "Passageiro Uber UI");
   await pageP.getByLabel("Personagem passageiro").selectOption(passageiro);
   await pageP.getByLabel("Local de partida").selectOption(origemId);
   await pageP.getByLabel("Destino").selectOption(destinoId);
@@ -124,7 +164,7 @@ try {
   const pageD = await ctxD.newPage();
   vigiar(pageD, "motorista");
   await login(pageD, "motorista_ui", "senha-jogador-123");
-  await abrirUber(pageD);
+  await abrirUber(pageD, "Motorista Uber UI");
   await pageD.getByRole("tab", { name: "Motorista", exact: true }).click();
   await pageD.getByLabel("Personagem motorista").selectOption(motorista);
   await pageD.getByRole("button", { name: "Ficar online para corridas", exact: true }).click();
