@@ -276,7 +276,7 @@ export const api = {
 
   // Relógio lógico de mundo (#411, spec TG 7279270130) — somente mestre
   obterRelogio: (id: string) =>
-    requisicao<{ mundoAgora: number; acumuladoMs: number; vivo: boolean; revisaoPendente?: number }>(`/campaigns/${id}/relogio`),
+    requisicao<{ mundoAgora: number; acumuladoMs: number; vivo: boolean; revisaoPendente?: number; fase?: "diurno" | "noturno" }>(`/campaigns/${id}/relogio`),
   avancarRelogio: (id: string, dados: { tipo: "proximo_dia" | "periodo"; periodo?: { horas?: number; dias?: number }; comandoId: string }) =>
     requisicao<{ ok?: boolean; mundoAntes: number; mundoDepois: number; duracaoMs: number; replay?: boolean }>(`/campaigns/${id}/relogio/avancar`, { method: "POST", body: JSON.stringify(dados) }),
 

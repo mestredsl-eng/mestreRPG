@@ -36,7 +36,25 @@ import type { Tx } from "./titularidade.js";
 const db = getDb();
 
 export const DIA_MUNDO_MS = 24 * 60 * 60 * 1000;
+export const HORA_MUNDO_MS = 60 * 60 * 1000;
 export const TETO_AVANCO_MS = 30 * DIA_MUNDO_MS;
+
+/** CONTRATO FASE-TEMPO (TG #522): fase dia/noite canônica do mundo.
+ *  `horaMundo` = hora 0–23 do ciclo de 24h de mundo (hora 0 = 00:00).
+ *  Noite = 20:00–06:00 (horas {20..23,0..5}); Dia = 06:00–20:00.
+ *  Fonte única — UI e regras de espécie consomem esta função; nunca
+ *  derivar fase por Date.now() nem offset paralelo. */
+export function horaMundo(mundoAgora: number): number {
+  const ms = ((mundoAgora % DIA_MUNDO_MS) + DIA_MUNDO_MS) % DIA_MUNDO_MS;
+  return Math.floor(ms / HORA_MUNDO_MS);
+}
+
+export type FaseTemporalMundo = "diurno" | "noturno";
+
+export function faseTemporalMundo(mundoAgora: number): FaseTemporalMundo {
+  const h = horaMundo(mundoAgora);
+  return h >= 6 && h < 20 ? "diurno" : "noturno";
+}
 
 /** Predicado SQL de mandato de mundo VIGENTE em org_members (F5b-B
  *  #411, adendo TG relógio `7298478019`): NULL/NULL = sem recorte
