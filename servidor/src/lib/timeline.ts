@@ -272,6 +272,11 @@ export function classificarEventoCivil(e: {
     const publica = e.acao === "combate.encontro" || e.acao === "combate.encerrado" || e.acao === "combate.iniciativa";
     return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
+  // N1 (#286, contrato TG 7390226907): nível de detalhe do habitante
+  // NPC é decisão interna do mestre — npc.* fail-closed 'restrita'.
+  if (e.acao.startsWith("npc.")) {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).

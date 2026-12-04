@@ -74,6 +74,10 @@ export type AcaoEventoCivil =
   // J1 (#286): pedido de balcão atendido por funcionário NPC —
   // observável publicamente (quem atendeu é fato do estabelecimento).
   | "comercio.pedido_atendido_npc"
+  // N1 (#286, contrato TG 7390226907): transição de nível de
+  // detalhamento do habitante NPC — decisão interna do mestre,
+  // classificador fail-closed mantém 'restrita'.
+  | "npc.detalhe"
   // F9g-1 (#411, contrato TG 7357831709 §eventos): ciclo da corrida é
   // fato público do mundo — DEPOIS sanitizado na rota (sem tarifa,
   // comissão ou contas; valores só em audit_logs).
@@ -143,7 +147,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter" | "npc_character";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

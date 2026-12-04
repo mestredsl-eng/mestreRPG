@@ -574,6 +574,10 @@ export async function commitarLote(
             }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
             continue;
           }
+          // N1 (#286, contrato TG 7390226907): habitante de lote nasce
+          // no nível 'comum' — a ficha gerada permanece no data, mas a
+          // projeção fail-closed só a expõe em 'atuante'.
+          dados.nivel_detalhe = "comum";
           dados.__npc = {
             origem: "lote", loteId: lote.id, indice: item.indice,
             perfil: lote.perfil, perfilVersion: lote.perfilVersion,
