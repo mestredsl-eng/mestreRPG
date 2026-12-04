@@ -160,31 +160,34 @@ try {
   ok("S12f. round-trip persiste os 640 itens", livrosPersistidosV3.every((x) => x.status === 200) && totalPersistidoV3 === 640, "total=" + totalPersistidoV3);
 
   
-  // ---------- Suplemento XIII — consumo, higiene e objetos de referência ----------
+  // ---------- Suplemento XIII — consumo e objetos de referência ----------
   const envS13 = JSON.parse(readFileSync(new URL("./acervo/suplementos/13-consumo-higiene-objetos-referencia.v1.json", import.meta.url), "utf8"));
   const itensS13 = envS13.livros?.[0]?.itens ?? [];
   r = await apiM("POST", "/api/biblioteca/importar/previa", envS13);
   const previaS13 = r.json?.livros?.[0];
-  ok("S13. prévia aceita 15 itens", r.status === 200 && r.json?.totalLivros === 1 && previaS13?.resumo?.itensNovos === 15, "status=" + r.status);
+  ok("S13. prévia aceita 14 itens", r.status === 200 && r.json?.totalLivros === 1 && previaS13?.resumo?.itensNovos === 14, "status=" + r.status);
   r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS13, decisoes: { decisoes: [] } });
   const idS13 = r.json?.resultados?.[0]?.bookId; livrosTeste.push(idS13);
   const livroS13 = idS13 ? await apiM("GET", "/api/biblioteca/livros/" + idS13) : { status: 0, json: null };
-  ok("S13a. round-trip do suplemento XIII preserva 15 itens", r.status === 200 && livroS13.status === 200 && livroS13.json?.itens?.length === 15);
+  ok("S13a. round-trip do suplemento XIII preserva 14 itens", r.status === 200 && livroS13.status === 200 && livroS13.json?.itens?.length === 14);
   ok("S13b. chaves únicas e categoria/subcategoria sincronizadas",
-    new Set(itensS13.map(i => i.kind + ":" + i.key)).size === 15 &&
+    new Set(itensS13.map(i => i.kind + ":" + i.key)).size === 14 &&
     itensS13.every(i => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  const livroXV3Base = pacoteV3.livros.find(livro => livro.titulo === "Suplemento X — Vida Cotidiana, Moradia e Infraestrutura");
+  ok("S13c.1. a escova de dentes preexistente não é duplicada",
+    livroXV3Base?.itens.some(i => i.key === "escova_dentes") && !itensS13.some(i => /escova dental/i.test(i.name)));
   ok("S13c. categorias de comer e beber reconhecíveis",
     itensS13.filter(i => ["sanduiche_pronto_individual","fruta_fresca_unidade","barra_cereal_individual","biscoito_pacote_individual"].includes(i.key)).every(i => i.category === "Alimentos") &&
     itensS13.filter(i => ["agua_mineral_garrafa_500ml","agua_mineral_garrafa_1500ml","suco_caixinha_200ml","refrigerante_lata_350ml","bebida_isotonica_500ml"].includes(i.key)).every(i => i.category === "Bebidas"));
 
-  // ---------- Pacote completo v4 — 13 livros / 655 itens ----------
+  // ---------- Pacote completo v4 — 13 livros / 654 itens ----------
   const pacoteV4 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v4.json", import.meta.url), "utf8"));
   const somaItensV4 = pacoteV4.livros.reduce((n, livro) => n + livro.itens.length, 0);
   const chavesV4 = pacoteV4.livros.flatMap(livro => livro.itens.map(i => i.kind + ":" + i.key));
   const livroIIV4 = pacoteV4.livros.find(livro => livro.titulo === "Suplemento II — Medicina, Investigação e Sobrevivência");
   const livroXV4 = pacoteV4.livros.find(livro => livro.titulo === "Suplemento X — Vida Cotidiana, Moradia e Infraestrutura");
-  ok("S13d. pacote v4 tem 13 livros, 655 itens e chaves únicas",
-    pacoteV4.livros.length === 13 && somaItensV4 === 655 && new Set(chavesV4).size === 655);
+  ok("S13d. pacote v4 tem 13 livros, 654 itens e chaves únicas",
+    pacoteV4.livros.length === 13 && somaItensV4 === 654 && new Set(chavesV4).size === 654);
   ok("S13e. pacote v4 replica o suplemento XIII isolado",
     JSON.stringify(pacoteV4.livros.find(livro => livro.titulo === envS13.livros[0].titulo)?.itens) === JSON.stringify(itensS13));
   ok("S13f. ração, galão de água e leite estão classificados para consumo",
@@ -199,7 +202,7 @@ try {
   ok("S13h. importação processa os treze livros", r.status === 200 && resultadosV4.length === 13, "status=" + r.status);
   const livrosPersistidosV4 = await Promise.all(resultadosV4.map(x => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
   const totalPersistidoV4 = livrosPersistidosV4.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
-  ok("S13i. round-trip persiste 655 itens", livrosPersistidosV4.every(x => x.status === 200) && totalPersistidoV4 === 655, "total=" + totalPersistidoV4);
+  ok("S13i. round-trip persiste 654 itens", livrosPersistidosV4.every(x => x.status === 200) && totalPersistidoV4 === 654, "total=" + totalPersistidoV4);
 
 
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });
