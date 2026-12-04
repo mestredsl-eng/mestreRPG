@@ -119,13 +119,19 @@ export const configRegrasSchema = z.object({
       grupoPericiasB: z.array(z.string().min(1).max(80)).max(20).default(["tecnologia"]),
       dispositivoChaves: z.array(z.string().min(1).max(80)).max(30).default([
         "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+        "telefone_rugged", "smartphone_basico_de_uso_diario", "smartphone_intermediario",
+        "smartphone_avancado", "celular_basico_com_teclado_fisico",
       ]),
       dispositivoTemplateIds: z.array(z.string().min(1).max(80)).max(30).default([]),
     })
     .default({
       grupoPericiasA: ["computador"],
       grupoPericiasB: ["tecnologia"],
-      dispositivoChaves: ["notebook", "notebook_campo", "celular_descartavel", "celular_reforcado"],
+      dispositivoChaves: [
+        "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+        "telefone_rugged", "smartphone_basico_de_uso_diario", "smartphone_intermediario",
+        "smartphone_avancado", "celular_basico_com_teclado_fisico",
+      ],
       dispositivoTemplateIds: [],
     }),
   // Mesa em tempo real (Etapa 7)
