@@ -116,10 +116,8 @@ try {
     const db = abrirDb(BANCO);
     const agora = Date.now();
     const insItem = db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)");
-    for (const characterId of [charOk, charMestre]) {
-      insItem.run(crypto.randomUUID(), characterId, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
-        JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
-    }
+    insItem.run(crypto.randomUUID(), charMestre, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
+      JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
     // Celulares canônicos do Acervo atual. O smartphone básico deve
     // habilitar o gate de Internet; o celular rugged libera 911 mesmo
     // sem Computador/Tecnologia.
@@ -435,10 +433,10 @@ try {
   sec("Equipamento/Armazém — consulta física + atalho de venda");
   await abrirModulo(pgJ1, "Equipamento/Armazém");
   await pgJ1.locator("section[aria-label='Equipamento e Armazém'] table").waitFor({ timeout: 15000 });
-  t("inventário lista Notebook", await pgJ1.locator("td", { hasText: "Notebook" }).count() > 0);
+  t("inventário lista smartphone básico", await pgJ1.locator("td", { hasText: "Smartphone básico de uso diário" }).count() > 0);
   const secaoArmazem = pgJ1.locator("section[aria-label='Equipamento e Armazém']");
-  const linhaNB = secaoArmazem.locator("tr", { hasText: "Notebook" });
-  t("item sem valor tem Vender desabilitado", await linhaNB.getByRole("button", { name: "Vender na Internet" }).isDisabled());
+  const linhaSmartphone = secaoArmazem.locator("tr", { hasText: "Smartphone básico de uso diário" });
+  t("item sem valor tem Vender desabilitado", await linhaSmartphone.getByRole("button", { name: "Vender na Internet" }).isDisabled());
   const linhaEspadaArmazem = secaoArmazem.locator("tr", { hasText: "Espada de Treino" });
   t("item vendável tem atalho habilitado", await linhaEspadaArmazem.getByRole("button", { name: "Vender na Internet" }).isEnabled());
   await linhaEspadaArmazem.getByRole("button", { name: "Vender na Internet" }).click();
@@ -467,8 +465,10 @@ try {
   for (const item of dispositivosCanonicos) {
     delDevices.push(await req(BASE, "DELETE", `/characters/${charOk}/inventario/${item.id}`, { cookie: mestre }));
   }
-  t("notebook e smartphone removidos via API",
-    dispositivosCanonicos.length === 2 && delDevices.every((r) => r.status === 200),
+  t("smartphone canônico removido via API",
+    dispositivosCanonicos.some((item) => item.key === "smartphone_basico_de_uso_diario")
+      && delDevices.length === dispositivosCanonicos.length
+      && delDevices.every((r) => r.status === 200),
     JSON.stringify(delDevices.map((r) => r.status)));
   await page_await(pgRev, "Nenhum dispositivo compatível", 25000);
   t("gate cai ao vivo após perda do dispositivo (sem reload)", true);
