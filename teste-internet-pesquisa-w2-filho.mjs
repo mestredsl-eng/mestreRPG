@@ -44,13 +44,15 @@ try {
   {
     const db = abrirDb(BANCO); const agora = Date.now();
     const rs = db.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
-    for (const [kind, key, name] of [["pericia", "computador", "Computador"], ["item", "notebook", "Notebook"]])
+    for (const [kind, key, name] of [["pericia", "computador", "Computador"], ["item", "notebook", "Notebook"], ["profissao", "jornalista", "Jornalista"]])
       db.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,'{}',?,?)")
         .run(crypto.randomUUID(), rs.id, kind, key, name, null, null, agora, agora);
     const ver = db.prepare("select id, structure from sheet_versions order by created_at desc limit 1").get();
     const est = JSON.parse(ver.structure);
     if (!est.secoes[0].campos.some((x) => x.id === "comp")) {
-      est.secoes[0].campos.push({ id: "comp", label: "Computador", tipo: "inteiro", regra: { kind: "pericia", key: "computador" } });
+      est.secoes[0].campos.push(
+        { id: "comp", label: "Computador", tipo: "inteiro", regra: { kind: "pericia", key: "computador" } },
+        { id: "prof", label: "Profissão", tipo: "selecao_unica", regraKind: "profissao" });
       db.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(est), ver.id);
     }
     db.close();
@@ -74,6 +76,21 @@ try {
     await apiI(campId, J2, "POST", "/contacts", { contaId: acc1 });
   }
 
+  // Realinhamento #504: tipo=anuncio exige oferta real — nome/descrição
+  // derivados de shop_offers (o conteúdo pesquisável vem da oferta).
+  const ofertaW2Anunc = (() => {
+    const id = crypto.randomUUID(); const shopId = crypto.randomUUID(); const agora = Date.now();
+    comDb((db) => {
+      db.prepare("insert into shops (id,campaign_id,name,category,location,description,is_open,place_type_id,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,1,NULL,NULL,'{}',?,?)")
+        .run(shopId, campId, "Loja W2", "mercadoria", null, null, agora, agora);
+      db.prepare("insert into shop_managers (id,shop_id,campaign_id,membership_id,role,created_at) values (?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), shopId, campId, C.jogadores.j2.membershipId, "gestor", agora);
+      db.prepare("insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,NULL,?,?,?,?,?,1,'{}',?,?)")
+        .run(id, shopId, campId, "W2ANUNC Vendo artefato", "Descrição W2ANUNCdetalhe.", 100, "BRL", 10, agora, agora);
+    });
+    return id;
+  })();
+
   sec("S. Seed de conteúdo pesquisável");
   const site = await apiI(campId, J1, "POST", "/sites", { slug: "w2-site-heroi", nome: "W2SITE Portal do Herói", descricao: "site de teste w2" });
   const siteOk = site.status === 200 || site.status === 201;
@@ -92,7 +109,10 @@ try {
   const pubNot = await apiI(campId, J1, "POST", "/publicacoes", { tipo: "noticia", titulo: "W2NOT Falha no sistema", corpo: "Detalhes W2NOTsegredo.", visibilidade: "campanha" });
   pubNotId = pubNot.json?.publicacao?.id ?? pubNot.json?.id;
   if (pubNotId) await apiI(campId, J1, "PATCH", `/publicacoes/${pubNotId}`, { status: "publicado", expectedVersion: pubNot.json?.publicacao?.version ?? pubNot.json?.version ?? 1 });
-  const pubAn = await apiI(campId, J2, "POST", "/publicacoes", { tipo: "anuncio", titulo: "W2ANUNC Vendo artefato", corpo: "Descrição W2ANUNCdetalhe.", visibilidade: "campanha", autorModo: "anonimo" });
+  const pubAn = await apiI(campId, J2, "POST", "/publicacoes", {
+    tipo: "anuncio", visibilidade: "campanha", autorModo: "anonimo",
+    shopOfferId: ofertaW2Anunc, precoVendaCents: 100, quantidadeAnunciada: 1,
+  });
   pubAnId = pubAn.json?.publicacao?.id ?? pubAn.json?.id;
   if (pubAnId) await apiI(campId, J2, "PATCH", `/publicacoes/${pubAnId}`, { status: "publicado", expectedVersion: pubAn.json?.publicacao?.version ?? pubAn.json?.version ?? 1 });
   const pubCls = await apiI(campId, J2, "POST", "/publicacoes", { tipo: "classificado", titulo: "W2CLS Alugo porão", corpo: "Localização W2CLSdetalhe.", visibilidade: "campanha" });
@@ -137,7 +157,11 @@ try {
 
   sec("W2. SEARCH-09 — estado reflete remoção");
   if (pubAnId) {
-    await apiI(campId, J2, "PATCH", `/publicacoes/${pubAnId}`, { status: "removido", expectedVersion: 2 });
+    // 'removido' é estado de moderação — nunca patchável pelo autor.
+    // O caminho real é denúncia grave (DP-3): motivo='ilegal' →
+    // denuncia_grave=1 → auto-remoção na mesma tx.
+    const rDen = await apiI(campId, J1, "POST", `/publicacoes/${pubAnId}/denunciar`, { motivo: "ilegal" });
+    t("SEARCH-09 setup: denúncia grave aceita", rDen.status === 201 || rDen.status === 200, `status=${rDen.status}`);
     const rDepois = await req(BASE, "GET", BUSCA(campId, "W2ANUNCdetalhe"), { cookie: J2 });
     t("SEARCH-09: anúncio removido some da busca ativa", !(rDepois.status === 200 && JSON.stringify(rDepois.json).includes("W2ANUNC Vendo")), `status=${rDepois.status}`);
   } else t("SEARCH-09", "skip", "anúncio não criado");

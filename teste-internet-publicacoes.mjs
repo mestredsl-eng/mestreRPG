@@ -601,8 +601,36 @@ try {
 
   // ---------- K. W6/W7/W8 — anúncios/classificados (D9/D11/DP-1/DP-6) ----------
   sec("K. Anúncios/classificados — tipos, anonimato, expiração, contatar");
-  const criarAnuncioK = async (cookie, dados) => {
-    const r = await API("POST", "/publicacoes", cookie, { tipo: "anuncio", visibilidade: "campanha", ...dados });
+  // Realinhamento #504: tipo=anuncio exige oferta real de shop_offers —
+  // título/descrição são derivados da oferta (nunca do cliente). As
+  // assertions de feed que buscam "ANUNC_K_*" usam o nome da oferta.
+  const ofertasK = (() => {
+    const db = abrirDb(BANCO);
+    const shopId = crypto.randomUUID(); const agora = Date.now();
+    db.prepare("insert into shops (id,campaign_id,name,category,location,description,is_open,place_type_id,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,1,NULL,NULL,'{}',?,?)")
+      .run(shopId, campId, "Loja K", "mercadoria", null, null, agora, agora);
+    db.prepare("insert into shop_managers (id,shop_id,campaign_id,membership_id,role,created_at) values (?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), shopId, campId, j1.membershipId, "gestor", agora);
+    const oferta = (nome) => {
+      const id = crypto.randomUUID();
+      db.prepare("insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,NULL,?,?,?,?,?,1,'{}',?,?)")
+        .run(id, shopId, campId, nome, `Descrição de ${nome}`, 100, "BRL", 10, agora, agora);
+      return id;
+    };
+    const ids = {
+      vendo: oferta("ANUNC_K_Vendo"), anon: oferta("ANON_K_Gato"),
+      exp: oferta("ANUNC_K_EXP"), fut: oferta("ANUNC_K_FUT"),
+      perm: oferta("ANUNC_K_PERM"), cont: oferta("ANUNC_K_CONT"),
+    };
+    db.close();
+    return ids;
+  })();
+  const criarAnuncioK = async (cookie, dados, ofertaId) => {
+    const r = await API("POST", "/publicacoes", cookie, {
+      tipo: "anuncio", visibilidade: "campanha",
+      shopOfferId: ofertaId, precoVendaCents: 100, quantidadeAnunciada: 1,
+      ...dados,
+    });
     return { status: r.status, json: r.json, id: r.json?.publicacao?.id, version: r.json?.publicacao?.version ?? 1 };
   };
   const pubK = async (id) => {
@@ -612,14 +640,14 @@ try {
   };
   let idAnK = null, idAnonK = null, idExpK = null;
   {
-    const rAn = await criarAnuncioK(j1.cookie, { titulo: "ANUNC_K_Vendo", corpo: "aro 26" });
+    const rAn = await criarAnuncioK(j1.cookie, {}, ofertasK.vendo);
     t("K1 anuncio criado", rAn.status === 201, `status=${rAn.status}`);
     idAnK = rAn.id;
     const rCl = await API("POST", "/publicacoes", j1.cookie, { tipo: "classificado", titulo: "ALUGO_K", corpo: "quarto", visibilidade: "campanha" });
     t("K1b classificado criado", rCl.status === 201, `status=${rCl.status}`);
     const idClK = rCl.json?.publicacao?.id;
     const vClK = rCl.json?.publicacao?.version ?? 1;
-    const rAnon = await criarAnuncioK(j1.cookie, { titulo: "ANON_K_Gato", corpo: "siamês perdido", autorModo: "anonimo" });
+    const rAnon = await criarAnuncioK(j1.cookie, { autorModo: "anonimo" }, ofertasK.anon);
     t("K2 anuncio anonimo aceito", rAnon.status === 201, `status=${rAnon.status}`);
     idAnonK = rAnon.id;
     const rAnonNot = await API("POST", "/publicacoes", j1.cookie, { tipo: "noticia", titulo: "x", corpo: "y", visibilidade: "campanha", autorModo: "anonimo" });
@@ -627,11 +655,11 @@ try {
     const rAnonPerfil = await API("POST", "/publicacoes", j1.cookie, { tipo: "post_perfil", titulo: "x", corpo: "y", visibilidade: "campanha", autorModo: "anonimo" });
     t("K2c DP-6: post_perfil anonimo → 400", rAnonPerfil.status === 400, `status=${rAnonPerfil.status}`);
     // expiração derivada
-    const rExp = await criarAnuncioK(j1.cookie, { titulo: "ANUNC_K_EXP", corpo: "vence", expiresAt: new Date(Date.now() - 1000).toISOString() });
+    const rExp = await criarAnuncioK(j1.cookie, { expiresAt: new Date(Date.now() - 1000).toISOString() }, ofertasK.exp);
     t("K3 expiresAt passado aceito na criação", rExp.status === 201, `status=${rExp.status}`);
     idExpK = rExp.id;
-    const rFut = await criarAnuncioK(j1.cookie, { titulo: "ANUNC_K_FUT", corpo: "vigente", expiresAt: new Date(Date.now() + 3600e3).toISOString() });
-    const rSem = await criarAnuncioK(j1.cookie, { titulo: "ANUNC_K_PERM", corpo: "permanente" });
+    const rFut = await criarAnuncioK(j1.cookie, { expiresAt: new Date(Date.now() + 3600e3).toISOString() }, ofertasK.fut);
+    const rSem = await criarAnuncioK(j1.cookie, {}, ofertasK.perm);
     const aPublicar = [
       [rAn.id, rAn.version], [idClK, vClK], [rAnon.id, rAnon.version],
       [rExp.id, rExp.version], [rFut.id, rFut.version], [rSem.id, rSem.version],
@@ -690,7 +718,10 @@ try {
   {
     // INTERMEDIÁRIO #398: /contatar deve respeitar visibilidade='contatos'
     // (mesmo gate do /denunciar) — sem aresta aceita → 404, sem oráculo.
-    const rCt = await API("POST", "/publicacoes", j1.cookie, { tipo: "anuncio", titulo: "ANUNC_K_CONT", corpo: "só contatos", visibilidade: "contatos" });
+    const rCt = await API("POST", "/publicacoes", j1.cookie, {
+      tipo: "anuncio", visibilidade: "contatos",
+      shopOfferId: ofertasK.cont, precoVendaCents: 100, quantidadeAnunciada: 1,
+    });
     t("K12 anuncio visibilidade=contatos criado", rCt.status === 201, `status=${rCt.status}`);
     const idCtK = rCt.json?.publicacao?.id;
     if (idCtK) {

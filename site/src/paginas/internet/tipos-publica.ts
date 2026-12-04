@@ -57,6 +57,29 @@ export type AutorPublicacao =
   | { modo: "anonimo" }
   | null;
 
+export interface AnuncioProdutoPublico {
+  shopOfferId: string;
+  nome: string;
+  descricao: string | null;
+  precoBaseCents: number;
+  precoVendaCents: number;
+  moeda: string;
+  quantidadeAnunciada: number;
+  quantidadeDisponivel: number;
+  disponivel: boolean;
+}
+
+export interface OfertaEstoqueAnuncio {
+  shopOfferId: string;
+  shopId: string;
+  nomeLoja: string;
+  nome: string;
+  descricao: string | null;
+  precoBaseCents: number;
+  moeda: string;
+  estoqueDisponivel: number;
+}
+
 export interface PublicacaoResumo {
   id: string;
   tipo: TipoPublicacao;
@@ -67,6 +90,7 @@ export interface PublicacaoResumo {
   publicadoEm: string | null;
   expiresAt?: string | null;
   atualizadoEm: string;
+  anuncioProduto?: AnuncioProdutoPublico | null;
 }
 
 export interface PublicacaoDetalhe {
@@ -95,6 +119,7 @@ export interface PublicacaoDetalhe {
   /** D9: o leitor pode iniciar o fluxo Contatar (anúncio/classificado
    *  vigente, sem bloqueio). Anônimo ⇒ sempre false. */
   podeContatar?: boolean;
+  anuncioProduto?: AnuncioProdutoPublico | null;
   criadoEm: string;
   atualizadoEm: string;
   // Só presentes para autor/mestre (prévia privilegiada)
@@ -117,12 +142,16 @@ export interface MinhaPublicacao {
   version: number;
   criadoEm: string;
   atualizadoEm: string;
+  anuncioProduto?: AnuncioProdutoPublico | null;
 }
 
 export interface PublicacaoNova {
   tipo: TipoPublicacao;
-  titulo: string;
-  corpo: string;
+  titulo?: string;
+  corpo?: string;
+  shopOfferId?: string;
+  precoVendaCents?: number;
+  quantidadeAnunciada?: number;
   visibilidade: VisibilidadePublicacao;
   autorModo?: "identificado" | "pseudonimo" | "anonimo";
   pseudoNome?: string;

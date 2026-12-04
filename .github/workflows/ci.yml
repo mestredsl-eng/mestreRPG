@@ -291,6 +291,8 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
+      - name: Anúncios de venda vinculados ao estoque real
+        run: node teste-anuncio-produto-estoque.mjs
       - name: Suítes 1.1.0 — comércio sem navegador
         shell: bash
         run: |
