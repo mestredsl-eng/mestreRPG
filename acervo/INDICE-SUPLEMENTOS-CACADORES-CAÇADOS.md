@@ -4,7 +4,7 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 
 ## Pacote completo
 
-- [pacote-completo-cacadores-cacados.v4.json](./pacote-completo-cacadores-cacados.v4.json) — **um único arquivo com os treze livros e 655 itens**, incluindo o complemento da v1.1.4.
+- [pacote-completo-cacadores-cacados.v4.json](./pacote-completo-cacadores-cacados.v4.json) — **um único arquivo com os treze livros e 654 itens**, incluindo o complemento da v1.1.4.
 - [pacote-completo-cacadores-cacados.v3.json](./pacote-completo-cacadores-cacados.v3.json) — versão anterior preservada (12 livros / 640 itens).
 - [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v2.json) — versão anterior preservada (11 livros / 490 itens).
 - [Pasta de suplementos](./suplementos/) — JSONs individuais para baixar, revisar e evoluir separadamente.
@@ -28,11 +28,11 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 | X | Vida Cotidiana, Moradia e Infraestrutura | 100 |
 | XI | Documentos, Registros e Processos Públicos | 100 |
 | XII | Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário | 150 |
-| XIII | Consumo, Higiene e Objetos de Referência | 15 |
-| **Total** | **13 livros** | **655** |
+| XIII | Consumo e Objetos de Referência | 14 |
+| **Total** | **13 livros** | **654** |
 
 - [Suplemento XI — Documentos, Registros e Processos Públicos](./suplementos/11-documentos-registros-processos-publicos.v1.json) — 100 documentos e registros de referência, em 10 categorias.
-- [Suplemento XIII — Consumo, Higiene e Objetos de Referência](./suplementos/13-consumo-higiene-objetos-referencia.v1.json) — 15 itens novos e correções para as necessidades.
+- [Suplemento XIII — Consumo e Objetos de Referência](./suplementos/13-consumo-higiene-objetos-referencia.v1.json) — 14 itens novos e correções para as necessidades.
 - [Fontes de referência para documentos e serviços públicos](./REFERENCIAS-DOCUMENTOS-REGISTROS-PUBLICOS-2026.md) — páginas oficiais consultadas para nomear e contextualizar os tipos documentais.
 
 ## Dados econômicos e físicos — revisão de novembro de 2026
@@ -73,7 +73,7 @@ Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dado
 
 - **Classificação para consumo:** `Alimentos` é a categoria reconhecida para comer; `Bebidas` é a categoria reconhecida para beber. A subcategoria em `definition` acompanha a categoria.
 - **Correções:** `kit_alimentacao` (“Ração de campo”) passa de `Sobrevivência` para `Alimentos`; `agua_galao_20l` e `leite_uht_1l` passam de `Alimentos e abastecimento` para `Bebidas`. Os registros foram corrigidos sem duplicação.
-- **Higiene:** sabonete, papel higiênico, creme dental e fraldas já existiam; o Suplemento XIII acrescenta apenas a escova dental ausente.
+- **Higiene:** sabonete, papel higiênico, creme dental e fraldas já existiam; a escova de dentes já existia no Suplemento X e não foi duplicada.
 - **Objetos de campanha:** água benta, crucifixo, estaca, munição de prata e caixão pessoal são referências materiais. Efeitos continuam nas regras aprovadas; o suplemento não cria dano, imunidade, morte ou ressurreição.
 - **Animais:** espécie, porte e HP máximo permanecem no cadastro/sistema de animais e personagens, não como item de inventário.
 - Os pacotes v1, v2 e v3 permanecem preservados; v4 é aditivo.
