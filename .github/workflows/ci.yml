@@ -508,6 +508,8 @@ jobs:
         run: npx playwright install chromium
       - name: Verificar inicialização do Chromium
         run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
+      - name: Regressão responsiva do cabeçalho (#509)
+        run: node teste-shell-overflow-509.mjs
       - name: Suítes obrigatórias v1.0.8 — Navegador
         shell: bash
         run: |
