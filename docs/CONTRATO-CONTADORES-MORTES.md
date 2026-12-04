@@ -1,5 +1,7 @@
 # Contrato funcional — contadores de mortes por personagem
 
+**Versão-alvo: 1.1.4 — NPCs habitantes.**
+
 **Status:** decisões de produto encerradas após a sequência de 36 quizzes. Este documento é a especificação de referência para auditoria, implementação e homologação. Não há novos quizzes pendentes.
 
 ## 1. Objetivo
@@ -139,8 +141,8 @@ Além dos testes unitários e de domínio, cobrir integração/API, autorizaçã
 
 ### TÉCNICO GERAL — governança
 
-- Encaixar a entrega na matriz de releases ativa e declarar a versão-alvo antes da PR de código.
-- Não interromper nem retargetear as PRs em andamento sem necessidade técnica comprovada.
+- **Versão-alvo definida: 1.1.4 — NPCs habitantes**, alinhada ao roadmap #286. A entrega trata a morte e os registros de personagens jogadores e NPCs pelo mesmo fluxo; por isso deve integrar a fatia que introduz/povoa os NPCs habitantes, sem separar a contagem dos personagens de jogadores.
+- Implementar após auditar o ciclo atual de morte e suas dependências, sem interromper nem retargetear as PRs em andamento.
 - Exigir branch, proprietário, SHA, CI e evidências de homologação.
 - Considerar a entrega pronta somente quando os critérios de aceite estiverem comprovados no SHA exato.
 
@@ -158,6 +160,6 @@ Se alguma dessas fontes ainda não existir, apresentar a menor extensão compat�
 
 ## 8. Governança e prioridade
 
-Este contrato consolida decisões de produto do Dono. Ele não define sozinho a versão de lançamento nem autoriza alterar a prioridade das frentes já em execução. O Técnico Geral deve definir o encaixe na matriz ativa, preservando os gates em andamento. Não abrir Issue nova apenas para duplicar este contrato; usar a trilha de execução e as PRs previstas pela governança atual.
+Este contrato consolida decisões de produto do Dono e define **1.1.4 — NPCs habitantes** como versão-alvo. O Técnico Geral deve refletir esse enquadramento na matriz de releases, preservando os gates e as frentes em andamento. A definição da versão-alvo não autoriza alterar prioridades da 1.1.3 em execução, integrar código em `main` antes da homologação nem declarar a release pronta sem os critérios de aceite. Não abrir Issue nova apenas para duplicar este contrato; usar a trilha de execução e as PRs previstas pela governança atual.
 
-Referência de contexto arquitetural: [#286 — roadmap do Mundo Vivo](https://github.com/mestredsl-eng/mestreRPG/issues/286).
+Referência de contexto arquitetural: [#286 — roadmap do Mundo Vivo](https://github.com/mestredsl-eng/mestreRPG/issues/286), que reserva a 1.1.4 para NPCs habitantes.
