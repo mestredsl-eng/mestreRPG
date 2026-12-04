@@ -22,6 +22,9 @@ import { carregarRegras, configRegrasSchema, avaliarPrerequisitosAquisicao, dado
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
+import {
+  NecessidadeErro, necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
+} from "../lib/necessidades.js";
 
 const db = getDb();
 export const patrimonioRouter = Router({ mergeParams: true });
@@ -2057,4 +2060,43 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
   });
   emitir(a.personagem);
   res.json({ ok: true, saldo: txOriginal ? deCentavos(novoSaldo, casas) : null, semMovimentacao: !txOriginal || undefined });
+});
+
+// ---------- NEC-F1 (#286, contrato TG 7390227384): necessidades ----------
+// GET  /api/characters/:id/necessidades — medidores projetados
+//      (decaimento pendente aplicado em leitura, nunca escrito).
+// POST /api/characters/:id/necessidades/satisfazer — {tipo, itemId?,
+//      placeId?, requestId}; titular/mestre (N7 futuro); idempotente.
+
+const satisfazerSchema = z.object({
+  tipo: z.enum(["comer", "beber", "sanitario"]),
+  itemId: z.string().trim().min(1).max(80).optional(),
+  placeId: z.string().trim().min(1).max(80).optional(),
+  requestId: z.string().trim().min(1).max(120),
+}).strict();
+
+patrimonioRouter.get("/necessidades", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  const proj = necessidadesProjetadasNaTx(db, a.personagem.campaignId, a.personagem);
+  res.json(proj);
+});
+
+patrimonioRouter.post("/necessidades/satisfazer", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  // Titular do personagem ou mestre (rotina-autônoma N7 entra aqui
+  // quando existir — mesma validação, sem chamada extra).
+  if (!a.ehDono && !a.ehMestre) { res.status(403).json({ erro: "Sem permissão para satisfazer necessidades deste personagem" }); return; }
+  const body = satisfazerSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  try {
+    const r = await db.transaction((tx) => satisfazerNecessidadeNaTx(tx, a.personagem.campaignId, a.personagem, {
+      tipo: body.data.tipo, itemId: body.data.itemId, placeId: body.data.placeId,
+      requestId: body.data.requestId, actorId: req.usuario!.id,
+    }));
+    emitir(a.personagem);
+    res.json({ ok: true, replay: r.replay, medidores: r.medidores, consumido: r.consumido });
+  } catch (e) {
+    if (e instanceof NecessidadeErro) { res.status(e.status).json({ erro: e.codigo }); return; }
+    throw e;
+  }
 });

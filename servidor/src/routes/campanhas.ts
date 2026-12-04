@@ -11,6 +11,7 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
+import { materializarNecessidadesNaTx } from "../lib/necessidades.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
@@ -362,6 +363,12 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: prisao.id, antes: null,
           depois: { status: prisao.status, characterId: prisao.characterId, unidadePlaceId: prisao.unidadePlaceId },
         }));
+      // NEC-F1 (#286, contrato TG 7390227384): decaimento de
+      // necessidades fisiológicas no MESMO avanço — âncora por
+      // personagem, congela sem mundo ativo, colapso = evento civil
+      // nunca kill. Idempotente por âncora.
+      materializarNecessidadesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
+        registrarEventoCivil(tx, e));
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —
       // idempotente via data.perdido_em_mundo_ms.

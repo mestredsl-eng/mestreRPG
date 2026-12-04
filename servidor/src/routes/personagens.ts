@@ -7,6 +7,7 @@ import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -300,6 +301,10 @@ async function personagemPublico(
         // Contadores existem mesmo sem ficha carregável — derivam das
         // ocorrências, não da estrutura do template.
         contadoresMortes: contadoresMortesDoPersonagem(db, p.campaignId, p.id),
+        // NEC-F1: necessidades são dado do titular/mestre — nunca de
+        // terceiros (mesmo sem ficha carregável a projeção resolve
+        // inelegível de forma fail-closed).
+        necessidades: (ehDono || ehMestre) ? necessidadesProjetadasNaTx(db, p.campaignId, p) : undefined,
       },
       ficha: null,
     };
@@ -334,6 +339,9 @@ async function personagemPublico(
       // Contadores de mortes H/MH/V/L (contrato CONTADORES-MORTES):
       // derivados das ocorrências — sempre presentes, nunca editáveis.
       contadoresMortes: contadoresMortesDoPersonagem(db, p.campaignId, p.id),
+      // NEC-F1 (#286): medidores fisiológicos — somente titular/mestre
+      // (contrato §4: "dado do próprio titular/mestre").
+      necessidades: (ehDono || ehMestre) ? necessidadesProjetadasNaTx(db, p.campaignId, p) : undefined,
       arquivadoDe: p.status === "arquivado" ? (metaArquivamento(p.data)?.statusAnterior ?? null) : null,
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,

@@ -78,6 +78,10 @@ export type AcaoEventoCivil =
   // detalhamento do habitante NPC — decisão interna do mestre,
   // classificador fail-closed mantém 'restrita'.
   | "npc.detalhe"
+  // NEC-F1 (#286, contrato TG 7390227384): colapso fisiológico é
+  // consequência narrativa (nunca kill); satisfação é ato privado
+  // do titular — ambos 'restrita' no classificador.
+  | "personagem.colapso" | "necessidade.satisfazer"
   // F9g-1 (#411, contrato TG 7357831709 §eventos): ciclo da corrida é
   // fato público do mundo — DEPOIS sanitizado na rota (sem tarifa,
   // comissão ou contas; valores só em audit_logs).
@@ -147,7 +151,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter" | "npc_character";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter" | "npc_character" | "character";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

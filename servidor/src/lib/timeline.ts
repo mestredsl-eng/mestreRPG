@@ -277,6 +277,12 @@ export function classificarEventoCivil(e: {
   if (e.acao.startsWith("npc.")) {
     return { statusCanonico: "confirmado", visibilidade: "restrita" };
   }
+  // NEC-F1 (#286, contrato TG 7390227384): colapso fisiológico e
+  // satisfação de necessidades são domínio privado do personagem —
+  // personagem.*/necessidade.* fail-closed 'restrita'.
+  if (e.acao.startsWith("personagem.") || e.acao.startsWith("necessidade.")) {
+    return { statusCanonico: "confirmado", visibilidade: "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).

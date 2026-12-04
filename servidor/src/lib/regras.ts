@@ -336,6 +336,35 @@ export const configRegrasSchema = z.object({
       d10SucessoMinimo: z.number().int().min(2).max(10).default(6),
     })
     .default({ d10SucessoMinimo: 6 }),
+  // NEC-F1 (#286, contrato TG 7390227384): medidores fisiológicos
+  // (fome/hidratação/sanitário) — urgência 0-100 que decai no relógio
+  // de mundo. `taxaPorHoraMundo` = pontos de urgência por hora de
+  // mundo ativo (defaults conservadores); `pontosPorUnidade` =
+  // restauração default quando o item consumido não declara
+  // `data.necessidade.pontos`. Item pode sobrepor via
+  // data.necessidade {tipo:'comer'|'beber', pontos}.
+  necessidades: z
+    .object({
+      habilitado: z.boolean().default(true),
+      taxaPorHoraMundo: z
+        .object({
+          fome: z.number().nonnegative().default(4),
+          hidratacao: z.number().nonnegative().default(6),
+          sanitario: z.number().nonnegative().default(10),
+        })
+        .default({ fome: 4, hidratacao: 6, sanitario: 10 }),
+      pontosPorUnidade: z
+        .object({
+          comer: z.number().nonnegative().default(30),
+          beber: z.number().nonnegative().default(30),
+        })
+        .default({ comer: 30, beber: 30 }),
+    })
+    .default({
+      habilitado: true,
+      taxaPorHoraMundo: { fome: 4, hidratacao: 6, sanitario: 10 },
+      pontosPorUnidade: { comer: 30, beber: 30 },
+    }),
 });
 export type ConfigRegras = z.infer<typeof configRegrasSchema>;
 
