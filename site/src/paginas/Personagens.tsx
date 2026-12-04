@@ -59,6 +59,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const [xpLoteAberto, setXpLoteAberto] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState("");
   const souMestre = campanha?.meuPapel === "mestre";
 
   const geracao = useRef(0);
@@ -142,6 +143,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const q = busca.trim().toLowerCase();
   const visiveis = personagens.filter((p) =>
     (!filtroStatus || p.status === filtroStatus) &&
+    (!filtroTipo || (filtroTipo === "npc" ? p.isNpc === true : p.isNpc !== true)) &&
     (!q || p.name.toLowerCase().includes(q) || (p.displayName ?? "").toLowerCase().includes(q) || (p.dono ?? "").toLowerCase().includes(q))
   );
 
@@ -244,6 +246,13 @@ export default function Personagens({ campaignId, campanha }: Props) {
               <option value="">Todos os status</option>
               {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
+            {souMestre && (
+              <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
+                <option value="">Todos</option>
+                <option value="jogador">Jogadores</option>
+                <option value="npc">NPCs</option>
+              </select>
+            )}
           </div>
           {visiveis.length === 0 ? (
             <EstadoVazio icone="vazio-busca">Nenhum personagem corresponde à busca.</EstadoVazio>
