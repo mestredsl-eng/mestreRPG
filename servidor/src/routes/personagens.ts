@@ -641,6 +641,11 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   // canônico): o mestre preenche a ficha em edição e só a transição
   // para aprovada (PATCH) aplica validação estrita + selo de pontos,
   // reutilizando a esteira existente sem bypass.
+  // N1 (#286, contrato TG 7390226907): habitante NPC nasce no nível
+  // de detalhe 'comum' — promover a relevante/atuante é transição
+  // auditada via POST /npc/:id/detalhe. Jogador nunca recebe o campo
+  // (validarFicha só repassa ids da estrutura — injeção impossível).
+  if (isNpc) dadosCriacao = { ...dadosCriacao, nivel_detalhe: "comum" };
 
   const agora = new Date();
   const id = crypto.randomUUID();

@@ -8,10 +8,15 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { npcLoteItens } from "../db/schema.js";
+import { characters, npcLoteItens } from "../db/schema.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
+import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import {
+  DetalheErro, NIVEIS_DETALHE, estruturaDoPersonagemNaTx, nivelDetalheDe,
+  npcDetalheJson, projetarDataNpcPorNivel, transitarNivelDetalheNaTx,
+} from "../lib/npc-detalhe.js";
 
 const db = getDb();
 export const npcLotesRouter = Router({ mergeParams: true });
@@ -117,4 +122,58 @@ npcLotesRouter.post("/lotes/:loteId/cancelar", requirePapel("mestre"), async (re
     erroHttp(res, 409, r.codigo); return;
   }
   res.json({ lote: loteJson(r.valor.lote) });
+});
+
+// ---------- N1 (#286, contrato TG 7390226907): habitante + níveis ----------
+// GET /npc/:npcId — projeção fail-closed por nível_detalhe.
+//   mestre: ficha integral + nível (mesma visão de /personagens).
+//   jogador/espectador: SOMENTE se npcExpostoPublicamente (isNpc +
+//   aprovada/reaberta + __npcVisivel.visivel) — caso contrário 404
+//   (não revela existência). data sai projetada pelo nível.
+// POST /npc/:npcId/detalhe — transição de nível, mestre-only,
+//   auditada (audit_logs 'npc.detalhe' + evento civil restrito).
+//   Mesmo nível = no-op idempotente; rebaixamento exige motivo;
+//   'atuante' exige ficha completa (mesmos gates de aprovação).
+
+const detalheSchema = z.object({
+  nivel: z.enum(NIVEIS_DETALHE),
+  motivo: z.string().trim().min(1).max(500).optional(),
+}).strict();
+
+async function carregarNpc(campaignId: string, npcId: string) {
+  const [p] = await db.select().from(characters)
+    .where(eq(characters.id, npcId)).limit(1);
+  return p && p.campaignId === campaignId ? p : null;
+}
+
+npcLotesRouter.get("/:npcId", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const p = await carregarNpc(campanhaId(req), req.params.npcId);
+  if (!p || p.isNpc !== true) { erroHttp(res, 404, "Habitante não encontrado"); return; }
+  const ehMestre = req.membership!.role === "mestre";
+  if (!ehMestre && !npcExpostoPublicamente(p)) { erroHttp(res, 404, "Habitante não encontrado"); return; }
+  const ficha = estruturaDoPersonagemNaTx(db, p.templateVersionId);
+  const nivel = nivelDetalheDe(p.data);
+  if (ehMestre) {
+    res.json({ ...npcDetalheJson(p, ficha?.camposIds ?? null), nivelDetalhe: nivel, data: p.data });
+    return;
+  }
+  res.json(npcDetalheJson(p, ficha?.camposIds ?? null));
+});
+
+npcLotesRouter.post("/:npcId/detalhe", requirePapel("mestre"), async (req, res) => {
+  const body = detalheSchema.safeParse(req.body);
+  if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
+  const p = await carregarNpc(campanhaId(req), req.params.npcId);
+  if (!p || p.isNpc !== true) { erroHttp(res, 404, "Habitante não encontrado"); return; }
+  try {
+    const r = await db.transaction((tx) => transitarNivelDetalheNaTx(tx, {
+      campaignId: campanhaId(req), actorId: usuarioId(req),
+      personagem: p, nivel: body.data.nivel, motivo: body.data.motivo,
+    }));
+    const ficha = estruturaDoPersonagemNaTx(db, r.personagem.templateVersionId);
+    res.json({ ...npcDetalheJson(r.personagem, ficha?.camposIds ?? null), de: r.de, para: r.para, inalterado: r.inalterado });
+  } catch (e) {
+    if (e instanceof DetalheErro) { erroHttp(res, e.status, e.message); return; }
+    throw e;
+  }
 });
