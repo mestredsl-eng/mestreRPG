@@ -105,6 +105,8 @@ try {
     ok("SHELL mantém Conta e Sair no cabeçalho contextual",
       await p.getByRole("button", { name: "Conta", exact: true }).count() === 1
         && await p.getByRole("button", { name: "Sair", exact: true }).count() === 1);
+    ok("SHELL oculta Administração global enquanto a campanha está aberta",
+      await p.getByRole("button", { name: "Administração", exact: true }).count() === 0);
     ok("SHELL mantém saída para Campanhas dentro do cabeçalho",
       await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).count() === 1);
     await p.getByRole("tab", { name: "Diário", exact: true }).click();
