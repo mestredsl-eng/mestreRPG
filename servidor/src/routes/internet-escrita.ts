@@ -1144,27 +1144,42 @@ internetEscritaRouter.patch("/publicacoes/:id", requirePapel("mestre", "jogador"
   let fonteRefFinal = pub.fonteRef;
   if (pub.tipo === "anuncio") {
     const referencia = lerRefAnuncioEstoque(pub.fonteRef);
-    if (!referencia) { erroHttp(res, 409, "anuncio_estoque_sem_referencia_legada"); return; }
-    if (d.titulo !== undefined || d.corpo !== undefined || d.formato !== undefined) {
-      erroHttp(res, 400, "anuncio_texto_derivado_do_estoque"); return;
+    if (!referencia) {
+      // Anúncio legado sem vínculo de estoque: o autor ainda pode
+      // DESPUBLICAR (status → rascunho), mas não republicar, editar
+      // conteúdo nem receber qualquer outro campo — nunca vira anúncio
+      // de venda sem referência real de estoque.
+      const somenteDespublicar =
+        d.status === "rascunho" &&
+        d.titulo === undefined && d.corpo === undefined && d.formato === undefined &&
+        d.visibilidade === undefined && d.autorModo === undefined &&
+        d.pseudoNome === undefined && d.expiresAt === undefined &&
+        d.precoVendaCents === undefined && d.quantidadeAnunciada === undefined;
+      if (!somenteDespublicar) {
+        erroHttp(res, 409, "anuncio_estoque_sem_referencia_legada"); return;
+      }
+    } else {
+      if (d.titulo !== undefined || d.corpo !== undefined || d.formato !== undefined) {
+        erroHttp(res, 400, "anuncio_texto_derivado_do_estoque"); return;
+      }
+      const validacao = await validarOfertaDoAnuncio(
+        cid, req.usuario!.id, auth?.membership.id ?? null, ehMestre,
+        referencia.shopOfferId,
+        d.precoVendaCents ?? referencia.precoVendaCents,
+        d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
+      );
+      if (typeof validacao.erro === "string") {
+        erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 409, validacao.erro);
+        return;
+      }
+      tituloFinal = validacao.oferta.name;
+      corpoFinal = validacao.oferta.description ?? "";
+      fonteRefFinal = criarRefAnuncioEstoque({
+        shopOfferId: referencia.shopOfferId,
+        precoVendaCents: d.precoVendaCents ?? referencia.precoVendaCents,
+        quantidadeAnunciada: d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
+      });
     }
-    const validacao = await validarOfertaDoAnuncio(
-      cid, req.usuario!.id, auth?.membership.id ?? null, ehMestre,
-      referencia.shopOfferId,
-      d.precoVendaCents ?? referencia.precoVendaCents,
-      d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
-    );
-    if (typeof validacao.erro === "string") {
-      erroHttp(res, validacao.erro === "anuncio_sem_permissao_loja" ? 403 : 409, validacao.erro);
-      return;
-    }
-    tituloFinal = validacao.oferta.name;
-    corpoFinal = validacao.oferta.description ?? "";
-    fonteRefFinal = criarRefAnuncioEstoque({
-      shopOfferId: referencia.shopOfferId,
-      precoVendaCents: d.precoVendaCents ?? referencia.precoVendaCents,
-      quantidadeAnunciada: d.quantidadeAnunciada ?? referencia.quantidadeAnunciada,
-    });
   } else if (d.precoVendaCents !== undefined || d.quantidadeAnunciada !== undefined) {
     erroHttp(res, 400, "produto_estoque_apenas_anuncio"); return;
   }

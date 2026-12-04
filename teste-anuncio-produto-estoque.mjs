@@ -171,6 +171,55 @@ try {
   t("detalhe sem estoque não fica visível a terceiros", detalheSemEstoque.status === 404,
     `status=${detalheSemEstoque.status}`);
 
+  sec("5. anúncio legado sem vínculo de estoque: só despublicar");
+  // Fixture legada: tipo=anuncio publicado ANTES da regra de estoque —
+  // fonte_ref NULL, texto livre. O autor pode retirar (→ rascunho),
+  // mas nenhuma outra edição é permitida.
+  const legadoId = crypto.randomUUID();
+  const contaVId = contaV.json?.conta?.id;
+  const agoraMs = Date.now();
+  dbExec((db) => db.prepare(
+    "insert into internet_publicacoes (id,campaign_id,tipo,titulo,corpo,formato,status,visibilidade,autor_modo,origem,autor_conta_id,fonte_ref,publicado_em,version,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    legadoId, C.campId, "anuncio", "Classificado antigo", "Vendo bicicleta usada.", "texto",
+    "publicado", "campanha", "identificado", "usuario", contaVId, null, agoraMs, 1, agoraMs, agoraMs,
+  ));
+
+  const legadoTitulo = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.vendedor.cookie, {
+    titulo: "Novo título", expectedVersion: 1,
+  });
+  t("legado: edição de título negada", legadoTitulo.status === 409, `status=${legadoTitulo.status}`);
+
+  const legadoPreco = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.vendedor.cookie, {
+    precoVendaCents: 500, expectedVersion: 1,
+  });
+  t("legado: campos de estoque negados", legadoPreco.status === 409, `status=${legadoPreco.status}`);
+
+  const legadoMisturado = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.vendedor.cookie, {
+    status: "rascunho", corpo: "outro texto", expectedVersion: 1,
+  });
+  t("legado: despublicar com edição de conteúdo negado", legadoMisturado.status === 409,
+    `status=${legadoMisturado.status}`);
+
+  const legadoTerceiro = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.terceiro.cookie, {
+    status: "rascunho", expectedVersion: 1,
+  });
+  t("legado: terceiro não despublica anúncio alheio", legadoTerceiro.status === 404,
+    `status=${legadoTerceiro.status}`);
+
+  const legadoDespublicar = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.vendedor.cookie, {
+    status: "rascunho", expectedVersion: 1,
+  });
+  t("legado: autor despublica para rascunho",
+    legadoDespublicar.status === 200 && legadoDespublicar.json?.publicacao?.status === "rascunho",
+    `status=${legadoDespublicar.status}`);
+
+  const legadoRepublicar = await api("PATCH", `/publicacoes/${legadoId}`, C.jogadores.vendedor.cookie, {
+    status: "publicado", expectedVersion: 2,
+  });
+  t("legado: republicar segue negado", legadoRepublicar.status === 409,
+    `status=${legadoRepublicar.status}`);
+
   console.log(`\nResultado: ${pass} passou; ${fail} falhou.`);
   if (fail) process.exitCode = 1;
 } catch (err) {
