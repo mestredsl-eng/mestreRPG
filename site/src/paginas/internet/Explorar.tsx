@@ -34,11 +34,13 @@ interface Props {
   /** characterId do personagem atual — habilita o card "Seu perfil"
    *  (W9/W10) na sub-aba Perfis. Sem ele só busca/leitura pública. */
   characterId?: string;
+  /** Sub-seção inicial; a Conta usa "perfis" para abrir o fluxo de ativação diretamente. */
+  secaoInicial?: "sites" | "publicacoes" | "perfis" | "ao-vivo";
 }
 
 const ROTULO_DATA = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
-export default function Explorar({ campaignId, adaptador, characterId }: Props) {
+export default function Explorar({ campaignId, adaptador, characterId, secaoInicial }: Props) {
   const adapt = adaptador ?? criarAdaptadorInternetPublica({ campaignId, characterId });
   // Pilha de navegação: o último elemento é a visão atual; "voltar"
   // desempilha preservando o contexto (diretório → site → página).
@@ -62,7 +64,7 @@ export default function Explorar({ campaignId, adaptador, characterId }: Props) 
         </div>
       )}
       {visao.tipo === "inicio" && (
-        <InicioPublico adaptador={adapt} campaignId={campaignId} characterId={characterId} aoAbrirSite={irParaSite} aoAbrirPerfil={irParaPerfil} />
+        <InicioPublico adaptador={adapt} campaignId={campaignId} characterId={characterId} secaoInicial={secaoInicial} aoAbrirSite={irParaSite} aoAbrirPerfil={irParaPerfil} />
       )}
       {visao.tipo === "perfil" && (
         <PerfilPublicoView
@@ -102,14 +104,15 @@ export default function Explorar({ campaignId, adaptador, characterId }: Props) 
  *  W4/W5/W8-subset (#365): sub-abas "Sites" e "Publicações" — a
  *  segunda hospeda o feed/matéria/publicar/minhas com navegação
  *  interna própria (Publicacoes.tsx). */
-function InicioPublico({ adaptador, campaignId, characterId, aoAbrirSite, aoAbrirPerfil }: {
+function InicioPublico({ adaptador, campaignId, characterId, secaoInicial, aoAbrirSite, aoAbrirPerfil }: {
   adaptador: AdaptadorInternetPublica;
   campaignId: string;
   characterId?: string;
+  secaoInicial?: "sites" | "publicacoes" | "perfis" | "ao-vivo";
   aoAbrirSite: (slug: string) => void;
   aoAbrirPerfil: (handle: string) => void;
 }) {
-  const [secao, setSecao] = useState<"sites" | "publicacoes" | "perfis" | "ao-vivo">("sites");
+  const [secao, setSecao] = useState<"sites" | "publicacoes" | "perfis" | "ao-vivo">(() => secaoInicial ?? "sites");
   const [busca, setBusca] = useState("");
   const [qAplicada, setQAplicada] = useState("");
   const [sites, setSites] = useState<SitePublicoResumo[] | null>(null);

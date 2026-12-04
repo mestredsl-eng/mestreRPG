@@ -189,12 +189,16 @@ export function criarAdaptadorInternetPublica({ campaignId, characterId }: { cam
     /** Ativação irreversível (D10) — o servidor rejeita repetição com
      *  200 idempotente; a UI ainda confirma uma única vez. */
     async ativarPerfil(characterId: string, dados?: { nomePublico?: string; descricao?: string }): Promise<PerfilProprio> {
-      const r = await requisicao<{ perfil: PerfilProprio }>(
+      await requisicao<{ perfil: PerfilProprio }>(
         `${base}/perfil/ativar`, {
           method: "POST",
           body: JSON.stringify({ characterId, ...dados }),
         });
-      return r.perfil;
+      // POST devolve a linha persistida; GET acrescenta os campos
+      // derivados handle/falecido que a UI precisa imediatamente.
+      const atualizado = await requisicao<{ perfil: PerfilProprio }>(
+        `${base}/perfil?characterId=${encodeURIComponent(characterId)}`);
+      return atualizado.perfil;
     },
 
     async editarPerfil(characterId: string, dados: {

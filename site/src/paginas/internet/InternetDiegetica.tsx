@@ -51,6 +51,7 @@ export default function InternetDiegetica({
   const [subAba, setSubAba] = useState<SubAbaMensagens>("caixa");
   const [conversa, setConversa] = useState<ConversaAberta | null>(null);
   const [refreshLista, setRefreshLista] = useState(0);
+  const [secaoExplorarInicial, setSecaoExplorarInicial] = useState<"sites" | "publicacoes" | "perfis" | "ao-vivo">("sites");
 
   const nomeDeConversa = (c: ConversaResumo) =>
     c.tipo === "grupo" ? (c.nome ?? "Grupo") : (c.interlocutor ? `@${c.interlocutor.handle}` : "Conversa direta");
@@ -81,7 +82,7 @@ export default function InternetDiegetica({
       {aba === "explorar" && (
         <div role="tabpanel" id="painel-explorar" aria-labelledby="aba-explorar">
           {campaignId ? (
-            <Explorar campaignId={campaignId} characterId={characterId} />
+            <Explorar campaignId={campaignId} characterId={characterId} secaoInicial={secaoExplorarInicial} />
           ) : (
             <p className="meta">A camada pública não está disponível neste contexto.</p>
           )}
@@ -90,7 +91,14 @@ export default function InternetDiegetica({
 
       {aba === "conta" ? (
         <div role="tabpanel" id="painel-conta" aria-labelledby="aba-conta">
-          <ContaInternet adaptador={adaptador} />
+          <ContaInternet
+            adaptador={adaptador}
+            aoAbrirPerfis={() => {
+              setSecaoExplorarInicial("perfis");
+              setAba("explorar");
+              setConversa(null);
+            }}
+          />
         </div>
       ) : (
         <div role="tabpanel" id="painel-mensagens" aria-labelledby="aba-mensagens">
