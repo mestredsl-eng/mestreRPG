@@ -13,6 +13,7 @@ import {
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
+  deathOccurrences,
 } from "../db/schema.js";
 
 const db = getDb();
@@ -54,6 +55,10 @@ export interface EstadoCampanha {
   files: (typeof files.$inferSelect)[];
   folders: (typeof folders.$inferSelect)[];
   noteAttachments: (typeof noteAttachments.$inferSelect)[];
+  // v1.1.4 contadores de mortes: ocorrências canônicas + atribuições.
+  // Opcional — pacotes/snapshots anteriores à feature não carregam o
+  // campo; restore trata ausência como lista vazia.
+  deathOccurrences?: (typeof deathOccurrences.$inferSelect)[];
 }
 
 /** Exporta o estado completo da campanha (spec §4/§5). */
@@ -119,6 +124,9 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     noteAttachments: noteIds.length && fileIds.length
       ? await db.select().from(noteAttachments).where(inArray(noteAttachments.noteId, noteIds))
       : [],
+    // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
+    // pacote — restore/snapshot preservam contadores e atribuições.
+    deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
   };
 }
 

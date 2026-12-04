@@ -1614,6 +1614,9 @@ export interface PersonagemDetalhe {
     arquivadoDe?: string | null;
     createdAt?: string;
     updatedAt?: string;
+    /** Contadores de mortes H/MH/V/L (v1.1.4) — derivados no servidor,
+     *  sempre presentes; nunca editáveis pelo cliente. */
+    contadoresMortes?: { H: number; MH: number; V: number; L: number };
   };
   ficha: FichaRenderizada | null;
 }

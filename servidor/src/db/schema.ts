@@ -2793,3 +2793,35 @@ export const prisonRecords = sqliteTable("prison_records", {
   index("prison_records_status_idx").on(t.campaignId, t.status),
   index("prison_records_char_idx").on(t.characterId, t.status),
 ]);
+
+// ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------
+// Ocorrência canônica por morte confirmada — criada NA MESMA TX do epoch
+// __morte (avaliarMorte). Dedup por UNIQUE(campaignId, victim, morteEm):
+// replay/restore nunca duplica. Atribuições são JSON [{characterId, papel,
+// estado, em}] — refs FRACAS (sem FK): characters pode ser substituído por
+// restore e a ocorrência é histórico auditável, não vínculo vivo.
+// Contadores NÃO são coluna — derivados na leitura (ocorrência ativa +
+// atribuição ativa); correção remove só o efeito daquele personagem e
+// restauração de backup preserva a tabela pelo domínio civil.
+// estado: 'ativa' | 'anulada' (falsa morte — 2.3.3)
+// categoria: 'H'|'MH'|'V'|'L'|null — espécie da VÍTIMA no momento da
+// confirmação; null = desconhecida (não conta até confirmação, 2.1.5).
+export const deathOccurrences = sqliteTable("death_occurrences", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  victimCharacterId: text("victim_character_id").notNull(), // ref fraca → characters
+  morteEm: text("morte_em").notNull(), // epoch ISO — mesma chave de dedup do __morte
+  especieRotulo: text("especie_rotulo"), // rótulo bruto da natureza na confirmação
+  categoria: text("categoria"), // 'H'|'MH'|'V'|'L'|null (desconhecida)
+  causa: text("causa"),
+  estado: text("estado").notNull().default("ativa"), // ativa|anulada
+  // [{characterId, papel:'responsavel'|'suspeito', estado:'ativo'|'inocentado', em}]
+  atribuidosJson: text("atribuicoes_json", { mode: "json" }).notNull().default([]),
+  requestId: text("request_id"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("death_occurrences_unica_idx").on(t.campaignId, t.victimCharacterId, t.morteEm),
+  index("death_occurrences_vitima_idx").on(t.campaignId, t.victimCharacterId),
+  index("death_occurrences_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+]);

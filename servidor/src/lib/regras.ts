@@ -283,6 +283,10 @@ export const configRegrasSchema = z.object({
           z.object({
             metaHumanoComPoder: z.boolean().optional(),
             recuperacao: z.enum(["descansar", "alimentar"]).optional(),
+            // v1.1.4 contadores de mortes: override explícito da
+            // categoria H/MH/V/L por natureza (opcional — sem ele o
+            // servidor infere pelo rótulo canônico).
+            categoriaContador: z.enum(["H", "MH", "V", "L"]).optional(),
           })
         )
         .optional(),

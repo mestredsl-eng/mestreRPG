@@ -974,6 +974,9 @@ export interface ConfigNaturezaSangue {
   /** Rótulo da ação de recuperação da campanha (ex.: "descansar",
    *  "alimentar-se") — string opaca, o sistema não interpreta. */
   recuperacao?: string;
+  /** Categoria do contador de mortes (contrato CONTADORES-MORTES):
+   *  override explícito da campanha; ausente ⇒ inferência por rótulo. */
+  categoriaContador?: "H" | "MH" | "V" | "L";
 }
 
 export interface ConfigCapacidadeSangue {

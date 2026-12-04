@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
+import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -293,7 +294,15 @@ async function personagemPublico(
   const carregada = p.templateVersionId ? await carregarEstrutura(p.templateVersionId) : null;
   const ehDono = p.membershipId === membershipId;
   if (!carregada) {
-    return { personagem: { id: p.id, name: p.name, status: p.status, retrato: retratoPublico(p) }, ficha: null };
+    return {
+      personagem: {
+        id: p.id, name: p.name, status: p.status, retrato: retratoPublico(p),
+        // Contadores existem mesmo sem ficha carregável — derivam das
+        // ocorrências, não da estrutura do template.
+        contadoresMortes: contadoresMortesDoPersonagem(db, p.campaignId, p.id),
+      },
+      ficha: null,
+    };
   }
   const regras = await carregarRegras(p.campaignId);
   const ficha = montarFicha(p, carregada.estrutura, ehMestre, ehDono, userId, membershipId, regras);
@@ -322,6 +331,9 @@ async function personagemPublico(
       npcRevelado: p.isNpc ? npcExpostoPublicamente(p) : undefined,
       retrato: retratoPublico(p),
       ehEu: ehDono,
+      // Contadores de mortes H/MH/V/L (contrato CONTADORES-MORTES):
+      // derivados das ocorrências — sempre presentes, nunca editáveis.
+      contadoresMortes: contadoresMortesDoPersonagem(db, p.campaignId, p.id),
       arquivadoDe: p.status === "arquivado" ? (metaArquivamento(p.data)?.statusAnterior ?? null) : null,
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
@@ -666,6 +678,14 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
       detail: { characterId: id, publicacaoId: pubId, morteEm: morteCriacao.em, origem: "criacao" },
       createdAt: agora,
     });
+    // Ocorrência canônica dos contadores de mortes (v1.1.4): mesma
+    // chave de dedup do epoch — nascimento morto não tem algoz.
+    db.transaction((tx) => registrarOcorrenciaMorteNaTx(tx, {
+      campaignId: req.params.campaignId,
+      vitima: { id, templateVersionId: versionId, data: dadosCriacao },
+      morteEm: morteCriacao.em,
+      causa: morteCriacao.causa ?? null,
+    }));
   }
   await audit(req, "personagem.criado", { characterId: id, name: body.data.name, isNpc });
   emitirCampanha(req.params.campaignId, "personagens:atualizados", { characterId: id });
@@ -1179,6 +1199,14 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
       if (m.morteNova) {
         dadosFinaisTx = m.dados;
         registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, m.morteNova, req.usuario?.id ?? null);
+        // Contadores de mortes (v1.1.4): ocorrência canônica na mesma
+        // tx do epoch — init de HP ≤ 0 também é morte confirmada.
+        registrarOcorrenciaMorteNaTx(tx, {
+          campaignId: p.campaignId,
+          vitima: { id: p.id, templateVersionId: atual.templateVersionId, data: dadosFinaisTx },
+          morteEm: m.morteNova.em,
+          causa: m.morteNova.causa ?? null,
+        });
       }
     }
     tx.update(characters)
@@ -1216,6 +1244,14 @@ const hpSchema = z.object({
   acao: z.enum(["dano", "recuperar", "ajuste"]),
   quantidade: z.number().optional(),
   motivo: z.string().max(300).optional(),
+  // v1.1.4 contadores de mortes: vínculo declarado PELO MESTRE entre o
+  // evento letal e os personagens algozes/suspeitos (crédito integral
+  // por ocorrência, contrato §2.2.5–2.2.6). Só tem efeito quando o HP
+  // resultante confirma morte — nunca infere algoz de texto livre.
+  atribuicao: z.array(z.object({
+    characterId: z.string().trim().min(1).max(80),
+    papel: z.enum(["responsavel", "suspeito"]).optional(),
+  }).strict()).max(20).optional(),
 });
 
 /** POST /api/characters/:characterId/hp — dano/recuperação/ajuste de HP.
@@ -1246,6 +1282,25 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
   if (!ehMestre && !(ehDono && cfg.edicaoPor !== "mestre")) {
     res.status(403).json({ erro: "Sem permissão para alterar o HP deste personagem" });
     return;
+  }
+  // Atribuição de morte é declaração do mestre (registro autoritativo);
+  // jogador nunca nomeia algozes — fail-closed.
+  const pedidas = body.data.atribuicao ?? [];
+  if (pedidas.length && !ehMestre) {
+    res.status(403).json({ erro: "Atribuição de morte exige permissão de mestre" });
+    return;
+  }
+  let atribuidos: { characterId: string; papel?: "responsavel" | "suspeito" }[] = [];
+  if (pedidas.length) {
+    const ids = [...new Set(pedidas.map((a) => a.characterId))];
+    const achados = await db.select({ id: characters.id }).from(characters)
+      .where(and(eq(characters.campaignId, p.campaignId), inArray(characters.id, ids))).all();
+    const validos = new Set(achados.map((c) => c.id));
+    if (ids.some((id) => !validos.has(id))) {
+      res.status(400).json({ erro: "Atribuição referencia personagem inexistente nesta campanha" });
+      return;
+    }
+    atribuidos = pedidas.map((a) => ({ characterId: a.characterId, papel: a.papel }));
   }
 
   const { acao, motivo } = body.data;
@@ -1347,6 +1402,15 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     if (morte.morteNova) {
       novosDados = morte.dados;
       registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, morte.morteNova, req.usuario?.id ?? null);
+      // Contadores de mortes (v1.1.4): ocorrência canônica + vínculos
+      // declarados pelo mestre — mesma tx do epoch e da notícia.
+      registrarOcorrenciaMorteNaTx(tx, {
+        campaignId: p.campaignId,
+        vitima: { id: p.id, templateVersionId: atual.templateVersionId, data: novosDados },
+        morteEm: morte.morteNova.em,
+        causa: morte.morteNova.causa ?? null,
+        atribuidos,
+      });
     }
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
