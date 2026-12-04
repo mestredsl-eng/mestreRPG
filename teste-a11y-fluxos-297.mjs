@@ -484,6 +484,13 @@ try {
     if (await linha.count()) {
       await linha.click();
       await page.waitForTimeout(500);
+      // #503: painel Progressão/XP inicia recolhido (<details>) —
+      // decisão de produto; a auditoria de controles acessíveis precisa
+      // do painel expandido (conteúdo fechado sai da árvore a11y).
+      await page.locator(".progressao-xp").evaluate((el) => {
+        if (el instanceof HTMLDetailsElement && !el.open) el.open = true;
+      }).catch(() => {});
+      await page.waitForTimeout(200);
       await checarTela(page, "ficha detalhe");
       // regressão Patrimônio: abas atuais ainda montam (sem redesenhar)
       let viuDinheiro = false;

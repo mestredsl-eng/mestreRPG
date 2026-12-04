@@ -99,7 +99,7 @@ try {
     return { ctx, pg };
   }
 
-  async function abrirFicha(pg, nomePersonagem) {
+  async function abrirFicha(pg, nomePersonagem, { expandir = true } = {}) {
     await pg.goto(BASE, { waitUntil: "networkidle" });
     await pg.getByRole("button", { name: "Campanhas" }).click();
     await pg.waitForTimeout(900);
@@ -108,16 +108,23 @@ try {
     await pg.getByRole("tab", { name: "Personagens" }).click();
     await pg.waitForTimeout(1200);
     await pg.locator("tr.clicavel", { hasText: nomePersonagem }).first().click();
-    await pg.locator(".progressao-xp").waitFor({ state: "visible", timeout: 15000 });
+    const painel = pg.locator(".progressao-xp");
+    await painel.waitFor({ state: "visible", timeout: 15000 });
+    if (expandir) await painel.locator("summary").click();
   }
 
   sec("UI do jogador — saldo, compra e confirmação");
   {
     const { ctx, pg } = await novaPagina(ids.j1.cookie);
-    await abrirFicha(pg, "Herói Prog");
+    await abrirFicha(pg, "Herói Prog", { expandir: false });
 
     const painel = pg.locator(".progressao-xp");
     t("painel de progressão visível na ficha", await painel.isVisible());
+    t("XP inicia recolhido para economizar espaço", !(await painel.evaluate((el) => el.open)));
+    t("resumo mostra o saldo sem expandir", (await painel.locator("summary").textContent())?.includes("5"));
+    t("conteúdo não ocupa espaço enquanto recolhido", !(await painel.getByRole("heading", { name: "Elementos para evoluir" }).isVisible()));
+    await painel.locator("summary").click();
+    t("clique no resumo expande a progressão", await painel.evaluate((el) => el.open));
     t("saldo 5 XP exibido", (await painel.textContent())?.includes("5"), (await painel.textContent())?.slice(0, 120));
     t("histórico mostra concessão", (await painel.textContent())?.includes("XP recebido"), "");
     t("Manipulação com custo 3", (await painel.locator("tr", { hasText: "Manipulação" }).textContent())?.includes("3"), "");
@@ -164,8 +171,11 @@ try {
   sec("UI do mestre — concessão de XP e histórico");
   {
     const { ctx, pg } = await novaPagina(ids.cm);
-    await abrirFicha(pg, "Herói Prog");
+    await abrirFicha(pg, "Herói Prog", { expandir: false });
     const painel = pg.locator(".progressao-xp");
+    t("progressão do Mestre também inicia recolhida", !(await painel.evaluate((el) => el.open)));
+    await painel.locator("summary").click();
+    t("Mestre expande a progressão pelo resumo", await painel.evaluate((el) => el.open));
     t("mestre vê formulário de XP", await painel.getByLabel("Quantidade de XP").isVisible());
     await painel.getByLabel("Quantidade de XP").fill("7");
     await painel.getByLabel("Motivo do ajuste de XP").fill("bônus de fechamento");
