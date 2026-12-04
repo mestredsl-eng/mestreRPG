@@ -1,0 +1,311 @@
+#!/usr/bin/env node
+// Auditoria SOMENTE-LEITURA de lote NPC — inventário, veículos e Poder.
+// Uso:
+//   node auditar-lote-npc.mjs --db=banco/mestre-rpg.db --campaign=<uuid> --lote-prefix=03a62394 [--out=relatorios/npcs.json]
+// O banco é aberto read-only e query_only=ON. Este script NUNCA corrige fichas.
+
+import Database from "better-sqlite3";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+
+const args = process.argv.slice(2);
+const arg = (name, fallback) => args.find((item) => item.startsWith(`${name}=`))?.slice(name.length + 1) ?? fallback;
+const help = args.includes("--help") || args.includes("-h");
+
+const DB_PATH = resolve(arg("--db", process.env.NPC_AUDIT_DB_PATH ?? "banco/mestre-rpg.db"));
+const CAMPAIGN_ID = arg("--campaign", process.env.NPC_AUDIT_CAMPAIGN_ID ?? "7a1c9c2e-3c7a-4805-9145-d8622d755a36");
+const LOTE_PREFIX = arg("--lote-prefix", process.env.NPC_AUDIT_LOTE_PREFIX ?? "03a62394");
+const OUT_PATH = arg("--out", process.env.NPC_AUDIT_OUT ?? "");
+
+if (help) {
+  console.log("Auditoria read-only de NPCs.");
+  console.log("Parâmetros: --db=ARQUIVO --campaign=UUID --lote-prefix=PREFIXO [--out=JSON]");
+  process.exit(0);
+}
+if (!CAMPAIGN_ID || !LOTE_PREFIX) {
+  console.error("Informe --campaign e --lote-prefix.");
+  process.exit(2);
+}
+
+const OCUPACOES = [
+  "trabalhador comum", "dono de pequeno comercio", "funcionario de reparticao",
+  "autonomo", "estudante adulto", "aposentado ativo", "do lar", "biscateiro",
+  "contador", "administrador", "programador", "engenheiro", "advogado",
+  "consultor", "analista", "professor universitario",
+];
+const TRACOS = [
+  "observador discreto", "comunicativo nato", "metodico e pontual",
+  "desconfiado de estranhos", "generoso com vizinhos", "teimoso em discussoes",
+  "calmo sob pressao", "curioso por novidades", "reservado em multidoes",
+  "leal a familia", "ambicioso sem pressa", "pratico e economico",
+  "sonhador durante o dia", "precavido a noite", "gosta de historias antigas",
+  "fala pouco, observa muito", "riso facil em companhia", "silencio confortavel",
+  "maos sempre ocupadas", "memoria afiada para rostos", "cetico com promessas",
+  "crente em sinais", "rotina sagrada", "aventureiro de fim de semana",
+];
+
+const normalizar = (valor) => String(valor ?? "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+function contemVazamentoDePerfil(valor) {
+  const texto = normalizar(valor);
+  const ocupacao = OCUPACOES.some((termo) => texto.includes(termo));
+  const traco = TRACOS.some((termo) => texto.includes(termo));
+  return ocupacao || traco || /ocupacao habitual|ficha gerada em lote|a historia real se constroi/.test(texto);
+}
+
+function classificarTabela(campo) {
+  const texto = normalizar([
+    campo.id, campo.label, campo.semantico,
+    campo.regraKind, campo.regra?.kind,
+  ].filter(Boolean).join(" "));
+  if (/veiculo|carro|automovel|vehicle|placa/.test(texto)) return "veiculos";
+  if (campo.semantico === "item" || /inventario|equipamento|patrimonio|itens/.test(texto)) return "inventario";
+  return null;
+}
+
+function rotuloNatureza(valor) {
+  if (typeof valor === "string" && valor.trim()) return valor.trim();
+  if (Array.isArray(valor)) {
+    for (const item of valor) {
+      if (typeof item === "string" && item.trim()) return item.trim();
+      if (item && typeof item === "object" && typeof item.key === "string" && item.key.trim()) return item.key.trim();
+    }
+  }
+  return null;
+}
+
+function selecoesDePoder(campo, valor) {
+  if (valor === undefined || valor === null || valor === "") return [];
+  if (campo.regra) {
+    if (typeof valor === "number" && valor > 0) return [campo.regra.key];
+    if (typeof valor === "string" && valor.trim()) return [campo.regra.key];
+    return [];
+  }
+  if (campo.tipo === "selecao_nivel" && Array.isArray(valor)) {
+    return valor.filter((item) => item && typeof item === "object"
+      && typeof item.key === "string" && Number(item.nivel) > 0).map((item) => item.key);
+  }
+  if (Array.isArray(valor)) return valor.filter((item) => typeof item === "string" && item.trim());
+  if (typeof valor === "string") return [valor];
+  return [];
+}
+
+function validarTipoColuna(coluna, valor) {
+  if (valor === undefined || valor === null || valor === "") return null;
+  switch (coluna.tipo) {
+    case "texto":
+      return typeof valor === "string" ? null : `esperado texto, recebido ${typeof valor}`;
+    case "inteiro":
+      return typeof valor === "number" && Number.isInteger(valor) ? null : `esperado inteiro, recebido ${JSON.stringify(valor)}`;
+    case "decimal":
+    case "moeda":
+      return typeof valor === "number" && Number.isFinite(valor) ? null : `esperado número finito, recebido ${JSON.stringify(valor)}`;
+    case "data":
+      return typeof valor === "string" && !Number.isNaN(Date.parse(valor)) ? null : `data inválida: ${JSON.stringify(valor)}`;
+    case "selecao":
+      return typeof valor === "string" && (!coluna.opcoes?.length || coluna.opcoes.includes(valor))
+        ? null : `opção inválida: ${JSON.stringify(valor)}`;
+    default:
+      return null;
+  }
+}
+
+const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+db.pragma("query_only = ON");
+
+try {
+  const prefixo = `${LOTE_PREFIX}%`;
+  const rows = db.prepare(`
+    SELECT
+      c.id, c.name, c.data, c.template_version_id, c.status,
+      sv.structure,
+      l.id AS lote_id,
+      l.request_id
+    FROM characters c
+    INNER JOIN npc_lote_itens i ON i.character_id = c.id
+    INNER JOIN npc_lotes l ON l.id = i.lote_id
+    LEFT JOIN sheet_versions sv ON sv.id = c.template_version_id
+    WHERE c.campaign_id = ?
+      AND c.is_npc = 1
+      AND (COALESCE(l.id, '') LIKE ? OR COALESCE(l.request_id, '') LIKE ?)
+    ORDER BY c.name COLLATE NOCASE, c.id
+  `).all(CAMPAIGN_ID, prefixo, prefixo);
+
+  if (rows.length === 0) {
+    console.error(`Nenhum NPC encontrado para campanha ${CAMPAIGN_ID} e lote/prefixo ${LOTE_PREFIX}.`);
+    console.error("A auditoria foi interrompida: confira o banco, o campaignId e se o prefixo identifica loteId ou requestId.");
+    process.exitCode = 2;
+  } else {
+    const [rulesRow] = db.prepare("select config from rule_sets where campaign_id=? and is_active=1 order by version desc limit 1").all(CAMPAIGN_ID);
+    let config = {};
+    try { config = rulesRow?.config ? JSON.parse(rulesRow.config) : {}; } catch {}
+    const cfgSangue = config?.sangue ?? {};
+    const naturezasCfg = cfgSangue?.naturezas ?? {};
+    const campoNaturezaId = cfgSangue?.campoNaturezaId ?? null;
+    const regrasRow = db.prepare("select id from rule_sets where campaign_id=? and is_active=1 order by version desc limit 1").get(CAMPAIGN_ID);
+    const poderesValidos = new Map();
+    if (regrasRow?.id) {
+      for (const item of db.prepare("select key,name from rule_definitions where rule_set_id=? and kind='poder'").all(regrasRow.id)) {
+        poderesValidos.set(item.key, item.name);
+      }
+    }
+
+    const registros = [];
+    const contagem = {
+      total: rows.length,
+      comAchados: 0,
+      totalAchados: 0,
+      linhasInventario: 0,
+      linhasVeiculos: 0,
+      achadosInventario: 0,
+      achadosVeiculos: 0,
+      achadosPoder: 0,
+      estruturaAusente: 0,
+      naturezaAusenteOuDesconhecida: 0,
+    };
+
+    for (const row of rows) {
+      const achados = [];
+      let dados = {};
+      let estrutura = null;
+      try { dados = row.data ? JSON.parse(row.data) : {}; }
+      catch (erro) { achados.push({ categoria: "json_ficha_invalido", severidade: "critica", evidencia: String(erro) }); }
+      try {
+        const bruto = row.structure;
+        estrutura = bruto ? (typeof bruto === "string" ? JSON.parse(bruto) : bruto) : null;
+      } catch (erro) {
+        achados.push({ categoria: "estrutura_ficha_invalida", severidade: "critica", evidencia: String(erro) });
+      }
+      if (!estrutura || !Array.isArray(estrutura.secoes)) {
+        contagem.estruturaAusente++;
+        achados.push({ categoria: "estrutura_ausente", severidade: "critica", evidencia: row.template_version_id ?? "sem templateVersionId" });
+      }
+
+      const campos = (estrutura?.secoes ?? []).flatMap((secao) => Array.isArray(secao.campos) ? secao.campos : []);
+      for (const campo of campos) {
+        if (campo.tipo !== "tabela") continue;
+        const categoria = classificarTabela(campo);
+        if (!categoria) continue;
+        const valorTabela = dados[campo.id];
+        if (valorTabela === undefined || valorTabela === null) continue;
+        if (!Array.isArray(valorTabela)) {
+          achados.push({ categoria: `${categoria}_nao_e_lista`, severidade: "critica", campo: campo.id, evidencia: JSON.stringify(valorTabela) });
+          continue;
+        }
+        for (let indice = 0; indice < valorTabela.length; indice++) {
+          const linha = valorTabela[indice];
+          if (!linha || typeof linha !== "object" || Array.isArray(linha)) {
+            achados.push({ categoria: `${categoria}_linha_invalida`, severidade: "critica", campo: campo.id, linha: indice, evidencia: JSON.stringify(linha) });
+            continue;
+          }
+          for (const coluna of campo.colunas ?? []) {
+            const valor = linha[coluna.key];
+            const erroTipo = validarTipoColuna(coluna, valor);
+            if (erroTipo) {
+              achados.push({ categoria: `${categoria}_tipo_invalido`, severidade: "critica", campo: campo.id, linha: indice, coluna: coluna.key, evidencia: erroTipo });
+              continue;
+            }
+            if (typeof valor === "string" && contemVazamentoDePerfil(valor)) {
+              achados.push({ categoria: `${categoria}_texto_de_perfil`, severidade: "critica", campo: campo.id, linha: indice, coluna: coluna.key, evidencia: valor });
+            }
+            const chaveNumero = normalizar(`${coluna.key} ${coluna.label}`);
+            if (/quantidade/.test(chaveNumero) && valor !== undefined && valor !== null && (!Number.isInteger(valor) || valor <= 0)) {
+              achados.push({ categoria: `${categoria}_quantidade_invalida`, severidade: "alta", campo: campo.id, linha: indice, coluna: coluna.key, evidencia: valor });
+            }
+            if (/(peso|valor)/.test(chaveNumero) && valor !== undefined && valor !== null && (typeof valor !== "number" || !Number.isFinite(valor) || valor < 0)) {
+              achados.push({ categoria: `${categoria}_medida_ou_valor_invalido`, severidade: "alta", campo: campo.id, linha: indice, coluna: coluna.key, evidencia: valor });
+            }
+            if (categoria === "veiculos" && /(ano|year)/.test(chaveNumero) && valor !== undefined && valor !== null) {
+              const ano = Number(valor);
+              const tetoAno = new Date().getFullYear() + 1;
+              if (!Number.isInteger(ano) || ano < 1900 || ano > tetoAno) {
+                achados.push({ categoria: "veiculo_ano_impossivel", severidade: "alta", campo: campo.id, linha: indice, coluna: coluna.key, evidencia: valor });
+              }
+            }
+          }
+          // Também detecta vazamento quando o schema da tabela mudou e
+          // a coluna não está mais declarada na versão que acompanhou a ficha.
+          for (const [chave, valor] of Object.entries(linha)) {
+            if (typeof valor === "string" && contemVazamentoDePerfil(valor)
+              && !(campo.colunas ?? []).some((coluna) => coluna.key === chave)) {
+              achados.push({ categoria: `${categoria}_texto_de_perfil_coluna_desconhecida`, severidade: "critica", campo: campo.id, linha: indice, coluna: chave, evidencia: valor });
+            }
+          }
+          contagem[categoria === "inventario" ? "linhasInventario" : "linhasVeiculos"]++;
+        }
+      }
+
+      // Poder é auditado junto da natureza e do ruleset da campanha.
+      // Espécies que usem regras próprias (ex.: Vampiro/Lobisomem) ficam
+      // como revisão manual, nunca são classificadas automaticamente como Meta-humano.
+      let naturezaRotulo = null;
+      if (campoNaturezaId) naturezaRotulo = rotuloNatureza(dados[campoNaturezaId]);
+      const regraNatureza = naturezaRotulo ? naturezasCfg[naturezaRotulo] ?? null : null;
+      const poderes = [];
+      for (const campo of campos) {
+        const ehPoder = campo.semantico === "poder" || (campo.regraKind ?? campo.regra?.kind) === "poder";
+        if (!ehPoder) continue;
+        const encontrados = selecoesDePoder(campo, dados[campo.id]);
+        for (const key of encontrados) {
+          poderes.push({ campo: campo.id, key, nomeRegra: poderesValidos.get(key) ?? null, regraExiste: poderesValidos.has(key) });
+          if (!poderesValidos.has(key)) {
+            achados.push({ categoria: "poder_sem_elemento_no_ruleset", severidade: "critica", campo: campo.id, evidencia: key });
+          }
+        }
+      }
+      if (poderes.length) {
+        if (naturezaRotulo && /^human[oa](?:\b|\s|$)/.test(normalizar(naturezaRotulo)) && regraNatureza?.metaHumanoComPoder !== true) {
+          achados.push({ categoria: "poder_em_humano_sem_justificativa", severidade: "critica", campo: campoNaturezaId, evidencia: { natureza: naturezaRotulo, poderes } });
+        } else if (!regraNatureza || regraNatureza.metaHumanoComPoder !== true) {
+          contagem.naturezaAusenteOuDesconhecida++;
+          achados.push({ categoria: "poder_exige_revisao_da_regra_da_especie", severidade: "revisar", campo: campoNaturezaId, evidencia: { natureza: naturezaRotulo, naturezaMapeada: !!regraNatureza, poderes } });
+        }
+      }
+      if (achados.length) contagem.comAchados++;
+
+      for (const achado of achados) {
+        contagem.totalAchados++;
+        if (achado.categoria.startsWith("inventario_")) contagem.achadosInventario++;
+        if (achado.categoria.startsWith("veiculos_") || achado.categoria.startsWith("veiculo_")) contagem.achadosVeiculos++;
+        if (achado.categoria.startsWith("poder_")) contagem.achadosPoder++;
+      }
+      registros.push({
+        id: row.id,
+        nome: row.name,
+        status: row.status,
+        templateVersionId: row.template_version_id,
+        loteId: row.lote_id,
+        requestId: row.request_id,
+        natureza: naturezaRotulo,
+        poderes,
+        achados,
+      });
+    }
+
+    const relatorio = {
+      geradoEm: new Date().toISOString(),
+      modo: "somente-leitura",
+      banco: basename(DB_PATH),
+      campaignId: CAMPAIGN_ID,
+      lotePrefix: LOTE_PREFIX,
+      resumo: contagem,
+      categorias: Object.entries(registros.flatMap((registro) => registro.achados).reduce((acc, achado) => {
+        acc[achado.categoria] = (acc[achado.categoria] ?? 0) + 1;
+        return acc;
+      }, {})).sort(([a], [b]) => a.localeCompare(b)).map(([categoria, quantidade]) => ({ categoria, quantidade })),
+      registros,
+      observacao: "Nenhuma ficha foi alterada. Naturezas/poderes de espécies com regras próprias exigem validação humana antes de qualquer reparo.",
+    };
+
+    console.log(JSON.stringify(relatorio, null, 2));
+    if (OUT_PATH) {
+      const destino = resolve(OUT_PATH);
+      mkdirSync(dirname(destino), { recursive: true });
+      writeFileSync(destino, JSON.stringify(relatorio, null, 2) + "\n", "utf8");
+      console.error(`Relatório gravado em: ${destino}`);
+    }
+  }
+} finally {
+  db.close();
+}
