@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { getSocket } from "../socket";
 import InternetDiegetica from "./internet/InternetDiegetica";
+import Corridas from "./Corridas";
 import { criarAdaptadorInternetApi } from "./internet/adaptador-api";
 import { AbaBotao, aoTeclarAbas } from "./internet/abas";
 import type { ConexaoRealtime } from "./internet/tipos";
@@ -53,10 +54,10 @@ const ERRO_LABEL: Record<string, string> = {
 };
 
 type FaseGate = "carregando" | "indisponivel" | "negado" | "elegivel";
-type AbaInternet = "lojas" | "pedidos" | "vender" | "rede";
+type AbaInternet = "lojas" | "pedidos" | "vender" | "rede" | "aplicativos";
 
 /** Ordem das abas do módulo — usada pelo teclado APG (setas/Home/End). */
-const ABAS_INTERNET = ["lojas", "vender", "pedidos", "rede"] as const;
+const ABAS_INTERNET = ["lojas", "vender", "pedidos", "rede", "aplicativos"] as const;
 
 interface PedidoIncerto {
   payload: Parameters<typeof api.comercioComprar>[1];
@@ -86,6 +87,7 @@ function itemEquipado(item: ItemInventario, equipamentos: Equipamento[]): boolea
 export default function Internet({ characterId, campaignId, itemInicial, aoItemConsumido, souMestre = false }: Props) {
   const [gate, setGate] = useState<{ fase: FaseGate; motivos: string[] }>({ fase: "carregando", motivos: [] });
   const [aba, setAba] = useState<AbaInternet>("lojas");
+  const [appAberto, setAppAberto] = useState<"uber" | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
   const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
@@ -251,6 +253,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         <AbaBotao id="vender" rotulo="Vender" ativo={aba === "vender"} controles="painel-internet-vender" aoClicar={() => setAba("vender")} />
         <AbaBotao id="pedidos" rotulo="Histórico" ativo={aba === "pedidos"} controles="painel-internet-pedidos" aoClicar={() => setAba("pedidos")} />
         <AbaBotao id="rede" rotulo="Rede" ativo={aba === "rede"} controles="painel-internet-rede" aoClicar={() => setAba("rede")} />
+        <AbaBotao id="aplicativos" rotulo="Aplicativos" ativo={aba === "aplicativos"} controles="painel-internet-aplicativos" aoClicar={() => { setAba("aplicativos"); setAppAberto(null); }} />
       </div>
       {erro && <p className="erro" role="alert">{erro}</p>}
 
@@ -426,6 +429,30 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
               contrato F2/F3. Conta ausente e falhas de API viram estados
               honestos dentro do módulo — nunca dados simulados. */}
           <InternetDiegetica adaptador={adaptadorInternet} conexao={conexaoRede} campaignId={campaignId} characterId={characterId} />
+        </div>
+      )}
+
+      {aba === "aplicativos" && (
+        <div role="tabpanel" id="painel-internet-aplicativos" aria-labelledby="aba-aplicativos">
+          {!appAberto ? (
+            <section className="cartao cartao-campanha" aria-label="Aplicativos do celular">
+              <h4>Aplicativos do celular</h4>
+              <p className="meta">Abra os aplicativos disponíveis neste dispositivo.</p>
+              <div className="linha">
+                <button type="button" className="secundario" aria-label="Abrir aplicativo Uber" onClick={() => setAppAberto("uber")}>
+                  <span aria-hidden="true">🚗</span> Uber
+                </button>
+              </div>
+            </section>
+          ) : (
+            <div>
+              <div className="linha-entre">
+                <h4>Uber</h4>
+                <button type="button" className="secundario" onClick={() => setAppAberto(null)}>Voltar aos aplicativos</button>
+              </div>
+              <Corridas campaignId={campaignId} souMestre={souMestre} />
+            </div>
+          )}
         </div>
       )}
 
