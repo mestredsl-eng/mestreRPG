@@ -287,24 +287,21 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         <>
           <section className="cartao">
             <h3>Solicitar uma corrida</h3>
-            <label>Personagem passageiro
-              <select value={personagemPassageiro} onChange={(e) => setPersonagemPassageiro(e.target.value)}>
-                <option value="">Selecione…</option>
-                {personagensJogaveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <label>Local de partida
-              <select value={origemId} onChange={(e) => setOrigemId(e.target.value)}>
-                <option value="">Selecione…</option>
-                {lugaresComCoordenadas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
-              </select>
-            </label>
-            <label>Destino
-              <select value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
-                <option value="">Selecione…</option>
-                {lugaresComCoordenadas.filter((l) => l.id !== origemId).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
-              </select>
-            </label>
+            <label htmlFor="corrida-passageiro">Personagem passageiro</label>
+            <select id="corrida-passageiro" value={personagemPassageiro} onChange={(e) => setPersonagemPassageiro(e.target.value)}>
+              <option value="">Selecione…</option>
+              {personagensJogaveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <label htmlFor="corrida-origem">Local de partida</label>
+            <select id="corrida-origem" value={origemId} onChange={(e) => setOrigemId(e.target.value)}>
+              <option value="">Selecione…</option>
+              {lugaresComCoordenadas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+            </select>
+            <label htmlFor="corrida-destino">Destino</label>
+            <select id="corrida-destino" value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
+              <option value="">Selecione…</option>
+              {lugaresComCoordenadas.filter((l) => l.id !== origemId).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+            </select>
             <button type="button" onClick={() => void pedirCorrida()} disabled={ocupado || !temCoordenadas || !personagemPassageiro || !origemId || !destinoId || origemId === destinoId}>Solicitar Uber</button>
             <p className="meta">O sistema estima distância e tarifa com base nas coordenadas cadastradas; o saldo é verificado pelo servidor no aceite e cobrado ao concluir.</p>
           </section>
@@ -349,23 +346,21 @@ export default function Corridas({ campaignId, souMestre }: Props) {
             ) : (
               <>
             <h3>Entrar como motorista</h3>
-            <label>Personagem motorista
-              <select value={personagemMotorista} onChange={(e) => setPersonagemMotorista(e.target.value)}>
-                <option value="">Selecione…</option>
-                {motoristasVisiveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
+            <label htmlFor="corrida-motorista">Personagem motorista</label>
+            <select id="corrida-motorista" value={personagemMotorista} onChange={(e) => setPersonagemMotorista(e.target.value)}>
+              <option value="">Selecione…</option>
+              {motoristasVisiveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
             <button type="button" onClick={() => void definirModo(!modoMotorista)} disabled={ocupado || !personagemMotorista}>
               {modoMotorista ? "Ficar offline" : "Ficar online para corridas"}
             </button>
             {modoMotorista && (
               <>
-                <label>Veículo para aceitar chamadas
-                  <select value={veiculoId} onChange={(e) => setVeiculoId(e.target.value)}>
-                    <option value="">Escolha se houver mais de um…</option>
-                    {veiculos.map((v) => <option key={v.id} value={v.id}>{v.name}{v.brand ? ` · ${v.brand}` : ""}{v.model ? ` ${v.model}` : ""}</option>)}
-                  </select>
-                </label>
+                <label htmlFor="corrida-veiculo">Veículo para aceitar chamadas</label>
+                <select id="corrida-veiculo" value={veiculoId} onChange={(e) => setVeiculoId(e.target.value)}>
+                  <option value="">Escolha se houver mais de um…</option>
+                  {veiculos.map((v) => <option key={v.id} value={v.id}>{v.name}{v.brand ? ` · ${v.brand}` : ""}{v.model ? ` ${v.model}` : ""}</option>)}
+                </select>
                 <button type="button" className="secundario" onClick={() => void carregarOfertas()}>Atualizar chamadas</button>
                 {veiculos.length === 0 && <p className="erro">Este personagem não tem veículo próprio/locado válido. Cadastre ou alugue um veículo antes de aceitar corridas.</p>}
                 {abertas.length === 0 ? <p className="meta">Nenhuma chamada aberta agora.</p> : abertas.map((r) => (
