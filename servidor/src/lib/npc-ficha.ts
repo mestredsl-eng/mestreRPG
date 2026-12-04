@@ -270,7 +270,7 @@ export function gerarFichaNpc(
   rng: Rng,
   seloAutor: { id: string; nome: string | null },
   perfil: PerfilNpc | null = null,
-  ctx?: { nome?: string },
+  ctx?: { nome?: string; recebePacoteDigital?: boolean },
 ): Record<string, unknown> | null {
   const dados: Record<string, unknown> = {};
   const campos = todosCampos(estrutura);
@@ -295,6 +295,9 @@ export function gerarFichaNpc(
   const permitirPoder = natureza.metaHumanoComPoder === true;
   for (const campo of campos) {
     if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
+  }
+  if (ctx?.recebePacoteDigital) {
+    if (!aplicarPacoteDigitalNpc(estrutura, dados, true)) return null;
   }
   const carteirasSaldo = new Set(campos.filter((c) => c.carteira).map((c) => c.id));
   const validacao = validarFicha(estrutura, dados, { estrito: true, aplicarPadroes: false, carteirasSaldo });

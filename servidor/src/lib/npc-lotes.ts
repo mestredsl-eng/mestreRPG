@@ -31,7 +31,7 @@ import {
 import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
-import { aplicarPacoteDigitalNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
+import { gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
@@ -368,7 +368,18 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   // congela a impressão digital do ruleset — o commit revalida a cada
   // bloco; ruleset trocado no meio do lote → lote 'falhou' (TG §1)
   const regrasFingerprint = impressaoDigitalRegras(regras);
-  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat, { nome: nomeGerado(seed, 0) });
+  const indicesPacoteDigitalPreview = pacoteDigitalNpcIndices(seed, input.quantidade);
+  const dryRun = gerarFichaNpc(
+    estrutura,
+    regras,
+    rngDe(seed, 0),
+    { id: userId, nome: null },
+    perfilCat,
+    {
+      nome: nomeGerado(seed, 0),
+      recebePacoteDigital: indicesPacoteDigitalPreview.has(0),
+    },
+  );
   if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
@@ -566,7 +577,15 @@ export async function commitarLote(
           // changes===0 ⇒ outro commit tomou, sem duplicar characters
           const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
           const nome = nomeGerado(lote.seed, item.indice);
-          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat, { nome });
+          const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
+          const dados = gerarFichaNpc(
+            estrutura,
+            regrasTx,
+            rngDe(lote.seed, item.indice),
+            seloAutor,
+            perfilCat,
+            { nome, recebePacoteDigital },
+          );
           if (!dados) {
             // item falha com erro legível — nunca aprovada incompleta;
             // o bloco segue (demais itens não são reféns de um perfil)
@@ -574,10 +593,6 @@ export async function commitarLote(
               statusItem: "erro", erro: "ficha_gerada_invalida", processadoEm: agora,
             }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
             continue;
-          }
-          const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
-          if (recebePacoteDigital) {
-            aplicarPacoteDigitalNpc(estrutura, dados, true);
           }
           // N1 (#286, contrato TG 7390226907): habitante de lote nasce
           // no nível 'comum' — a ficha gerada permanece no data, mas a
