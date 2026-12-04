@@ -116,6 +116,21 @@ try {
       /Painel/.test(globaisRestaurados) && /Acervo/.test(globaisRestaurados) && /Novidades/.test(globaisRestaurados) && /Guildas/.test(globaisRestaurados),
       globaisRestaurados);
     await abrirCampanha(p);
+    await p.setViewportSize({ width: 390, height: 844 });
+    const mobileNav = await p.evaluate(() => {
+      const nav = document.querySelector(".topo-nav");
+      const menu = document.querySelector(".topo-nav-primaria");
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        headers: document.querySelectorAll("header.topo").length,
+        wrap: menu ? getComputedStyle(menu).flexWrap : "missing",
+        hasNav: !!nav,
+      };
+    });
+    ok("SHELL mobile mantém uma única barra e rolagem interna sem overflow da página",
+      mobileNav.overflow <= 1 && mobileNav.headers === 1 && mobileNav.wrap === "nowrap" && mobileNav.hasNav,
+      JSON.stringify(mobileNav));
+    await p.setViewportSize({ width: 1366, height: 900 });
     await p.getByRole("tab", { name: /Participantes/ }).click();
     await p.waitForSelector("text=ui_jogador1", { timeout: 15000 });
 
