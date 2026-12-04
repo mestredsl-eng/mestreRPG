@@ -73,6 +73,7 @@ Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dado
 
 - **Classificação para consumo:** `Alimentos` é a categoria reconhecida para comer; `Bebidas` é a categoria reconhecida para beber. A subcategoria em `definition` acompanha a categoria.
 - **Correções:** `kit_alimentacao` (“Ração de campo”) passa de `Sobrevivência` para `Alimentos`; `agua_galao_20l` e `leite_uht_1l` passam de `Alimentos e abastecimento` para `Bebidas`. Os registros foram corrigidos sem duplicação.
+- **Taxonomia:** o Suplemento X passa a ter 11 categorias ao separar `Bebidas` de `Alimentos e abastecimento`; `category` e `definition.subcategoria` permanecem sincronizadas.
 - **Higiene:** sabonete, papel higiênico, creme dental e fraldas já existiam; a escova de dentes já existia no Suplemento X e não foi duplicada.
 - **Objetos de campanha:** água benta, crucifixo, estaca, munição de prata e caixão pessoal são referências materiais. Efeitos continuam nas regras aprovadas; o suplemento não cria dano, imunidade, morte ou ressurreição.
 - **Animais:** espécie, porte e HP máximo permanecem no cadastro/sistema de animais e personagens, não como item de inventário.
