@@ -239,9 +239,9 @@ try {
       // Poder é auditado junto da natureza e do ruleset da campanha.
       // Espécies que usem regras próprias (ex.: Vampiro/Lobisomem) ficam
       // como revisão manual, nunca são classificadas automaticamente como Meta-humano.
-      let rotuloNatureza = null;
-      if (campoNaturezaId) rotuloNatureza = rotuloNatureza(dados[campoNaturezaId]);
-      const regraNatureza = rotuloNatureza ? naturezasCfg[rotuloNatureza] ?? null : null;
+      let naturezaRotulo = null;
+      if (campoNaturezaId) naturezaRotulo = rotuloNatureza(dados[campoNaturezaId]);
+      const regraNatureza = naturezaRotulo ? naturezasCfg[naturezaRotulo] ?? null : null;
       const poderes = [];
       for (const campo of campos) {
         const ehPoder = campo.semantico === "poder" || (campo.regraKind ?? campo.regra?.kind) === "poder";
@@ -255,11 +255,11 @@ try {
         }
       }
       if (poderes.length) {
-        if (rotuloNatureza && /^human[oa](?:\b|\s|$)/.test(normalizar(rotuloNatureza)) && regraNatureza?.metaHumanoComPoder !== true) {
-          achados.push({ categoria: "poder_em_humano_sem_justificativa", severidade: "critica", campo: campoNaturezaId, evidencia: { natureza: rotuloNatureza, poderes } });
+        if (naturezaRotulo && /^human[oa](?:\b|\s|$)/.test(normalizar(naturezaRotulo)) && regraNatureza?.metaHumanoComPoder !== true) {
+          achados.push({ categoria: "poder_em_humano_sem_justificativa", severidade: "critica", campo: campoNaturezaId, evidencia: { natureza: naturezaRotulo, poderes } });
         } else if (!regraNatureza || regraNatureza.metaHumanoComPoder !== true) {
           contagem.naturezaAusenteOuDesconhecida++;
-          achados.push({ categoria: "poder_exige_revisao_da_regra_da_especie", severidade: "revisar", campo: campoNaturezaId, evidencia: { natureza: rotuloNatureza, naturezaMapeada: !!regraNatureza, poderes } });
+          achados.push({ categoria: "poder_exige_revisao_da_regra_da_especie", severidade: "revisar", campo: campoNaturezaId, evidencia: { natureza: naturezaRotulo, naturezaMapeada: !!regraNatureza, poderes } });
         }
       }
       if (achados.length) contagem.comAchados++;
@@ -277,7 +277,7 @@ try {
         templateVersionId: row.template_version_id,
         loteId: row.lote_id,
         requestId: row.request_id,
-        natureza: rotuloNatureza,
+        natureza: naturezaRotulo,
         poderes,
         achados,
       });
