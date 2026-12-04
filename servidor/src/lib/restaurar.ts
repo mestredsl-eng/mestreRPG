@@ -20,6 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
+  deathOccurrences,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -1499,6 +1500,18 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, sheetTemplates, dados.sheetTemplates);
   inserir(tx, sheetVersions, dados.sheetVersions);
   inserir(tx, characters, dados.characters);
+  // v1.1.4 contadores de mortes: ocorrências viajam no pacote —
+  // saneadas (estado/categoria válidos) e inseridas após characters
+  // (refs de vítima/atribuídos são fracas — sem FK).
+  const mortesOk = (dados.deathOccurrences ?? []).map((o) => ({
+    ...o,
+    estado: o.estado === "anulada" ? "anulada" : "ativa",
+    categoria: o.categoria === "H" || o.categoria === "MH" || o.categoria === "V" || o.categoria === "L" ? o.categoria : null,
+    especieRotulo: typeof o.especieRotulo === "string" ? o.especieRotulo : null,
+    causa: typeof o.causa === "string" ? o.causa : null,
+    atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
+  }));
+  inserir(tx, deathOccurrences, mortesOk);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
@@ -1722,6 +1735,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // self-ref parent_id). Linhas já capturadas no início da tx.
     limpar(npcMemoria, eq(npcMemoria.campaignId, campaignId));
     limpar(campaignTimeline, eq(campaignTimeline.campaignId, campaignId));
+    // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
+    // aqui e recriadas por inserirEstado (não são domínio preservado).
+    limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
     // commit); linhas capturadas no início da tx são recriadas ao final.

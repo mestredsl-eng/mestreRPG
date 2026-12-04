@@ -750,6 +750,11 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
         {ficha?.vida && (
           <Vida vidaInicial={ficha.vida} characterId={personagem.id} aoErro={setErro} somenteLeitura={arquivado} />
         )}
+        {personagem.contadoresMortes && (
+          <p className="meta contadores-mortes">
+            Mortes — Humano {personagem.contadoresMortes.H} · Meta-humano {personagem.contadoresMortes.MH} · Vampiro {personagem.contadoresMortes.V} · Lobisomem {personagem.contadoresMortes.L}
+          </p>
+        )}
         {estrutura && !estruturaVazia && (
           <FichaForm
             estrutura={estrutura}
