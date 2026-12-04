@@ -66,8 +66,14 @@ try {
     return cx;
   };
   const abrirCampanha = async (page, nome = "Campanha Ciclo UI", { tolerante = false } = {}) => {
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Campanhas" }).first().click();
+    // Pode estar no menu global ou já dentro de outra campanha: o botão
+    // contextual "Campanhas" sai da campanha sem precisar mostrar o menu global.
+    const voltar = page.getByRole("button", { name: "Voltar às campanhas", exact: true });
+    if (await voltar.count()) await voltar.click();
+    else {
+      await page.goto(BASE, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "Campanhas", exact: true }).first().click();
+    }
     await page.locator(".cartao-campanha", { hasText: nome }).first().click();
     if (tolerante) {
       // membro bloqueado/removido: API nega → tela de erro sem .abas
@@ -82,7 +88,51 @@ try {
   {
     const cx = await ctx(cookieMestre);
     const p = await cx.newPage();
+    await p.goto(BASE, { waitUntil: "networkidle" });
+    const navGlobal = p.locator("header.topo .topo-nav-primaria");
+    const nomesGlobais = (await navGlobal.locator("button").allInnerTexts()).join(" | ");
+    ok("SHELL fora da campanha mostra o menu global",
+      /Painel/.test(nomesGlobais) && /Campanhas/.test(nomesGlobais) && /Acervo/.test(nomesGlobais) && /Novidades/.test(nomesGlobais) && /Guildas/.test(nomesGlobais),
+      nomesGlobais);
+
     await abrirCampanha(p);
+    const navCampanha = p.locator("header.topo .topo-nav-primaria");
+    const nomesCampanha = (await navCampanha.locator("button").allInnerTexts()).join(" | ");
+    ok("SHELL dentro da campanha substitui o menu global pelas seções da campanha",
+      /Informações/.test(nomesCampanha) && /Mesa/.test(nomesCampanha) && /Personagens/.test(nomesCampanha)
+        && !/Painel|Acervo|Novidades|Guildas/.test(nomesCampanha),
+      nomesCampanha);
+    ok("SHELL mantém Conta e Sair no cabeçalho contextual",
+      await p.getByRole("button", { name: "Conta", exact: true }).count() === 1
+        && await p.getByRole("button", { name: "Sair", exact: true }).count() === 1);
+    ok("SHELL oculta Administração global enquanto a campanha está aberta",
+      await p.getByRole("button", { name: "Administração", exact: true }).count() === 0);
+    ok("SHELL mantém saída para Campanhas dentro do cabeçalho",
+      await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).count() === 1);
+    await p.getByRole("tab", { name: "Diário", exact: true }).click();
+    ok("SHELL seleciona a aba da campanha diretamente no menu superior",
+      await p.locator("header.topo .topo-nav-primaria [role=tab][aria-selected=true]").innerText().then((v) => v.includes("Diário")));
+    await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).click();
+    const globaisRestaurados = (await p.locator("header.topo .topo-nav-primaria button").allInnerTexts()).join(" | ");
+    ok("SHELL restaura o menu global ao sair da campanha",
+      /Painel/.test(globaisRestaurados) && /Acervo/.test(globaisRestaurados) && /Novidades/.test(globaisRestaurados) && /Guildas/.test(globaisRestaurados),
+      globaisRestaurados);
+    await abrirCampanha(p);
+    await p.setViewportSize({ width: 390, height: 844 });
+    const mobileNav = await p.evaluate(() => {
+      const nav = document.querySelector(".topo-nav");
+      const menu = document.querySelector(".topo-nav-primaria");
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        headers: document.querySelectorAll("header.topo").length,
+        wrap: menu ? getComputedStyle(menu).flexWrap : "missing",
+        hasNav: !!nav,
+      };
+    });
+    ok("SHELL mobile mantém uma única barra e rolagem interna sem overflow da página",
+      mobileNav.overflow <= 1 && mobileNav.headers === 1 && mobileNav.wrap === "nowrap" && mobileNav.hasNav,
+      JSON.stringify(mobileNav));
+    await p.setViewportSize({ width: 1366, height: 900 });
     await p.getByRole("tab", { name: /Participantes/ }).click();
     await p.waitForSelector("text=ui_jogador1", { timeout: 15000 });
 
