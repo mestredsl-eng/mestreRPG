@@ -171,6 +171,20 @@ try {
   t("detalhe sem estoque não fica visível a terceiros", detalheSemEstoque.status === 404,
     `status=${detalheSemEstoque.status}`);
 
+  // TG P2 (débito #504): patch somente-transição não revalida a oferta —
+  // com estoque zerado o autor ainda consegue despublicar o anúncio.
+  const qtySemEstoque = await api("PATCH", `/publicacoes/${pub?.id}`, C.jogadores.vendedor.cookie, {
+    quantidadeAnunciada: 1, expectedVersion: 2,
+  });
+  t("com estoque zerado, alterar quantidade segue negado", qtySemEstoque.status === 409,
+    `status=${qtySemEstoque.status}`);
+  const despublicarSemEstoque = await api("PATCH", `/publicacoes/${pub?.id}`, C.jogadores.vendedor.cookie, {
+    status: "rascunho", expectedVersion: 2,
+  });
+  t("com estoque zerado, despublicar é permitido",
+    despublicarSemEstoque.status === 200 && despublicarSemEstoque.json?.publicacao?.status === "rascunho",
+    `status=${despublicarSemEstoque.status}`);
+
   sec("5. anúncio legado sem vínculo de estoque: só despublicar");
   // Fixture legada: tipo=anuncio publicado ANTES da regra de estoque —
   // fonte_ref NULL, texto livre. O autor pode retirar (→ rascunho),
