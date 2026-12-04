@@ -126,7 +126,10 @@ export type AcaoEventoCivil =
   | "saude.atendimento"
   // C-P1 (#411, contratos-I): custódia prisional — fatos públicos
   // (entrada/libertação/fuga/progressão), DEPOIS sanitizado.
-  | "prisao.registro" | "prisao.liberacao" | "prisao.fuga" | "prisao.progressao";
+  | "prisao.registro" | "prisao.liberacao" | "prisao.fuga" | "prisao.progressao"
+  // Combate C1 (#286, contrato TG 7403336502): ciclo do encontro é
+  // fato público do mundo — DEPOIS sanitizado (sem rolagens/dados).
+  | "combate.encontro" | "combate.encerrado" | "combate.iniciativa";
 
 export function registrarEventoCivil(
   tx: Tx,
@@ -140,7 +143,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

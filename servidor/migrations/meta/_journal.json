@@ -666,6 +666,13 @@
       "when": 1796365780247,
       "tag": "0096_contadores_mortes",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "6",
+      "when": 1796368452706,
+      "tag": "0097_combate_encontros",
+      "breakpoints": true
     }
   ]
 }
