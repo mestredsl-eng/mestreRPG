@@ -116,8 +116,10 @@ try {
     const db = abrirDb(BANCO);
     const agora = Date.now();
     const insItem = db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)");
-    insItem.run(crypto.randomUUID(), charMestre, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
-      JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+    for (const characterId of [charOk, charMestre]) {
+      insItem.run(crypto.randomUUID(), characterId, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
+        JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+    }
     // Celulares canônicos do Acervo atual. O smartphone básico deve
     // habilitar o gate de Internet; o celular rugged libera 911 mesmo
     // sem Computador/Tecnologia.
@@ -458,10 +460,16 @@ try {
   // Remove o dispositivo canônico via API — o evento patrimonio:atualizado
   // (sala geral, emitido pelo próprio módulo Internet) deve derrubar o
   // gate AO VIVO, sem reload manual.
-  const itemSmartphone = comDb(BANCO, (db) =>
-    db.prepare("select id from inventory_entries where character_id=? and json_extract(data,'$.regra.key')='smartphone_basico_de_uso_diario'").get(charOk)?.id);
-  const delDev = await req(BASE, "DELETE", `/characters/${charOk}/inventario/${itemSmartphone}`, { cookie: mestre });
-  t("dispositivo removido via API", delDev.status === 200, String(delDev.status));
+  const dispositivosCanonicos = comDb(BANCO, (db) =>
+    db.prepare("select id, json_extract(data,'$.regra.key') as key from inventory_entries where character_id=? and json_extract(data,'$.regra.key') in ('notebook','smartphone_basico_de_uso_diario')")
+      .all(charOk));
+  const delDevices = [];
+  for (const item of dispositivosCanonicos) {
+    delDevices.push(await req(BASE, "DELETE", `/characters/${charOk}/inventario/${item.id}`, { cookie: mestre }));
+  }
+  t("notebook e smartphone removidos via API",
+    dispositivosCanonicos.length === 2 && delDevices.every((r) => r.status === 200),
+    JSON.stringify(delDevices.map((r) => r.status)));
   await page_await(pgRev, "Nenhum dispositivo compatível", 25000);
   t("gate cai ao vivo após perda do dispositivo (sem reload)", true);
   // O cartão de negação não pode conter NENHUM botão de ação — a página
