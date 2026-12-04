@@ -774,7 +774,7 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
   await esperarSaudavel(BASE, proc);
-  const cenario = await criarCenario(BASE, BANCO);
+  const cenario = await criarCenario(BASE, BANCO, { config: { personagens: { limiteAtivosPorConta: null } } });
 
   if (cenario.personagemMestre) {
     for (const [type, name] of [["especie", "Carteira Teste"], ["banco", "Banco Teste"]]) {

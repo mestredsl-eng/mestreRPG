@@ -144,6 +144,12 @@ try {
   t("campanha criada e aberta", !!campanhaId, JSON.stringify(lista.json).slice(0, 150));
   await shot(pgM, "02-campanha");
 
+  // LIMIT-1: a jornada cria 2 fichas para o mesmo jogador — desativa o
+  // limite de personagens ativos nesta campanha de teste.
+  await apiFetch(pgM, "PUT", `/campaigns/${campanhaId}/regras/config`, {
+    personagens: { limiteAtivosPorConta: null },
+  });
+
   // ===== 3. MODELO DE FICHA publicado (API — ferramenta de mestre) =====
   sec("3. Modelo de ficha publicado (setup via API)");
   const tpl = await apiFetch(pgM, "POST", `/campaigns/${campanhaId}/sheet-templates`, { name: MODELO });

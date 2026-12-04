@@ -59,6 +59,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Defeitos",
     jogadores: { jogador1: "jog_d1", jogador2: "jog_d2" },
+    config: { personagens: { limiteAtivosPorConta: null } },
   });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.jogador1.cookie;

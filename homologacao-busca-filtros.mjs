@@ -28,6 +28,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Busca E2E",
     jogadores: { jogador1: "jogador_um", jogador2: "jogador_dois" },
+    config: { personagens: { limiteAtivosPorConta: null } },
   });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.jogador1.cookie, J2 = c.jogadores.jogador2.cookie;
