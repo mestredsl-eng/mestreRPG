@@ -52,6 +52,11 @@ try {
     const db = dbW();
     db.prepare("update characters set status='aprovada', current_place_id=? where id=?").run(placeId, charVitima);
     db.prepare("update characters set status='aprovada', is_npc=1, current_place_id=? where id=?").run(placeId, charSoc);
+    // #520: jogador precisa de telefone canônico p/ ligar 911.
+    const agoraInv = Date.now();
+    db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(crypto.randomUUID(), charVitima, "Celular pré-pago", 1, null, "equipamento", "bolso", "novo", 0.18,
+        JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agoraInv, agoraInv);
     db.close();
   }
   // conta corrente da vitima (rateio cobrar_cidadao usa conta corrente)
