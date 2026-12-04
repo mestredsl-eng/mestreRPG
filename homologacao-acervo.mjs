@@ -70,7 +70,7 @@ try {
   ok("S10a. importação cria livro e persiste 100 itens", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS10.status === 200 && livroS10.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS10.json?.itens?.length);
   ok("S10b. itens preservam chaves distintas", livroS10.json?.itens?.length === 100 && new Set(livroS10.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
   const categoriasS10 = new Set(envS10.livros[0].itens.map((i) => i.category));
-  ok("S10b.1. suplemento mantém dez categorias temáticas", categoriasS10.size === 10, "categorias=" + categoriasS10.size);
+  ok("S10b.1. suplemento mantém onze categorias após separar bebidas", categoriasS10.size === 11, "categorias=" + categoriasS10.size);
   ok("S10b.2. categoria e subcategoria permanecem sincronizadas", envS10.livros[0].itens.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
   const categoriaPorChaveS10 = new Map(envS10.livros[0].itens.map((i) => [i.key, i.category]));
   ok("S10b.3. itens civis estão classificados no grupo correto",
@@ -128,8 +128,10 @@ try {
   const suplementoXv2Itens = suplementoXv2?.itens ?? [];
   const suplementoXIiv2 = pacoteV2.livros.find((livro) => livro.titulo === envS11.livros[0].titulo);
   ok("S10c. pacote completo tem onze livros e 490 itens", pacoteV2.livros.length === 11 && somaItensV2 === 490, "livros=" + pacoteV2.livros.length + " itens=" + somaItensV2);
-  ok("S10c.1. pacote v2 preserva a mesma classificação do suplemento X isolado",
-    !!suplementoXv2 && JSON.stringify(suplementoXv2Itens) === JSON.stringify(envS10.livros[0].itens));
+  ok("S10c.1. pacote v2 preserva a taxonomia histórica anterior à separação de bebidas",
+    !!suplementoXv2 && new Set(suplementoXv2Itens.map(i => i.category)).size === 10 &&
+    suplementoXv2Itens.find(i => i.key === "agua_galao_20l")?.category === "Alimentos e abastecimento" &&
+    suplementoXv2Itens.find(i => i.key === "leite_uht_1l")?.category === "Alimentos e abastecimento");
   ok("S11c. pacote v2 preserva os cem documentos do suplemento XI isolado",
     !!suplementoXIiv2 && JSON.stringify(suplementoXIiv2.itens) === JSON.stringify(envS11.livros[0].itens));
   r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV2);
@@ -190,6 +192,7 @@ try {
     pacoteV4.livros.length === 13 && somaItensV4 === 654 && new Set(chavesV4).size === 654);
   ok("S13e. pacote v4 replica o suplemento XIII isolado",
     JSON.stringify(pacoteV4.livros.find(livro => livro.titulo === envS13.livros[0].titulo)?.itens) === JSON.stringify(itensS13));
+  ok("S13f.1. pacote v4 replica o Suplemento X atualizado", JSON.stringify(livroXV4?.itens) === JSON.stringify(envS10.livros[0].itens));
   ok("S13f. ração, galão de água e leite estão classificados para consumo",
     livroIIV4?.itens.find(i => i.key === "kit_alimentacao")?.category === "Alimentos" &&
     livroXV4?.itens.find(i => i.key === "agua_galao_20l")?.category === "Bebidas" &&
