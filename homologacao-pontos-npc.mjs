@@ -55,6 +55,7 @@ const poolPrincipal = async (id) => (await ficha(id)).ficha?.pontos?.pools?.find
 await apiM("PUT", `/api/campaigns/${CID}/regras/config`, {
   pontos: { habilitado: true, pontosIniciais: 10, pools: [], custos: {} },
   pontosExtras: 0,
+  personagens: { limiteAtivosPorConta: null },
 });
 
 // ---------- 1) Personagem antigo/novo sem __pontos ----------

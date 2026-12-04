@@ -342,7 +342,7 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
   await esperarSaudavel(BASE, proc);
-  const cenario = await criarCenario(BASE, BANCO);
+  const cenario = await criarCenario(BASE, BANCO, { config: { personagens: { limiteAtivosPorConta: null } } });
 
   // Fixture financeira — replica teste-a11y-fluxos-297.mjs (contas reais
   // para os seletores de Dinheiro renderizarem opções verdadeiras).

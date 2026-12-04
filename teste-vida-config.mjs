@@ -175,6 +175,12 @@ try {
     t("config hp.campoId = Vigor", cfgHp.status === 200, JSON.stringify(cfgHp.json?.detalhes ?? "").slice(0, 200));
   }
 
+  // LIMIT-1: o mestre já possui personagem ativo — desativa o limite
+  // para os cenários de HP/dano abaixo (não é o objeto desta suíte).
+  await req(BASE, "PUT", `/campaigns/${cid}/regras/config`, {
+    cookie: M, body: { personagens: { limiteAtivosPorConta: null } },
+  });
+
   sec("Personagem: HP por Vigor, defeitos por nível, vitalidade");
   {
     const novo = await req(BASE, "POST", `/campaigns/${cid}/characters`, { cookie: M, body: { name: "PJ Vida Config" } });

@@ -50,7 +50,11 @@ try {
   await esperarSaudavel(BASE, proc);
   browser = await chromium.launch();
 
-  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Validação Ficha", jogadores: { jogador1: "jogador_um" } });
+  const c = await criarCenario(BASE, BANCO, {
+    campanha: "Campanha Validação Ficha",
+    jogadores: { jogador1: "jogador_um" },
+    config: { personagens: { limiteAtivosPorConta: null } },
+  });
   const CID = c.campId, M = c.cookieMestre, J = c.jogadores.jogador1.cookie;
   const JID = c.jogadores.jogador1.id;
 

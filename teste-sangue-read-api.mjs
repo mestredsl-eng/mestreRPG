@@ -115,6 +115,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Sangue Read",
     jogadores: { jogador1: "jog_rd", jogador2: "jog_outro" },
+    config: { personagens: { limiteAtivosPorConta: null } },
   });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.jogador1.cookie;

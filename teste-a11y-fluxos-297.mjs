@@ -394,7 +394,7 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
   await esperarSaudavel(BASE, proc);
-  const cenario = await criarCenario(BASE, BANCO);
+  const cenario = await criarCenario(BASE, BANCO, { config: { personagens: { limiteAtivosPorConta: null } } });
   // Contas financeiras reais — exercitam os seletores de Dinheiro com
   // opções verdadeiras antes/depois da seleção (#7107456243).
   // #7110968271: sem catch — resposta de sucesso + id são pré-condição;

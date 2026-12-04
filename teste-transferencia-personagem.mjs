@@ -55,7 +55,7 @@ function darDispositivo(banco, characterId) {
 }
 
 try {
-  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha P7", jogadores: { j1: "p7_j1", j2: "p7_j2", j3: "p7_j3" } });
+  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha P7", jogadores: { j1: "p7_j1", j2: "p7_j2", j3: "p7_j3" }, config: { personagens: { limiteAtivosPorConta: null } } });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.j1.cookie, J2 = c.jogadores.j2.cookie, J3 = c.jogadores.j3.cookie;
   const MEM1 = c.jogadores.j1.membershipId, MEM2 = c.jogadores.j2.membershipId, MEM3 = c.jogadores.j3.membershipId;

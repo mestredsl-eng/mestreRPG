@@ -365,6 +365,16 @@ export const configRegrasSchema = z.object({
       taxaPorHoraMundo: { fome: 4, hidratacao: 6, sanitario: 10 },
       pontosPorUnidade: { comer: 30, beber: 30 },
     }),
+  // LIMIT-1 (#286, checklist v1.1.4 §B): máximo de personagens ativos
+  // por conta de jogador na campanha. Padrão 1; null desativa o
+  // limite. "Ativo" = não arquivado e sem epoch __morte vigente;
+  // NPCs (is_npc) nunca contam. Configurável pelo mestre via
+  // PUT /regras/config.
+  personagens: z
+    .object({
+      limiteAtivosPorConta: z.number().int().min(1).max(50).nullable().default(1),
+    })
+    .default({ limiteAtivosPorConta: 1 }),
 });
 export type ConfigRegras = z.infer<typeof configRegrasSchema>;
 

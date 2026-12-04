@@ -25,7 +25,10 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Exclusão E2E",
     jogadores: { jogador1: "jogador_um" },
-    config: { hp: { habilitado: true, base: 100, porNivel: 10, campoId: "for", edicaoPor: "ambos" } },
+    config: {
+      hp: { habilitado: true, base: 100, porNivel: 10, campoId: "for", edicaoPor: "ambos" },
+      personagens: { limiteAtivosPorConta: null },
+    },
   });
   const CID = c.campId, M = c.cookieMestre, J = c.jogadores.jogador1.cookie;
 

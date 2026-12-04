@@ -27,7 +27,7 @@ try {
   await prepararBanco(BANCO);
   const proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
-  const c = await criarCenario(BASE, BANCO);
+  const c = await criarCenario(BASE, BANCO, { config: { personagens: { limiteAtivosPorConta: null } } });
   const { campId, cookieMestre, jogadores } = c;
   const j1 = jogadores.jogador1, j2 = jogadores.jogador2;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);

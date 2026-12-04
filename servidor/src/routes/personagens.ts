@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
-import { avaliarMorte, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
+import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
 
@@ -657,19 +657,57 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
 
   const agora = new Date();
   const id = crypto.randomUUID();
-  await db.insert(characters).values({
-    id,
-    campaignId: req.params.campaignId,
-    membershipId: req.membership!.id,
-    templateVersionId: versionId,
-    name: body.data.name,
-    data: dadosCriacao,
-    overrides: {},
-    status: "rascunho",
-    isNpc,
-    createdAt: agora,
-    updatedAt: agora,
+  // LIMIT-1 (#286, checklist v1.1.4 §B): limite de personagens ativos
+  // por conta de jogador — config.personagens.limiteAtivosPorConta
+  // (padrão 1; null desativa). Conta somente não-NPC do MESMO
+  // membership, excluindo arquivados e mortos (epoch __morte
+  // vigente não ocupa vaga; histórico preservado). Check + insert
+  // na mesma tx: fail-closed em criações concorrentes (SQLite
+  // serializa escritores — o par nunca intercala).
+  const resultado = db.transaction((tx) => {
+    if (!isNpc) {
+      const regrasTx = carregarRegrasSincrono(tx, req.params.campaignId);
+      const limite = regrasTx?.config.personagens?.limiteAtivosPorConta ?? null;
+      if (limite !== null) {
+        const ativos = tx
+          .select({ status: characters.status, data: characters.data })
+          .from(characters)
+          .where(and(
+            eq(characters.campaignId, req.params.campaignId),
+            eq(characters.membershipId, req.membership!.id),
+            eq(characters.isNpc, false),
+            ne(characters.status, "arquivado"),
+          ))
+          .all();
+        const ocupados = ativos.filter(
+          (c) => !morteVigente((c.data ?? {}) as Record<string, unknown>),
+        ).length;
+        if (ocupados >= limite) return { limiteAtingido: true as const, ocupados, limite };
+      }
+    }
+    tx.insert(characters).values({
+      id,
+      campaignId: req.params.campaignId,
+      membershipId: req.membership!.id,
+      templateVersionId: versionId,
+      name: body.data.name,
+      data: dadosCriacao,
+      overrides: {},
+      status: "rascunho",
+      isNpc,
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+    return { limiteAtingido: false as const };
   });
+  if (resultado.limiteAtingido) {
+    res.status(409).json({
+      erro: "Limite de personagens ativos atingido nesta campanha",
+      limite: resultado.limite,
+      ativos: resultado.ocupados,
+    });
+    return;
+  }
   if (morteCriacao) {
     // Nascimento com HP ≤ 0 (config patológica): mesma notícia de
     // sistema + auditoria do caminho de HP — fora de tx porque a

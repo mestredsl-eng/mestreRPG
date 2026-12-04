@@ -24,7 +24,11 @@ const sec = (n) => console.log("\n== " + n + " ==");
 
 const browser = await chromium.launch();
 try {
-  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Criacao P1", ficha: false });
+  const c = await criarCenario(BASE, BANCO, {
+    campanha: "Campanha Criacao P1",
+    ficha: false,
+    config: { personagens: { limiteAtivosPorConta: null } },
+  });
   const CID = c.campId;
   const db = abrirDb(BANCO);
   const estrutura = { versao:1, secoes:[{id:"s1",titulo:"A",ordem:0,campos:[

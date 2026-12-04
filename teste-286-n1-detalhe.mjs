@@ -31,7 +31,7 @@ try {
   proc.stderr.on("data", (d) => process.stderr.write(d));
   await esperarSaudavel(BASE, proc);
 
-  const cenario = await criarCenario(BASE, BANCO, { jogadores: { j1: "dono_a", j2: "vizinho" } });
+  const cenario = await criarCenario(BASE, BANCO, { jogadores: { j1: "dono_a", j2: "vizinho" }, config: { personagens: { limiteAtivosPorConta: null } } });
   const mestre = cenario.cookieMestre;
   const campId = cenario.campId;
   const j1 = cenario.jogadores.j1, j2 = cenario.jogadores.j2;

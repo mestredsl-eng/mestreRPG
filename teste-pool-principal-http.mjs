@@ -28,7 +28,7 @@ const poolDe = async (cookie, charId, poolId = "principal") => {
 };
 
 try {
-  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Pool Principal", jogadores: { jogador1: "jog_pool" } });
+  const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Pool Principal", jogadores: { jogador1: "jog_pool" }, config: { personagens: { limiteAtivosPorConta: null } } });
   const CID = c.campId, M = c.cookieMestre, J = c.jogadores.jogador1.cookie;
 
   // ===== 1. Config real via API: Principal declarada com 31 + reserva =====
