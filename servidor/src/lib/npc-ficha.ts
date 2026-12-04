@@ -16,8 +16,64 @@ import {
 import { comSeloPontos } from "./pontos.js";
 import { resolverNaturezaSangue } from "./sangue.js";
 import type { PerfilNpc } from "./npc-perfis.js";
+import crypto from "node:crypto";
 
 type Rng = () => number;
+
+/** Seleciona exatamente o pacote digital da regra dos 90%.
+ *  Em lote de 40, 36 indices recebem celular canônico + competência
+ *  Computador/Tecnologia. O arredondamento é `round(0.9 × N)` e a
+ *  seleção é determinística pelo requestId/seed do lote. */
+export function pacoteDigitalNpcIndices(seed: string, total: number): Set<number> {
+  if (!Number.isInteger(total) || total <= 0) return new Set();
+  const quantidade = Math.min(total, Math.max(0, Math.round(total * 0.9)));
+  if (quantidade === 0) return new Set();
+  const ranked = Array.from({ length: total }, (_, indice) => ({
+    indice,
+    rank: crypto.createHash("sha256").update(`${seed}|${indice}`).digest("hex"),
+  })).sort((a, b) => a.rank.localeCompare(b.rank));
+  return new Set(ranked.slice(0, quantidade).map((r) => r.indice));
+}
+
+/** Aplica o pacote digital sem conceder Competência por posse de celular.
+ *  Usa o campo real de conhecimento da ficha publicada e não cria chave
+ *  paralela. Computador ou tecnologia já existentes não são duplicados. */
+export function aplicarPacoteDigitalNpc(
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+  recebePacote: boolean,
+): boolean {
+  if (!recebePacote) return false;
+
+  const contemCompetenciaDigital = (valor: unknown): boolean => {
+    if (Array.isArray(valor)) return valor.some(contemCompetenciaDigital);
+    if (!valor || typeof valor !== "object") {
+      return typeof valor === "string"
+        ? valor === "computador" || valor === "tecnologia"
+        : false;
+    }
+    const registro = valor as Record<string, unknown>;
+    if (typeof registro.key === "string") {
+      return registro.key === "computador" || registro.key === "tecnologia";
+    }
+    return Object.values(registro).some(contemCompetenciaDigital);
+  };
+  if (Object.values(dados).some(contemCompetenciaDigital)) return true;
+
+  const campoConhecimento = todosCampos(estrutura).find((campo) =>
+    (campo.regraKind ?? campo.regra?.kind) === "conhecimento" &&
+    campo.tipo === "selecao_nivel",
+  );
+  if (!campoConhecimento) return false;
+
+  const atual = dados[campoConhecimento.id];
+  if (Array.isArray(atual)) {
+    dados[campoConhecimento.id] = [...atual, { key: "computador", nivel: 1 }];
+  } else {
+    dados[campoConhecimento.id] = [{ key: "computador", nivel: 1 }];
+  }
+  return true;
+}
 
 const rand = (rng: Rng, n: number) => Math.floor(rng() * n);
 const escolha = <T,>(rng: Rng, lista: readonly T[]): T => lista[rand(rng, lista.length)]!;

@@ -26,12 +26,12 @@ import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, civilRecords,
   memberships, npcLoteItens, npcLotes, serverSettings, sheetTemplates, sheetVersions,
-  territories,
+  territories, inventoryEntries,
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
-import { gerarFichaNpc } from "./npc-ficha.js";
+import { aplicarPacoteDigitalNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
@@ -558,6 +558,7 @@ export async function commitarLote(
         }
         const itensBloco = restante < itens.length ? itens.slice(0, restante) : itens;
         if (itensBloco.length < itens.length) tetoAtingido = { teto };
+        const indicesPacoteDigital = pacoteDigitalNpcIndices(lote.seed, lote.totalPlanejado);
         for (const item of itensBloco) {
           // re-check por item: a seleção já foi dentro da tx (better-
           // sqlite3 serializa escritores), mas o CAS final
@@ -573,6 +574,10 @@ export async function commitarLote(
               statusItem: "erro", erro: "ficha_gerada_invalida", processadoEm: agora,
             }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
             continue;
+          }
+          const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
+          if (recebePacoteDigital) {
+            aplicarPacoteDigitalNpc(estrutura, dados, true);
           }
           // N1 (#286, contrato TG 7390226907): habitante de lote nasce
           // no nível 'comum' — a ficha gerada permanece no data, mas a
@@ -601,6 +606,27 @@ export async function commitarLote(
             data: dados, overrides: {}, status: "aprovada", isNpc: true,
             createdAt: agora, updatedAt: agora,
           }).run();
+          if (recebePacoteDigital) {
+            tx.insert(inventoryEntries).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              name: "Smartphone básico de uso diário",
+              quantity: 1,
+              description: "Dispositivo canônico do Acervo para acesso móvel à Internet.",
+              category: "eletronico",
+              location: "Inventário pessoal",
+              condition: "novo",
+              weight: 0.18,
+              data: {
+                itemKey: "smartphone_basico_de_uso_diario",
+                origem: "npc_lote",
+                loteId: lote.id,
+                acervo: "pacote-completo-cacadores-cacados.v4.json",
+              },
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+          }
           tx.insert(civilRecords).values({
             id: civilId, campaignId: cid, characterId: charId,
             nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",

@@ -22,7 +22,8 @@
     "test:sessao-numero": "node teste-sessao-numero.mjs",
     "test:sessoes-conta": "node teste-sessoes-conta.mjs",
     "test:sessoes-e2e": "node homologacao-sessoes.mjs",
-    "test:guildas-guarda": "npm run test:guildas-guarda -w servidor"
+    "test:guildas-guarda": "npm run test:guildas-guarda -w servidor",
+    "test:npc-pacote-digital": "npx tsx --test servidor/testes/npc-pacote-digital.test.ts"
   },
   "engines": {
     "node": ">=20.19"
