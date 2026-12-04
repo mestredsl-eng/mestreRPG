@@ -26,7 +26,7 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 | VIII | Profissões, Artes, Esportes e Animais | 31 |
 | IX | Tecnologia Profissional e Segurança Eletrônica | 29 |
 | X | Vida Cotidiana, Moradia e Infraestrutura | 100 |
-| | XI | Documentos, Registros e Processos Públicos | 100 |
+| XI | Documentos, Registros e Processos Públicos | 100 |
 | XII | Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário | 150 |
 | XIII | Consumo, Higiene e Objetos de Referência | 15 |
 | **Total** | **13 livros** | **655** |
@@ -66,7 +66,7 @@ No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cac
 
 ## Origem do conteúdo
 
-Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X, XI e XII são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.
+Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X, XI e XII são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XIII acrescenta consumíveis e objetos de referência, sem criar efeitos mecânicos próprios. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.
 
 
 ## Integração com necessidades e itens de campanha — v1.1.4
