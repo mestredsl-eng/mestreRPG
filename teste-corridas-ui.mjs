@@ -40,7 +40,7 @@ async function abrirUber(page, nomePersonagem) {
   await page.getByRole("group", { name: "Módulos do personagem" })
     .getByRole("button", { name: "Internet", exact: true }).click();
   const internet = page.locator("section[aria-label='Internet']");
-  await internet.getByRole("button", { name: "Aplicativos", exact: true }).click();
+  await internet.getByRole("tab", { name: "Aplicativos", exact: true }).click();
   await page.getByRole("button", { name: "Abrir aplicativo Uber", exact: true }).click();
   await page.getByRole("heading", { name: "Uber da campanha", exact: true }).waitFor({ timeout: 15000 });
   t("Uber é aberto pelo celular do personagem", await page.getByRole("heading", { name: "Uber da campanha", exact: true }).isVisible());
