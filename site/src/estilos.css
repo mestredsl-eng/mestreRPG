@@ -1726,6 +1726,11 @@ code {
 
 /* ---- Etapa 14.2: tabelas densas -> cartões no mobile ---- */
 .cartoes-registro { display: none; }
+/* Lugares físicos (#500): a página não tem .tabela-responsiva — a
+   lista de cartões precisa ser visível em todos os viewports.
+   .cartoes-registro é display:none no desktop por ser a contraparte
+   mobile da tabela; .lista-lugares é o container próprio equivalente. */
+.lista-lugares { display: flex; flex-direction: column; }
 .registro-cartao {
   border: 1px solid #2c3038;
   border-radius: 8px;

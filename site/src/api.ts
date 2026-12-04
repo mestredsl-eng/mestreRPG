@@ -754,6 +754,23 @@ export const api = {
   territorioExcluir: (cid: string, id: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/territorios/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
+  // ---- Lugares físicos da campanha (world_places) ----
+  tiposLugar: () => requisicao<{ tipos: TipoLugar[] }>("/place-types"),
+  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number }) => {
+    const qs = new URLSearchParams();
+    if (filtro?.busca) qs.set("busca", filtro.busca);
+    if (filtro?.incluirArquivados) qs.set("incluirArquivados", "true");
+    if (filtro?.limite) qs.set("limite", String(filtro.limite));
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares${sufixo}`);
+  },
+  lugarCriar: (cid: string, dados: LugarInput) =>
+    requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares`, { method: "POST", body: JSON.stringify(dados) }),
+  lugarAtualizar: (cid: string, id: string, dados: Partial<LugarInput>) =>
+    requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  lugarArquivar: (cid: string, id: string) =>
+    requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
+
   // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
   orgaoMembroAvaliacoes: (cid: string, memberId: string) =>
     requisicao<{ avaliacoes: AvaliacaoOrgao[] }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/avaliacoes`),
@@ -2088,6 +2105,43 @@ export interface TerritorioInput {
   slug?: string;
   parentId?: string | null;
   tipo?: string | null;
+  data?: Record<string, unknown>;
+}
+
+export interface TipoLugar {
+  id: number;
+  slug: string;
+  nome: string;
+  categoria: string;
+  classe: string;
+  ativo: boolean;
+}
+export interface LugarCampanha {
+  id: string;
+  nome: string;
+  tipo: string;
+  placeTypeId: number | null;
+  territoryId: string | null;
+  parentId: string | null;
+  acesso: "livre" | "condicionado" | "restrito";
+  acessoRegra: string | null;
+  posX: number | null;
+  posY: number | null;
+  organId?: string | null;
+  shopId?: string | null;
+  data?: Record<string, unknown>;
+  arquivado?: boolean;
+}
+export interface LugarInput {
+  nome: string;
+  tipo: string;
+  placeTypeId?: number | null;
+  territoryId?: string | null;
+  parentId?: string | null;
+  acesso?: "livre" | "condicionado" | "restrito";
+  acessoRegra?: string | null;
+  posX?: number | null;
+  posY?: number | null;
   data?: Record<string, unknown>;
 }
 
