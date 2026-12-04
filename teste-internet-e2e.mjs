@@ -81,6 +81,8 @@ try {
       ["conhecimento", "tecnologia", "Tecnologia"],
       ["item", "notebook", "Notebook"],
       ["item", "celular_descartavel", "Celular descartável"],
+      ["item", "telefone_rugged", "Celular reforçado"],
+      ["item", "smartphone_basico_de_uso_diario", "Smartphone básico"],
     ]) ins.run(crypto.randomUUID(), rs.id, kind, key, name, null, null, agora, agora);
     const ver = db.prepare("select id, structure from sheet_versions order by created_at desc limit 1").get();
     const est = JSON.parse(ver.structure);
@@ -92,8 +94,8 @@ try {
     db.close();
   }
 
-  // Personagens: j1 elegível (perícia+notebook+item vendável); mestre
-  // elegível para a gestão master; j2 com os dois motivos de negação
+  // Personagens: j1 elegível (perícia+smartphone canônico+item vendável);
+  // mestre elegível para a gestão master; j2 com os motivos de negação
   // isolados para provar a mensagem da UI.
   const charOk = c.novoPersonagem(j1.membershipId, "Conectado E2E", { comp: 1 });
   const charMestre = c.novoPersonagem(c.membMestre, "Mestre Conectado", { comp: 1 });
@@ -105,16 +107,15 @@ try {
     const db = abrirDb(BANCO);
     const agora = Date.now();
     const insItem = db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)");
-    for (const characterId of [charOk, charMestre]) {
-      insItem.run(crypto.randomUUID(), characterId, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
-        JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
-    }
-    // Telefones canônicos: um celular basta para o 911 e não libera a
-    // Internet nem exige Computador/Tecnologia.
-    for (const characterId of [charOk, charSemPericia]) {
-      insItem.run(crypto.randomUUID(), characterId, "Celular descartável", 1, null, "equipamento", "bolso", "novo", 0.2,
-        JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
-    }
+    insItem.run(crypto.randomUUID(), charMestre, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
+      JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+    // Celulares canônicos do Acervo atual. O smartphone básico deve
+    // habilitar o gate de Internet; o celular rugged libera 911 mesmo
+    // sem Computador/Tecnologia.
+    insItem.run(crypto.randomUUID(), charOk, "Smartphone básico de uso diário", 1, null, "equipamento", "bolso", "novo", 0.2,
+      JSON.stringify({ regra: { kind: "item", key: "smartphone_basico_de_uso_diario" } }), agora, agora);
+    insItem.run(crypto.randomUUID(), charSemPericia, "Celular reforçado", 1, null, "equipamento", "bolso", "novo", 0.35,
+      JSON.stringify({ regra: { kind: "item", key: "telefone_rugged" } }), agora, agora);
     // Item vendável LOJA-B: aquisicao.unitCents é o preço autoritativo.
     insItem.run(crypto.randomUUID(), charOk, "Espada de Treino", 2, null, "arma", "mochila", "usado", 1.2,
       JSON.stringify({ aquisicao: { unitCents: 800, qtdOriginal: 2, origem: "fixture" } }), agora, agora);
@@ -470,13 +471,13 @@ try {
     await pgRev.getByText("Oferta Pos-Queda E2E").count() === 0
     && await pgRev.getByText("Nenhum dispositivo compatível").count() > 0);
   await ctxRev.close();
-  // Restaura o dispositivo do charOk — a seção mobile espera UI elegível.
+  // Restaura o smartphone canônico do charOk — a seção mobile espera UI elegível.
   {
     const db = abrirDb(BANCO);
     const agora = Date.now();
     db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(crypto.randomUUID(), charOk, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
-        JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+      .run(crypto.randomUUID(), charOk, "Smartphone básico de uso diário", 1, null, "equipamento", "bolso", "novo", 0.2,
+        JSON.stringify({ regra: { kind: "item", key: "smartphone_basico_de_uso_diario" } }), agora, agora);
     db.close();
   }
 
