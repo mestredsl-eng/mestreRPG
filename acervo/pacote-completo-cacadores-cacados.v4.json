@@ -14330,8 +14330,8 @@
       ]
     },
     {
-      "titulo": "Suplemento XIII — Consumo, Higiene e Objetos de Referência",
-      "descricao": "Catálogo complementar de alimentos, bebidas, higiene pessoal e objetos materiais usados em situações cotidianas ou pelas regras existentes de Caçadores & Caçados. As categorias Alimentos e Bebidas são reconhecidas pelas ações de consumo; os demais itens são referências de inventário, sem regras paralelas.",
+      "titulo": "Suplemento XIII — Consumo e Objetos de Referência",
+      "descricao": "Catálogo complementar de alimentos, bebidas e objetos materiais usados em situações cotidianas ou pelas regras existentes de Caçadores & Caçados. As categorias Alimentos e Bebidas são reconhecidas pelas ações de consumo; os demais itens são referências de inventário, sem regras paralelas.",
       "autor": "Mestre RPG",
       "sistema": "Caçadores & Caçados",
       "edicao": "1ª edição — complemento de conteúdo v1.1.4",
@@ -14457,19 +14457,6 @@
         },
         {
           "kind": "item",
-          "key": "escova_dental_individual",
-          "name": "Escova dental",
-          "category": "Higiene e cuidados pessoais",
-          "parentKey": null,
-          "definition": {
-            "descricao": "Utensílio individual para higiene bucal. O creme dental já consta no acervo e permanece como item separado.",
-            "subcategoria": "Higiene e cuidados pessoais",
-            "ordem": 9
-          },
-          "ordem": 9
-        },
-        {
-          "kind": "item",
           "key": "agua_benta_frasco",
           "name": "Água benta (frasco)",
           "category": "Objetos religiosos",
@@ -14477,9 +14464,9 @@
           "definition": {
             "descricao": "Frasco de água benta usado em contextos religiosos e sobrenaturais da campanha. Qualquer efeito contra Vampiros segue exclusivamente a regra vigente; este cadastro não define dano, alcance ou duração.",
             "subcategoria": "Objetos religiosos",
-            "ordem": 10
+            "ordem": 9
           },
-          "ordem": 10
+          "ordem": 9
         },
         {
           "kind": "item",
@@ -14490,9 +14477,9 @@
           "definition": {
             "descricao": "Crucifixo de uso pessoal que pode ser apresentado em situações previstas pelas regras da campanha. O cadastro não atribui efeito automático.",
             "subcategoria": "Objetos religiosos",
-            "ordem": 11
+            "ordem": 10
           },
-          "ordem": 11
+          "ordem": 10
         },
         {
           "kind": "item",
@@ -14503,9 +14490,9 @@
           "definition": {
             "descricao": "Objeto de madeira em formato de estaca. A consequência de seu uso contra um Vampiro segue a regra de espécie; este cadastro não define dano nem morte.",
             "subcategoria": "Ferramentas e armas improvisadas",
-            "ordem": 12
+            "ordem": 11
           },
-          "ordem": 12
+          "ordem": 11
         },
         {
           "kind": "item",
@@ -14516,9 +14503,9 @@
           "definition": {
             "descricao": "Munição especial de prata para arma compatível. Calibre, quantidade por embalagem, disponibilidade e autorização de uso são definidos pela campanha; o item não cria dano numérico próprio.",
             "subcategoria": "Munição",
-            "ordem": 13
+            "ordem": 12
           },
-          "ordem": 13
+          "ordem": 12
         },
         {
           "kind": "item",
@@ -14529,9 +14516,9 @@
           "definition": {
             "descricao": "Caixão físico individual que pode ser vinculado ao Vampiro correspondente. Propriedade, localização, integridade e eventual destruição devem ser registradas pelo sistema da campanha; o item não executa por si só morte ou retorno.",
             "subcategoria": "Mobiliário funerário",
-            "ordem": 14
+            "ordem": 13
           },
-          "ordem": 14
+          "ordem": 13
         }
       ]
     }
