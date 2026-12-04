@@ -65,6 +65,25 @@
   flex: none;
 }
 
+/* No contexto de campanha, a mesma faixa superior abriga as seções
+   da campanha. A fileira continua única e rolável, sem criar uma
+   segunda barra ou quebrar em outra linha. */
+.topo nav.topo-nav .topo-nav-campanha {
+  margin: 0;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+.topo nav.topo-nav .topo-nav-back {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.topo nav.topo-nav .topo-nav-back button {
+  min-height: 36px;
+}
+
 .topo .topo-nav-util {
   flex: none;
   display: flex;
