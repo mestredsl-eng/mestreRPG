@@ -18,7 +18,7 @@ import TerritorioPagina from "./Territorio";
 import Lugares from "./Lugares";
 import Corridas from "./Corridas";
 import Trabalho from "./Trabalho";
-import IconeInterface, { type NomeIconeInterface } from "../IconeInterface";
+import type { NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 
