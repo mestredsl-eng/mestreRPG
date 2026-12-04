@@ -1832,6 +1832,9 @@ export const worldPlaces = sqliteTable("world_places", {
 }, (t) => [
   index("world_places_campaign_idx").on(t.campaignId),
   index("world_places_parent_idx").on(t.parentId),
+  index("world_places_territory_idx").on(t.territoryId),
+  index("world_places_tipo_idx").on(t.tipo),
+  index("world_places_place_type_idx").on(t.placeTypeId),
 ]);
 
 // Deslocamentos físicos (#411): pedido → decisão do mestre → conclusão

@@ -239,6 +239,10 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const mestre = isMestre(req);
   const limite = Math.min(Math.max(parseInt(String(req.query.limite ?? "50"), 10) || 50, 1), 200);
   const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
+  const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
+  const tipo = typeof req.query.tipo === "string" ? req.query.tipo.trim() : "";
+  const placeTypeId = typeof req.query.placeTypeId === "string" ? parseInt(req.query.placeTypeId, 10) : NaN;
+  const fonte = typeof req.query.fonte === "string" ? req.query.fonte.trim() : "";
   const incluirArq = mestre && req.query.incluirArquivados === "true";
   // keyset (createdAt,id): cursor = base64url("<ms>_<id>")
   let cursor: { ms: number; id: string } | null = null;
@@ -252,6 +256,10 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const conds: SQL[] = [eq(worldPlaces.campaignId, cid)];
   if (!incluirArq) conds.push(eq(worldPlaces.arquivado, false));
   if (busca) conds.push(sql`${worldPlaces.nome} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"} ESCAPE '\\'`);
+  if (territorio) conds.push(eq(worldPlaces.territoryId, territorio));
+  if (tipo) conds.push(eq(worldPlaces.tipo, tipo));
+  if (Number.isFinite(placeTypeId)) conds.push(eq(worldPlaces.placeTypeId, placeTypeId));
+  if (fonte) conds.push(sql`json_extract(${worldPlaces.data}, '$.fonte.dataset') = ${fonte}`);
   if (cursor) {
     conds.push(or(
       gt(worldPlaces.createdAt, new Date(cursor.ms)),
