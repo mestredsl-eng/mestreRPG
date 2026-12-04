@@ -22,7 +22,8 @@
     "test:sessao-numero": "node teste-sessao-numero.mjs",
     "test:sessoes-conta": "node teste-sessoes-conta.mjs",
     "test:sessoes-e2e": "node homologacao-sessoes.mjs",
-    "test:guildas-guarda": "npm run test:guildas-guarda -w servidor"
+    "test:guildas-guarda": "npm run test:guildas-guarda -w servidor",
+    "test:schema-525": "node teste-schema-reconhecedor-525.mjs"
   },
   "engines": {
     "node": ">=20.19"
