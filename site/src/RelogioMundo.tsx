@@ -6,6 +6,8 @@ export interface RelogioMundoEstado {
   acumuladoMs: number;
   vivo: boolean;
   revisaoPendente?: number;
+  /** FASE-TEMPO (TG #522): fase canônica calculada no servidor. */
+  fase?: "diurno" | "noturno";
 }
 
 /** Formatação pura do tempo de mundo (spec TG 7279270130 §3):
@@ -48,6 +50,15 @@ export default function RelogioMundo({ campaignId }: { campaignId: string }) {
   }, [campaignId]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // FASE-TEMPO: com o mundo correndo, reconsulta leve para a arte
+  // dia/noite acompanhar a virada de fase sem reload (contrato TG
+  // #522 — a fase vem do servidor, nunca derivada no cliente).
+  useEffect(() => {
+    if (!relogio?.vivo) return;
+    const id = setInterval(() => { void carregar(); }, 30_000);
+    return () => clearInterval(id);
+  }, [relogio?.vivo, carregar]);
 
   const avancar = async (tipo: "proximo_dia" | "periodo", periodo?: { horas: number; dias: number }) => {
     if (ocupado) return;
@@ -95,6 +106,12 @@ export default function RelogioMundo({ campaignId }: { campaignId: string }) {
       <h3>Mundo</h3>
       {relogio ? (
         <>
+          {relogio.fase && (
+            <p className="relogio-fase">
+              <img src={`/relogio/relogio-gotico-${relogio.fase}.svg`} alt="" width={48} height={48} />
+              <strong>{relogio.fase === "diurno" ? "Dia" : "Noite"}</strong>
+            </p>
+          )}
           <p>
             <strong>Tempo de mundo:</strong> {formatarDuracaoMundo(relogio.mundoAgora)}
             {" · "}

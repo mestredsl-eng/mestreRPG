@@ -9,7 +9,7 @@ import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMem
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
-import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
+import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, faseTemporalMundo, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarNecessidadesNaTx } from "../lib/necessidades.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
@@ -223,11 +223,15 @@ campanhasRouter.get("/:campaignId/relogio", requirePapel("mestre"), async (req, 
         eq(internetPatrocinios.estado, "aceito"),
         eq(internetPatrocinios.migracaoEstado, "revisao_pendente"),
       )).all();
+    const mundoAgora = (linha?.acumuladoMs ?? 0) + seg;
     return {
-      mundoAgora: (linha?.acumuladoMs ?? 0) + seg,
+      mundoAgora,
       acumuladoMs: linha?.acumuladoMs ?? 0,
       vivo: !!linha?.vivo,
       revisaoPendente: rev?.n ?? 0,
+      // FASE-TEMPO (TG #522): fase canônica calculada no servidor —
+      // UI e regras de espécie usam a mesma fonte.
+      fase: faseTemporalMundo(mundoAgora),
     };
   });
   res.json(r);
