@@ -73,7 +73,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Sangue XP",
     jogadores: { jogador1: "jog_sx", jogador2: "jog_outro" },
-    config: { pontos: { habilitado: true, pontosIniciais: 5, pools: [], custos: {} } },
+    config: { pontos: { habilitado: true, pontosIniciais: 5, pools: [], custos: {} }, personagens: { limiteAtivosPorConta: null } },
   });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.jogador1.cookie;

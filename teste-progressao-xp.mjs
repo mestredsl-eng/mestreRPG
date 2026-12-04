@@ -109,6 +109,7 @@ try {
     config: {
       pontos: { habilitado: true, pontosIniciais: 5, pools: [], custos: {} },
       poderes: { limitePoderes: null, exigirDefeito: false },
+      personagens: { limiteAtivosPorConta: null },
     },
   });
   const CID = c.campId, M = c.cookieMestre;

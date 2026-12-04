@@ -75,7 +75,7 @@ const simular = (dados, estrutura = ESTRUTURA) =>
 let CAMP_ID, cookieMestre;
 
 try {
-  const c = await criarCenario(BASE, BANCO, { jogadores: {} });
+  const c = await criarCenario(BASE, BANCO, { jogadores: {}, config: { personagens: { limiteAtivosPorConta: null } } });
   CAMP_ID = c.campId; cookieMestre = c.cookieMestre;
 
   sec("A — seed e inventário da biblioteca Caçadores & Caçados");

@@ -78,6 +78,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Sangue Read UI",
     jogadores: { j1: "jog_rd_ui", j2: "jog_outro_ui" },
+    config: { personagens: { limiteAtivosPorConta: null } },
   });
   const CID = c.campId, M = c.cookieMestre;
   const J1 = c.jogadores.j1.cookie;
