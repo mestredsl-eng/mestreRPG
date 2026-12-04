@@ -74,6 +74,15 @@ try {
   {
     const db = abrirDb(BANCO);
     const rs = db.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
+    // Simula uma campanha existente cuja lista ainda contém o default
+    // histórico: a migração lógica em memória deve acrescentar os
+    // smartphones do Acervo sem exigir alteração manual nem migration.
+    const configRow = db.prepare("select config from rule_sets where id=?").get(rs.id);
+    const configLegada = JSON.parse(configRow.config);
+    configLegada.internet.dispositivoChaves = [
+      "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+    ];
+    db.prepare("update rule_sets set config=? where id=?").run(JSON.stringify(configLegada), rs.id);
     const agora = Date.now();
     const ins = db.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?, '{}',?,?)");
     for (const [kind, key, name] of [
