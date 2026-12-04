@@ -177,6 +177,116 @@ function hashEstrutura(e: EstruturaCanonica): string {
   return createHash("sha256").update(canonicoJson(e)).digest("hex");
 }
 
+interface IndiceCanonico {
+  name: string;
+  table: string;
+  unique: boolean;
+  partial: boolean;
+  origin: string;
+  definition: string;
+  where: string | null;
+  chaves: {
+    seqno: number;
+    cid: number;
+    name: string | null;
+    desc: number;
+    coll: string | null;
+  }[];
+}
+
+function pragmaIdent(identificador: string): string {
+  return JSON.stringify(String(identificador));
+}
+
+function normalizarPredicadoParcial(sql: string | null): string | null {
+  if (!sql) return null;
+  const where = sql.match(/\bWHERE\b([\s\S]*)$/i);
+  if (!where) return null;
+  const literais: string[] = [];
+  const mascarado = where[1].replace(/'(?:''|[^'])*'/g, (literal) => {
+    const chave = `\u0001LITERAL${literais.length}\u0002`;
+    literais.push(literal);
+    return chave;
+  });
+  let normalizado = mascarado
+    .replace(/`/g, "")
+    .replace(/\[([^\]]+)\]/g, "$1")
+    .replace(/"([^"]+)"/g, "$1")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  literais.forEach((literal, i) => {
+    normalizado = normalizado.replace(`\u0001literal${i}\u0002`, literal);
+  });
+  return normalizado;
+}
+
+function normalizarDefinicaoIndice(sql: string | null): string {
+  if (!sql) return "";
+  const literais: string[] = [];
+  const mascarado = sql.replace(/'(?:''|[^'])*'/g, (literal) => {
+    const chave = `\u0001LITERAL${literais.length}\u0002`;
+    literais.push(literal);
+    return chave;
+  });
+  let normalizado = mascarado
+    .replace(/\r\n?/g, "\n")
+    .replace(/\bIF\s+NOT\s+EXISTS\b/gi, "")
+    .replace(/`/g, "")
+    .replace(/\[([^\]]+)\]/g, "$1")
+    .replace(/"([^"]+)"/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  literais.forEach((literal, i) => {
+    normalizado = normalizado.replace(`\u0001literal${i}\u0002`, literal);
+  });
+  return normalizado;
+}
+
+function extrairIndices(db: Database.Database): Map<string, IndiceCanonico> {
+  const objetos = db.prepare(
+    `SELECT type, name, tbl_name, sql
+       FROM sqlite_master
+      WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
+      ORDER BY name`,
+  ).all() as (ObjetoEstrutura & { tbl_name: string })[];
+  const indices = new Map<string, IndiceCanonico>();
+  for (const objeto of objetos) {
+    if (!objeto.tbl_name) continue;
+    const lista = db.prepare(
+      `PRAGMA index_list(${pragmaIdent(objeto.tbl_name)})`,
+    ).all() as { seq: number; name: string; unique: number; origin: string; partial: number }[];
+    const estado = lista.find((r) => r.name === objeto.name);
+    if (!estado) continue;
+    const xinfo = db.prepare(
+      `PRAGMA index_xinfo(${pragmaIdent(objeto.name)})`,
+    ).all() as { seqno: number; cid: number; name: string | null; desc: number; coll: string | null; key: number }[];
+    const chaves = xinfo
+      .filter((r) => r.key === 1)
+      .map((r) => ({
+        seqno: r.seqno,
+        cid: r.cid,
+        name: typeof r.name === "string" ? r.name : null,
+        desc: r.desc,
+        coll: typeof r.coll === "string" ? r.coll.toLowerCase() : null,
+      }))
+      .sort((a, b) => a.seqno - b.seqno);
+    indices.set(objeto.name, {
+      name: objeto.name,
+      table: objeto.tbl_name,
+      unique: estado.unique === 1,
+      partial: estado.partial === 1,
+      origin: estado.origin,
+      definition: normalizarDefinicaoIndice(objeto.sql),
+      where: normalizarPredicadoParcial(objeto.sql),
+      chaves,
+    });
+  }
+  return indices;
+}
+
 /** Executa o conteúdo de um .sql como o migrator faz: split por
  *  `--> statement-breakpoint` quando entry.breakpoints !== false. */
 function aplicarSql(db: Database.Database, sql: string, breakpoints: boolean | undefined) {
@@ -225,6 +335,41 @@ function referenciaPrefixo(migrationsDir: string, k: number, entries: EntradaJou
 
 function hashArquivoTexto(caminho: string): string {
   return createHash("sha256").update(readFileSync(caminho).toString()).digest("hex");
+}
+
+/** Descobre índices declarados por migrations estritamente pendentes
+ *  executando essas migrations apenas numa cópia SQLite em memória.
+ *  Falha fechada: qualquer replay inválido produz nenhum índice permitido. */
+function indicesDeMigrationsPendentes(
+  migrationsDir: string,
+  k: number,
+  entries: EntradaJournal[],
+): Map<string, IndiceCanonico> {
+  if (k >= entries.length) return new Map();
+  const memoria = new Database(":memory:");
+  try {
+    for (let i = 0; i < k; i++) {
+      const entry = entries[i];
+      aplicarSql(
+        memoria,
+        readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8"),
+        entry.breakpoints,
+      );
+    }
+    for (let i = k; i < entries.length; i++) {
+      const entry = entries[i];
+      aplicarSql(
+        memoria,
+        readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8"),
+        entry.breakpoints,
+      );
+    }
+    return extrairIndices(memoria);
+  } catch {
+    return new Map();
+  } finally {
+    memoria.close();
+  }
 }
 
 // ---------- L3: sentinelas por prefixo (P1-4) ----------
@@ -474,8 +619,42 @@ export async function reconhecerSchema(
     const cand = extrairEstrutura(db);
     if (hashEstrutura(cand) !== ref.hash) {
       const faltantes = ref.estrutura.objetos.filter((o) => !cand.objetos.some((c) => c.type === o.type && c.name === o.name));
-      const motivo = faltantes.length > 0 ? "estrutura-ausente" : "estrutura-divergente";
-      return falha(motivo, diffEstruturas(ref.estrutura, cand));
+      const refMap = new Map(ref.estrutura.objetos.map((o) => [`${o.type}:${o.name}`, o]));
+      const extras = cand.objetos.filter((o) => !refMap.has(`${o.type}:${o.name}`));
+      const pendentes = indicesDeMigrationsPendentes(mig, k, entries);
+      const indicesCand = extrairIndices(db);
+      const indicesPermitidos = new Set<string>();
+      let extraNaoPermitido = false;
+
+      for (const extra of extras) {
+        if (extra.type !== "index") {
+          extraNaoPermitido = true;
+          break;
+        }
+        const esperado = pendentes.get(extra.name);
+        const atual = indicesCand.get(extra.name);
+        if (!esperado || !atual || JSON.stringify(atual) !== JSON.stringify(esperado)) {
+          extraNaoPermitido = true;
+          break;
+        }
+        indicesPermitidos.add(extra.name);
+      }
+
+      if (!extraNaoPermitido) {
+        const candSemIndicesPendentes: EstruturaCanonica = {
+          objetos: cand.objetos.filter((o) => o.type !== "index" || !indicesPermitidos.has(o.name)),
+          tabelas: cand.tabelas,
+        };
+        if (hashEstrutura(candSemIndicesPendentes) === ref.hash) {
+          // Prefixo autenticado; somente indices pendentes exatos foram tolerados.
+        } else {
+          const motivo = faltantes.length > 0 ? "estrutura-ausente" : "estrutura-divergente";
+          return falha(motivo, diffEstruturas(ref.estrutura, cand));
+        }
+      } else {
+        const motivo = faltantes.length > 0 ? "estrutura-ausente" : "estrutura-divergente";
+        return falha(motivo, diffEstruturas(ref.estrutura, cand));
+      }
     }
 
     // ---- L3 ----
