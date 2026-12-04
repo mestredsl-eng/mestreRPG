@@ -52,6 +52,13 @@ try {
   exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
     crypto.randomUUID(), charV, "Celular pré-pago", 1, null, "equipamento", "bolso", "novo", 0.18,
     JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
+  // Mesmo gate para os demais jogadores do cenário (chamados j2 e o
+  // chamador sem saldo) — o endurecimento exige posse real de celular.
+  for (const cidCel of [charViz]) {
+    exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      crypto.randomUUID(), cidCel, "Celular pré-pago", 1, null, "equipamento", "bolso", "novo", 0.18,
+      JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
+  }
   // erário do território com saldo (insert direto — mesmo formato erarioNaTx)
   const erarioId = crypto.randomUUID();
   exec(`insert into financial_accounts (id,campaign_id,territory_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
@@ -209,6 +216,9 @@ try {
   // Vetor real: saldo insuficiente do chamador → cobranca_pendente.
   const charPoor = cenario.novoPersonagem(j1.membershipId, "Sem Dinheiro CV2");
   exec("update characters set current_place_id=? where id=?", lugSoloId, charPoor);
+  exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), charPoor, "Celular pré-pago", 1, null, "equipamento", "bolso", "novo", 0.18,
+    JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), Date.now(), Date.now());
   // sem conta → contaCorrentePersonagemNaTx cria on-demand com saldo 0
   const r6 = await R("POST", "/emergencias", { cookie: j1.cookie, body: { tipo: "medica", characterId: charPoor, cobrar_cidadao: true, requestId: "cv2-sm-chamado6" } });
   const call6 = cidCall(r6);
