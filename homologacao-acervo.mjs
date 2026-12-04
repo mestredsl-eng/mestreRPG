@@ -70,7 +70,7 @@ try {
   ok("S10a. importação cria livro e persiste 100 itens", r.status === 200 && r.json?.resultados?.[0]?.acao === "criado" && livroS10.status === 200 && livroS10.json?.itens?.length === 100, "status=" + r.status + " itens=" + livroS10.json?.itens?.length);
   ok("S10b. itens preservam chaves distintas", livroS10.json?.itens?.length === 100 && new Set(livroS10.json.itens.map((i) => i.kind + ":" + i.key)).size === 100);
   const categoriasS10 = new Set(envS10.livros[0].itens.map((i) => i.category));
-  ok("S10b.1. suplemento mantém dez categorias temáticas", categoriasS10.size === 10, "categorias=" + categoriasS10.size);
+  ok("S10b.1. suplemento mantém onze categorias após separar bebidas", categoriasS10.size === 11, "categorias=" + categoriasS10.size);
   ok("S10b.2. categoria e subcategoria permanecem sincronizadas", envS10.livros[0].itens.every((i) => typeof i.category === "string" && i.definition?.subcategoria === i.category));
   const categoriaPorChaveS10 = new Map(envS10.livros[0].itens.map((i) => [i.key, i.category]));
   ok("S10b.3. itens civis estão classificados no grupo correto",
@@ -128,8 +128,10 @@ try {
   const suplementoXv2Itens = suplementoXv2?.itens ?? [];
   const suplementoXIiv2 = pacoteV2.livros.find((livro) => livro.titulo === envS11.livros[0].titulo);
   ok("S10c. pacote completo tem onze livros e 490 itens", pacoteV2.livros.length === 11 && somaItensV2 === 490, "livros=" + pacoteV2.livros.length + " itens=" + somaItensV2);
-  ok("S10c.1. pacote v2 preserva a mesma classificação do suplemento X isolado",
-    !!suplementoXv2 && JSON.stringify(suplementoXv2Itens) === JSON.stringify(envS10.livros[0].itens));
+  ok("S10c.1. pacote v2 preserva a taxonomia histórica anterior à separação de bebidas",
+    !!suplementoXv2 && new Set(suplementoXv2Itens.map(i => i.category)).size === 10 &&
+    suplementoXv2Itens.find(i => i.key === "agua_galao_20l")?.category === "Alimentos e abastecimento" &&
+    suplementoXv2Itens.find(i => i.key === "leite_uht_1l")?.category === "Alimentos e abastecimento");
   ok("S11c. pacote v2 preserva os cem documentos do suplemento XI isolado",
     !!suplementoXIiv2 && JSON.stringify(suplementoXIiv2.itens) === JSON.stringify(envS11.livros[0].itens));
   r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV2);
@@ -158,6 +160,52 @@ try {
   const livrosPersistidosV3 = await Promise.all(resultadosV3.map((x) => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
   const totalPersistidoV3 = livrosPersistidosV3.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
   ok("S12f. round-trip persiste os 640 itens", livrosPersistidosV3.every((x) => x.status === 200) && totalPersistidoV3 === 640, "total=" + totalPersistidoV3);
+
+  
+  // ---------- Suplemento XIII — consumo e objetos de referência ----------
+  const envS13 = JSON.parse(readFileSync(new URL("./acervo/suplementos/13-consumo-higiene-objetos-referencia.v1.json", import.meta.url), "utf8"));
+  const itensS13 = envS13.livros?.[0]?.itens ?? [];
+  r = await apiM("POST", "/api/biblioteca/importar/previa", envS13);
+  const previaS13 = r.json?.livros?.[0];
+  ok("S13. prévia aceita 14 itens", r.status === 200 && r.json?.totalLivros === 1 && previaS13?.resumo?.itensNovos === 14, "status=" + r.status);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: envS13, decisoes: { decisoes: [] } });
+  const idS13 = r.json?.resultados?.[0]?.bookId; livrosTeste.push(idS13);
+  const livroS13 = idS13 ? await apiM("GET", "/api/biblioteca/livros/" + idS13) : { status: 0, json: null };
+  ok("S13a. round-trip do suplemento XIII preserva 14 itens", r.status === 200 && livroS13.status === 200 && livroS13.json?.itens?.length === 14);
+  ok("S13b. chaves únicas e categoria/subcategoria sincronizadas",
+    new Set(itensS13.map(i => i.kind + ":" + i.key)).size === 14 &&
+    itensS13.every(i => typeof i.category === "string" && i.definition?.subcategoria === i.category));
+  const livroXV3Base = pacoteV3.livros.find(livro => livro.titulo === "Suplemento X — Vida Cotidiana, Moradia e Infraestrutura");
+  ok("S13c.1. a escova de dentes preexistente não é duplicada",
+    livroXV3Base?.itens.some(i => i.key === "escova_dentes") && !itensS13.some(i => /escova dental/i.test(i.name)));
+  ok("S13c. categorias de comer e beber reconhecíveis",
+    itensS13.filter(i => ["sanduiche_pronto_individual","fruta_fresca_unidade","barra_cereal_individual","biscoito_pacote_individual"].includes(i.key)).every(i => i.category === "Alimentos") &&
+    itensS13.filter(i => ["agua_mineral_garrafa_500ml","agua_mineral_garrafa_1500ml","suco_caixinha_200ml","refrigerante_lata_350ml","bebida_isotonica_500ml"].includes(i.key)).every(i => i.category === "Bebidas"));
+
+  // ---------- Pacote completo v4 — 13 livros / 654 itens ----------
+  const pacoteV4 = JSON.parse(readFileSync(new URL("./acervo/pacote-completo-cacadores-cacados.v4.json", import.meta.url), "utf8"));
+  const somaItensV4 = pacoteV4.livros.reduce((n, livro) => n + livro.itens.length, 0);
+  const chavesV4 = pacoteV4.livros.flatMap(livro => livro.itens.map(i => i.kind + ":" + i.key));
+  const livroIIV4 = pacoteV4.livros.find(livro => livro.titulo === "Suplemento II — Medicina, Investigação e Sobrevivência");
+  const livroXV4 = pacoteV4.livros.find(livro => livro.titulo === "Suplemento X — Vida Cotidiana, Moradia e Infraestrutura");
+  ok("S13d. pacote v4 tem 13 livros, 654 itens e chaves únicas",
+    pacoteV4.livros.length === 13 && somaItensV4 === 654 && new Set(chavesV4).size === 654);
+  ok("S13e. pacote v4 replica o suplemento XIII isolado",
+    JSON.stringify(pacoteV4.livros.find(livro => livro.titulo === envS13.livros[0].titulo)?.itens) === JSON.stringify(itensS13));
+  ok("S13f.1. pacote v4 replica o Suplemento X atualizado", JSON.stringify(livroXV4?.itens) === JSON.stringify(envS10.livros[0].itens));
+  ok("S13f. ração, galão de água e leite estão classificados para consumo",
+    livroIIV4?.itens.find(i => i.key === "kit_alimentacao")?.category === "Alimentos" &&
+    livroXV4?.itens.find(i => i.key === "agua_galao_20l")?.category === "Bebidas" &&
+    livroXV4?.itens.find(i => i.key === "leite_uht_1l")?.category === "Bebidas");
+  r = await apiM("POST", "/api/biblioteca/importar/previa", pacoteV4);
+  ok("S13g. prévia do pacote v4 passa no schema", r.status === 200 && r.json?.totalLivros === 13, "status=" + r.status);
+  r = await apiM("POST", "/api/biblioteca/importar/confirmar", { envelope: pacoteV4, decisoes: { decisoes: [] } });
+  const resultadosV4 = r.json?.resultados ?? [];
+  livrosTeste.push(...resultadosV4.map(x => x.bookId));
+  ok("S13h. importação processa os treze livros", r.status === 200 && resultadosV4.length === 13, "status=" + r.status);
+  const livrosPersistidosV4 = await Promise.all(resultadosV4.map(x => apiM("GET", "/api/biblioteca/livros/" + x.bookId)));
+  const totalPersistidoV4 = livrosPersistidosV4.reduce((n, x) => n + (x.json?.itens?.length ?? 0), 0);
+  ok("S13i. round-trip persiste 654 itens", livrosPersistidosV4.every(x => x.status === 200) && totalPersistidoV4 === 654, "total=" + totalPersistidoV4);
 
 
   r = await apiJ("POST", "/api/biblioteca/livros", { titulo: `${SUFIXO} invasão` });

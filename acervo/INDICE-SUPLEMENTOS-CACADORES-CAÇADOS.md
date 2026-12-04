@@ -4,7 +4,8 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 
 ## Pacote completo
 
-- [pacote-completo-cacadores-cacados.v3.json](./pacote-completo-cacadores-cacados.v3.json) — **um único arquivo com os doze livros e 640 itens**, pronto para importar no Acervo.
+- [pacote-completo-cacadores-cacados.v4.json](./pacote-completo-cacadores-cacados.v4.json) — **um único arquivo com os treze livros e 654 itens**, incluindo o complemento da v1.1.4.
+- [pacote-completo-cacadores-cacados.v3.json](./pacote-completo-cacadores-cacados.v3.json) — versão anterior preservada (12 livros / 640 itens).
 - [pacote-completo-cacadores-cacados.v2.json](./pacote-completo-cacadores-cacados.v2.json) — versão anterior preservada (11 livros / 490 itens).
 - [Pasta de suplementos](./suplementos/) — JSONs individuais para baixar, revisar e evoluir separadamente.
 - [Suplemento XII — Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário](./suplementos/12-vida-cotidiana-tecnologia-objetos-pessoais.v1.json) — 150 itens em 10 categorias.
@@ -25,11 +26,13 @@ Pacote organizado para o **Mestre RPG**, construído tomando como referência o 
 | VIII | Profissões, Artes, Esportes e Animais | 31 |
 | IX | Tecnologia Profissional e Segurança Eletrônica | 29 |
 | X | Vida Cotidiana, Moradia e Infraestrutura | 100 |
-| | XI | Documentos, Registros e Processos Públicos | 100 |
+| XI | Documentos, Registros e Processos Públicos | 100 |
 | XII | Vida Cotidiana, Tecnologia Pessoal e Objetos de Uso Diário | 150 |
-| **Total** | **12 livros** | **640** |
+| XIII | Consumo e Objetos de Referência | 14 |
+| **Total** | **13 livros** | **654** |
 
 - [Suplemento XI — Documentos, Registros e Processos Públicos](./suplementos/11-documentos-registros-processos-publicos.v1.json) — 100 documentos e registros de referência, em 10 categorias.
+- [Suplemento XIII — Consumo e Objetos de Referência](./suplementos/13-consumo-higiene-objetos-referencia.v1.json) — 14 itens novos e correções para as necessidades.
 - [Fontes de referência para documentos e serviços públicos](./REFERENCIAS-DOCUMENTOS-REGISTROS-PUBLICOS-2026.md) — páginas oficiais consultadas para nomear e contextualizar os tipos documentais.
 
 ## Dados econômicos e físicos — revisão de novembro de 2026
@@ -59,8 +62,19 @@ Os requisitos usam as chaves realmente existentes no dump da ficha. Exemplos:
 
 ## Importação
 
-No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v3.json`, confira a prévia dos doze livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
+No Mestre RPG, abra **Acervo → Importar JSON**, selecione `pacote-completo-cacadores-cacados.v4.json`, confira a prévia dos treze livros e confirme. O pacote é um envelope de importação, não é o dump de campanha. Ao importar, preserve os dados existentes quando a prévia indicar conflitos; não substitua livros sem revisar.
 
 ## Origem do conteúdo
 
-Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X, XI e XII são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.
+Base de regras: dump `dump-cacadores-e-cacas.json` fornecido pelo usuário. Dados de personagens, membros e informações particulares da campanha não foram copiados para os livros. Os Suplementos X, XI e XII são descritivos e não atribuem preço, peso, pré-requisito ou efeito mecânico. O Suplemento XIII acrescenta consumíveis e objetos de referência, sem criar efeitos mecânicos próprios. O Suplemento XI não é fonte de orientação jurídica nem replica modelos oficiais de documentos.
+
+
+## Integração com necessidades e itens de campanha — v1.1.4
+
+- **Classificação para consumo:** `Alimentos` é a categoria reconhecida para comer; `Bebidas` é a categoria reconhecida para beber. A subcategoria em `definition` acompanha a categoria.
+- **Correções:** `kit_alimentacao` (“Ração de campo”) passa de `Sobrevivência` para `Alimentos`; `agua_galao_20l` e `leite_uht_1l` passam de `Alimentos e abastecimento` para `Bebidas`. Os registros foram corrigidos sem duplicação.
+- **Taxonomia:** o Suplemento X passa a ter 11 categorias ao separar `Bebidas` de `Alimentos e abastecimento`; `category` e `definition.subcategoria` permanecem sincronizadas.
+- **Higiene:** sabonete, papel higiênico, creme dental e fraldas já existiam; a escova de dentes já existia no Suplemento X e não foi duplicada.
+- **Objetos de campanha:** água benta, crucifixo, estaca, munição de prata e caixão pessoal são referências materiais. Efeitos continuam nas regras aprovadas; o suplemento não cria dano, imunidade, morte ou ressurreição.
+- **Animais:** espécie, porte e HP máximo permanecem no cadastro/sistema de animais e personagens, não como item de inventário.
+- Os pacotes v1, v2 e v3 permanecem preservados; v4 é aditivo.
