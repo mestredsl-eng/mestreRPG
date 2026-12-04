@@ -20,6 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
+  combatEncounters,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -1554,6 +1555,9 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, folders, dados.folders);
   inserir(tx, files, dados.files);
   inserir(tx, noteAttachments, dados.noteAttachments);
+  // Combate C1 (#286): encontros — sem arestas físicas (participantes/
+  // iniciativa são snapshots JSON); campaignId já validado na coerência.
+  inserir(tx, combatEncounters, dados.combatEncounters ?? []);
   return rel;
 }
 
@@ -1739,6 +1743,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(travelRequests, eq(travelRequests.campaignId, campaignId));
     limpar(worldPlaces, eq(worldPlaces.campaignId, campaignId));
     limpar(territories, eq(territories.campaignId, campaignId));
+    // Combate C1 (#286): encontros viajam no pacote EstadoCampanha —
+    // wipe aqui, reinserção por inserirEstado (sem arestas físicas).
+    limpar(combatEncounters, eq(combatEncounters.campaignId, campaignId));
     limpar(characters, eq(characters.campaignId, campaignId));
     if (tplIds.length) limpar(sheetVersions, inArray(sheetVersions.templateId, tplIds));
     limpar(sheetTemplates, eq(sheetTemplates.campaignId, campaignId));

@@ -2793,3 +2793,37 @@ export const prisonRecords = sqliteTable("prison_records", {
   index("prison_records_status_idx").on(t.campaignId, t.status),
   index("prison_records_char_idx").on(t.characterId, t.status),
 ]);
+
+// Combate C1 (#286, contrato TG 7403336502): encontro persistido
+// próprio — independente de sessão de Mesa/turns. Ordem de
+// iniciativa gravada no encontro (reuso do cálculo de iniciativa.ts).
+// participantes/iniciativa/ordem são snapshots JSON — atorId segue a
+// convenção da mesa (membershipId p/ jogador, 'npc:{characterId}' p/
+// NPC); sem FK física (mesmo critério refs fracas do domínio civil).
+export const combatEncounters = sqliteTable("combat_encounters", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  nome: text("nome"),
+  // rascunho|ativo|encerrado
+  estado: text("estado").notNull().default("ativo"),
+  rodada: integer("rodada").notNull().default(1),
+  // [{atorId,nome,dados:[],total}] — resultado cru da rolagem de iniciativa
+  iniciativa: text("iniciativa", { mode: "json" }).notNull().default([]),
+  // [atorId,...] — ordem canônica derivada (total desc, nome, atorId)
+  ordem: text("ordem", { mode: "json" }).notNull().default([]),
+  // índice do participante com a vez; null = antes do primeiro
+  atual: integer("atual"),
+  // [{atorId,nome,tipo:'jogador'|'npc',refId}]
+  participantes: text("participantes", { mode: "json" }).notNull().default([]),
+  local: text("local"), // texto livre do mestre (local físico do encontro)
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdBy: text("created_by"), // ref fraca → users
+  // dados do mestre: cobertura/LoS declarada, notas etc. (C4 usa)
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("combat_encounters_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("combat_encounters_estado_idx").on(t.campaignId, t.estado),
+]);

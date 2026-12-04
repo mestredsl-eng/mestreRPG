@@ -265,6 +265,13 @@ export function classificarEventoCivil(e: {
     const publica = e.acao === "transporte.rota" || e.acao === "transporte.frete" || e.acao === "transporte.entregue";
     return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
   }
+  // Combate C1 (#286) fail-closed: ciclo do encontro público por
+  // allowlist (DEPOIS sanitizado pelo emissor); combate.* novo →
+  // 'restrita'.
+  if (e.acao.startsWith("combate.")) {
+    const publica = e.acao === "combate.encontro" || e.acao === "combate.encerrado" || e.acao === "combate.iniciativa";
+    return { statusCanonico: "confirmado", visibilidade: publica ? "publica" : "restrita" };
+  }
   const ehCivil = e.acao === "civil.criar" || e.acao === "civil.alterar" || e.acao === "civil.validar";
   // Estado resultante incognoscível → fail-closed total: 'proposto' +
   // 'restrita' (não é fato validado nem público — Dono 7260124908).
