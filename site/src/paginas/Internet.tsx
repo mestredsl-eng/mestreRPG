@@ -8,6 +8,7 @@ import {
 import { getSocket } from "../socket";
 import InternetDiegetica from "./internet/InternetDiegetica";
 import Corridas from "./Corridas";
+import Emergencia911 from "./internet/Emergencia911";
 import { criarAdaptadorInternetApi } from "./internet/adaptador-api";
 import { AbaBotao, aoTeclarAbas } from "./internet/abas";
 import type { ConexaoRealtime } from "./internet/tipos";
@@ -87,7 +88,8 @@ function itemEquipado(item: ItemInventario, equipamentos: Equipamento[]): boolea
 export default function Internet({ characterId, campaignId, itemInicial, aoItemConsumido, souMestre = false }: Props) {
   const [gate, setGate] = useState<{ fase: FaseGate; motivos: string[] }>({ fase: "carregando", motivos: [] });
   const [aba, setAba] = useState<AbaInternet>("lojas");
-  const [appAberto, setAppAberto] = useState<"uber" | null>(null);
+  const [appAberto, setAppAberto] = useState<"uber" | "911" | null>(null);
+  const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
   const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
@@ -111,6 +113,43 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const recarregarRef = useRef<() => Promise<void>>(async () => undefined);
 
   const carregarRef = useRef<() => Promise<void>>(async () => undefined);
+
+  // O telefone é independente do gate de Internet/Computador. O
+  // servidor verifica a posse de um celular canônico antes de liberar
+  // a tela e volta a validar a posse ao abrir cada chamado.
+  useEffect(() => {
+    let vivo = true;
+    const carregarTelefone = async () => {
+      try {
+        const q = new URLSearchParams({ characterId });
+        const r = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/emergencias/telefone?${q}`, {
+          credentials: "same-origin",
+        });
+        const corpo = await r.json().catch(() => ({})) as { disponivel?: boolean };
+        if (vivo) setTelefoneDisponivel(r.ok && corpo.disponivel === true);
+      } catch {
+        if (vivo) setTelefoneDisponivel(false);
+      }
+    };
+    void carregarTelefone();
+    return () => { vivo = false; };
+  }, [campaignId, characterId]);
+
+  const painelTelefone = telefoneDisponivel ? (
+    <section className="cartao cartao-campanha" aria-label="Telefone do personagem">
+      {appAberto === "911" ? (
+        <Emergencia911 campaignId={campaignId} characterId={characterId} aoVoltar={() => setAppAberto(null)} />
+      ) : (
+        <>
+          <h4>Telefone do personagem</h4>
+          <p className="meta">O 911 funciona pelo celular e não exige acesso à Internet nem pontos em Computador/Tecnologia.</p>
+          <button type="button" className="secundario" aria-label="Abrir aplicativo 911 Emergência" onClick={() => setAppAberto("911")}>
+            <span aria-hidden="true">📞</span> 911 Emergência
+          </button>
+        </>
+      )}
+    </section>
+  ) : null;
 
   const carregarGate = useCallback(async () => {
     try {
@@ -208,20 +247,26 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   }
   if (gate.fase === "indisponivel") {
     return (
-      <section className="cartao"><h3>Internet</h3>
-        <p className="meta">O comércio diegético ainda não está disponível nesta versão do servidor.</p>
-      </section>
+      <>
+        <section className="cartao"><h3>Internet</h3>
+          <p className="meta">O acesso à Internet não pôde ser verificado neste momento.</p>
+        </section>
+        {painelTelefone}
+      </>
     );
   }
   if (gate.fase === "negado") {
     return (
-      <section className="cartao"><h3>Internet</h3>
-        <p><strong>Acesso à Internet não liberado.</strong></p>
-        <ul className="meta">
-          {gate.motivos.map((m) => <li key={m}>{MOTIVO_LABEL[m] ?? m}</li>)}
-        </ul>
-        <p className="meta">O servidor revalida o acesso em toda operação — esta tela é apenas o veredito atual.</p>
-      </section>
+      <>
+        <section className="cartao"><h3>Internet</h3>
+          <p><strong>Acesso à Internet não liberado.</strong></p>
+          <ul className="meta">
+            {gate.motivos.map((m) => <li key={m}>{MOTIVO_LABEL[m] ?? m}</li>)}
+          </ul>
+          <p className="meta">O servidor revalida o acesso em toda operação — esta tela é apenas o veredito atual.</p>
+        </section>
+        {painelTelefone}
+      </>
     );
   }
 
@@ -439,11 +484,18 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
               <h4>Aplicativos do celular</h4>
               <p className="meta">Abra os aplicativos disponíveis neste dispositivo.</p>
               <div className="linha">
+                {telefoneDisponivel && (
+                  <button type="button" className="secundario" aria-label="Abrir aplicativo 911 Emergência" onClick={() => setAppAberto("911")}>
+                    <span aria-hidden="true">📞</span> 911 Emergência
+                  </button>
+                )}
                 <button type="button" className="secundario" aria-label="Abrir aplicativo Uber" onClick={() => setAppAberto("uber")}>
                   <span aria-hidden="true">🚗</span> Uber
                 </button>
               </div>
             </section>
+          ) : appAberto === "911" ? (
+            <Emergencia911 campaignId={campaignId} characterId={characterId} aoVoltar={() => setAppAberto(null)} />
           ) : (
             <div>
               <div className="linha-entre">
