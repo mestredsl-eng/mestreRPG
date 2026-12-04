@@ -47,9 +47,13 @@ try {
   const lugId = lug.json?.lugar?.id ?? lug.json?.id;
   exec("update characters set current_place_id=? where id=?", lugId, charV);
   exec("update characters set current_place_id=? where id=?", lugId, charViz);
+  const agora = Date.now();
+  // Chamado iniciado pelo jogador precisa de posse real de telefone.
+  exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), charV, "Celular pré-pago", 1, null, "equipamento", "bolso", "novo", 0.18,
+    JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
   // erário do território com saldo (insert direto — mesmo formato erarioNaTx)
   const erarioId = crypto.randomUUID();
-  const agora = Date.now();
   exec(`insert into financial_accounts (id,campaign_id,territory_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
     erarioId, campId, terrId, "tesouraria", "Erário Distrito", 100000, "BRL", "{}", agora, agora);
 
