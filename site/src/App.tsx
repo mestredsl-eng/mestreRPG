@@ -6,6 +6,7 @@ import { ProvedorNotificacoes, useNotificar } from "./Notificacoes";
 import { getSocket } from "./socket";
 import IconeInterface, { type NomeIconeInterface } from "./IconeInterface";
 import { aplicarPreferenciasVisuais, limparPreferenciasVisuais, preferenciasVisuaisDe } from "./visualUsuario";
+import type { NavegacaoCampanha } from "./paginas/Campanha";
 
 // Telas secundárias são carregadas sob demanda para reduzir o JavaScript
 // necessário no primeiro acesso. O estado e a navegação continuam no Shell.
@@ -162,6 +163,10 @@ function Shell() {
   const { estado, sair } = useAuth();
   const [aba, setAba] = useState<Aba>("painel");
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
+  const [navegacaoCampanha, setNavegacaoCampanha] = useState<NavegacaoCampanha | null>(null);
+  const publicarNavegacaoCampanha = useCallback((navegacao: NavegacaoCampanha | null) => {
+    setNavegacaoCampanha(navegacao);
+  }, []);
   const [naoLidas, setNaoLidas] = useState(0);
   // Incrementa a cada novidade:publicada — sinal para a aba Novidades
   // recarregar a lista sem sair da tela.
@@ -234,6 +239,7 @@ function Shell() {
   const irPara = useCallback((id: Aba) => {
     setAba(id);
     setCampanhaAberta(null);
+    setNavegacaoCampanha(null);
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
 
@@ -297,13 +303,62 @@ function Shell() {
     <>
       <header className="topo">
         <span className="marca"><IconeInterface nome="simbolo" /><span>Mestre RPG</span></span>
-        <nav className="topo-nav" aria-label="Navegação principal">
-          <div className="topo-nav-primaria topo-grupo">
-            {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
-          </div>
+        <nav className="topo-nav" aria-label={campanhaAberta ? "Navegação da campanha" : "Navegação principal"}>
+          {campanhaAberta ? (
+            <>
+              <div className="topo-nav-back topo-grupo">
+                <button
+                  type="button"
+                  className="secundario"
+                  aria-label="Voltar às campanhas"
+                  title="Voltar às campanhas"
+                  onClick={() => irPara("campanhas")}
+                ><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
+              </div>
+              {navegacaoCampanha ? (
+              <div
+                className="topo-nav-primaria topo-grupo abas topo-nav-campanha"
+                role="tablist"
+                aria-label="Seções da campanha"
+                onKeyDown={(e) => {
+                  const ids = navegacaoCampanha.abas.map((item) => item.id);
+                  const atual = ids.indexOf(navegacaoCampanha.ativa);
+                  let proximo = -1;
+                  if (e.key === "ArrowRight") proximo = (atual + 1) % ids.length;
+                  else if (e.key === "ArrowLeft") proximo = (atual - 1 + ids.length) % ids.length;
+                  else if (e.key === "Home") proximo = 0;
+                  else if (e.key === "End") proximo = ids.length - 1;
+                  else return;
+                  e.preventDefault();
+                  const alvo = ids[proximo];
+                  navegacaoCampanha.selecionar(alvo);
+                  requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
+                }}
+              >
+                {navegacaoCampanha.abas.map((item) => (
+                  <button
+                    key={item.id}
+                    id={`aba-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={navegacaoCampanha.ativa === item.id}
+                    aria-controls={`painel-${item.id}`}
+                    tabIndex={navegacaoCampanha.ativa === item.id ? 0 : -1}
+                    className={navegacaoCampanha.ativa === item.id ? "ativo" : "secundario"}
+                    onClick={() => navegacaoCampanha.selecionar(item.id)}
+                  ><IconeInterface nome={item.icone} />{item.rotulo}</button>
+                ))}
+              </div>
+              ) : <span className="meta">Carregando campanha…</span>}
+            </>
+          ) : (
+            <div className="topo-nav-primaria topo-grupo">
+              {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
+            </div>
+          )}
         </nav>
         <nav className="topo-nav-util topo-grupo" aria-label="Conta e saída">
-          {usuario?.isAdmin && (
+          {!campanhaAberta && usuario?.isAdmin && (
             <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")} aria-label="Administração">
               <IconeInterface nome="admin" /><span>Administração</span>
             </button>
@@ -323,9 +378,9 @@ function Shell() {
       <main className={larguraMain}>
         {forcarErro && <ErroProposital />}
         {aba === "painel" && <Painel />}
-        {aba === "campanhas" && !campanhaAberta && <Campanhas aoAbrir={setCampanhaAberta} />}
+        {aba === "campanhas" && !campanhaAberta && <Campanhas aoAbrir={(id) => { setNavegacaoCampanha(null); setCampanhaAberta(id); }} />}
         {aba === "campanhas" && campanhaAberta && (
-          <Campanha id={campanhaAberta} aoVoltar={() => setCampanhaAberta(null)} />
+          <Campanha id={campanhaAberta} aoVoltar={() => irPara("campanhas")} aoAtualizarNavegacao={publicarNavegacaoCampanha} />
         )}
         {aba === "acervo" && <Acervo />}
         {aba === "novidades" && <Novidades aoMudarLeitura={atualizarNaoLidas} versao={novidadesVersao} />}

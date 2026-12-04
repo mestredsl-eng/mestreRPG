@@ -392,7 +392,9 @@ try {
     };
     const enviar = async () => p.getByRole("button", { name: "Confirmar concessão" }).click();
     const entrarEmOutraCampanha = async (nomeCampanha, nomePersonagem) => {
-      await p.getByRole("button", { name: "Voltar", exact: true }).click();
+      // #509: dentro da campanha o botão "Voltar" foi substituído pelo
+      // "Voltar às campanhas" do cabeçalho contextual do Shell.
+      await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).click();
       await p.locator(".cartao-campanha", { hasText: nomeCampanha }).click();
       await p.getByRole("tab", { name: "Personagens", exact: true }).click();
       await p.waitForSelector(`text=${nomePersonagem}`, { timeout: 15000 });
