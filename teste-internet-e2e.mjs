@@ -222,6 +222,29 @@ try {
   await irPersonagens(pgJ1);
   await abrirPersonagem(pgJ1, "Conectado E2E");
   await abrirModulo(pgJ1, "Internet");
+  sec("Cadastro de conta e ativação de perfil público pela UI");
+  // Conta/Explorar/Perfis/Lojas são sub-abas do painel "Rede" da
+  // Internet do comércio — sem abrir "Rede" o tablist interno
+  // (InternetDiegetica) não é renderizado (CI 144647440653).
+  await abaInternet(pgJ1, "Rede");
+  await pgJ1.getByRole("tab", { name: "Conta", exact: true }).waitFor({ timeout: 15000 });
+  await pgJ1.getByRole("tab", { name: "Conta", exact: true }).click();
+  await pgJ1.getByLabel("@Usuário do personagem").fill("conectado.e2e");
+  await pgJ1.getByLabel("Nome exibido (opcional)").fill("Conectado E2E");
+  await pgJ1.getByRole("button", { name: "Criar conta na Internet" }).click();
+  await pgJ1.getByText("@conectado.e2e", { exact: true }).waitFor({ timeout: 10000 });
+  t("personagem elegível cria conta pela UI", await pgJ1.getByText("@conectado.e2e", { exact: true }).isVisible());
+  await pgJ1.getByRole("tab", { name: "Explorar", exact: true }).click();
+  await pgJ1.getByRole("tab", { name: "Perfis", exact: true }).click();
+  await pgJ1.getByRole("button", { name: "Ativar perfil público", exact: true }).click();
+  t("UI informa irreversibilidade antes de ativar perfil", await pgJ1.getByText(/permanentemente público/i).isVisible());
+  await pgJ1.getByRole("button", { name: "Confirmar ativação irreversível", exact: true }).click();
+  await pgJ1.getByRole("heading", { name: "Seu perfil público", exact: true }).waitFor({ timeout: 10000 });
+  await pgJ1.getByLabel("Nome público").fill("Conectado E2E Público");
+  await pgJ1.getByRole("button", { name: "Salvar", exact: true }).click();
+  await pgJ1.getByText("Perfil atualizado.", { exact: true }).waitFor({ timeout: 10000 });
+  t("perfil público ativado e editado pela UI", true);
+  await pgJ1.getByRole("tab", { name: "Lojas", exact: true }).click();
   // Fixture de isolamento: conta na "Loja do Zé" (criada pelo mestre,
   // j1 NÃO é gestor dela) — não pode vazar na gestão da Loja E2E.
   {
