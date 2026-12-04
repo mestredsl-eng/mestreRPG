@@ -97,15 +97,23 @@ try {
   // isolados para provar a mensagem da UI.
   const charOk = c.novoPersonagem(j1.membershipId, "Conectado E2E", { comp: 1 });
   const charMestre = c.novoPersonagem(c.membMestre, "Mestre Conectado", { comp: 1 });
+  // Este personagem possui somente um celular: não pode acessar a Internet,
+  // mas deve conseguir usar o serviço de emergência 911 por telefone.
   const charSemPericia = c.novoPersonagem(j2.membershipId, "Sem Pericia E2E", { for: 5 });
   const charSemDevice = c.novoPersonagem(j2.membershipId, "Sem Device E2E", { comp: 2 });
   {
     const db = abrirDb(BANCO);
     const agora = Date.now();
     const insItem = db.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)");
-    for (const characterId of [charOk, charMestre, charSemPericia]) {
+    for (const characterId of [charOk, charMestre]) {
       insItem.run(crypto.randomUUID(), characterId, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
         JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agora, agora);
+    }
+    // Telefones canônicos: um celular basta para o 911 e não libera a
+    // Internet nem exige Computador/Tecnologia.
+    for (const characterId of [charOk, charSemPericia]) {
+      insItem.run(crypto.randomUUID(), characterId, "Celular descartável", 1, null, "equipamento", "bolso", "novo", 0.2,
+        JSON.stringify({ regra: { kind: "item", key: "celular_descartavel" } }), agora, agora);
     }
     // Item vendável LOJA-B: aquisicao.unitCents é o preço autoritativo.
     insItem.run(crypto.randomUUID(), charOk, "Espada de Treino", 2, null, "arma", "mochila", "usado", 1.2,
@@ -168,6 +176,56 @@ try {
   const contaJ1Id = contaJ1.json?.id;
   t("conta do comprador criada", !!contaJ1Id, JSON.stringify(contaJ1.json).slice(0, 160));
 
+  // Fixture realista do subsistema C-V2 já integrado em #411:
+  // lugar atual do personagem, operadora e NPC socorrista. O 911 consome
+  // esse serviço; não existe fila paralela de emergência.
+  const lugar911 = await req(BASE, "POST", `/campaigns/${campId}/lugares`, {
+    cookie: mestre, body: { nome: "Pronto Atendimento E2E", tipo: "hospital", posX: 0.45, posY: 0.55 },
+  });
+  const lugar911Id = lugar911.json?.lugar?.id ?? lugar911.json?.id;
+  {
+    const db = abrirDb(BANCO);
+    db.prepare("update characters set current_place_id=? where id in (?,?)")
+      .run(lugar911Id, charOk, charSemPericia);
+    db.close();
+  }
+  const operadora911 = await req(BASE, "POST", `/campaigns/${campId}/companies`, {
+    cookie: mestre, body: { name: "Central 911 E2E", data: { app_emergencia: true } },
+  });
+  const operadora911Id = operadora911.json?.id;
+  const contaOperadora911 = operadora911Id ? await req(BASE, "POST", `/campaigns/${campId}/companies/${operadora911Id}/contas`, {
+    cookie: mestre, body: { type: "corrente", name: "Operação 911 E2E", balanceReais: 0 },
+  }) : { status: 0 };
+  const npc911Id = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(npc911Id, campId, c.membMestre, null, "Socorrista 911 E2E", "{}", "{}", "aprovada", 1, agora, agora);
+    db.close();
+  }
+  const contratar911 = operadora911Id ? await req(BASE, "POST", `/campaigns/${campId}/companies/${operadora911Id}/employees`, {
+    cookie: mestre, body: { characterId: npc911Id, cargo: "socorrista" },
+  }) : { status: 0 };
+  t("operadora e socorrista 911 configurados", !!lugar911Id && !!operadora911Id
+    && contaOperadora911.status === 201 && contratar911.status === 201,
+    `lugar=${lugar911.status} operadora=${operadora911.status} conta=${contaOperadora911.status} npc=${contratar911.status}`);
+
+  // A elegibilidade telefônica é independente do gate da Internet.
+  const telefoneSemPericia = await req(BASE, "GET", `/campaigns/${campId}/emergencias/telefone?characterId=${charSemPericia}`, { cookie: j2.cookie });
+  const telefoneSemDevice = await req(BASE, "GET", `/campaigns/${campId}/emergencias/telefone?characterId=${charSemDevice}`, { cookie: j2.cookie });
+  t("celular canônico libera 911 sem Computador/Tecnologia",
+    telefoneSemPericia.status === 200 && telefoneSemPericia.json?.disponivel === true, JSON.stringify(telefoneSemPericia.json));
+  t("personagem sem celular não recebe 911",
+    telefoneSemDevice.status === 200 && telefoneSemDevice.json?.disponivel === false, JSON.stringify(telefoneSemDevice.json));
+  const chamadaSemCelular = await req(BASE, "POST", `/campaigns/${campId}/emergencias`, {
+    cookie: j2.cookie,
+    body: { tipo: "medica", characterId: charSemDevice, origem: "telefone", requestId: "911-sem-celular-e2e" },
+  });
+  t("servidor recusa ligação telefônica sem celular", chamadaSemCelular.status === 403
+    && chamadaSemCelular.json?.erro === "celular_ausente",
+    `${chamadaSemCelular.status} ${JSON.stringify(chamadaSemCelular.json)}`);
+
   browser = await chromium.launch();
   const ctxM = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const ctxJ1 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
@@ -183,6 +241,24 @@ try {
   await abrirModulo(pgJ2, "Internet");
   await page_await(pgJ2, "Acesso à Internet não liberado");
   t("gate negado visível (sem perícia)", await pgJ2.getByText("Conhecimento insuficiente").count() > 0);
+  // Apesar de não possuir Computador/Tecnologia e não acessar a Internet,
+  // o personagem tem celular físico e usa o app 911 da própria campanha.
+  const btn911 = pgJ2.getByRole("button", { name: "Abrir aplicativo 911 Emergência", exact: true });
+  await btn911.waitFor({ timeout: 10000 });
+  t("911 disponível no telefone sem gate de Internet", await btn911.isVisible());
+  await btn911.click();
+  await pgJ2.getByRole("heading", { name: "911 — Emergência", exact: true }).waitFor({ timeout: 10000 });
+  await pgJ2.getByLabel("Tipo de emergência").selectOption("medica");
+  await pgJ2.getByLabel("O que aconteceu? (opcional)").fill("Teste de chamada via telefone sem Internet.");
+  await pgJ2.getByRole("button", { name: "Chamar 911", exact: true }).click();
+  await pgJ2.getByText("Equipe despachada", { exact: true }).waitFor({ timeout: 10000 });
+  t("911 abre chamado e despacha pelo serviço C-V2", await pgJ2.getByText("Equipe despachada", { exact: true }).isVisible());
+  await pgJ2.getByRole("button", { name: "Cancelar chamado", exact: true }).click();
+  await pgJ2.getByRole("button", { name: "Confirmar cancelamento", exact: true }).click();
+  await pgJ2.getByText("Chamado cancelado.", { exact: true }).waitFor({ timeout: 10000 });
+  t("911 permite cancelar chamado do próprio personagem", await pgJ2.getByText("Chamado cancelado.", { exact: true }).isVisible());
+  await pgJ2.getByRole("button", { name: "Voltar aos aplicativos", exact: true }).click();
+
   // Voltar ao listado: escopo na seção do detalhe (h2 do personagem) —
   // a página tem outros botões "Voltar" em módulos/checkout.
   await pgJ2.locator("section.cartao", { has: pgJ2.getByRole("heading", { name: "Sem Pericia E2E" }) })
@@ -200,6 +276,8 @@ try {
   await page_await(pgJ2, "Acesso à Internet não liberado");
   t("dispositivo fantasma (só nome) não habilita gate",
     await pgJ2.getByText("Nenhum dispositivo compatível").count() > 0);
+  t("sem celular não aparece o aplicativo 911",
+    await pgJ2.getByRole("button", { name: "Abrir aplicativo 911 Emergência", exact: true }).count() === 0);
 
   sec("Gestão mestre — criação de loja pela UI");
   await login(pgM, "mestre_teste", "senha-forte-123");
@@ -234,8 +312,10 @@ try {
   await pgJ1.getByRole("button", { name: "Criar conta na Internet" }).click();
   await pgJ1.getByText("@conectado.e2e", { exact: true }).waitFor({ timeout: 10000 });
   t("personagem elegível cria conta pela UI", await pgJ1.getByText("@conectado.e2e", { exact: true }).isVisible());
-  await pgJ1.getByRole("tab", { name: "Explorar", exact: true }).click();
-  await pgJ1.getByRole("tab", { name: "Perfis", exact: true }).click();
+  await pgJ1.getByRole("button", { name: "Criar perfil público", exact: true }).click();
+  await pgJ1.getByRole("tab", { name: "Perfis", exact: true }).waitFor({ timeout: 10000 });
+  t("atalho da Conta abre diretamente a seção Perfis",
+    await pgJ1.getByRole("tab", { name: "Perfis", exact: true }).getAttribute("aria-selected") === "true");
   await pgJ1.getByRole("button", { name: "Ativar perfil público", exact: true }).click();
   t("UI informa irreversibilidade antes de ativar perfil", await pgJ1.getByText(/permanentemente público/i).isVisible());
   await pgJ1.getByRole("button", { name: "Confirmar ativação irreversível", exact: true }).click();
@@ -244,6 +324,8 @@ try {
   await pgJ1.getByRole("button", { name: "Salvar", exact: true }).click();
   await pgJ1.getByText("Perfil atualizado.", { exact: true }).waitFor({ timeout: 10000 });
   t("perfil público ativado e editado pela UI", true);
+  t("perfil ativado oferece visualização pública imediata",
+    await pgJ1.getByRole("button", { name: "Ver perfil público", exact: true }).isVisible());
   await pgJ1.getByRole("tab", { name: "Lojas", exact: true }).click();
   // Fixture de isolamento: conta na "Loja do Zé" (criada pelo mestre,
   // j1 NÃO é gestor dela) — não pode vazar na gestão da Loja E2E.
@@ -418,6 +500,14 @@ try {
   await btnInternet.click();
   await pgMov.locator("section[aria-label='Internet']").waitFor({ timeout: 10000 });
   t("módulo Internet renderiza em mobile", await pgMov.locator("section[aria-label='Internet']").count() > 0);
+  await abaInternet(pgMov, "Aplicativos");
+  await pgMov.getByRole("button", { name: "Abrir aplicativo 911 Emergência", exact: true }).waitFor({ timeout: 10000 });
+  await pgMov.getByRole("button", { name: "Abrir aplicativo 911 Emergência", exact: true }).click();
+  await pgMov.getByRole("heading", { name: "911 — Emergência", exact: true }).waitFor({ timeout: 10000 });
+  t("app 911 utilizável em viewport mobile", await pgMov.getByRole("heading", { name: "911 — Emergência", exact: true }).isVisible());
+  const semOverflowHorizontal = await pgMov.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  t("tela do 911 não cria rolagem horizontal em 390px", semOverflowHorizontal,
+    `scroll=${await pgMov.evaluate(() => document.documentElement.scrollWidth)} viewport=390`);
 
   sec("Saúde do console");
   const errosReais = errosConsole.filter((e) => !/favicon|net::|WebSocket/.test(e));
