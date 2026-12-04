@@ -208,6 +208,28 @@ try {
       } else {
         const abas = page.getByRole("tab");
         const ultima = abas.last();
+        if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          const nav = page.locator("nav.topo-nav");
+          const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+          const voltar = page.getByRole("button", { name: "Rolar navegação para a esquerda" });
+          const inicio = await nav.evaluate((el) => el.scrollLeft);
+          await seguir.focus();
+          await seguir.press("Enter");
+          await page.waitForFunction((left) =>
+            (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) > left, inicio);
+          check(`${prefixo}: teclado avanca a navegacao`, true);
+
+          const direita = await nav.evaluate((el) => el.scrollLeft);
+          await page.waitForFunction(() => {
+            const voltar = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a esquerda']");
+            return voltar instanceof HTMLButtonElement && !voltar.disabled;
+          });
+          await voltar.focus();
+          await voltar.press("Space");
+          await page.waitForFunction((left) =>
+            (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) < left, direita);
+          check(`${prefixo}: teclado retorna a navegacao`, true);
+        }
         await rolarAteItem(page, ultima);
         check(`${prefixo}: ultima aba alcançável e enquadrada`,
           await itemEnquadrado(page, ultima),
