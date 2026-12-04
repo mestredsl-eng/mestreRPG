@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, type CampanhaResumo, type Convite, type Membro, type PermissoesMembro } from "../api";
 import { getSocket } from "../socket";
 import { IndicadorConexao } from "../ConexaoSocket";
@@ -33,11 +33,21 @@ const STATUS_OPCOES = [
 const PAPEL_LABEL: Record<string, string> = { mestre: "Mestre", jogador: "Jogador", espectador: "Espectador" };
 type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "uber" | "trabalho" | "fichas" | "regras" | "participantes" | "convites";
 
+export interface NavegacaoCampanha {
+  abas: { id: string; rotulo: string; icone: NomeIconeInterface }[];
+  ativa: string;
+  selecionar: (id: string) => void;
+}
+
 // Abas servidas pelo GET do shell (campanha+membros+convites). A aba Mesa
 // tem ciclo próprio e não recebe marca do shell.
 const TELAS_SHELL: readonly string[] = ["info", "participantes", "convites"];
 
-export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () => void }) {
+export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
+  id: string;
+  aoVoltar: () => void;
+  aoAtualizarNavegacao: (navegacao: NavegacaoCampanha | null) => void;
+}) {
   const [campanha, setCampanha] = useState<CampanhaResumo | null>(null);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [convites, setConvites] = useState<Convite[]>([]);
@@ -63,6 +73,46 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
   // Personagens exige mestre/jogador no backend (GET /characters → 403
   // para espectador): a aba e a página só existem para quem pode ler.
   const vePersonagens = campanha?.meuPapel !== "espectador";
+
+  // A navegação desta campanha é publicada no Shell para ocupar a mesma
+  // barra superior do menu global. As permissões e contagens continuam
+  // derivadas da campanha carregada; o componente permanece dono da aba ativa.
+  const abasVisiveis = useMemo(() => [
+    { id: "info" as Aba, rotulo: "Informações", icone: "informacoes" as NomeIconeInterface },
+    { id: "mesa" as Aba, rotulo: "Mesa", icone: "mesa" as NomeIconeInterface },
+    ...(vePersonagens ? [{ id: "personagens" as Aba, rotulo: "Personagens", icone: "personagens" as NomeIconeInterface }] : []),
+    { id: "diario" as Aba, rotulo: "Diário", icone: "diario" as NomeIconeInterface },
+    { id: "historico" as Aba, rotulo: "Histórico", icone: "historico" as NomeIconeInterface },
+    { id: "arquivos" as Aba, rotulo: "Arquivos", icone: "arquivos" as NomeIconeInterface },
+    { id: "orgaos" as Aba, rotulo: "Órgãos", icone: "orgaos" as NomeIconeInterface },
+    { id: "territorio" as Aba, rotulo: "Território", icone: "territorio" as NomeIconeInterface },
+    { id: "lugares" as Aba, rotulo: "Lugares", icone: "territorio" as NomeIconeInterface },
+    ...(vePersonagens ? [{ id: "uber" as Aba, rotulo: "Uber", icone: "trabalho" as NomeIconeInterface }] : []),
+    ...(vePersonagens ? [{ id: "trabalho" as Aba, rotulo: "Trabalho", icone: "trabalho" as NomeIconeInterface }] : []),
+    ...(souMestre
+      ? ([
+          { id: "fichas" as Aba, rotulo: "Fichas", icone: "fichas" as NomeIconeInterface },
+          { id: "regras" as Aba, rotulo: "Regras", icone: "regras" as NomeIconeInterface },
+          { id: "participantes" as Aba, rotulo: `Participantes (${membros.length})`, icone: "participantes" as NomeIconeInterface },
+          { id: "convites" as Aba, rotulo: `Convites (${convites.length})`, icone: "convites" as NomeIconeInterface },
+        ])
+      : []),
+  ], [vePersonagens, souMestre, membros.length, convites.length]);
+
+  useEffect(() => {
+    if (!campanha) {
+      aoAtualizarNavegacao(null);
+      return;
+    }
+    aoAtualizarNavegacao({
+      abas: abasVisiveis,
+      ativa: aba,
+      selecionar: (id) => {
+        if (abasVisiveis.some((item) => item.id === id)) setAba(id as Aba);
+      },
+    });
+    return () => aoAtualizarNavegacao(null);
+  }, [campanha, abasVisiveis, aba, aoAtualizarNavegacao]);
 
   const geracao = useRef(0);
   const carregar = useCallback(async () => {
@@ -202,42 +252,6 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
   // Issue #132 P3 — abas como tablist ARIA de verdade: role=tab com
   // aria-selected/aria-controls, roving tabindex e setas ←/→/Home/End
   // movem foco+seleção. Painéis correspondentes recebem role=tabpanel.
-  const abasVisiveis: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
-    { id: "info", rotulo: "Informações", icone: "informacoes" },
-    { id: "mesa", rotulo: "Mesa", icone: "mesa" },
-    ...(vePersonagens ? [{ id: "personagens" as Aba, rotulo: "Personagens", icone: "personagens" as NomeIconeInterface }] : []),
-    { id: "diario", rotulo: "Diário", icone: "diario" },
-    { id: "historico", rotulo: "Histórico", icone: "historico" },
-    { id: "arquivos", rotulo: "Arquivos", icone: "arquivos" },
-    { id: "orgaos", rotulo: "Órgãos", icone: "orgaos" },
-    { id: "territorio", rotulo: "Território", icone: "territorio" },
-    { id: "lugares", rotulo: "Lugares", icone: "territorio" },
-    ...(vePersonagens ? [{ id: "uber" as Aba, rotulo: "Uber", icone: "trabalho" as NomeIconeInterface }] : []),
-    ...(vePersonagens ? [{ id: "trabalho" as Aba, rotulo: "Trabalho", icone: "trabalho" as NomeIconeInterface }] : []),
-    ...(souMestre
-      ? ([
-          { id: "fichas", rotulo: "Fichas", icone: "fichas" },
-          { id: "regras", rotulo: "Regras", icone: "regras" },
-          { id: "participantes", rotulo: `Participantes (${membros.length})`, icone: "participantes" },
-          { id: "convites", rotulo: `Convites (${convites.length})`, icone: "convites" },
-        ] as { id: Aba; rotulo: string; icone: NomeIconeInterface }[])
-      : []),
-  ];
-
-  const aoTeclarAbas = (e: ReactKeyboardEvent) => {
-    const ids = abasVisiveis.map((a) => a.id);
-    const i = ids.indexOf(aba);
-    let j = -1;
-    if (e.key === "ArrowRight") j = (i + 1) % ids.length;
-    else if (e.key === "ArrowLeft") j = (i - 1 + ids.length) % ids.length;
-    else if (e.key === "Home") j = 0;
-    else if (e.key === "End") j = ids.length - 1;
-    else return;
-    e.preventDefault();
-    const alvo = ids[j];
-    setAba(alvo);
-    requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
-  };
 
   return (
     <>
@@ -251,27 +265,10 @@ export default function Campanha({ id, aoVoltar }: { id: string; aoVoltar: () =>
               {" · "}<IndicadorConexao campaignId={id} tela={aba} />
             </p>
           </div>
-          <button className="secundario" onClick={aoVoltar}>Voltar</button>
         </div>
         {campanha.description && <p>{campanha.description}</p>}
 
-        {/* Issue #233 — ícones complementam os rótulos (que permanecem
-            como accessible name); nunca substituem o texto.
-            Issue #132 P3 — tablist ARIA real: setas/Home/End navegam. */}
-        <div className="abas" role="tablist" aria-label="Seções da campanha" onKeyDown={aoTeclarAbas}>
-          {abasVisiveis.map((a) => (
-            <button
-              key={a.id}
-              id={`aba-${a.id}`}
-              role="tab"
-              aria-selected={aba === a.id}
-              aria-controls={`painel-${a.id}`}
-              tabIndex={aba === a.id ? 0 : -1}
-              className={aba === a.id ? "ativo" : "secundario"}
-              onClick={() => setAba(a.id)}
-            ><IconeInterface nome={a.icone} />{a.rotulo}</button>
-          ))}
-        </div>
+        {/* Abas da campanha agora são publicadas pelo Shell na barra superior. */}
       </section>
 
       {aba === "mesa" && <div role="tabpanel" id="painel-mesa" aria-labelledby="aba-mesa"><Mesa campaignId={id} campanha={campanha} /></div>}
