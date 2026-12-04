@@ -12,7 +12,7 @@ const ERROS: Record<string, string> = {
   "Personagem arquivado": "Personagens arquivados não podem criar uma conta.",
 };
 
-export default function ContaInternet({ adaptador }: { adaptador: AdaptadorInternet }) {
+export default function ContaInternet({ adaptador, aoAbrirPerfis }: { adaptador: AdaptadorInternet; aoAbrirPerfis?: () => void }) {
   const [conta, setConta] = useState<ContaInternet | null | undefined>(undefined);
   const [erro, setErro] = useState(false);
   const [tentativa, setTentativa] = useState(0);
@@ -104,8 +104,13 @@ export default function ContaInternet({ adaptador }: { adaptador: AdaptadorInter
         <div><dt>Personagem</dt><dd>{conta.nomePersonagem}</dd></div>
       </dl>
       <p className="meta">
-        Sua conta está vinculada a este personagem. Agora acesse Rede → Explorar → Perfis para ativar o perfil público — essa ativação é permanente e não pode ser desfeita.
+        Sua conta está vinculada a este personagem. O perfil público é opcional e sua ativação é permanente; você poderá revisar o aviso antes de confirmar.
       </p>
+      {aoAbrirPerfis && (
+        <button type="button" onClick={aoAbrirPerfis}>
+          Criar perfil público
+        </button>
+      )}
     </section>
   );
 }

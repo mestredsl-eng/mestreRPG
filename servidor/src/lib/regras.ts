@@ -119,13 +119,19 @@ export const configRegrasSchema = z.object({
       grupoPericiasB: z.array(z.string().min(1).max(80)).max(20).default(["tecnologia"]),
       dispositivoChaves: z.array(z.string().min(1).max(80)).max(30).default([
         "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+        "telefone_rugged", "smartphone_basico_de_uso_diario", "smartphone_intermediario",
+        "smartphone_avancado", "celular_basico_com_teclado_fisico",
       ]),
       dispositivoTemplateIds: z.array(z.string().min(1).max(80)).max(30).default([]),
     })
     .default({
       grupoPericiasA: ["computador"],
       grupoPericiasB: ["tecnologia"],
-      dispositivoChaves: ["notebook", "notebook_campo", "celular_descartavel", "celular_reforcado"],
+      dispositivoChaves: [
+        "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+        "telefone_rugged", "smartphone_basico_de_uso_diario", "smartphone_intermediario",
+        "smartphone_avancado", "celular_basico_com_teclado_fisico",
+      ],
       dispositivoTemplateIds: [],
     }),
   // Mesa em tempo real (Etapa 7)
@@ -876,6 +882,20 @@ export interface RegrasCampanha {
 
 const CHAVE = (kind: string, key: string) => `${kind}:${key}`;
 
+// Compatibilidade de campanhas criadas antes do Suplemento XII.
+// Só ampliamos automaticamente quando a lista salva ainda é exatamente
+// o default histórico; configurações personalizadas pelo Mestre são respeitadas.
+const DISPOSITIVOS_PADRAO_HISTORICO = [
+  "notebook", "notebook_campo", "celular_descartavel", "celular_reforcado",
+];
+const TELEFONES_CANONICOS_ACERVO = [
+  "telefone_rugged",
+  "smartphone_basico_de_uso_diario",
+  "smartphone_intermediario",
+  "smartphone_avancado",
+  "celular_basico_com_teclado_fisico",
+];
+
 type LinhaRuleSet = typeof ruleSets.$inferSelect;
 type LinhaRuleDef = typeof ruleDefinitions.$inferSelect;
 
@@ -906,6 +926,15 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
 
   const cfgBruta = (rs.config ?? {}) as Record<string, unknown>;
   const config = configRegrasSchema.parse({ ...cfgBruta, pontos: cfgBruta.pontos ?? {} });
+  const dispositivosSalvos = config.internet.dispositivoChaves;
+  const usaDefaultHistorico = dispositivosSalvos.length === DISPOSITIVOS_PADRAO_HISTORICO.length
+    && DISPOSITIVOS_PADRAO_HISTORICO.every((key) => dispositivosSalvos.includes(key));
+  if (usaDefaultHistorico) {
+    config.internet.dispositivoChaves = [...new Set([
+      ...dispositivosSalvos,
+      ...TELEFONES_CANONICOS_ACERVO,
+    ])];
+  }
   return { ruleSetId: rs.id, config, elementos, porKind };
 }
 

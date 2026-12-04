@@ -189,23 +189,31 @@ export function criarAdaptadorInternetPublica({ campaignId, characterId }: { cam
     /** Ativação irreversível (D10) — o servidor rejeita repetição com
      *  200 idempotente; a UI ainda confirma uma única vez. */
     async ativarPerfil(characterId: string, dados?: { nomePublico?: string; descricao?: string }): Promise<PerfilProprio> {
-      const r = await requisicao<{ perfil: PerfilProprio }>(
+      await requisicao<{ perfil: PerfilProprio }>(
         `${base}/perfil/ativar`, {
           method: "POST",
           body: JSON.stringify({ characterId, ...dados }),
         });
-      return r.perfil;
+      // POST devolve a linha persistida; GET acrescenta os campos
+      // derivados handle/falecido que a UI precisa imediatamente.
+      const atualizado = await requisicao<{ perfil: PerfilProprio }>(
+        `${base}/perfil?characterId=${encodeURIComponent(characterId)}`);
+      return atualizado.perfil;
     },
 
     async editarPerfil(characterId: string, dados: {
       nomePublico?: string | null; descricao?: string | null; avatarFileId?: string | null;
     }): Promise<PerfilProprio> {
-      const r = await requisicao<{ perfil: PerfilProprio }>(
+      await requisicao<{ perfil: PerfilProprio }>(
         `${base}/perfil`, {
           method: "PATCH",
           body: JSON.stringify({ characterId, ...dados }),
         });
-      return r.perfil;
+      // PATCH também devolve a linha persistida sem os campos derivados.
+      // Recarrega o DTO de titular para manter handle/falecido na UI.
+      const atualizado = await requisicao<{ perfil: PerfilProprio }>(
+        `${base}/perfil?characterId=${encodeURIComponent(characterId)}`);
+      return atualizado.perfil;
     },
 
     // ---------- Live simulado + métricas (ordem 7232090197 item 3) ----------
