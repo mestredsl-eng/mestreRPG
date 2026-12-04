@@ -204,12 +204,16 @@ export function criarAdaptadorInternetPublica({ campaignId, characterId }: { cam
     async editarPerfil(characterId: string, dados: {
       nomePublico?: string | null; descricao?: string | null; avatarFileId?: string | null;
     }): Promise<PerfilProprio> {
-      const r = await requisicao<{ perfil: PerfilProprio }>(
+      await requisicao<{ perfil: PerfilProprio }>(
         `${base}/perfil`, {
           method: "PATCH",
           body: JSON.stringify({ characterId, ...dados }),
         });
-      return r.perfil;
+      // PATCH também devolve a linha persistida sem os campos derivados.
+      // Recarrega o DTO de titular para manter handle/falecido na UI.
+      const atualizado = await requisicao<{ perfil: PerfilProprio }>(
+        `${base}/perfil?characterId=${encodeURIComponent(characterId)}`);
+      return atualizado.perfil;
     },
 
     // ---------- Live simulado + métricas (ordem 7232090197 item 3) ----------
