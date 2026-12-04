@@ -235,6 +235,13 @@ try {
   t("servidor recusa ligação telefônica sem celular", chamadaSemCelular.status === 403
     && chamadaSemCelular.json?.erro === "celular_ausente",
     `${chamadaSemCelular.status} ${JSON.stringify(chamadaSemCelular.json)}`);
+  const chamadaSemOrigem = await req(BASE, "POST", `/campaigns/${campId}/emergencias`, {
+    cookie: j2.cookie,
+    body: { tipo: "medica", characterId: charSemDevice, requestId: "911-sem-origem-e-sem-celular-e2e" },
+  });
+  t("omitir origem não contorna exigência de celular",
+    chamadaSemOrigem.status === 403 && chamadaSemOrigem.json?.erro === "celular_ausente",
+    `${chamadaSemOrigem.status} ${JSON.stringify(chamadaSemOrigem.json)}`);
 
   browser = await chromium.launch();
   const ctxM = await browser.newContext({ viewport: { width: 1366, height: 900 } });
