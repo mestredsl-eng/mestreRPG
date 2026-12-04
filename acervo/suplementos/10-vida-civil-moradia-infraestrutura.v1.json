@@ -994,7 +994,7 @@
           "parentKey": null,
           "definition": {
             "descricao": "Leite em embalagem longa vida de um litro.",
-            "subcategoria": "Bebidas e hidratação",
+            "subcategoria": "Bebidas",
             "ordem": 75
           },
           "ordem": 75
@@ -1046,7 +1046,7 @@
           "parentKey": null,
           "definition": {
             "descricao": "Recipiente retornável com água potável, capacidade aproximada de 20 litros.",
-            "subcategoria": "Bebidas e hidratação",
+            "subcategoria": "Bebidas",
             "ordem": 79
           },
           "ordem": 79
