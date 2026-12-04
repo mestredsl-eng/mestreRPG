@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
       - feat/mesa-virtual-nevoa-backend
