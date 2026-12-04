@@ -110,8 +110,12 @@ try {
     ok("SHELL mantém saída para Campanhas dentro do cabeçalho",
       await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).count() === 1);
     await p.getByRole("tab", { name: "Diário", exact: true }).click();
-    ok("SHELL seleciona a aba da campanha diretamente no menu superior",
-      await p.locator("header.topo .topo-nav-primaria [role=tab][aria-selected=true]").innerText().then((v) => v.includes("Diário")));
+    // a aba ativa é publicada via effect da Campanha → aguarda aria-selected
+    await p.waitForFunction(() => {
+      const sel = document.querySelector("header.topo .topo-nav-primaria [role=tab][aria-selected=true]");
+      return sel && sel.textContent.includes("Diário");
+    }, { timeout: 10000 });
+    ok("SHELL seleciona a aba da campanha diretamente no menu superior", true);
     await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).click();
     const globaisRestaurados = (await p.locator("header.topo .topo-nav-primaria button").allInnerTexts()).join(" | ");
     ok("SHELL restaura o menu global ao sair da campanha",

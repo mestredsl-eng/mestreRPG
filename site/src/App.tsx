@@ -315,12 +315,12 @@ function Shell() {
                   onClick={() => irPara("campanhas")}
                 ><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
               </div>
+              {navegacaoCampanha ? (
               <div
                 className="topo-nav-primaria topo-grupo abas topo-nav-campanha"
                 role="tablist"
                 aria-label="Seções da campanha"
                 onKeyDown={(e) => {
-                  if (!navegacaoCampanha) return;
                   const ids = navegacaoCampanha.abas.map((item) => item.id);
                   const atual = ids.indexOf(navegacaoCampanha.ativa);
                   let proximo = -1;
@@ -335,7 +335,7 @@ function Shell() {
                   requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
                 }}
               >
-                {navegacaoCampanha ? navegacaoCampanha.abas.map((item) => (
+                {navegacaoCampanha.abas.map((item) => (
                   <button
                     key={item.id}
                     id={`aba-${item.id}`}
@@ -347,8 +347,9 @@ function Shell() {
                     className={navegacaoCampanha.ativa === item.id ? "ativo" : "secundario"}
                     onClick={() => navegacaoCampanha.selecionar(item.id)}
                   ><IconeInterface nome={item.icone} />{item.rotulo}</button>
-                )) : <span className="meta">Carregando campanha…</span>}
+                ))}
               </div>
+              ) : <span className="meta">Carregando campanha…</span>}
             </>
           ) : (
             <div className="topo-nav-primaria topo-grupo">
