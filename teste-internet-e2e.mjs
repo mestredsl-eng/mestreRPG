@@ -458,9 +458,9 @@ try {
   // Remove o dispositivo canônico via API — o evento patrimonio:atualizado
   // (sala geral, emitido pelo próprio módulo Internet) deve derrubar o
   // gate AO VIVO, sem reload manual.
-  const itemNotebook = comDb(BANCO, (db) =>
-    db.prepare("select id from inventory_entries where character_id=? and json_extract(data,'$.regra.key')='notebook'").get(charOk)?.id);
-  const delDev = await req(BASE, "DELETE", `/characters/${charOk}/inventario/${itemNotebook}`, { cookie: mestre });
+  const itemSmartphone = comDb(BANCO, (db) =>
+    db.prepare("select id from inventory_entries where character_id=? and json_extract(data,'$.regra.key')='smartphone_basico_de_uso_diario'").get(charOk)?.id);
+  const delDev = await req(BASE, "DELETE", `/characters/${charOk}/inventario/${itemSmartphone}`, { cookie: mestre });
   t("dispositivo removido via API", delDev.status === 200, String(delDev.status));
   await page_await(pgRev, "Nenhum dispositivo compatível", 25000);
   t("gate cai ao vivo após perda do dispositivo (sem reload)", true);
