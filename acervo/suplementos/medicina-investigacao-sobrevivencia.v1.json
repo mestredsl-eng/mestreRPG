@@ -1177,11 +1177,11 @@
           "kind": "item",
           "key": "kit_alimentacao",
           "name": "Ração de campo",
-          "category": "Sobrevivência",
+          "category": "Alimentos",
           "parentKey": null,
           "definition": {
             "descricao": "Conjunto de alimentos não perecíveis para deslocamentos e períodos sem acesso a cozinha.",
-            "subcategoria": "Sobrevivência",
+            "subcategoria": "Alimentos",
             "ordem": 38,
             "weight": 0.5,
             "valueCents": 5500,
