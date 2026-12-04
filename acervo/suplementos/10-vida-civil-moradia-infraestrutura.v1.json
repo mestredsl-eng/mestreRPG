@@ -990,11 +990,11 @@
           "kind": "item",
           "key": "leite_uht_1l",
           "name": "Leite UHT",
-          "category": "Alimentos e abastecimento",
+          "category": "Bebidas",
           "parentKey": null,
           "definition": {
             "descricao": "Leite em embalagem longa vida de um litro.",
-            "subcategoria": "Alimentos e abastecimento",
+            "subcategoria": "Bebidas e hidratação",
             "ordem": 75
           },
           "ordem": 75
@@ -1042,11 +1042,11 @@
           "kind": "item",
           "key": "agua_galao_20l",
           "name": "Galão de água de vinte litros",
-          "category": "Alimentos e abastecimento",
+          "category": "Bebidas",
           "parentKey": null,
           "definition": {
             "descricao": "Recipiente retornável com água potável, capacidade aproximada de 20 litros.",
-            "subcategoria": "Alimentos e abastecimento",
+            "subcategoria": "Bebidas e hidratação",
             "ordem": 79
           },
           "ordem": 79
