@@ -260,9 +260,13 @@ emergenciaRouter.get("/telefone", requirePapel("mestre", "jogador"), async (req,
   const campaignId = cid(req);
   const characterId = typeof req.query.characterId === "string" ? req.query.characterId : undefined;
   if (!characterId) return erro(res, 400, "personagem_obrigatorio");
-  const chamador = chamadorNaTx(db, campaignId, req.usuario!.id, characterId, isMestre(req));
-  if (!chamador) return erro(res, 403, "personagem_invalido");
-  return res.json({ disponivel: celularPresenteNaTx(db, campaignId, chamador.id) });
+  const resultado = db.transaction((tx) => {
+    const chamador = chamadorNaTx(tx, campaignId, req.usuario!.id, characterId, isMestre(req));
+    if (!chamador) return null;
+    return { disponivel: celularPresenteNaTx(tx, campaignId, chamador.id) };
+  });
+  if (!resultado) return erro(res, 403, "personagem_invalido");
+  return res.json(resultado);
 });
 
 emergenciaRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
