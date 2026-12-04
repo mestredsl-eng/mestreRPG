@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "714880b0-c9fd-4451-b171-89865474b641",
+  "id": "2a0f6602-151a-4c11-93f2-a9ad9032c7a6",
   "prevId": "e7e38b34-f611-4e89-b23d-4bf8142b6959",
   "tables": {
     "admin_principal": {
@@ -2318,166 +2318,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "combat_encounters": {
-      "name": "combat_encounters",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "nome": {
-          "name": "nome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "estado": {
-          "name": "estado",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'ativo'"
-        },
-        "rodada": {
-          "name": "rodada",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        },
-        "iniciativa": {
-          "name": "iniciativa",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "ordem": {
-          "name": "ordem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "atual": {
-          "name": "atual",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "participantes": {
-          "name": "participantes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "local": {
-          "name": "local",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "payload_hash": {
-          "name": "payload_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "data": {
-          "name": "data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "combat_encounters_request_idx": {
-          "name": "combat_encounters_request_idx",
-          "columns": [
-            "campaign_id",
-            "request_id"
-          ],
-          "isUnique": true,
-          "where": "request_id IS NOT NULL"
-        },
-        "combat_encounters_estado_idx": {
-          "name": "combat_encounters_estado_idx",
-          "columns": [
-            "campaign_id",
-            "estado"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "combat_encounters_campaign_id_campaigns_id_fk": {
-          "name": "combat_encounters_campaign_id_campaigns_id_fk",
-          "tableFrom": "combat_encounters",
-          "tableTo": "campaigns",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "companies": {
       "name": "companies",
       "columns": {
@@ -2998,6 +2838,143 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "death_occurrences": {
+      "name": "death_occurrences",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "victim_character_id": {
+          "name": "victim_character_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "morte_em": {
+          "name": "morte_em",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "especie_rotulo": {
+          "name": "especie_rotulo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "categoria": {
+          "name": "categoria",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "causa": {
+          "name": "causa",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativa'"
+        },
+        "atribuicoes_json": {
+          "name": "atribuicoes_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "death_occurrences_unica_idx": {
+          "name": "death_occurrences_unica_idx",
+          "columns": [
+            "campaign_id",
+            "victim_character_id",
+            "morte_em"
+          ],
+          "isUnique": true
+        },
+        "death_occurrences_vitima_idx": {
+          "name": "death_occurrences_vitima_idx",
+          "columns": [
+            "campaign_id",
+            "victim_character_id"
+          ],
+          "isUnique": false
+        },
+        "death_occurrences_request_idx": {
+          "name": "death_occurrences_request_idx",
+          "columns": [
+            "campaign_id",
+            "request_id"
+          ],
+          "isUnique": false,
+          "where": "request_id IS NOT NULL"
+        }
+      },
+      "foreignKeys": {
+        "death_occurrences_campaign_id_campaigns_id_fk": {
+          "name": "death_occurrences_campaign_id_campaigns_id_fk",
+          "tableFrom": "death_occurrences",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
