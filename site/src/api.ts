@@ -790,6 +790,36 @@ export const api = {
     requisicao<{ candidaturas: CandidaturaMinha[] }>(`/campaigns/${cid}/trabalho/candidaturas`),
   empresasListar: (cid: string) =>
     requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
+  empresaCriar: (cid: string, dados: { name: string; category?: string; description?: string; data?: Record<string, unknown> }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/companies`, { method: "POST", body: JSON.stringify(dados) }),
+  empresaObter: (cid: string, empresaId: string) =>
+    requisicao<{ empresa: EmpresaCorridasDetalhe; contas: EmpresaCorridasDetalhe["contas"]; lojas: unknown[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}`),
+  empresaContaCriar: (cid: string, empresaId: string, dados: { type: string; name: string; balanceReais?: number; currency?: string }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/contas`, { method: "POST", body: JSON.stringify(dados) }),
+
+  // ---- Transporte por aplicativo (F9g) ----
+  corridasLugares: (cid: string) =>
+    requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
+  corridasMinhas: (cid: string) =>
+    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas`),
+  corridasAbertas: (cid: string) =>
+    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
+  corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas`, { method: "POST", body: JSON.stringify(dados) }),
+  corridaModoMotoristaObter: (cid: string, characterId: string) =>
+    requisicao<{ characterId: string; modo_motorista: boolean }>(`/campaigns/${cid}/corridas/presenca?character_id=${encodeURIComponent(characterId)}`),
+  corridaModoMotorista: (cid: string, characterId: string, modo: boolean) =>
+    requisicao<{ characterId: string; modo_motorista: boolean }>(`/campaigns/${cid}/corridas/presenca`, { method: "POST", body: JSON.stringify({ character_id: characterId, modo_motorista: modo }) }),
+  corridaAceitar: (cid: string, rideId: string, dados: { motoristaCharacterId?: string; veiculoId?: string; requestId: string }) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/aceitar`, { method: "POST", body: JSON.stringify(dados) }),
+  corridaACaminho: (cid: string, rideId: string) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/a-caminho`, { method: "POST", body: JSON.stringify({}) }),
+  corridaIniciar: (cid: string, rideId: string) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/iniciar`, { method: "POST", body: JSON.stringify({}) }),
+  corridaConcluir: (cid: string, rideId: string) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/concluir`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
+  corridaCancelar: (cid: string, rideId: string) =>
+    requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/cancelar`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
   empresaVagas: (cid: string, empresaId: string) =>
     requisicao<{ vagas: VagaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`),
   empresaVagaCriar: (cid: string, empresaId: string, dados: VagaInput) =>
@@ -2289,6 +2319,29 @@ export interface EmpresaResumo {
   status: string;
   createdAt: number;
   updatedAt: number;
+  data?: Record<string, unknown>;
+}
+
+export interface CorridaResumo {
+  id: string;
+  status: string;
+  passageiroCharacterId: string;
+  motoristaCharacterId: string | null;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  distanciaKm: number;
+  tarifaCents?: number;
+  comissaoCents?: number;
+  cancelamentoCents?: number;
+  origemNome?: string | null;
+  destinoNome?: string | null;
+  motivo?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmpresaCorridasDetalhe extends EmpresaResumo {
+  contas?: { id: string; name: string; type: string; balanceCents: number; currency: string }[];
 }
 
 // ---- F5b — avaliações de cargo (1.1.3, #411) — somente mestre ----
