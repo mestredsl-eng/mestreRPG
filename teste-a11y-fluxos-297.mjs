@@ -692,6 +692,10 @@ try {
       alvo.sistema = "Sistema Radio A11y";
       const arqImport = join(DIR, "import-a11y-radio.json");
       writeFileSync(arqImport, JSON.stringify(exp.json));
+      // #509: dentro da campanha o menu global é substituído pela nav
+      // contextual — é preciso voltar às campanhas antes de abrir o Acervo.
+      const voltarCtx = page.getByRole("button", { name: "Voltar às campanhas", exact: true });
+      if (await voltarCtx.count()) { await voltarCtx.first().click(); await page.waitForTimeout(800); }
       await page.getByRole("button", { name: "Acervo", exact: true }).first().click();
       await page.waitForTimeout(800);
       await checarCaixaAutoral(page, 'input[type="checkbox"].caixa-autoral', "acervo filtro");
