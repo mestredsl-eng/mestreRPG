@@ -13,7 +13,7 @@ O servidor classifica alimentos e bebidas pela categoria do item:
 - `agua_galao_20l` (galão de água): `Alimentos e abastecimento` → `Bebidas`.
 - `leite_uht_1l` (leite UHT): `Alimentos e abastecimento` → `Bebidas`.
 
-As categorias e subcategorias foram mantidas sincronizadas nos livros individuais e no pacote v4. O pacote v3 e os pacotes anteriores não foram sobrescritos.
+As categorias e subcategorias foram mantidas sincronizadas nos livros individuais e no pacote v4. O Suplemento X passa a ter 11 categorias: `Bebidas` é separada de `Alimentos e abastecimento`. O pacote v3 e os pacotes anteriores não foram sobrescritos.
 
 ## Suplemento XIII — 14 itens
 - Alimentos: sanduíche individual, fruta fresca, barra de cereal e biscoito individual.
