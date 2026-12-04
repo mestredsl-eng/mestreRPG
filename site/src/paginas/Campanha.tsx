@@ -102,6 +102,10 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       aoAtualizarNavegacao(null);
       return;
     }
+    if (!abasVisiveis.some((item) => item.id === aba)) {
+      setAba("info");
+      return;
+    }
     aoAtualizarNavegacao({
       abas: abasVisiveis,
       ativa: aba,
@@ -109,8 +113,9 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         if (abasVisiveis.some((item) => item.id === id)) setAba(id as Aba);
       },
     });
-    return () => aoAtualizarNavegacao(null);
   }, [campanha, abasVisiveis, aba, aoAtualizarNavegacao]);
+
+  useEffect(() => () => aoAtualizarNavegacao(null), [aoAtualizarNavegacao]);
 
   const geracao = useRef(0);
   const carregar = useCallback(async () => {
