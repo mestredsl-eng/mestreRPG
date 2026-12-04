@@ -249,9 +249,8 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
 
   const pendentes = membros.filter((m) => m.status === "pendente");
 
-  // Issue #132 P3 — abas como tablist ARIA de verdade: role=tab com
-  // aria-selected/aria-controls, roving tabindex e setas ←/→/Home/End
-  // movem foco+seleção. Painéis correspondentes recebem role=tabpanel.
+  // A tablist ARIA e a navegação por teclado são renderizadas no Shell,
+  // mas cada painel continua no componente e aponta para a aba superior.
 
   return (
     <>
