@@ -202,7 +202,10 @@ emergenciaRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =
       }
       const chamador = chamadorNaTx(tx, campaignId, req.usuario!.id, d.characterId, isMestre(req));
       if (!chamador) fail(422, d.characterId ? "personagem_invalido" : "personagem_ambiguo");
-      if (d.origem === "telefone" && !celularPresenteNaTx(tx, campaignId, chamador.id)) {
+      // Jogador sempre precisa ter um telefone real, mesmo que tente
+      // chamar a rota diretamente omitindo origem. Mestre mantém a
+      // possibilidade de registrar chamados narrativos sem aparelho.
+      if (!isMestre(req) && !celularPresenteNaTx(tx, campaignId, chamador.id)) {
         fail(403, "celular_ausente");
       }
       const placeId = d.placeId ?? chamador.currentPlaceId;
