@@ -107,9 +107,41 @@ try {
   const MEM4 = C.jogadores.j4.membershipId;
   t("fixture: contas + aresta j1↔j2", !!contaJ1 && !!contaJ2);
 
+  // Realinhamento #504: tipo=anuncio exige oferta real de shop_offers —
+  // título/descrição são derivados da oferta. Ofertas cujo nome casa
+  // com as assertions de feed (ANUNC_*) são dedicadas; o restante
+  // compartilha a oferta genérica.
+  const ofertasW = (() => {
+    const ids = {};
+    comDb((db) => {
+      const shopId = crypto.randomUUID(); const agora = Date.now();
+      db.prepare("insert into shops (id,campaign_id,name,category,location,description,is_open,place_type_id,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,1,NULL,NULL,'{}',?,?)")
+        .run(shopId, C.campId, "Loja W678", "mercadoria", null, null, agora, agora);
+      db.prepare("insert into shop_managers (id,shop_id,campaign_id,membership_id,role,created_at) values (?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), shopId, C.campId, C.jogadores.j1.membershipId, "gestor", agora);
+      const oferta = (nome) => {
+        const id = crypto.randomUUID();
+        db.prepare("insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,NULL,?,?,?,?,?,1,'{}',?,?)")
+          .run(id, shopId, C.campId, nome, `Descrição de ${nome}`, 100, "BRL", 10, agora, agora);
+        return id;
+      };
+      ids.generico = oferta("W678_GENERICO");
+      ids.fut = oferta("ANUNC_FUTuro_W678");
+      ids.perm = oferta("ANUNC_PERMANENTE_W678");
+      ids.exp = oferta("ANUNC_EXPIRADO_W678");
+      ids.lim = oferta("ANUNC_LIMITE_W678");
+    });
+    return ids;
+  })();
+
   const pubDb = (id) => pubsDb().find((p) => p.id === id);
-  const criarAnuncio = async (cookie, dados) => {
-    const r = await api(BASE, C.campId, cookie, "POST", "/publicacoes", { tipo: "anuncio", visibilidade: "campanha", ...dados });
+  const criarAnuncio = async (cookie, dados, ofertaId = ofertasW.generico) => {
+    const { titulo: _t, corpo: _c, ...resto } = dados;
+    const r = await api(BASE, C.campId, cookie, "POST", "/publicacoes", {
+      tipo: "anuncio", visibilidade: "campanha",
+      shopOfferId: ofertaId, precoVendaCents: 100, quantidadeAnunciada: 1,
+      ...resto,
+    });
     return { status: r.status, json: r.json, id: r.json?.publicacao?.id ?? r.json?.id, version: r.json?.publicacao?.version ?? 1 };
   };
 
@@ -128,7 +160,8 @@ try {
     const rAnon = await criarAnuncio(J1, { titulo: "Sumiço de gato", corpo: "Gato siamês perdido no centro." });
     // refaz com anonimo (o anterior foi identificado)
     const rAnon2 = await api(BASE, C.campId, J1, "POST", "/publicacoes", {
-      tipo: "anuncio", titulo: "ANONIMO_W678_SEM_ID", corpo: "Procuro parceiro para trilha.", visibilidade: "campanha", autorModo: "anonimo",
+      tipo: "anuncio", visibilidade: "campanha", autorModo: "anonimo",
+      shopOfferId: ofertasW.generico, precoVendaCents: 100, quantidadeAnunciada: 1,
     });
     t("DP-6: anuncio autorModo=anonimo aceito", rAnon2.status === 201 || rAnon2.status === 200, `status=${rAnon2.status} ${JSON.stringify(rAnon2.json).slice(0, 140)}`);
     idAnon = rAnon2.json?.publicacao?.id ?? rAnon2.json?.id;
@@ -145,13 +178,15 @@ try {
     });
     t("DP-6 regressão: post_perfil anonimo → 400", rAnonPerfil.status === 400, `status=${rAnonPerfil.status}`);
     const rAnonSemNome = await api(BASE, C.campId, J1, "POST", "/publicacoes", {
-      tipo: "anuncio", titulo: "x", corpo: "y", visibilidade: "campanha", autorModo: "anonimo", pseudoNome: "x",
+      tipo: "anuncio", visibilidade: "campanha", autorModo: "anonimo", pseudoNome: "x",
+      shopOfferId: ofertasW.generico, precoVendaCents: 100, quantidadeAnunciada: 1,
     });
     // anonimo não deveria precisar de pseudoNome — apenas registrar comportamento
     t("anuncio anonimo com pseudoNome extra: comportamento registrado", true, `status=${rAnonSemNome.status}`);
     // autorContaId forjado continua rejeitado
     const rForja = await api(BASE, C.campId, J1, "POST", "/publicacoes", {
-      tipo: "anuncio", titulo: "x", corpo: "y", visibilidade: "campanha", autorContaId: "forjado",
+      tipo: "anuncio", visibilidade: "campanha", autorContaId: "forjado",
+      shopOfferId: ofertasW.generico, precoVendaCents: 100, quantidadeAnunciada: 1,
     });
     t("anuncio: autoria forjada rejeitada", rForja.status >= 400 && rForja.status < 500 || !JSON.stringify(rForja.json).includes("forjado"), `status=${rForja.status}`);
   }
@@ -162,13 +197,13 @@ try {
     const futuro = new Date(Date.now() + 2 * 3600_000).toISOString();
     const passado = new Date(Date.now() - 3600_000).toISOString();
     const agora = new Date().toISOString();
-    const rFut = await criarAnuncio(J1, { titulo: "ANUNC_FUTuro_W678", corpo: "vigente", expiresAt: futuro });
+    const rFut = await criarAnuncio(J1, { expiresAt: futuro }, ofertasW.fut);
     t("expiresAt futuro aceito", rFut.status === 201 || rFut.status === 200, `status=${rFut.status} ${JSON.stringify(rFut.json).slice(0, 140)}`);
-    const rSem = await criarAnuncio(J1, { titulo: "ANUNC_PERMANENTE_W678", corpo: "sem validade" });
+    const rSem = await criarAnuncio(J1, {}, ofertasW.perm);
     t("sem expiresAt aceito (permanente)", rSem.status === 201 || rSem.status === 200, `status=${rSem.status}`);
-    const rPass = await criarAnuncio(J1, { titulo: "ANUNC_EXPIRADO_W678", corpo: "já venceu" , expiresAt: passado });
+    const rPass = await criarAnuncio(J1, { expiresAt: passado }, ofertasW.exp);
     t("expiresAt passado aceito na criação (estado derivado na leitura)", rPass.status === 201 || rPass.status === 200 || (rPass.status >= 400 && rPass.status < 500), `status=${rPass.status}`);
-    const rLim = await criarAnuncio(J1, { titulo: "ANUNC_LIMITE_W678", corpo: "no limite", expiresAt: agora });
+    const rLim = await criarAnuncio(J1, { expiresAt: agora }, ofertasW.lim);
     t("expiresAt no limite aceito", rLim.status === 201 || rLim.status === 200 || (rLim.status >= 400 && rLim.status < 500), `status=${rLim.status}`);
     // publicar os válidos e verificar estados derivados na leitura
     for (const [r, nome] of [[rFut, "futuro"], [rSem, "permanente"], [rPass, "passado"], [rLim, "limite"]]) {
@@ -312,7 +347,8 @@ try {
       const rCross = await api(BASE, campBId, J2, "GET", `/publicacoes/${idAnuncio}`);
       t("cross-campaign anuncio → 404", rCross.status === 404 || rCross.status === 403, `status=${rCross.status}`);
     }
-    const rFeedAnuncio = await api(BASE, C.campId, J2, "GET", "/publicacoes?tipo=anuncio&limit=50");
+    // J2 perdeu a conta no P7 (transferência p/ j4) — leitor válido é J3.
+    const rFeedAnuncio = await api(BASE, C.campId, J3, "GET", "/publicacoes?tipo=anuncio&limit=50");
     t("feed filtra tipo=anuncio", rFeedAnuncio.status === 200, `status=${rFeedAnuncio.status}`);
     const rFeedNoticia = await api(BASE, C.campId, J2, "GET", "/publicacoes?tipo=noticia&limit=50");
     t("feed tipo=noticia não lista anuncios", !JSON.stringify(rFeedNoticia.json).includes("ANUNC_"), `status=${rFeedNoticia.status}`);
