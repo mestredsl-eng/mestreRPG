@@ -180,7 +180,18 @@ function extrairEstrutura(db: Database.Database): EstruturaCanonica {
     }));
   }
   return {
-    objetos: objetos.map((o) => ({ ...o, sql: o.sql == null ? null : normEol(o.sql) })),
+    objetos: objetos.map((o) => {
+      // Índices são comparados pela estrutura efetiva do SQLite, não pelo
+      // texto devolvido por sqlite_master.sql. O SQLite pode reescrever
+      // aspas e espaços (por exemplo, ON `tabela` vs ONtabela) sem alterar
+      // o índice. extrairIndice preserva tabela, unicidade, parcialidade,
+      // WHERE, colunas, ordem, collation e expressões dos termos.
+      if (o.type === "index") {
+        const indice = extrairIndice(db, o.name);
+        if (indice) return { ...o, sql: JSON.stringify(indice) };
+      }
+      return { ...o, sql: o.sql == null ? null : normEol(o.sql) };
+    }),
     tabelas,
   };
 }
