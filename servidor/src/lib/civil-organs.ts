@@ -137,7 +137,8 @@ export type AcaoEventoCivil =
   | "prisao.registro" | "prisao.liberacao" | "prisao.fuga" | "prisao.progressao"
   // Combate C1 (#286, contrato TG 7403336502): ciclo do encontro é
   // fato público do mundo — DEPOIS sanitizado (sem rolagens/dados).
-  | "combate.encontro" | "combate.encerrado" | "combate.iniciativa";
+  | "combate.encontro" | "combate.encerrado" | "combate.iniciativa"
+  | "combate.ataque" | "combate.movimento";
 
 export function registrarEventoCivil(
   tx: Tx,
