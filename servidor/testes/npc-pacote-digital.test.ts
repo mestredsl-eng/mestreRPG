@@ -37,7 +37,10 @@ test("pacote digital concede Computador sem duplicar competencia existente", () 
       }],
     }],
   });
-  const dados: Record<string, unknown> = {};
+  // Texto de perfil não é conhecimento e não pode suprimir a concessão.
+  const dados: Record<string, unknown> = {
+    perfil: { observacao: "tecnologia" },
+  };
   assert.equal(aplicarPacoteDigitalNpc(estrutura, dados, true), true);
   assert.deepEqual(dados.conhecimento, [{ key: "computador", nivel: 1 }]);
 

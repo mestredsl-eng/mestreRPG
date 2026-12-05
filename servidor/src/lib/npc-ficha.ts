@@ -45,6 +45,12 @@ export function aplicarPacoteDigitalNpc(
 ): boolean {
   if (!recebePacote) return false;
 
+  const campoConhecimento = todosCampos(estrutura).find((campo) =>
+    (campo.regraKind ?? campo.regra?.kind) === "conhecimento" &&
+    campo.tipo === "selecao_nivel",
+  );
+  if (!campoConhecimento) return false;
+
   const contemCompetenciaDigital = (valor: unknown): boolean => {
     if (Array.isArray(valor)) return valor.some(contemCompetenciaDigital);
     if (!valor || typeof valor !== "object") {
@@ -58,15 +64,11 @@ export function aplicarPacoteDigitalNpc(
     }
     return Object.values(registro).some(contemCompetenciaDigital);
   };
-  if (Object.values(dados).some(contemCompetenciaDigital)) return true;
 
-  const campoConhecimento = todosCampos(estrutura).find((campo) =>
-    (campo.regraKind ?? campo.regra?.kind) === "conhecimento" &&
-    campo.tipo === "selecao_nivel",
-  );
-  if (!campoConhecimento) return false;
-
+  // Só o campo canônico de Conhecimento pode satisfazer a competência.
+  // Perfil, histórico e outros textos não podem bloquear a concessão.
   const atual = dados[campoConhecimento.id];
+  if (contemCompetenciaDigital(atual)) return true;
   if (Array.isArray(atual)) {
     dados[campoConhecimento.id] = [...atual, { key: "computador", nivel: 1 }];
   } else {

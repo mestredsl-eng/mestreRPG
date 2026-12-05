@@ -133,6 +133,24 @@ interface EstruturaCanonica {
   tabelas: Record<string, ColunaInfo[]>;
 }
 
+interface ColunaIndiceEstrutura {
+  seqno: number;
+  cid: number;
+  name: string | null;
+  desc: number;
+  coll: string;
+}
+
+interface IndiceEstrutura {
+  table: string;
+  unique: boolean;
+  partial: boolean;
+  where: string | null;
+  origin: string;
+  columns: ColunaIndiceEstrutura[];
+  terms: string[];
+}
+
 // P0-2 estendida à estrutura: sqlite_master.sql preserva o texto do
 // statement como executado — CRLF×LF do checkout não pode divergir a
 // assinatura (mesma dualidade aceita para o hash). Normalização EOL é
@@ -175,6 +193,128 @@ function canonicoJson(e: EstruturaCanonica): string {
 
 function hashEstrutura(e: EstruturaCanonica): string {
   return createHash("sha256").update(canonicoJson(e)).digest("hex");
+}
+
+function nomeIndiceDoCreateIndex(stmt: string): string | null {
+  const m = stmt.match(
+    /\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([^\s]+))/i,
+  );
+  if (!m) return null;
+  return m[1] ?? m[2] ?? m[3] ?? m[4] ?? null;
+}
+
+function normIdentificador(s: string | null): string | null {
+  return s == null ? null : s.trim().toLowerCase();
+}
+
+function normalizarSqlPreservandoLiterais(s: string): string {
+  const limpo = normEol(s).replace(/["`\[\]]/g, "").replace(/\s+/g, " ").trim();
+  let fora = "";
+  let aspasSimples = false;
+  for (let i = 0; i < limpo.length; i++) {
+    const c = limpo[i];
+    if (c === "'") {
+      aspasSimples = !aspasSimples;
+      fora += c;
+    } else {
+      fora += aspasSimples ? c : c.toLowerCase();
+    }
+  }
+  return fora;
+}
+
+function extrairWhereParcial(sql: string | null): string | null {
+  if (!sql) return null;
+  const m = sql.match(/\bWHERE\b([\s\S]*)$/i);
+  if (!m) return null;
+  return normalizarSqlPreservandoLiterais(m[1]);
+}
+
+function extrairTermosIndice(sql: string | null): string[] {
+  if (!sql) return [];
+  const posOn = sql.search(/\bON\b/i);
+  if (posOn < 0) return [];
+  const posParen = sql.indexOf("(", posOn);
+  if (posParen < 0) return [];
+  let profundidade = 0;
+  let aspasSimples = false;
+  let fim = -1;
+  for (let i = posParen; i < sql.length; i++) {
+    const c = sql[i];
+    if (c === "'") aspasSimples = !aspasSimples;
+    if (!aspasSimples) {
+      if (c === "(") profundidade++;
+      if (c === ")") {
+        profundidade--;
+        if (profundidade === 0) {
+          fim = i;
+          break;
+        }
+      }
+    }
+  }
+  if (fim < 0) return [];
+  const interior = sql.slice(posParen + 1, fim);
+  const termos: string[] = [];
+  let inicio = 0;
+  let nivel = 0;
+  aspasSimples = false;
+  for (let i = 0; i <= interior.length; i++) {
+    const c = interior[i];
+    if (c === "'") aspasSimples = !aspasSimples;
+    if (!aspasSimples) {
+      if (c === "(") nivel++;
+      if (c === ")") nivel--;
+      if ((c === "," && nivel === 0) || i === interior.length) {
+        termos.push(normalizarSqlPreservandoLiterais(interior.slice(inicio, i)));
+        inicio = i + 1;
+      }
+    }
+  }
+  return termos.filter(Boolean);
+}
+
+function extrairIndice(db: Database.Database, nome: string): IndiceEstrutura | null {
+  const rowSql = db
+    .prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type='index' AND name=?")
+    .get(nome) as { tbl_name?: unknown; sql?: unknown } | undefined;
+  if (!rowSql || typeof rowSql.tbl_name !== "string") return null;
+
+  const tabela = rowSql.tbl_name;
+  const listas = db
+    .prepare(`PRAGMA index_list(${JSON.stringify(tabela)})`)
+    .all() as Record<string, unknown>[];
+  const lista = listas.find((r) => String(r.name) === nome);
+  if (!lista) return null;
+
+  const xinfo = db
+    .prepare(`PRAGMA index_xinfo(${JSON.stringify(nome)})`)
+    .all() as Record<string, unknown>[];
+  const columns = xinfo
+    .filter((r) => Number(r.key) === 1)
+    .map((r) => ({
+      seqno: Number(r.seqno),
+      cid: Number(r.cid),
+      name: normIdentificador(typeof r.name === "string" ? r.name : null),
+      desc: Number(r.desc),
+      coll: typeof r.coll === "string" ? r.coll.toLowerCase() : "",
+    }))
+    .sort((a, b) => a.seqno - b.seqno);
+
+  const sql = typeof rowSql.sql === "string" ? normEol(rowSql.sql) : null;
+  return {
+    table: tabela.toLowerCase(),
+    unique: Number(lista.unique) === 1,
+    partial: Number(lista.partial) === 1,
+    where: extrairWhereParcial(sql),
+    origin: typeof lista.origin === "string" ? lista.origin : "",
+    columns,
+    terms: extrairTermosIndice(sql),
+  };
+}
+
+function indicesEquivalentes(a: IndiceEstrutura, b: IndiceEstrutura): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** Executa o conteúdo de um .sql como o migrator faz: split por
@@ -225,6 +365,55 @@ function referenciaPrefixo(migrationsDir: string, k: number, entries: EntradaJou
 
 function hashArquivoTexto(caminho: string): string {
   return createHash("sha256").update(readFileSync(caminho).toString()).digest("hex");
+}
+
+/** Indices criados por migrations pendentes. Esta funcao deriva a
+ *  definicao exclusivamente dos arquivos SQL pendentes; nao existe
+ *  allowlist por nome global. Cada indice declarado precisa existir
+ *  fisicamente e ser estruturalmente equivalente no banco candidato. */
+function indicesDeclaradosPendentes(
+  migrationsDir: string,
+  k: number,
+  entries: EntradaJournal[],
+): Map<string, IndiceEstrutura> {
+  const memoria = new Database(":memory:");
+  const declarados = new Map<string, IndiceEstrutura>();
+  try {
+    for (let i = 0; i < k; i++) {
+      const entry = entries[i];
+      aplicarSql(memoria, readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8"), entry.breakpoints);
+    }
+    for (let i = k; i < entries.length; i++) {
+      const entry = entries[i];
+      const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), "utf8");
+      try {
+        aplicarSql(memoria, sql, entry.breakpoints);
+      } catch {
+        // A migration pendente pode depender de dados existentes no banco
+        // real. Nesse caso ela nao fornece uma assinatura confiavel aqui.
+        continue;
+      }
+      const partes = entry.breakpoints === false ? [sql] : sql.split("--> statement-breakpoint");
+      for (const parte of partes) {
+        const stmt = parte.trim();
+        if (!stmt || !/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(stmt)) continue;
+        const nome = nomeIndiceDoCreateIndex(stmt);
+        if (!nome) continue;
+        try {
+          memoria.exec(stmt);
+          const indice = extrairIndice(memoria, nome);
+          if (indice) declarados.set(nome.toLowerCase(), indice);
+        } catch {
+          // Migration pendente pode adicionar tabela/alterar coluna antes
+          // deste CREATE INDEX. O indice nao pode ser antecipado nesse
+          // prefixo; a divergencia continua fail-closed.
+        }
+      }
+    }
+  } finally {
+    memoria.close();
+  }
+  return declarados;
 }
 
 // ---------- L3: sentinelas por prefixo (P1-4) ----------
@@ -472,10 +661,32 @@ export async function reconhecerSchema(
     // ---- L2 ----
     const ref = referenciaPrefixo(mig, k, entries, journal.bruto);
     const cand = extrairEstrutura(db);
+    let candParaComparacao = cand;
     if (hashEstrutura(cand) !== ref.hash) {
-      const faltantes = ref.estrutura.objetos.filter((o) => !cand.objetos.some((c) => c.type === o.type && c.name === o.name));
-      const motivo = faltantes.length > 0 ? "estrutura-ausente" : "estrutura-divergente";
-      return falha(motivo, diffEstruturas(ref.estrutura, cand));
+      const declarados = indicesDeclaradosPendentes(mig, k, entries);
+      const permitidos = new Set<string>();
+      for (const objeto of cand.objetos) {
+        if (objeto.type !== "index") continue;
+        const declarado = declarados.get(objeto.name.toLowerCase());
+        if (!declarado) continue;
+        const candidato = extrairIndice(db, objeto.name);
+        if (candidato && indicesEquivalentes(candidato, declarado)) {
+          permitidos.add(objeto.name.toLowerCase());
+        }
+      }
+      if (permitidos.size > 0) {
+        candParaComparacao = {
+          objetos: cand.objetos.filter((o) =>
+            o.type !== "index" || !permitidos.has(o.name.toLowerCase()),
+          ),
+          tabelas: cand.tabelas,
+        };
+      }
+      if (hashEstrutura(candParaComparacao) !== ref.hash) {
+        const faltantes = ref.estrutura.objetos.filter((o) => !candParaComparacao.objetos.some((c) => c.type === o.type && c.name === o.name));
+        const motivo = faltantes.length > 0 ? "estrutura-ausente" : "estrutura-divergente";
+        return falha(motivo, diffEstruturas(ref.estrutura, candParaComparacao));
+      }
     }
 
     // ---- L3 ----
