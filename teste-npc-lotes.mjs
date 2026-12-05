@@ -5,7 +5,7 @@
 // território (distribuição na prévia), CAS/concorrência, cancelamento
 // por bloco, tetos server-side e pausa/retomada via limiteBlocos.
 import crypto from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -31,6 +31,20 @@ try {
   const { campId, cookieMestre, jogadores } = c;
   const j1 = jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+  const catalogo = JSON.parse(readFileSync(join(process.cwd(), "acervo", "pacote-completo-cacadores-cacados.v4.json"), "utf8"));
+  const elementosAcervo = [];
+  const coletarElementos = (valor) => {
+    if (!valor || typeof valor !== "object") return;
+    if (Array.isArray(valor)) {
+      for (const item of valor) coletarElementos(item);
+      return;
+    }
+    if ((valor.kind === "item" || valor.kind === "veiculo") && typeof valor.key === "string") {
+      elementosAcervo.push(valor);
+    }
+    for (const filho of Object.values(valor)) coletarElementos(filho);
+  };
+  coletarElementos(catalogo);
 
   sec("Catálogo + Criação — validação, idempotência e prévia");
   // catálogo público v1 restrito aos perfis com gerador real (TG §3):
@@ -127,6 +141,7 @@ try {
     const ids = [terrN, terrS].sort();
     t("__npc.territorioId distribuído nos 2 bairros", totais.terrs.length === 2 && totais.terrs.every((x, i) => x.tid === ids[i] && x.n === 2), JSON.stringify(totais.terrs));
   }
+
   r = await R("POST", `/npc/lotes/${lote5.id}/commit`, { cookie: cookieMestre });
   t("commit em concluido → 409", r.status === 409, String(r.status));
   r = await R("POST", `/npc/lotes/${lote5.id}/cancelar`, { cookie: cookieMestre });
@@ -362,6 +377,126 @@ try {
     t("Meta-humanos explicitamente mapeados recebem Poder", meta.length > 0 && metaSemPoder.length === 0, `meta=${meta.length} semPoder=${metaSemPoder.length}`);
     t("Humanos, Vampiros e Lobisomens não recebem Poder genérico", comuns.length > 0 && contamPoder.length === 0, `comuns=${comuns.length} comPoder=${contamPoder.length}`);
     t("inventário e veículos permanecem ausentes sem dados de origem", tabelasInventadas.length === 0, String(tabelasInventadas.length));
+  }
+
+  sec("Profissão — patrimônio canônico no commit do lote");
+  {
+    const db = abrirDb(BANCO);
+    try {
+      const ruleSetId = db.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId)?.id;
+      const tpl = db.prepare("select current_version_id from sheet_templates where campaign_id=? and is_active=1 and is_default=1").get(campId);
+      const versao = db.prepare("select structure from sheet_versions where id=?").get(tpl.current_version_id);
+      const estrutura = JSON.parse(versao.structure);
+      estrutura.secoes[0].campos.push({
+        id: "profissao-npc", label: "Profissão", tipo: "selecao_unica", semantico: "livre",
+        obrigatorio: true, repetivel: false, visibilidade: "dono_mestre",
+        editavelPor: "ambos", usadoEmTestes: false, regraKind: "profissao",
+      });
+      db.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(estrutura), tpl.current_version_id);
+
+      const agora = Date.now();
+      db.prepare("delete from rule_definitions where rule_set_id=? and kind='profissao'").run(ruleSetId);
+      db.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), ruleSetId, "profissao", "motorista", "Motorista", "Profissões", null, "{}", agora, agora);
+      const chaves = [
+        ["item", "smartphone_basico_de_uso_diario"], ["item", "carteira_nacional_habilitacao"],
+        ["veiculo", "sedan"], ["veiculo", "hatch_comum"], ["veiculo", "picape"],
+        ["veiculo", "moto_urbana"], ["veiculo", "van"],
+      ];
+      for (const [kind, key] of chaves) {
+        const entrada = elementosAcervo.find((item) => item.kind === kind && item.key === key);
+        if (!entrada) throw new Error(`Chave canônica ausente no Acervo v4: ${kind}:${key}`);
+        db.prepare("insert or replace into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+          .run(crypto.randomUUID(), ruleSetId, entrada.kind, entrada.key, entrada.name, entrada.category, entrada.parentKey, JSON.stringify(entrada.definition), agora, agora);
+      }
+    } finally { db.close(); }
+    r = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 1, perfil: "profissional", requestId: "lote-motorista-equipamentos", seed: "motorista-fixture" } });
+    const loteMotorista = r.json?.lote;
+    t("lote profissional com motorista → 201", r.status === 201 && !!loteMotorista?.id, JSON.stringify(r.json).slice(0, 180));
+    r = await R("POST", `/npc/lotes/${loteMotorista?.id}/commit`, { cookie: cookieMestre });
+    t("commit do profissional → concluído", r.status === 200 && r.json?.concluido === true, JSON.stringify(r.json).slice(0, 180));
+    const patrimonio = comDb(BANCO, (d) => {
+      const personagem = d.prepare("select c.id,c.data from characters c join npc_lote_itens i on i.character_id=c.id join npc_lotes l on l.id=i.lote_id where l.request_id='lote-motorista-equipamentos'").get();
+      return {
+        personagem,
+        itens: personagem ? d.prepare("select name,data from inventory_entries where character_id=?").all(personagem.id) : [],
+        veiculos: personagem ? d.prepare("select name,kind,owner_type,owner_id,data from vehicles where character_id=?").all(personagem.id) : [],
+      };
+    });
+    const dados = JSON.parse(patrimonio.personagem?.data ?? "{}");
+    const regrasItens = patrimonio.itens.map((item) => JSON.parse(item.data ?? "{}").regra);
+    const regraVeiculo = JSON.parse(patrimonio.veiculos[0]?.data ?? "{}").regra;
+    t("ficha mantém a profissão canônica motorista", dados["profissao-npc"] === "motorista", JSON.stringify(dados));
+    t("motorista recebe celular e CNH canônicos no inventário", ["smartphone_basico_de_uso_diario", "carteira_nacional_habilitacao"].every((key) => regrasItens.some((regra) => regra?.kind === "item" && regra.key === key)), JSON.stringify(patrimonio.itens));
+    t("motorista recebe veículo próprio canônico sem criar frota", patrimonio.veiculos.length === 1 && patrimonio.veiculos[0].owner_type === "personagem" && patrimonio.veiculos[0].owner_id === patrimonio.personagem?.id && patrimonio.veiculos[0].kind === (regraVeiculo?.key === "moto_urbana" ? "moto" : "carro") && regraVeiculo?.kind === "veiculo" && ["sedan", "hatch_comum", "picape", "moto_urbana"].includes(regraVeiculo.key), JSON.stringify(patrimonio.veiculos));
+
+    const dbw = abrirDb(BANCO);
+    try {
+      dbw.prepare("delete from rule_definitions where rule_set_id=(select id from rule_sets where campaign_id=? and is_active=1) and kind='item' and key='carteira_nacional_habilitacao'").run(campId);
+    } finally { dbw.close(); }
+    const loteSemCatalogo = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 1, perfil: "profissional", requestId: "lote-motorista-sem-cnh", seed: "motorista-sem-cnh" } });
+    const loteSemCnh = loteSemCatalogo.json?.lote;
+    const commitSemCatalogo = loteSemCnh?.id
+      ? await R("POST", `/npc/lotes/${loteSemCnh.id}/commit`, { cookie: cookieMestre })
+      : { status: 0, json: null };
+    const semCatalogo = comDb(BANCO, (d) => ({
+      item: d.prepare("select status_item,erro,character_id from npc_lote_itens where lote_id=?").get(loteSemCnh?.id),
+      personagens: d.prepare("select count(*) n from characters c join npc_lote_itens i on i.character_id=c.id where i.lote_id=?").get(loteSemCnh?.id).n,
+      inventario: d.prepare("select count(*) n from inventory_entries ie join npc_lote_itens i on i.character_id=ie.character_id where i.lote_id=?").get(loteSemCnh?.id).n,
+      veiculos: d.prepare("select count(*) n from vehicles v join npc_lote_itens i on i.character_id=v.character_id where i.lote_id=?").get(loteSemCnh?.id).n,
+    }));
+    t("lote sem item canônico falha fechado sem NPC ou patrimônio parcial", loteSemCatalogo.status === 201 && commitSemCatalogo.status === 200 && semCatalogo.item?.status_item === "erro" && semCatalogo.item?.character_id === null && semCatalogo.personagens === 0 && semCatalogo.inventario === 0 && semCatalogo.veiculos === 0, JSON.stringify({ semCatalogo, commit: commitSemCatalogo.json }));
+
+    const dbw2 = abrirDb(BANCO);
+    try {
+      const ruleSetId = dbw2.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId)?.id;
+      const agora = Date.now();
+      dbw2.prepare("delete from rule_definitions where rule_set_id=? and kind='profissao'").run(ruleSetId);
+      dbw2.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), ruleSetId, "profissao", "policial", "Policial", "Profissões", null, "{}", agora, agora);
+      for (const key of ["pistola_servico", "municao_pistola", "colete_placas", "capacete_operacional", "luvas_operacionais", "radio_ht", "fone_comunicacao", "tonfa", "cassetete_profissional", "coldre_cintura"]) {
+        const entrada = elementosAcervo.find((item) => item.kind === "item" && item.key === key);
+        if (!entrada) throw new Error(`Chave canônica ausente no Acervo v4: item:${key}`);
+        dbw2.prepare("insert or replace into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+          .run(crypto.randomUUID(), ruleSetId, entrada.kind, entrada.key, entrada.name, entrada.category, entrada.parentKey, JSON.stringify(entrada.definition), agora, agora);
+      }
+    } finally { dbw2.close(); }
+    const lotePolicialResposta = await R("POST", "/npc/lotes", { cookie: cookieMestre, body: { quantidade: 1, perfil: "profissional", requestId: "lote-policial-equipamentos", seed: "policial-fixture" } });
+    const lotePolicial = lotePolicialResposta.json?.lote;
+    const commitPolicial = lotePolicial?.id
+      ? await R("POST", `/npc/lotes/${lotePolicial.id}/commit`, { cookie: cookieMestre })
+      : { status: 0, json: null };
+    const patrimonioPolicial = comDb(BANCO, (d) => {
+      const personagem = d.prepare("select c.id,c.data from characters c join npc_lote_itens i on i.character_id=c.id join npc_lotes l on l.id=i.lote_id where l.request_id='lote-policial-equipamentos'").get();
+      return {
+        personagem,
+        equipamentos: personagem ? d.prepare("select name,kind,equipped,data from equipment_entries where character_id=?").all(personagem.id) : [],
+        itens: personagem ? d.prepare("select name,data from inventory_entries where character_id=?").all(personagem.id) : [],
+      };
+    });
+    const equipamentoPistola = patrimonioPolicial.equipamentos
+      .find((equipamento) => JSON.parse(equipamento.data ?? "{}").regra?.key === "pistola_servico");
+    const regraEquipamentoPolicial = JSON.parse(equipamentoPistola?.data ?? "{}").regra;
+    const pistolaNoInventario = patrimonioPolicial.itens
+      .map((item) => JSON.parse(item.data ?? "{}").regra)
+      .some((regra) => regra?.key === "pistola_servico");
+    t("policial recebe pistola canônica em equipamentos sem duplicar inventário", lotePolicialResposta.status === 201 && commitPolicial.status === 200 && equipamentoPistola?.kind === "arma" && equipamentoPistola.equipped === 0 && regraEquipamentoPolicial?.kind === "item" && regraEquipamentoPolicial.key === "pistola_servico" && !pistolaNoInventario, JSON.stringify(patrimonioPolicial));
+
+    await encerrarServidor(proc); proc = null;
+    proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+    await esperarSaudavel(BASE, proc);
+    const retornoInventario = await req(BASE, "GET", `/characters/${patrimonio.personagem?.id}/inventario`, { cookie: cookieMestre });
+    const retornoVeiculos = await req(BASE, "GET", `/characters/${patrimonio.personagem?.id}/veiculos`, { cookie: cookieMestre });
+    const retornoEquipamentos = await req(BASE, "GET", `/characters/${patrimonioPolicial.personagem?.id}/equipamentos`, { cookie: cookieMestre });
+    const regraCelularRetornada = retornoInventario.json?.itens?.some((item) => item.data?.regra?.key === "smartphone_basico_de_uso_diario");
+    const regraVeiculoRetornada = retornoVeiculos.json?.veiculos?.some((veiculo) =>
+      veiculo.ownerType === "personagem" && veiculo.ownerId === patrimonio.personagem?.id
+      && veiculo.data?.regra?.kind === "veiculo");
+    const regraArmaRetornada = retornoEquipamentos.json?.equipamentos?.some((equipamento) =>
+      equipamento.data?.regra?.kind === "item" && equipamento.data.regra.key === "pistola_servico");
+    t("após reiniciar, API faz round-trip do inventário profissional", retornoInventario.status === 200 && regraCelularRetornada, JSON.stringify(retornoInventario.json).slice(0, 180));
+    t("após reiniciar, API preserva titularidade e referência do veículo", retornoVeiculos.status === 200 && regraVeiculoRetornada, JSON.stringify(retornoVeiculos.json).slice(0, 180));
+    t("após reiniciar, API faz round-trip do equipamento profissional", retornoEquipamentos.status === 200 && regraArmaRetornada, JSON.stringify(retornoEquipamentos.json).slice(0, 180));
   }
 
   console.log(`\n=== ${pass} ok / ${fail} falhas ===`);

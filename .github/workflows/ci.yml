@@ -135,6 +135,10 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Testes da geração de patrimônio profissional NPC (#522)
+        run: |
+          npm run test:npc-profissao-equipamento
+          node teste-npc-lotes.mjs
       - name: Regressão EOL do reconhecedor de migrations (#380)
         run: node teste-schema-reconhecedor-eol-380.mjs
       - name: Regressão semântica dos índices do reconhecedor (#530)
