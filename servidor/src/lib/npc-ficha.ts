@@ -24,6 +24,19 @@ type Rng = () => number;
  *  Em lote de 40, 36 indices recebem celular canônico + competência
  *  Computador/Tecnologia. O arredondamento é `round(0.9 × N)` e a
  *  seleção é determinística pelo requestId/seed do lote. */
+
+/** Metadados canônicos do smartphone do pacote digital de NPC.
+ *  A chave em data.regra é consumida pelos gates de posse do telefone
+ *  (Internet/911) e pelos leitores do inventário; itemKey isolado não basta. */
+export function dadosCelularCanonicoNpc(loteId: string): Record<string, unknown> {
+  return {
+    regra: { kind: "item", key: "smartphone_basico_de_uso_diario" },
+    origem: "npc_lote",
+    loteId,
+    acervo: "pacote-completo-cacadores-cacados.v4.json",
+  };
+}
+
 export function pacoteDigitalNpcIndices(seed: string, total: number): Set<number> {
   if (!Number.isInteger(total) || total <= 0) return new Set();
   const quantidade = Math.min(total, Math.max(0, Math.round(total * 0.9)));

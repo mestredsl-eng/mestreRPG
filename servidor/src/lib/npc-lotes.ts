@@ -31,7 +31,7 @@ import {
 import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
-import { gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
+import { dadosCelularCanonicoNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
@@ -632,12 +632,7 @@ export async function commitarLote(
               location: "Inventário pessoal",
               condition: "novo",
               weight: 0.18,
-              data: {
-                itemKey: "smartphone_basico_de_uso_diario",
-                origem: "npc_lote",
-                loteId: lote.id,
-                acervo: "pacote-completo-cacadores-cacados.v4.json",
-              },
+              data: dadosCelularCanonicoNpc(lote.id),
               createdAt: agora,
               updatedAt: agora,
             }).run();

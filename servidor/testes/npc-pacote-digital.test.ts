@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aplicarPacoteDigitalNpc, pacoteDigitalNpcIndices } from "../src/lib/npc-ficha.js";
+import { aplicarPacoteDigitalNpc, dadosCelularCanonicoNpc, pacoteDigitalNpcIndices } from "../src/lib/npc-ficha.js";
 import { estruturaFichaSchema } from "../src/lib/ficha.js";
 
 test("lote de 40 NPCs seleciona exatamente 36 para o pacote digital", () => {
@@ -47,4 +47,12 @@ test("pacote digital concede Computador sem duplicar competencia existente", () 
   dados.conhecimento = [{ key: "tecnologia", nivel: 1 }];
   assert.equal(aplicarPacoteDigitalNpc(estrutura, dados, true), true);
   assert.deepEqual(dados.conhecimento, [{ key: "tecnologia", nivel: 1 }]);
+});
+
+test("celular do pacote digital usa a referência canônica consumida pelo 911 e pela Internet", () => {
+  const dados = dadosCelularCanonicoNpc("lote-teste");
+  assert.deepEqual(dados.regra, { kind: "item", key: "smartphone_basico_de_uso_diario" });
+  assert.equal(dados.origem, "npc_lote");
+  assert.equal(dados.loteId, "lote-teste");
+  assert.equal("itemKey" in dados, false);
 });
