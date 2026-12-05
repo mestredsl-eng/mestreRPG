@@ -320,7 +320,14 @@ function extrairIndice(db: Database.Database, nome: string): IndiceEstrutura | n
     where: extrairWhereParcial(sql),
     origin: typeof lista.origin === "string" ? lista.origin : "",
     columns,
-    terms: extrairTermosIndice(sql),
+    // Para índices de colunas comuns, index_xinfo já é a fonte estrutural
+    // completa. Não duplicamos o texto dos termos: sqlite_master pode
+    // reescrever/remover separadores (ex.: "ONworld_places"), sem afetar
+    // cid/name/seqno/desc/coll. Em índices por expressão, os termos SQL
+    // continuam necessários porque index_xinfo retorna cid=-2/name=null.
+    terms: columns.some((c) => c.cid < 0 || c.name == null)
+      ? extrairTermosIndice(sql)
+      : [],
   };
 }
 
