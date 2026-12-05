@@ -40,15 +40,23 @@
   flex: none;
 }
 
-/* Nav em linha única sempre: a primária rola horizontalmente dentro do
-   seu próprio espaço (overflow-x) quando não cabe — nunca wrap, nunca
-   segunda linha (achado FILHO 7278899770: wrap ≤900px reprovado). */
+/* Nav em linha única: controles visíveis tornam a rolagem horizontal
+   descobrível sem deslocar o cluster de conta. */
+.topo-nav-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .topo nav.topo-nav {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
   gap: 0.25rem;
@@ -56,6 +64,24 @@
 
 .topo nav.topo-nav::-webkit-scrollbar {
   display: none;
+}
+
+.topo .topo-nav-shell > .topo-nav-scroll-control {
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  min-width: 2.25rem;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--horror-borda-forte);
+  border-radius: 6px;
+  color: var(--horror-texto);
+  background: var(--horror-superficie-elevada);
+  box-shadow: 0 0 12px rgba(11, 10, 15, .55);
+}
+
+.topo .topo-nav-shell > .topo-nav-scroll-control:disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }
 
 .topo nav.topo-nav .topo-nav-primaria {
@@ -166,15 +192,7 @@
   background: rgba(119, 42, 55, .22);
 }
 
-/* ---- 6. Responsividade mobile ----
-   Nav primária permanece no topo em linha única como fileira rolável
-   horizontal em TODAS as larguras (overflow-x na própria .topo-nav) —
-   nunca wrap/segunda linha (achado FILHO 7278899770: wrap ≤900px
-   reprovou a faixa tablet 641–1024px). Bottom-bar fixa e menu hambúrguer
-   foram descartados: a barra fixa sobrepunha alvos pequenos do conteúdo
-   (<12px → SC 2.5.8 reprovado no gate a11y) e o hambúrguer escondia a
-   nav primária atrás de um clique extra. Desvio do §6 do spec
-   registrado na PR para adjudicação do TG. */
+/* ---- 6. Responsividade mobile ---- */
 
 /* ---- 3/4. Cabeçalho de página + tipografia ---- */
 .pagina-cabecalho {
@@ -345,11 +363,41 @@
     padding: 0 0.75rem;
     gap: 0.5rem;
   }
+  .topo .marca > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .topo .topo-nav-back button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .topo .topo-nav-util button {
     padding: 0.4rem 0.55rem;
   }
   .topo .topo-nav-util button > span:not(.avatar-iniciais),
   .topo .topo-nav-util .conta-rotulo {
     display: none;
+  }
+}
+
+@media (max-width: 390px) {
+  .topo .topo-nav-shell > .topo-nav-scroll-control {
+    flex-basis: 1.5rem;
+    width: 1.5rem;
+    min-width: 1.5rem;
   }
 }

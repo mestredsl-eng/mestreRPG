@@ -164,6 +164,8 @@ function Shell() {
   const [aba, setAba] = useState<Aba>("painel");
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
   const [navegacaoCampanha, setNavegacaoCampanha] = useState<NavegacaoCampanha | null>(null);
+  const topoNavRef = useRef<HTMLElement>(null);
+  const [rolagemNav, setRolagemNav] = useState({ overflow: false, esquerda: false, direita: false });
   const publicarNavegacaoCampanha = useCallback((navegacao: NavegacaoCampanha | null) => {
     setNavegacaoCampanha(navegacao);
   }, []);
@@ -243,6 +245,55 @@ function Shell() {
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
 
+  useEffect(() => {
+    const nav = topoNavRef.current;
+    if (!nav) return;
+    nav.scrollLeft = 0;
+
+    const medir = () => {
+      const grupos = [...nav.children].filter(
+        (el) => !el.classList.contains("topo-nav-scroll-control"),
+      );
+      const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
+      const larguraConteudo = grupos.reduce(
+        (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
+        0,
+      ) + Math.max(0, grupos.length - 1) * gap;
+      const maxScroll = nav.scrollWidth - nav.clientWidth;
+      const overflow = larguraConteudo > nav.clientWidth + 1;
+      setRolagemNav((atual) => {
+        const proximo = {
+          overflow,
+          esquerda: overflow && nav.scrollLeft > 1,
+          direita: overflow && nav.scrollLeft < maxScroll - 1,
+        };
+        return atual.overflow === proximo.overflow &&
+          atual.esquerda === proximo.esquerda &&
+          atual.direita === proximo.direita
+          ? atual
+          : proximo;
+      });
+    };
+
+    const observer = new ResizeObserver(medir);
+    observer.observe(nav);
+    for (const grupo of nav.querySelectorAll(".topo-grupo")) observer.observe(grupo);
+    nav.addEventListener("scroll", medir, { passive: true });
+    window.addEventListener("resize", medir);
+    medir();
+
+    return () => {
+      observer.disconnect();
+      nav.removeEventListener("scroll", medir);
+      window.removeEventListener("resize", medir);
+    };
+  }, [campanhaAberta, navegacaoCampanha?.abas.length, usuario?.isAdmin]);
+
+  const rolarNav = (direcao: -1 | 1) => {
+    const nav = topoNavRef.current;
+    if (nav) nav.scrollBy({ left: direcao * Math.max(nav.clientWidth * 0.8, 120), behavior: "auto" });
+  };
+
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
     .trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() || "•";
 
@@ -303,60 +354,84 @@ function Shell() {
     <>
       <header className="topo">
         <span className="marca"><IconeInterface nome="simbolo" /><span>Mestre RPG</span></span>
-        <nav className="topo-nav" aria-label={campanhaAberta ? "Navegação da campanha" : "Navegação principal"}>
-          {campanhaAberta ? (
-            <>
-              <div className="topo-nav-back topo-grupo">
-                <button
-                  type="button"
-                  className="secundario"
-                  aria-label="Voltar às campanhas"
-                  title="Voltar às campanhas"
-                  onClick={() => irPara("campanhas")}
-                ><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
-              </div>
-              {navegacaoCampanha ? (
-              <div
-                className="topo-nav-primaria topo-grupo abas topo-nav-campanha"
-                role="tablist"
-                aria-label="Seções da campanha"
-                onKeyDown={(e) => {
-                  const ids = navegacaoCampanha.abas.map((item) => item.id);
-                  const atual = ids.indexOf(navegacaoCampanha.ativa);
-                  let proximo = -1;
-                  if (e.key === "ArrowRight") proximo = (atual + 1) % ids.length;
-                  else if (e.key === "ArrowLeft") proximo = (atual - 1 + ids.length) % ids.length;
-                  else if (e.key === "Home") proximo = 0;
-                  else if (e.key === "End") proximo = ids.length - 1;
-                  else return;
-                  e.preventDefault();
-                  const alvo = ids[proximo];
-                  navegacaoCampanha.selecionar(alvo);
-                  requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
-                }}
-              >
-                {navegacaoCampanha.abas.map((item) => (
-                  <button
-                    key={item.id}
-                    id={`aba-${item.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={navegacaoCampanha.ativa === item.id}
-                    aria-controls={`painel-${item.id}`}
-                    tabIndex={navegacaoCampanha.ativa === item.id ? 0 : -1}
-                    className={navegacaoCampanha.ativa === item.id ? "ativo" : "secundario"}
-                    onClick={() => navegacaoCampanha.selecionar(item.id)}
-                  ><IconeInterface nome={item.icone} />{item.rotulo}</button>
-                ))}
-              </div>
-              ) : <span className="meta">Carregando campanha…</span>}
-            </>
-          ) : (
-            <div className="topo-nav-primaria topo-grupo">
-              {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
-            </div>
+        <div className="topo-nav-shell">
+          {rolagemNav.overflow && (
+            <button
+              type="button"
+              className="topo-nav-scroll-control"
+              aria-label="Rolar navegação para a esquerda"
+              aria-controls="topo-nav-conteudo"
+              title="Rolar navegação para a esquerda"
+              disabled={!rolagemNav.esquerda}
+              onClick={() => rolarNav(-1)}
+            ><span aria-hidden="true">←</span></button>
           )}
-        </nav>
+          <nav id="topo-nav-conteudo" ref={topoNavRef} className="topo-nav" aria-label={campanhaAberta ? "Navegação da campanha" : "Navegação principal"}>
+            {campanhaAberta ? (
+              <>
+                <div className="topo-nav-back topo-grupo">
+                  <button
+                    type="button"
+                    className="secundario"
+                    aria-label="Voltar às campanhas"
+                    title="Voltar às campanhas"
+                    onClick={() => irPara("campanhas")}
+                  ><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
+                </div>
+                {navegacaoCampanha ? (
+                <div
+                  className="topo-nav-primaria topo-grupo abas topo-nav-campanha"
+                  role="tablist"
+                  aria-label="Seções da campanha"
+                  onKeyDown={(e) => {
+                    const ids = navegacaoCampanha.abas.map((item) => item.id);
+                    const atual = ids.indexOf(navegacaoCampanha.ativa);
+                    let proximo = -1;
+                    if (e.key === "ArrowRight") proximo = (atual + 1) % ids.length;
+                    else if (e.key === "ArrowLeft") proximo = (atual - 1 + ids.length) % ids.length;
+                    else if (e.key === "Home") proximo = 0;
+                    else if (e.key === "End") proximo = ids.length - 1;
+                    else return;
+                    e.preventDefault();
+                    const alvo = ids[proximo];
+                    navegacaoCampanha.selecionar(alvo);
+                    requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
+                  }}
+                >
+                  {navegacaoCampanha.abas.map((item) => (
+                    <button
+                      key={item.id}
+                      id={`aba-${item.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={navegacaoCampanha.ativa === item.id}
+                      aria-controls={`painel-${item.id}`}
+                      tabIndex={navegacaoCampanha.ativa === item.id ? 0 : -1}
+                      className={navegacaoCampanha.ativa === item.id ? "ativo" : "secundario"}
+                      onClick={() => navegacaoCampanha.selecionar(item.id)}
+                    ><IconeInterface nome={item.icone} />{item.rotulo}</button>
+                  ))}
+                </div>
+                ) : <span className="meta">Carregando campanha…</span>}
+              </>
+            ) : (
+              <div className="topo-nav-primaria topo-grupo">
+                {NAV_PRIMARIA.map((n) => botaoNav(n.id, n.rotulo, n.icone))}
+              </div>
+            )}
+          </nav>
+          {rolagemNav.overflow && (
+            <button
+              type="button"
+              className="topo-nav-scroll-control"
+              aria-label="Rolar navegação para a direita"
+              aria-controls="topo-nav-conteudo"
+              title="Rolar navegação para a direita"
+              disabled={!rolagemNav.direita}
+              onClick={() => rolarNav(1)}
+            ><span aria-hidden="true">→</span></button>
+          )}
+        </div>
         <nav className="topo-nav-util topo-grupo" aria-label="Conta e saída">
           {!campanhaAberta && usuario?.isAdmin && (
             <button className={aba === "admin" ? "ativo" : ""} onClick={() => irPara("admin")} aria-label="Administração">
