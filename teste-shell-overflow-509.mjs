@@ -1,0 +1,266 @@
+#!/usr/bin/env node
+// Regressao visual/funcional do shell #509.
+// Banco, conta admin e campanha sao fixtures descartaveis; nunca usa dados reais.
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const OUT = process.env.MESTRE_HEADER_EVIDENCE_DIR ?? join(tmpdir(), "mestre-shell-509-evidencias");
+mkdirSync(OUT, { recursive: true });
+const DIR = dirTeste("shell-509");
+const BANCO = join(DIR, "mestre-rpg-teste.db");
+const PORTA = await portaLivre();
+const BASE = `http://127.0.0.1:${PORTA}`;
+let servidor;
+let browser;
+let passed = 0;
+let failed = 0;
+const falhas = [];
+const check = (nome, ok, detalhe = "") => {
+  if (ok) {
+    passed++;
+    console.log("  ok", nome);
+  } else {
+    failed++;
+    falhas.push(`${nome}${detalhe ? ` — ${detalhe}` : ""}`);
+    console.log("  FALHOU", nome, detalhe);
+  }
+};
+
+// 640px and 320px also represent 200% and 400% reflow from a 1280px CSS viewport.
+const VIEWPORTS = process.env.MESTRE_HEADER_VIEWPORTS
+  ? process.env.MESTRE_HEADER_VIEWPORTS.split(",").map(Number)
+  : [1366, 1024, 900, 768, 640, 390, 320];
+
+async function abrirEstado(page, estado) {
+  await page.goto(BASE);
+  await page.locator("header.topo").waitFor({ state: "visible", timeout: 15000 });
+  if (estado === "campanha") {
+    await page.getByRole("button", { name: "Campanhas" }).first().click();
+    const cartao = page.locator(".cartao-campanha").first();
+    await cartao.waitFor({ state: "visible", timeout: 15000 });
+    await cartao.click();
+    await page.getByRole("tablist", { name: "Seções da campanha" }).waitFor({ state: "visible", timeout: 15000 });
+  }
+}
+
+async function medir(page, nome) {
+  const m = await page.evaluate(() => {
+    const retangulo = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, width: r.width, top: r.top, bottom: r.bottom };
+    };
+    const header = document.querySelector("header.topo");
+    const nav = document.querySelector("nav.topo-nav");
+    const shell = document.querySelector(".topo-nav-shell");
+    const util = document.querySelector("nav.topo-nav-util");
+    const grupos = [...(nav?.children ?? [])].filter((el) => !el.classList.contains("topo-nav-scroll-control"));
+    const gap = nav ? Number.parseFloat(getComputedStyle(nav).columnGap) || 0 : 0;
+    const larguraConteudo = grupos.reduce(
+      (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
+      0,
+    ) + Math.max(0, grupos.length - 1) * gap;
+    return {
+      viewport: document.documentElement.clientWidth,
+      documentWidth: document.scrollingElement?.scrollWidth ?? document.documentElement.scrollWidth,
+      header: retangulo(header),
+      marca: retangulo(header?.querySelector(".marca")),
+      shell: retangulo(shell),
+      nav: retangulo(nav),
+      util: retangulo(util),
+      utilButtons: [...(util?.querySelectorAll("button") ?? [])].map(retangulo),
+      navScrollWidth: nav?.scrollWidth ?? 0,
+      navClientWidth: nav?.clientWidth ?? 0,
+      larguraConteudo,
+      controls: [...(shell?.querySelectorAll("button.topo-nav-scroll-control") ?? [])].map((el) => ({
+        name: el.getAttribute("aria-label"),
+        target: el.getAttribute("aria-controls"),
+        visible: getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0,
+        disabled: el.disabled,
+      })),
+    };
+  });
+  check(`${nome}: documento sem overflow`, m.documentWidth <= m.viewport + 1, JSON.stringify(m));
+  check(`${nome}: cabecalho dentro da viewport`,
+    !!m.header && m.header.left >= -1 && m.header.right <= m.viewport + 1, JSON.stringify(m.header));
+  check(`${nome}: marca, shell e nav dentro da viewport`,
+    !!m.marca && !!m.shell && !!m.nav &&
+      [m.marca, m.shell, m.nav].every((r) => r.left >= -1 && r.right <= m.viewport + 1),
+    JSON.stringify({ marca: m.marca, shell: m.shell, nav: m.nav }));
+  check(`${nome}: utilitarios e acoes dentro da viewport`,
+    !!m.util && m.util.left >= -1 && m.util.right <= m.viewport + 1 &&
+      m.utilButtons.every((r) => r.left >= -1 && r.right <= m.viewport + 1),
+    JSON.stringify({ util: m.util, buttons: m.utilButtons }));
+
+  const scrollaConteudo = m.larguraConteudo > m.navClientWidth + 1;
+  if (scrollaConteudo) {
+    check(`${nome}: rolagem da navegacao tem controles acessiveis visiveis`,
+      m.controls.length === 2 &&
+        m.controls.every((c) => c.visible && !!c.name && c.target === "topo-nav-conteudo"),
+      JSON.stringify({ controls: m.controls, larguraConteudo: m.larguraConteudo, navClientWidth: m.navClientWidth }));
+  }
+  return m;
+}
+
+async function itemEnquadrado(page, item) {
+  return page.evaluate((el) => {
+    const nav = document.querySelector("nav.topo-nav");
+    if (!nav || !el) return false;
+    const navRect = nav.getBoundingClientRect();
+    const texto = el.querySelector("span:not(.contador-nao-lidas)");
+    const itemRect = (texto ?? el).getBoundingClientRect();
+    return itemRect.left >= navRect.left - 1 &&
+      itemRect.right <= navRect.right + 1;
+  }, await item.elementHandle());
+}
+
+async function rolarAteItem(page, item) {
+  const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+  for (let i = 0; i < 24 && !(await itemEnquadrado(page, item)); i++) {
+    if (!(await seguir.isVisible().catch(() => false)) || await seguir.isDisabled()) break;
+    const bounds = await seguir.boundingBox();
+    if (!bounds) break;
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.waitForFunction(() => {
+      const nav = document.querySelector("nav.topo-nav");
+      const next = nav?.querySelector(".topo-nav-scroll-proximo");
+      return !next || (next instanceof HTMLButtonElement && next.disabled) ||
+        (nav?.scrollLeft ?? 0) > 0;
+    });
+  }
+}
+
+async function rolarAteFim(page) {
+  const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+  for (let i = 0; i < 24 && await seguir.isVisible().catch(() => false); i++) {
+    if (await seguir.isDisabled()) break;
+    const bounds = await seguir.boundingBox();
+    if (!bounds) break;
+    const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.waitForFunction((left) => {
+      const nav = document.querySelector("nav.topo-nav");
+      const next = document.querySelector(".topo-nav-shell .topo-nav-scroll-control[aria-label='Rolar navegação para a direita']");
+      return (nav?.scrollLeft ?? 0) > left ||
+        (next instanceof HTMLButtonElement && next.disabled);
+    }, anterior);
+  }
+}
+
+try {
+  await prepararBanco(BANCO);
+  servidor = subirServidor(PORTA, {
+    banco: BANCO,
+    arquivos: join(DIR, "arquivos"),
+    backups: join(DIR, "backups"),
+    env: { MESTRE_STATE_DIR: join(DIR, "state-externo") },
+  });
+  await esperarSaudavel(BASE, servidor);
+  const cenario = await criarCenario(BASE, BANCO, { campanha: "Shell Overflow 509" });
+  browser = await chromium.launch();
+
+  for (const width of VIEWPORTS) {
+    for (const estado of ["global", "campanha"]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      await ctx.addCookies([{
+        name: "mestre_rpg_session",
+        value: cenario.cookieMestre.split("=").slice(1).join("="),
+        url: BASE,
+      }]);
+      const page = await ctx.newPage();
+      await abrirEstado(page, estado);
+      const prefixo = `${estado}-${width}`;
+      await page.screenshot({ path: join(OUT, `${prefixo}-inicio.png`), fullPage: false });
+      const medicao = await medir(page, prefixo);
+
+      if (estado === "global") {
+        check(`${prefixo}: ação Administração presente para admin`,
+          await page.getByRole("button", { name: "Administração" }).count() === 1);
+        const ultimo = page.locator("nav.topo-nav .topo-nav-primaria button").last();
+        await rolarAteItem(page, ultimo);
+        if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          await rolarAteFim(page);
+          const diagnostico = await page.evaluate((el) => {
+            const nav = document.querySelector("nav.topo-nav");
+            const nr = nav?.getBoundingClientRect();
+            const ir = el?.getBoundingClientRect();
+            return {
+              scrollLeft: nav?.scrollLeft,
+              scrollWidth: nav?.scrollWidth,
+              clientWidth: nav?.clientWidth,
+              nav: nr && { left: nr.left, right: nr.right },
+              item: ir && { left: ir.left, right: ir.right },
+            };
+          }, await ultimo.elementHandle());
+          check(`${prefixo}: ultimo item global alcancavel por controle`,
+            await itemEnquadrado(page, ultimo), JSON.stringify(diagnostico));
+          check(`${prefixo}: controle de navegacao retorna no limite`,
+            await page.getByRole("button", { name: "Rolar navegação para a esquerda" }).isEnabled() &&
+              await page.getByRole("button", { name: "Rolar navegação para a direita" }).isDisabled());
+        }
+        await page.screenshot({ path: join(OUT, `${prefixo}-fim-navegacao.png`), fullPage: false });
+      } else {
+        const abas = page.getByRole("tab");
+        const ultima = abas.last();
+        if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          const nav = page.locator("nav.topo-nav");
+          const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+          const voltar = page.getByRole("button", { name: "Rolar navegação para a esquerda" });
+          const inicio = await nav.evaluate((el) => el.scrollLeft);
+          await seguir.focus();
+          await seguir.press("Enter");
+          await page.waitForFunction((left) =>
+            (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) > left, inicio);
+          check(`${prefixo}: teclado avanca a navegacao`, true);
+
+          const direita = await nav.evaluate((el) => el.scrollLeft);
+          await page.waitForFunction(() => {
+            const voltar = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a esquerda']");
+            return voltar instanceof HTMLButtonElement && !voltar.disabled;
+          });
+          await voltar.focus();
+          await voltar.press("Space");
+          await page.waitForFunction((left) =>
+            (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) < left, direita);
+          check(`${prefixo}: teclado retorna a navegacao`, true);
+        }
+        await rolarAteItem(page, ultima);
+        check(`${prefixo}: ultima aba alcançável e enquadrada`,
+          await itemEnquadrado(page, ultima),
+          JSON.stringify({ count: await abas.count(), controls: medicao.controls }));
+        await abas.first().focus();
+        await abas.first().press("End");
+        await page.waitForFunction(() =>
+          document.querySelector('[role="tab"][aria-selected="true"]')?.id === "aba-convites",
+        );
+        check(`${prefixo}: teclado End seleciona ultima aba`,
+          await ultima.getAttribute("aria-selected") === "true");
+        if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          check(`${prefixo}: controles refletem o fim da navegacao`,
+            await page.getByRole("button", { name: "Rolar navegação para a esquerda" }).isEnabled() &&
+              await page.getByRole("button", { name: "Rolar navegação para a direita" }).isDisabled());
+        }
+        await page.screenshot({ path: join(OUT, `${prefixo}-fim-navegacao.png`), fullPage: false });
+      }
+      await ctx.close();
+    }
+  }
+
+  console.log(`\nCapturas: ${OUT}`);
+} finally {
+  if (browser) await browser.close();
+  await encerrarServidor(servidor);
+  limparDir(DIR);
+}
+
+console.log(`\n==== shell overflow #509: ${passed} ok, ${failed} falhas ====`);
+if (failed) {
+  console.error(falhas.join("\n"));
+  process.exitCode = 1;
+}
