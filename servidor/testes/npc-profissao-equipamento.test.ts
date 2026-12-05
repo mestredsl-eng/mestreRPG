@@ -3,6 +3,15 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PROFISSÕES, resolverEquipamentoProfissao } from "../src/lib/npc-profissao-equipamento.js";
+import { SEED_BIBLIOTECA } from "../src/lib/seed-regras.js";
+
+test("matriz cobre exatamente todas as profissões do seed canônico", () => {
+  const canonicas = SEED_BIBLIOTECA
+    .filter((elemento) => elemento.kind === "profissao")
+    .map((elemento) => elemento.key)
+    .sort();
+  assert.deepEqual([...PROFISSÕES].sort(), canonicas);
+});
 
 test("matriz cobre todas as 18 profissões canônicas", () => {
   assert.equal(PROFISSÕES.length, 18);
