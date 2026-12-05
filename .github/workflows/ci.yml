@@ -137,6 +137,8 @@ jobs:
         run: npm run build
       - name: Regressão EOL do reconhecedor de migrations (#380)
         run: node teste-schema-reconhecedor-eol-380.mjs
+      - name: Regressão semântica dos índices do reconhecedor (#530)
+        run: npm run test:schema-525
       - name: Homologação Linux de componentes Boot Lock/Recovery (#271)
         run: node teste-recovery-linux.mjs
       - name: Testes unitários do contrato de backup (Issue #155 W16)

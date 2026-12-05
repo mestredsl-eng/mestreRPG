@@ -153,6 +153,18 @@ try {
   });
   t("subconjunto valido reconhecido", reconhecer(um).ok === true, JSON.stringify(reconhecer(um)));
 
+  const equivalenteFormatado = criarFixture("equivalente-formatado-0095", (db) => {
+    // Mesma estrutura da migration 0095, com aspas e espaçamento diferentes.
+    // O reconhecedor deve comparar os metadados reais do SQLite, não o SQL bruto.
+    db.exec('CREATE INDEX "world_places_tipo_idx" ON "world_places"("tipo")');
+  });
+  const rEquivalenteFormatado = reconhecer(equivalenteFormatado);
+  t(
+    "indice semanticamente equivalente aceita aspas e espacos diferentes",
+    rEquivalenteFormatado.ok === true,
+    JSON.stringify(rEquivalenteFormatado),
+  );
+
   sec("Execucao idempotente da migration 0095");
   const repetida = criarFixture("repetida-0095", (db) => {
     const sql = readFileSync(join(MIGRATIONS, "0095_mixed_krista_starr.sql"), "utf8");
