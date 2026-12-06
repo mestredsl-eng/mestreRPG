@@ -4,7 +4,8 @@
 //     munição debitada atomicamente, falha de etapa aborta;
 //  B) sem munição compatível → 422 sem consumir ação;
 //  C) corpo a corpo — Armas Brancas+Luta / desarmado Força, matriz
-//     espécie→campo, imunidade V/L incondicional (adendo 3);
+//     espécie→campo e imunidade V/L a armas comuns; C3 prata só via
+//     item canônico municao_prata no ruleset ativo, com seleção da pilha;
 //  D) economia — 1 ação + 1 movimento por rodada, replay requestId,
 //     permissões de jogador (só na própria vez);
 //  E) dano via caminho canônico — HP reduz, HP0→morte só via
@@ -116,11 +117,11 @@ try {
       id, charId, nome, 1, null, "Armas", null, null, null, JSON.stringify(data), agora, agora);
     return id;
   };
-  const addMuni = (charId, tipo, qtd) => {
+  const addMuni = (charId, tipo, qtd, regra = null) => {
     const id = crypto.randomUUID();
     exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, charId, `Munição ${tipo}`, qtd, null, "Suprimentos", null, null, null,
-      JSON.stringify({ combate: { municaoTipo: tipo } }), agora, agora);
+      JSON.stringify({ combate: { municaoTipo: tipo }, ...(regra ? { regra } : {}) }), agora, agora);
     return id;
   };
   const hpDe = (charId) => {
@@ -257,8 +258,24 @@ try {
     (res) => res.sucesso === true && res.testes.map((x) => x.chave).join(",") === "forca,humanidade");
   t("D-3 desarmado -> cadeia Força+espécie", !!loopD.res, JSON.stringify(loopD.res?.testes?.map((x) => x.chave)));
 
-  // movimento usa a vez corrente do melee — nova rodada garante
-  // economia limpa (o último ataque do loop pode ter consumido ação)
+  // Rejeição em encontro isolado e com economia limpa: não reutilizar
+  // o ator que acabou de consumir ações no loop de combate acima.
+  const meleeInv = novoChar("Melee seleção inválida", { for: 5 });
+  const encInv = await criaEncontro([
+    { tipo: "npc", characterId: meleeInv },
+    { tipo: "npc", characterId: alvoHum },
+  ], "Munição inválida em ataque desarmado");
+  await definirVez(encInv.id, `npc:${meleeInv}`);
+  r = await R("POST", `/encontros/${encInv.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHum}`,
+    arma: { tipo: "desarmado", municaoInventarioId: "nao-aplicavel" },
+    requestId: "municao-nao-aplicavel",
+  } });
+  t("D-0 seleção de munição em ataque desarmado -> 422", r.status === 422 && r.json?.erro === "municao_so_para_arma_fogo", `${r.status} ${JSON.stringify(r.json)}`);
+  const economiaInv = (await R("GET", `/encontros/${encInv.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${meleeInv}`];
+  t("D-0b rejeição não consome ação em ator sem ação anterior", economiaInv?.acao !== true, JSON.stringify(economiaInv));
+
+  // movimento usa a vez corrente do melee do encontro original.
   await proximaRodada(encD.id, 4);
   await definirVez(encD.id, `npc:${melee}`);
   r = await R("POST", `/encontros/${encD.id}/movimento`, { cookie: M, body: {} });
@@ -415,6 +432,64 @@ try {
   t("H-7 nova rodada renova reação de defesa",
     !!resH7 && !!resH7.json?.resolucao?.resultado?.defesa?.teste,
     JSON.stringify(resH7?.json?.resolucao?.resultado?.defesa ?? null));
+
+  sec("I — munição explicitamente escolhida + prata canônica C3");
+  const regraSet = q1("select id from rule_sets where campaign_id=? and is_active=1", cid);
+  t("I-0 ruleset ativo disponível", !!regraSet?.id);
+  if (regraSet?.id) {
+    exec(`insert or ignore into rule_definitions
+      (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?)`,
+      crypto.randomUUID(), regraSet.id, "item", "municao_prata", "Munição de prata",
+      "Munição", null, JSON.stringify({ descricao: "Munição especial de prata", subcategoria: "Munição", ordem: 12 }),
+      Date.now(), Date.now());
+  }
+  const atiradorPrata = novoChar("Atirador Prata", { af: 5, des: 5, hum: 5 });
+  const alvoPrata = novoChar("Alvo vampiro prata", { nat: "Vampiro", esq: 0 });
+  const armaAtiradorPrata = equipArma(atiradorPrata, "Pistola 9mm", {
+    combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" },
+  });
+  const muniComum = addMuni(atiradorPrata, "9mm", 40);
+  const muniPrata = addMuni(atiradorPrata, "9mm", 40, { kind: "item", key: "municao_prata" });
+  const encPrata = await criaEncontro([
+    { tipo: "npc", characterId: atiradorPrata },
+    { tipo: "npc", characterId: alvoPrata },
+  ], "Munição prata C3");
+  const armaComEscolha = (municaoInventarioId) => ({
+    tipo: "arma_fogo",
+    equipmentId: armaAtiradorPrata,
+    municaoInventarioId,
+  });
+  await definirVez(encPrata.id, `npc:${atiradorPrata}`);
+  r = await R("POST", `/encontros/${encPrata.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoPrata}`,
+    arma: armaComEscolha("id-que-nao-pertence-ao-inventario"),
+    requestId: "c3-municao-invalida",
+  } });
+  t("I-1 pilha inexistente -> 422 sem_municao_compativel", r.status === 422 && r.json?.erro === "sem_municao_compativel", `${r.status} ${JSON.stringify(r.json)}`);
+  t("I-2 falha de seleção não consome ação", (await R("GET", `/encontros/${encPrata.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atiradorPrata}`]?.acao !== true);
+
+  const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
+    { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
+    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
+  t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
+    && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
+  const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
+  t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
+    && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
+
+  const hpVampAntesPrata = hpDe(alvoPrata);
+  const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
+    { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
+    (res) => res.sucesso === true && res.testes.length === 3
+      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
+  t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
+    && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
+    JSON.stringify(loopPrata.res));
+  t("I-6 só a pilha prata foi debitada", q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity < 40
+    && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity === qtdComumAposComum);
+  t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < 100,
+    `antes=${hpVampAntesPrata} depois=${hpDe(alvoPrata)}`);
 } finally {
   encerrarServidor(proc);
   limparDir(DIR);

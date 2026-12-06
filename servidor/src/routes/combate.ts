@@ -24,7 +24,7 @@ import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
-  armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
+  armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
   nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
   type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
@@ -73,6 +73,8 @@ const armaSchema = z.object({
   tipo: z.enum(["desarmado", "arma_branca", "arma_fogo"]),
   equipmentId: z.string().trim().min(1).max(200).optional(),
   inventarioId: z.string().trim().min(1).max(200).optional(),
+  /** Pilha exata do inventário a consumir; necessária para escolher prata quando há munição comum do mesmo calibre. */
+  municaoInventarioId: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 const ataqueSchema = z.object({
@@ -155,8 +157,8 @@ function municaoTipoDaArma(armaData: unknown): string | null {
 }
 
 function acharMuniçãoNaTx(
-  tx: Tx, characterId: string, tipo: string,
-): { id: string; quantity: number } | null {
+  tx: Tx, characterId: string, tipo: string, inventarioId?: string,
+): { id: string; quantity: number; data: unknown } | null {
   const rows = tx.select({ id: inventoryEntries.id, quantity: inventoryEntries.quantity, data: inventoryEntries.data })
     .from(inventoryEntries).where(eq(inventoryEntries.characterId, characterId)).all();
   const compativeis = rows
@@ -165,9 +167,16 @@ function acharMuniçãoNaTx(
       const d = (typeof r.data === "object" && r.data !== null ? r.data : {}) as Record<string, unknown>;
       const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
       return c.municaoTipo === tipo;
-    })
-    .sort((a, b) => a.quantity - b.quantity);
-  return compativeis[0] ? { id: compativeis[0].id, quantity: compativeis[0].quantity } : null;
+    });
+  // Quando o cliente escolhe uma pilha, validar titularidade e calibre
+  // sobre a mesma linha que será debitada. Sem escolha, preservar o
+  // fallback C2 (menor pilha compatível) para clientes existentes.
+  const escolhida = inventarioId
+    ? compativeis.find((r) => r.id === inventarioId)
+    : compativeis.sort((a, b) => a.quantity - b.quantity)[0];
+  return escolhida
+    ? { id: escolhida.id, quantity: escolhida.quantity, data: escolhida.data }
+    : null;
 }
 
 function consumirMuniçãoNaTx(tx: Tx, itemId: string, quantity: number) {
@@ -510,10 +519,11 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       if (!regras) fail(422, "regras_indisponiveis");
 
       // ---- Arma ----
+      if (d.arma.tipo !== "arma_fogo" && d.arma.municaoInventarioId) fail(422, "municao_so_para_arma_fogo");
       let arma: ArmaCombate;
       let tipoArmaEfetivo: TipoArmaCombate = d.arma.tipo;
       let entryId: string | null = null;
-      let municao: { id: string; quantity: number } | null = null;
+      let municao: { id: string; quantity: number; data: unknown } | null = null;
       if (d.arma.tipo === "desarmado") {
         if (d.arma.equipmentId || d.arma.inventarioId) fail(422, "arma_desarmado_sem_item");
         const forca = nivelCampoFicha(fichaAtacante.estrutura, fichaAtacante.dados, "forca", "Força")?.nivel ?? 0;
@@ -549,8 +559,11 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         if (tipoCadastro === "arma_fogo") {
           const tipoMun = municaoTipoDaArma((row as { data?: unknown }).data);
           if (!tipoMun) fail(422, "arma_sem_tipo_municao");
-          municao = acharMuniçãoNaTx(tx, fichaAtacante.characterId, tipoMun);
+          municao = acharMuniçãoNaTx(tx, fichaAtacante.characterId, tipoMun, d.arma.municaoInventarioId);
           if (!municao) fail(422, "sem_municao_compativel");
+          // A bala selecionada define o material efetivo do disparo
+          // (ex.: prata atravessa a imunidade de Vampiros/Lobisomens).
+          arma = armaComMaterialDaMunicao(arma, municao.data, regras);
         }
       }
 
@@ -635,7 +648,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
     if (["participante_invalido", "alvo_invalido", "ficha_indisponivel", "regras_indisponiveis",
       "arma_desarmado_sem_item", "arma_requer_um_item", "arma_inexistente",
       "arma_sem_tipo_cadastrado", "arma_tipo_divergente",
-      "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel"].includes(msg)) {
+      "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel",
+      "municao_so_para_arma_fogo"].includes(msg)) {
       return erro(res, 422, msg);
     }
     throw e2;
