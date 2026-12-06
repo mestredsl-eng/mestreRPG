@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  armaComMaterialDaMunicao,
+  armaDeCadastro,
   resolverAtaque,
   tipoArmaDoCadastro,
   type FichaCombatente,
@@ -19,6 +21,9 @@ const estruturaBase = {
       { id: "ab", label: "Armas Brancas", tipo: "inteiro" as const, semantico: "livre" as const },
       { id: "luta", label: "Luta", tipo: "inteiro" as const, semantico: "livre" as const },
       { id: "esq", label: "Esquiva", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "hum", label: "Humanidade", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "cor", label: "Coragem", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "ac", label: "Auto Controlhe", tipo: "inteiro" as const, semantico: "livre" as const },
     ],
   }],
   pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
@@ -94,5 +99,50 @@ describe("resolverAtaque — reação de defesa 1x por rodada", () => {
     assert.equal(r.defesa.esquivou, false);
     assert.equal(r.defesa.motivo, "reacao_ja_usada");
     assert.equal(r.dano?.final, 12);
+  });
+});
+
+
+describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
+  const ataque = (especieAlvo: "V" | "L", material: string | null) => resolverAtaque({
+    atacante: combatente({ af: 3, des: 3, hum: 3, cor: 3, ac: 3 }),
+    defensor: combatente({ esq: 0 }),
+    especieAlvo,
+    arma: { tipo: "arma_fogo", lados: 20, danoMaximo: 20, material },
+    defesaPermitida: false,
+    sortearPool: (n) => Array.from({ length: n }, () => 8),
+    sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 9),
+  });
+
+  it("mantém imunidade para munição comum contra V e L", () => {
+    for (const especie of ["V", "L"] as const) {
+      const resultado = ataque(especie, "aço");
+      assert.equal(resultado.imunidade, true, especie);
+      assert.equal(resultado.dano?.final, 0, especie);
+      assert.equal(resultado.motivo, "imunidade_especie", especie);
+    }
+  });
+
+  it("faz a munição de prata atravessar a imunidade de V e L", () => {
+    for (const especie of ["V", "L"] as const) {
+      const resultado = ataque(especie, "prata");
+      assert.equal(resultado.imunidade, false, especie);
+      assert.equal(resultado.dano?.final, 9, especie);
+      assert.equal(resultado.motivo, null, especie);
+    }
+  });
+
+  it("usa o material da munição selecionada, não o material do corpo da arma", () => {
+    const arma = armaDeCadastro({
+      combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, material: "aço" },
+    }, "arma_fogo");
+    const disparoComum = armaComMaterialDaMunicao(arma, { combate: { municaoTipo: "9mm" } });
+    const disparoPrata = armaComMaterialDaMunicao(arma, {
+      combate: { municaoTipo: "9mm" },
+      material: "prata",
+    });
+    assert.equal(disparoComum.material, null);
+    assert.equal(disparoPrata.material, "prata");
+    assert.equal(ataque("V", disparoPrata.material).imunidade, false);
   });
 });

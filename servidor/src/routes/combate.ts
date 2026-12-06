@@ -24,7 +24,7 @@ import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
-  armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
+  armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
   nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
   type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
@@ -156,7 +156,7 @@ function municaoTipoDaArma(armaData: unknown): string | null {
 
 function acharMuniçãoNaTx(
   tx: Tx, characterId: string, tipo: string,
-): { id: string; quantity: number } | null {
+): { id: string; quantity: number; data: unknown } | null {
   const rows = tx.select({ id: inventoryEntries.id, quantity: inventoryEntries.quantity, data: inventoryEntries.data })
     .from(inventoryEntries).where(eq(inventoryEntries.characterId, characterId)).all();
   const compativeis = rows
@@ -167,7 +167,9 @@ function acharMuniçãoNaTx(
       return c.municaoTipo === tipo;
     })
     .sort((a, b) => a.quantity - b.quantity);
-  return compativeis[0] ? { id: compativeis[0].id, quantity: compativeis[0].quantity } : null;
+  return compativeis[0]
+    ? { id: compativeis[0].id, quantity: compativeis[0].quantity, data: compativeis[0].data }
+    : null;
 }
 
 function consumirMuniçãoNaTx(tx: Tx, itemId: string, quantity: number) {
@@ -551,6 +553,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           if (!tipoMun) fail(422, "arma_sem_tipo_municao");
           municao = acharMuniçãoNaTx(tx, fichaAtacante.characterId, tipoMun);
           if (!municao) fail(422, "sem_municao_compativel");
+          // A bala selecionada define o material efetivo do disparo
+          // (ex.: prata atravessa a imunidade de Vampiros/Lobisomens).
+          arma = armaComMaterialDaMunicao(arma, municao.data);
         }
       }
 

@@ -94,6 +94,24 @@ export interface ArmaCombate {
   rotulo?: string | null;
 }
 
+/** Lê o material declarado no próprio cadastro do item. A munição usa
+ *  o mesmo formato, com material em data.material ou data.combate.material. */
+function materialDoCadastro(data: unknown): string | null {
+  const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  const combate = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
+  const valor = typeof combate.material === "string"
+    ? combate.material
+    : typeof d.material === "string" ? d.material : null;
+  const material = valor?.trim();
+  return material || null;
+}
+
+/** Para armas de fogo, o material efetivo do disparo vem da munição
+ *  realmente selecionada/consumida, não do corpo da arma. */
+export function armaComMaterialDaMunicao(arma: ArmaCombate, dadosMunicao: unknown): ArmaCombate {
+  return { ...arma, material: materialDoCadastro(dadosMunicao) };
+}
+
 const LADOS_VALIDOS = new Set([4, 6, 8, 10, 12, 20]);
 
 /** Deriva o tipo canônico da arma a partir do cadastro do item
@@ -132,7 +150,7 @@ export function armaDeCadastro(data: unknown, tipo: TipoArmaCombate, rotulo?: st
   const ladosBruto = combate.danoDado ?? combate.dadoLados;
   const lados = typeof ladosBruto === "number" && LADOS_VALIDOS.has(ladosBruto) ? ladosBruto : 20;
   const danoMaximo = typeof combate.danoMaximo === "number" && combate.danoMaximo > 0 ? combate.danoMaximo : undefined;
-  const material = typeof combate.material === "string" ? combate.material : typeof d.material === "string" ? d.material : null;
+  const material = materialDoCadastro(data);
   return { tipo, lados, danoMaximo, material, rotulo: rotulo ?? null };
 }
 
@@ -295,11 +313,14 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
     }
   }
 
-  // ---- Imunidade V/L (adendo 3, INCONDICIONAL): categorias de ataque
-  // capazes de ferir V/L são PENDENTES de deliberação — "não presumir
-  // exceções". Prata/fogo/estaca não furam o bloqueio nesta fatia. ----
+  // ---- Imunidade V/L + exceção canônica da prata (C3) ----
+  // Ataques comuns/desarmados causam dano zero. Prata declarada no
+  // cadastro da arma branca ou da munição efetivamente escolhida
+  // atravessa a imunidade; nenhuma outra exceção é presumida.
   const alvoVouL = o.especieAlvo === "V" || o.especieAlvo === "L";
-  const imunidade = alvoVouL;
+  const materialPrata = typeof armaEfetiva.material === "string"
+    && armaEfetiva.material.trim().toLowerCase() === "prata";
+  const imunidade = alvoVouL && !materialPrata;
 
   // ---- Defesa do alvo (Q3=B: reação gratuita 1×/rodada) ----
   let defesa: ResultadoAtaque["defesa"];
