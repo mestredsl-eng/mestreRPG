@@ -180,7 +180,18 @@ function extrairEstrutura(db: Database.Database): EstruturaCanonica {
     }));
   }
   return {
-    objetos: objetos.map((o) => ({ ...o, sql: o.sql == null ? null : normEol(o.sql) })),
+    objetos: objetos.map((o) => {
+      // Índices são comparados pela estrutura efetiva do SQLite, não pelo
+      // texto devolvido por sqlite_master.sql. O SQLite pode reescrever
+      // aspas e espaços (por exemplo, ON `tabela` vs ONtabela) sem alterar
+      // o índice. extrairIndice preserva tabela, unicidade, parcialidade,
+      // WHERE, colunas, ordem, collation e expressões dos termos.
+      if (o.type === "index") {
+        const indice = extrairIndice(db, o.name);
+        if (indice) return { ...o, sql: JSON.stringify(indice) };
+      }
+      return { ...o, sql: o.sql == null ? null : normEol(o.sql) };
+    }),
     tabelas,
   };
 }
@@ -309,7 +320,14 @@ function extrairIndice(db: Database.Database, nome: string): IndiceEstrutura | n
     where: extrairWhereParcial(sql),
     origin: typeof lista.origin === "string" ? lista.origin : "",
     columns,
-    terms: extrairTermosIndice(sql),
+    // Para índices de colunas comuns, index_xinfo já é a fonte estrutural
+    // completa. Não duplicamos o texto dos termos: sqlite_master pode
+    // reescrever/remover separadores (ex.: "ONworld_places"), sem afetar
+    // cid/name/seqno/desc/coll. Em índices por expressão, os termos SQL
+    // continuam necessários porque index_xinfo retorna cid=-2/name=null.
+    terms: columns.some((c) => c.cid < 0 || c.name == null)
+      ? extrairTermosIndice(sql)
+      : [],
   };
 }
 

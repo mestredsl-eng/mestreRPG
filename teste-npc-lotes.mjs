@@ -31,6 +31,23 @@ try {
   const { campId, cookieMestre, jogadores } = c;
   const j1 = jogadores.jogador1;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
+  {
+    const dbw = abrirDb(BANCO);
+    try {
+      const tpl = dbw.prepare("select current_version_id from sheet_templates where campaign_id=? and is_active=1 and is_default=1").get(campId);
+      const ver = dbw.prepare("select structure from sheet_versions where id=?").get(tpl.current_version_id);
+      const estrutura = JSON.parse(ver.structure);
+      estrutura.secoes[0].campos.push({
+        id: "conhecimento", label: "Conhecimentos", tipo: "selecao_nivel",
+        semantico: "conhecimento", regraKind: "conhecimento",
+      });
+      dbw.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(estrutura), tpl.current_version_id);
+      const regras = dbw.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
+      const agora = Date.now();
+      dbw.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), regras.id, "conhecimento", "computador", "Computador", "Tecnologia e computação", null, JSON.stringify({ disponivel: true }), agora, agora);
+    } finally { dbw.close(); }
+  }
   const catalogo = JSON.parse(readFileSync(join(process.cwd(), "acervo", "pacote-completo-cacadores-cacados.v4.json"), "utf8"));
   const elementosAcervo = [];
   const coletarElementos = (valor) => {
@@ -425,9 +442,10 @@ try {
     });
     const dados = JSON.parse(patrimonio.personagem?.data ?? "{}");
     const regrasItens = patrimonio.itens.map((item) => JSON.parse(item.data ?? "{}").regra);
+    const smartphones = regrasItens.filter((regra) => regra?.kind === "item" && regra.key === "smartphone_basico_de_uso_diario");
     const regraVeiculo = JSON.parse(patrimonio.veiculos[0]?.data ?? "{}").regra;
     t("ficha mantém a profissão canônica motorista", dados["profissao-npc"] === "motorista", JSON.stringify(dados));
-    t("motorista recebe celular e CNH canônicos no inventário", ["smartphone_basico_de_uso_diario", "carteira_nacional_habilitacao"].every((key) => regrasItens.some((regra) => regra?.kind === "item" && regra.key === key)), JSON.stringify(patrimonio.itens));
+    t("motorista recebe CNH e um único smartphone canônicos no inventário", regrasItens.some((regra) => regra?.kind === "item" && regra.key === "carteira_nacional_habilitacao") && smartphones.length === 1, JSON.stringify(patrimonio.itens));
     t("motorista recebe veículo próprio canônico sem criar frota", patrimonio.veiculos.length === 1 && patrimonio.veiculos[0].owner_type === "personagem" && patrimonio.veiculos[0].owner_id === patrimonio.personagem?.id && patrimonio.veiculos[0].kind === (regraVeiculo?.key === "moto_urbana" ? "moto" : "carro") && regraVeiculo?.kind === "veiculo" && ["sedan", "hatch_comum", "picape", "moto_urbana"].includes(regraVeiculo.key), JSON.stringify(patrimonio.veiculos));
 
     const dbw = abrirDb(BANCO);
