@@ -7,17 +7,28 @@
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { combatEncounters } from "../db/schema.js";
+import {
+  characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
+} from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import {
   avancarCursorEncontro, auditNaTx, encontroPorRequestIdNaTx,
   hashRequest, resolverParticipantesNaTx, rolarOrdemIniciativa,
-  type CombatEncounterRow,
+  type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
+import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
+import { carregarRegrasSincrono } from "../lib/regras.js";
+import { categoriaEspecieMorte } from "../lib/mortes.js";
+import {
+  armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
+  nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
+  type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
+} from "../lib/combate-ataque.js";
+import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
 
 const db = getDb();
 export const combateRouter = Router({ mergeParams: true });
@@ -56,6 +67,143 @@ const turnoSchema = z.object({
 
 const encerrarSchema = z.object({ requestId: requestIdCampo }).strict();
 
+// ---- C2: economia + cadeia de ataque (contrato TG 7403336502 +
+// adendos 7403496842/7403657718/7404048653) ----
+const armaSchema = z.object({
+  tipo: z.enum(["desarmado", "arma_branca", "arma_fogo"]),
+  equipmentId: z.string().trim().min(1).max(200).optional(),
+  inventarioId: z.string().trim().min(1).max(200).optional(),
+}).strict();
+
+const ataqueSchema = z.object({
+  alvoAtorId: z.string().trim().min(1).max(300),
+  arma: armaSchema,
+  requestId: requestIdCampo,
+}).strict();
+
+const movimentoSchema = z.object({ requestId: requestIdCampo }).strict();
+
+interface EconomiaRodada {
+  rodada: number;
+  porAtor: Record<string, { acao?: boolean; movimento?: boolean; reacao?: boolean }>;
+}
+
+function economiaNaTx(e: CombatEncounterRow): EconomiaRodada {
+  const data = (e.data ?? {}) as Record<string, unknown>;
+  const econ = data.economia as EconomiaRodada | undefined;
+  if (econ && econ.rodada === e.rodada && econ.porAtor && typeof econ.porAtor === "object") {
+    return { rodada: econ.rodada, porAtor: { ...econ.porAtor } };
+  }
+  return { rodada: e.rodada, porAtor: {} };
+}
+
+interface FichaCarregada extends FichaCombatente {
+  characterId: string;
+  nome: string;
+  templateVersionId: string | null;
+  dadosRow: Record<string, unknown>;
+}
+
+/** Personagem da ficha de um participante: NPC usa refId direto;
+ *  jogador resolve o personagem aprovado mais recente da membership
+ *  (LIMIT-1 ⇒ no máximo 1 ativo; legado pode ter >1 — escolhe o de
+ *  updatedAt mais recente, lacuna documentada). */
+function fichaDoParticipanteNaTx(
+  tx: Tx, campaignId: string, p: ParticipanteResolvido,
+): FichaCarregada | null {
+  let charRow: { id: string; name: string; data: unknown; templateVersionId: string | null } | undefined;
+  if (p.tipo === "npc") {
+    [charRow] = tx.select({
+      id: characters.id, name: characters.name, data: characters.data,
+      templateVersionId: characters.templateVersionId,
+    }).from(characters).where(and(
+      eq(characters.id, p.refId), eq(characters.campaignId, campaignId),
+    )).limit(1).all();
+  } else {
+    [charRow] = tx.select({
+      id: characters.id, name: characters.name, data: characters.data,
+      templateVersionId: characters.templateVersionId,
+    }).from(characters).where(and(
+      eq(characters.campaignId, campaignId),
+      eq(characters.membershipId, p.refId),
+      eq(characters.isNpc, false), eq(characters.status, "aprovada"),
+    )).orderBy(desc(characters.updatedAt)).limit(1).all();
+  }
+  if (!charRow) return null;
+  const parse = estruturaFichaSchema.safeParse(
+    charRow.templateVersionId
+      ? (tx.select({ structure: sheetVersions.structure })
+          .from(sheetVersions).where(eq(sheetVersions.id, charRow.templateVersionId))
+          .limit(1).get()?.structure ?? {})
+      : {},
+  );
+  if (!parse.success) return null;
+  return {
+    characterId: charRow.id, nome: charRow.name,
+    templateVersionId: charRow.templateVersionId,
+    estrutura: parse.data,
+    dados: (charRow.data ?? {}) as Record<string, unknown>,
+    dadosRow: (charRow.data ?? {}) as Record<string, unknown>,
+    regras: carregarRegrasSincrono(tx, campaignId) as FichaCombatente["regras"],
+  };
+}
+
+function municaoTipoDaArma(armaData: unknown): string | null {
+  const d = (typeof armaData === "object" && armaData !== null ? armaData : {}) as Record<string, unknown>;
+  const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
+  return typeof c.municaoTipo === "string" && c.municaoTipo.trim() ? c.municaoTipo.trim() : null;
+}
+
+function acharMuniçãoNaTx(
+  tx: Tx, characterId: string, tipo: string,
+): { id: string; quantity: number } | null {
+  const rows = tx.select({ id: inventoryEntries.id, quantity: inventoryEntries.quantity, data: inventoryEntries.data })
+    .from(inventoryEntries).where(eq(inventoryEntries.characterId, characterId)).all();
+  const compativeis = rows
+    .filter((r) => r.quantity > 0)
+    .filter((r) => {
+      const d = (typeof r.data === "object" && r.data !== null ? r.data : {}) as Record<string, unknown>;
+      const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
+      return c.municaoTipo === tipo;
+    })
+    .sort((a, b) => a.quantity - b.quantity);
+  return compativeis[0] ? { id: compativeis[0].id, quantity: compativeis[0].quantity } : null;
+}
+
+function consumirMuniçãoNaTx(tx: Tx, itemId: string, quantity: number) {
+  if (quantity <= 1) {
+    tx.delete(inventoryEntries).where(eq(inventoryEntries.id, itemId)).run();
+  } else {
+    tx.update(inventoryEntries)
+      .set({ quantity: quantity - 1, updatedAt: new Date() })
+      .where(eq(inventoryEntries.id, itemId)).run();
+  }
+}
+
+interface ResolucaoGravada {
+  requestId?: string | null;
+  hash?: string | null;
+  em: string;
+  rodada: number;
+  atacante: { atorId: string; nome: string; characterId: string };
+  alvo: { atorId: string; nome: string; characterId: string };
+  arma: { tipo: string; rotulo: string | null; entryId: string | null };
+  resultado: unknown;
+  danoHp: { antes: number | null; depois: number | null; morte: boolean } | null;
+}
+
+function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
+  const data = (e.data ?? {}) as Record<string, unknown>;
+  return Array.isArray(data.resolucoes) ? data.resolucoes as ResolucaoGravada[] : [];
+}
+
+/** Ator da vez = ordem[atual]. Jogador só age quando a vez é dele. */
+function atorDaVez(e: CombatEncounterRow): string | null {
+  if (e.estado !== "ativo" || e.atual === null) return null;
+  const ordem = e.ordem as string[];
+  return ordem[e.atual] ?? null;
+}
+
 function fail(status: number, msg: string): never {
   throw Object.assign(new Error(msg), { status });
 }
@@ -83,7 +231,7 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
   return resto;
 }
 
-function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa", e: CombatEncounterRow) {
+function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento", e: CombatEncounterRow) {
   registrarEventoCivil(tx, {
     campaignId,
     acao,
@@ -275,3 +423,221 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
   }
 });
 
+
+// ------------------------------------------------------------ C2
+// Movimento — ação separada da ação principal (C-ACT: 1 ação + 1
+// movimento por rodada). Só o ator da vez gasta; jogador só na própria
+// vez. Marcação em data.economia (renova a cada rodada).
+combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = movimentoSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  try {
+    const out = db.transaction((tx) => {
+      const e = encontroNaTx(tx, campaignId, req.params.encontroId);
+      const atorId = atorDaVez(e);
+      if (!atorId) fail(409, "sem_vez");
+      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
+        fail(403, "nao_e_sua_vez");
+      }
+      const econ = economiaNaTx(e);
+      const uso = econ.porAtor[atorId] ?? {};
+      if (uso.movimento) fail(409, "movimento_ja_usado");
+      econ.porAtor[atorId] = { ...uso, movimento: true };
+      const [row] = tx.update(combatEncounters).set({
+        data: { ...(e.data as Record<string, unknown>), economia: econ },
+        updatedAt: new Date(),
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.movimento", {
+        encontroId: e.id, atorId, rodada: e.rodada,
+      });
+      eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
+      return { encontro: row };
+    });
+    res.json(out);
+  } catch (e2) {
+    const s = (e2 as { status?: number }).status;
+    if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
+    throw e2;
+  }
+});
+
+// Ataque — C2: resolvedor da cadeia de testes da ficha (contrato C-ATK
+// + matriz espécie→campo do adendo 2) + economia de munição (C-AMMO:
+// arma de fogo exige `data.combate.municaoTipo` e consome 1 unidade de
+// inventory_entries do ATACANTE, atomicamente na tx). O ator é SEMPRE
+// o da vez (ordem[atual]) — jogador só ataca na própria vez. Dano só é
+// aplicado se >0, pelo caminho canônico vida/morte (combate-vida.ts).
+combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = ataqueSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
+  try {
+    const out = db.transaction((tx) => {
+      const e = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const atorId = atorDaVez(e);
+      if (!atorId) fail(409, "sem_vez");
+      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
+        fail(403, "nao_e_sua_vez");
+      }
+      // Idempotência por requestId: replay devolve a resolução gravada.
+      const resolucoes = resolucoesDoEncontro(e);
+      if (d.requestId) {
+        const prev = resolucoes.find((r) => r.requestId === d.requestId);
+        if (prev) {
+          if (hash && prev.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
+          return { resolucao: prev.resultado, encontro: e, replay: true };
+        }
+      }
+      const participantes = e.participantes as ParticipanteResolvido[];
+      const atacanteP = participantes.find((p) => p.atorId === atorId);
+      const alvoP = participantes.find((p) => p.atorId === d.alvoAtorId);
+      if (!atacanteP || !alvoP) fail(422, "participante_invalido");
+      if (atacanteP.atorId === alvoP.atorId) fail(422, "alvo_invalido");
+
+      const econ = economiaNaTx(e);
+      const usoAtacante = econ.porAtor[atorId] ?? {};
+      if (usoAtacante.acao) fail(409, "acao_ja_usada");
+
+      const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP);
+      const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP);
+      if (!fichaAtacante || !fichaAlvo) fail(422, "ficha_indisponivel");
+      const regras = fichaAtacante.regras;
+      if (!regras) fail(422, "regras_indisponiveis");
+
+      // ---- Arma ----
+      let arma: ArmaCombate;
+      let tipoArmaEfetivo: TipoArmaCombate = d.arma.tipo;
+      let entryId: string | null = null;
+      let municao: { id: string; quantity: number } | null = null;
+      if (d.arma.tipo === "desarmado") {
+        if (d.arma.equipmentId || d.arma.inventarioId) fail(422, "arma_desarmado_sem_item");
+        const forca = nivelCampoFicha(fichaAtacante.estrutura, fichaAtacante.dados, "forca", "Força")?.nivel ?? 0;
+        arma = armaDesarmado(forca);
+      } else {
+        const temEq = !!d.arma.equipmentId, temInv = !!d.arma.inventarioId;
+        if (temEq === temInv) fail(422, "arma_requer_um_item");
+        const row = temEq
+          ? tx.select().from(equipmentEntries).where(and(
+              eq(equipmentEntries.id, d.arma.equipmentId!),
+              eq(equipmentEntries.characterId, fichaAtacante.characterId),
+            )).limit(1).get()
+          : tx.select().from(inventoryEntries).where(and(
+              eq(inventoryEntries.id, d.arma.inventarioId!),
+              eq(inventoryEntries.characterId, fichaAtacante.characterId),
+            )).limit(1).get();
+        if (!row) fail(422, "arma_inexistente");
+        entryId = row.id;
+        // P1: tipo da arma é autoridade do cadastro canônico do item,
+        // nunca confiado do cliente (impede bypass de munição/cadeia).
+        const tipoCadastro = tipoArmaDoCadastro(
+          (row as { data?: unknown }).data,
+          (row as { kind?: string | null }).kind,
+          regras,
+        );
+        if (!tipoCadastro) fail(422, "arma_sem_tipo_cadastrado");
+        if (tipoCadastro !== d.arma.tipo) fail(422, "arma_tipo_divergente");
+        tipoArmaEfetivo = tipoCadastro;
+        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name);
+        if (!arma.danoMaximo || arma.danoMaximo <= 0) fail(422, "arma_sem_dano_cadastrado");
+        // C-AMMO: arma de fogo exige tipo de munição declarado e
+        // estoque compatível no inventário do atacante.
+        if (tipoCadastro === "arma_fogo") {
+          const tipoMun = municaoTipoDaArma((row as { data?: unknown }).data);
+          if (!tipoMun) fail(422, "arma_sem_tipo_municao");
+          municao = acharMuniçãoNaTx(tx, fichaAtacante.characterId, tipoMun);
+          if (!municao) fail(422, "sem_municao_compativel");
+        }
+      }
+
+      // ---- Resolução da cadeia (lib pura, RNG CSPRNG) ----
+      const especieAlvo = categoriaEspecieMorte(
+        fichaAlvo.estrutura, fichaAlvo.dados, regras.config?.sangue ?? null,
+      ).categoria;
+      const equipadosAlvo = tx.select({ data: equipmentEntries.data })
+        .from(equipmentEntries).where(and(
+          eq(equipmentEntries.characterId, fichaAlvo.characterId),
+          eq(equipmentEntries.equipped, true),
+        )).all();
+      const protecaoAlvo = dadosProtecaoArmadura(equipadosAlvo);
+      const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
+      const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
+      const defesaPermitida = !usoAlvo.reacao;
+
+      const resultado = resolverAtaque({
+        atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
+        defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
+        especieAlvo, arma, protecaoAlvo, defesaPermitida,
+      });
+
+      // ---- Dano no HP canônico (só se houver dano final > 0) ----
+      let danoHp: ResolucaoGravada["danoHp"] = null;
+      if (resultado.dano && resultado.dano.final > 0) {
+        const r = aplicarDanoCombateNaTx(tx, {
+          campaignId, characterId: fichaAlvo.characterId,
+          delta: -resultado.dano.final,
+          motivo: `Combate — ${arma.rotulo ?? tipoArmaEfetivo}`,
+          autorId: req.usuario!.id,
+          autorNome: req.usuario!.displayName || req.usuario!.username,
+        });
+        if (!r.ok) fail(422, `dano_falhou:${r.erro ?? "desconhecido"}`);
+        danoHp = { antes: hpAntes, depois: typeof (r.hp as { atual?: number })?.atual === "number" ? (r.hp as { atual: number }).atual : null, morte: !!r.morteNova };
+      }
+
+      // Munição debitada atomicamente na mesma tx — C-AMMO "cada
+      // disparo consome". Disparo = ataque de arma de fogo cuja etapa
+      // inicial (Armas de Fogo) foi superada; falha nela = arma não
+      // disparou, sem consumo (decisão documentada p/ revisão TG).
+      const disparou = tipoArmaEfetivo === "arma_fogo" && resultado.testes[0]?.passou === true;
+      if (municao && disparou) consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
+
+      // ---- Registro + economia ----
+      const agora = new Date();
+      econ.porAtor[atorId] = { ...usoAtacante, acao: true };
+      if (resultado.defesa.teste !== null) {
+        econ.porAtor[alvoP.atorId] = { ...usoAlvo, reacao: true };
+      }
+      const resolucao: ResolucaoGravada = {
+        requestId: d.requestId ?? null, hash,
+        em: agora.toISOString(), rodada: e.rodada,
+        atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
+        alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
+        arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
+        resultado,
+        danoHp,
+      };
+      const resolucoesNovas = [...resolucoes, resolucao].slice(-500);
+      const [row] = tx.update(combatEncounters).set({
+        data: {
+          ...(e.data as Record<string, unknown>),
+          economia: econ, resolucoes: resolucoesNovas,
+        },
+        updatedAt: agora,
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
+        encontroId: e.id, requestId: d.requestId ?? null,
+        atacante: atorId, alvo: alvoP.atorId,
+        danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
+      });
+      eventoCombate(tx, campaignId, req.usuario!.id, "combate.ataque", row);
+      return { resolucao, encontro: row, replay: false };
+    });
+    res.status(out.replay ? 200 : 201).json(out);
+  } catch (e2) {
+    const s = (e2 as { status?: number }).status;
+    if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
+    const msg = (e2 as Error).message;
+    if (msg.startsWith("dano_falhou:")) return erro(res, 422, msg);
+    if (["participante_invalido", "alvo_invalido", "ficha_indisponivel", "regras_indisponiveis",
+      "arma_desarmado_sem_item", "arma_requer_um_item", "arma_inexistente",
+      "arma_sem_tipo_cadastrado", "arma_tipo_divergente",
+      "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel"].includes(msg)) {
+      return erro(res, 422, msg);
+    }
+    throw e2;
+  }
+});

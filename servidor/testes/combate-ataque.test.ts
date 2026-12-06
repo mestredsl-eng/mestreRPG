@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  resolverAtaque,
+  tipoArmaDoCadastro,
+  type FichaCombatente,
+} from "../src/lib/combate-ataque.js";
+
+const estruturaBase = {
+  versao: 1 as const,
+  secoes: [{
+    id: "s1",
+    titulo: "Combate",
+    ordem: 0,
+    campos: [
+      { id: "for", label: "Força", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "des", label: "Destreza", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "af", label: "Armas de Fogo", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "ab", label: "Armas Brancas", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "luta", label: "Luta", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "esq", label: "Esquiva", tipo: "inteiro" as const, semantico: "livre" as const },
+    ],
+  }],
+  pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
+};
+
+const regrasBase = {
+  ruleSetId: "rs1",
+  config: { dados: { d10SucessoMinimo: 6 } },
+  elementos: new Map([
+    ["item:pistola_servico", {
+      id: "e1",
+      ruleSetId: "rs1",
+      kind: "item",
+      key: "pistola_servico",
+      name: "Pistola de serviço",
+      category: "Itens",
+      definition: { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20 } },
+    }],
+  ]),
+  porKind: new Map(),
+} as unknown as FichaCombatente["regras"];
+
+const combatente = (dados: Record<string, unknown>): FichaCombatente => ({
+  estrutura: estruturaBase,
+  dados,
+  regras: regrasBase,
+});
+
+describe("tipoArmaDoCadastro", () => {
+  it("deriva de data.combate.tipo e rejeita valores desconhecidos", () => {
+    assert.equal(tipoArmaDoCadastro({ combate: { tipo: "arma_fogo", danoMaximo: 20 } }), "arma_fogo");
+    assert.equal(tipoArmaDoCadastro({ combate: { tipo: "arma_branca", danoMaximo: 20 } }), "arma_branca");
+    assert.equal(tipoArmaDoCadastro({ combate: { tipo: "desarmado", danoMaximo: 20 } }), null);
+    assert.equal(tipoArmaDoCadastro({ combate: { danoMaximo: 20 } }, "arma"), null);
+  });
+
+  it("deriva de data.regra (arma_branca/arma_fogo ou ruleset) e equipmentEntries.kind específico", () => {
+    assert.equal(tipoArmaDoCadastro({ regra: { kind: "item", key: "arma_fogo" } }), "arma_fogo");
+    assert.equal(tipoArmaDoCadastro({ regra: { kind: "item", key: "arma_branca" } }), "arma_branca");
+    assert.equal(tipoArmaDoCadastro({ regra: { kind: "item", key: "pistola_servico" } }, "arma", regrasBase), "arma_fogo");
+    assert.equal(tipoArmaDoCadastro({}, "arma_branca"), "arma_branca");
+  });
+});
+
+describe("resolverAtaque — reação de defesa 1x por rodada", () => {
+  it("rola Esquiva quando defesaPermitida está habilitada", () => {
+    const r = resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3 }),
+      defensor: combatente({ esq: 2 }),
+      especieAlvo: null,
+      arma: { tipo: "arma_branca", lados: 20, danoMaximo: 20 },
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, q) => Array.from({ length: q }, () => 7),
+      defesaPermitida: true,
+    });
+    assert.equal(r.defesa.esquivou, true);
+    assert.equal(r.defesa.teste?.etapa, "defesa");
+    assert.equal(r.dano, null);
+  });
+
+  it("pula teste de defesa com motivo reacao_ja_usada quando defesaPermitida=false", () => {
+    const r = resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3 }),
+      defensor: combatente({ esq: 5 }),
+      especieAlvo: null,
+      arma: { tipo: "arma_branca", lados: 20, danoMaximo: 20 },
+      sortearPool: (n) => Array.from({ length: n }, () => 9),
+      sortearDados: (_lados, q) => Array.from({ length: q }, () => 12),
+      defesaPermitida: false,
+    });
+    assert.equal(r.sucesso, true);
+    assert.equal(r.defesa.teste, null);
+    assert.equal(r.defesa.esquivou, false);
+    assert.equal(r.defesa.motivo, "reacao_ja_usada");
+    assert.equal(r.dano?.final, 12);
+  });
+});
