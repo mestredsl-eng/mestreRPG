@@ -673,10 +673,9 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
               </p>
               <button
                 className="secundario"
-                disabled={!lojaAtual.isOpen || !o.emEstoque}
+                disabled={!lojaAtual.isOpen || !o.emEstoque || carregandoContas}
                 title={!lojaAtual.isOpen ? "Loja fechada" : !o.emEstoque ? "Oferta esgotada" : undefined}
                 onClick={() => void abrirCheckout(o)}
-                disabled={!lojaAtual.isOpen || !o.emEstoque || carregandoContas}
               >{carregandoContas ? "Carregando contas…" : "Comprar"}</button>
             </li>
           ))}
