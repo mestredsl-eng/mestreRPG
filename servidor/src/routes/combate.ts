@@ -515,7 +515,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       let arma: ArmaCombate;
       let tipoArmaEfetivo: TipoArmaCombate = d.arma.tipo;
       let entryId: string | null = null;
-      let municao: { id: string; quantity: number } | null = null;
+      let municao: { id: string; quantity: number; data: unknown } | null = null;
       if (d.arma.tipo === "desarmado") {
         if (d.arma.equipmentId || d.arma.inventarioId) fail(422, "arma_desarmado_sem_item");
         const forca = nivelCampoFicha(fichaAtacante.estrutura, fichaAtacante.dados, "forca", "Força")?.nivel ?? 0;

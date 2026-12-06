@@ -12,7 +12,7 @@
 // Matriz espécie→campo (adendo 2, FECHADA): H→Humanidade,
 // MH→Coragem, V→Coragem, L→auto_controlhe, outro→sem etapa.
 // Imunidade V/L (adendo 3): arma comum ou desarmado ⇒ dano ZERO.
-// Prata (data.material='prata' no item) fere V e L — estrutura C3.
+// Prata (material explícito ou item canônico municao_prata do ruleset) fere V/L — estrutura C3.
 import { randomInt } from "node:crypto";
 import { resolverAcaoD10, type FaixaResultadoD10, type SortearPoolD10 } from "./d10.js";
 import { todosCampos, type EstruturaFicha } from "./ficha.js";
