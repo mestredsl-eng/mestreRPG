@@ -24,7 +24,7 @@ import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
-  armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
+  armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
   nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
   type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
@@ -576,7 +576,12 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           eq(equipmentEntries.characterId, fichaAlvo.characterId),
           eq(equipmentEntries.equipped, true),
         )).all();
-      const protecaoAlvo = dadosProtecaoArmadura(equipadosAlvo);
+      // C3: proteção de equipamento + armadura natural do Lobisomem
+      // (1D20). Ambas são roladas pela mesma etapa do resolvedor.
+      const protecaoAlvo = [
+        ...dadosProtecaoArmadura(equipadosAlvo),
+        ...dadosProtecaoNaturalEspecie(especieAlvo),
+      ];
       const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
       const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
       const defesaPermitida = !usoAlvo.reacao;
