@@ -8,7 +8,8 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { characters, npcLoteItens } from "../db/schema.js";
+import { auditLogs, campaigns, characters, npcLoteItens } from "../db/schema.js";
+import { populacaoInicialNpcSchema, lerPopulacaoInicialNpc, salvarPopulacaoInicialNpc, totalPopulacaoInicialNpc } from "../lib/npc-populacao-inicial.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
@@ -46,6 +47,47 @@ const criarSchema = z.object({
 const commitSchema = z.object({
   limiteBlocos: z.number().int().min(1).max(500).optional(),
 }).strict();
+
+// N2a (#522): configuração inicial de população por espécie.
+// Persistência no settings já existente da campanha — sem tabela nova.
+// Somente o Mestre lê/altera; a configuração não é teto populacional.
+npcLotesRouter.get("/config/populacao-inicial", requirePapel("mestre"), (req, res) => {
+  const [campanha] = db.select({ settings: campaigns.settings }).from(campaigns)
+    .where(eq(campaigns.id, campanhaId(req))).limit(1).all();
+  if (!campanha) { erroHttp(res, 404, "Campanha não encontrada"); return; }
+  const settings = campanha.settings && typeof campanha.settings === "object" && !Array.isArray(campanha.settings)
+    ? campanha.settings as Record<string, unknown> : {};
+  const configurada = Object.prototype.hasOwnProperty.call(settings, "npcPopulacaoInicial");
+  const populacao = lerPopulacaoInicialNpc(settings);
+  if (configurada && !populacao) { erroHttp(res, 409, "configuracao_populacao_inicial_invalida"); return; }
+  res.json({ configurada, populacao, total: populacao ? totalPopulacaoInicialNpc(populacao) : 0 });
+});
+
+npcLotesRouter.put("/config/populacao-inicial", requirePapel("mestre"), (req, res) => {
+  const body = populacaoInicialNpcSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues });
+    return;
+  }
+  const agora = new Date();
+  const resultado = db.transaction((tx) => {
+    const [campanha] = tx.select({ settings: campaigns.settings }).from(campaigns)
+      .where(eq(campaigns.id, campanhaId(req))).limit(1).all();
+    if (!campanha) return null;
+    const settings = salvarPopulacaoInicialNpc(campanha.settings, body.data);
+    tx.update(campaigns).set({ settings, updatedAt: agora })
+      .where(eq(campaigns.id, campanhaId(req))).run();
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: usuarioId(req), campaignId: campanhaId(req), guildId: null,
+      action: "npc.populacao_inicial.configurada",
+      detail: { populacao: body.data, total: totalPopulacaoInicialNpc(body.data) },
+      createdAt: agora,
+    }).run();
+    return body.data;
+  });
+  if (!resultado) { erroHttp(res, 404, "Campanha não encontrada"); return; }
+  res.json({ configurada: true, populacao: resultado, total: totalPopulacaoInicialNpc(resultado) });
+});
 
 function loteJson(l: LoteSerializado) {
   return {

@@ -135,7 +135,7 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
-      - name: Testes da geração de patrimônio profissional NPC (#522)
+      - name: Testes da configuração inicial da população NPC N2a (#522)\n        run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts\n      - name: Testes da geração de patrimônio profissional NPC (#522)
         run: |
           npm run test:npc-profissao-equipamento
           node teste-npc-lotes.mjs
