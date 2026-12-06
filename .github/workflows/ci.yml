@@ -217,6 +217,8 @@ jobs:
         run: npx tsx --test servidor/testes/comercio-schema.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
+      - name: Testes unitários da regeneração natural do Lobisomem (#522 ESP-R1)
+        run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
