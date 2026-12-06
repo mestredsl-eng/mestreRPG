@@ -495,9 +495,9 @@ export const api = {
     requisicao<{ contas: ContaLoja[] }>(`/campaigns/${cid}/comercio/lojas/${shopId}/contas`),
   criarContaLoja: (cid: string, shopId: string, dados: { type: string; name: string; balanceReais?: number; currency?: string; papel: "caixa" | "reserva" }) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/comercio/lojas/${shopId}/contas`, { method: "POST", body: JSON.stringify(dados) }),
-  criarOfertaLoja: (cid: string, shopId: string, dados: { name: string; description?: string; priceCents: number; currency?: string; stockQty?: number | null; itemTemplateId?: string }) =>
+  criarOfertaLoja: (cid: string, shopId: string, dados: { name: string; category?: string | null; description?: string; priceCents: number; currency?: string; stockQty?: number | null; itemTemplateId?: string }) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/comercio/lojas/${shopId}/ofertas`, { method: "POST", body: JSON.stringify(dados) }),
-  atualizarOfertaLoja: (cid: string, shopId: string, offerId: string, dados: Partial<{ name: string; description: string; priceCents: number; currency: string; stockQty: number | null; itemTemplateId: string; isActive: boolean }>) =>
+  atualizarOfertaLoja: (cid: string, shopId: string, offerId: string, dados: Partial<{ name: string; category: string | null; description: string; priceCents: number; currency: string; stockQty: number | null; itemTemplateId: string; isActive: boolean }>) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/comercio/lojas/${shopId}/ofertas/${offerId}`, { method: "PATCH", body: JSON.stringify(dados) }),
   comercioComprar: (charId: string, dados: { shopId: string; accountId: string; items: { offerId: string; qty: number; expectedUnitCents?: number }[]; requestId: string }) =>
     requisicao<{ id: string; replay?: boolean; totalCents?: number; itens?: { offerId: string; name: string; qty: number; unitCents: number }[] }>(`/characters/${charId}/comercio/comprar`, { method: "POST", body: JSON.stringify(dados) }),
@@ -1407,6 +1407,7 @@ export interface OfertaComercio {
   id: string;
   shopId: string;
   name: string;
+  category: string | null;
   description: string | null;
   priceCents: number;
   currency: string;
@@ -2237,6 +2238,7 @@ export interface VagaBoard {
   empresaId: string;
   empresaNome: string;
   cargo: string;
+  category: string | null;
   descricao: string | null;
   salaryCents: number | null;
   periodicidade: PeriodicidadeVaga | null;
@@ -2278,6 +2280,7 @@ export interface VagaEmpresa {
   campaignId: string;
   companyId: string;
   cargo: string;
+  category: string | null;
   descricao: string | null;
   salaryCents: number | null;
   periodicidade: PeriodicidadeVaga | null;
@@ -2288,6 +2291,7 @@ export interface VagaEmpresa {
 
 export interface VagaInput {
   cargo: string;
+  category?: string | null;
   descricao?: string | null;
   salaryCents?: number | null;
   periodicidade?: PeriodicidadeVaga | null;

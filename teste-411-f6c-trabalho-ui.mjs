@@ -74,6 +74,7 @@ try {
 
     await gestao.getByRole("button", { name: "Nova vaga" }).click();
     await gestao.getByLabel("Cargo").fill("Padeiro");
+    await gestao.getByLabel("Categoria profissional").fill("Alimentação");
     await gestao.getByLabel("Descrição").fill("Turno da manhã");
     await gestao.getByLabel("Salário (R$)").fill("2500,00");
     await gestao.getByLabel("Periodicidade").selectOption("mensal");
@@ -81,6 +82,12 @@ try {
     await p.waitForTimeout(1500);
     ok("M1. vaga publicada aparece na gestão", await gestao.getByText("Padeiro").count() >= 1);
     ok("M1. vaga aparece no board", await board.getByText("Padeiro").count() >= 1);
+    ok("M1. categoria profissional aparece no board", await board.getByText("Alimentação").count() >= 1);
+    const filtroCategoria = board.getByRole("combobox", { name: "Filtrar vagas por categoria profissional" });
+    await filtroCategoria.selectOption("Alimentação");
+    ok("M1. filtro mantém vagas da categoria selecionada", await board.getByText("Padeiro").count() >= 1);
+    await filtroCategoria.selectOption("");
+    ok("M1. filtro retorna a todas as categorias", await board.getByText("Padeiro").count() >= 1);
     ok("M1. salário formatado no board", await board.getByText(/R\$\s?2\.500,00/).count() >= 1);
     await cx.close();
   }

@@ -138,10 +138,13 @@ try {
 
   // gestor cria oferta
   const oferta = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
-    cookie: j1.cookie, body: { name: "Espada Curta", priceCents: 2500, stockQty: 2, description: "1d6" },
+    cookie: j1.cookie, body: { name: "Espada Curta", category: "Armas", priceCents: 2500, stockQty: 2, description: "1d6" },
   });
   const offerId = oferta.json?.id;
   t("gestor cria oferta", oferta.status === 201 && !!offerId, JSON.stringify(oferta.json));
+  const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: j1.cookie });
+  const ofertaComCategoria = ofertasComCategoria.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.find((o) => o.id === offerId);
+  t("categoria do produto é persistida na oferta", ofertaComCategoria?.category === "Armas", JSON.stringify(ofertaComCategoria));
 
   sec("LOJA-A — compra");
   // conta do comprador (personagem)
@@ -257,12 +260,14 @@ try {
     caixa: db.prepare("select balance_cents from financial_accounts where id=?").get(caixaId)?.balance_cents,
     estoque: db.prepare("select stock_qty from shop_offers where id=?").get(offerId)?.stock_qty,
     itens: db.prepare("select count(*) c from inventory_entries where character_id=? and name='Espada Curta'").get(charOk).c,
+    categoriaItem: db.prepare("select category from inventory_entries where character_id=? and name='Espada Curta' order by created_at desc limit 1").get(charOk)?.category,
     txs: db.prepare("select count(*) c from money_transactions where request_id like 'compra-001:%'").get().c,
   }));
   t("débito comprador 10000→7500", saldos.comprador === 7500, String(saldos.comprador));
   t("crédito caixa 100000→102500", saldos.caixa === 102500, String(saldos.caixa));
   t("estoque baixou 2→1", saldos.estoque === 1, String(saldos.estoque));
   t("item entregue no inventário", saldos.itens === 1, String(saldos.itens));
+  t("categoria da oferta acompanha o item comprado", saldos.categoriaItem === "Armas", String(saldos.categoriaItem));
   t("2 money_transactions com shop_id", saldos.txs === 2, String(saldos.txs));
 
   // replay idempotente
@@ -303,8 +308,8 @@ try {
   {
     const db = abrirDb(BANCO);
     const agora = Date.now();
-    db.prepare("insert into inventory_entries (id,character_id,name,quantity,data,created_at,updated_at) values (?,?,?,?,?,?,?)")
-      .run(invId, charOk, "Relíquia Antiga", 1, JSON.stringify({ aquisicao: { unitCents: 4000, qtdOriginal: 1 } }), agora, agora);
+    db.prepare("insert into inventory_entries (id,character_id,name,quantity,category,data,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+      .run(invId, charOk, "Relíquia Antiga", 1, "Relíquias", JSON.stringify({ aquisicao: { unitCents: 4000, qtdOriginal: 1 } }), agora, agora);
     db.close();
   }
   const venda = await req(BASE, "POST", `/characters/${charOk}/comercio/vender`, {
@@ -326,6 +331,7 @@ try {
   const vitrineGestaoRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: j1.cookie });
   const revendaPendente = vitrineGestaoRevenda.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.find((o) => o.name === "Relíquia Antiga" && o.isActive === false);
   t("gestor vê revenda pendente inativa", !!revendaPendente, JSON.stringify(revendaPendente));
+  t("categoria acompanha a revenda criada", revendaPendente?.category === "Relíquias", JSON.stringify(revendaPendente));
   const vitrinePublicaRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOkJ2}`, { cookie: j2.cookie });
   const revendaOculta = vitrinePublicaRevenda.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.some((o) => o.name === "Relíquia Antiga");
   t("vitrine pública oculta revenda inativa", revendaOculta === false, String(revendaOculta));

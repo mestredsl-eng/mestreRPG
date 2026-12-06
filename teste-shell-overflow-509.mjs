@@ -242,6 +242,16 @@ try {
         check(`${prefixo}: teclado End seleciona ultima aba`,
           await ultima.getAttribute("aria-selected") === "true");
         if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          await page.waitForFunction(() => {
+            const esquerda = [...document.querySelectorAll('button')].find((b) =>
+              b.getAttribute("aria-label") === "Rolar navegação para a esquerda");
+            const direita = [...document.querySelectorAll('button')].find((b) =>
+              b.getAttribute("aria-label") === "Rolar navegação para a direita");
+            return esquerda instanceof HTMLButtonElement
+              && direita instanceof HTMLButtonElement
+              && !esquerda.disabled
+              && direita.disabled;
+          });
           check(`${prefixo}: controles refletem o fim da navegacao`,
             await page.getByRole("button", { name: "Rolar navegação para a esquerda" }).isEnabled() &&
               await page.getByRole("button", { name: "Rolar navegação para a direita" }).isDisabled());

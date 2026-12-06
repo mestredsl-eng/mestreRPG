@@ -18,6 +18,8 @@ interface Props {
   souMestre: boolean;
   /** Personagem arquivado: somente consulta — esconde todos os controles de alteração. */
   somenteLeitura?: boolean;
+  /** Módulo independente ativo: pausa consultas de patrimônio da tela legada. */
+  pausado?: boolean;
 }
 
 type Aba = "inventario" | "equipamentos" | "veiculos" | "dinheiro" | "catalogo";
@@ -46,7 +48,7 @@ interface ConfigPermissoes {
   financeiro?: { jogadorCompraVenda?: boolean; jogadorPix?: boolean };
 }
 
-export default function Patrimonio({ characterId, campaignId, souMestre, somenteLeitura = false }: Props) {
+export default function Patrimonio({ characterId, campaignId, souMestre, somenteLeitura = false, pausado = false }: Props) {
   const [aba, setAba] = useState<Aba>("inventario");
   const [erro, setErro] = useState<string | null>(null);
   // Regras granulares: fail-closed — `null` durante o carregamento inicial
@@ -74,11 +76,15 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     } catch { /* permanece null → fail-closed */ }
   }, [campaignId]);
 
-  useEffect(() => { void carregarPermissoes(); }, [carregarPermissoes]);
+  useEffect(() => {
+    if (pausado) return;
+    void carregarPermissoes();
+  }, [carregarPermissoes, pausado]);
 
   const avisoErro = (e: unknown) => setErro(e instanceof Error ? e.message : "Erro");
 
   useEffect(() => {
+    if (pausado) return;
     const socket = getSocket();
     socket.emit("entrar-campanha", campaignId, () => undefined);
     const aoMudar = () => recarregarRef.fn?.();
@@ -95,7 +101,7 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
       socket.off("regras:atualizadas", aoRegras);
       socket.emit("sair-campanha", campaignId);
     };
-  }, [campaignId, recarregarRef, carregarPermissoes]);
+  }, [campaignId, recarregarRef, carregarPermissoes, pausado]);
 
   const abas: [Aba, string][] = [
     ["inventario", "Inventário"],
@@ -140,7 +146,7 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         ))}
       </div>
       {erro && <p className="erro">{erro}</p>}
-      {aba === "inventario" && <div role="tabpanel" id="painel-pat-inventario" aria-labelledby="aba-pat-inventario"><Inventario characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
+      {aba === "inventario" && <div role="tabpanel" id="painel-pat-inventario" aria-labelledby="aba-pat-inventario"><Inventario characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} pausado={pausado} /></div>}
       {aba === "equipamentos" && <div role="tabpanel" id="painel-pat-equipamentos" aria-labelledby="aba-pat-equipamentos"><Equipamentos characterId={characterId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
       {aba === "veiculos" && <div role="tabpanel" id="painel-pat-veiculos" aria-labelledby="aba-pat-veiculos"><Veiculos characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
       {aba === "dinheiro" && <div role="tabpanel" id="painel-pat-dinheiro" aria-labelledby="aba-pat-dinheiro"><Dinheiro characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
@@ -151,11 +157,12 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
 
 // ================= INVENTÁRIO =================
 
-function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false, permissoes, aoErro, recarregarRef }: {
+function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false, permissoes, aoErro, recarregarRef, pausado = false }: {
   characterId: string; campaignId: string; souMestre: boolean; somenteLeitura?: boolean;
   permissoes: PermissoesPatrimonio | null;
   aoErro: (e: unknown) => void;
   recarregarRef: { fn?: () => Promise<void> };
+  pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
   const [pesoTotal, setPesoTotal] = useState<number | null>(null);
@@ -209,9 +216,22 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     catch (e) { aoErro(e); }
   }, [characterId, aoErro]);
 
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
-  useEffect(() => { api.listarEquipamentos(characterId).then((r) => setSlots(r.slots)).catch(() => undefined); }, [characterId]);
-  useEffect(() => { void carregarFin(); }, [carregarFin]);
+  useEffect(() => {
+    if (pausado) {
+      recarregarRef.fn = undefined;
+      return;
+    }
+    void carregar();
+    recarregarRef.fn = carregar;
+  }, [carregar, recarregarRef, pausado]);
+  useEffect(() => {
+    if (pausado) return;
+    api.listarEquipamentos(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
+  }, [characterId, pausado]);
+  useEffect(() => {
+    if (pausado) return;
+    void carregarFin();
+  }, [carregarFin, pausado]);
 
   const acervoItens = acervo.filter((e) => e.regra.kind === "item");
   const dispDe = (regra?: { kind: string; key: string }) =>

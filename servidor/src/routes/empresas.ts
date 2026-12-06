@@ -710,6 +710,7 @@ type CandidaturaRow = typeof jobApplications.$inferSelect;
 
 const vagaCreateSchema = z.object({
   cargo: z.string().min(1).max(80),
+  category: z.string().trim().max(60).nullable().optional(),
   descricao: z.string().max(4000).nullable().optional(),
   salaryCents: z.number().int().nonnegative().nullable().optional(),
   periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
@@ -717,6 +718,7 @@ const vagaCreateSchema = z.object({
 });
 const vagaPatchSchema = z.object({
   cargo: z.string().min(1).max(80).optional(),
+  category: z.string().trim().max(60).nullable().optional(),
   descricao: z.string().max(4000).nullable().optional(),
   salaryCents: z.number().int().nonnegative().nullable().optional(),
   periodicidade: z.enum(["semanal", "quinzenal", "mensal"]).nullable().optional(),
@@ -755,12 +757,13 @@ function hashCandidatura(atorMembershipId: string, characterId: string, openingI
     .digest("hex");
 }
 function hashVaga(atorMembershipId: string, d: {
-  cargo: string; descricao?: string | null;
+  cargo: string; category?: string | null; descricao?: string | null;
   salaryCents?: number | null; periodicidade?: string | null;
 }): string {
   return createHash("sha256")
     .update(JSON.stringify({
       ator: atorMembershipId, cargo: d.cargo,
+      category: d.category ?? null,
       descricao: d.descricao ?? null,
       salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
     }))
@@ -836,7 +839,7 @@ empresasRouter.post("/:id/vagas", async (req, res) => {
       const id = crypto.randomUUID();
       tx.insert(jobOpenings).values({
         id, campaignId: cid, companyId: e.id, cargo: d.cargo,
-        descricao: d.descricao ?? null,
+        category: d.category ?? null, descricao: d.descricao ?? null,
         salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
         status: "aberta", requestId: d.requestId ?? null, payloadHash,
         createdAt: agora, updatedAt: agora,
@@ -852,6 +855,7 @@ empresasRouter.post("/:id/vagas", async (req, res) => {
   if (resultado.replay) { res.status(200).json({ id: resultado.id, replay: true }); return; }
   await audit(req, "empresa.vaga.criada", {
     companyId: e.id, openingId: resultado.id, cargo: d.cargo,
+    category: d.category ?? null,
     salaryCents: d.salaryCents ?? null, periodicidade: d.periodicidade ?? null,
   });
   res.status(201).json({ id: resultado.id });
@@ -871,15 +875,16 @@ empresasRouter.patch("/:id/vagas/:vid", async (req, res) => {
   const incoerente = salarioCoerente(novoSalario, novaPeriod);
   if (incoerente) { erro(res, 400, { erro: incoerente }); return; }
   const novoCargo = d.cargo ?? vaga.cargo;
+  const novaCategoria = d.category !== undefined ? d.category : vaga.category;
   const novaDescricao = d.descricao !== undefined ? d.descricao : vaga.descricao;
   await db.update(jobOpenings).set({
-    cargo: novoCargo, descricao: novaDescricao,
+    cargo: novoCargo, category: novaCategoria, descricao: novaDescricao,
     salaryCents: novoSalario, periodicidade: novaPeriod, updatedAt: new Date(),
   }).where(eq(jobOpenings.id, vaga.id)).run();
   await audit(req, "empresa.vaga.alterada", {
     companyId: ac.empresa.id, openingId: vaga.id,
-    antes: { cargo: vaga.cargo, descricao: vaga.descricao, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade },
-    depois: { cargo: novoCargo, descricao: novaDescricao, salaryCents: novoSalario, periodicidade: novaPeriod },
+    antes: { cargo: vaga.cargo, category: vaga.category, descricao: vaga.descricao, salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade },
+    depois: { cargo: novoCargo, category: novaCategoria, descricao: novaDescricao, salaryCents: novoSalario, periodicidade: novaPeriod },
   });
   res.json({ ok: true });
 });
