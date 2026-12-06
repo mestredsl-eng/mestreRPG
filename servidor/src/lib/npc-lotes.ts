@@ -26,12 +26,12 @@ import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, civilRecords,
   memberships, npcLoteItens, npcLotes, serverSettings, sheetTemplates, sheetVersions,
-  territories,
+  territories, inventoryEntries,
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
-import { gerarFichaNpc } from "./npc-ficha.js";
+import { dadosCelularCanonicoNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
@@ -368,7 +368,18 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   // congela a impressão digital do ruleset — o commit revalida a cada
   // bloco; ruleset trocado no meio do lote → lote 'falhou' (TG §1)
   const regrasFingerprint = impressaoDigitalRegras(regras);
-  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat, { nome: nomeGerado(seed, 0) });
+  const indicesPacoteDigitalPreview = pacoteDigitalNpcIndices(seed, input.quantidade);
+  const dryRun = gerarFichaNpc(
+    estrutura,
+    regras,
+    rngDe(seed, 0),
+    { id: userId, nome: null },
+    perfilCat,
+    {
+      nome: nomeGerado(seed, 0),
+      recebePacoteDigital: indicesPacoteDigitalPreview.has(0),
+    },
+  );
   if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
@@ -558,6 +569,7 @@ export async function commitarLote(
         }
         const itensBloco = restante < itens.length ? itens.slice(0, restante) : itens;
         if (itensBloco.length < itens.length) tetoAtingido = { teto };
+        const indicesPacoteDigital = pacoteDigitalNpcIndices(lote.seed, lote.totalPlanejado);
         for (const item of itensBloco) {
           // re-check por item: a seleção já foi dentro da tx (better-
           // sqlite3 serializa escritores), mas o CAS final
@@ -565,7 +577,15 @@ export async function commitarLote(
           // changes===0 ⇒ outro commit tomou, sem duplicar characters
           const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
           const nome = nomeGerado(lote.seed, item.indice);
-          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat, { nome });
+          const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
+          const dados = gerarFichaNpc(
+            estrutura,
+            regrasTx,
+            rngDe(lote.seed, item.indice),
+            seloAutor,
+            perfilCat,
+            { nome, recebePacoteDigital },
+          );
           if (!dados) {
             // item falha com erro legível — nunca aprovada incompleta;
             // o bloco segue (demais itens não são reféns de um perfil)
@@ -601,6 +621,22 @@ export async function commitarLote(
             data: dados, overrides: {}, status: "aprovada", isNpc: true,
             createdAt: agora, updatedAt: agora,
           }).run();
+          if (recebePacoteDigital) {
+            tx.insert(inventoryEntries).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              name: "Smartphone básico de uso diário",
+              quantity: 1,
+              description: "Smartphone básico de uso diário. Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+              category: "Telefonia móvel e acessórios",
+              location: "Inventário pessoal",
+              condition: "novo",
+              weight: null,
+              data: dadosCelularCanonicoNpc(lote.id),
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+          }
           tx.insert(civilRecords).values({
             id: civilId, campaignId: cid, characterId: charId,
             nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
