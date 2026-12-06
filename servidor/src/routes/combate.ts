@@ -648,7 +648,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
     if (["participante_invalido", "alvo_invalido", "ficha_indisponivel", "regras_indisponiveis",
       "arma_desarmado_sem_item", "arma_requer_um_item", "arma_inexistente",
       "arma_sem_tipo_cadastrado", "arma_tipo_divergente",
-      "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel"].includes(msg)) {
+      "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel",
+      "municao_so_para_arma_fogo"].includes(msg)) {
       return erro(res, 422, msg);
     }
     throw e2;

@@ -262,6 +262,13 @@ try {
   // economia limpa (o último ataque do loop pode ter consumido ação)
   await proximaRodada(encD.id, 4);
   await definirVez(encD.id, `npc:${melee}`);
+  r = await R("POST", `/encontros/${encD.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHum}`,
+    arma: { tipo: "desarmado", municaoInventarioId: "nao-aplicavel" },
+    requestId: "municao-nao-aplicavel",
+  } });
+  t("D-0 seleção de munição em ataque desarmado -> 422", r.status === 422 && r.json?.erro === "municao_so_para_arma_fogo", `${r.status} ${JSON.stringify(r.json)}`);
+  t("D-0b rejeição não consome ação", (await R("GET", `/encontros/${encD.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${melee}`]?.acao !== true);
   r = await R("POST", `/encontros/${encD.id}/movimento`, { cookie: M, body: {} });
   t("D-1 movimento -> 200", r.status === 200, `${r.status}`);
   t("D-2 2º movimento -> 409", (await R("POST", `/encontros/${encD.id}/movimento`, { cookie: M, body: {} })).status === 409);
@@ -455,21 +462,23 @@ try {
 
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3);
+    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
     && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
-  t("I-4 só a pilha comum foi debitada", q1("select quantity from inventory_entries where id=?", muniComum)?.quantity < 40
+  const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
+  t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
     && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
 
   const hpVampAntesPrata = hpDe(alvoPrata);
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.imunidade === false);
+    (res) => res.sucesso === true && res.testes.length === 3
+      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
     JSON.stringify(loopPrata.res));
   t("I-6 só a pilha prata foi debitada", q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity < 40
-    && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity < 40);
+    && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity === qtdComumAposComum);
   t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < 100,
     `antes=${hpVampAntesPrata} depois=${hpDe(alvoPrata)}`);
 } finally {
