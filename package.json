@@ -25,6 +25,7 @@
     "test:guildas-guarda": "npm run test:guildas-guarda -w servidor",
     "test:schema-525": "node teste-schema-reconhecedor-525.mjs",
     "test:header-overflow-509": "node teste-shell-overflow-509.mjs",
+    "test:npc-profissao-equipamento": "npx tsx --test servidor/testes/npc-profissao-equipamento.test.ts",
     "test:npc-pacote-digital": "npx tsx --test servidor/testes/npc-pacote-digital.test.ts"
   },
   "engines": {
