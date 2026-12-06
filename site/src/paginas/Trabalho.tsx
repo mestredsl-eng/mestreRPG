@@ -412,7 +412,6 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
                   <span className="meta">{STATUS_VAGA[v.status] ?? v.status}</span>
                 </div>
                 {v.category && <span className="badge badge-npc">{v.category}</span>}
-                {v.category && <span className="badge badge-npc">{v.category}</span>}
                 <p className="meta">
                   {fmtSalario(v.salaryCents, v.periodicidade)}
                   {v.descricao ? ` · ${v.descricao}` : ""}
