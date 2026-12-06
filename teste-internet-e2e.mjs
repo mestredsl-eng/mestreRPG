@@ -319,6 +319,9 @@ try {
   await login(pgJ1, "jogador_um", "senha-jogador-123");
   await irPersonagens(pgJ1);
   await abrirPersonagem(pgJ1, "Conectado E2E");
+  // Aguarda terminar o carregamento dos outros painéis da ficha antes de
+  // medir somente as requisições disparadas pela abertura da Internet.
+  await pgJ1.waitForLoadState("networkidle");
   const chamadasComercioInternet = [];
   pgJ1.on("request", (request) => {
     const url = request.url();
