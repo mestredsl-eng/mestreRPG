@@ -141,9 +141,12 @@ export function materializarRegeneracaoLobisomemNaTx(
     }
 
     const ancoraSalva = lerAncora(dados);
-    const ancora = ancoraSalva !== null && ancoraSalva <= mundoDepois
-      ? ancoraSalva
-      : mundoAntes;
+    // Chave ausente: começa no início deste avanço, sem backfill.
+    // Chave corrompida/futura: reancora no fim e não credita intervalo
+    // cujo histórico não pode ser comprovado.
+    const ancora = ancoraSalva !== null
+      ? (ancoraSalva <= mundoDepois ? ancoraSalva : mundoDepois)
+      : (temAncora ? mundoDepois : mundoAntes);
     const horasCompletas = Math.max(0, Math.floor((mundoDepois - ancora) / HORA_REGENERACAO_LOBISOMEM_MS));
     const proximaAncora = ancora + horasCompletas * HORA_REGENERACAO_LOBISOMEM_MS;
     const novosDados: Record<string, unknown> = { ...dados };
