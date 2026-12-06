@@ -108,8 +108,20 @@ function materialDoCadastro(data: unknown): string | null {
 
 /** Para armas de fogo, o material efetivo do disparo vem da munição
  *  realmente selecionada/consumida, não do corpo da arma. */
-export function armaComMaterialDaMunicao(arma: ArmaCombate, dadosMunicao: unknown): ArmaCombate {
-  return { ...arma, material: materialDoCadastro(dadosMunicao) };
+export function armaComMaterialDaMunicao(
+  arma: ArmaCombate,
+  dadosMunicao: unknown,
+  regras?: RegrasCampanha | null,
+): ArmaCombate {
+  const dados = (typeof dadosMunicao === "object" && dadosMunicao !== null ? dadosMunicao : {}) as Record<string, unknown>;
+  const regra = (typeof dados.regra === "object" && dados.regra !== null ? dados.regra : null) as Record<string, unknown> | null;
+  const itemPrataCanonico = regra?.kind === "item"
+    && regra.key === "municao_prata"
+    && regras?.elementos.has("item:municao_prata") === true;
+  return {
+    ...arma,
+    material: itemPrataCanonico ? "prata" : materialDoCadastro(dadosMunicao),
+  };
 }
 
 const LADOS_VALIDOS = new Set([4, 6, 8, 10, 12, 20]);

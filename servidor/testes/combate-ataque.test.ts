@@ -42,6 +42,15 @@ const regrasBase = {
       category: "Itens",
       definition: { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20 } },
     }],
+    ["item:municao_prata", {
+      id: "e2",
+      ruleSetId: "rs1",
+      kind: "item",
+      key: "municao_prata",
+      name: "Munição de prata",
+      category: "Munição",
+      definition: { subcategoria: "Munição" },
+    }],
   ]),
   porKind: new Map(),
 } as unknown as FichaCombatente["regras"];
@@ -137,12 +146,15 @@ describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
       combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, material: "aço" },
     }, "arma_fogo");
     const disparoComum = armaComMaterialDaMunicao(arma, { combate: { municaoTipo: "9mm" } });
-    const disparoPrata = armaComMaterialDaMunicao(arma, {
+    const dadosMuniPrata = {
+      regra: { kind: "item", key: "municao_prata" },
       combate: { municaoTipo: "9mm" },
-      material: "prata",
-    });
+    };
+    const disparoPrata = armaComMaterialDaMunicao(arma, dadosMuniPrata, regrasBase);
+    const chaveSemRuleset = armaComMaterialDaMunicao(arma, dadosMuniPrata, null);
     assert.equal(disparoComum.material, null);
     assert.equal(disparoPrata.material, "prata");
+    assert.equal(chaveSemRuleset.material, null, "chave de catálogo sem vínculo ao ruleset não prova prata");
     assert.equal(ataque("V", disparoPrata.material).imunidade, false);
   });
 });

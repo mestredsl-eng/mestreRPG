@@ -555,7 +555,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           if (!municao) fail(422, "sem_municao_compativel");
           // A bala selecionada define o material efetivo do disparo
           // (ex.: prata atravessa a imunidade de Vampiros/Lobisomens).
-          arma = armaComMaterialDaMunicao(arma, municao.data);
+          arma = armaComMaterialDaMunicao(arma, municao.data, regras);
         }
       }
 
