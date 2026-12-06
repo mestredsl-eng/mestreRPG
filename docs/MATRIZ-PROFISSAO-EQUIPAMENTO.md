@@ -2,9 +2,9 @@
 
 Contrato: TG `7418005865` (N-EQP) · Issue #522 §B · Refs #286.
 
-Fonte de itens: `acervo/pacote-completo-cacadores-cacados.v3.json` (itens `kind:"item"` e `kind:"veiculo"`). Chaves abaixo são as `key` canônicas — **nunca inventar item**; onde o Acervo não cobre a necessidade, a lacuna está registrada nominalmente em "Lacunas".
+Fonte de itens: `acervo/pacote-completo-cacadores-cacados.v4.json` (itens `kind:"item"` e `kind:"veiculo"`). Chaves abaixo são as `key` canônicas — **nunca inventar item**; onde o Acervo não cobre a necessidade, a lacuna está registrada nominalmente em "Lacunas".
 
-Posse: `inventory_entries` (itens) / veículos canônicos / `equipment_entries` quando aplicável. Veículo de empresa/frota exige vínculo real (`employment`/`vehicle_rentals`/titularidade) — nunca cópia de item.
+Posse: `inventory_entries` (itens pessoais) / veículos canônicos / `equipment_entries` quando aplicável. Equipamento institucional não vira patrimônio do personagem: o gerador só poderá associá-lo após existir vínculo real e suporte de titularidade. Veículo de empresa/frota exige vínculo real (`employment`/`vehicle_rentals`/titularidade) — nunca cópia de item.
 
 ## 1. Matriz
 
@@ -49,8 +49,9 @@ Aplicável a **todo NPC gerado** (independente da profissão), exatamente `round
 
 ## 4. Regras de geração (para N-EQP-2)
 
-- Equipamento vai para `inventory_entries` (itens) e veículos canônicos; posse via relações existentes — zero registro paralelo.
-- Profissão sem equipamento → linha "Não exige" (todas cobertas acima: 18/18 profissões do ruleset mapeadas).
-- Item de empresa/frota só com vínculo (`employment`, `vehicle_rentals`, titularidade) — validar autorização real.
-- Gerador deve ser idempotente por `requestId`; lote de 40 → exatamente 36 NPCs com pacote digital.
+- A profissão é lida exclusivamente do campo da ficha vinculado a `kind:profissao`; texto livre não concede equipamento.
+- Itens pessoais são gravados em `inventory_entries` com referência canônica `data.regra`; materiais institucionais (por exemplo, kit pericial, mobiliário de escritório e PDV de loja) não são atribuídos ao NPC sem vínculo e titularidade existentes. A arma profissional do policial é gravada em `equipment_entries`, sem duplicação no inventário e sem presumir que já esteja equipada. Cada referência pessoal exigida precisa existir e estar disponível no ruleset ativo. Se faltar qualquer item exigido, o NPC não é materializado e o item do lote fica em erro, sem patrimônio parcial.
+- O motorista recebe um veículo pessoal apenas quando há uma chave `kind:veiculo` própria disponível no ruleset; sua referência fica em `vehicles.data.regra`, com `owner_type='personagem'`. O gerador não cria empresas, empregos, locações ou veículos de frota; acesso à frota exige os vínculos reais já existentes.
+- Profissões sem correspondência na matriz não recebem patrimônio automático. As 18 profissões da matriz possuem itens explícitos, e apenas motorista exige veículo na geração.
+- O gerador deve ser idempotente por `requestId`; lote de 40 → exatamente 36 NPCs com pacote digital. Essa distribuição digital é uma fatia separada e ainda não está implementada por esta integração.
 - Persistência/restore/snapshot preservam posses (tabelas já cobertas pelo `EstadoCampanha`).

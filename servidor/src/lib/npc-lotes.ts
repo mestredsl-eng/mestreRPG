@@ -24,15 +24,16 @@ import crypto from "node:crypto";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, civilRecords,
+  auditLogs, characters, civilRecords, equipmentEntries, inventoryEntries,
   memberships, npcLoteItens, npcLotes, serverSettings, sheetTemplates, sheetVersions,
-  territories,
+  territories, vehicles,
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
-import { estruturaFichaSchema } from "./ficha.js";
-import { carregarRegrasSincrono, impressaoDigitalRegras } from "./regras.js";
-import { gerarFichaNpc } from "./npc-ficha.js";
+import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "./ficha.js";
+import { carregarRegrasSincrono, impressaoDigitalRegras, type ElementoRegra, type RegrasCampanha } from "./regras.js";
+import { dadosCelularCanonicoNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido } from "./npc-perfis.js";
+import { resolverEquipamentoProfissao } from "./npc-profissao-equipamento.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
 
@@ -125,6 +126,69 @@ function rngDe(seed: string, indice: number): () => number {
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface PatrimonioProfissionalNpc {
+  itens: ElementoRegra[];
+  equipamentos: ElementoRegra[];
+  veiculo: ElementoRegra | null;
+  tipoVeiculo: "carro" | "moto" | null;
+}
+
+function tipoVeiculoProfissional(elemento: ElementoRegra): "carro" | "moto" | null {
+  if (elemento.category === "Automóveis") return "carro";
+  if (elemento.category === "Motocicletas") return "moto";
+  return null;
+}
+
+function resolverPatrimonioProfissional(
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+  regras: RegrasCampanha,
+  rng: () => number,
+): ResultadoLote<PatrimonioProfissionalNpc> {
+  const campos = todosCampos(estrutura).filter((campo) => (campo.regraKind ?? campo.regra?.kind) === "profissao");
+  const profissoes = [...new Set(campos
+    .map((campo) => dados[campo.id])
+    .filter((valor): valor is string => typeof valor === "string" && valor.length > 0))];
+  if (profissoes.length > 1) return { ok: false, codigo: "profissao_ambigua" };
+  if (profissoes.length === 0) return { ok: true, valor: { itens: [], equipamentos: [], veiculo: null, tipoVeiculo: null } };
+
+  const matriz = resolverEquipamentoProfissao(profissoes[0]!);
+  if (!matriz) return { ok: true, valor: { itens: [], equipamentos: [], veiculo: null, tipoVeiculo: null } };
+
+  const itensProfissao: ElementoRegra[] = [];
+  for (const key of new Set(matriz.itens)) {
+    const item = regras.elementos.get(`item:${key}`);
+    if (!item || item.definition.disponivel === false) {
+      return { ok: false, codigo: "patrimonio_profissional_indisponivel" };
+    }
+    itensProfissao.push(item);
+  }
+  const equipamento = matriz.armaProfissional
+    ? itensProfissao.find((item) => item.key === "pistola_servico" || item.key === "pistola_alta_capacidade")
+    : undefined;
+  if (matriz.armaProfissional && !equipamento) {
+    return { ok: false, codigo: "patrimonio_profissional_indisponivel" };
+  }
+  const equipamentos = equipamento ? [equipamento] : [];
+  const itens = itensProfissao.filter((item) => !equipamentos.includes(item));
+
+  if (!matriz.veiculoObrigatorio) {
+    return { ok: true, valor: { itens, equipamentos, veiculo: null, tipoVeiculo: null } };
+  }
+
+  const veiculos = matriz.veiculosProprios
+    .map((key) => regras.elementos.get(`veiculo:${key}`))
+    .filter((elemento): elemento is ElementoRegra =>
+      !!elemento && elemento.definition.disponivel !== false && tipoVeiculoProfissional(elemento) !== null);
+  if (!veiculos.length) return { ok: false, codigo: "patrimonio_profissional_indisponivel" };
+
+  const veiculo = veiculos[Math.floor(rng() * veiculos.length)]!;
+  return {
+    ok: true,
+    valor: { itens, equipamentos, veiculo, tipoVeiculo: tipoVeiculoProfissional(veiculo) },
   };
 }
 
@@ -368,7 +432,18 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   // congela a impressão digital do ruleset — o commit revalida a cada
   // bloco; ruleset trocado no meio do lote → lote 'falhou' (TG §1)
   const regrasFingerprint = impressaoDigitalRegras(regras);
-  const dryRun = gerarFichaNpc(estrutura, regras, rngDe(seed, 0), { id: userId, nome: null }, perfilCat, { nome: nomeGerado(seed, 0) });
+  const indicesPacoteDigitalPreview = pacoteDigitalNpcIndices(seed, input.quantidade);
+  const dryRun = gerarFichaNpc(
+    estrutura,
+    regras,
+    rngDe(seed, 0),
+    { id: userId, nome: null },
+    perfilCat,
+    {
+      nome: nomeGerado(seed, 0),
+      recebePacoteDigital: indicesPacoteDigitalPreview.has(0),
+    },
+  );
   if (!dryRun) return { ok: false as const, codigo: "perfil_incompativel" };
 
   const agora = new Date();
@@ -558,6 +633,7 @@ export async function commitarLote(
         }
         const itensBloco = restante < itens.length ? itens.slice(0, restante) : itens;
         if (itensBloco.length < itens.length) tetoAtingido = { teto };
+        const indicesPacoteDigital = pacoteDigitalNpcIndices(lote.seed, lote.totalPlanejado);
         for (const item of itensBloco) {
           // re-check por item: a seleção já foi dentro da tx (better-
           // sqlite3 serializa escritores), mas o CAS final
@@ -565,12 +641,29 @@ export async function commitarLote(
           // changes===0 ⇒ outro commit tomou, sem duplicar characters
           const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
           const nome = nomeGerado(lote.seed, item.indice);
-          const dados = gerarFichaNpc(estrutura, regrasTx, rngDe(lote.seed, item.indice), seloAutor, perfilCat, { nome });
+          const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
+          const dados = gerarFichaNpc(
+            estrutura,
+            regrasTx,
+            rngDe(lote.seed, item.indice),
+            seloAutor,
+            perfilCat,
+            { nome, recebePacoteDigital },
+          );
           if (!dados) {
             // item falha com erro legível — nunca aprovada incompleta;
             // o bloco segue (demais itens não são reféns de um perfil)
             tx.update(npcLoteItens).set({
               statusItem: "erro", erro: "ficha_gerada_invalida", processadoEm: agora,
+            }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
+            continue;
+          }
+          const patrimonio = resolverPatrimonioProfissional(
+            estrutura, dados, regrasTx, rngDe(`${lote.seed}:patrimonio`, item.indice),
+          );
+          if (!patrimonio.ok) {
+            tx.update(npcLoteItens).set({
+              statusItem: "erro", erro: patrimonio.codigo, processadoEm: agora,
             }).where(and(eq(npcLoteItens.id, item.id), eq(npcLoteItens.statusItem, "pendente"))).run();
             continue;
           }
@@ -601,6 +694,32 @@ export async function commitarLote(
             data: dados, overrides: {}, status: "aprovada", isNpc: true,
             createdAt: agora, updatedAt: agora,
           }).run();
+          const itensCanonicosJaMaterializados = new Set<string>();
+          if (recebePacoteDigital) {
+            const dadosCelular = dadosCelularCanonicoNpc(lote.id);
+            tx.insert(inventoryEntries).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              name: "Smartphone básico de uso diário",
+              quantity: 1,
+              description: "Smartphone básico de uso diário. Objeto ou acessório voltado à comunicação móvel, alimentação, conexão ou proteção de aparelhos celulares.",
+              category: "Telefonia móvel e acessórios",
+              location: "Inventário pessoal",
+              condition: "novo",
+              weight: null,
+              data: dadosCelular,
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+            const regraCelular = dadosCelular.regra;
+            if (
+              regraCelular && typeof regraCelular === "object" &&
+              "kind" in regraCelular && regraCelular.kind === "item" &&
+              "key" in regraCelular && typeof regraCelular.key === "string"
+            ) {
+              itensCanonicosJaMaterializados.add(regraCelular.key);
+            }
+          }
           tx.insert(civilRecords).values({
             id: civilId, campaignId: cid, characterId: charId,
             nomeCivil: nome, dadosRestritos: {}, situacao: "ativo",
@@ -617,6 +736,75 @@ export async function commitarLote(
             // explicitamente (TG 7259841438 §1, checklist call sites).
             situacaoRegistro: { antes: null, depois: "ativo" },
           });
+          for (const elemento of patrimonio.valor.itens) {
+            if (itensCanonicosJaMaterializados.has(elemento.key)) continue;
+            const definicao = elemento.definition;
+            tx.insert(inventoryEntries).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              name: elemento.name,
+              quantity: 1,
+              description: definicao.descricao ?? null,
+              category: elemento.category,
+              weight: definicao.weight ?? null,
+              data: {
+                regra: { kind: "item", key: elemento.key },
+                ...(definicao.weight !== undefined ? { weight: definicao.weight } : {}),
+                ...(definicao.valueCents !== undefined ? { valueCents: definicao.valueCents } : {}),
+                ...(definicao.economia !== undefined ? { economia: definicao.economia } : {}),
+              },
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+          }
+          for (const elemento of patrimonio.valor.equipamentos) {
+            const definicao = elemento.definition;
+            tx.insert(equipmentEntries).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              name: elemento.name,
+              kind: "arma",
+              slot: null,
+              equipped: false,
+              description: definicao.descricao ?? null,
+              data: {
+                regra: { kind: "item", key: elemento.key },
+                ...(definicao.weight !== undefined ? { weight: definicao.weight } : {}),
+                ...(definicao.valueCents !== undefined ? { valueCents: definicao.valueCents } : {}),
+                ...(definicao.economia !== undefined ? { economia: definicao.economia } : {}),
+              },
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+          }
+          if (patrimonio.valor.veiculo && patrimonio.valor.tipoVeiculo) {
+            const elemento = patrimonio.valor.veiculo;
+            const definicao = elemento.definition;
+            tx.insert(vehicles).values({
+              id: crypto.randomUUID(),
+              characterId: charId,
+              ownerType: "personagem",
+              ownerId: charId,
+              campaignId: cid,
+              name: elemento.name,
+              kind: patrimonio.valor.tipoVeiculo,
+              valueCents: definicao.valueCents ?? null,
+              fuel: definicao.fuel ?? null,
+              capacity: definicao.capacity ?? null,
+              ownership: "propriedade",
+              data: {
+                regra: { kind: "veiculo", key: elemento.key },
+                ...(definicao.weight !== undefined ? { weight: definicao.weight } : {}),
+                ...(definicao.valueCents !== undefined ? { valueCents: definicao.valueCents } : {}),
+                ...(definicao.economia !== undefined ? { economia: definicao.economia } : {}),
+                ...(definicao.fuel !== undefined ? { fuel: definicao.fuel } : {}),
+                ...(definicao.capacity !== undefined ? { capacity: definicao.capacity } : {}),
+                ...(definicao.veiculo !== undefined ? { veiculo: definicao.veiculo } : {}),
+              },
+              createdAt: agora,
+              updatedAt: agora,
+            }).run();
+          }
           const casItem = tx.update(npcLoteItens).set({
             characterId: charId, civilRecordId: civilId,
             statusItem: "materializado", erro: null, processadoEm: agora,
