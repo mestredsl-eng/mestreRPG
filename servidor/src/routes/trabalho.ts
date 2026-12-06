@@ -48,6 +48,7 @@ trabalhoRouter.get("/vagas", (req, res) => {
     empresaId: jobOpenings.companyId,
     empresaNome: companies.name,
     cargo: jobOpenings.cargo,
+    category: jobOpenings.category,
     descricao: jobOpenings.descricao,
     salaryCents: jobOpenings.salaryCents,
     periodicidade: jobOpenings.periodicidade,

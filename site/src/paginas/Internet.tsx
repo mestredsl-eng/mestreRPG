@@ -102,6 +102,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [lojaGestao, setLojaGestao] = useState<LojaComercio | null>(null);
   const [criarLojaAberto, setCriarLojaAberto] = useState(false);
   const [conexaoRede, setConexaoRede] = useState<ConexaoRealtime>("conectado");
+  const [lojasCarregadas, setLojasCarregadas] = useState(false);
+  const [pedidosCarregados, setPedidosCarregados] = useState(false);
+  const [vendaCarregada, setVendaCarregada] = useState(false);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
   // método resolve conta/contatos/conversas via REST+socket e falha
@@ -111,8 +114,6 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     [campaignId, characterId],
   );
   const recarregarRef = useRef<() => Promise<void>>(async () => undefined);
-
-  const carregarRef = useRef<() => Promise<void>>(async () => undefined);
 
   // O telefone é independente do gate de Internet/Computador. O
   // servidor verifica a posse de um celular canônico antes de liberar
@@ -162,36 +163,57 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     }
   }, [characterId]);
 
-  const carregar = useCallback(async () => {
+  // A Internet abre primeiro apenas a lista de lojas. Histórico, financeiro
+  // e inventário são consultados somente quando a aba correspondente é aberta.
+  const tratarErroLeitura = useCallback((e: unknown, fallback: string) => {
+    if (e instanceof ApiError && e.status === 403) {
+      void carregarGate();
+      return;
+    }
+    setErro(e instanceof Error ? e.message : fallback);
+  }, [carregarGate]);
+
+  const carregarLojas = useCallback(async () => {
     try {
-      const [{ lojas }, { pedidos }, fin, inv, eq] = await Promise.all([
-        api.comercioLojas(campaignId, characterId),
-        api.comercioPedidos(characterId),
-        api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
-        // inventário/equipamentos alimentam a aba "Vender" (LOJA-B);
-        // falha aqui não derruba lojas/histórico — a aba avisa.
-        api.listarInventario(characterId).catch(() => null),
-        api.listarEquipamentos(characterId).catch(() => null),
-      ]);
+      const { lojas } = await api.comercioLojas(campaignId, characterId);
       setLojas(lojas);
-      setPedidos(pedidos);
-      if (fin) setContas(fin.contas);
-      setItens(inv ? inv.itens : null);
-      setEquipamentos(eq ? eq.equipamentos : []);
+      setLojasCarregadas(true);
       setErro(null);
     } catch (e) {
-      // Leituras são gated desde #329 @ 55f8adc: se o acesso foi revogado
-      // entre o gate e o reload, a resposta é 403 internet_indisponivel —
-      // revalida o gate para exibir o motivo real em vez de erro genérico.
-      if (e instanceof ApiError && e.status === 403) {
-        void carregarGate();
-        return;
-      }
-      setErro(e instanceof Error ? e.message : "Erro ao carregar comércio");
+      tratarErroLeitura(e, "Erro ao carregar lojas");
     }
-  }, [campaignId, characterId, carregarGate]);
-  carregarRef.current = carregar;
-  recarregarRef.current = carregar;
+  }, [campaignId, characterId, tratarErroLeitura]);
+
+  const carregarPedidos = useCallback(async () => {
+    try {
+      const { pedidos } = await api.comercioPedidos(characterId);
+      setPedidos(pedidos);
+      setPedidosCarregados(true);
+      setErro(null);
+    } catch (e) {
+      tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
+    }
+  }, [characterId, tratarErroLeitura]);
+
+  const carregarVenda = useCallback(async () => {
+    const [fin, inv, eq] = await Promise.all([
+      api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
+      api.listarInventario(characterId).catch(() => null),
+      api.listarEquipamentos(characterId).catch(() => null),
+    ]);
+    if (fin) setContas(fin.contas);
+    setItens(inv ? inv.itens : null);
+    setEquipamentos(eq ? eq.equipamentos : []);
+    setVendaCarregada(true);
+  }, [characterId]);
+
+  const recarregarAbaAtiva = useCallback(async () => {
+    if (gate.fase !== "elegivel") return;
+    if (aba === "lojas") await carregarLojas();
+    else if (aba === "pedidos") await Promise.all([carregarPedidos(), carregarLojas()]);
+    else if (aba === "vender") await Promise.all([carregarLojas(), carregarVenda()]);
+  }, [aba, gate.fase, carregarLojas, carregarPedidos, carregarVenda]);
+  recarregarRef.current = recarregarAbaAtiva;
 
   useEffect(() => {
     void carregarGate();
@@ -199,7 +221,19 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
 
   useEffect(() => {
     if (gate.fase !== "elegivel") return;
-    void carregar();
+    if (aba === "lojas" && !lojasCarregadas) void carregarLojas();
+    if (aba === "pedidos") {
+      if (!pedidosCarregados) void carregarPedidos();
+      if (!lojasCarregadas) void carregarLojas();
+    }
+    if (aba === "vender") {
+      if (!lojasCarregadas) void carregarLojas();
+      if (!vendaCarregada) void carregarVenda();
+    }
+  }, [aba, gate.fase, lojasCarregadas, pedidosCarregados, vendaCarregada, carregarLojas, carregarPedidos, carregarVenda]);
+
+  useEffect(() => {
+    if (gate.fase !== "elegivel") return;
     const socket = getSocket();
     socket.emit("entrar-campanha", campaignId, () => undefined);
     // Canal dedicado do comércio (#329 @ 0731e27): `comercio:atualizado`
@@ -278,8 +312,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           campaignId={campaignId}
           characterId={characterId}
           souMestre={souMestre}
-          aoVoltar={() => { setLojaGestao(null); void carregar(); }}
-          aoAtualizar={carregar}
+          aoVoltar={() => { setLojaGestao(null); void carregarLojas(); }}
+          aoAtualizar={carregarLojas}
         />
       </section>
     );
@@ -319,7 +353,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                 <CriarLojaForm
                   campaignId={campaignId}
                   aoCancelar={() => setCriarLojaAberto(false)}
-                  aoCriada={() => { setCriarLojaAberto(false); void carregar(); }}
+                  aoCriada={() => { setCriarLojaAberto(false); void carregarLojas(); }}
                 />
               )}
             </div>
@@ -372,8 +406,12 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
             loja={lojaSel}
             characterId={characterId}
             contas={contas}
-            aoVoltar={() => { setLojaSel(null); void carregar(); }}
-            aoConcluido={(p) => { setLojaSel(null); setRecibo(p); void carregar(); }}
+            aoVoltar={() => { setLojaSel(null); void carregarLojas(); }}
+            aoConcluido={(p) => {
+              setLojaSel(null); setRecibo(p);
+              void carregarLojas();
+              if (pedidosCarregados) void carregarPedidos();
+            }}
             aoErro={setErro}
           />
         )}
@@ -391,7 +429,11 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           lojas={lojas ?? []}
           contas={contas}
           aoFechar={() => { setVendendoItem(null); aoItemConsumido?.(); }}
-          aoConcluido={(p) => { setVendendoItem(null); aoItemConsumido?.(); setRecibo(p); void carregar(); }}
+          aoConcluido={(p) => {
+            setVendendoItem(null); aoItemConsumido?.(); setRecibo(p);
+            void carregarVenda(); void carregarLojas();
+            if (pedidosCarregados) void carregarPedidos();
+          }}
           aoErro={setErro}
         />
         )}
@@ -525,6 +567,15 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
 }) {
   const [ofertaSel, setOfertaSel] = useState<OfertaComercio | null>(null);
   const [lojaAtual, setLojaAtual] = useState(loja);
+  const [categoriaFiltro, setCategoriaFiltro] = useState("todas");
+  const ofertasAtivas = lojaAtual.ofertas.filter((o) => o.isActive);
+  const categoriasOferta = Array.from(new Set(ofertasAtivas.map((o) => o.category?.trim()).filter((c): c is string => !!c)))
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const ofertasFiltradas = ofertasAtivas.filter((o) => {
+    if (categoriaFiltro === "todas") return true;
+    if (categoriaFiltro === "__sem_categoria__") return !o.category?.trim();
+    return o.category?.trim() === categoriaFiltro;
+  });
 
   // Revalida a loja ao voltar de erros de estoque/preço — a vitrine pode
   // ter mudado (outro comprador, gestor).
@@ -564,16 +615,26 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
       {!lojaAtual.isOpen && <p className="meta">Loja fechada — é possível consultar as ofertas, mas não comprar.</p>}
       {/* Gestores/mestres recebem ofertas inativas na resposta (p/ gestão);
           a vitrine exibe só as publicadas — inativas ficam na Gestão. */}
-      {lojaAtual.ofertas.filter((o) => o.isActive).length === 0 ? (
+      {ofertasAtivas.length === 0 ? (
         <p className="meta">Nenhuma oferta ativa nesta loja.</p>
       ) : (
-        <ul className="lista-lojas">
-          {lojaAtual.ofertas.filter((o) => o.isActive).map((o) => (
+        <>
+          <label>Categoria do produto
+            <select aria-label="Filtrar produtos por categoria" value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)}>
+              <option value="todas">Todas as categorias</option>
+              {categoriasOferta.map((c) => <option key={c} value={c}>{c}</option>)}
+              {ofertasAtivas.some((o) => !o.category?.trim()) && <option value="__sem_categoria__">Sem categoria</option>}
+            </select>
+          </label>
+          {ofertasFiltradas.length === 0 ? <p className="meta">Nenhum produto nesta categoria.</p> : (
+          <ul className="lista-lojas">
+          {ofertasFiltradas.map((o) => (
             <li key={o.id} className="cartao cartao-campanha">
               <div className="linha-entre">
                 <strong>{o.name}</strong>
                 <strong>{fmtMoeda(o.priceCents, o.currency)}</strong>
               </div>
+              {o.category && <span className="badge badge-npc">{o.category}</span>}
               {o.description && <p className="meta">{o.description}</p>}
               <p className="meta">
                 {o.emEstoque
@@ -588,7 +649,9 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
               >Comprar</button>
             </li>
           ))}
-        </ul>
+          </ul>
+          )}
+        </>
       )}
       <button className="secundario" onClick={aoVoltar}>Voltar às lojas</button>
     </div>
@@ -1051,13 +1114,14 @@ function OfertaGestao({ campaignId, shopId, oferta, aoSalvar }: {
 }) {
   const [name, setName] = useState(oferta.name);
   const [description, setDescription] = useState(oferta.description ?? "");
+  const [category, setCategory] = useState(oferta.category ?? "");
   const [price, setPrice] = useState((oferta.priceCents / 100).toFixed(2));
   const [stock, setStock] = useState(oferta.stockQty === null ? "" : String(oferta.stockQty));
   const [active, setActive] = useState(oferta.isActive);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    setName(oferta.name); setDescription(oferta.description ?? "");
+    setName(oferta.name); setDescription(oferta.description ?? ""); setCategory(oferta.category ?? "");
     setPrice((oferta.priceCents / 100).toFixed(2));
     setStock(oferta.stockQty === null ? "" : String(oferta.stockQty));
     setActive(oferta.isActive);
@@ -1072,7 +1136,7 @@ function OfertaGestao({ campaignId, shopId, oferta, aoSalvar }: {
     setBusy(true); setError(null);
     try {
       await api.atualizarOfertaLoja(campaignId, shopId, oferta.id, {
-        name: name.trim(), description: description.trim(),
+        name: name.trim(), category: category.trim() || null, description: description.trim(),
         priceCents: Math.round(valor * 100), currency: oferta.currency,
         stockQty: quantidade, isActive: active,
       });
@@ -1087,6 +1151,7 @@ function OfertaGestao({ campaignId, shopId, oferta, aoSalvar }: {
         <label><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Publicada</label>
       </div>
       <label>Produto<input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} /></label>
+      <label>Categoria do produto<input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={60} /></label>
       <label>Descrição<textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={2} /></label>
       <div className="linha">
         <label>Preço ({oferta.currency})<input type="number" min="0.01" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
@@ -1117,6 +1182,7 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [accountBalance, setAccountBalance] = useState("0");
   const [accountType, setAccountType] = useState("especie");
   const [offerName, setOfferName] = useState("");
+  const [offerCategory, setOfferCategory] = useState("");
   const [offerDescription, setOfferDescription] = useState("");
   const [offerPrice, setOfferPrice] = useState("");
   const [offerStock, setOfferStock] = useState("");
@@ -1176,11 +1242,12 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
     setBusy(true); setError(null);
     try {
       await api.criarOfertaLoja(campaignId, loja.id, {
-        name: offerName.trim(), description: offerDescription.trim() || undefined,
+        name: offerName.trim(), category: offerCategory.trim() || null,
+        description: offerDescription.trim() || undefined,
         priceCents: Math.round(valor * 100), currency: "BRL", stockQty: quantidade,
         itemTemplateId: offerTemplateId || undefined,
       });
-      setOfferName(""); setOfferDescription(""); setOfferPrice(""); setOfferStock(""); setOfferTemplateId("");
+      setOfferName(""); setOfferCategory(""); setOfferDescription(""); setOfferPrice(""); setOfferStock(""); setOfferTemplateId("");
       await atualizar();
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível criar a oferta."); }
     finally { setBusy(false); }
@@ -1258,7 +1325,7 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
             <select value={offerTemplateId} onChange={(e) => {
               const id = e.target.value; setOfferTemplateId(id);
               const item = catalog.find((x) => x.id === id);
-              if (item) { setOfferName(item.name); setOfferDescription(item.description ?? ""); }
+              if (item) { setOfferName(item.name); setOfferCategory(item.category ?? ""); setOfferDescription(item.description ?? ""); }
             }}>
               <option value="">Item livre — sem vínculo com catálogo</option>
               {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -1266,6 +1333,10 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
           </label>
         )}
         <label>Nome da oferta<input value={offerName} onChange={(e) => setOfferName(e.target.value)} maxLength={160} /></label>
+        <label>Categoria do produto<input value={offerCategory} onChange={(e) => setOfferCategory(e.target.value)} maxLength={60} list="categorias-itens-loja" /></label>
+        <datalist id="categorias-itens-loja">
+          {Array.from(new Set(catalog.map((item) => item.category?.trim()).filter((c): c is string => !!c))).map((c) => <option key={c} value={c} />)}
+        </datalist>
         <label>Descrição<textarea value={offerDescription} onChange={(e) => setOfferDescription(e.target.value)} maxLength={2000} rows={2} /></label>
         <div className="linha">
           <label>Preço (R$)<input type="number" min="0.01" step="0.01" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value)} /></label>

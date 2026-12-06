@@ -673,6 +673,13 @@
       "when": 1796368452706,
       "tag": "0097_combate_encontros",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796572800000,
+      "tag": "0098_categorias_loja_trabalho",
+      "breakpoints": true
     }
   ]
 }

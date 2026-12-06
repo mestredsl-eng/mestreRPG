@@ -363,6 +363,7 @@ comercioLojasRouter.get("/lojas/:shopId/contas", requirePapel("mestre", "jogador
 
 const ofertaSchema = z.object({
   name: z.string().min(1).max(160),
+  category: z.string().trim().max(60).nullable().optional(),
   description: z.string().max(2000).optional(),
   priceCents: z.number().int().positive(),
   currency: z.string().max(10).optional(),
@@ -378,13 +379,20 @@ comercioLojasRouter.post("/lojas/:shopId/ofertas", requirePapel("mestre", "jogad
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = ofertaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  let category = b.data.category ?? null;
   if (b.data.itemTemplateId) {
-    const [tpl] = await db.select({ id: itemTemplates.id, campaignId: itemTemplates.campaignId }).from(itemTemplates).where(eq(itemTemplates.id, b.data.itemTemplateId)).limit(1);
+    const [tpl] = await db.select({
+      id: itemTemplates.id, campaignId: itemTemplates.campaignId, category: itemTemplates.category,
+    }).from(itemTemplates).where(eq(itemTemplates.id, b.data.itemTemplateId)).limit(1);
     if (!tpl || tpl.campaignId !== req.params.campaignId) { res.status(400).json({ erro: "Template inexistente nesta campanha" }); return; }
+    if (category === null) category = tpl.category;
   }
   const id = crypto.randomUUID();
   const agora = new Date();
-  await db.insert(shopOffers).values({ id, shopId: req.params.shopId, campaignId: req.params.campaignId as string, ...b.data, createdAt: agora, updatedAt: agora });
+  await db.insert(shopOffers).values({
+    id, shopId: req.params.shopId, campaignId: req.params.campaignId as string,
+    ...b.data, category, createdAt: agora, updatedAt: agora,
+  });
   await audit(req, "comercio.oferta.criada", { shopId: req.params.shopId, offerId: id });
   emitirComercioInternet(req.params.campaignId as string, { shopId: req.params.shopId });
   res.status(201).json({ id });
@@ -403,15 +411,22 @@ comercioLojasRouter.patch("/lojas/:shopId/ofertas/:offerId", requirePapel("mestr
   if (!of) { res.status(404).json({ erro: "Oferta não encontrada" }); return; }
   // O vínculo do Acervo precisa pertencer à campanha da loja também no PATCH.
   // Sem esta validação um gestor poderia anexar template de outra campanha.
+  let categoryPatch = b.data.category;
   if (b.data.itemTemplateId !== undefined) {
-    const [tpl] = await db.select({ id: itemTemplates.id, campaignId: itemTemplates.campaignId })
-      .from(itemTemplates).where(eq(itemTemplates.id, b.data.itemTemplateId)).limit(1);
+    const [tpl] = await db.select({
+      id: itemTemplates.id, campaignId: itemTemplates.campaignId, category: itemTemplates.category,
+    }).from(itemTemplates).where(eq(itemTemplates.id, b.data.itemTemplateId)).limit(1);
     if (!tpl || tpl.campaignId !== req.params.campaignId) {
       res.status(400).json({ erro: "Template inexistente nesta campanha" }); return;
     }
+    if (categoryPatch === undefined) categoryPatch = tpl.category;
   }
   const { data: dataPatch, ...camposOferta } = b.data;
-  const setOferta: Record<string, unknown> = { ...camposOferta, updatedAt: new Date() };
+  const setOferta: Record<string, unknown> = {
+    ...camposOferta,
+    ...(categoryPatch !== undefined ? { category: categoryPatch } : {}),
+    updatedAt: new Date(),
+  };
   if (dataPatch !== undefined) {
     // E1: data do PATCH substitui o mapa, preservando a marca de
     // sistema gravada pela varredura (perdido_em_mundo_ms) —
@@ -646,7 +661,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
         const itemId = crypto.randomUUID();
         tx.insert(inventoryEntries).values({
           id: itemId, characterId: personagem.id, name: oferta.name, quantity: qty,
-          description: oferta.description ?? null, category: null, location: null,
+          description: oferta.description ?? null, category: oferta.category ?? null, location: null,
           condition: null, weight: null, data: dataItem, createdAt: agora, updatedAt: agora,
         }).run();
         itensEntregues.push({ offerId: oferta.id, name: oferta.name, qty, unitCents: oferta.priceCents });
@@ -699,7 +714,7 @@ function creditarEstoqueLoja(
   tx: DbTx,
   loja: typeof shops.$inferSelect,
   campaignId: string,
-  item: { name: string; description: string | null; templateId?: string },
+  item: { name: string; description: string | null; category: string | null; templateId?: string },
   qty: number,
   unitCents: number,
   orderId: string,
@@ -707,6 +722,11 @@ function creditarEstoqueLoja(
   agora: Date,
 ) {
   const tpl = item.templateId ?? null;
+  const [template] = tpl
+    ? tx.select({ category: itemTemplates.category }).from(itemTemplates)
+      .where(and(eq(itemTemplates.id, tpl), eq(itemTemplates.campaignId, campaignId))).limit(1).all()
+    : [];
+  const category = template?.category ?? item.category ?? null;
   const [existente] = tpl
     ? tx.select().from(shopOffers)
       .where(and(
@@ -722,15 +742,18 @@ function creditarEstoqueLoja(
         eq(shopOffers.name, item.name),
       )).limit(1).all();
   if (existente) {
-    if (existente.stockQty !== null) {
-      tx.update(shopOffers).set({ stockQty: existente.stockQty + qty, updatedAt: agora })
-        .where(eq(shopOffers.id, existente.id)).run();
+    if (existente.stockQty !== null || (!existente.category && category)) {
+      tx.update(shopOffers).set({
+        ...(existente.stockQty !== null ? { stockQty: existente.stockQty + qty } : {}),
+        ...(!existente.category && category ? { category } : {}),
+        updatedAt: agora,
+      }).where(eq(shopOffers.id, existente.id)).run();
     }
     return;
   }
   tx.insert(shopOffers).values({
     id: crypto.randomUUID(), shopId: loja.id, campaignId,
-    name: item.name, description: item.description ?? undefined,
+    name: item.name, category, description: item.description ?? undefined,
     priceCents: Math.round(unitCents), currency, stockQty: qty,
     itemTemplateId: tpl ?? undefined, isActive: false,
     data: { origem: "revenda_loja", orderId, unitCostCents: unitCents },
@@ -1073,7 +1096,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
       // efeito 4 LB1: entrada no estoque comercial da loja (mesma tx)
       creditarEstoqueLoja(tx, loja, campaignId,
         {
-          name: item.name, description: item.description,
+          name: item.name, description: item.description, category: item.category,
           templateId: templateId ?? undefined,
         },
         b.data.qty, valorUnit, orderId, contaVendedor.currency, agora);

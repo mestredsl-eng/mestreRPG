@@ -979,6 +979,7 @@ export const jobOpenings = sqliteTable("job_openings", {
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   cargo: text("cargo").notNull(),
+  category: text("category"), // categoria profissional da vaga, distinta do setor da empresa
   descricao: text("descricao"),
   salaryCents: integer("salary_cents"), // NULL junto de periodicidade (coerência app)
   periodicidade: text("periodicidade"), // semanal|quinzenal|mensal
@@ -1050,6 +1051,7 @@ export const shopOffers = sqliteTable("shop_offers", {
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   itemTemplateId: text("item_template_id").references(() => itemTemplates.id, { onDelete: "set null" }),
   name: text("name").notNull(),
+  category: text("category"), // categoria do produto/oferta, distinta da categoria da loja
   description: text("description"),
   priceCents: integer("price_cents").notNull(),
   currency: text("currency").notNull().default("BRL"),

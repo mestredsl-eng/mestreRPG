@@ -53,6 +53,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [empresasGestao, setEmpresasGestao] = useState<{ id: string; nome: string; origem: "gestor" | "mestre" }[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [filtroCategoria, setFiltroCategoria] = useState("");
   const geracao = useRef(0);
   const montado = useRef(true);
   useEffect(() => () => { montado.current = false; }, []);
@@ -94,6 +95,19 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     () => personagens.filter((p) => p.ehEu && !p.isNpc && p.status === "aprovada"),
     [personagens],
   );
+  const categoriasProfissionais = useMemo(
+    () => Array.from(new Set((vagas ?? []).map((v) => v.category?.trim()).filter((c): c is string => !!c)))
+      .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [vagas],
+  );
+  const vagasFiltradas = useMemo(
+    () => (vagas ?? []).filter((v) => {
+      if (!filtroCategoria) return true;
+      if (filtroCategoria === "__sem_categoria__") return !v.category?.trim();
+      return v.category?.trim() === filtroCategoria;
+    }),
+    [vagas, filtroCategoria],
+  );
 
   const candidatar = async (vaga: VagaBoard, characterId: string) => {
     const chave = `cand-${vaga.id}-${characterId}`;
@@ -134,8 +148,16 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
         {vagas.length === 0 ? (
           <EstadoVazio icone="vazio-lista"><p><strong>Nenhuma vaga aberta</strong><br />Quando uma empresa publicar uma vaga, ela aparece aqui.</p></EstadoVazio>
         ) : (
-          <ul className="lista-vagas">
-            {vagas.map((v) => {
+          <>
+            <label>Categoria profissional
+              <select aria-label="Filtrar vagas por categoria profissional" value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)}>
+                <option value="">Todas as categorias</option>
+                {categoriasProfissionais.map((c) => <option key={c} value={c}>{c}</option>)}
+                {vagas.some((v) => !v.category?.trim()) && <option value="__sem_categoria__">Sem categoria</option>}
+              </select>
+            </label>
+            <ul className="lista-vagas">
+            {vagasFiltradas.map((v) => {
               const pendentes = new Set(
                 v.minhasCandidaturas.filter((c) => c.status === "pendente").map((c) => c.characterId),
               );
@@ -145,6 +167,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
                     <strong>{v.cargo}</strong>
                     <span className="meta">{v.empresaNome}</span>
                   </div>
+                  {v.category && <span className="badge badge-npc">{v.category}</span>}
                   <p className="meta">
                     {fmtSalario(v.salaryCents, v.periodicidade)}
                     {v.descricao ? ` · ${v.descricao}` : ""}
@@ -178,7 +201,9 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            {vagasFiltradas.length === 0 && <p className="meta">Nenhuma vaga nesta categoria.</p>}
+          </>
         )}
       </section>
 
@@ -239,7 +264,7 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
   const [editando, setEditando] = useState<VagaEmpresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [form, setForm] = useState<VagaInput>({ cargo: "", descricao: null, salaryCents: null, periodicidade: null });
+  const [form, setForm] = useState<VagaInput>({ cargo: "", category: null, descricao: null, salaryCents: null, periodicidade: null });
   const [salarioReais, setSalarioReais] = useState("");
   const [motivoRecusa, setMotivoRecusa] = useState<Record<string, string>>({});
   const geracao = useRef(0);
@@ -273,12 +298,12 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     setErro(null);
     if (vaga) {
       setForm({
-        cargo: vaga.cargo, descricao: vaga.descricao,
+        cargo: vaga.cargo, category: vaga.category, descricao: vaga.descricao,
         salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade,
       });
       setSalarioReais(vaga.salaryCents !== null ? String(vaga.salaryCents / 100) : "");
     } else {
-      setForm({ cargo: "", descricao: null, salaryCents: null, periodicidade: null });
+      setForm({ cargo: "", category: null, descricao: null, salaryCents: null, periodicidade: null });
       setSalarioReais("");
     }
   };
@@ -290,6 +315,7 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     const reais = salarioReais.trim() === "" ? null : Number(salarioReais.replace(",", "."));
     const payload: VagaInput = {
       cargo: form.cargo.trim(),
+      category: form.category?.trim() || null,
       descricao: form.descricao?.trim() || null,
       salaryCents: reais === null || Number.isNaN(reais) ? null : Math.round(reais * 100),
       periodicidade: form.periodicidade,
@@ -356,6 +382,7 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
       {formAberto && (
         <form className="formulario" onSubmit={(e) => void salvarVaga(e)} aria-label={editando ? "Editar vaga" : "Nova vaga"}>
           <label>Cargo<input value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} required maxLength={80} /></label>
+          <label>Categoria profissional<input value={form.category ?? ""} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={60} placeholder="Ex.: Saúde, Segurança, Educação" /></label>
           <label>Descrição<textarea value={form.descricao ?? ""} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={2} maxLength={4000} /></label>
           <label>Salário (R$)<input inputMode="decimal" value={salarioReais} onChange={(e) => setSalarioReais(e.target.value)} placeholder="Opcional — exige periodicidade" /></label>
           <label>Periodicidade
@@ -384,6 +411,8 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
                   <strong>{v.cargo}</strong>
                   <span className="meta">{STATUS_VAGA[v.status] ?? v.status}</span>
                 </div>
+                {v.category && <span className="badge badge-npc">{v.category}</span>}
+                {v.category && <span className="badge badge-npc">{v.category}</span>}
                 <p className="meta">
                   {fmtSalario(v.salaryCents, v.periodicidade)}
                   {v.descricao ? ` · ${v.descricao}` : ""}
