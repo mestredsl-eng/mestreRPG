@@ -258,17 +258,26 @@ try {
     (res) => res.sucesso === true && res.testes.map((x) => x.chave).join(",") === "forca,humanidade");
   t("D-3 desarmado -> cadeia Força+espécie", !!loopD.res, JSON.stringify(loopD.res?.testes?.map((x) => x.chave)));
 
-  // movimento usa a vez corrente do melee — nova rodada garante
-  // economia limpa (o último ataque do loop pode ter consumido ação)
-  await proximaRodada(encD.id, 4);
-  await definirVez(encD.id, `npc:${melee}`);
-  r = await R("POST", `/encontros/${encD.id}/ataque`, { cookie: M, body: {
+  // Rejeição em encontro isolado e com economia limpa: não reutilizar
+  // o ator que acabou de consumir ações no loop de combate acima.
+  const meleeInv = novoChar("Melee seleção inválida", { for: 5 });
+  const encInv = await criaEncontro([
+    { tipo: "npc", characterId: meleeInv },
+    { tipo: "npc", characterId: alvoHum },
+  ], "Munição inválida em ataque desarmado");
+  await definirVez(encInv.id, `npc:${meleeInv}`);
+  r = await R("POST", `/encontros/${encInv.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoHum}`,
     arma: { tipo: "desarmado", municaoInventarioId: "nao-aplicavel" },
     requestId: "municao-nao-aplicavel",
   } });
   t("D-0 seleção de munição em ataque desarmado -> 422", r.status === 422 && r.json?.erro === "municao_so_para_arma_fogo", `${r.status} ${JSON.stringify(r.json)}`);
-  t("D-0b rejeição não consome ação", (await R("GET", `/encontros/${encD.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${melee}`]?.acao !== true);
+  const economiaInv = (await R("GET", `/encontros/${encInv.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${meleeInv}`];
+  t("D-0b rejeição não consome ação em ator sem ação anterior", economiaInv?.acao !== true, JSON.stringify(economiaInv));
+
+  // movimento usa a vez corrente do melee do encontro original.
+  await proximaRodada(encD.id, 4);
+  await definirVez(encD.id, `npc:${melee}`);
   r = await R("POST", `/encontros/${encD.id}/movimento`, { cookie: M, body: {} });
   t("D-1 movimento -> 200", r.status === 200, `${r.status}`);
   t("D-2 2º movimento -> 409", (await R("POST", `/encontros/${encD.id}/movimento`, { cookie: M, body: {} })).status === 409);
