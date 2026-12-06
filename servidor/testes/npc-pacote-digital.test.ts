@@ -95,6 +95,27 @@ test("talento Tecnologia existente impede nova concessao de Computador", () => {
   assert.equal("conhecimento" in dados, false);
 });
 
+test("Tecnologia em talento aceita o pacote quando a estrutura nao possui Conhecimento", () => {
+  const estrutura = estruturaFichaSchema.parse({
+    secoes: [{
+      id: "talentos",
+      titulo: "Talentos",
+      campos: [{
+        id: "talento",
+        label: "Talentos",
+        tipo: "selecao_nivel",
+        semantico: "talento",
+        regraKind: "talento",
+      }],
+    }],
+  });
+  const dados: Record<string, unknown> = {
+    talento: [{ key: "tecnologia", nivel: 2 }],
+  };
+
+  assert.equal(aplicarPacoteDigitalNpc(estrutura, dados, true), true);
+});
+
 test("celular do pacote digital usa a referência canônica consumida pelo 911 e pela Internet", () => {
   const dados = dadosCelularCanonicoNpc("lote-teste");
   assert.deepEqual(dados.regra, { kind: "item", key: "smartphone_basico_de_uso_diario" });

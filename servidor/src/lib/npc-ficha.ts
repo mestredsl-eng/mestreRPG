@@ -64,11 +64,6 @@ export function aplicarPacoteDigitalNpc(
       campo.regraKind ?? campo.regra?.kind ?? "",
     )
   );
-  const campoConhecimento = camposSelecaoNivel.find((campo) =>
-    (campo.regraKind ?? campo.regra?.kind) === "conhecimento" &&
-    campo.tipo === "selecao_nivel",
-  );
-  if (!campoConhecimento) return false;
 
   const contemCompetenciaDigital = (valor: unknown): boolean => {
     if (Array.isArray(valor)) return valor.some(contemCompetenciaDigital);
@@ -89,6 +84,11 @@ export function aplicarPacoteDigitalNpc(
   if (camposSelecaoNivel.some((campo) =>
     contemCompetenciaDigital(dados[campo.id])
   )) return true;
+
+  const campoConhecimento = camposSelecaoNivel.find((campo) =>
+    (campo.regraKind ?? campo.regra?.kind) === "conhecimento"
+  );
+  if (!campoConhecimento) return false;
 
   const atual = dados[campoConhecimento.id];
   if (Array.isArray(atual)) {
