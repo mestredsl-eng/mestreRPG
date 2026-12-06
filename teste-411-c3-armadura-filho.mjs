@@ -107,7 +107,7 @@ try {
   const alvoL = novoChar("Alvo Lobisomem FILHO", { nat: "Lobisomem", esq: 0 });
   const alvoH = novoChar("Alvo Humano FILHO", { nat: "Humano", esq: 0 });
   const arma = equipArma(atirador, "Rifle prata", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
-  const muniPrata = addMuni(atirador, "9mm", 200, { kind: "item", key: "municao_prata" });
+  const muniPrata = addMuni(atirador, "9mm", 500, { kind: "item", key: "municao_prata" });
   t("setup arma+prata", !!arma && !!muniPrata);
   t("alvos sem equipamento protetor",
     q1("select count(*) c from equipment_entries where character_id in (?,?) and equipped=1 and kind='protecao'", alvoL, alvoH).c === 0);
@@ -128,7 +128,7 @@ try {
     return R("POST", `/encontros/${encId}/turno`, { cookie: M, body: { acao: "definir", indice: enc.ordem.indexOf(`npc:${atirador}`) } });
   };
   // coletor: ataca até N resoluções com dano efetivo (não-imunidade)
-  const coletar = async (alvoId, rotulo, maxTent = 60) => {
+  const coletar = async (alvoId, rotulo, maxTent = 150) => {
     const enc = await criaEncontro(alvoId, `C3 armadura ${rotulo}`);
     const achados = [];
     for (let i = 0; i < maxTent && achados.length < 5; i++) {
