@@ -152,9 +152,14 @@ describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
     };
     const disparoPrata = armaComMaterialDaMunicao(arma, dadosMuniPrata, regrasBase);
     const chaveSemRuleset = armaComMaterialDaMunicao(arma, dadosMuniPrata, null);
+    const metadadoLivre = armaComMaterialDaMunicao(arma, {
+      combate: { municaoTipo: "9mm" },
+      material: "prata",
+    }, regrasBase);
     assert.equal(disparoComum.material, null);
     assert.equal(disparoPrata.material, "prata");
     assert.equal(chaveSemRuleset.material, null, "chave de catálogo sem vínculo ao ruleset não prova prata");
+    assert.equal(metadadoLivre.material, null, "material livre não transforma munição comum em prata");
     assert.equal(ataque("V", disparoPrata.material).imunidade, false);
   });
 });

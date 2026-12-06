@@ -120,7 +120,9 @@ export function armaComMaterialDaMunicao(
     && regras?.elementos.has("item:municao_prata") === true;
   return {
     ...arma,
-    material: itemPrataCanonico ? "prata" : materialDoCadastro(dadosMunicao),
+    // A munição só é prata pela referência ao item oficial do Acervo
+    // presente no ruleset ativo. Metadado livre não concede exceção.
+    material: itemPrataCanonico ? "prata" : null,
   };
 }
 
