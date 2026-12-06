@@ -238,6 +238,17 @@ try {
   t("B-2 ação NÃO consumida (retry permitido)", (await R("GET", `/encontros/${encC.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atirador}`]?.acao !== true);
 
   sec("C — corpo a corpo + imunidade V/L");
+  // Os cenários C2 exercitam cadeia/imunidade, não o equilíbrio de
+  // dificuldade. Dificuldade reduzida + pools altos deixam a cadeia
+  // praticamente estável sem alterar o motor nem os testes de falha
+  // (atiradorRuim permanece com pool zero).
+  r = await R("PUT", "/regras/config", { cookie: M, body: { dados: { d10SucessoMinimo: 2 } } });
+  t("C-config mínimo D10 de fixture -> 200", r.status === 200, JSON.stringify(r.json).slice(0, 200));
+  const dadosMelee = q1("select data from characters where id=?", melee);
+  exec("update characters set data=? where id=?", JSON.stringify({
+    ...JSON.parse(dadosMelee?.data ?? "{}"),
+    ab: 30, luta: 30, hum: 30, cor: 30, for: 30,
+  }), melee);
   const encD = await criaEncontro([
     { tipo: "npc", characterId: melee },
     { tipo: "npc", characterId: alvoHum },
