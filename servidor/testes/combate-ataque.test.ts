@@ -143,8 +143,9 @@ describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
 
   it("usa o material da munição selecionada, não o material do corpo da arma", () => {
     const arma = armaDeCadastro({
-      combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, material: "aço" },
+      combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, material: "prata" },
     }, "arma_fogo");
+    assert.equal(arma.material, null, "material livre no corpo da arma não é exceção nesta fatia");
     const disparoComum = armaComMaterialDaMunicao(arma, { combate: { municaoTipo: "9mm" } });
     const dadosMuniPrata = {
       regra: { kind: "item", key: "municao_prata" },
