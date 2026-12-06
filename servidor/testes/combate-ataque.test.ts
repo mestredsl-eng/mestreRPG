@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   armaComMaterialDaMunicao,
   armaDeCadastro,
+  dadosProtecaoNaturalEspecie,
   resolverAtaque,
   tipoArmaDoCadastro,
   type FichaCombatente,
@@ -162,5 +163,37 @@ describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
     assert.equal(chaveSemRuleset.material, null, "chave de catálogo sem vínculo ao ruleset não prova prata");
     assert.equal(metadadoLivre.material, null, "material livre não transforma munição comum em prata");
     assert.equal(ataque("V", disparoPrata.material).imunidade, false);
+  });
+});
+
+
+describe("C3 — armadura natural de Lobisomem", () => {
+  it("concede exatamente 1D20 somente à categoria L", () => {
+    assert.deepEqual(dadosProtecaoNaturalEspecie("L"), [{ quantidade: 1, lados: 20 }]);
+    for (const especie of ["H", "MH", "V", null] as const) {
+      assert.deepEqual(dadosProtecaoNaturalEspecie(especie), []);
+    }
+  });
+
+  it("subtrai o D20 natural do dano de prata sem criar equipamento", () => {
+    let chamada = 0;
+    const protecao = dadosProtecaoNaturalEspecie("L");
+    const resultado = resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3, ac: 3 }),
+      defensor: combatente({ esq: 0 }),
+      especieAlvo: "L",
+      arma: { tipo: "arma_branca", lados: 20, danoMaximo: 20, material: "prata" },
+      protecaoAlvo: protecao,
+      defesaPermitida: false,
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, quantidade) => {
+        chamada++;
+        return Array.from({ length: quantidade }, () => chamada === 1 ? 10 : 6);
+      },
+    });
+    assert.equal(resultado.imunidade, false);
+    assert.equal(resultado.dano?.bruto, 10);
+    assert.equal(resultado.dano?.protecao, 6);
+    assert.equal(resultado.dano?.final, 4);
   });
 });
