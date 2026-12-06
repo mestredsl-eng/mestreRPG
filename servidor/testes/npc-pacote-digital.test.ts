@@ -25,17 +25,30 @@ test("lotes menores usam arredondamento matematico por lotes", () => {
 
 test("pacote digital concede Computador sem duplicar competencia existente", () => {
   const estrutura = estruturaFichaSchema.parse({
-    secoes: [{
-      id: "conhecimentos",
-      titulo: "Conhecimentos",
-      campos: [{
-        id: "conhecimento",
-        label: "Conhecimentos",
-        tipo: "selecao_nivel",
-        semantico: "conhecimento",
-        regraKind: "conhecimento",
-      }],
-    }],
+    secoes: [
+      {
+        id: "conhecimentos",
+        titulo: "Conhecimentos",
+        campos: [{
+          id: "conhecimento",
+          label: "Conhecimentos",
+          tipo: "selecao_nivel",
+          semantico: "conhecimento",
+          regraKind: "conhecimento",
+        }],
+      },
+      {
+        id: "talentos",
+        titulo: "Talentos",
+        campos: [{
+          id: "talento",
+          label: "Talentos",
+          tipo: "selecao_nivel",
+          semantico: "talento",
+          regraKind: "talento",
+        }],
+      },
+    ],
   });
   // Texto de perfil não é conhecimento e não pode suprimir a concessão.
   const dados: Record<string, unknown> = {
@@ -47,6 +60,39 @@ test("pacote digital concede Computador sem duplicar competencia existente", () 
   dados.conhecimento = [{ key: "tecnologia", nivel: 1 }];
   assert.equal(aplicarPacoteDigitalNpc(estrutura, dados, true), true);
   assert.deepEqual(dados.conhecimento, [{ key: "tecnologia", nivel: 1 }]);
+});
+
+test("talento Tecnologia existente impede nova concessao de Computador", () => {
+  const estrutura = estruturaFichaSchema.parse({
+    secoes: [{
+      id: "talentos",
+      titulo: "Talentos",
+      campos: [{
+        id: "talento",
+        label: "Talentos",
+        tipo: "selecao_nivel",
+        semantico: "talento",
+        regraKind: "talento",
+      }],
+    }, {
+      id: "conhecimentos",
+      titulo: "Conhecimentos",
+      campos: [{
+        id: "conhecimento",
+        label: "Conhecimentos",
+        tipo: "selecao_nivel",
+        semantico: "conhecimento",
+        regraKind: "conhecimento",
+      }],
+    }],
+  });
+  const dados: Record<string, unknown> = {
+    perfil: { observacao: "tecnologia" },
+    talento: [{ key: "tecnologia", nivel: 2 }],
+  };
+
+  assert.equal(aplicarPacoteDigitalNpc(estrutura, dados, true), true);
+  assert.equal("conhecimento" in dados, false);
 });
 
 test("celular do pacote digital usa a referência canônica consumida pelo 911 e pela Internet", () => {
