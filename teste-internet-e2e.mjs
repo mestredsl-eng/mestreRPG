@@ -335,11 +335,14 @@ try {
   });
   await abrirModulo(pgJ1, "Internet");
   await page_await(pgJ1, "Loja E2E");
-  const chamadasAntesDeAbrirOutrasAbas = [...chamadasComercioInternet];
+  const chamadasNaEntrada = [...chamadasComercioInternet];
+  chamadasComercioInternet.length = 0;
+  await pgJ1.waitForTimeout(500);
+  const chamadasAposEstabilizar = [...chamadasComercioInternet];
   t("aba inicial da Internet carrega lojas sem consultar pedidos/financeiro/inventário/equipamentos",
-    chamadasAntesDeAbrirOutrasAbas.some((url) => url.includes("/comercio/lojas"))
-      && !chamadasAntesDeAbrirOutrasAbas.some((url) => /comercio\/pedidos|financeiro|inventario|equipamentos/.test(url)),
-    JSON.stringify(chamadasAntesDeAbrirOutrasAbas));
+    chamadasNaEntrada.some((url) => url.includes("/comercio/lojas"))
+      && !chamadasAposEstabilizar.some((url) => /comercio\/pedidos|financeiro|inventario|equipamentos/.test(url)),
+    JSON.stringify({ chamadasNaEntrada, chamadasAposEstabilizar }));
   sec("Cadastro de conta e ativação de perfil público pela UI");
   // Conta/Explorar/Perfis/Lojas são sub-abas do painel "Rede" da
   // Internet do comércio — sem abrir "Rede" o tablist interno

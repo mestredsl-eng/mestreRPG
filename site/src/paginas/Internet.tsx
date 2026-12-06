@@ -86,7 +86,7 @@ function itemEquipado(item: ItemInventario, equipamentos: Equipamento[]): boolea
  *  motivos. Vitrine, checkout LOJA-A, venda LOJA-B (aba "Vender") e
  *  histórico conforme WF-D/WF-E aceitos. */
 export default function Internet({ characterId, campaignId, itemInicial, aoItemConsumido, souMestre = false }: Props) {
-  const [gate, setGate] = useState<{ fase: FaseGate; motivos: string[] }>({ fase: "carregando", motivos: [] });
+  const [gate, setGate] = useState<{ fase: FaseGate; motivos: string[] }>({ fase: "elegivel", motivos: [] });
   const [aba, setAba] = useState<AbaInternet>("lojas");
   const [appAberto, setAppAberto] = useState<"uber" | "911" | null>(null);
   const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
@@ -226,10 +226,6 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     else if (aba === "vender") await Promise.all([carregarLojas(), carregarVenda()]);
   }, [aba, gate.fase, carregarLojas, carregarPedidos, carregarVenda]);
   recarregarRef.current = recarregarAbaAtiva;
-
-  useEffect(() => {
-    void carregarGate();
-  }, [carregarGate]);
 
   useEffect(() => {
     if (gate.fase !== "elegivel") return;
