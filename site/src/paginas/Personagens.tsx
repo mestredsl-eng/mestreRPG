@@ -847,8 +847,14 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
 
       {/* Patrimônio só para mestre/dono: leitor de NPC revelado não é
           dono — montar o componente dispararia consultas 403 desnecessárias. */}
-      {(souMestre || personagem.ehEu === true) && (
-        <Patrimonio characterId={personagem.id} campaignId={campaignId} souMestre={souMestre} somenteLeitura={arquivado} />
+      {(souMestre || personagem.ehEu === true) && modulo === null && (
+        <Patrimonio
+          characterId={personagem.id}
+          campaignId={campaignId}
+          souMestre={souMestre}
+          somenteLeitura={arquivado}
+          pausado={modulo === "internet"}
+        />
       )}
 
       {/* Extrato de XP: somente mestre/dono — mesmo recorte do backend

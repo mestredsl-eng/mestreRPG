@@ -319,7 +319,30 @@ try {
   await login(pgJ1, "jogador_um", "senha-jogador-123");
   await irPersonagens(pgJ1);
   await abrirPersonagem(pgJ1, "Conectado E2E");
+  // Aguarda terminar o carregamento dos outros painéis da ficha antes de
+  // medir somente as requisições disparadas pela abertura da Internet.
+  await pgJ1.waitForLoadState("networkidle");
+  const chamadasComercioInternet = [];
+  pgJ1.on("request", (request) => {
+    const url = request.url();
+    if (url.includes(`/characters/${charOk}/comercio/`)
+      || url.includes(`/characters/${charOk}/financeiro`)
+      || url.includes(`/characters/${charOk}/inventario`)
+      || url.includes(`/characters/${charOk}/equipamentos`)
+      || url.includes(`/campaigns/${campId}/comercio/lojas`)) {
+      chamadasComercioInternet.push(url);
+    }
+  });
   await abrirModulo(pgJ1, "Internet");
+  await page_await(pgJ1, "Loja E2E");
+  const chamadasNaEntrada = [...chamadasComercioInternet];
+  chamadasComercioInternet.length = 0;
+  await pgJ1.waitForTimeout(500);
+  const chamadasAposEstabilizar = [...chamadasComercioInternet];
+  t("aba inicial da Internet carrega lojas sem consultar pedidos/financeiro/inventário/equipamentos",
+    chamadasNaEntrada.some((url) => url.includes("/comercio/lojas"))
+      && !chamadasAposEstabilizar.some((url) => /comercio\/pedidos|financeiro|inventario|equipamentos/.test(url)),
+    JSON.stringify({ chamadasNaEntrada, chamadasAposEstabilizar }));
   sec("Cadastro de conta e ativação de perfil público pela UI");
   // Conta/Explorar/Perfis/Lojas são sub-abas do painel "Rede" da
   // Internet do comércio — sem abrir "Rede" o tablist interno
@@ -421,10 +444,16 @@ try {
   await abaInternet(pgJ1, "Histórico");
   await page_await(pgJ1, "Poção de Cura");
   t("histórico mostra compra", await pgJ1.locator(".badge", { hasText: "Compra" }).count() > 0);
+  t("pedidos são consultados ao abrir Histórico", chamadasComercioInternet.some((url) => url.includes("/comercio/pedidos")));
 
   sec("LOJA-B — venda pela UI (aba Vender)");
   await abaInternet(pgJ1, "Vender");
   await page_await(pgJ1, "Espada de Treino");
+  t("inventário, equipamentos e financeiro só são consultados ao abrir Vender",
+    chamadasComercioInternet.some((url) => url.includes("/inventario"))
+      && chamadasComercioInternet.some((url) => url.includes("/equipamentos"))
+      && chamadasComercioInternet.some((url) => url.includes("/financeiro")),
+    JSON.stringify(chamadasComercioInternet));
   // Escopo na seção do módulo Internet (tem o tablist) — o personagem
   // renderiza outros módulos com linhas do mesmo item.
   const secaoInternet = pgJ1.locator("section.cartao", { has: pgJ1.getByRole("tab", { name: "Vender" }) });
