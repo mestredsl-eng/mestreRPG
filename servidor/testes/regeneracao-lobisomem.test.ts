@@ -11,7 +11,7 @@ test("Lobisomem recupera uma rolagem D4 por hora completa", () => {
   assert.deepEqual(r.rolagens, [3, 3, 3]);
   assert.equal(r.estado.historico.length, 1);
   assert.equal(r.estado.historico[0]?.quantidade, 9);
-  assert.match(r.estado.historico[0]?.motivo ?? "", /1D4 por hora: 3 \+ 3 \+ 3/);
+  assert.match(r.estado.historico[0]?.motivo ?? "", /\/1D4 por hora\): 3 \\\+ 3 \\\+ 3\//);
   assert.equal(r.estado.historico[0]?.tipo, "recuperacao");
 });
 
