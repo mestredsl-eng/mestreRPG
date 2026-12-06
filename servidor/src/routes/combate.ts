@@ -25,7 +25,8 @@ import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaDeCadastro, armaDesarmado, dadosProtecaoArmadura,
-  nivelCampoFicha, resolverAtaque, type ArmaCombate, type FichaCombatente,
+  nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
+  type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
 
@@ -510,6 +511,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
 
       // ---- Arma ----
       let arma: ArmaCombate;
+      let tipoArmaEfetivo: TipoArmaCombate = d.arma.tipo;
       let entryId: string | null = null;
       let municao: { id: string; quantity: number } | null = null;
       if (d.arma.tipo === "desarmado") {
@@ -530,11 +532,21 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
             )).limit(1).get();
         if (!row) fail(422, "arma_inexistente");
         entryId = row.id;
-        arma = armaDeCadastro((row as { data?: unknown }).data, d.arma.tipo, (row as { name?: string }).name);
+        // P1: tipo da arma é autoridade do cadastro canônico do item,
+        // nunca confiado do cliente (impede bypass de munição/cadeia).
+        const tipoCadastro = tipoArmaDoCadastro(
+          (row as { data?: unknown }).data,
+          (row as { kind?: string | null }).kind,
+          regras,
+        );
+        if (!tipoCadastro) fail(422, "arma_sem_tipo_cadastrado");
+        if (tipoCadastro !== d.arma.tipo) fail(422, "arma_tipo_divergente");
+        tipoArmaEfetivo = tipoCadastro;
+        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name);
         if (!arma.danoMaximo || arma.danoMaximo <= 0) fail(422, "arma_sem_dano_cadastrado");
         // C-AMMO: arma de fogo exige tipo de munição declarado e
         // estoque compatível no inventário do atacante.
-        if (d.arma.tipo === "arma_fogo") {
+        if (tipoCadastro === "arma_fogo") {
           const tipoMun = municaoTipoDaArma((row as { data?: unknown }).data);
           if (!tipoMun) fail(422, "arma_sem_tipo_municao");
           municao = acharMuniçãoNaTx(tx, fichaAtacante.characterId, tipoMun);
@@ -553,11 +565,13 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         )).all();
       const protecaoAlvo = dadosProtecaoArmadura(equipadosAlvo);
       const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
+      const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
+      const defesaPermitida = !usoAlvo.reacao;
 
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
-        especieAlvo, arma, protecaoAlvo,
+        especieAlvo, arma, protecaoAlvo, defesaPermitida,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
@@ -566,7 +580,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         const r = aplicarDanoCombateNaTx(tx, {
           campaignId, characterId: fichaAlvo.characterId,
           delta: -resultado.dano.final,
-          motivo: `Combate — ${arma.rotulo ?? d.arma.tipo}`,
+          motivo: `Combate — ${arma.rotulo ?? tipoArmaEfetivo}`,
           autorId: req.usuario!.id,
           autorNome: req.usuario!.displayName || req.usuario!.username,
         });
@@ -578,18 +592,21 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       // disparo consome". Disparo = ataque de arma de fogo cuja etapa
       // inicial (Armas de Fogo) foi superada; falha nela = arma não
       // disparou, sem consumo (decisão documentada p/ revisão TG).
-      const disparou = d.arma.tipo === "arma_fogo" && resultado.testes[0]?.passou === true;
+      const disparou = tipoArmaEfetivo === "arma_fogo" && resultado.testes[0]?.passou === true;
       if (municao && disparou) consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
 
       // ---- Registro + economia ----
       const agora = new Date();
       econ.porAtor[atorId] = { ...usoAtacante, acao: true };
+      if (resultado.defesa.teste !== null) {
+        econ.porAtor[alvoP.atorId] = { ...usoAlvo, reacao: true };
+      }
       const resolucao: ResolucaoGravada = {
         requestId: d.requestId ?? null, hash,
         em: agora.toISOString(), rodada: e.rodada,
         atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
-        arma: { tipo: d.arma.tipo, rotulo: arma.rotulo ?? null, entryId },
+        arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
         resultado,
         danoHp,
       };
@@ -617,6 +634,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
     if (msg.startsWith("dano_falhou:")) return erro(res, 422, msg);
     if (["participante_invalido", "alvo_invalido", "ficha_indisponivel", "regras_indisponiveis",
       "arma_desarmado_sem_item", "arma_requer_um_item", "arma_inexistente",
+      "arma_sem_tipo_cadastrado", "arma_tipo_divergente",
       "arma_sem_dano_cadastrado", "arma_sem_tipo_municao", "sem_municao_compativel"].includes(msg)) {
       return erro(res, 422, msg);
     }

@@ -82,6 +82,7 @@ export function chaveCampoEspecie(categoria: CategoriaMorte | null): { chave: st
 // ---------- Arma ----------
 
 export type TipoArmaCombate = "desarmado" | "arma_branca" | "arma_fogo";
+export type TipoArmaItem = Exclude<TipoArmaCombate, "desarmado">;
 
 export interface ArmaCombate {
   tipo: TipoArmaCombate;
@@ -94,6 +95,33 @@ export interface ArmaCombate {
 }
 
 const LADOS_VALIDOS = new Set([4, 6, 8, 10, 12, 20]);
+
+/** Deriva o tipo canônico da arma a partir do cadastro do item
+ *  (nunca confia no cliente): `data.combate.tipo` ∈ {arma_branca,
+ *  arma_fogo}, ou `data.regra` (key direta / definição no ruleset),
+ *  ou `equipmentEntries.kind` específico. null = sem tipo válido. */
+export function tipoArmaDoCadastro(
+  data: unknown,
+  kind?: string | null,
+  regras?: RegrasCampanha | null,
+): TipoArmaItem | null {
+  const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  const combate = (typeof d.combate === "object" && d.combate !== null ? d.combate : null) as Record<string, unknown> | null;
+  const tipoExplicito = combate?.tipo ?? d.tipo;
+  if (tipoExplicito !== undefined && tipoExplicito !== null) {
+    return tipoExplicito === "arma_branca" || tipoExplicito === "arma_fogo" ? tipoExplicito : null;
+  }
+  const regra = (typeof d.regra === "object" && d.regra !== null ? d.regra : null) as { kind?: unknown; key?: unknown } | null;
+  if (regra?.kind === "item" && typeof regra.key === "string") {
+    if (regra.key === "arma_branca" || regra.key === "arma_fogo") return regra.key;
+    const def = regras?.elementos.get(`item:${regra.key}`)?.definition as Record<string, unknown> | undefined;
+    const defCombate = (typeof def?.combate === "object" && def.combate !== null ? def.combate : null) as Record<string, unknown> | null;
+    const tipoRegra = defCombate?.tipo ?? def?.tipo;
+    if (tipoRegra === "arma_branca" || tipoRegra === "arma_fogo") return tipoRegra;
+  }
+  if (kind === "arma_branca" || kind === "arma_fogo") return kind;
+  return null;
+}
 
 /** Interpreta o cadastro do item (data JSON do equipment/inventory
  *  entry). Chaves canônicas: `danoMaximo` (obrigatório p/ arma),
@@ -213,6 +241,8 @@ export interface OpcoesAtaque {
   arma: ArmaCombate;
   /** proteção da armadura do defensor (dados a rolar se defesa falhar) */
   protecaoAlvo?: readonly { quantidade: number; lados: number }[];
+  /** Q3=B: defesa gratuita 1× por rodada por alvo; false pula Esquiva. */
+  defesaPermitida?: boolean;
   sortearPool?: SortearPoolD10;
   sortearDados?: SortearDados;
   /** fator do dano desarmado (config combate.danoDesarmadoFator) */
@@ -271,17 +301,22 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const alvoVouL = o.especieAlvo === "V" || o.especieAlvo === "L";
   const imunidade = alvoVouL;
 
-  // ---- Defesa do alvo ----
-  const { pool: poolDef, generico } = poolDefesa(o.defensor);
-  const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef, minimo, sortearPool);
-  tDef.etapa = "defesa";
-  const defesa = {
-    teste: { ...tDef, etapa: "defesa", rotulo: generico ? "Esquiva (dado genérico)" : "Esquiva" },
-    esquivou: tDef.passou,
-    motivo: generico ? "sem_campo_esquiva" : null,
-  };
-  if (tDef.passou) {
-    return { sucesso: true, abortouEm: null, motivo: "defesa_bem_sucedida", testes, defesa, imunidade: imunidade, dano: null };
+  // ---- Defesa do alvo (Q3=B: reação gratuita 1×/rodada) ----
+  let defesa: ResultadoAtaque["defesa"];
+  if (o.defesaPermitida === false) {
+    defesa = { teste: null, esquivou: false, motivo: "reacao_ja_usada" };
+  } else {
+    const { pool: poolDef, generico } = poolDefesa(o.defensor);
+    const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef, minimo, sortearPool);
+    tDef.etapa = "defesa";
+    defesa = {
+      teste: { ...tDef, etapa: "defesa", rotulo: generico ? "Esquiva (dado genérico)" : "Esquiva" },
+      esquivou: tDef.passou,
+      motivo: generico ? "sem_campo_esquiva" : null,
+    };
+    if (tDef.passou) {
+      return { sucesso: true, abortouEm: null, motivo: "defesa_bem_sucedida", testes, defesa, imunidade: imunidade, dano: null };
+    }
   }
 
   // ---- Dano ----

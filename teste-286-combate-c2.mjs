@@ -104,10 +104,16 @@ try {
   const exec = (q, ...a) => { const db = abrirDb(BANCO); db.prepare(q).run(...a); db.close(); };
   const q1 = (q, ...a) => { const db = abrirDb(BANCO); const r = db.prepare(q).get(...a); db.close(); return r; };
   const agora = Date.now();
-  const equipArma = (charId, nome, data) => {
+  const equipArma = (charId, nome, data, kind = "arma") => {
     const id = crypto.randomUUID();
     exec(`insert into equipment_entries (id,character_id,name,kind,slot,equipped,description,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-      id, charId, nome, "arma", "maos", 1, null, JSON.stringify(data), agora, agora);
+      id, charId, nome, kind, "maos", 1, null, JSON.stringify(data), agora, agora);
+    return id;
+  };
+  const addArmaInv = (charId, nome, data) => {
+    const id = crypto.randomUUID();
+    exec(`insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, charId, nome, 1, null, "Armas", null, null, null, JSON.stringify(data), agora, agora);
     return id;
   };
   const addMuni = (charId, tipo, qtd) => {
@@ -162,7 +168,7 @@ try {
     { tipo: "npc", characterId: alvoHum },
   ], "Tiro à distância");
   t("A-0 encontro criado", !!encA?.id);
-  const armaFogo = equipArma(atirador, "Pistola 9mm", { combate: { danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
+  const armaFogo = equipArma(atirador, "Pistola 9mm", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
   const muniId = addMuni(atirador, "9mm", 60);
   t("A-1 setup arma+60 munições", !!armaFogo && !!muniId);
 
@@ -194,7 +200,7 @@ try {
     { tipo: "npc", characterId: atiradorRuim },
     { tipo: "npc", characterId: alvoHum },
   ], "Falha de cadeia");
-  const armaRuim = equipArma(atiradorRuim, "Pistola ruim", { combate: { danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
+  const armaRuim = equipArma(atiradorRuim, "Pistola ruim", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
   const muniRuim = addMuni(atiradorRuim, "9mm", 1);
   await definirVez(encB.id, `npc:${atiradorRuim}`);
   r = await R("POST", `/encontros/${encB.id}/ataque`, { cookie: M, body: {
@@ -208,7 +214,7 @@ try {
     { tipo: "npc", characterId: atirador },
     { tipo: "npc", characterId: alvoHum },
   ], "Sem munição");
-  const armaCalibreOutro = equipArma(atirador, "Pistola .45", { combate: { danoMaximo: 20, danoDado: 20, municaoTipo: ".45" } });
+  const armaCalibreOutro = equipArma(atirador, "Pistola .45", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: ".45" } });
   await definirVez(encC.id, `npc:${atirador}`);
   r = await R("POST", `/encontros/${encC.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaCalibreOutro } } });
@@ -222,7 +228,7 @@ try {
     { tipo: "npc", characterId: alvoVam },
     { tipo: "npc", characterId: alvoLob },
   ], "Melee");
-  const espada = equipArma(melee, "Espada", { combate: { danoMaximo: 30, danoDado: 20, material: "aco" } });
+  const espada = equipArma(melee, "Espada", { combate: { tipo: "arma_branca", danoMaximo: 30, danoDado: 20, material: "aco" } });
   const armaMelee = { tipo: "arma_branca", equipmentId: espada };
 
   const loopC1 = await atacarLoop(encD.id, 4, `npc:${alvoVam}`,
@@ -287,7 +293,7 @@ try {
     { tipo: "npc", characterId: melee },
     { tipo: "npc", characterId: alvoMorto },
   ], "Luta fatal");
-  const armaPesada = equipArma(melee, "Maça pesada", { combate: { danoMaximo: 100, danoDado: 20 } });
+  const armaPesada = equipArma(melee, "Maça pesada", { combate: { tipo: "arma_branca", danoMaximo: 100, danoDado: 20 } });
   let morreu = false, tentativas = 0;
   for (let i = 0; i < 80 && !morreu; i++) {
     await definirVez(encF.id, `npc:${melee}`);
@@ -314,6 +320,101 @@ try {
   r = await R("POST", `/encontros/${encF.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" } } });
   t("G-1 encerrado -> 409", r.status === 409, `${r.status}`);
+
+  sec("H — P1 tipo canônico do item + P2 reação de defesa 1×/rodada");
+  const atiradorCerteiro = novoChar("Atirador Certeiro", { af: 5, des: 5, hum: 5 });
+  const alvoReacao = novoChar("Alvo Reação", { esq: 1, nat: "Outro" });
+  const pistolaInvSemMun = addArmaInv(atiradorCerteiro, "Pistola .380", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: ".380" } });
+  const armaSemTipo = equipArma(atiradorCerteiro, "Objeto sem tipo", { combate: { danoMaximo: 20, danoDado: 20 } });
+  const pistolaViaRegra = equipArma(atiradorCerteiro, "Pistola via regra", { regra: { kind: "item", key: "arma_fogo" }, combate: { danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
+  addMuni(atiradorCerteiro, "9mm", 10);
+  const atacantesH = Array.from({ length: 16 }, (_, idx) => novoChar(`Atacante H${idx}`, { for: 5 }));
+
+  const encH = await criaEncontro([
+    { tipo: "npc", characterId: atiradorCerteiro },
+    { tipo: "npc", characterId: atiradorRuim },
+    { tipo: "npc", characterId: alvoReacao },
+    ...atacantesH.map((id) => ({ tipo: "npc", characterId: id })),
+  ], "P1 e P2");
+  const nH = 3 + atacantesH.length;
+
+  // P1: item sem tipo -> 422 sem consumir ação
+  await definirVez(encH.id, `npc:${atiradorCerteiro}`);
+  r = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "arma_branca", equipmentId: armaSemTipo } } });
+  t("H-1 item sem tipo -> 422 arma_sem_tipo_cadastrado", r.status === 422 && r.json?.erro === "arma_sem_tipo_cadastrado", `${r.status} ${JSON.stringify(r.json)}`);
+
+  // P1: pistola no inventário declarada como arma_branca -> 422 sem bypass de munição e sem consumir ação
+  r = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "arma_branca", inventarioId: pistolaInvSemMun } } });
+  t("H-2 pistola declarada como arma_branca (inventarioId) -> 422 arma_tipo_divergente", r.status === 422 && r.json?.erro === "arma_tipo_divergente", `${r.status} ${JSON.stringify(r.json)}`);
+
+  // P1: item com regra.key='arma_fogo' rejeita arma_branca e aceita arma_fogo (ação não foi consumida nos 422s)
+  r = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "arma_branca", equipmentId: pistolaViaRegra } } });
+  t("H-3 regra=arma_fogo com body=arma_branca -> 422", r.status === 422 && r.json?.erro === "arma_tipo_divergente");
+  r = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "arma_fogo", equipmentId: pistolaViaRegra } } });
+  t("H-3b regra=arma_fogo com body=arma_fogo -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 150)}`);
+
+  // P2: ataque falho antes da defesa NÃO consome reação do alvo
+  await proximaRodada(encH.id, nH);
+  await definirVez(encH.id, `npc:${atiradorRuim}`);
+  const armaRuimH = equipArma(atiradorRuim, "Faca ruim", { combate: { tipo: "arma_branca", danoMaximo: 20, danoDado: 20 } });
+  r = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "arma_branca", equipmentId: armaRuimH } } });
+  t("H-4 ataque abortado antes da defesa não marca reação", r.status === 201 && r.json?.encontro?.data?.economia?.porAtor?.[`npc:${alvoReacao}`]?.reacao !== true);
+
+  // P2: 1º ataque efetivo na rodada rola Esquiva e marca reacao=true
+  let resH5 = null;
+  for (let i = 0; i < 20; i++) {
+    await proximaRodada(encH.id, nH);
+    await definirVez(encH.id, `npc:${atacantesH[0]}`);
+    const atk = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+      alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "desarmado" }, requestId: `h5-${i}-${crypto.randomUUID().slice(0, 8)}` } });
+    if (atk.status === 201 && atk.json?.resolucao?.resultado?.defesa?.teste) {
+      resH5 = atk;
+      break;
+    }
+  }
+  t("H-5 1º ataque efetivo na rodada rola defesa e marca reacao=true",
+    !!resH5
+    && resH5.json?.encontro?.data?.economia?.porAtor?.[`npc:${alvoReacao}`]?.reacao === true,
+    JSON.stringify(resH5?.json?.resolucao?.resultado?.defesa ?? null));
+
+  // P2: 2º ataque efetivo contra o mesmo alvo na MESMA rodada pula Esquiva com reacao_ja_usada
+  let resH6 = null;
+  for (let i = 1; i < atacantesH.length; i++) {
+    await definirVez(encH.id, `npc:${atacantesH[i]}`);
+    const atk = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+      alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "desarmado" }, requestId: `h6-${i}-${crypto.randomUUID().slice(0, 8)}` } });
+    if (atk.status === 201 && atk.json?.resolucao?.resultado?.sucesso === true) {
+      resH6 = atk;
+      break;
+    }
+  }
+  t("H-6 2º ataque na mesma rodada pula defesa (reacao_ja_usada)",
+    !!resH6
+    && resH6.json?.resolucao?.resultado?.defesa?.teste === null
+    && resH6.json?.resolucao?.resultado?.defesa?.esquivou === false
+    && resH6.json?.resolucao?.resultado?.defesa?.motivo === "reacao_ja_usada",
+    JSON.stringify(resH6?.json?.resolucao?.resultado?.defesa ?? null));
+
+  // P2: na rodada seguinte, a reação renova e o alvo volta a defender
+  let resH7 = null;
+  for (let i = 0; i < 20; i++) {
+    await proximaRodada(encH.id, nH);
+    await definirVez(encH.id, `npc:${atacantesH[0]}`);
+    const atk = await R("POST", `/encontros/${encH.id}/ataque`, { cookie: M, body: {
+      alvoAtorId: `npc:${alvoReacao}`, arma: { tipo: "desarmado" }, requestId: `h7-${i}-${crypto.randomUUID().slice(0, 8)}` } });
+    if (atk.status === 201 && atk.json?.resolucao?.resultado?.defesa?.teste) {
+      resH7 = atk;
+      break;
+    }
+  }
+  t("H-7 nova rodada renova reação de defesa",
+    !!resH7 && !!resH7.json?.resolucao?.resultado?.defesa?.teste,
+    JSON.stringify(resH7?.json?.resolucao?.resultado?.defesa ?? null));
 } finally {
   encerrarServidor(proc);
   limparDir(DIR);
