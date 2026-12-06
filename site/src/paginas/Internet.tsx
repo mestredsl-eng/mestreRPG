@@ -105,6 +105,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [lojasCarregadas, setLojasCarregadas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
   const [vendaCarregada, setVendaCarregada] = useState(false);
+  const [contasCarregadas, setContasCarregadas] = useState(false);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
   // método resolve conta/contatos/conversas via REST+socket e falha
@@ -195,13 +196,24 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     }
   }, [characterId, tratarErroLeitura]);
 
+  const carregarContasCheckout = useCallback(async () => {
+    if (contasCarregadas) return contas;
+    const fin = await api.obterFinanceiro(characterId);
+    setContas(fin.contas);
+    setContasCarregadas(true);
+    return fin.contas;
+  }, [characterId, contas, contasCarregadas]);
+
   const carregarVenda = useCallback(async () => {
     const [fin, inv, eq] = await Promise.all([
       api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
       api.listarInventario(characterId).catch(() => null),
       api.listarEquipamentos(characterId).catch(() => null),
     ]);
-    if (fin) setContas(fin.contas);
+    if (fin) {
+      setContas(fin.contas);
+      setContasCarregadas(true);
+    }
     setItens(inv ? inv.itens : null);
     setEquipamentos(eq ? eq.equipamentos : []);
     setVendaCarregada(true);
@@ -406,6 +418,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
             loja={lojaSel}
             characterId={characterId}
             contas={contas}
+            carregarContas={carregarContasCheckout}
             aoVoltar={() => { setLojaSel(null); void carregarLojas(); }}
             aoConcluido={(p) => {
               setLojaSel(null); setRecibo(p);
@@ -557,10 +570,11 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
 
 /** Vitrine de uma loja: ofertas com preço/estoque autoritativos do
  *  servidor; compra via checkout com requestId idempotente. */
-function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro }: {
+function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoConcluido, aoErro }: {
   loja: LojaComercio;
   characterId: string;
   contas: ContaFinanceira[];
+  carregarContas: () => Promise<ContaFinanceira[]>;
   aoVoltar: () => void;
   aoConcluido: (p: PedidoComercio) => void;
   aoErro: (m: string | null) => void;
@@ -568,6 +582,22 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
   const [ofertaSel, setOfertaSel] = useState<OfertaComercio | null>(null);
   const [lojaAtual, setLojaAtual] = useState(loja);
   const [categoriaFiltro, setCategoriaFiltro] = useState("todas");
+  const [contasCheckout, setContasCheckout] = useState(contas);
+  const [carregandoContas, setCarregandoContas] = useState(false);
+
+  const abrirCheckout = async (oferta: OfertaComercio) => {
+    setCarregandoContas(true);
+    aoErro(null);
+    try {
+      const disponiveis = await carregarContas();
+      setContasCheckout(disponiveis);
+      setOfertaSel(oferta);
+    } catch (e) {
+      aoErro(e instanceof Error ? e.message : "Não foi possível carregar as contas de pagamento.");
+    } finally {
+      setCarregandoContas(false);
+    }
+  };
   const ofertasAtivas = lojaAtual.ofertas.filter((o) => o.isActive);
   const categoriasOferta = Array.from(new Set(ofertasAtivas.map((o) => o.category?.trim()).filter((c): c is string => !!c)))
     .sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -593,7 +623,7 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
         loja={lojaAtual}
         characterId={characterId}
         oferta={ofertaSel}
-        contas={contas}
+        contas={contasCheckout}
         aoVoltar={() => setOfertaSel(null)}
         aoConcluido={aoConcluido}
         aoPrecoMudou={async (precoAtual) => {
@@ -645,8 +675,9 @@ function VitrineLoja({ loja, characterId, contas, aoVoltar, aoConcluido, aoErro 
                 className="secundario"
                 disabled={!lojaAtual.isOpen || !o.emEstoque}
                 title={!lojaAtual.isOpen ? "Loja fechada" : !o.emEstoque ? "Oferta esgotada" : undefined}
-                onClick={() => { setOfertaSel(o); aoErro(null); }}
-              >Comprar</button>
+                onClick={() => void abrirCheckout(o)}
+                disabled={!lojaAtual.isOpen || !o.emEstoque || carregandoContas}
+              >{carregandoContas ? "Carregando contas…" : "Comprar"}</button>
             </li>
           ))}
           </ul>
