@@ -5,7 +5,7 @@
 // Gate router-level: membership ATIVA + role mestre|jogador
 // (requirePapel); GET /candidaturas exige role='jogador' (self-scope).
 import { Router, type Request, type Response } from "express";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, companies, companyManagers, jobApplications, jobOpenings,
@@ -33,15 +33,52 @@ function personagensDoAtor(cid: string, membershipId: string) {
     .all();
 }
 
+function inteiroQuery(raw: unknown, padrao: number, maximo: number): number | null {
+  if (raw === undefined) return padrao;
+  if (typeof raw !== "string" || !/^\\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
+}
+
 /** GET /vagas — board global da campanha (paths §A): só vagas
  *  'aberta' de empresas não-extintas; cada vaga projeta as candidaturas
  *  dos personagens DO ATOR (qualquer status). Zero dados de terceiros. */
 trabalhoRouter.get("/vagas", (req, res) => {
   const cid = campanhaId(req);
   const membership = req.membership!;
+  const limite = inteiroQuery(req.query.limite, 25, 100);
+  const offset = inteiroQuery(req.query.offset, 0, 100000);
+  if (limite === null || limite < 1 || offset === null) {
+    erro(res, 400, { erro: "paginacao_invalida", limiteMaximo: 100 });
+    return;
+  }
   const meusPersonagens = personagensDoAtor(cid, membership.id);
   const meusIds = new Set(meusPersonagens.map((p) => p.id));
   const nomePorId = new Map(meusPersonagens.map((p) => [p.id, p.nome]));
+  const filtros = [
+    eq(jobOpenings.campaignId, cid),
+    eq(jobOpenings.status, "aberta"),
+    ne(companies.status, "extinto"),
+  ];
+  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  if (categoria === "__sem_categoria__") {
+    filtros.push(or(isNull(jobOpenings.category), eq(jobOpenings.category, ""))!);
+  } else if (categoria) {
+    filtros.push(eq(jobOpenings.category, categoria));
+  }
+  const where = and(...filtros);
+  const [contagem] = db.select({ total: sql<number>`count(*)` })
+    .from(jobOpenings).innerJoin(companies, eq(companies.id, jobOpenings.companyId))
+    .where(where).all();
+  const categorias = db.select({ categoria: jobOpenings.category })
+    .from(jobOpenings).innerJoin(companies, eq(companies.id, jobOpenings.companyId))
+    .where(and(
+      eq(jobOpenings.campaignId, cid),
+      eq(jobOpenings.status, "aberta"),
+      ne(companies.status, "extinto"),
+    ))
+    .groupBy(jobOpenings.category).all().map((r) => r.categoria?.trim())
+    .filter((c): c is string => !!c);
 
   const vagas = db.select({
     id: jobOpenings.id,
@@ -55,12 +92,9 @@ trabalhoRouter.get("/vagas", (req, res) => {
     createdAt: jobOpenings.createdAt,
   }).from(jobOpenings)
     .innerJoin(companies, eq(companies.id, jobOpenings.companyId))
-    .where(and(
-      eq(jobOpenings.campaignId, cid),
-      eq(jobOpenings.status, "aberta"),
-      ne(companies.status, "extinto"),
-    ))
-    .orderBy(desc(jobOpenings.createdAt))
+    .where(where)
+    .orderBy(desc(jobOpenings.createdAt), desc(jobOpenings.id))
+    .limit(limite).offset(offset)
     .all();
 
   const candidaturas = vagas.length === 0 ? [] : db.select().from(jobApplications)
@@ -88,6 +122,13 @@ trabalhoRouter.get("/vagas", (req, res) => {
         createdAt: c.createdAt,
       })),
     })),
+    categorias,
+    paginacao: {
+      total: contagem?.total ?? 0,
+      limite,
+      offset,
+      temMais: offset + vagas.length < (contagem?.total ?? 0),
+    },
   });
 });
 
