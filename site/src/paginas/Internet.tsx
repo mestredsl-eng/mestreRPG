@@ -401,7 +401,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                       <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
                     </div>
                     {l.description && <p className="meta">{l.description}</p>}
-                    <p className="meta">{l.ofertasAtivasTotal ?? 0} ofertas publicadas</p>
+                    <p className="meta">Produtos e categorias disponíveis ao abrir a vitrine</p>
                     <div className="linha">
                       <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
                       {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}

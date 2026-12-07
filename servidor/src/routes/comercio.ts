@@ -192,20 +192,11 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
   const gate = await gateInternet(acesso.personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
-  const mundoVitrine = mundoAgoraCampanha(campaignId);
-  const [lista, gestores, resumos] = await Promise.all([
+  // A entrada na Internet consulta somente lojas e permissões. Nenhuma
+  // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
+  const [lista, gestores] = await Promise.all([
     db.select().from(shops).where(eq(shops.campaignId, campaignId)).orderBy(asc(shops.name), asc(shops.id)).all(),
     db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)).all(),
-    db.select({
-      shopId: shopOffers.shopId,
-      ativasGestao: sql<number>`coalesce(sum(case when ${shopOffers.isActive} = 1 then 1 else 0 end), 0)`,
-      ativasPublicas: sql<number>`coalesce(sum(case
-        when ${shopOffers.isActive} = 1 and (
-          json_type(${shopOffers.data}, '$.validade_mundo_ms') is null
-          or json_type(${shopOffers.data}, '$.validade_mundo_ms') not in ('integer', 'real')
-          or cast(json_extract(${shopOffers.data}, '$.validade_mundo_ms') as integer) > ${mundoVitrine}
-        ) then 1 else 0 end), 0)`,
-    }).from(shopOffers).where(eq(shopOffers.campaignId, campaignId)).groupBy(shopOffers.shopId).all(),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
   const porLoja = new Map(resumos.map((r) => [r.shopId, r]));
@@ -213,18 +204,11 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
       const podeGerenciar = ehMestre || gestoresLoja.some((g) => g.membershipId === acesso.membership.id);
-      const resumo = porLoja.get(l.id);
       return {
         ...l,
         podeGerenciar,
         ...(ehMestre ? { gestores: gestoresLoja.map((g) => ({ id: g.id, membershipId: g.membershipId, role: g.role })) } : {}),
         ofertas: [],
-        // Gestores veem ofertas ativas mesmo quando expiradas; compradores
-        // veem apenas as ativas e dentro da validade. Não revelar contagem
-        // de ofertas inativas privadas na resposta resumida.
-        ofertasAtivasTotal: podeGerenciar
-          ? resumo?.ativasGestao ?? 0
-          : resumo?.ativasPublicas ?? 0,
       };
     }),
   });
