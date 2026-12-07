@@ -995,6 +995,7 @@ export const jobOpenings = sqliteTable("job_openings", {
   uniqueIndex("job_opening_request_idx").on(t.campaignId, t.companyId, t.requestId),
   index("job_openings_campaign_company_status_idx").on(t.campaignId, t.companyId, t.status),
   index("job_openings_campaign_status_created_idx").on(t.campaignId, t.status, t.createdAt, t.id),
+  index("job_openings_campaign_status_category_created_idx").on(t.campaignId, t.status, t.category, t.createdAt, t.id),
   index("job_openings_company_idx").on(t.companyId),
 ]);
 
@@ -1065,6 +1066,7 @@ export const shopOffers = sqliteTable("shop_offers", {
   index("shop_offers_shop_idx").on(t.shopId),
   index("shop_offers_campaign_idx").on(t.campaignId),
   index("shop_offers_campaign_shop_active_created_idx").on(t.campaignId, t.shopId, t.isActive, t.createdAt, t.id),
+  index("shop_offers_campaign_shop_active_category_created_idx").on(t.campaignId, t.shopId, t.isActive, t.category, t.createdAt, t.id),
 ]);
 
 // Pedido/recibo de compra na loja. Escopo idempotente aceito na matriz

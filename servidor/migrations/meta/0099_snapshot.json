@@ -9141,6 +9141,17 @@
             "id"
           ],
           "isUnique": false
+        },
+        "job_openings_campaign_status_category_created_idx": {
+          "name": "job_openings_campaign_status_category_created_idx",
+          "columns": [
+            "campaign_id",
+            "status",
+            "category",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -14838,6 +14849,18 @@
             "campaign_id",
             "shop_id",
             "is_active",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "shop_offers_campaign_shop_active_category_created_idx": {
+          "name": "shop_offers_campaign_shop_active_category_created_idx",
+          "columns": [
+            "campaign_id",
+            "shop_id",
+            "is_active",
+            "category",
             "created_at",
             "id"
           ],
