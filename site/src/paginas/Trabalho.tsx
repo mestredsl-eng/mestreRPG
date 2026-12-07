@@ -393,8 +393,8 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
       {formAberto && (
         <form className="formulario" onSubmit={(e) => void salvarVaga(e)} aria-label={editando ? "Editar vaga" : "Nova vaga"}>
           <label>Cargo<input value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} required maxLength={80} /></label>
-          <label>Categoria profissional<input list="categorias-profissionais-vagas" value={form.category ?? ""} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={60} placeholder="Ex.: Saúde, Segurança, Educação" /></label>
-          <datalist id="categorias-profissionais-vagas">
+          <label>Categoria profissional<input list={`categorias-profissionais-vagas-${empresaId}`} value={form.category ?? ""} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={60} placeholder="Ex.: Saúde, Segurança, Educação" /></label>
+          <datalist id={`categorias-profissionais-vagas-${empresaId}`}>
             {CATEGORIAS_PROFISSIONAIS_PADRAO.map((c) => <option key={c} value={c} />)}
           </datalist>
           <label>Descrição<textarea value={form.descricao ?? ""} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={2} maxLength={4000} /></label>

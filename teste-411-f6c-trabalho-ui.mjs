@@ -66,6 +66,13 @@ try {
     await abrirTrabalho(p);
     const board = p.locator('section[aria-label="Vagas de emprego"]');
     await board.waitFor({ timeout: 15000 });
+    const filtroVazio = board.getByRole("combobox", { name: "Filtrar vagas por categoria profissional" });
+    ok("M1. filtro de categoria aparece mesmo sem vagas", await filtroVazio.count() === 1);
+    ok("M1. categorias padrão disponíveis com quadro vazio", await filtroVazio.locator('option[value="Saúde"]').count() === 1);
+    const consultaVazia = await R("GET", "/trabalho/vagas?categoria=Saúde&limite=10&offset=0", { cookie: cookieMestre });
+    ok("M1. filtro vazio é processado no servidor", consultaVazia.status === 200 && consultaVazia.json?.vagas?.length === 0 && consultaVazia.json?.paginacao?.total === 0);
+    const consultaLimiteInvalido = await R("GET", "/trabalho/vagas?limite=101", { cookie: cookieMestre });
+    ok("M1. limite de vagas acima do máximo → 400", consultaLimiteInvalido.status === 400);
     ok("M1. mestre vê aba Trabalho + board", await board.count() === 1);
     ok("M1. board vazio inicial", await board.getByText("Nenhuma vaga aberta").count() === 1);
     ok("M1. mestre NÃO vê 'Minhas candidaturas'", await p.locator('section[aria-label="Minhas candidaturas"]').count() === 0);
@@ -83,6 +90,11 @@ try {
     ok("M1. vaga publicada aparece na gestão", await gestao.getByText("Padeiro").count() >= 1);
     ok("M1. vaga aparece no board", await board.getByText("Padeiro").count() >= 1);
     ok("M1. categoria profissional aparece no board", await board.getByText("Alimentação").count() >= 1);
+    const consultaCategoria = await R("GET", "/trabalho/vagas?categoria=Alimentação&limite=1&offset=0", { cookie: cookieMestre });
+    ok("M1. filtro por categoria e paginação são aplicados no servidor",
+      consultaCategoria.status === 200 && consultaCategoria.json?.vagas?.length === 1
+        && consultaCategoria.json?.paginacao?.total === 1
+        && consultaCategoria.json?.vagas?.[0]?.category === "Alimentação");
     const filtroCategoria = board.getByRole("combobox", { name: "Filtrar vagas por categoria profissional" });
     await filtroCategoria.selectOption("Alimentação");
     ok("M1. filtro mantém vagas da categoria selecionada", await board.getByText("Padeiro").count() >= 1);
