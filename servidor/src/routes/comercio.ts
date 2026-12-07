@@ -177,7 +177,7 @@ async function validarPlaceTypeLoja(placeTypeId: number | null | undefined): Pro
  *  chamada. Somente /elegibilidade permanece aberto (informa o motivo). */
 function inteiroQuery(raw: unknown, padrao: number, maximo: number): number | null {
   if (raw === undefined) return padrao;
-  if (typeof raw !== "string" || /^\d+$/.test(raw)) return null;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
   const n = Number(raw);
   return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
 }

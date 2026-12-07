@@ -35,7 +35,7 @@ function personagensDoAtor(cid: string, membershipId: string) {
 
 function inteiroQuery(raw: unknown, padrao: number, maximo: number): number | null {
   if (raw === undefined) return padrao;
-  if (typeof raw !== "string" || /^\d+$/.test(raw)) return null;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
   const n = Number(raw);
   return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
 }
