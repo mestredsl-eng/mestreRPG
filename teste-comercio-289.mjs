@@ -673,15 +673,21 @@ try {
     lojaVitA?.podeGerenciar === true, JSON.stringify(lojaVitA?.podeGerenciar));
   t("vitrine: gestor tem podeGerenciar=false na loja alheia",
     lojaVit2?.podeGerenciar === false, JSON.stringify(lojaVit2?.podeGerenciar));
+  const ofertasGestor = await req(BASE, "GET",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&incluirInativas=1&limite=50`,
+    { cookie: j1.cookie });
   t("vitrine do gestor inclui oferta INATIVA da própria loja (revisão de revenda)",
-    (lojaVitA?.ofertas ?? []).some((o) => o.id === offInativa),
-    JSON.stringify((lojaVitA?.ofertas ?? []).map((o) => o.id)));
+    ofertasGestor.json?.ofertas?.some((o) => o.id === offInativa),
+    JSON.stringify((ofertasGestor.json?.ofertas ?? []).map((o) => o.id)));
   const vitrineJ2 = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charTplOk}`, { cookie: j2.cookie });
   const lojaVitJ2 = (vitrineJ2.json?.lojas ?? []).find((l) => l.id === shopId);
+  const ofertasPublicas = await req(BASE, "GET",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charTplOk}&limite=50`,
+    { cookie: j2.cookie });
   t("vitrine de não-gestor: podeGerenciar=false e sem oferta inativa",
     lojaVitJ2?.podeGerenciar === false
-    && !(lojaVitJ2?.ofertas ?? []).some((o) => o.id === offInativa),
-    JSON.stringify({ p: lojaVitJ2?.podeGerenciar, n: (lojaVitJ2?.ofertas ?? []).length }));
+    && !(ofertasPublicas.json?.ofertas ?? []).some((o) => o.id === offInativa),
+    JSON.stringify({ p: lojaVitJ2?.podeGerenciar, n: (ofertasPublicas.json?.ofertas ?? []).length }));
   const vitrineMestre = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: mestre });
   const lojaVitM = (vitrineMestre.json?.lojas ?? []).find((l) => l.id === shopId);
   t("vitrine do mestre expõe gestores da loja",
