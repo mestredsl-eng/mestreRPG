@@ -12,6 +12,7 @@ import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, faseTemporalMundo, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarNecessidadesNaTx } from "../lib/necessidades.js";
+import { materializarRegeneracaoLobisomemNaTx } from "../lib/regeneracao-lobisomem.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
@@ -373,6 +374,13 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // nunca kill. Idempotente por âncora.
       materializarNecessidadesNaTx(tx, cid, mundoAgoraNaTx(tx, cid), (e) =>
         registrarEventoCivil(tx, e));
+      // ESP-R1 (#522): regeneração natural de Lobisomem — uma rolagem
+      // 1D4 por hora completa de mundo, HP máximo como teto e sem
+      // ressuscitar personagem morto. Só o avanço novo materializa;
+      // replay já foi aplicado atomicamente na transação original.
+      if (!res.replay) {
+        materializarRegeneracaoLobisomemNaTx(tx, cid, res.mundoAntes, res.mundoDepois);
+      }
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —
       // idempotente via data.perdido_em_mundo_ms.
