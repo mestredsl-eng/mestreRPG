@@ -199,7 +199,6 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
     db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)).all(),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
-  const porLoja = new Map(resumos.map((r) => [r.shopId, r]));
   res.json({
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
