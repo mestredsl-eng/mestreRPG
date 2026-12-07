@@ -28,6 +28,11 @@ interface Props {
   souMestre?: boolean;
 }
 
+const CATEGORIAS_PRODUTO_PADRAO = [
+  "Alimentos", "Armas", "Bebidas", "Eletrônicos", "Equipamentos",
+  "Ferramentas", "Medicamentos", "Roupas", "Tecnologia", "Veículos", "Outros",
+];
+
 const fmtMoeda = (cents: number, moeda = "BRL") =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: moeda }).format(cents / 100);
 
@@ -396,7 +401,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                       <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
                     </div>
                     {l.description && <p className="meta">{l.description}</p>}
-                    <p className="meta">{l.ofertas.filter((o) => o.isActive).length} ofertas publicadas</p>
+                    <p className="meta">{l.ofertasAtivasTotal ?? 0} ofertas publicadas</p>
                     <div className="linha">
                       <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
                       {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
@@ -580,6 +585,34 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
   const [categoriaFiltro, setCategoriaFiltro] = useState("todas");
   const [contasCheckout, setContasCheckout] = useState(contas);
   const [carregandoContas, setCarregandoContas] = useState(false);
+  const [ofertas, setOfertas] = useState<OfertaComercio[]>([]);
+  const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
+  const [paginacao, setPaginacao] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
+  const [carregandoOfertas, setCarregandoOfertas] = useState(true);
+  const [erroOfertas, setErroOfertas] = useState<string | null>(null);
+
+  const carregarOfertas = useCallback(async (offset = 0, anexar = false) => {
+    setCarregandoOfertas(true);
+    setErroOfertas(null);
+    try {
+      const r = await api.comercioOfertasLoja(loja.campaignId, characterId, loja.id, {
+        categoria: categoriaFiltro === "todas" ? undefined : categoriaFiltro,
+        limite: 20,
+        offset,
+      });
+      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      setCategoriasServidor(r.categorias);
+      setPaginacao(r.paginacao);
+    } catch (e) {
+      setErroOfertas(e instanceof Error ? e.message : "Não foi possível carregar as ofertas.");
+    } finally {
+      setCarregandoOfertas(false);
+    }
+  }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);
+
+  useEffect(() => {
+    void carregarOfertas(0, false);
+  }, [carregarOfertas]);
 
   const abrirCheckout = async (oferta: OfertaComercio) => {
     setCarregandoContas(true);
@@ -594,24 +627,15 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
       setCarregandoContas(false);
     }
   };
-  const ofertasAtivas = lojaAtual.ofertas.filter((o) => o.isActive);
-  const categoriasOferta = Array.from(new Set(ofertasAtivas.map((o) => o.category?.trim()).filter((c): c is string => !!c)))
-    .sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const ofertasFiltradas = ofertasAtivas.filter((o) => {
-    if (categoriaFiltro === "todas") return true;
-    if (categoriaFiltro === "__sem_categoria__") return !o.category?.trim();
-    return o.category?.trim() === categoriaFiltro;
-  });
 
-  // Revalida a loja ao voltar de erros de estoque/preço — a vitrine pode
-  // ter mudado (outro comprador, gestor).
   const recarregarLoja = useCallback(async () => {
     try {
       const { lojas } = await api.comercioLojas(loja.campaignId, characterId);
       const atual = lojas.find((l) => l.id === loja.id);
       if (atual) setLojaAtual(atual);
-    } catch { /* mantém a vitrine carregada */ }
-  }, [loja.campaignId, loja.id, characterId]);
+    } catch { /* mantém os dados já carregados */ }
+    await carregarOfertas(0, false);
+  }, [loja.campaignId, loja.id, characterId, carregarOfertas]);
 
   if (ofertaSel) {
     return (
@@ -631,6 +655,11 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
     );
   }
 
+  const categoriasOferta = Array.from(new Set([
+    ...CATEGORIAS_PRODUTO_PADRAO,
+    ...categoriasServidor,
+  ])).sort((a, b) => a.localeCompare(b, "pt-BR"));
+
   return (
     <div>
       <div className="linha-entre">
@@ -639,22 +668,23 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
       </div>
       {lojaAtual.description && <p className="meta">{lojaAtual.description}</p>}
       {!lojaAtual.isOpen && <p className="meta">Loja fechada — é possível consultar as ofertas, mas não comprar.</p>}
-      {/* Gestores/mestres recebem ofertas inativas na resposta (p/ gestão);
-          a vitrine exibe só as publicadas — inativas ficam na Gestão. */}
-      {ofertasAtivas.length === 0 ? (
-        <p className="meta">Nenhuma oferta ativa nesta loja.</p>
+      <label>Categoria do produto
+        <select aria-label="Filtrar produtos por categoria" value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)}>
+          <option value="todas">Todas as categorias</option>
+          {categoriasOferta.map((c) => <option key={c} value={c}>{c}</option>)}
+          <option value="__sem_categoria__">Sem categoria</option>
+        </select>
+      </label>
+      {erroOfertas && <p className="erro" role="alert">{erroOfertas}</p>}
+      {carregandoOfertas ? (
+        <p className="meta">Carregando ofertas…</p>
+      ) : ofertas.length === 0 ? (
+        <p className="meta">{categoriaFiltro === "todas"
+          ? "Nenhuma oferta ativa nesta loja."
+          : "Nenhum produto cadastrado nesta categoria."}</p>
       ) : (
-        <>
-          <label>Categoria do produto
-            <select aria-label="Filtrar produtos por categoria" value={categoriaFiltro} onChange={(e) => setCategoriaFiltro(e.target.value)}>
-              <option value="todas">Todas as categorias</option>
-              {categoriasOferta.map((c) => <option key={c} value={c}>{c}</option>)}
-              {ofertasAtivas.some((o) => !o.category?.trim()) && <option value="__sem_categoria__">Sem categoria</option>}
-            </select>
-          </label>
-          {ofertasFiltradas.length === 0 ? <p className="meta">Nenhum produto nesta categoria.</p> : (
-          <ul className="lista-lojas">
-          {ofertasFiltradas.map((o) => (
+        <ul className="lista-lojas">
+          {ofertas.map((o) => (
             <li key={o.id} className="cartao cartao-campanha">
               <div className="linha-entre">
                 <strong>{o.name}</strong>
@@ -675,9 +705,13 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
               >{carregandoContas ? "Carregando contas…" : "Comprar"}</button>
             </li>
           ))}
-          </ul>
-          )}
-        </>
+        </ul>
+      )}
+      {paginacao.temMais && (
+        <button className="secundario" disabled={carregandoOfertas}
+          onClick={() => void carregarOfertas(paginacao.offset + paginacao.limite, true)}>
+          {carregandoOfertas ? "Carregando…" : "Carregar mais produtos"}
+        </button>
       )}
       <button className="secundario" onClick={aoVoltar}>Voltar às lojas</button>
     </div>
@@ -1199,6 +1233,9 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [category, setCategory] = useState(lojaInicial.category ?? "");
   const [location, setLocation] = useState(lojaInicial.location ?? "");
   const [description, setDescription] = useState(lojaInicial.description ?? "");
+  const [ofertas, setOfertas] = useState<OfertaComercio[]>([]);
+  const [paginacaoOfertas, setPaginacaoOfertas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
+  const [carregandoOfertas, setCarregandoOfertas] = useState(false);
   const [accounts, setAccounts] = useState<ContaLoja[]>([]);
   const [catalog, setCatalog] = useState<ItemCatalogo[]>([]);
   const [members, setMembers] = useState<Membro[]>([]);
@@ -1216,12 +1253,26 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const carregarOfertas = async (offset = 0, anexar = false) => {
+    setCarregandoOfertas(true);
+    try {
+      const r = await api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, {
+        limite: 20, offset, incluirInativas: true,
+      });
+      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      setPaginacaoOfertas(r.paginacao);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível carregar as ofertas da loja.");
+    } finally { setCarregandoOfertas(false); }
+  };
+
   const atualizar = async () => {
     try {
       const [{ lojas }, { contas }] = await Promise.all([
         api.comercioLojas(campaignId, characterId),
         api.listarContasLoja(campaignId, lojaInicial.id),
       ]);
+      await carregarOfertas(0, false);
       const atual = lojas.find((l) => l.id === lojaInicial.id);
       if (atual) {
         setLoja(atual); setName(atual.name); setCategory(atual.category ?? "");
@@ -1236,6 +1287,8 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
     let ativo = true;
     void Promise.all([
       api.listarContasLoja(campaignId, lojaInicial.id).then((r) => { if (ativo) setAccounts(r.contas); }),
+      api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, { limite: 20, offset: 0, incluirInativas: true })
+        .then((r) => { if (ativo) { setOfertas(r.ofertas); setPaginacaoOfertas(r.paginacao); } }),
       api.listarCatalogo(campaignId).then((r) => { if (ativo) setCatalog(r.itens); }),
       souMestre ? api.listarMembros(campaignId).then((r) => { if (ativo) setMembers(r.membros); }) : Promise.resolve(),
     ]).catch((e) => { if (ativo) setError(e instanceof Error ? e.message : "Não foi possível carregar a gestão."); });
@@ -1361,7 +1414,9 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
         <label>Nome da oferta<input value={offerName} onChange={(e) => setOfferName(e.target.value)} maxLength={160} /></label>
         <label>Categoria do produto<input value={offerCategory} onChange={(e) => setOfferCategory(e.target.value)} maxLength={60} list="categorias-itens-loja" /></label>
         <datalist id="categorias-itens-loja">
-          {Array.from(new Set(catalog.map((item) => item.category?.trim()).filter((c): c is string => !!c))).map((c) => <option key={c} value={c} />)}
+          {CATEGORIAS_PRODUTO_PADRAO.map((c) => <option key={c} value={c} />)}
+          {Array.from(new Set(catalog.map((item) => item.category?.trim()).filter((c): c is string => !!c)))
+            .filter((c) => !CATEGORIAS_PRODUTO_PADRAO.includes(c)).map((c) => <option key={c} value={c} />)}
         </datalist>
         <label>Descrição<textarea value={offerDescription} onChange={(e) => setOfferDescription(e.target.value)} maxLength={2000} rows={2} /></label>
         <div className="linha">
@@ -1371,8 +1426,14 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
         <button onClick={() => void criarOferta()} disabled={busy || !offerName.trim()}>Publicar oferta</button>
         <div className="cartao">
           <strong>Ofertas desta loja</strong>
-          {loja.ofertas.length === 0 ? <p className="meta">Nenhuma oferta cadastrada.</p> : (
-            loja.ofertas.map((oferta) => <OfertaGestao key={oferta.id} campaignId={campaignId} shopId={loja.id} oferta={oferta} aoSalvar={atualizar} />)
+          {ofertas.length === 0 ? <p className="meta">Nenhuma oferta cadastrada.</p> : (
+            ofertas.map((oferta) => <OfertaGestao key={oferta.id} campaignId={campaignId} shopId={loja.id} oferta={oferta} aoSalvar={atualizar} />)
+          )}
+          {paginacaoOfertas.temMais && (
+            <button className="secundario" disabled={carregandoOfertas}
+              onClick={() => void carregarOfertas(paginacaoOfertas.offset + paginacaoOfertas.limite, true)}>
+              {carregandoOfertas ? "Carregando…" : "Carregar mais ofertas"}
+            </button>
           )}
         </div>
       </div>
