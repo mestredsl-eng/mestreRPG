@@ -1465,7 +1465,6 @@ export interface LojaComercio {
   createdAt: string;
   updatedAt: string;
   ofertas: OfertaComercio[];
-  ofertasTotal?: number;
   ofertasAtivasTotal?: number;
 }
 
