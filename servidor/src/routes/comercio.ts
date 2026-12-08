@@ -194,11 +194,23 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 
   // A entrada na Internet consulta somente lojas e permissões. Nenhuma
   // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
-  const [lista, gestores] = await Promise.all([
-    db.select().from(shops).where(eq(shops.campaignId, campaignId)).orderBy(asc(shops.name), asc(shops.id)).all(),
+  const limite = inteiroQuery(req.query.limite, 20, 50);
+  const offset = inteiroQuery(req.query.offset, 0, 100000);
+  if (limite === null || limite < 1 || offset === null) {
+    res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  // A entrada na Internet consulta somente lojas e permissões. Nenhuma
+  // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
+  const [lista, gestores, contagem] = await Promise.all([
+    db.select().from(shops).where(eq(shops.campaignId, campaignId))
+      .orderBy(asc(shops.name), asc(shops.id)).limit(limite).offset(offset),
     db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)).all(),
+    db.select({ total: sql<number>`count(*)` }).from(shops).where(eq(shops.campaignId, campaignId)),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
+  const total = contagem?.[0]?.total ?? 0;
   res.json({
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
@@ -210,6 +222,12 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
         ofertas: [],
       };
     }),
+    paginacao: {
+      total,
+      limite,
+      offset,
+      temMais: offset + lista.length < total,
+    },
   });
 });
 
