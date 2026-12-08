@@ -5,7 +5,7 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
   campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions, placeTypes,
@@ -203,12 +203,18 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 
   // A entrada na Internet consulta somente lojas e permissões. Nenhuma
   // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
-  const [lista, gestores, contagem] = await Promise.all([
+  const [lista, contagem] = await Promise.all([
     db.select().from(shops).where(eq(shops.campaignId, campaignId))
       .orderBy(asc(shops.name), asc(shops.id)).limit(limite).offset(offset),
-    db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)).all(),
     db.select({ total: sql<number>`count(*)` }).from(shops).where(eq(shops.campaignId, campaignId)),
   ]);
+  // Só carrega gestores das lojas desta página. A consulta permanece limitada
+  // pelo tamanho máximo da página, não pelo volume total da campanha.
+  const gestores = lista.length === 0 ? [] : await db.select().from(shopManagers)
+    .where(and(
+      eq(shopManagers.campaignId, campaignId),
+      inArray(shopManagers.shopId, lista.map((loja) => loja.id)),
+    )).all();
   const ehMestre = acesso.membership.role === "mestre";
   const total = contagem?.[0]?.total ?? 0;
   res.json({
@@ -227,6 +233,43 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
       limite,
       offset,
       temMais: offset + lista.length < total,
+    },
+  });
+});
+
+/** Consulta uma loja específica sem varrer novamente a lista paginada. */
+comercioLojasRouter.get("/lojas/:shopId", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const campaignId = req.params.campaignId as string;
+  const shopId = req.params.shopId as string;
+  const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
+  if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
+  const acesso = await acessoPersonagemId(req, campaignId, personagemId, { permitirEspectador: true });
+  if ("erro" in acesso) { responderAcesso(res, acesso); return; }
+  const gate = await gateInternet(acesso.personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
+
+  const ehMestre = acesso.membership.role === "mestre";
+  const gestores = ehMestre
+    ? await db.select().from(shopManagers)
+      .where(and(eq(shopManagers.campaignId, campaignId), eq(shopManagers.shopId, shopId))).all()
+    : [];
+  const vinculo = ehMestre ? null : (await db.select({ id: shopManagers.id }).from(shopManagers)
+    .where(and(
+      eq(shopManagers.campaignId, campaignId),
+      eq(shopManagers.shopId, shopId),
+      eq(shopManagers.membershipId, acesso.membership.id),
+    )).limit(1))[0];
+  const podeGerenciar = ehMestre || !!vinculo;
+  res.json({
+    loja: {
+      ...loja,
+      podeGerenciar,
+      ...(ehMestre ? { gestores: gestores.map((g) => ({ id: g.id, membershipId: g.membershipId, role: g.role })) } : {}),
+      ofertas: [],
     },
   });
 });
