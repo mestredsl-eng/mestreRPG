@@ -3,7 +3,7 @@ import {
   api, ApiError,
   type ContaFinanceira, type Equipamento, type Financeiro, type ItemInventario,
   type LojaComercio, type OfertaComercio, type PedidoComercio,
-  type ContaLoja, type ItemCatalogo, type Membro,
+  type ContaLoja, type ItemCatalogo, type Membro, type Paginacao,
 } from "../api";
 import { getSocket } from "../socket";
 import InternetDiegetica from "./internet/InternetDiegetica";
@@ -96,6 +96,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [appAberto, setAppAberto] = useState<"uber" | "911" | null>(null);
   const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
+  const [lojasOffset, setLojasOffset] = useState(0);
+  const [lojasPaginacao, setLojasPaginacao] = useState<Paginacao | null>(null);
   const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
@@ -179,16 +181,21 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     setErro(e instanceof Error ? e.message : fallback);
   }, [carregarGate]);
 
-  const carregarLojas = useCallback(async () => {
+  const carregarLojas = useCallback(async (offset: number = lojasOffset, anexar: boolean = false) => {
     try {
-      const { lojas } = await api.comercioLojas(campaignId, characterId);
-      setLojas(lojas);
+      const { lojas: paginaLojas, paginacao } = await api.comercioLojas(campaignId, characterId, {
+        limite: 20,
+        offset,
+      });
+      setLojas((atuais) => anexar ? ((atuais ?? []).concat(paginaLojas)) : paginaLojas);
+      setLojasPaginacao(paginacao);
+      setLojasOffset(offset + (paginaLojas ?? []).length);
       setLojasCarregadas(true);
       setErro(null);
     } catch (e) {
       tratarErroLeitura(e, "Erro ao carregar lojas");
     }
-  }, [campaignId, characterId, tratarErroLeitura]);
+  }, [campaignId, characterId, lojasOffset, tratarErroLeitura]);
 
   const carregarPedidos = useCallback(async () => {
     try {
@@ -410,6 +417,11 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                 );
               })}
             </ul>
+            {lojasPaginacao?.temMais && (
+              <button className="secundario" onClick={() => void carregarLojas(lojasOffset, true)}>
+                Carregar mais
+              </button>
+            )}
           )}
         </>
         )}
