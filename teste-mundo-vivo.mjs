@@ -29,30 +29,8 @@ try {
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
   await esperarSaudavel(BASE, proc);
 
-  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mv_j1", j2: "mv_j2" } });
+  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mv_j1", j2: "mv_j2" }, fichaDigital: true });
   const CID = c.campId, M = c.cookieMestre;
-  // O cenário padrão publica uma ficha mínima (só FOR). O pacote
-  // digital de NPC (#527/#528) exige um campo conhecimento
-  // selecao_nivel + a regra 'computador' — sem eles ~90% dos itens do
-  // lote falham deterministicamente (regressão reportada pelo GerExec
-  // 7507416966). Mesma ampliação de fixture de teste-npc-lotes.mjs.
-  {
-    const dbw = abrirDb(BANCO);
-    try {
-      const tpl = dbw.prepare("select current_version_id from sheet_templates where campaign_id=? and is_active=1 and is_default=1").get(CID);
-      const ver = dbw.prepare("select structure from sheet_versions where id=?").get(tpl.current_version_id);
-      const estrutura = JSON.parse(ver.structure);
-      estrutura.secoes[0].campos.push({
-        id: "conhecimento", label: "Conhecimentos", tipo: "selecao_nivel",
-        semantico: "conhecimento", regraKind: "conhecimento",
-      });
-      dbw.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(estrutura), tpl.current_version_id);
-      const regras = dbw.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(CID);
-      const agora = Date.now();
-      dbw.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
-        .run(crypto.randomUUID(), regras.id, "conhecimento", "computador", "Computador", "Tecnologia e computação", null, JSON.stringify({ disponivel: true }), agora, agora);
-    } finally { dbw.close(); }
-  }
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${CID}${p}`, o);
   const statusCamp = async (s) => (await req(BASE, "PATCH", `/campaigns/${CID}`, { cookie: M, body: { status: s } })).status;
   const criarLote = async (quantidade, requestId, extra = {}) =>

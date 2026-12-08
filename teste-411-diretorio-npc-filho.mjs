@@ -41,30 +41,9 @@ try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
   await esperarSaudavel(BASE, proc);
-  const c = await criarCenario(BASE, BANCO);
+  const c = await criarCenario(BASE, BANCO, { fichaDigital: true });
   const { campId, cookieMestre } = c;
   const j1 = c.jogadores.jogador1;
-  // Ficha mínima do cenário não expressa o pacote digital de NPC
-  // (#527/#528): sem campo conhecimento + regra 'computador', ~90%
-  // dos itens do lote falham deterministicamente. Mesma ampliação
-  // de fixture de teste-npc-lotes.mjs.
-  {
-    const dbw = abrirDb(BANCO);
-    try {
-      const tpl = dbw.prepare("select current_version_id from sheet_templates where campaign_id=? and is_active=1 and is_default=1").get(campId);
-      const ver = dbw.prepare("select structure from sheet_versions where id=?").get(tpl.current_version_id);
-      const estrutura = JSON.parse(ver.structure);
-      estrutura.secoes[0].campos.push({
-        id: "conhecimento", label: "Conhecimentos", tipo: "selecao_nivel",
-        semantico: "conhecimento", regraKind: "conhecimento",
-      });
-      dbw.prepare("update sheet_versions set structure=? where id=?").run(JSON.stringify(estrutura), tpl.current_version_id);
-      const regras = dbw.prepare("select id from rule_sets where campaign_id=? and is_active=1").get(campId);
-      const agora = Date.now();
-      dbw.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
-        .run(crypto.randomUUID(), regras.id, "conhecimento", "computador", "Computador", "Tecnologia e computação", null, JSON.stringify({ disponivel: true }), agora, agora);
-    } finally { dbw.close(); }
-  }
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
 
   sec("Setup — lote NPC materializa habitantes aprovados");
