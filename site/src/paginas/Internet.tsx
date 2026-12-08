@@ -384,55 +384,57 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           {lojas === null ? <p className="meta">Carregando lojas…</p> : lojas.length === 0 ? (
             <p className="meta">Nenhuma loja registrada nesta campanha.</p>
           ) : (
-            <ul className="lista-lojas">
-              {lojas.map((l) => {
-                const ambiente = ambienteParaLugar([l.category ?? "", l.name], l.id);
-                return (
-                  <li key={l.id} className="cartao cartao-campanha">
-                    <div className="linha-entre">
-                      <div className="loja-cabecalho">
-                        {ambiente && (
-                          <img
-                            className="loja-miniatura"
-                            src={ambiente.imagem}
-                            alt=""
-                            aria-hidden="true"
-                            loading="lazy"
-                            decoding="async"
-                            onError={(event) => { event.currentTarget.style.display = "none"; }}
-                          />
-                        )}
-                        <div className="loja-info">
-                          <strong>{l.name}</strong>
-                          {l.category && <span className="meta"> · {l.category}</span>}
-                          {l.location && <span className="meta"> · {l.location}</span>}
+            <>
+              <ul className="lista-lojas">
+                {lojas.map((l) => {
+                  const ambiente = ambienteParaLugar([l.category ?? "", l.name], l.id);
+                  return (
+                    <li key={l.id} className="cartao cartao-campanha">
+                      <div className="linha-entre">
+                        <div className="loja-cabecalho">
+                          {ambiente && (
+                            <img
+                              className="loja-miniatura"
+                              src={ambiente.imagem}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              decoding="async"
+                              onError={(event) => { event.currentTarget.style.display = "none"; }}
+                            />
+                          )}
+                          <div className="loja-info">
+                            <strong>{l.name}</strong>
+                            {l.category && <span className="meta"> · {l.category}</span>}
+                            {l.location && <span className="meta"> · {l.location}</span>}
+                          </div>
                         </div>
+                        <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
                       </div>
-                      <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
-                    </div>
-                    {l.description && <p className="meta">{l.description}</p>}
-                    <p className="meta">Produtos e categorias disponíveis ao abrir a vitrine</p>
-                    <div className="linha">
-                      <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
-                      {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="linha-entre" aria-live="polite">
-              <span className="meta">Exibindo {lojas.length} de {paginacaoLojas.total} lojas</span>
-              {paginacaoLojas.temMais && (
-                <button
-                  type="button"
-                  className="secundario"
-                  disabled={carregandoMaisLojas}
-                  onClick={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
-                >
-                  {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
-                </button>
-              )}
-            </div>
+                      {l.description && <p className="meta">{l.description}</p>}
+                      <p className="meta">Produtos e categorias disponíveis ao abrir a vitrine</p>
+                      <div className="linha">
+                        <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
+                        {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="linha-entre" aria-live="polite">
+                <span className="meta">Exibindo {lojas.length} de {paginacaoLojas.total} lojas</span>
+                {paginacaoLojas.temMais && (
+                  <button
+                    type="button"
+                    className="secundario"
+                    disabled={carregandoMaisLojas}
+                    onClick={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
+                  >
+                    {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </>
         )}
