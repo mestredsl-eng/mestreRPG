@@ -481,8 +481,20 @@ export const api = {
   // ?personagem= obrigatório desde o gate nas leituras (#329 @ 55f8adc):
   // o servidor valida dono/mestre + gateInternet a cada chamada; sem o
   // parâmetro → 400, inelegível → 403 internet_indisponivel sem dados.
-  comercioLojas: (cid: string, charId: string) =>
-    requisicao<{ lojas: LojaComercio[] }>(`/campaigns/${cid}/comercio/lojas?personagem=${encodeURIComponent(charId)}`),
+  comercioLojas: (cid: string, charId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      personagem: charId,
+      limite: String(opcoes.limite ?? 20),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{ lojas: LojaComercio[]; paginacao: { total: number; limite: number; offset: number; temMais: boolean } }>(
+      `/campaigns/${cid}/comercio/lojas?${params.toString()}`,
+    );
+  },
+  comercioLoja: (cid: string, charId: string, shopId: string) =>
+    requisicao<{ loja: LojaComercio }>(
+      `/campaigns/${cid}/comercio/lojas/${encodeURIComponent(shopId)}?personagem=${encodeURIComponent(charId)}`,
+    ),
   comercioOfertasLoja: (cid: string, charId: string, shopId: string, opcoes: { categoria?: string; limite?: number; offset?: number; incluirInativas?: boolean } = {}) => {
     const params = new URLSearchParams({ personagem: charId, limite: String(opcoes.limite ?? 20), offset: String(opcoes.offset ?? 0) });
     if (opcoes.categoria) params.set("categoria", opcoes.categoria);

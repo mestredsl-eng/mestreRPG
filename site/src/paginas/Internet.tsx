@@ -108,6 +108,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [criarLojaAberto, setCriarLojaAberto] = useState(false);
   const [conexaoRede, setConexaoRede] = useState<ConexaoRealtime>("conectado");
   const [lojasCarregadas, setLojasCarregadas] = useState(false);
+  const [paginacaoLojas, setPaginacaoLojas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
+  const [carregandoMaisLojas, setCarregandoMaisLojas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
   const [vendaCarregada, setVendaCarregada] = useState(false);
   const [contasCarregadas, setContasCarregadas] = useState(false);
@@ -179,14 +181,22 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     setErro(e instanceof Error ? e.message : fallback);
   }, [carregarGate]);
 
-  const carregarLojas = useCallback(async () => {
+  const carregarLojas = useCallback(async (offset = 0, anexar = false) => {
+    if (anexar) setCarregandoMaisLojas(true);
     try {
-      const { lojas } = await api.comercioLojas(campaignId, characterId);
-      setLojas(lojas);
+      const resposta = await api.comercioLojas(campaignId, characterId, { limite: 20, offset });
+      setLojas((atuais) => {
+        if (!anexar) return resposta.lojas;
+        const existentes = new Set((atuais ?? []).map((loja) => loja.id));
+        return [...(atuais ?? []), ...resposta.lojas.filter((loja) => !existentes.has(loja.id))];
+      });
+      setPaginacaoLojas(resposta.paginacao);
       setLojasCarregadas(true);
       setErro(null);
     } catch (e) {
       tratarErroLeitura(e, "Erro ao carregar lojas");
+    } finally {
+      if (anexar) setCarregandoMaisLojas(false);
     }
   }, [campaignId, characterId, tratarErroLeitura]);
 
@@ -374,42 +384,57 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           {lojas === null ? <p className="meta">Carregando lojas…</p> : lojas.length === 0 ? (
             <p className="meta">Nenhuma loja registrada nesta campanha.</p>
           ) : (
-            <ul className="lista-lojas">
-              {lojas.map((l) => {
-                const ambiente = ambienteParaLugar([l.category ?? "", l.name], l.id);
-                return (
-                  <li key={l.id} className="cartao cartao-campanha">
-                    <div className="linha-entre">
-                      <div className="loja-cabecalho">
-                        {ambiente && (
-                          <img
-                            className="loja-miniatura"
-                            src={ambiente.imagem}
-                            alt=""
-                            aria-hidden="true"
-                            loading="lazy"
-                            decoding="async"
-                            onError={(event) => { event.currentTarget.style.display = "none"; }}
-                          />
-                        )}
-                        <div className="loja-info">
-                          <strong>{l.name}</strong>
-                          {l.category && <span className="meta"> · {l.category}</span>}
-                          {l.location && <span className="meta"> · {l.location}</span>}
+            <>
+              <ul className="lista-lojas">
+                {lojas.map((l) => {
+                  const ambiente = ambienteParaLugar([l.category ?? "", l.name], l.id);
+                  return (
+                    <li key={l.id} className="cartao cartao-campanha">
+                      <div className="linha-entre">
+                        <div className="loja-cabecalho">
+                          {ambiente && (
+                            <img
+                              className="loja-miniatura"
+                              src={ambiente.imagem}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              decoding="async"
+                              onError={(event) => { event.currentTarget.style.display = "none"; }}
+                            />
+                          )}
+                          <div className="loja-info">
+                            <strong>{l.name}</strong>
+                            {l.category && <span className="meta"> · {l.category}</span>}
+                            {l.location && <span className="meta"> · {l.location}</span>}
+                          </div>
                         </div>
+                        <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
                       </div>
-                      <span className={`badge ${l.isOpen ? "badge-ativa" : "badge-bloqueada"}`}>{l.isOpen ? "Aberta" : "Fechada"}</span>
-                    </div>
-                    {l.description && <p className="meta">{l.description}</p>}
-                    <p className="meta">Produtos e categorias disponíveis ao abrir a vitrine</p>
-                    <div className="linha">
-                      <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
-                      {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      {l.description && <p className="meta">{l.description}</p>}
+                      <p className="meta">Produtos e categorias disponíveis ao abrir a vitrine</p>
+                      <div className="linha">
+                        <button className="secundario" onClick={() => { setLojaSel(l); setErro(null); }}>Ver vitrine</button>
+                        {l.podeGerenciar && <button onClick={() => setLojaGestao(l)}>Gerenciar loja</button>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="linha-entre" aria-live="polite">
+                <span className="meta">Exibindo {lojas.length} de {paginacaoLojas.total} lojas</span>
+                {paginacaoLojas.temMais && (
+                  <button
+                    type="button"
+                    className="secundario"
+                    disabled={carregandoMaisLojas}
+                    onClick={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
+                  >
+                    {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </>
         )}
@@ -630,9 +655,8 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
 
   const recarregarLoja = useCallback(async () => {
     try {
-      const { lojas } = await api.comercioLojas(loja.campaignId, characterId);
-      const atual = lojas.find((l) => l.id === loja.id);
-      if (atual) setLojaAtual(atual);
+      const { loja: atual } = await api.comercioLoja(loja.campaignId, characterId, loja.id);
+      setLojaAtual(atual);
     } catch { /* mantém os dados já carregados */ }
     await carregarOfertas(0, false);
   }, [loja.campaignId, loja.id, characterId, carregarOfertas]);
@@ -1268,12 +1292,11 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
 
   const atualizar = async () => {
     try {
-      const [{ lojas }, { contas }] = await Promise.all([
-        api.comercioLojas(campaignId, characterId),
+      const [{ loja: atual }, { contas }] = await Promise.all([
+        api.comercioLoja(campaignId, characterId, lojaInicial.id),
         api.listarContasLoja(campaignId, lojaInicial.id),
       ]);
       await carregarOfertas(0, false);
-      const atual = lojas.find((l) => l.id === lojaInicial.id);
       if (atual) {
         setLoja(atual); setName(atual.name); setCategory(atual.category ?? "");
         setLocation(atual.location ?? ""); setDescription(atual.description ?? "");
