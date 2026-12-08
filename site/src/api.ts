@@ -483,6 +483,14 @@ export const api = {
   // parâmetro → 400, inelegível → 403 internet_indisponivel sem dados.
   comercioLojas: (cid: string, charId: string) =>
     requisicao<{ lojas: LojaComercio[] }>(`/campaigns/${cid}/comercio/lojas?personagem=${encodeURIComponent(charId)}`),
+  comercioOfertasLoja: (cid: string, charId: string, shopId: string, opcoes: { categoria?: string; limite?: number; offset?: number; incluirInativas?: boolean } = {}) => {
+    const params = new URLSearchParams({ personagem: charId, limite: String(opcoes.limite ?? 20), offset: String(opcoes.offset ?? 0) });
+    if (opcoes.categoria) params.set("categoria", opcoes.categoria);
+    if (opcoes.incluirInativas) params.set("incluirInativas", "1");
+    return requisicao<{ ofertas: OfertaComercio[]; categorias: string[]; paginacao: { total: number; limite: number; offset: number; temMais: boolean } }>(
+      `/campaigns/${cid}/comercio/lojas/${encodeURIComponent(shopId)}/ofertas?${params.toString()}`,
+    );
+  },
   criarLoja: (cid: string, dados: { name: string; category?: string; location?: string; description?: string }) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/comercio/lojas`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarLoja: (cid: string, shopId: string, dados: Partial<{ name: string; category: string; location: string; description: string; isOpen: boolean }>) =>
@@ -782,8 +790,13 @@ export const api = {
   // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
   // Board global self-scoped + descoberta gestor + gestão via
   // acessoEmpresa. Tipos no fim do arquivo (seção F6c).
-  trabalhoVagas: (cid: string) =>
-    requisicao<{ vagas: VagaBoard[] }>(`/campaigns/${cid}/trabalho/vagas`),
+  trabalhoVagas: (cid: string, opcoes: { categoria?: string; limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 25), offset: String(opcoes.offset ?? 0) });
+    if (opcoes.categoria) params.set("categoria", opcoes.categoria);
+    return requisicao<{ vagas: VagaBoard[]; categorias: string[]; paginacao: { total: number; limite: number; offset: number; temMais: boolean } }>(
+      `/campaigns/${cid}/trabalho/vagas?${params.toString()}`,
+    );
+  },
   trabalhoEmpresas: (cid: string) =>
     requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
   trabalhoCandidaturas: (cid: string) =>

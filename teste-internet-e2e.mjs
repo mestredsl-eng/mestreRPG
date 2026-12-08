@@ -397,6 +397,17 @@ try {
     await cardLojaE2E.getByRole("button", { name: "Gerenciar loja" }).count() === 1
     && await pgJ1.getByRole("button", { name: "Gerenciar loja" }).count() === 1);
 
+  // A loja recém-criada pelo mestre não tem nenhuma oferta: as categorias
+  // precisam continuar visíveis e filtráveis mesmo assim.
+  await cardLojaZe.getByRole("button", { name: "Ver vitrine" }).click();
+  const filtroLojaVazia = pgJ1.getByRole("combobox", { name: "Filtrar produtos por categoria" });
+  await filtroLojaVazia.waitFor({ timeout: 10000 });
+  t("vitrine sem ofertas mantém filtro de categorias visível",
+    await filtroLojaVazia.locator('option[value="Armas"]').count() === 1
+    && await filtroLojaVazia.locator('option[value="Alimentos"]').count() === 1);
+  t("loja vazia informa que não há ofertas", await pgJ1.getByText("Nenhuma oferta ativa nesta loja.").count() === 1);
+  await pgJ1.getByRole("button", { name: "Voltar às lojas" }).click();
+
   // vitrine do comprador: só oferta ativa (escopo no card "Loja E2E" —
   // o mestre criou "Loja do Zé" antes, logo há 2 "Ver vitrine").
   await cardLojaE2E.getByRole("button", { name: "Ver vitrine" }).click();

@@ -142,9 +142,13 @@ try {
   });
   const offerId = oferta.json?.id;
   t("gestor cria oferta", oferta.status === 201 && !!offerId, JSON.stringify(oferta.json));
-  const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: j1.cookie });
-  const ofertaComCategoria = ofertasComCategoria.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.find((o) => o.id === offerId);
-  t("categoria do produto é persistida na oferta", ofertaComCategoria?.category === "Armas", JSON.stringify(ofertaComCategoria));
+  const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&categoria=Armas&limite=1&offset=0`, { cookie: j1.cookie });
+  const ofertaComCategoria = ofertasComCategoria.json?.ofertas?.find((o) => o.id === offerId);
+  t("categoria do produto é persistida e filtrada no servidor",
+    ofertaComCategoria?.category === "Armas" && ofertasComCategoria.json?.paginacao?.total === 1,
+    JSON.stringify(ofertasComCategoria.json));
+  const paginacaoInvalida = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&limite=51`, { cookie: j1.cookie });
+  t("limite de ofertas acima do máximo → 400", paginacaoInvalida.status === 400, JSON.stringify(paginacaoInvalida.json));
 
   sec("LOJA-A — compra");
   // conta do comprador (personagem)
@@ -328,12 +332,12 @@ try {
 
   // A recompra sem oferta correspondente vira oferta inativa. O gestor precisa
   // vê-la para revisar preço/ativar; a vitrine pública não deve divulgá-la.
-  const vitrineGestaoRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}`, { cookie: j1.cookie });
-  const revendaPendente = vitrineGestaoRevenda.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.find((o) => o.name === "Relíquia Antiga" && o.isActive === false);
+  const vitrineGestaoRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&incluirInativas=1&limite=50`, { cookie: j1.cookie });
+  const revendaPendente = vitrineGestaoRevenda.json?.ofertas?.find((o) => o.name === "Relíquia Antiga" && o.isActive === false);
   t("gestor vê revenda pendente inativa", !!revendaPendente, JSON.stringify(revendaPendente));
   t("categoria acompanha a revenda criada", revendaPendente?.category === "Relíquias", JSON.stringify(revendaPendente));
-  const vitrinePublicaRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOkJ2}`, { cookie: j2.cookie });
-  const revendaOculta = vitrinePublicaRevenda.json?.lojas?.find((l) => l.id === shopId)?.ofertas?.some((o) => o.name === "Relíquia Antiga");
+  const vitrinePublicaRevenda = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOkJ2}&limite=50`, { cookie: j2.cookie });
+  const revendaOculta = vitrinePublicaRevenda.json?.ofertas?.some((o) => o.name === "Relíquia Antiga");
   t("vitrine pública oculta revenda inativa", revendaOculta === false, String(revendaOculta));
 
   const replayVenda = await req(BASE, "POST", `/characters/${charOk}/comercio/vender`, {

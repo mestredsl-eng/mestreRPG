@@ -326,6 +326,8 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
+      - name: F6c — API de vagas e candidaturas (#411)
+        run: node teste-411-f6c-vagas.mjs
       - name: Round-trip e anti-injeção da ficha (Issue #292)
         if: github.event_name != 'workflow_dispatch' || hashFiles('teste-ficha-roundtrip-292.mjs') != ''
         shell: bash
@@ -591,3 +593,5 @@ jobs:
         run: |
           echo "===== teste-convite-campanha-ui.mjs ====="
           node teste-convite-campanha-ui.mjs
+      - name: E2E UI de Trabalho — categorias, vagas e candidaturas (#411)
+        run: node teste-411-f6c-trabalho-ui.mjs

@@ -19,6 +19,12 @@ const PERIODICIDADES: [PeriodicidadeVaga, string][] = [
   ["semanal", "Semanal"], ["quinzenal", "Quinzenal"], ["mensal", "Mensal"],
 ];
 
+const CATEGORIAS_PROFISSIONAIS_PADRAO = [
+  "Administração", "Agricultura", "Alimentação", "Comércio", "Construção",
+  "Educação", "Indústria", "Jurídico", "Limpeza", "Saúde", "Segurança",
+  "Serviços", "Tecnologia", "Transporte", "Turismo", "Outros",
+];
+
 const STATUS_CANDIDATURA: Record<StatusCandidatura, string> = {
   pendente: "Pendente", aceita: "Aceita", recusada: "Recusada",
   desistida: "Desistida", encerrada: "Encerrada",
@@ -54,6 +60,9 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [filtroCategoria, setFiltroCategoria] = useState("");
+  const [offsetVagas, setOffsetVagas] = useState(0);
+  const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
+  const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const geracao = useRef(0);
   const montado = useRef(true);
   useEffect(() => () => { montado.current = false; }, []);
@@ -64,7 +73,9 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     setErro(null);
     try {
       const [v, cands, pers, gest] = await Promise.all([
-        api.trabalhoVagas(campaignId),
+        api.trabalhoVagas(campaignId, {
+          categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
+        }),
         ehJogador ? api.trabalhoCandidaturas(campaignId) : Promise.resolve({ candidaturas: [] as CandidaturaMinha[] }),
         api.listarPersonagens(campaignId),
         api.trabalhoEmpresas(campaignId),
@@ -80,13 +91,15 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       }
       if (!vigente()) return;
       setVagas(v.vagas);
+      setCategoriasServidor(v.categorias);
+      setPaginacaoVagas(v.paginacao);
       setCandidaturas(cands.candidaturas);
       setPersonagens(pers.personagens);
       setEmpresasGestao(empresas);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
     }
-  }, [campaignId, ehJogador, souMestre]);
+  }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -95,19 +108,10 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     () => personagens.filter((p) => p.ehEu && !p.isNpc && p.status === "aprovada"),
     [personagens],
   );
-  const categoriasProfissionais = useMemo(
-    () => Array.from(new Set((vagas ?? []).map((v) => v.category?.trim()).filter((c): c is string => !!c)))
-      .sort((a, b) => a.localeCompare(b, "pt-BR")),
-    [vagas],
-  );
-  const vagasFiltradas = useMemo(
-    () => (vagas ?? []).filter((v) => {
-      if (!filtroCategoria) return true;
-      if (filtroCategoria === "__sem_categoria__") return !v.category?.trim();
-      return v.category?.trim() === filtroCategoria;
-    }),
-    [vagas, filtroCategoria],
-  );
+  const categoriasProfissionais = Array.from(new Set([
+    ...CATEGORIAS_PROFISSIONAIS_PADRAO,
+    ...categoriasServidor,
+  ])).sort((a, b) => a.localeCompare(b, "pt-BR"));
 
   const candidatar = async (vaga: VagaBoard, characterId: string) => {
     const chave = `cand-${vaga.id}-${characterId}`;
@@ -145,19 +149,19 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
 
       <section className="cartao" aria-label="Vagas de emprego">
         <h3>Vagas abertas</h3>
+        <label>Categoria profissional
+          <select aria-label="Filtrar vagas por categoria profissional" value={filtroCategoria}
+            onChange={(e) => { setFiltroCategoria(e.target.value); setOffsetVagas(0); }}>
+            <option value="">Todas as categorias</option>
+            {categoriasProfissionais.map((c) => <option key={c} value={c}>{c}</option>)}
+            <option value="__sem_categoria__">Sem categoria</option>
+          </select>
+        </label>
         {vagas.length === 0 ? (
-          <EstadoVazio icone="vazio-lista"><p><strong>Nenhuma vaga aberta</strong><br />Quando uma empresa publicar uma vaga, ela aparece aqui.</p></EstadoVazio>
+          <EstadoVazio icone="vazio-lista"><p><strong>{filtroCategoria ? "Nenhuma vaga nesta categoria" : "Nenhuma vaga aberta"}</strong><br />Quando uma empresa publicar uma vaga, ela aparece aqui.</p></EstadoVazio>
         ) : (
-          <>
-            <label>Categoria profissional
-              <select aria-label="Filtrar vagas por categoria profissional" value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)}>
-                <option value="">Todas as categorias</option>
-                {categoriasProfissionais.map((c) => <option key={c} value={c}>{c}</option>)}
-                {vagas.some((v) => !v.category?.trim()) && <option value="__sem_categoria__">Sem categoria</option>}
-              </select>
-            </label>
-            <ul className="lista-vagas">
-            {vagasFiltradas.map((v) => {
+          <ul className="lista-vagas">
+            {vagas.map((v) => {
               const pendentes = new Set(
                 v.minhasCandidaturas.filter((c) => c.status === "pendente").map((c) => c.characterId),
               );
@@ -201,10 +205,17 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
                 </li>
               );
             })}
-            </ul>
-            {vagasFiltradas.length === 0 && <p className="meta">Nenhuma vaga nesta categoria.</p>}
-          </>
+          </ul>
         )}
+        <div className="linha-entre">
+          <span className="meta">{paginacaoVagas.total} vaga(s) · mostrando {vagas.length} nesta página</span>
+          <div className="linha">
+            <button className="secundario" disabled={offsetVagas === 0}
+              onClick={() => setOffsetVagas(Math.max(0, offsetVagas - paginacaoVagas.limite))}>Anterior</button>
+            <button className="secundario" disabled={!paginacaoVagas.temMais}
+              onClick={() => setOffsetVagas(offsetVagas + paginacaoVagas.limite)}>Próxima</button>
+          </div>
+        </div>
       </section>
 
       {ehJogador && candidaturas !== null && (
@@ -382,7 +393,10 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
       {formAberto && (
         <form className="formulario" onSubmit={(e) => void salvarVaga(e)} aria-label={editando ? "Editar vaga" : "Nova vaga"}>
           <label>Cargo<input value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} required maxLength={80} /></label>
-          <label>Categoria profissional<input value={form.category ?? ""} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={60} placeholder="Ex.: Saúde, Segurança, Educação" /></label>
+          <label>Categoria profissional<input list={`categorias-profissionais-vagas-${empresaId}`} value={form.category ?? ""} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={60} placeholder="Ex.: Saúde, Segurança, Educação" /></label>
+          <datalist id={`categorias-profissionais-vagas-${empresaId}`}>
+            {CATEGORIAS_PROFISSIONAIS_PADRAO.map((c) => <option key={c} value={c} />)}
+          </datalist>
           <label>Descrição<textarea value={form.descricao ?? ""} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={2} maxLength={4000} /></label>
           <label>Salário (R$)<input inputMode="decimal" value={salarioReais} onChange={(e) => setSalarioReais(e.target.value)} placeholder="Opcional — exige periodicidade" /></label>
           <label>Periodicidade

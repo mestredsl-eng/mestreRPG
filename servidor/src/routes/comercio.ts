@@ -5,7 +5,7 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
   campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions, placeTypes,
@@ -175,6 +175,14 @@ async function validarPlaceTypeLoja(placeTypeId: number | null | undefined): Pro
  *  Leitura da Internet do PERSONAGEM (bloqueio de aceite 7147784264): exige
  *  personagem autorizado da campanha + gate Internet revalidado a cada
  *  chamada. Somente /elegibilidade permanece aberto (informa o motivo). */
+function inteiroQuery(raw: unknown, padrao: number, maximo: number): number | null {
+  if (raw === undefined) return padrao;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
+}
+
+/** Lista lojas sem transferir a coleção inteira de ofertas. */
 comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const campaignId = req.params.campaignId as string;
   const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
@@ -183,19 +191,14 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
   if ("erro" in acesso) { responderAcesso(res, acesso); return; }
   const gate = await gateInternet(acesso.personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
-  const lista = await db.select().from(shops).where(eq(shops.campaignId, campaignId));
-  // A visão de gestão é calculada no servidor para o usuário desta sessão.
-  // Só mestre recebe a lista de gestores; gestores recebem ofertas inativas
-  // da própria loja para revisar revendas LOJA-B. A vitrine pública segue
-  // mostrando somente ofertas ativas e nunca expõe o caixa.
-  const [ofertas, gestores] = await Promise.all([
-    db.select().from(shopOffers).where(eq(shopOffers.campaignId, campaignId)),
-    db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)),
+
+  // A entrada na Internet consulta somente lojas e permissões. Nenhuma
+  // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
+  const [lista, gestores] = await Promise.all([
+    db.select().from(shops).where(eq(shops.campaignId, campaignId)).orderBy(asc(shops.name), asc(shops.id)).all(),
+    db.select().from(shopManagers).where(eq(shopManagers.campaignId, campaignId)).all(),
   ]);
   const ehMestre = acesso.membership.role === "mestre";
-  // E1-a: oferta vencida some da vitrine pública (gestão ainda vê,
-  // com a flag — o sweep zera o estoque no próximo avanço do relógio).
-  const mundoVitrine = mundoAgoraCampanha(campaignId);
   res.json({
     lojas: lista.map((l) => {
       const gestoresLoja = gestores.filter((g) => g.shopId === l.id);
@@ -204,13 +207,88 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
         ...l,
         podeGerenciar,
         ...(ehMestre ? { gestores: gestoresLoja.map((g) => ({ id: g.id, membershipId: g.membershipId, role: g.role })) } : {}),
-        ofertas: ofertas
-          .filter((o) => o.shopId === l.id && (o.isActive || podeGerenciar)
-            && (podeGerenciar || !ofertaVencidaEmMundo(o.data, mundoVitrine)))
-          .map((o) => ({ ...o, emEstoque: o.stockQty === null || o.stockQty > 0,
-            expirada: ofertaVencidaEmMundo(o.data, mundoVitrine) })),
+        ofertas: [],
       };
     }),
+  });
+});
+
+/** Vitrine/gestão sob demanda: filtra e pagina no SQLite antes de transferir. */
+comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const campaignId = req.params.campaignId as string;
+  const shopId = req.params.shopId as string;
+  const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
+  if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
+  const acesso = await acessoPersonagemId(req, campaignId, personagemId, { permitirEspectador: true });
+  if ("erro" in acesso) { responderAcesso(res, acesso); return; }
+  const gate = await gateInternet(acesso.personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
+  const [loja] = await db.select({ id: shops.id }).from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
+
+  const [vinculo] = await db.select({ id: shopManagers.id }).from(shopManagers)
+    .where(and(
+      eq(shopManagers.shopId, shopId),
+      eq(shopManagers.campaignId, campaignId),
+      eq(shopManagers.membershipId, acesso.membership.id),
+    )).limit(1);
+  const podeGerenciar = acesso.membership.role === "mestre" || !!vinculo;
+  const incluirInativas = req.query.incluirInativas === "1" && podeGerenciar;
+  const limite = inteiroQuery(req.query.limite, 20, 50);
+  const offset = inteiroQuery(req.query.offset, 0, 100000);
+  if (limite === null || limite < 1 || offset === null) {
+    res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const mundo = mundoAgoraCampanha(campaignId);
+  const filtros = [
+    eq(shopOffers.campaignId, campaignId),
+    eq(shopOffers.shopId, shopId),
+    ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
+    ...(!podeGerenciar ? [
+      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
+    ] : []),
+  ];
+  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  if (categoria === "__sem_categoria__") {
+    filtros.push(or(isNull(shopOffers.category), eq(shopOffers.category, ""))!);
+  } else if (categoria) {
+    filtros.push(eq(shopOffers.category, categoria));
+  }
+  const where = and(...filtros);
+  const [contagem] = await db.select({ total: sql<number>`count(*)` })
+    .from(shopOffers).where(where).all();
+  const ofertas = await db.select().from(shopOffers).where(where)
+    .orderBy(desc(shopOffers.createdAt), desc(shopOffers.id))
+    .limit(limite).offset(offset).all();
+
+  const filtrosCategorias = [
+    eq(shopOffers.campaignId, campaignId),
+    eq(shopOffers.shopId, shopId),
+    ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
+    ...(!podeGerenciar ? [
+      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
+    ] : []),
+  ];
+  const categorias = await db.select({ categoria: shopOffers.category }).from(shopOffers)
+    .where(and(...filtrosCategorias)).groupBy(shopOffers.category).all();
+
+  res.json({
+    ofertas: ofertas.map((o) => ({
+      ...o,
+      emEstoque: o.stockQty === null || o.stockQty > 0,
+      expirada: ofertaVencidaEmMundo(o.data, mundo),
+    })),
+    categorias: categorias.map((c) => c.categoria?.trim()).filter((c): c is string => !!c),
+    paginacao: {
+      total: contagem?.total ?? 0,
+      limite,
+      offset,
+      temMais: offset + ofertas.length < (contagem?.total ?? 0),
+    },
   });
 });
 
