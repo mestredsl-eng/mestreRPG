@@ -203,19 +203,25 @@ comercioLojasRouter.get("/lojas", requirePapel("mestre", "jogador", "espectador"
 
   // A entrada na Internet consulta somente lojas e permissões. Nenhuma
   // leitura/agregação de shop_offers ocorre até a vitrine ser aberta.
+  const ehMestre = acesso.membership.role === "mestre";
   const [lista, contagem] = await Promise.all([
     db.select().from(shops).where(eq(shops.campaignId, campaignId))
       .orderBy(asc(shops.name), asc(shops.id)).limit(limite).offset(offset),
     db.select({ total: sql<number>`count(*)` }).from(shops).where(eq(shops.campaignId, campaignId)),
   ]);
-  // Só carrega gestores das lojas desta página. A consulta permanece limitada
-  // pelo tamanho máximo da página, não pelo volume total da campanha.
+  // A consulta de gestores fica restrita à página atual. Jogadores consultam
+  // somente seus próprios vínculos; apenas o mestre recebe os gestores da página.
   const gestores = lista.length === 0 ? [] : await db.select().from(shopManagers)
-    .where(and(
-      eq(shopManagers.campaignId, campaignId),
-      inArray(shopManagers.shopId, lista.map((loja) => loja.id)),
-    )).all();
-  const ehMestre = acesso.membership.role === "mestre";
+    .where(ehMestre
+      ? and(
+        eq(shopManagers.campaignId, campaignId),
+        inArray(shopManagers.shopId, lista.map((loja) => loja.id)),
+      )
+      : and(
+        eq(shopManagers.campaignId, campaignId),
+        inArray(shopManagers.shopId, lista.map((loja) => loja.id)),
+        eq(shopManagers.membershipId, acesso.membership.id),
+      )).all();
   const total = contagem?.[0]?.total ?? 0;
   res.json({
     lojas: lista.map((l) => {
