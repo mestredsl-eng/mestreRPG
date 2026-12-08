@@ -29,6 +29,7 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     campanha: "Campanha Lotes UI",
     jogadores: { j1: "lotes_jogador1" },
+    fichaDigital: true,
   });
   const { campId, cookieMestre, jogadores } = c;
   ok("cenário criado", !!cookieMestre && !!campId && !!jogadores.j1);

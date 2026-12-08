@@ -32,7 +32,7 @@ import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "./ficha.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras, type ElementoRegra, type RegrasCampanha } from "./regras.js";
 import { dadosCelularCanonicoNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
-import { perfilConhecido } from "./npc-perfis.js";
+import { perfilConhecido, type PerfilNpc } from "./npc-perfis.js";
 import { resolverEquipamentoProfissao } from "./npc-profissao-equipamento.js";
 import type { Tx } from "./titularidade.js";
 import { pontoFalha } from "./io.js";
@@ -127,6 +127,32 @@ function rngDe(seed: string, indice: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Tentativas de geração por item: algumas seeds produzem combinações
+ *  de campos que o pipeline canônico rejeita (ex.: pacote digital +
+ *  perfil cidadao — regressão detectada pelo GerExec em
+ *  teste-mundo-vivo). Retry usa streams derivadas DETERMINÍSTICAS
+ *  (`seed:fN`) — estável por (seed,indice,tentativa), idempotente em
+ *  replay/restore, zero RNG externo. Nome/índice/chave do item não
+ *  mudam: só o conteúdo da ficha tenta outro sorteio. */
+const FICHA_TENTATIVAS = 4;
+
+function gerarFichaNpcComRetry(
+  estrutura: EstruturaFicha,
+  regras: RegrasCampanha | null,
+  seed: string,
+  indice: number,
+  seloAutor: { id: string; nome: string | null },
+  perfil: PerfilNpc | null,
+  ctx?: { nome?: string; recebePacoteDigital?: boolean },
+): Record<string, unknown> | null {
+  for (let tent = 0; tent < FICHA_TENTATIVAS; tent++) {
+    const rng = tent === 0 ? rngDe(seed, indice) : rngDe(`${seed}:f${tent}`, indice);
+    const dados = gerarFichaNpc(estrutura, regras, rng, seloAutor, perfil, ctx);
+    if (dados) return dados;
+  }
+  return null;
 }
 
 interface PatrimonioProfissionalNpc {
@@ -433,10 +459,11 @@ export async function criarLote(cid: string, userId: string, input: CriarLoteInp
   // bloco; ruleset trocado no meio do lote → lote 'falhou' (TG §1)
   const regrasFingerprint = impressaoDigitalRegras(regras);
   const indicesPacoteDigitalPreview = pacoteDigitalNpcIndices(seed, input.quantidade);
-  const dryRun = gerarFichaNpc(
+  const dryRun = gerarFichaNpcComRetry(
     estrutura,
     regras,
-    rngDe(seed, 0),
+    seed,
+    0,
     { id: userId, nome: null },
     perfilCat,
     {
@@ -642,10 +669,11 @@ export async function commitarLote(
           const territorioId = escopoTerr.length ? escopoTerr[item.indice % escopoTerr.length]! : null;
           const nome = nomeGerado(lote.seed, item.indice);
           const recebePacoteDigital = indicesPacoteDigital.has(item.indice);
-          const dados = gerarFichaNpc(
+          const dados = gerarFichaNpcComRetry(
             estrutura,
             regrasTx,
-            rngDe(lote.seed, item.indice),
+            lote.seed,
+            item.indice,
             seloAutor,
             perfilCat,
             { nome, recebePacoteDigital },

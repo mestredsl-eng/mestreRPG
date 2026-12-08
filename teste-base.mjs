@@ -247,6 +247,17 @@ export async function criarCenario(base, banco, opts = {}) {
       secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [{ id: "for", label: "FOR", tipo: "inteiro", semantico: "atributo" }] }],
       pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
     };
+    // opts.fichaDigital: estende a ficha mínima com campo
+    // conhecimento/selecao_nivel + rule_definition 'computador' —
+    // pré-requisito do pacote digital de NPC (#527/#528), que falha
+    // deterministicamente sem eles. Opt-in: quem não cria lotes NPC
+    // segue com a ficha mínima.
+    if (opts.fichaDigital) {
+      estrutura.secoes[0].campos.push({
+        id: "conhecimento", label: "Conhecimentos", tipo: "selecao_nivel",
+        semantico: "conhecimento", regraKind: "conhecimento",
+      });
+    }
     const tplId = crypto.randomUUID(), verId = crypto.randomUUID();
     db.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,1,?,?)")
       .run(tplId, campId, "Ficha Teste", null, adminId, agora, agora);
@@ -254,6 +265,10 @@ export async function criarCenario(base, banco, opts = {}) {
       .run(verId, tplId, JSON.stringify(estrutura), agora, agora);
     db.prepare("update sheet_templates set current_version_id=? where id=?").run(verId, tplId);
     templateVersionId = verId;
+    if (opts.fichaDigital) {
+      db.prepare("insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), rs.id, "conhecimento", "computador", "Computador", "Tecnologia e computação", null, JSON.stringify({ disponivel: true }), agora, agora);
+    }
   }
 
   const novoPersonagem = (membershipId, nome, dataExtra = {}) => {

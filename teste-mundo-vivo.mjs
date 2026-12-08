@@ -29,7 +29,7 @@ try {
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
   await esperarSaudavel(BASE, proc);
 
-  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mv_j1", j2: "mv_j2" } });
+  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mv_j1", j2: "mv_j2" }, fichaDigital: true });
   const CID = c.campId, M = c.cookieMestre;
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${CID}${p}`, o);
   const statusCamp = async (s) => (await req(BASE, "PATCH", `/campaigns/${CID}`, { cookie: M, body: { status: s } })).status;
