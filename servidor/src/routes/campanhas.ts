@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull } from "drizzle-or
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
@@ -31,6 +31,7 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
+import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 
 const db = getDb();
 export const campanhasRouter = Router();
@@ -237,6 +238,46 @@ campanhasRouter.get("/:campaignId/relogio", requirePapel("mestre"), async (req, 
     };
   });
   res.json(r);
+});
+
+// N-MAPA-2 (#522, contrato TG 7518184928): mapa por personagem —
+// projeção de alcance perceptível do PRÓPRIO personagem do caller
+// (jogador) ou visão administrativa do Mestre (?visao=mestre).
+// Sem gate de Internet (mapa não é serviço digital); acesso =
+// personagem ativo pertencente ao membership do caller, ou qualquer
+// personagem da campanha para o mestre. especiesConhecidas vazio
+// para jogador — espécie nunca auto-revelada (regra #543).
+// Inclui `fase` temporal do mundo na mesma tx (projeção fresca,
+// sem cache). Proibido: união de visões, needs/dinheiro/segredos.
+campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
+  const cid = req.params.campaignId;
+  const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
+  if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
+  const membership = await getMembership(cid, req.usuario!.id);
+  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
+  const ehMestre = membership.role === "mestre";
+  const [p] = await db.select().from(characters)
+    .where(and(eq(characters.id, personagemId), eq(characters.campaignId, cid))).limit(1);
+  if (!p) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
+  if (p.status === "arquivado") { res.status(409).json({ erro: "personagem_arquivado" }); return; }
+  if (!ehMestre) {
+    const [membroDono] = await db.select().from(memberships)
+      .where(eq(memberships.id, p.membershipId)).limit(1);
+    if (membroDono?.userId !== req.usuario!.id) { res.status(403).json({ erro: "Sem acesso" }); return; }
+  }
+  const visaoMestre = req.query.visao === "mestre";
+  if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
+  const saida = db.transaction((tx) => {
+    const proj = entidadesVisiveisNaTx(tx, {
+      campaignId: cid,
+      characterId: personagemId,
+      opcoes: visaoMestre ? { visaoMestre: true } : {},
+    });
+    if (!proj) return null;
+    return { ...proj, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
+  });
+  if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
+  res.json(saida);
 });
 
 // Avanço manual do tempo de mundo (contrato §4): ação deliberada e
