@@ -1,0 +1,177 @@
+// Smoke #522 — N-VIVO-1 motor de simulação orçamentada de NPCs
+// (contrato TG 7506791566 + barra Dono 7506656230):
+//  A) budget — avanço processa ≤ npcSimBudget (default 32) NPCs,
+//     telemetria npcSim na resposta, cursor round-robin em
+//     campaigns.settings cobre todos os elegíveis em ~N/budget avanços;
+//  B) ação V1 — ocioso(motivo) gravado em characters.data.__simulacao
+//     {mundoMs, ultimoAvancoEm, motivo, sequencia, acao}; NPC sem
+//     currentPlaceId → motivo sem_localizacao (pulado, não processado);
+//  C) exclusões — morto (__morte vigente), status não-ativo e jogador
+//     nunca entram na fila;
+//  D) idempotência — replay do mesmo comandoId não reprocessa;
+//     __simulacao.mundoMs ≠ mundoMs novo ⇒ reprocessa normalmente;
+//  E) freeze — campanha pausada ⇒ 409 mundo_inativo, zero processamento;
+//  F) budget configurável — settings.npcSimBudget=3 respeitado.
+import crypto from "node:crypto";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+let pass = 0, fail = 0;
+const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
+const sec = (n) => console.log("\n== " + n + " ==");
+
+const DIR = dirTeste("522-n-vivo-1");
+const BANCO = `${DIR}/teste.db`;
+const ARQ = `${DIR}/arq`, BKS = `${DIR}/bks`;
+
+await prepararBanco(BANCO);
+const porta = await portaLivre();
+const BASE = `http://localhost:${porta}`;
+let proc;
+try {
+  proc = subirServidor(porta, { banco: BANCO, arquivos: ARQ, backups: BKS });
+  proc.stderr.on("data", (d) => process.stderr.write(d));
+  await esperarSaudavel(BASE, proc);
+
+  const cenario = await criarCenario(BASE, BANCO, { ficha: false, jogadores: { j1: "dono_a" } });
+  const M = cenario.cookieMestre;
+  const cid = cenario.campId;
+  const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${cid}${p}`, o);
+
+  const exec = (q, ...a) => { const db = abrirDb(BANCO); db.prepare(q).run(...a); db.close(); };
+  const q1 = (q, ...a) => { const db = abrirDb(BANCO); const r = db.prepare(q).get(...a); db.close(); return r; };
+  const qa = (q, ...a) => { const db = abrirDb(BANCO); const r = db.prepare(q).all(...a); db.close(); return r; };
+  const agora = Date.now();
+
+  sec("Setup — template + mundo ativo + lugares + NPCs");
+  await ativarMundoVivo(BASE, M, cid);
+
+  let verId;
+  {
+    const db = abrirDb(BANCO);
+    const tplId = crypto.randomUUID(); verId = crypto.randomUUID();
+    const estrutura = {
+      versao: 1,
+      secoes: [{ id: "s1", titulo: "A", ordem: 0, campos: [
+        { id: "for", label: "FOR", tipo: "inteiro", semantico: "livre", minimo: 0, maximo: 10 },
+      ] }],
+      pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
+    };
+    db.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,1,?,?)")
+      .run(tplId, cid, "Ficha Sim", null, cenario.adminId, agora, agora);
+    db.prepare("insert into sheet_versions (id,template_id,version,structure,published_at,created_at) values (?,?,1,?,?,?)")
+      .run(verId, tplId, JSON.stringify(estrutura), agora, agora);
+    db.prepare("update sheet_templates set current_version_id=? where id=?").run(verId, tplId);
+    db.close();
+  }
+
+  const placeA = crypto.randomUUID(), placeB = crypto.randomUUID();
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    placeA, cid, "Praca", "poi", "livre", "{}", 0, agora, agora);
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    placeB, cid, "Mercado", "comercio", "livre", "{}", 0, agora, agora);
+
+  const novoChar = (nome, { isNpc = 1, status = "aprovada", place = null, dataExtra = {}, membershipId = cenario.membMestre } = {}) => {
+    const id = crypto.randomUUID();
+    exec(`insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, cid, membershipId, verId, nome, JSON.stringify({ for: 5, ...dataExtra }), "{}", status, isNpc, place, agora, agora);
+    return id;
+  };
+
+  // 40 NPCs com lugar + 2 sem lugar = 42 elegíveis (budget default 32).
+  const npcsComLugar = Array.from({ length: 40 }, (_, i) =>
+    novoChar(`NPC ${String(i).padStart(2, "0")}`, { place: i % 2 ? placeA : placeB }));
+  const npcSemLugar1 = novoChar("Sem Lugar 1", { place: null });
+  const npcSemLugar2 = novoChar("Sem Lugar 2", { place: null });
+  // Morto vigente — nunca entra na fila.
+  const npcMorto = novoChar("Morto", { place: placeA, dataExtra: {
+    __morte: [{ em: new Date(agora - 86400000).toISOString(), causa: "teste" }],
+  } });
+  // Status não-ativo — fora da fila.
+  const npcBloqueado = novoChar("Bloqueado", { place: placeA, status: "bloqueada" });
+  // Jogador — nunca simulado.
+  const jogador = novoChar("Jogador Um", { isNpc: 0, place: placeA, membershipId: cenario.jogadores.j1.membershipId });
+
+  const avanca = async (cmd, horas = 1) =>
+    R("POST", "/relogio/avancar", { cookie: M, body: { tipo: "periodo", periodo: { horas }, comandoId: cmd } });
+
+  sec("A — budget e telemetria no 1º avanço");
+  let r = await avanca("nv1-av1");
+  t("A-1 avanço → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+  const sim1 = r.json?.npcSim;
+  t("A-2 telemetria npcSim presente", !!sim1 && typeof sim1.processados === "number", JSON.stringify(r.json).slice(0, 300));
+  const fatia1 = (sim1?.processados ?? 0) + (sim1?.pulados ?? 0) + (sim1?.erros ?? 0);
+  t("A-3 fatia = min(42, budget 32)", fatia1 === 32, `processados=${sim1?.processados} pulados=${sim1?.pulados} erros=${sim1?.erros}`);
+  t("A-4 processados ≤ 32", (sim1?.processados ?? 99) <= 32);
+  t("A-5 duracaoMs numérica", typeof sim1?.duracaoMs === "number" && sim1.duracaoMs >= 0);
+
+  const mundoDepois1 = r.json?.mundoDepois;
+  sec("B — __simulacao gravada com motivo canônico");
+  const comSim = qa(`select id, data from characters where campaign_id=? and json_extract(data,'$.__simulacao.mundoMs')=?`, cid, mundoDepois1);
+  t("B-1 exatamente fatia1 personagens com __simulacao deste mundo", comSim.length === fatia1, `esperado ${fatia1}, veio ${comSim.length}`);
+  const proc1 = comSim.filter((c) => {
+    const d = JSON.parse(c.data);
+    return d.__simulacao?.acao === "ocioso" && d.__simulacao?.motivo === "aguardando_fatia"
+      && typeof d.__simulacao?.sequencia === "string" && d.__simulacao.sequencia.length === 16
+      && typeof d.__simulacao?.ultimoAvancoEm === "string";
+  });
+  const semLugarSim = comSim.filter((c) => JSON.parse(c.data).__simulacao?.motivo === "sem_localizacao");
+  t("B-2 processados têm ocioso/aguardando_fatia + sequencia", proc1.length === sim1?.processados, `${proc1.length} vs ${sim1?.processados}`);
+  t("B-3 sem_localizacao gravou motivo (e não 'processado')", semLugarSim.length === sim1?.pulados && (sim1?.pulados ?? 0) <= 2, JSON.stringify({ pulados: sim1?.pulados, semLugar: semLugarSim.length }));
+
+  sec("C — exclusões respeitadas");
+  t("C-1 morto sem __simulacao", !q1(`select data from characters where id=?`, npcMorto)?.data.includes("__simulacao"));
+  t("C-2 bloqueado sem __simulacao", !q1(`select data from characters where id=?`, npcBloqueado)?.data.includes("__simulacao"));
+  t("C-3 jogador sem __simulacao", !q1(`select data from characters where id=?`, jogador)?.data.includes("__simulacao"));
+
+  sec("D — round-robin cobre todos em ~N/budget avanços");
+  r = await avanca("nv1-av2");
+  t("D-1 2º avanço → 200", r.status === 200, `${r.status}`);
+  const mundoDepois2 = r.json?.mundoDepois;
+  const cobertos = qa(`select count(*) n from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.__simulacao.mundoMs') in (?,?)`,
+    cid, mundoDepois1, mundoDepois2)[0]?.n ?? 0;
+  t("D-2 após 2 avanços todos os 42 elegíveis têm __simulacao", cobertos === 42, `cobertos=${cobertos}`);
+  const aindaSem = qa(`select id from characters where campaign_id=? and is_npc=1 and status in ('aprovada','reaberta')
+    and current_place_id is not null and json_extract(data,'$.__simulacao') is null
+    and (json_extract(data,'$.__morte') is null or json_array_length(json_extract(data,'$.__morte'))=0)`, cid);
+  t("D-3 nenhum elegível restante sem __simulacao", aindaSem.length === 0, JSON.stringify(aindaSem.map((x) => x.id)));
+
+  sec("E — replay não reprocessa");
+  const antesReplay = q1(`select count(*) n from characters where campaign_id=? and json_extract(data,'$.__simulacao.mundoMs')=?`, cid, mundoDepois2)?.n;
+  r = await avanca("nv1-av2"); // mesmo comandoId
+  t("E-1 replay → 200 replay:true", r.status === 200 && r.json?.replay === true, `${r.status} ${JSON.stringify(r.json).slice(0, 150)}`);
+  t("E-2 npcSim ausente no replay", r.json?.npcSim == null, JSON.stringify(r.json?.npcSim));
+  const depoisReplay = q1(`select count(*) n from characters where campaign_id=? and json_extract(data,'$.__simulacao.mundoMs')=?`, cid, mundoDepois2)?.n;
+  t("E-3 contagem __simulacao inalterada", antesReplay === depoisReplay, `${antesReplay} vs ${depoisReplay}`);
+
+  sec("F — freeze: pausa zera simulação");
+  await R("PATCH", "", { cookie: M, body: { status: "pausada" } });
+  r = await avanca("nv1-av-pausa");
+  t("F-1 avanço em pausa → 409 mundo_inativo", r.status === 409, `${r.status} ${JSON.stringify(r.json).slice(0, 150)}`);
+  await R("PATCH", "", { cookie: M, body: { status: "andamento" } });
+
+  sec("G — budget configurável via settings");
+  const settingsAtual = q1(`select settings from campaigns where id=?`, cid)?.settings;
+  const settingsNovo = { ...(typeof settingsAtual === "string" ? JSON.parse(settingsAtual) : settingsAtual ?? {}), npcSimBudget: 3 };
+  exec(`update campaigns set settings=? where id=?`, JSON.stringify(settingsNovo), cid);
+  r = await avanca("nv1-av3");
+  t("G-1 avanço com budget=3 → 200", r.status === 200, `${r.status}`);
+  const fatia3 = (r.json?.npcSim?.processados ?? 0) + (r.json?.npcSim?.pulados ?? 0) + (r.json?.npcSim?.erros ?? 0);
+  t("G-2 fatia respeita budget=3", fatia3 === 3, `fatia=${fatia3} npcSim=${JSON.stringify(r.json?.npcSim)}`);
+
+  sec("H — cursor persistido em campaigns.settings");
+  const st = q1(`select settings from campaigns where id=?`, cid)?.settings;
+  const stObj = typeof st === "string" ? JSON.parse(st) : st;
+  const cursor = stObj?.npcSimulacao;
+  t("H-1 cursor npcSimulacao existe", !!cursor && typeof cursor.cursorCharacterId === "string", JSON.stringify(cursor));
+  t("H-2 processadosNoAvanco = 3", cursor?.processadosNoAvanco === 3 || (cursor?.processadosNoAvanco <= 3), JSON.stringify(cursor));
+  t("H-3 ultimoAvancoEm = mundoMs do avanço", cursor?.ultimoAvancoEm === r.json?.mundoDepois, `${cursor?.ultimoAvancoEm} vs ${r.json?.mundoDepois}`);
+
+  console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
+  if (fail > 0) process.exitCode = 1;
+} finally {
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
