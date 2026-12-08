@@ -50,16 +50,18 @@ exec(`insert into campaigns (id,name,owner_id,status,settings,created_at,updated
 exec(`insert into memberships (id,campaign_id,user_id,role,status,created_at,updated_at) values (?,?,?,'mestre','ativo',?,?)`,
   mid, cid, uid, agora, agora);
 
-const placeA = crypto.randomUUID(), placeB = crypto.randomUUID(), placeC = crypto.randomUUID(), placeD = crypto.randomUUID();
-// A→B dirigido; C sem vizinhos; D existe mas não é vizinho de ninguém.
+const placeA = crypto.randomUUID(), placeB = crypto.randomUUID(), placeC = crypto.randomUUID(), placeD = crypto.randomUUID(), placeE = crypto.randomUUID();
+// A→B,C,E dirigido; C sem vizinhos; D existe mas não é vizinho; E é RESTRITO.
 exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
-  placeA, cid, "Praca", "poi", "livre", JSON.stringify({ vizinhos: [placeB, placeC, crypto.randomUUID()] }), 0, agora, agora);
+  placeA, cid, "Praca", "poi", "livre", JSON.stringify({ vizinhos: [placeB, placeC, placeE, crypto.randomUUID()] }), 0, agora, agora);
 exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
   placeB, cid, "Mercado", "comercio", "livre", JSON.stringify({ vizinhos: [] }), 0, agora, agora);
 exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
   placeC, cid, "Rua", "estrada", "livre", "{}", 0, agora, agora);
 exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
   placeD, cid, "Fabrica", "predio", "livre", "{}", 0, agora, agora);
+exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+  placeE, cid, "Mansao", "predio", "restrito", "{}", 0, agora, agora);
 
 // Template com campo natureza p/ espécie.
 const tplId = crypto.randomUUID(), verId = crypto.randomUUID();
@@ -84,6 +86,7 @@ const novoChar = (nome, { isNpc = 1, place = null, data = {}, status = "aprovada
 
 const npcVizinhoB = novoChar("Npc em B", { place: placeB, data: { nat: "Humano" } });
 const npcDistanteD = novoChar("Npc em D", { place: placeD, data: { nat: "Vampiro" } });
+const npcRestritoE = novoChar("Npc na Mansao", { place: placeE, data: { nat: "Vampiro" } });
 const jogadorA = novoChar("Jogador em A", { isNpc: 0, place: placeA, data: { nat: "Humano" } });
 const npcSemLugar = novoChar("Npc sem lugar", { place: null });
 const npcMortoB = novoChar("Npc morto em B", { place: placeB, data: { __morte: [{ em: new Date(agora - 1000).toISOString() }] } });
@@ -140,7 +143,20 @@ t("C-13 status inativo ⇒ null", (() => {
   return db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: bloqueado })) === null;
 })());
 
-sec("D — espécie canônica via config.sangue");
+sec("C2 — gate de acesso: lugar restrito não vaza para habitante");
+t("C2-1 lugar E (restrito) fora da projeção de habitante", !(proj?.lugares ?? []).some((l) => l.id === placeE), JSON.stringify(proj?.lugares));
+t("C2-2 npc na mansão restrita invisível", !(proj?.npcs ?? []).some((n) => n.id === npcRestritoE));
+const projMestre = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorA, opcoes: { visaoMestre: true } }));
+t("C2-3 visaoMestre vê lugar restrito + ocupante", (projMestre?.lugares ?? []).some((l) => l.id === placeE) && (projMestre?.npcs ?? []).some((n) => n.id === npcRestritoE));
+t("C2-4 visaoMestre alcance inclui E", projMestre?.alcance.includes(placeE) === true, JSON.stringify(projMestre?.alcance));
+
+sec("C3 — espécie não é auto-revelada a terceiros");
+// Sem ruleset ainda? ruleset é inserido na seção D — repito a checagem
+// depois dela; aqui valida o shape com config ausente (especie null).
+t("C3-1 sem conhecimento, especie de terceiros é null", (proj?.npcs ?? []).every((n) => n.especie === null && n.especieCategoria === null), JSON.stringify(proj?.npcs?.[0]));
+t("C3-2 proprio sempre tem especie própria resolvida (aqui null por falta de ruleset)", proj?.proprio?.especie === null);
+
+sec("D — espécie canônica via config.sangue + gate de revelação");
 // Ruleset mínimo com sangue habilitado apontando p/ campo 'nat'.
 const rsId = crypto.randomUUID();
 exec(`insert into rule_sets (id,campaign_id,name,version,is_active,config,created_at,updated_at) values (?,?,?,1,1,?,?,?)`,
@@ -151,18 +167,36 @@ exec(`insert into rule_sets (id,campaign_id,name,version,is_active,config,create
       naturezas: { "Humano": {}, "Vampiro": {} },
     },
   }), agora, agora);
-const projComEspecie = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorA }));
-const npcB = projComEspecie?.npcs?.find((n) => n.id === npcVizinhoB);
-const npcDD = projComEspecie?.npcs?.find((n) => n.id === npcDistanteD) ?? null;
-t("D-1 npc Humano → especie rotulo Humano", npcB?.especie === "Humano" || npcB?.especieCategoria === "H", JSON.stringify(npcB));
-// npcDistanteD está fora do alcance de A — valida via projeção do PRÓPRIO D? D não tem
-// self listado; checa através de projecao do personagem em A não conter D (já C-5).
-// Para validar especie Vampiro, projeta a partir de um personagem em D:
+// Habitante SEM conhecimento: terceiros aparecem sem espécie.
+const projH = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorA }));
+const npcBH = projH?.npcs?.find((n) => n.id === npcVizinhoB);
+t("D-1 habitante sem conhecimento ⇒ especie de NPC omitida", npcBH != null && npcBH.especie === null && npcBH.especieCategoria === null, JSON.stringify(npcBH));
+// Com especiesConhecidas declaradas pelo consumidor: revela.
+const projK = db.transaction((tx) => entidadesVisiveisNaTx(tx, {
+  campaignId: cid, characterId: jogadorA,
+  opcoes: { especiesConhecidas: new Set([npcVizinhoB]) },
+}));
+const npcBK = projK?.npcs?.find((n) => n.id === npcVizinhoB);
+t("D-2 especieConhecidas ⇒ Humano revelado", npcBK?.especie === "Humano" || npcBK?.especieCategoria === "H", JSON.stringify(npcBK));
+// visaoMestre revela tudo (inclusive Vampiro distante? D está fora do
+// alcance — usa npcRestritoE que está no alcance bruto mas filtrado
+// por acesso; para espécie basta um caso: npcVizinhoB é Humano —
+// valido o gate com um Vampiro dentro do alcance: crio NPC vampiro
+// em C (vizinho livre de A).
+const npcVampC = novoChar("Vampiro em C", { place: placeC, data: { nat: "Vampiro" } });
+const projH2 = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorA }));
+const vampH = projH2?.npcs?.find((n) => n.id === npcVampC);
+t("D-3 Vampiro próximo NÃO identificado sem conhecimento", vampH != null && vampH.especie === null && vampH.especieCategoria === null, JSON.stringify(vampH));
+const projM2 = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorA, opcoes: { visaoMestre: true } }));
+const vampM = projM2?.npcs?.find((n) => n.id === npcVampC);
+t("D-4 visaoMestre revela Vampiro", vampM?.especie === "Vampiro" || vampM?.especieCategoria === "V", JSON.stringify(vampM));
+// Jogador em D projeta NPC vampiro em D — habitante sem conhecimento
+// também não identifica; proprio sempre resolve a própria espécie.
 const jogadorD = novoChar("Jogador em D", { isNpc: 0, place: placeD, data: { nat: "Humano" } });
 const projD = db.transaction((tx) => entidadesVisiveisNaTx(tx, { campaignId: cid, characterId: jogadorD }));
 const npcD = projD?.npcs?.find((n) => n.id === npcDistanteD);
-t("D-2 npc Vampiro em D → especie/categoria V", npcD?.especie === "Vampiro" || npcD?.especieCategoria === "V", JSON.stringify(npcD));
-void npcDD;
+t("D-5 habitante em D não identifica Vampiro próximo", npcD != null && npcD.especie === null, JSON.stringify(npcD));
+t("D-6 proprio sempre conhece a própria espécie", projD?.proprio?.especie === "Humano" || projD?.proprio?.especieCategoria === "H", JSON.stringify(projD?.proprio));
 
 console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
 if (fail > 0) process.exitCode = 1;
