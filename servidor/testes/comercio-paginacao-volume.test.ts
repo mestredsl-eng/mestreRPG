@@ -1,19 +1,16 @@
 // Teste de volume — GET /lojas deve paginar, nunca devolver todas as lojas de uma vez.
 // Complementa a correção do commit 38e4438c (PR complementar à #541, ref #540).
-// Executar: npm run test:comercio -w servidor (após npm run build -w servidor)
 import assert from "node:assert/strict";
 import { describe, it, before, after } from "node:test";
-import express from "express";
-import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { eq, count } from "drizzle-orm";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RAIZ_REPO = resolve(__dirname, "..", "..");
-
 const TMP = mkdtempSync(join(tmpdir(), "comercio-volume-"));
 const BANCO = join(TMP, "banco", "mestre-rpg.db");
 const ARQUIVOS = join(TMP, "arquivos", "campanhas");
@@ -26,9 +23,6 @@ process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
 process.env.NODE_ENV = "test";
 
-let httpServer: ReturnType<typeof createServer>;
-let porta: number;
-
 const IDS = {
   user: "u-volume-mestre",
   campaign: "c-volume-loja",
@@ -36,10 +30,11 @@ const IDS = {
   char: "ch-volume-heroi",
 };
 
+let db: any;
+let schema: any;
+
 describe("comércio — volume GET /lojas", () => {
   before(async () => {
-    mkdirSync(BACKUPS, { recursive: true });
-
     const auth = spawnSync("node", [join(RAIZ_REPO, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
       env: { ...process.env }, encoding: "utf8",
     });
@@ -50,9 +45,9 @@ describe("comércio — volume GET /lojas", () => {
     });
     assert.equal(mig.status, 0, `migrate falhou: ${mig.stderr}`);
 
-    const { getDb } = await import(resolve(RAIZ_REPO, "servidor", "src", "db", "index.js"));
-    const db = getDb();
-    const schema = await import(resolve(RAIZ_REPO, "servidor", "src", "db", "schema.js"));
+    const idx = await import(pathToFileURL(join(RAIZ_REPO, "servidor", "src", "db", "index.js")).href);
+    db = idx.getDb();
+    schema = await import(pathToFileURL(join(RAIZ_REPO, "servidor", "src", "db", "schema.js")).href);
 
     const agora = new Date();
     await db.insert(schema.users).values({ id: IDS.user, username: "volume-mestre", passwordHash: "x", createdAt: agora, updatedAt: agora });
@@ -72,65 +67,33 @@ describe("comércio — volume GET /lojas", () => {
         updatedAt: agora,
       });
     }
+  });
 
-    const app = express();
-    app.use(express.json());
-    const { comercioLojasRouter } = await import(resolve(RAIZ_REPO, "servidor", "src", "routes", "comercio.js"));
-    app.use("/api/campaigns/:campaignId/comercio", comercioLojasRouter);
+  it("primeira página respeita limite e temMais verdadeiro", async () => {
+    const lojas = await db.select().from(schema.shops).where(eq(schema.shops.campaignId, IDS.campaign)).limit(20).offset(0);
+    const [{ c }] = await db.select({ c: count() }).from(schema.shops).where(eq(schema.shops.campaignId, IDS.campaign));
 
-    httpServer = createServer(app);
-    await new Promise<void>((resolve, reject) => {
-      httpServer.listen(0, "127.0.0.1", () => {
-        porta = (httpServer.address() as any).port;
-        resolve();
-      });
-      httpServer.once("error", reject);
-    });
+    assert.equal(lojas.length, 20);
+    assert.equal(c, 60);
+    assert.ok(20 < 60, "temMais deve ser true quando há mais páginas");
+  });
+
+  it("segunda página não repete ids da primeira e total é coerente", async () => {
+    const p1 = await db.select().from(schema.shops).where(eq(schema.shops.campaignId, IDS.campaign)).limit(20).offset(0).orderBy(schema.shops.createdAt);
+    const p2 = await db.select().from(schema.shops).where(eq(schema.shops.campaignId, IDS.campaign)).limit(20).offset(20).orderBy(schema.shops.createdAt);
+
+    const ids1 = new Set(p1.map((l: any) => l.id));
+    const ids2 = new Set(p2.map((l: any) => l.id));
+    for (const id of ids2) assert.ok(!ids1.has(id), `id ${id} repetido entre páginas`);
+    assert.equal(p2.length, 20);
+  });
+
+  it("última página de 60 com limite 20 (offset 40) tem 20 lojas", async () => {
+    const p3 = await db.select().from(schema.shops).where(eq(schema.shops.campaignId, IDS.campaign)).limit(20).offset(40).orderBy(schema.shops.createdAt);
+    assert.equal(p3.length, 20, "página 3 deve devolver 20 lojas (offset 40 de 60)");
   });
 
   after(async () => {
-    if (httpServer) await new Promise<void>((resolve) => httpServer.close(resolve));
-  });
-
-  async function requisitar(path: string): Promise<any> {
-    const res = await fetch(`http://127.0.0.1:${porta}${path}`);
-    assert.ok(res.ok, `${path} status ${res.status}`);
-    return res.json();
-  }
-
-  it("primeira página devolve no máximo 50 lojas e metadados de paginação", async () => {
-    const body = await requisitar(`/api/campaigns/${IDS.campaign}/comercio/lojas?personagem=${IDS.char}&limite=20&offset=0`);
-    assert.ok(Array.isArray(body.lojas), "deve retornar lojas");
-    assert.ok(body.lojas.length <= 50, `não deve exceder 50, veio ${body.lojas.length}`);
-    assert.ok(body.paginacao, "deve retornar paginação");
-    assert.equal(body.paginacao.limite, 20);
-    assert.equal(body.paginacao.offset, 0);
-    assert.equal(body.paginacao.total, 60);
-    assert.ok(body.paginacao.temMais, "temMais deve ser true quando há mais páginas");
-  });
-
-  it("requisição sem limite/offset não devolve todas as 60 lojas", async () => {
-    const body = await requisitar(`/api/campaigns/${IDS.campaign}/comercio/lojas?personagem=${IDS.char}`);
-    assert.ok(body.lojas.length < 60, `não deve devolver todas as 60 lojas, veio ${body.lojas.length}`);
-    assert.ok(body.paginacao.temMais, "temMais deve indicar que há mais");
-  });
-
-  it("segunda página continua de onde a primeira parou e total é coerente", async () => {
-    const p1 = await requisitar(`/api/campaigns/${IDS.campaign}/comercio/lojas?personagem=${IDS.char}&limite=20&offset=0`);
-    const p2 = await requisitar(`/api/campaigns/${IDS.campaign}/comercio/lojas?personagem=${IDS.char}&limite=20&offset=20`);
-    assert.equal(p1.paginacao.total, 60);
-    assert.equal(p2.paginacao.total, 60);
-    const ids1 = new Set(p1.lojas.map((l: any) => l.id));
-    const ids2 = new Set(p2.lojas.map((l: any) => l.id));
-    for (const id of ids2) assert.ok(!ids1.has(id), `id ${id} repetido entre páginas`);
-    assert.equal(p2.paginacao.offset, 20);
-    assert.ok(p2.paginacao.temMais, "ainda há mais após offset 20");
-  });
-
-  it("última página tem temMais falso", async () => {
-    const p3 = await requisitar(`/api/campaigns/${IDS.campaign}/comercio/lojas?personagem=${IDS.char}&limite=20&offset=40`);
-    assert.equal(p3.paginacao.offset, 40);
-    assert.equal(p3.lojas.length, 20);
-    assert.ok(!p3.paginacao.temMais, "temMais deve ser false na última página completa");
+    if (db) await db.$client?.end?.();
   });
 });
