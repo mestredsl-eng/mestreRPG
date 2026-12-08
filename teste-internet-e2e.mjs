@@ -405,6 +405,7 @@ try {
   t("vitrine sem ofertas mantém filtro de categorias visível",
     await filtroLojaVazia.locator('option[value="Armas"]').count() === 1
     && await filtroLojaVazia.locator('option[value="Alimentos"]').count() === 1);
+  await pgJ1.getByText("Nenhuma oferta ativa nesta loja.").waitFor({ timeout: 10000 });
   t("loja vazia informa que não há ofertas", await pgJ1.getByText("Nenhuma oferta ativa nesta loja.").count() === 1);
   await pgJ1.getByRole("button", { name: "Voltar às lojas" }).click();
 
@@ -445,7 +446,7 @@ try {
   await cardLojaE2E.getByRole("button", { name: "Ver vitrine" }).click();
   await page_await(pgJ1, "Relíquia Antiga");
   t("oferta recém-ativada aparece na vitrine", await pgJ1.getByText("Relíquia Antiga").count() > 0);
-  await pgJ1.locator(".cartao", { hasText: "Poção de Cura" }).getByRole("button", { name: "Comprar" }).first().click();
+  await pgJ1.locator(".cartao.cartao-campanha", { hasText: "Poção de Cura" }).getByRole("button", { name: "Comprar" }).click();
   await page_await(pgJ1, "Comprar: Poção de Cura");
   await pgJ1.getByLabel("Conta de pagamento").selectOption(contaJ1Id);
   await pgJ1.getByRole("button", { name: /Finalizar — R\$ 15,00/ }).click();
