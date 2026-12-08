@@ -21,7 +21,7 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { campaigns, characters } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import type { Tx } from "./titularidade.js";
@@ -48,6 +48,9 @@ export interface TelemetriaSimulacaoNpc {
   processados: number;
   pulados: number;
   erros: number;
+  /** Linhas de characters efetivamente LIDAS do SQLite neste avanço
+   *  (keyset LIMIT) — prova do teto de leitura do contrato. */
+  candidatosLidos: number;
   duracaoMs: number;
 }
 
@@ -98,7 +101,22 @@ interface SimulacaoGravada {
   motivo?: unknown;
 }
 
+/** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
+ *  (ou TETO absoluto). O budget limita AÇÕES gravadas; este teto
+ *  limita LEITURAS — auditoria Dono 7507189136: sem varredura O(N)
+ *  por avanço, mesmo com população grande ou muitos mortos. */
+const FATOR_PAGINA_CANDIDATOS = 4;
+const TETO_CANDIDATOS_AVANCO = 512;
+
+interface CandidatoNpc {
+  id: string;
+  data: unknown;
+  currentPlaceId: string | null;
+}
+
 /** Processa uma fatia orçamentada de NPCs ativos no avanço de mundo.
+ *  Seleção keyset no SQLite (`id > pos ORDER BY id LIMIT n`, wrap
+ *  `id <= cursor`) — leitura limitada por página, nunca .all() global.
  *  Retorna telemetria para o caller expor na resposta/auditoria.
  *  Nunca lança por falha individual — erro por NPC é contido e
  *  registrado no cursor (`ultimoErroSimulacao`). */
@@ -106,7 +124,7 @@ export function materializarSimulacaoNpcNaTx(
   tx: Tx, campaignId: string, mundoMs: number,
 ): TelemetriaSimulacaoNpc {
   const inicio = Date.now();
-  const telemetria: TelemetriaSimulacaoNpc = { processados: 0, pulados: 0, erros: 0, duracaoMs: 0 };
+  const telemetria: TelemetriaSimulacaoNpc = { processados: 0, pulados: 0, erros: 0, candidatosLidos: 0, duracaoMs: 0 };
 
   const [campanha] = tx.select({ settings: campaigns.settings })
     .from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).all();
@@ -114,77 +132,97 @@ export function materializarSimulacaoNpcNaTx(
   const settings = objetoOuVazio(campanha.settings);
   const budget = lerNpcSimBudget(settings);
   const cursorAnterior = lerCursorSimulacaoNpc(settings);
+  const cursorId = cursorAnterior.cursorCharacterId;
 
-  // Candidatos: NPCs ativos ordenados por id — dedup de mortos e de
-  // já-processados-no-instante acontece na fatia (barato: dados já
-  // vêm na linha; lote de NPCs é limitado por design).
-  const rows = tx.select({
-    id: characters.id,
-    data: characters.data,
-    currentPlaceId: characters.currentPlaceId,
-  }).from(characters).where(and(
-    eq(characters.campaignId, campaignId),
-    eq(characters.isNpc, true),
-    inArray(characters.status, [...STATUS_SIMULACAO]),
-  )).orderBy(characters.id).all();
-
-  const elegiveis = rows.filter((r) => !morteVigente(dadosPersonagem(r.data)));
-
-  // Round-robin: primeiro id > cursor, wrap-around — cobre todos os
-  // elegíveis em ~ceil(N/budget) avanços sem estado extra.
-  let inicioFatia = 0;
-  if (cursorAnterior.cursorCharacterId) {
-    const idx = elegiveis.findIndex((r) => r.id > cursorAnterior.cursorCharacterId!);
-    inicioFatia = idx === -1 ? 0 : idx;
-  }
-  const rotacionados = elegiveis.slice(inicioFatia).concat(elegiveis.slice(0, inicioFatia));
-  const fatia = rotacionados.slice(0, budget);
+  const acoesRestantes = () => budget - (telemetria.processados + telemetria.pulados + telemetria.erros);
+  const pageSize = Math.min(TETO_CANDIDATOS_AVANCO, Math.max(budget * FATOR_PAGINA_CANDIDATOS, budget));
 
   const sequencia = sequenciaDoAvanco(mundoMs);
   const agoraIso = new Date().toISOString();
   let ultimoErro: string | null = cursorAnterior.ultimoErroSimulacao ?? null;
 
-  for (const p of fatia) {
-    try {
-      const dados = dadosPersonagem(p.data);
-      const simBruta = dados.__simulacao;
-      const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
-        ? simBruta as SimulacaoGravada : null;
-      // Idempotência por instante de mundo: já processado neste
-      // mundoMs ⇒ conta como pulado, não reprocessa.
-      if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
+  // Varredura intercalada: cada página keyset é processada antes da
+  // próxima — o loop para quando o budget de ações enche OU o teto de
+  // leituras estoura, o que vier primeiro. Mortos consomem leitura
+  // (data é necessário p/ morteVigente) mas nunca ação.
+  let apos: string | null = cursorId;   // exclusivo, fase principal
+  let ate: string | null = null;        // inclusivo, só na volta
+  let voltas = 0;                        // 0 = id>cursor..fim; 1 = inicio..cursor
+  let cursorFinal: string | null = cursorId;
 
-      const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
-      const novosDados = {
-        ...dados,
-        __simulacao: {
-          mundoMs,
-          ultimoAvancoEm: agoraIso,
-          motivo,
-          sequencia,
-          acao: "ocioso",
-        },
-      };
-      tx.update(characters)
-        .set({ data: novosDados, updatedAt: new Date() })
-        .where(eq(characters.id, p.id)).run();
-      if (p.currentPlaceId) {
-        telemetria.processados++;
-      } else {
-        telemetria.pulados++;
+  while (acoesRestantes() > 0 && telemetria.candidatosLidos < TETO_CANDIDATOS_AVANCO) {
+    const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
+    const pagina = tx.select({
+      id: characters.id, data: characters.data, currentPlaceId: characters.currentPlaceId,
+    }).from(characters).where(and(
+      eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+      inArray(characters.status, [...STATUS_SIMULACAO]),
+      ...(apos ? [gt(characters.id, apos)] : []),
+      ...(ate ? [lte(characters.id, ate)] : []),
+    )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
+
+    if (pagina.length === 0) {
+      // Fim do espaço: se ainda há cursor e não demos a volta, recomeça
+      // do início até o cursor (cada linha lida no máx. 1×/avanço).
+      if (cursorId && voltas === 0) { voltas = 1; apos = null; ate = cursorId; continue; }
+      break;
+    }
+
+    for (const p of pagina) {
+      // Budget cheio ⇒ para ANTES de marcar o candidato como examinado:
+      // senão o cursor avançaria sobre uma linha nunca avaliada e ela
+      // ficaria permanentemente atrás da fila (furo de cobertura).
+      if (acoesRestantes() <= 0) break;
+      telemetria.candidatosLidos++;
+      apos = p.id;
+      cursorFinal = p.id;
+      try {
+        const dados = dadosPersonagem(p.data);
+        if (morteVigente(dados)) continue; // morto: leitura sim, ação não
+        const simBruta = dados.__simulacao;
+        const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
+          ? simBruta as SimulacaoGravada : null;
+        // Idempotência por instante de mundo: já processado neste
+        // mundoMs ⇒ conta como pulado, não reprocessa.
+        if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
+
+        const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
+        const novosDados = {
+          ...dados,
+          __simulacao: {
+            mundoMs,
+            ultimoAvancoEm: agoraIso,
+            motivo,
+            sequencia,
+            acao: "ocioso",
+          },
+        };
+        tx.update(characters)
+          .set({ data: novosDados, updatedAt: new Date() })
+          .where(eq(characters.id, p.id)).run();
+        if (p.currentPlaceId) {
+          telemetria.processados++;
+        } else {
+          telemetria.pulados++;
+        }
+      } catch (e) {
+        telemetria.erros++;
+        ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }
-    } catch (e) {
-      telemetria.erros++;
-      ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
+    }
+    if (pagina.length < limite) {
+      if (cursorId && voltas === 0) { voltas = 1; apos = null; ate = cursorId; continue; }
+      break;
     }
   }
 
-  // Cursor = último avaliado da fatia (processado, pulado ou erro) —
-  // round-robin cobre TODOS os elegíveis em ~ceil(N/budget) avanços;
-  // se avançasse só em "processados", NPCs sem_localizacao travariam
-  // a cobertura da fila.
+  // Cursor = último candidato EXAMINADO (vivo, morto, pulado ou erro)
+  // — round-robin cobre a fila inteira em ~ceil(N/budget) avanços sem
+  // travar em trechos sem_localizacao/mortos; se a volta já ocorreu,
+  // o ciclo recomeça naturalmente do início na próxima página.
   const cursor: CursorSimulacaoNpc = {
-    cursorCharacterId: fatia.length ? fatia[fatia.length - 1].id : cursorAnterior.cursorCharacterId,
+    cursorCharacterId: cursorFinal,
     processadosNoAvanco: telemetria.processados,
     ultimoAvancoEm: mundoMs,
     ultimoErroSimulacao: ultimoErro,

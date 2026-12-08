@@ -106,6 +106,7 @@ try {
   t("A-3 fatia = min(42, budget 32)", fatia1 === 32, `processados=${sim1?.processados} pulados=${sim1?.pulados} erros=${sim1?.erros}`);
   t("A-4 processados ≤ 32", (sim1?.processados ?? 99) <= 32);
   t("A-5 duracaoMs numérica", typeof sim1?.duracaoMs === "number" && sim1.duracaoMs >= 0);
+  t("A-6 candidatosLidos limitado pela página keyset (≤128)", typeof sim1?.candidatosLidos === "number" && sim1.candidatosLidos <= 128 && sim1.candidatosLidos >= fatia1, `lidos=${sim1?.candidatosLidos}`);
 
   const mundoDepois1 = r.json?.mundoDepois;
   sec("B — __simulacao gravada com motivo canônico");
@@ -168,6 +169,23 @@ try {
   t("H-1 cursor npcSimulacao existe", !!cursor && typeof cursor.cursorCharacterId === "string", JSON.stringify(cursor));
   t("H-2 processadosNoAvanco = 3", cursor?.processadosNoAvanco === 3 || (cursor?.processadosNoAvanco <= 3), JSON.stringify(cursor));
   t("H-3 ultimoAvancoEm = mundoMs do avanço", cursor?.ultimoAvancoEm === r.json?.mundoDepois, `${cursor?.ultimoAvancoEm} vs ${r.json?.mundoDepois}`);
+
+  sec("I — volume: leitura keyset não varre a população toda");
+  // +150 NPCs com lugar → ~192 elegíveis; budget=10 ⇒ pageSize=40.
+  // Um avanço NÃO pode ler as ~192 linhas: prova do teto de leitura
+  // exigido pela auditoria Dono (7507189136).
+  for (let i = 0; i < 150; i++) novoChar(`Vol NPC ${i}`, { place: placeA });
+  const totalElegiveis = q1(`select count(*) n from characters where campaign_id=? and is_npc=1 and status in ('aprovada','reaberta')`, cid)?.n;
+  const settingsVol = { ...(typeof settingsNovo === "object" ? settingsNovo : {}), npcSimBudget: 10 };
+  exec(`update campaigns set settings=? where id=?`, JSON.stringify(settingsVol), cid);
+  r = await avanca("nv1-av-vol");
+  t("I-1 avanço volume → 200", r.status === 200, `${r.status}`);
+  const simVol = r.json?.npcSim;
+  t("I-2 processados ≤ budget 10", (simVol?.processados ?? 99) <= 10, JSON.stringify(simVol));
+  t("I-3 candidatosLidos ≤ pageSize (40) — sem varredura O(N)",
+    typeof simVol?.candidatosLidos === "number" && simVol.candidatosLidos <= 40,
+    `lidos=${simVol?.candidatosLidos} totalElegiveis=${totalElegiveis}`);
+  t("I-4 leitura << população (prova anti-O(N))", (simVol?.candidatosLidos ?? 999) < totalElegiveis / 2, `lidos=${simVol?.candidatosLidos} vs ${totalElegiveis}`);
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
