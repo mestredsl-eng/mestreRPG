@@ -158,7 +158,7 @@ try {
   const proximaRodada = async (encId, n) => {
     for (let i = 0; i < n; i++) await R("POST", `/encontros/${encId}/turno`, { cookie: M, body: { acao: "avancar" } });
   };
-  /** Loop de ataques entre rodadas até `okCond(resultado)` — o motor
+/** Loop de ataques entre rodadas até `okCond(resultado)` — o motor
    *  D10 é probabilístico; cada tentativa consome a ação da rodada. */
   const atacarLoop = async (encId, nParticipantes, alvoAtorId, armaBody, okCond, cookie = M, maxTent = 40, pularDefesa = false) => {
     let ultimo = null;
@@ -459,11 +459,7 @@ try {
     !!resH7 && !!resH7.json?.resolucao?.resultado?.defesa?.teste,
     JSON.stringify(resH7?.json?.resolucao?.resultado?.defesa ?? null));
 
-  sec("I — munição explicitamente escolhida + prata canônica C3");
-  // O bloco C3 não está medindo dificuldade de perícia. Mínimo baixo
-  // elimina retries aleatórios por falha de ataque nesta fixture.
-  r = await R("PUT", "/regras/config", { cookie: M, body: { dados: { d10SucessoMinimo: 2 } } });
-  t("I-config mínimo D10 de fixture -> 200", r.status === 200, JSON.stringify(r.json).slice(0, 200));
+sec("I — munição explicitamente escolhida + prata canônica C3");
   const regraSet = q1("select id from rule_sets where campaign_id=? and is_active=1", cid);
   t("I-0 ruleset ativo disponível", !!regraSet?.id);
   if (regraSet?.id) {
@@ -501,8 +497,7 @@ try {
 
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano,
-    M, 40, true);
+    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
     && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
@@ -513,8 +508,7 @@ try {
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
     (res) => res.sucesso === true && res.testes.length === 3
-      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0,
-    M, 40, true);
+      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
     JSON.stringify(loopPrata.res));

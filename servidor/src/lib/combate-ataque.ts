@@ -253,6 +253,15 @@ export function dadosProtecaoArmadura(equipados: readonly { data?: unknown }[]):
   return out;
 }
 
+/** Proteção natural aprovada para Lobisomens (ESP-C1/C3): exatamente
+ *  um D20, somado à proteção de armaduras equipadas. Não cria item,
+ *  equipamento ou entrada de inventário; outras espécies não recebem. */
+export function dadosProtecaoNaturalEspecie(
+  categoria: CategoriaMorte | null,
+): { quantidade: number; lados: number }[] {
+  return categoria === "L" ? [{ quantidade: 1, lados: 20 }] : [];
+}
+
 export interface OpcoesAtaque {
   atacante: FichaCombatente;
   defensor: FichaCombatente;
