@@ -320,8 +320,14 @@ export function gerarFichaNpc(
   for (const campo of campos) {
     if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
   }
+  // TG 7507633422 (opção b): ficha que não comporta o pacote digital
+  // (sem campo conhecimento onde registrar a competência) não derruba
+  // o NPC — degrada com marcador consultável e SEM smartphone (sem
+  // competência = sem uso = sem fachada). `aplicarPacoteDigitalNpc`
+  // só retorna false nesse caso e não muta `dados` antes de falhar.
+  let pacoteDigitalIndisponivel = false;
   if (ctx?.recebePacoteDigital) {
-    if (!aplicarPacoteDigitalNpc(estrutura, dados, true)) return null;
+    if (!aplicarPacoteDigitalNpc(estrutura, dados, true)) pacoteDigitalIndisponivel = true;
   }
   const carteirasSaldo = new Set(campos.filter((c) => c.carteira).map((c) => c.id));
   const validacao = validarFicha(estrutura, dados, { estrito: true, aplicarPadroes: false, carteirasSaldo });
@@ -332,6 +338,12 @@ export function gerarFichaNpc(
     const pontosIniciais = pontosEfetivos(estrutura, regras, 0).pontosIniciais;
     const vr = validarRegras(estrutura, validacao.dados, regras, { pontosIniciais, bonusPontos: 0 });
     if (!vr.ok) return null;
+  }
+  if (pacoteDigitalIndisponivel) {
+    validacao.dados.__pacoteDigital = {
+      status: "indisponivel",
+      motivo: "template_sem_campo_conhecimento",
+    };
   }
   return comSeloPontos(validacao.dados, seloAutor);
 }

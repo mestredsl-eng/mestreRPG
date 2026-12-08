@@ -695,7 +695,12 @@ export async function commitarLote(
             createdAt: agora, updatedAt: agora,
           }).run();
           const itensCanonicosJaMaterializados = new Set<string>();
-          if (recebePacoteDigital) {
+          // TG 7507633422: degrade registrado — ficha sem campo de
+          // conhecimento não recebe smartphone (sem competência digital
+          // o aparelho não teria uso; conceder seria fachada).
+          const pacoteDigitalIndisponivel =
+            (dados.__pacoteDigital as { status?: string } | undefined)?.status === "indisponivel";
+          if (recebePacoteDigital && !pacoteDigitalIndisponivel) {
             const dadosCelular = dadosCelularCanonicoNpc(lote.id);
             tx.insert(inventoryEntries).values({
               id: crypto.randomUUID(),
