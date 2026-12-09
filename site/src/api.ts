@@ -2188,6 +2188,7 @@ export interface LugarCampanha {
   posY: number | null;
   organId?: string | null;
   shopId?: string | null;
+  mapaFileId?: string | null;
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }

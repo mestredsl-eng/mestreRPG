@@ -1,6 +1,8 @@
 // Cadastro e diretório dos lugares físicos da campanha.
 // É separado de Território: território organiza a geografia; lugar é uma
 // casa, igreja, comércio, estabelecimento ou ponto físico visitável.
+// Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
+// (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, ApiError, type LugarCampanha, type LugarInput, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
@@ -20,6 +22,14 @@ interface FormLugar {
   posX: string;
   posY: string;
   descricao: string;
+}
+
+interface MarcadorEditor {
+  id: string;
+  nome: string;
+  x: number | null;
+  y: number | null;
+  tipo: string;
 }
 
 const CATEGORIAS: Record<string, string> = {
@@ -54,6 +64,15 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
 
+  // ---------- Editor cartográfico ----------
+  const [editorAberto, setEditorAberto] = useState(false);
+  const [marcadores, setMarcadores] = useState<MarcadorEditor[]>([]);
+  const [mapaArquivoId, setMapaArquivoId] = useState<string | null>(null);
+  const [arrastandoId, setArrastandoId] = useState<string | null>(null);
+  const [salvandoEditor, setSalvandoEditor] = useState(false);
+  const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
+  const [arrastandoDeLista, setArrastandoDeLista] = useState<{ id: string; nome: string } | null>(null);
+
   const carregar = useCallback(async () => {
     setErro(null);
     try {
@@ -83,6 +102,71 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     return [...m.entries()].sort(([a], [b]) => (CATEGORIAS[a] ?? a).localeCompare(CATEGORIAS[b] ?? b, "pt-BR"));
   }, [tipos]);
 
+  // Lugares com posição (visíveis no mapa) e sem posição (pendentes).
+  const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
+  const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
+
+  // ---------- Editor: salvar coordenadas ----------
+  const salvarMarcador = async (id: string, x: number, y: number) => {
+    setSalvandoEditor(true);
+    try {
+      await api.lugarAtualizar(campaignId, id, { posX: x, posY: y });
+      setMarcadores((prev) => prev.map((m) => m.id === id ? { ...m, x, y } : m));
+      setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
+      await carregar();
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+  const removerPosicao = async (id: string, nome: string) => {
+    if (!window.confirm(`Remover a posição do mapa de “${nome}”? O registro do lugar é preservado.`)) return;
+    setSalvandoEditor(true);
+    try {
+      await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
+      setMarcadores((prev) => prev.filter((m) => m.id !== id));
+      setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
+      await carregar();
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+  // Coordenada do mouse/touch dentro do container do mapa (0-1).
+  const coordenadaDoEvento = (e: React.PointerEvent | TouchEvent): { x: number | null; y: number | null } => {
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    let clientX: number, clientY: number;
+    if (e instanceof TouchEvent) {
+      clientX = e.touches[0]?.clientX ?? 0;
+      clientY = e.touches[0]?.clientY ?? 0;
+    } else {
+      clientX = e.clientX;
+      clientY = e.clientY;
+    }
+    const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    return { x, y };
+  };
+
+  const abrirEditor = () => {
+    setErroForm(null);
+    setEditorStatus({ tipo: null, mensagem: "" });
+    const ms: MarcadorEditor[] = lugaresComPos.map((l) => ({
+      id: l.id, nome: l.nome,
+      x: l.posX!, y: l.posY!,
+      tipo: (l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo) || "Lugar",
+    }));
+    setMarcadores(ms);
+    // Tenta descobrir o arquivo de mapa do primeiro lugar que tenha mapaFileId.
+    const arquivo = lugaresComPos.find((l) => l.mapaFileId)?.mapaFileId ?? null;
+    setMapaArquivoId(arquivo);
+    setEditorAberto(true);
+  };
+
+  const fecharEditor = () => { setEditorAberto(false); setArrastandoId(null); setArrastandoDeLista(null); };
+
+  // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
   const abrirEditar = (l: LugarCampanha) => {
     setErroForm(null);
@@ -132,8 +216,6 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         posX: x, posY: y, data,
       };
       if (form.alvo) {
-        // O contrato PATCH permite mudar placeTypeId, mas o tipo textual
-        // é imutável após a criação; a UI mantém o tipo original no modo editar.
         const { tipo: _tipoImutavel, ...patch } = payload;
         await api.lugarAtualizar(campaignId, form.alvo.id, patch);
       } else await api.lugarCriar(campaignId, payload);
@@ -157,6 +239,128 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     } finally { setOcupado(false); }
   };
 
+  // ---------- Render do editor cartográfico ----------
+  const renderEditor = () => (
+    <section className="cartao editor-cartografico" aria-label="Editor cartográfico">
+      <div className="linha-entre">
+        <div>
+          <h3>Editor cartográfico — posicionar lugares no mapa</h3>
+          <p className="meta">Arraste um lugar da lista de pendentes para o mapa, ou arraste um marcador já posicionado para reposicioná-lo. Somente posX/posY são alterados.</p>
+        </div>
+        <button type="button" className="secundario" onClick={fecharEditor} disabled={salvandoEditor}>Fechar editor</button>
+      </div>
+
+      {editorStatus.tipo && <div className={`editor-status ${editorStatus.tipo}`} role="status">{editorStatus.mensagem}</div>}
+      {salvandoEditor && <div className="editor-status" role="status">Salvando…</div>}
+
+      <div className="editor-area">
+        {/* Mapa */}
+        <div
+          className="mapa-container"
+          role="region"
+          aria-label="Mapa da campanha"
+          onPointerDown={(e) => {
+            if (!arrastandoDeLista) return;
+            const { x, y } = coordenadaDoEvento(e);
+            if (x == null || y == null) return;
+            const id = arrastandoDeLista.id;
+            setMarcadores((prev) => [...prev, { id, nome: arrastandoDeLista.nome, x, y, tipo: "Lugar" }]);
+            void salvarMarcador(id, x, y);
+            setArrastandoDeLista(null);
+          }}
+          onPointerMove={(e) => {
+            if (!arrastandoId) return;
+            const { x, y } = coordenadaDoEvento(e);
+            if (x == null || y == null) return;
+            setMarcadores((prev) => prev.map((m) => m.id === arrastandoId ? { ...m, x, y } : m));
+          }}
+          onPointerUp={(e) => {
+            if (!arrastandoId) return;
+            const { x, y } = coordenadaDoEvento(e);
+            if (x == null || y == null) { setArrastandoId(null); return; }
+            void salvarMarcador(arrastandoId, x, y);
+            setArrastandoId(null);
+          }}
+        >
+          {mapaArquivoId ? (
+            <img className="mapa-fundo" src={`/api/files/${mapaArquivoId}`} alt="Mapa da campanha" />
+          ) : (
+            <div className="mapa-vazio">Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1).</div>
+          )}
+          {marcadores.map((m) => (
+            <div
+              key={m.id}
+              className="marcador"
+              style={{
+                left: `${(m.x ?? 0) * 100}%`,
+                top: `${(m.y ?? 0) * 100}%`,
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={`Marcador ${m.nome} — X ${(m.x ?? 0).toFixed(2)}, Y ${(m.y ?? 0).toFixed(2)}`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setArrastandoId(m.id);
+              }}
+              onPointerUp={() => {
+                if (arrastandoId === m.id) {
+                  const mx = m.x ?? 0; const my = m.y ?? 0;
+                  void salvarMarcador(m.id, mx, my);
+                  setArrastandoId(null);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setArrastandoId(m.id);
+                }
+              }}
+              onBlur={() => setArrastandoId(null)}
+            >
+              <span className="marcador-ponto" />
+              <span className="marcador-rotulo">{m.nome}</span>
+              <button type="button" className="marcador-remover" onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }} aria-label={`Remover posição de ${m.nome}`}>&times;</button>
+            </div>
+          ))}
+        </div>
+
+        {/* Lista de pendentes (sem posição) */}
+        <div className="editor-painel-lado">
+          <h4>Lugares sem posição no mapa</h4>
+          <p className="meta">Arraste para o mapa para posicionar.</p>
+          {lugaresSemPos.length === 0 && <p className="meta sutil">Todos os lugares ativos já têm posição.</p>}
+          <div className="lista-pendentes">
+            {lugaresSemPos.map((l) => (
+              <div
+                key={l.id}
+                className="pendente-item"
+                draggable={true}
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  e.dataTransfer?.setDragImage?.(new Image(), 0, 0);
+                  setArrastandoDeLista({ id: l.id, nome: l.nome });
+                }}
+                onDragEnd={() => setArrastandoDeLista(null)}
+                onPointerDown={(e) => {
+                  // Pointer para criar direto no mapa (desktop e mobile).
+                  const { x, y } = coordenadaDoEvento(e as unknown as React.PointerEvent);
+                  if (x == null || y == null) return;
+                  setMarcadores((prev) => [...prev, { id: l.id, nome: l.nome, x, y, tipo: "Lugar" }]);
+                  void salvarMarcador(l.id, x, y);
+                }}
+                role="button"
+                tabIndex={0}
+              >
+                <span className="pendente-nome">{l.nome}</span>
+                <span className="pendente-tipo">{l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="lugares-campanha">
       <section className="cartao">
@@ -165,7 +369,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             <h2>Lugares físicos</h2>
             <p className="meta">Cadastre casas, apartamentos, igrejas/templos, comércios, bares, hotéis, locais de trabalho e outros pontos da cidade.</p>
           </div>
-          {souMestre && <button type="button" onClick={abrirNovo}>Cadastrar lugar</button>}
+          <div className="linha">
+            {souMestre && <button type="button" onClick={abrirNovo}>Cadastrar lugar</button>}
+            {souMestre && <button type="button" onClick={abrirEditor} className="destaque">Editor do mapa</button>}
+          </div>
         </div>
         <div className="linha-entre">
           <label>Buscar lugar<input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome do lugar…" /></label>
@@ -175,9 +382,6 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         {lugares === null && !erro && <EstadoCarregando>Carregando lugares…</EstadoCarregando>}
         {lugares !== null && lugares.length === 0 && <EstadoVazio icone="vazio-lista">Nenhum lugar cadastrado com esse filtro.</EstadoVazio>}
         {lugares !== null && lugares.length > 0 && (
-          // .lista-lugares (não .cartoes-registro): esta página não tem
-          // tabela .tabela-responsiva — cartoes-registro é display:none
-          // no desktop por ser a contraparte mobile da tabela.
           <div className="lista-lugares">
             {lugares.map((l) => {
               const tipo = l.placeTypeId ? tipoPorId.get(String(l.placeTypeId)) : null;
@@ -202,6 +406,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           </div>
         )}
       </section>
+
+      {editorAberto && renderEditor()}
 
       {form && (
         <section className="cartao">
