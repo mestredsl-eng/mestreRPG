@@ -103,6 +103,38 @@ try {
   const shopId = loja.json?.id;
   t("mestre cria loja", loja.status === 201 && !!shopId, JSON.stringify(loja.json));
 
+  // Volume controlado: força múltiplas páginas sem depender de dados preexistentes.
+  const lojasVolume = [];
+  for (let i = 0; i < 21; i++) {
+    const criada = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas`, {
+      cookie: mestre, body: { name: `zz-volume-${String(i).padStart(2, "0")}` },
+    });
+    if (criada.status === 201 && criada.json?.id) lojasVolume.push(criada.json.id);
+  }
+  t("fixture cria 21 lojas adicionais para teste de volume", lojasVolume.length === 21, `criadas=${lojasVolume.length}`);
+
+  const lojasPagina1 = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}&limite=20&offset=0`, { cookie: mestre });
+  const lojasPagina2 = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}&limite=20&offset=20`, { cookie: mestre });
+  const idsPagina1 = new Set(lojasPagina1.json?.lojas?.map((l) => l.id) ?? []);
+  const idsPagina2 = new Set(lojasPagina2.json?.lojas?.map((l) => l.id) ?? []);
+  const semDuplicidade = [...idsPagina1].every((id) => !idsPagina2.has(id));
+  const totalEsperado = lojasVolume.length + 1;
+  t("GET lojas limita primeira página e informa total/continuação",
+    lojasPagina1.status === 200 && lojasPagina1.json?.lojas?.length === 20 &&
+    lojasPagina1.json?.paginacao?.total === totalEsperado &&
+    lojasPagina1.json?.paginacao?.limite === 20 &&
+    lojasPagina1.json?.paginacao?.offset === 0 &&
+    lojasPagina1.json?.paginacao?.temMais === true &&
+    idsPagina1.has(shopId),
+    JSON.stringify(lojasPagina1.json?.paginacao));
+  t("GET lojas retorna página final sem duplicar registros",
+    lojasPagina2.status === 200 && lojasPagina2.json?.lojas?.length === 2 &&
+    lojasPagina2.json?.paginacao?.offset === 20 &&
+    lojasPagina2.json?.paginacao?.temMais === false && semDuplicidade,
+    JSON.stringify(lojasPagina2.json?.paginacao));
+  const lojasLimiteInvalido = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas?personagem=${charOk}&limite=51`, { cookie: mestre });
+  t("GET lojas rejeita página acima de 50", lojasLimiteInvalido.status === 400, JSON.stringify(lojasLimiteInvalido.json));
+
   // jogador comum não cria oferta (ainda não é gestor)
   const ofertaNegada = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
     cookie: j1.cookie, body: { name: "Espada", priceCents: 100 },
@@ -114,6 +146,17 @@ try {
     cookie: mestre, body: { membershipId: j1.membershipId, role: "gestor" },
   });
   t("mestre vincula gestor", gestor.status === 201, JSON.stringify(gestor.json));
+
+  const detalheLojaMestre = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}?personagem=${charOk}`, { cookie: mestre });
+  t("mestre consulta loja específica e vê seus gestores",
+    detalheLojaMestre.status === 200 && detalheLojaMestre.json?.loja?.id === shopId &&
+    detalheLojaMestre.json?.loja?.gestores?.some((g) => g.membershipId === j1.membershipId),
+    JSON.stringify(detalheLojaMestre.json));
+  const detalheLojaGestor = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}?personagem=${charOk}`, { cookie: j1.cookie });
+  t("gestor consulta loja específica sem receber lista privada",
+    detalheLojaGestor.status === 200 && detalheLojaGestor.json?.loja?.podeGerenciar === true &&
+    detalheLojaGestor.json?.loja?.gestores === undefined,
+    JSON.stringify(detalheLojaGestor.json));
 
   // A vitrine informa a permissão calculada pelo servidor. Apenas o mestre
   // recebe o cadastro de gestores; outro jogador elegível vê false e nada privado.
