@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
 
 const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
@@ -11,11 +11,14 @@ const BANCO = join(TMP, "banco", "mestre-rpg.db");
 const ARQUIVOS = join(TMP, "arquivos", "campanhas");
 const BACKUPS = join(TMP, "backups");
 const STATE = join(TMP, "state");
+const ESTADO = join(TMP, "estado.json");
+const PORTA_API = 3001;
 
 process.env.MESTRE_BANCO = BANCO;
 process.env.MESTRE_ARQUIVOS = ARQUIVOS;
 process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
+process.env.MESTRE_PORTA = String(PORTA_API);
 
 function log(msg) {
   console.log(`[global-setup] ${new Date().toISOString()} ${msg}`);
@@ -69,6 +72,7 @@ async function globalSetup() {
   log("Importando módulos do servidor...");
   const importStart = Date.now();
   const { getDb } = await import("../../servidor/dist/db/index.js");
+const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-instancia.js");
   const schema = await import("../../servidor/dist/db/schema.js");
   const { hashSenha } = await import("../../servidor/dist/lib/password.js");
   log("Módulos importados em " + (Date.now() - importStart) + "ms");
@@ -108,8 +112,61 @@ async function globalSetup() {
   log("Usuário jogador criado em " + (Date.now() - jogadorStart) + "ms");
 
   log("Usuários de teste criados: mestre_e2e / jogador_e2e");
+
+  log("Fechando conexão SQLite e liberando trava de instância...");
+  try { await db.close(); } catch (_) { /* best-effort */ }
+  liberarTravaInstancia();
+  log("Conexão SQLite fechada e trava liberada");
+
+  const estado = { TMP, BANCO, PORTA_API };
+  writeFileSync(ESTADO, JSON.stringify(estado, null, 2), "utf8");
+  log("Estado salvo em " + ESTADO);
+
+  log("Iniciando API em " + PORTA_API + " com banco temporário...");
+  processoApi = spawn("node", [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
+    cwd: RAIZ_REPO,
+    env: { ...process.env, MESTRE_PORTA: String(PORTA_API) },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let apiSaida = "";
+  processoApi.stdout.on("data", (d) => { apiSaida += d.toString(); });
+  processoApi.stderr.on("data", (d) => { apiSaida += d.toString(); });
+
+  // Aguarda /api/health responder.
+  const urlHealth = `http://127.0.0.1:${PORTA_API}/api/health`;
+  let saudavel = false;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const res = await fetch(urlHealth);
+      if (res.ok) { saudavel = true; log("API respondeu health na tentativa " + (i + 1)); break; }
+    } catch (_) { /* ainda não está subindo */ }
+  }
+  if (!saudavel) {
+    console.error("[global-setup] API não respondeu em " + urlHealth);
+    console.error("--- saída do servidor ---");
+    console.error(apiSaida || "(vazia)");
+    console.error("-------------------------");
+    processoApi.kill();
+    process.exit(1);
+  }
+  log("API disponível em " + urlHealth);
+
   log("globalSetup TOTAL: " + (Date.now() - startTotal) + "ms");
 }
+
+// Estado persistido para o teardown encerrar a API.
+let processoApi = null;
+
+export const teardown = async () => {
+  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+  if (processoApi) {
+    try { processoApi.kill("SIGTERM"); } catch (_) { /* best-effort */ }
+    log("API encerrada");
+  }
+  log("Banco temporário mantido em " + estado.TMP + " para inspeção");
+};
 
 if (process.argv[1] && process.argv[1].includes("global-setup.mjs")) {
   globalSetup().catch((err) => {

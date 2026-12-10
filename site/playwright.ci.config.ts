@@ -36,5 +36,15 @@ export default defineConfig({
         },
       },
     },
+    {
+      name: "mobile-chrome",
+      use: {
+        ...devices["Pixel 5"],
+        launchOptions: {
+          executablePath: chromiumPath,
+          args: ["--headless", "--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"],
+        },
+      },
+    },
   ],
 });
