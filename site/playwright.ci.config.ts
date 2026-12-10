@@ -4,11 +4,7 @@ import path from "path";
 // Configuração de execução controlada no CI.
 // O servidor (Vite) já deve estar rodando externamente (ex.: `npm run dev` iniciado antes),
 // portanto não há webServer aqui — evita duplicação e travamento na inicialização.
-const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-  || path.join(
-    process.env.HOME || process.env.LOCALAPPDATA || "",
-    "ms-playwright/chromium-1248/chrome-linux/chrome"
-  );
+const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
 export default defineConfig({
   testDir: "./testes",

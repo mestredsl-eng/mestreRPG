@@ -653,29 +653,31 @@ jobs:
       - name: Build dos workspaces
         run: npm run build
 
-      - name: Chromium para Playwright
+      - name: Instalar navegador Chromium do Playwright
+        working-directory: site
         env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: npx playwright install chromium
+
+      - name: Executar suíte do editor cartográfico (Vite + Playwright)
+        working-directory: site
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
           PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }}
-        run: npx --package playwright@1.65.0 playwright install chromium
-
-      - name: Verificar inicialização do Chromium
-        run: npx --package playwright@1.65.0 node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
-
-      - name: Iniciar Vite na porta 5173
-        working-directory: site
-        shell: bash
-        run: |
-          npx vite --host --port 5173 > vite-editor.log 2>&1 &
-          VITE_PID=$!
-          echo "$VITE_PID" > vite-editor.pid
-          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
-          trap cleanup EXIT
-
-      - name: Aguardar disponibilidade do Vite
-        working-directory: site
         shell: bash
         run: |
           set -euo pipefail
+
+          # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
+          npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          VITE_PID=$!
+          echo "$VITE_PID" > vite-editor.pid
+
+          # Encerra o Vite ao terminar, inclusive em falha.
+          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          # Aguarda disponibilidade HTTP com limite de tentativas.
           tentativas=0
           maximo=60
           until curl -sf http://localhost:5173/ > /dev/null 2>&1; do
@@ -689,12 +691,7 @@ jobs:
           done
           echo "Vite disponível na porta 5173"
 
-      - name: Executar suíte do editor cartográfico (Playwright)
-        working-directory: site
-        env:
-          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }}
-        shell: bash
-        run: |
+          echo "===== editor-cartografico.spec.ts ====="
           set +e
           npx playwright test -c playwright.ci.config.ts
           status=$?
