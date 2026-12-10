@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync, spawn } from "node:child_process";
-import { writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, existsSync, statSync } from "node:fs";
 
 const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
 const TMP = mkdtempSync(join(tmpdir(), "e2e-"));
@@ -26,6 +26,17 @@ function log(msg) {
 
 function resolvePath(p) {
   return p;
+}
+
+function portaLivre(porta) {
+  try {
+    const so = spawnSync("netstat", ["-ano"], { encoding: "utf8" });
+    const linhas = (so.stdout || "").split("\n");
+    return !linhas.some((l) => l.includes(":" + porta) && l.includes("LISTENING"));
+  } catch (_) {
+    // netstat pode não existir; assume livre e deixa o bind do servidor decidir.
+    return true;
+  }
 }
 
 async function globalSetup() {
@@ -177,18 +188,31 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
   log("API disponível em " + urlHealth);
 
   log("globalSetup TOTAL: " + (Date.now() - startTotal) + "ms");
+
+  // Retorna a função de limpeza para o Playwright encerrar a API ao final.
+  return async () => {
+    if (processoApi) {
+      try { processoApi.kill("SIGTERM"); } catch (_) { /* best-effort */ }
+      log("API encerrada pelo retorno do globalSetup");
+    }
+    log("Banco temporário mantido em " + TMP + " para inspeção");
+  };
 }
 
 // Estado persistido para o teardown encerrar a API.
 let processoApi = null;
 
 export const teardown = async () => {
-  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
-  if (processoApi) {
-    try { processoApi.kill("SIGTERM"); } catch (_) { /* best-effort */ }
-    log("API encerrada");
+  try {
+    const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+    if (processoApi) {
+      try { processoApi.kill("SIGTERM"); } catch (_) { /* best-effort */ }
+      log("API encerrada");
+    }
+  } catch (_) {
+    // se não houver estado salvo, nada a encerrar
   }
-  log("Banco temporário mantido em " + estado.TMP + " para inspeção");
+  log("Banco temporário mantido em " + TMP + " para inspeção");
 };
 
 if (process.argv[1] && process.argv[1].includes("global-setup.mjs")) {

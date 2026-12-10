@@ -283,7 +283,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           }}
         >
           {mapaArquivoId ? (
-            <img className="mapa-fundo" src={`/api/files/${mapaArquivoId}`} alt="Mapa da campanha" />
+            <img className="mapa-fundo" src={api.urlArquivo(campaignId, mapaArquivoId)} alt="Mapa da campanha" />
           ) : (
             <div className="mapa-vazio">Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1).</div>
           )}

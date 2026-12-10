@@ -191,6 +191,17 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
   });
 });
 
+  it("restauração de pacote antigo sem worldPlaces não falha (compatibilidade)", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    // Simula pacote antigo (pré-0023) que não traz o campo worldPlaces.
+    const { worldPlaces, ...estAntigo } = est;
+    const res = await restaurar.restaurarEstado(IDS.campaignA, estAntigo as any, { origem: "interna" });
+    assert.ok(res, "restauração de pacote antigo retornou relatório");
+    // Os lugares existentes da campanha devem permanecer intactos.
+    const depois = await estado.exportarCampanha(IDS.campaignA);
+    assert.equal(depois.worldPlaces.length, 2, "lugares existentes não foram apagados");
+  });
+
 describe("Editor Cartográfico #546 — volume (não carrega dados desnecessários)", () => {
   it("exportação com quantidade significativa de lugares inclui só worldPlaces", async () => {
     for (let i = 0; i < 50; i++) {

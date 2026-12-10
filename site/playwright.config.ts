@@ -1,11 +1,4 @@
 import { defineConfig, devices } from "@playwright/test";
-import path from "path";
-
-// Use chromium-1248 that has chrome.exe with ffmpeg
-const chromiumPath = path.join(
-  process.env.LOCALAPPDATA || "",
-  "ms-playwright/chromium-1248/chrome-win64/chrome.exe"
-);
 
 export default defineConfig({
   testDir: "./testes",
@@ -27,7 +20,6 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {
-          executablePath: chromiumPath,
           args: ["--headless", "--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"],
         },
       },
@@ -37,7 +29,6 @@ export default defineConfig({
       use: {
         ...devices["Pixel 5"],
         launchOptions: {
-          executablePath: chromiumPath,
           args: ["--headless", "--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"],
         },
       },

@@ -678,7 +678,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     throw new Error("restore: domínio civil inconsistente — restauração abortada");
   }
   const terrIds = new Set(d.territories.map((t) => t.id));
-  const placeIds = new Set(d.worldPlaces.map((p) => p.id));
+  const placeIds = new Set(d.worldPlaces?.map((p) => p.id) ?? []);
   const organIds = new Set(d.publicOrgans.map((o) => o.id));
   const charIds = new Set(d.characterIds);
   const memIds = new Set(d.membershipIds);
@@ -691,7 +691,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     // por construção; divergência é corrupção → aborta.
     if (t.parentId && !terrIds.has(t.parentId)) falha("territories.parent_id", t.parentId);
   }
-  for (const p of d.worldPlaces) {
+  for (const p of d.worldPlaces ?? []) {
     if (p.campaignId !== campaignId) falha("world_places.campaign_id", p.campaignId);
     if (p.territoryId && !terrIds.has(p.territoryId)) falha("world_places.territory_id", p.territoryId);
     // parent_id é ref fraca (ciclo na tx) — divergência de campanha é
@@ -873,7 +873,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
 }
 
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
-  const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
+  const vazio = !d.territories.length && !d.worldPlaces?.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
@@ -931,7 +931,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   // órfão (dado corrompido) vira NULL com warn, mesmo padrão dos demais.
   const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
   let placesTypeOrfaos = 0;
-  const placesOk = d.worldPlaces.map((p) => {
+  const placesOk = (d.worldPlaces ?? []).map((p) => {
     let row = p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p;
     if (row.placeTypeId != null && !placeTypeIds.has(row.placeTypeId)) {
       row = { ...row, placeTypeId: null };
