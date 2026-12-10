@@ -5,6 +5,7 @@ const MESTRE_USERNAME = "mestre_e2e";
 const JOGADOR_USERNAME = "jogador_e2e";
 const TEST_PASSWORD = "SenhaForte123!";
 const CAMPANHA_NOME = "Campanha Teste Editor Cartografico";
+const CAMPAIGN_ID = "c-editor-cartografico-teste";
 
 // Tokens de sessão capturados no login, indexados por usuario (feito uma vez por worker)
 const SESSION_TOKENS: Record<string, string> = {};
@@ -70,19 +71,6 @@ async function apiGet(page: any, url: string, username?: string) {
   return page.request.get(url, { headers: { Cookie: await cookieHeader(page, username) } });
 }
 
-async function criarCampanhaViaAPI(page: any, username?: string): Promise<string> {
-  const res = await page.request.post("/api/campaigns", {
-    data: { name: CAMPANHA_NOME, description: "E2E", system: "D&D" },
-    headers: { Cookie: await cookieHeader(page, username) },
-  });
-  if (!res.ok()) {
-    const corpo = await res.text();
-    throw new Error("Falha ao criar campanha via API: " + res.status() + " " + corpo);
-  }
-  const data = await res.json();
-  return data.campanha?.id ?? data.id;
-}
-
 async function criarLugarViaAPI(page: any, campaignId: string, nome: string, username?: string) {
   const res = await page.request.post(
     `/api/campaigns/${campaignId}/lugares`,
@@ -96,8 +84,8 @@ async function criarLugarViaAPI(page: any, campaignId: string, nome: string, use
   return data.id;
 }
 
-// Navega pela UI: entra na aba Campanhas e abre a campanha recém-criada
-async function abrirCampanhaPelaUI(page: any, campaignId: string) {
+// Navega pela UI: entra na aba Campanhas e abre a campanha existente
+async function abrirCampanhaPelaUI(page: any) {
   await page.goto("/");
   await page.click('button:has-text("Campanhas")');
   // Espera a lista de campanhas carregar e o card da campanha criada aparecer
@@ -109,22 +97,19 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // 1. Login como mestre
   await login(page, MESTRE_USERNAME);
 
-  // 2. Criar campanha via API
-  const campaignId = await criarCampanhaViaAPI(page);
+  // 2. Criar lugar sem coordenadas via API (campanha já existe no global-setup)
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Taverna sem posição");
 
-  // 3. Criar lugar sem coordenadas via API (antes de abrir a campanha pela UI)
-  const lugarId = await criarLugarViaAPI(page, campaignId, "Taverna sem posição");
-
-  // 4. Abrir campanha pela UI e ativar a aba Lugares
-  await abrirCampanhaPelaUI(page, campaignId);
+  // 3. Abrir campanha pela UI e ativar a aba Lugares
+  await abrirCampanhaPelaUI(page);
   await page.click('button:has-text("Lugares")');
   await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
 
-  // 5. O mestre vê o botão de abrir o editor cartográfico
+  // 4. O mestre vê o botão de abrir o editor cartográfico
   await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
 
-  // 6. O lugar criado via API existe na lista de lugares do servidor
-  const lista = await (await apiGet(page, `/api/campaigns/${campaignId}/lugares?limite=50`)).json();
+  // 5. O lugar criado via API existe na lista de lugares do servidor
+  const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
   const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
   expect(lugar).toBeDefined();
   expect(lugar.posX).toBeNull();
@@ -132,15 +117,10 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
 });
 
 test("jogador não recebe controles administrativos do editor", async ({ page }) => {
-  // 1. Login como mestre para criar uma campanha
-  await login(page, MESTRE_USERNAME);
-  const campaignId = await criarCampanhaViaAPI(page);
-
-  // 2. Logout e login como jogador (não é mestre desta campanha)
-  await page.context().clearCookies();
+  // 1. Login como jogador (não é membro da campanha de teste)
   await login(page, JOGADOR_USERNAME);
 
-  // 3. Tentar abrir a campanha pela UI (jogador não é membro → não encontra)
+  // 2. Tentar abrir a campanha pela UI (jogador não é membro → não encontra)
   await page.goto("/");
   await page.click('button:has-text("Campanhas")');
   const temCampanha = await page.locator(`text="${CAMPANHA_NOME}"`).count();
@@ -148,7 +128,7 @@ test("jogador não recebe controles administrativos do editor", async ({ page })
     await page.click(`text="${CAMPANHA_NOME}"`);
     await page.click('button:has-text("Lugares")');
     await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
-    // 4. Jogador não mestre não deve ver o botão de abrir editor do mapa
+    // 3. Jogador não mestre não deve ver o botão de abrir editor do mapa
     const botaoEditor = page.locator('button:has-text("Editor do mapa")');
     await expect(botaoEditor).toHaveCount(0);
   }
@@ -159,10 +139,9 @@ test("comportamento em tela móvel", async ({ page }, testInfo) => {
   if (testInfo.project.name !== "mobile-chrome") return;
 
   await login(page, MESTRE_USERNAME);
-  const campaignId = await criarCampanhaViaAPI(page);
-  const lugarId = await criarLugarViaAPI(page, campaignId, "Lugar mobile");
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Lugar mobile");
 
-  await abrirCampanhaPelaUI(page, campaignId);
+  await abrirCampanhaPelaUI(page);
   await page.click('button:has-text("Lugares")');
   await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
 

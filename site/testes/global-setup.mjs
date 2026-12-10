@@ -113,12 +113,35 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
 
   log("Usuários de teste criados: mestre_e2e / jogador_e2e");
 
+  log("Criando campanha de teste para editor cartográfico...");
+  const campanhaStart = Date.now();
+  const CAMPAIGN_ID = "c-editor-cartografico-teste";
+  await db.insert(schema.campaigns).values({
+    id: CAMPAIGN_ID,
+    name: "Campanha Teste Editor Cartografico",
+    description: "E2E",
+    system: "D&D",
+    ownerId: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  });
+  await db.insert(schema.memberships).values({
+    id: "m-editor-cartografico-teste",
+    campaignId: CAMPAIGN_ID,
+    userId: MESTRE_ID,
+    role: "mestre",
+    joinedAt: agora,
+    createdAt: agora,
+    updatedAt: agora,
+  });
+  log("Campanha de teste criada em " + (Date.now() - campanhaStart) + "ms");
+
   log("Fechando conexão SQLite e liberando trava de instância...");
   try { await db.close(); } catch (_) { /* best-effort */ }
   liberarTravaInstancia();
   log("Conexão SQLite fechada e trava liberada");
 
-  const estado = { TMP, BANCO, PORTA_API };
+  const estado = { TMP, BANCO, PORTA_API, CAMPAIGN_ID: "c-editor-cartografico-teste" };
   writeFileSync(ESTADO, JSON.stringify(estado, null, 2), "utf8");
   log("Estado salvo em " + ESTADO);
 
