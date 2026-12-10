@@ -523,9 +523,9 @@ jobs:
       # as libs gráficas necessárias (Chrome/Firefox/Edge pré-instalados);
       # o step seguinte comprova o launch antes das suítes.
       - name: Chromium para Playwright
-        run: npx playwright install chromium
+        run: npx --package playwright@1.49.0 playwright install chromium
       - name: Verificar inicialização do Chromium
-        run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
+        run: npx --package playwright@1.49.0 node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
       - name: Regressão responsiva do cabeçalho (#509)
         run: node teste-shell-overflow-509.mjs
       - name: Suítes obrigatórias v1.0.8 — Navegador
@@ -595,3 +595,108 @@ jobs:
           node teste-convite-campanha-ui.mjs
       - name: E2E UI de Trabalho — categorias, vagas e candidaturas (#411)
         run: node teste-411-f6c-trabalho-ui.mjs
+
+      - name: Editor cartográfico — homologação Playwright
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd site
+          # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
+          npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          VITE_PID=$!
+          echo "$VITE_PID" > vite-editor.pid
+
+          # Encerra o Vite ao sair, inclusive em falha.
+          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          # Aguarda disponibilidade HTTP com limite de tentativas (sem sleep fixo longo).
+          tentativas=0
+          maximo=60
+          until curl -sf http://localhost:5173/ > /dev/null 2>&1; do
+            tentativas=$((tentativas + 1))
+            if [ "$tentativas" -ge "$maximo" ]; then
+              echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"
+              cat vite-editor.log
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Vite disponível na porta 5173"
+
+          echo "===== editor-cartografico.spec.ts ====="
+          set +e
+          npx playwright test -c playwright.ci.config.ts
+          status=$?
+          set -e
+          exit $status
+
+  homologacao-cartografica-node26:
+    name: Editor cartográfico — Node 26 (isolado)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout da PR
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Build dos workspaces
+        run: npm run build
+
+      - name: Chromium para Playwright
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }}
+        run: npx --package playwright@1.65.0 playwright install chromium
+
+      - name: Verificar inicialização do Chromium
+        run: npx --package playwright@1.65.0 node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
+
+      - name: Iniciar Vite na porta 5173
+        working-directory: site
+        shell: bash
+        run: |
+          npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          VITE_PID=$!
+          echo "$VITE_PID" > vite-editor.pid
+          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+      - name: Aguardar disponibilidade do Vite
+        working-directory: site
+        shell: bash
+        run: |
+          set -euo pipefail
+          tentativas=0
+          maximo=60
+          until curl -sf http://localhost:5173/ > /dev/null 2>&1; do
+            tentativas=$((tentativas + 1))
+            if [ "$tentativas" -ge "$maximo" ]; then
+              echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"
+              cat vite-editor.log
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Vite disponível na porta 5173"
+
+      - name: Executar suíte do editor cartográfico (Playwright)
+        working-directory: site
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }}
+        shell: bash
+        run: |
+          set +e
+          npx playwright test -c playwright.ci.config.ts
+          status=$?
+          set -e
+          exit $status
