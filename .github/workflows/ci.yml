@@ -517,24 +517,20 @@ jobs:
       - run: npm ci
       - name: Build workspaces
         run: npm run build
+      # Exporta PLAYWRIGHT_BROWSERS_PATH para todas as etapas seguintes deste job,
+      # garantindo que instalação, verificação e suítes usem o mesmo diretório.
+      - name: Compartilhar caminho do Chromium com todas as suítes
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/ms-playwright" >> "$GITHUB_ENV"
       # Instalar Chromium usando o Playwright do lockfile (npm ci já instalou).
       # O PLAYWRIGHT_BROWSERS_PATH deve coincidir na instalação e na verificação.
       - name: Instalar Chromium (versão do lockfile)
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: npx --no-install playwright install chromium
       # Verificar que o Chromium da versão do lockfile inicia corretamente.
       - name: Verificar inicialização do Chromium (versão do lockfile)
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
       - name: Regressão responsiva do cabeçalho (#509)
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         run: node teste-shell-overflow-509.mjs
       - name: Suítes obrigatórias v1.0.8 — Navegador
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
         shell: bash
         run: |
           set -euo pipefail
