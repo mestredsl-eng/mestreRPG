@@ -68,6 +68,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [editorAberto, setEditorAberto] = useState(false);
   const [marcadores, setMarcadores] = useState<MarcadorEditor[]>([]);
   const [mapaArquivoId, setMapaArquivoId] = useState<string | null>(null);
+  const [arquivosMapa, setArquivosMapa] = useState<Array<{ id: string; displayName: string; fileName: string }>>([]);
   const [arrastandoId, setArrastandoId] = useState<string | null>(null);
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
@@ -76,23 +77,20 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const carregar = useCallback(async () => {
     setErro(null);
     try {
-      const [l, t, terr] = await Promise.all([
+      const [l, t, terr, arquivos] = await Promise.all([
         api.lugares(campaignId, { busca: busca.trim() || undefined, incluirArquivados, limite: 200 }),
         tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
         api.territorios(campaignId),
+        souMestre ? api.listarArquivos(campaignId).catch(() => null) : Promise.resolve(null),
       ]);
       setLugares(l.lugares);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
-      // Mantém o editor consistente com o estado persistido após edição/arquivamento.
-      setMarcadores(l.lugares.filter((p) => p.posX != null && p.posY != null && !p.arquivado).map((p) => ({
-        id: p.id, nome: p.nome, x: p.posX!, y: p.posY!,
-        tipo: (p.placeTypeId ? t.tipos.find((tipo) => tipo.id === p.placeTypeId)?.nome : p.tipo) || "Lugar",
-      })));
+      setArquivosMapa(arquivos?.arquivos ?? []);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
     }
-  }, [campaignId, busca, incluirArquivados, tipos]);
+  }, [campaignId, busca, incluirArquivados, tipos, souMestre]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -110,6 +108,22 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   // Lugares com posição (visíveis no mapa) e sem posição (pendentes).
   const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
   const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
+  const mapasDisponiveis = useMemo(() => {
+    const ids = [...new Set(lugaresComPos.map((l) => l.mapaFileId ?? ""))];
+    return ids.map((id) => ({
+      id,
+      nome: id ? arquivosMapa.find((a) => a.id === id)?.displayName || arquivosMapa.find((a) => a.id === id)?.fileName || `Mapa ${id.slice(0, 8)}` : "Sem imagem de mapa",
+    }));
+  }, [lugaresComPos, arquivosMapa]);
+
+  // O conjunto visível depende do mapa selecionado: nunca misture coordenadas
+  // normalizadas de imagens diferentes na mesma superfície.
+  useEffect(() => {
+    setMarcadores(lugaresComPos.filter((l) => (l.mapaFileId ?? "") === (mapaArquivoId ?? "")).map((l) => ({
+      id: l.id, nome: l.nome, x: l.posX!, y: l.posY!,
+      tipo: (l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo) || "Lugar",
+    })));
+  }, [lugaresComPos, mapaArquivoId, tipoPorId]);
 
   // ---------- Editor: salvar coordenadas ----------
   const salvarMarcador = async (id: string, x: number, y: number) => {
@@ -171,15 +185,13 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const abrirEditor = () => {
     setErroForm(null);
     setEditorStatus({ tipo: null, mensagem: "" });
-    const ms: MarcadorEditor[] = lugaresComPos.map((l) => ({
-      id: l.id, nome: l.nome,
-      x: l.posX!, y: l.posY!,
-      tipo: (l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo) || "Lugar",
-    }));
-    setMarcadores(ms);
-    // Tenta descobrir o arquivo de mapa do primeiro lugar que tenha mapaFileId.
+    // Abre primeiro mapa já associado; os demais ficam selecionáveis no editor.
     const arquivo = lugaresComPos.find((l) => l.mapaFileId)?.mapaFileId ?? null;
     setMapaArquivoId(arquivo);
+    setMarcadores(lugaresComPos.filter((l) => (l.mapaFileId ?? "") === (arquivo ?? "")).map((l) => ({
+      id: l.id, nome: l.nome, x: l.posX!, y: l.posY!,
+      tipo: (l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo) || "Lugar",
+    })));
     setEditorAberto(true);
   };
 
@@ -277,6 +289,15 @@ export default function Lugares({ campaignId, souMestre }: Props) {
 
       {editorStatus.tipo && <div className={`editor-status ${editorStatus.tipo}`} role="status">{editorStatus.mensagem}</div>}
       {salvandoEditor && <div className="editor-status" role="status">Salvando…</div>}
+
+      {mapasDisponiveis.length > 1 && (
+        <label className="editor-mapa-seletor">
+          Mapa em edição
+          <select value={mapaArquivoId ?? ""} onChange={(e) => setMapaArquivoId(e.target.value || null)}>
+            {mapasDisponiveis.map((m) => <option key={m.id || "sem-imagem"} value={m.id}>{m.nome}</option>)}
+          </select>
+        </label>
+      )}
 
       <div className="editor-area">
         {/* Mapa */}
