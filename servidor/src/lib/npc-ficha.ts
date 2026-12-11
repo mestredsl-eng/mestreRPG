@@ -15,6 +15,7 @@ import {
 } from "./regras.js";
 import { comSeloPontos } from "./pontos.js";
 import { resolverNaturezaSangue } from "./sangue.js";
+import { campoEhPoder, naturezaHumana } from "./ficha-poder-natureza.js";
 import type { PerfilNpc } from "./npc-perfis.js";
 import crypto from "node:crypto";
 
@@ -186,12 +187,6 @@ function dataAdulto(rng: Rng): string {
 
 // ---------- Geração por tipo de campo ----------
 
-/** Poder sobrenatural é opcional e só é gerado quando a natureza
- *  resolvida pela configuração canônica da campanha o autoriza. */
-function campoEhPoder(campo: CampoDef): boolean {
-  return campo.semantico === "poder" || (campo.regraKind ?? campo.regra?.kind) === "poder";
-}
-
 /** Nível de atributo distribuído: ~metade dos atributos recebe
  *  impulso dentro do pool (nunca todos no mínimo, nunca acima do
  *  máximo declarado). */
@@ -316,7 +311,7 @@ export function gerarFichaNpc(
     if (!campoEhPoder(campo)) preencherCampo(campo, false);
   }
   const natureza = resolverNaturezaSangue(estrutura, dados, regras?.config.sangue);
-  const permitirPoder = natureza.metaHumanoComPoder === true;
+  const permitirPoder = natureza.metaHumanoComPoder && !naturezaHumana(estrutura, dados, regras?.config.sangue);
   for (const campo of campos) {
     if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
   }

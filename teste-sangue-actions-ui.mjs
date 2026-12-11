@@ -110,7 +110,7 @@ const CFG = {
   campoNaturezaId: "nat",
   capacidade: { modo: "valor" },
   naturezas: {
-    Humano: { recuperacao: "descansar" },
+    "Meta humano": { recuperacao: "descansar", metaHumanoComPoder: true },
     Vampiro: { recuperacao: "alimentar" },
   },
   recuperacaoSangue: {
@@ -202,7 +202,7 @@ try {
       id: "s1", titulo: "Sangue", ordem: 0, campos: [
         { id: "cap", label: "Capacidade", tipo: "inteiro", semantico: "atributo", minimo: 1, maximo: 30 },
         { id: "qual", label: "Qualidade bônus", tipo: "inteiro", semantico: "atributo", minimo: 0, maximo: 10 },
-        { id: "nat", label: "Natureza", tipo: "selecao_unica", semantico: "livre", opcoes: ["Humano", "Vampiro"] },
+        { id: "nat", label: "Natureza", tipo: "selecao_unica", semantico: "livre", opcoes: ["Meta humano", "Vampiro"] },
         // Um único campo guarda os dois Poderes; o requisito de D10 é por elemento.
         { id: "poderes", label: "Poderes", tipo: "selecao_nivel", semantico: "poder", regraKind: "poder", usadoEmTestes: true },
         // Campos escalares vinculados a Poder via campo.regra — o
@@ -224,7 +224,7 @@ try {
   setPoderesLimite(CID, 10);
 
   const pj = await req(BASE, "POST", `/campaigns/${CID}/characters`, {
-    cookie: J1, body: { name: "Herói Ações", templateVersionId: vid, data: { cap: 10, qual: 2, nat: "Humano", poderes: [{ key: "poder_fogo", nivel: 2 }, { key: "poder_d10", nivel: 1 }] } },
+    cookie: J1, body: { name: "Herói Ações", templateVersionId: vid, data: { cap: 10, qual: 2, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 2 }, { key: "poder_d10", nivel: 1 }] } },
   });
   const CHAR = pj.json?.personagem?.id ?? pj.json?.id;
   setSangue(CHAR, { saldo: 5, capacidade: 10, usos: {}, historico: [] });
@@ -235,7 +235,7 @@ try {
   setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
   // Personagem do PRÓPRIO mestre — dono real para a corrida de posse
   const pjM = await req(BASE, "POST", `/campaigns/${CID}/characters`, {
-    cookie: M, body: { name: "Ficha do Mestre", templateVersionId: vid, data: { cap: 10, nat: "Humano", poderes: [{ key: "poder_fogo", nivel: 1 }] } },
+    cookie: M, body: { name: "Ficha do Mestre", templateVersionId: vid, data: { cap: 10, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 1 }] } },
   });
   const CHARM = pjM.json?.personagem?.id ?? pjM.json?.id;
   setSangue(CHARM, { saldo: 3, capacidade: 10, usos: {}, historico: [] });

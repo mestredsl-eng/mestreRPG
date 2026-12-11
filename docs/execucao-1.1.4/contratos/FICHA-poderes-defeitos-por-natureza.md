@@ -24,3 +24,9 @@ Seletor de natureza já existente, ficha/template versionado, ruleset, escolhas 
 Testar Humano, Meta-humano, Vampiro e Lobisomem; rejeitar tentativa de atribuição cruzada pela API; round-trip e reload preservam escolhas; nenhuma mudança duplica o seletor existente.
 
 **Responsáveis por função:** PAI implementa; FILHO valida as quatro naturezas; INTER procura bypass por API/import; TG decide apenas lacunas reais de fonte/regra.
+
+## Auditoria e estado da implementação
+
+- O modelo de referência já tem o seletor Raça e a lista de Poder com níveis. O vínculo `config.sangue.campoNaturezaId` identifica o mesmo seletor na campanha. A primeira alteração usa esse vínculo para impedir novas concessões a Humanos e a fichas sem natureza selecionada na API e na aquisição por XP. Fichas humanas antigas continuam editáveis e podem remover ou reduzir poderes já registrados.
+- O Acervo versionado contém objetos como água benta, estaca e caixão, com efeitos delegados às regras vigentes. O adendo da issue #522 aprova catálogos separados, mas não enumera poderes, defeitos, níveis ou custos para cada espécie. A composição dos catálogos de Vampiros e Lobisomens requer uma fonte oficial dessas definições.
+- `node teste-522-poder-natureza.mjs` exercita a API com SQLite isolado, incluindo a persistência de escolhas legadas, tentativas de concessão a Humanos e compra por XP. O filtro de escolhas na interface e a validação na importação de campanha permanecem pendentes.

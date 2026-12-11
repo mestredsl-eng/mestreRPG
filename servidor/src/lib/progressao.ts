@@ -42,6 +42,7 @@ import {
   type CampoDef,
   type EstruturaFicha,
 } from "./ficha.js";
+import { poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
 import {
   extrairEscolhas,
   estruturaComCustosDeElementos,
@@ -893,6 +894,13 @@ export function simularCompraNivel(
   // Aplica o nível e debita o XP na mesma estrutura de dados — a
   // gravação é atômica porque tudo acontece dentro da transação.
   let dadosNovos = aplicarNivelDados(dados, vinculo, key, nivelAlvo);
+  if (poderesIncompativeisComNatureza(estrutura, dadosNovos, regras.config.sangue, dados).length) {
+    return {
+      ok: false,
+      erro: "Poder incompatível com a natureza da ficha",
+      codigo: "regras",
+    };
+  }
 
   // Validação completa do motor de regras sobre o resultado:
   // pré-requisitos, dependências, exclusividades, obrigações,

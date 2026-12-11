@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import {
+  abrirDb, criarCenario, dirTeste, encerrarServidor, esperarSaudavel, limparDir,
+  portaLivre, prepararBanco, req, subirServidor,
+} from "./teste-base.mjs";
+
+const dir = dirTeste("poder-natureza");
+const banco = join(dir, "mestre-rpg.db");
+const porta = await portaLivre();
+const base = `http://localhost:${porta}`;
+let servidor;
+
+try {
+  await prepararBanco(banco);
+  servidor = subirServidor(porta, { banco, arquivos: join(dir, "arquivos"), backups: join(dir, "backups") });
+  await esperarSaudavel(base, servidor);
+  const { campId, cookieMestre, jogadores } = await criarCenario(base, banco, {
+    jogadores: { jogador: "poder_teste" },
+    config: {
+      personagens: { limiteAtivosPorConta: null },
+      sangue: { habilitado: true, campoCapacidadeId: "cap", campoNaturezaId: "nat" },
+    },
+  });
+  const cookie = jogadores.jogador.cookie;
+  const rota = `/campaigns/${campId}`;
+  const mod = await req(base, "POST", `${rota}/sheet-templates`, { cookie: cookieMestre, body: { name: "Ficha de teste" } });
+  assert.equal(mod.status, 201, JSON.stringify(mod.json));
+  const { id: tid, versionId } = mod.json.modelo;
+  const estrutura = {
+    versao: 1,
+    secoes: [{
+      id: "ficha", titulo: "Ficha", campos: [
+        { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+        { id: "cap", label: "Capacidade", tipo: "inteiro" },
+        { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
+        { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", regra: { kind: "poder", key: "escala" } },
+      ],
+    }],
+  };
+  const versao = await req(base, "PUT", `${rota}/sheet-templates/${tid}/versions/${versionId}`, { cookie: cookieMestre, body: { estrutura } });
+  assert.equal(versao.status, 200, JSON.stringify(versao.json));
+  const publicada = await req(base, "POST", `${rota}/sheet-templates/${tid}/publish`, { cookie: cookieMestre, body: { versionId } });
+  assert.equal(publicada.status, 200, JSON.stringify(publicada.json));
+  for (const key of ["teste", "escala"]) {
+    const elemento = await req(base, "POST", `${rota}/regras/elementos`, {
+      cookie: cookieMestre, body: { kind: "poder", key, name: key, definition: { disponivel: true, custoPontos: 1 } },
+    });
+    assert.equal(elemento.status, 201, JSON.stringify(elemento.json));
+  }
+
+  function criar(name, data, auth = cookie, isNpc = false) {
+    return req(base, "POST", `${rota}/characters`, { cookie: auth, body: { name, templateVersionId: versionId, data, isNpc } });
+  }
+  function editar(id, data, auth = cookie, ignorarPontos = false) {
+    return req(base, "PATCH", `/characters/${id}`, { cookie: auth, body: { data, ignorarPontos } });
+  }
+  function verificarBloqueio(resposta, campoId) {
+    assert.equal(resposta.status, 400, JSON.stringify(resposta.json));
+    assert.ok(resposta.json?.detalhes?.erros.some((erro) =>
+      erro.codigo === "poder_natureza_incompativel" && erro.campoId === campoId), JSON.stringify(resposta.json));
+  }
+  const poder = [{ key: "teste", nivel: 1 }];
+  verificarBloqueio(await criar("Humano com poder", { nat: "Humano", poder }), "poder");
+  verificarBloqueio(await criar("Sem natureza", { poder }), "poder");
+  verificarBloqueio(await criar("NPC humano", { nat: "Humano", poder }, cookieMestre, true), "poder");
+  const humano = await criar("Humano", { nat: "Humano", poder: [] });
+  assert.equal(humano.status, 201, JSON.stringify(humano.json));
+  const id = humano.json.personagem.id;
+  verificarBloqueio(await editar(id, { poderEscalar: 2 }, cookieMestre, true), "poderEscalar");
+  verificarBloqueio(await editar(id, { nat: "", poder }), "poder");
+  const meta = await criar("Meta", { nat: "Meta humano", poder });
+  assert.equal(meta.status, 201, JSON.stringify(meta.json));
+  verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Humano" }), "poder");
+
+  // Simula uma ficha persistida antes da regra: editar outros campos e
+  // remover escolhas continua possível, mas aumentar o nível é rejeitado.
+  const db = abrirDb(banco);
+  try {
+    const row = db.prepare("select data from characters where id = ?").get(id);
+    const dados = { ...JSON.parse(row.data), poder };
+    db.prepare("update characters set data = ? where id = ?").run(JSON.stringify(dados), id);
+  } finally {
+    db.close();
+  }
+  const neutro = await editar(id, { cap: 1 });
+  assert.equal(neutro.status, 200, JSON.stringify(neutro.json));
+  assert.deepEqual(neutro.json.ficha.campos.poder, poder);
+  verificarBloqueio(await editar(id, { poder: [{ key: "teste", nivel: 2 }] }), "poder");
+  const removido = await editar(id, { poder: [] });
+  assert.equal(removido.status, 200, JSON.stringify(removido.json));
+  assert.deepEqual(removido.json.ficha.campos.poder, []);
+  const aprovado = await req(base, "PATCH", `/characters/${id}`, { cookie: cookieMestre, body: { status: "aprovada" } });
+  assert.equal(aprovado.status, 200, JSON.stringify(aprovado.json));
+  const xp = await req(base, "POST", `/characters/${id}/xp`, {
+    cookie: cookieMestre, body: { acao: "conceder", quantidade: 10, motivo: "Validação do bloqueio" },
+  });
+  assert.equal(xp.status, 200, JSON.stringify(xp.json));
+  const compra = await req(base, "POST", `/characters/${id}/comprar-ponto`, {
+    cookie, body: { kind: "poder", key: "teste", nivelAlvo: 1 },
+  });
+  assert.equal(compra.status, 400, JSON.stringify(compra.json));
+  assert.equal(compra.json.erro, "Poder incompatível com a natureza da ficha");
+  const progressao = await req(base, "GET", `/characters/${id}/progressao`, { cookie });
+  assert.equal(progressao.json.xp.saldo, 10);
+  console.log("Poder por natureza: criação, edição, aquisição por XP e compatibilidade legada verificadas.");
+} finally {
+  if (servidor) await encerrarServidor(servidor);
+  limparDir(dir);
+}
