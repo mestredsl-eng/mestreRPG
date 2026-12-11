@@ -79,6 +79,10 @@ export function projetarDataNpcPorNivel(
   camposIds: Set<string> | null,
 ): Record<string, unknown> {
   const d = { ...(data ?? {}) };
+  // Estado do simulador é privado ao motor/Mestre e nunca integra a ficha
+  // projetada a jogadores, mesmo no nível 'atuante'. O GET mestre usa
+  // a projeção administrativa própria e pode inspecioná-lo.
+  delete d.__simulacao;
   if (nivel === "atuante") return d;
   for (const k of Object.keys(d)) {
     if (k.startsWith("__")) continue;
