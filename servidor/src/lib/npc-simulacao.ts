@@ -4,9 +4,9 @@
 // Infra de processamento incremental no avanço do relógio: a cada
 // `avancarTempoNaTx` não-replay, uma FATIA ORÇAMENTADA de NPCs ativos
 // é processada (budget fixo, round-robin por cursor persistido em
-// campaigns.settings). Nesta fatia a única ação é `ocioso(motivo)` —
-// os vocabulários canônicos (deslocar/trabalhar/consumir/...) chegam
-// em N-VIVO-2/3/4.
+// campaigns.settings). N-SOCIAL-1 permite consultar notícias públicas
+// de campanha em intervalos do relógio de mundo, usando o gate real de
+// Internet e memória individual; sem conta/sessão e sem leitura de contatos.
 //
 // Invariantes do contrato:
 //  - nunca "todos a cada tick", nunca timer/setInterval — só dentro da
@@ -24,11 +24,13 @@ import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { campaigns, characters } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
+import { lerNoticiasPublicasNpcNaTx } from "./npc-internet.js";
 import type { Tx } from "./titularidade.js";
 
 export const NPC_SIM_BUDGET_PADRAO = 32;
 export const NPC_SIM_BUDGET_MIN = 1;
 export const NPC_SIM_BUDGET_MAX = 256;
+export const NPC_INTERNET_INTERVALO_MUNDO_MS = 6 * 60 * 60 * 1000;
 
 const CHAVE_BUDGET = "npcSimBudget";
 const CHAVE_CURSOR = "npcSimulacao";
@@ -99,6 +101,7 @@ function dadosPersonagem(data: unknown): Record<string, unknown> {
 interface SimulacaoGravada {
   mundoMs?: unknown;
   motivo?: unknown;
+  ultimaLeituraInternetMundoMs?: unknown;
 }
 
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
@@ -187,7 +190,23 @@ export function materializarSimulacaoNpcNaTx(
         // mundoMs ⇒ conta como pulado, não reprocessa.
         if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
 
-        const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
+        const ultimaLeituraAnterior = typeof sim?.ultimaLeituraInternetMundoMs === "number"
+          ? sim.ultimaLeituraInternetMundoMs
+          : null;
+        let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
+        let acao = "ocioso";
+        let motivo = p.currentPlaceId ? "intervalo_internet_ainda_nao_vencido" : "sem_localizacao";
+
+        if (p.currentPlaceId && (
+          ultimaLeituraAnterior === null
+          || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
+        )) {
+          const leitura = lerNoticiasPublicasNpcNaTx(tx, campaignId, p.id, new Date(), 2);
+          ultimaLeituraInternetMundoMs = mundoMs;
+          motivo = leitura.motivo;
+          if (leitura.lidas > 0) acao = "consultar_internet";
+        }
+
         const novosDados = {
           ...dados,
           __simulacao: {
@@ -195,7 +214,8 @@ export function materializarSimulacaoNpcNaTx(
             ultimoAvancoEm: agoraIso,
             motivo,
             sequencia,
-            acao: "ocioso",
+            acao,
+            ultimaLeituraInternetMundoMs,
           },
         };
         tx.update(characters)
