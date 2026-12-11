@@ -178,14 +178,19 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal((await importar([{ ...lugar, campaignId }])).status, 400);
     assert.equal((await importar([{ ...lugar, posX: "0.2" }])).status, 400);
     assert.equal((await importar([lugar, lugar])).status, 400);
-    const marcador = {
-      id: "marcador-importado", campaignId: novoId, tipo: "pista", titulo: "Pista importada",
+    const marcadorBase = {
+      campaignId: novoId, tipo: "pista" as const, titulo: "Pista importada",
       descricao: "", placeId: lugar.id, deathOccurrenceId: null, posX: 0.2, posY: 0.3,
-      visibilidade: "mestre", descobertoPor: [], arquivado: false,
+      visibilidade: "mestre" as const, descobertoPor: [] as string[], arquivado: false,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
+    const marcador = { ...marcadorBase, id: "marcador-importado" };
     assert.equal((await importar([lugar], [{ ...marcador, campaignId }])).status, 400);
-    const importado = await importar([lugar], [marcador]);
+    const marcadoresLote = Array.from({ length: 2_500 }, (_, i) => ({
+      ...marcadorBase, id: `marcador-importado-${String(i).padStart(4, "0")}`,
+      titulo: `Pista importada ${i}`,
+    }));
+    const importado = await importar([lugar], marcadoresLote);
     assert.equal(importado.status, 201, await importado.text());
     const res = await req("GET", `/api/campaigns/${novoId}/lugares/${lugar.id}`);
     assert.equal(res.status, 200);
@@ -193,8 +198,11 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(salvo.posX, 0.2);
     assert.equal(salvo.posY, 0.3);
     assert.equal(salvo.territoryId, null);
-    const marcadores = await (await req("GET", `/api/campaigns/${novoId}/mapa/marcadores`)).json();
-    assert.deepEqual(marcadores.marcadores, [marcador]);
+    const { eq } = await import("drizzle-orm");
+    const marcadoresSalvos = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.campaignId, novoId)).all();
+    assert.equal(marcadoresSalvos.length, 2_500);
+    assert.equal(marcadoresSalvos[0].titulo, "Pista importada 0");
   });
 
   it("POST /lugares rejeita placeTypeId inexistente", async () => {

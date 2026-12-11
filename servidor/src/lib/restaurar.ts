@@ -53,7 +53,17 @@ function reviverDatas(row: Record<string, unknown>, cols: Record<string, { dataT
 function inserir(tx: Tx, tabela: Parameters<typeof tx.insert>[0], rows: readonly unknown[] | undefined) {
   if (!rows?.length) return;
   const cols = getTableColumns(tabela as never) as Record<string, { dataType: string }>;
-  tx.insert(tabela).values((rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols)) as never).run();
+  const normalizados = (rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols));
+  // SQLite tem limite de parâmetros por instrução. Mantém uma margem abaixo
+  // do limite padrão (32.766) e executa todos os blocos na mesma transação de
+  // restauração, preservando atomicidade e a ordem dos registros.
+  const parametrosPorLinha = Math.max(1, Object.keys(cols).length);
+  const maxParametros = 30_000;
+  const linhasPorLote = Math.max(1, Math.floor(maxParametros / parametrosPorLinha));
+  for (let inicio = 0; inicio < normalizados.length; inicio += linhasPorLote) {
+    const lote = normalizados.slice(inicio, inicio + linhasPorLote);
+    tx.insert(tabela).values(lote as never).run();
+  }
 }
 
 // `data.__arquivamento` é metadado reservado, autoridade exclusiva do
