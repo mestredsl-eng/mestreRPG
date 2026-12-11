@@ -13,6 +13,7 @@
 //  E) freeze — campanha pausada ⇒ 409 mundo_inativo, zero processamento;
 //  F) budget configurável — settings.npcSimBudget=3 respeitado.
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
@@ -301,22 +302,31 @@ try {
   const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
   t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
 
-  // Falha no evento de atividade deve reverter também a persistência NEC-F1.
+  // Falha no evento de atividade deve reverter a ação e o consumo do NPC.
   const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
-    place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }),
+    place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }),
   });
-  exec("update characters set residence_property_id=? where id=?", propriedadeId, npcFalhaAuditoria);
+  const itemFalhaAuditoria = crypto.randomUUID();
+  itemComida(itemFalhaAuditoria, npcFalhaAuditoria, "comida", "Pão");
+  const { necessidades_mundo_ultimo: ancoraAntesFalha, ...dadosAntesFalha } = lerDados(npcFalhaAuditoria);
+  const lerQtdItemFalha = () => q1("select quantity from inventory_entries where id=?", itemFalhaAuditoria)?.quantity ?? 0;
   exec(`CREATE TRIGGER falha_auditoria_npc_atividade
     BEFORE INSERT ON audit_logs
     WHEN NEW.action=\u0027npc.atividade\u0027
       AND json_extract(NEW.detail,\u0027$.npcId\u0027)=\u0027${npcFalhaAuditoria}\u0027
     BEGIN SELECT RAISE(ABORT, 'falha controlada da auditoria'); END`);
   r = await avanca("nv2-auditoria-falha", 1);
-  const dadosFalha = lerDados(npcFalhaAuditoria);
+  // O hook canônico NEC-F1 atualiza âncora e colapso antes do savepoint.
+  // Com taxas zero, os medidores só mudariam se o consumo não revertesse.
+  const { necessidades_mundo_ultimo: ancoraAposFalha, ...dadosFalha } = lerDados(npcFalhaAuditoria);
+  const qtdAposFalha = lerQtdItemFalha();
   const eventosFalha = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
-  t("J-14 falha de auditoria reverte __simulacao e necessidades do NPC",
-    r.status === 200 && !dadosFalha.__simulacao && !dadosFalha.necessidades && eventosFalha === 0,
-    JSON.stringify({ status: r.status, sim: dadosFalha.__simulacao, needs: dadosFalha.necessidades, eventos: eventosFalha }));
+  t("J-14 falha de auditoria reverte atividade, consumo e inventário do NPC",
+    r.status === 200 && r.json?.npcSim?.erros === 1
+      && ancoraAposFalha > ancoraAntesFalha
+      && isDeepStrictEqual(dadosFalha, { ...dadosAntesFalha, necessidades_colapso: false })
+      && qtdAposFalha === 1 && eventosFalha === 0,
+    JSON.stringify({ status: r.status, erros: r.json?.npcSim?.erros, antes: dadosAntesFalha, depois: dadosFalha, qtdAposFalha, eventos: eventosFalha }));
   exec("DROP TRIGGER falha_auditoria_npc_atividade");
   const settingsRetryRaw = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsRetry = typeof settingsRetryRaw === "string" ? JSON.parse(settingsRetryRaw) : (settingsRetryRaw ?? {});
@@ -326,8 +336,9 @@ try {
   const dadosRetry = lerDados(npcFalhaAuditoria);
   const eventosRetry = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
   t("J-15 após corrigir a auditoria o NPC é reprocessado atomicamente",
-    r.status === 200 && dadosRetry.__simulacao?.acao === "em_casa" && eventosRetry === 1,
-    JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, eventos: eventosRetry }));
+    r.status === 200 && dadosRetry.__simulacao?.acao === "comer" && eventosRetry === 1
+      && dadosRetry.necessidades?.fome === 55 && lerQtdItemFalha() === 0,
+    JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, needs: dadosRetry.necessidades, qtd: lerQtdItemFalha(), eventos: eventosRetry }));
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
