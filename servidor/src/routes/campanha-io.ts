@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -65,9 +65,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
-  const lugares = estado.worldPlaces;
-  const lugaresCoerentes = lugares === undefined || (Array.isArray(lugares) && lugares.every((r) =>
-    !!r && typeof r === "object" && !Array.isArray(r) && (r as { campaignId?: string }).campaignId === cid));
+  const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
   return colecoesCoerentes && lugaresCoerentes;
 }
 
