@@ -25,7 +25,7 @@
 //  - Efeitos proporcionais por faixa: expostos na projeção
 //    (`faixa`/`efeito`); penalidades de perícia aguardam a regra de
 //    fadiga/desvantagem (contrato deixa "a definir" — não inventado).
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, inventoryEntries, placeTypes, sheetVersions, worldPlaces,
@@ -307,6 +307,33 @@ function classificarItemNecessidade(
   if (COMESTIVEIS.test(cat)) return { tipo: "comer", pontos: null };
   if (BEBIVEIS.test(cat)) return { tipo: "beber", pontos: null };
   return null;
+}
+
+/** Resolve deterministicamente o primeiro item compatível e disponível
+ *  no inventário canônico. A regra de classificação é a mesma que o
+ *  serviço de satisfação usa; a consulta é por personagem e limitada a
+ *  uma linha, sem varrer inventário alheio ou criar catálogo paralelo. */
+export function primeiroItemCompativelComNecessidadeNaTx(
+  tx: Tx, characterId: string, tipo: "comer" | "beber",
+): string | null {
+  const padroes = tipo === "comer"
+    ? ["%comida%", "%alimento%", "%comest%", "%racao%", "%lanche%", "%refeicao%", "%merenda%"]
+    : ["%bebida%", "%drink%", "%agua%", "%refrigerante%", "%suco%", "%cerveja%", "%vinho%", "%cafe%", "%whisky%", "%gin%", "%vodka%", "%destilado%"];
+  const tipoDeclarado = sql`json_extract(${inventoryEntries.data}, '$.necessidade.tipo')`;
+  const categoriaMatch = or(...padroes.map((p) => sql`lower(coalesce(${inventoryEntries.category}, '')) LIKE ${p}`));
+  const compativel = or(
+    sql`${tipoDeclarado} = ${tipo}`,
+    and(sql`(${tipoDeclarado} IS NULL OR ${tipoDeclarado} NOT IN ('comer','beber'))`, categoriaMatch!),
+  )!;
+  const [item] = tx.select({
+    id: inventoryEntries.id, category: inventoryEntries.category, data: inventoryEntries.data,
+  }).from(inventoryEntries).where(and(
+    eq(inventoryEntries.characterId, characterId),
+    gt(inventoryEntries.quantity, 0),
+    compativel,
+  )).orderBy(asc(inventoryEntries.id)).limit(1).all();
+  if (!item || classificarItemNecessidade(item, { comer: 0, beber: 0 })?.tipo !== tipo) return null;
+  return item.id;
 }
 
 /** Lugar atual permite ação sanitária: place_type da categoria
