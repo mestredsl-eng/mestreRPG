@@ -53,6 +53,49 @@ export function proximoLugarNaAresta(
   return null;
 }
 
+/** Revalida exatamente o trajeto persistido, sem recalcular o menor caminho.
+ * O N7 permite arquivar o destino após a autorização, mas não as arestas
+ * nem os demais lugares do trajeto. */
+export function caminhoAprovadoValidoNaTx(
+  tx: Tx,
+  campaignId: string,
+  origemId: string,
+  destinoId: string,
+  snapshot: { placeIds?: unknown; routeIds?: unknown },
+  visaoMestre: boolean,
+): boolean {
+  const { placeIds, routeIds } = snapshot;
+  const ehId = (id: unknown): id is string => typeof id === "string" && id.length > 0;
+  if (!Array.isArray(placeIds) || !Array.isArray(routeIds)
+      || routeIds.length > MAX_PROFUNDIDADE || placeIds.length !== routeIds.length + 1
+      || placeIds[0] !== origemId || placeIds.at(-1) !== destinoId
+      || !placeIds.every(ehId) || !routeIds.every(ehId)) return false;
+
+  const lugares = tx.select({
+    id: worldPlaces.id, arquivado: worldPlaces.arquivado, acesso: worldPlaces.acesso,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    inArray(worldPlaces.id, placeIds),
+  )).all();
+  const lugaresPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+  for (const [i, id] of placeIds.entries()) {
+    const lugar = lugaresPorId.get(id);
+    if (!lugar || (lugar.arquivado && (i === 0 || id !== destinoId))) return false;
+    if (!visaoMestre && i > 0 && lugar.acesso !== "livre") return false;
+  }
+  if (routeIds.length === 0) return true;
+
+  const arestas = tx.select().from(worldRoutes).where(and(
+    eq(worldRoutes.campaignId, campaignId),
+    inArray(worldRoutes.id, routeIds),
+  )).all();
+  const arestasPorId = new Map(arestas.map((aresta) => [aresta.id, aresta]));
+  return routeIds.every((id, i) => {
+    const aresta = arestasPorId.get(id);
+    return !!aresta && proximoLugarNaAresta(aresta, placeIds[i], visaoMestre) === placeIds[i + 1];
+  });
+}
+
 /**
  * Busca BFS limitada por índices de origem/destino. Não varre todos os lugares
  * nem todas as arestas da campanha; cada expansão lê somente as ligações do

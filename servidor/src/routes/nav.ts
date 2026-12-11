@@ -17,7 +17,7 @@ import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { postUtilidadeStatus } from "./territorios.js";
-import { buscarCaminhoNaTx } from "../lib/caminhos.js";
+import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 
 const db = getDb();
@@ -953,7 +953,6 @@ const acoesDeslocamento = {
       // Revalidar arestas na MESMA tx que grava currentPlaceId impede que uma
       // rota arquivada no meio da viagem seja consumida. Pedidos legados sem
       // snapshot mantêm a semântica anterior para não bloquear viagens em curso.
-      let caminhoFisicoAtual: { placeIds: string[]; routeIds: string[]; visaoMestre: boolean } | null = null;
       const dadosPedido = (p.data ?? {}) as Record<string, unknown>;
       const temSnapshotFisico = !!dadosPedido.caminhoFisico
         && (p.modo === "caminhada" || p.modo === "veiculo_proprio");
@@ -964,26 +963,17 @@ const acoesDeslocamento = {
           routeIds?: unknown;
           visaoMestre?: unknown;
         };
-        const caminho = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
-          // A conclusão humana não eleva a visão original do pedido:
-          // pedido de jogador continua restrito a rotas públicas/livres.
-          visaoMestre: snapshot.visaoMestre === true,
-          permitirDestinoArquivado: true,
-        });
-        if (!caminho.ok) return { status: 409, erro: caminho.codigo };
-        const mesmaLista = (a: unknown, b: string[]) =>
-          Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
-        if (!mesmaLista(snapshot.placeIds, caminho.placeIds)
-            || !mesmaLista(snapshot.routeIds, caminho.routeIds)) {
-          // Falha fechada: não trocar silenciosamente o trajeto que o Mestre
-          // autorizou por uma rota alternativa criada durante a viagem.
-          return { status: 409, erro: "caminho_alterado" };
+        // A conclusão pelo Mestre mantém a visibilidade do solicitante.
+        const visaoMestre = snapshot.visaoMestre === true;
+        if (!caminhoAprovadoValidoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, snapshot, visaoMestre)) {
+          // A busca só distingue a ausência de caminho de uma alternativa
+          // que exigiria outra autorização. Nunca substitui o trajeto.
+          const alternativa = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
+            visaoMestre,
+            permitirDestinoArquivado: true,
+          });
+          return { status: 409, erro: alternativa.ok ? "caminho_alterado" : alternativa.codigo };
         }
-        caminhoFisicoAtual = {
-          placeIds: caminho.placeIds,
-          routeIds: caminho.routeIds,
-          visaoMestre: snapshot.visaoMestre === true,
-        };
       }
 
       const agora = new Date();
@@ -992,7 +982,6 @@ const acoesDeslocamento = {
         .where(eq(worldPlaces.id, p.toPlaceId)).get();
       const dataNovo = {
         ...dadosPedido,
-        ...(caminhoFisicoAtual ? { caminhoFisico: caminhoFisicoAtual } : {}),
         ...(destino?.arquivado ? { destinoArquivado: true } : {}),
       };
       tx.update(travelRequests).set({

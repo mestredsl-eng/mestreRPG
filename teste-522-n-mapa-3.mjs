@@ -202,6 +202,37 @@ try {
     }
   }
 
+  sec("E. trajeto aprovado permanece válido quando aparece um atalho");
+  r = await R(M, "POST", `/deslocamentos/${deslocamentoId}/interromper`, { motivo: "Aresta arquivada" });
+  t("E-1 encerra o pedido anterior", r.status === 200, JSON.stringify(r.json));
+  const dbAtalho = abrirDb(BANCO);
+  const E = crypto.randomUUID();
+  dbAtalho.prepare(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+  ).run(E, cid, "Novo destino", "poi", "livre", "{}", 0, agora, agora);
+  dbAtalho.close();
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: B, destinoPlaceId: E, tipo: "rua",
+    sentido: "origem_para_destino", acesso: "livre", visibilidade: "publica",
+  });
+  const idBE = r.json?.caminho?.id;
+  t("E-2 liga B ao novo destino", r.status === 201 && !!idBE, JSON.stringify(r.json));
+  r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: E, modo: "caminhada" });
+  const viagemAtalho = r.json?.deslocamento?.id;
+  t("E-3 jogador solicita A→B→E", r.status === 201 && !!viagemAtalho, JSON.stringify(r.json));
+  r = await R(M, "POST", `/deslocamentos/${viagemAtalho}/decidir`, { acao: "autorizar" });
+  t("E-4 Mestre autoriza o trajeto original", r.status === 200, JSON.stringify(r.json));
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: E, tipo: "rua",
+    sentido: "origem_para_destino", acesso: "livre", visibilidade: "publica",
+  });
+  t("E-5 cria atalho A→E depois da autorização", r.status === 201, JSON.stringify(r.json));
+  r = await R(M, "POST", `/deslocamentos/${viagemAtalho}/concluir`, {});
+  t("E-6 conclui pelo trajeto original, que continua válido",
+    r.status === 200 && r.json?.deslocamento?.status === "concluido"
+      && JSON.stringify(r.json?.deslocamento?.data?.caminhoFisico?.routeIds) === JSON.stringify([idAB, idBE]),
+    JSON.stringify(r.json));
+
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
 } finally {
   if (proc) await encerrarServidor(proc);
