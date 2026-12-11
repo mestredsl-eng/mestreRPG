@@ -184,7 +184,8 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
   const permitePoderPelaNatureza = naturezaConfigCarregada
     && sangueNaturezaHabilitado
-    && naturezaFicha?.metaHumanoComPoder === true;
+    && naturezaFicha?.metaHumanoComPoder === true
+    && naturezaFicha.categoriaContador !== "H";
   const permiteDefeitoPelaNatureza = naturezaConfigCarregada
     && sangueNaturezaHabilitado
     && (naturezaFicha?.categoriaContador === "H"
@@ -867,9 +868,12 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
         ? opcoesBiblioteca.map((o) => ({ v: o.key, l: o.name, d: o.descricao }))
         : (campo.opcoes ?? []).map((o) => ({ v: o, l: o, d: undefined }));
       const valorAtual = String(atual ?? "");
-      const opcoes = bloquearNovasSelecoes
-        ? opcoesTodas.filter((o) => o.v === valorAtual)
+      const opcoesBase = valorAtual && !opcoesTodas.some((o) => o.v === valorAtual)
+        ? [...opcoesTodas, { v: valorAtual, l: valorAtual, d: undefined }]
         : opcoesTodas;
+      const opcoes = bloquearNovasSelecoes
+        ? opcoesBase.filter((o) => o.v === valorAtual)
+        : opcoesBase;
       return editavel(
         <SeletorUnico
           rotulo={campo.label}
@@ -939,9 +943,14 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
       const opcoesTodas = campo.regraKind && opcoesBiblioteca.length
         ? opcoesBiblioteca.map((o) => ({ v: o.key, l: o.name, d: o.descricao }))
         : (campo.opcoes ?? []).map((o) => ({ v: o, l: o, d: undefined }));
-      const opcoes = bloquearNovasSelecoes
-        ? opcoesTodas.filter((o) => lista.includes(o.v))
+      const opcoesBase = bloquearNovasSelecoes
+        ? [
+            ...opcoesTodas.filter((o) => lista.includes(o.v)),
+            ...lista.filter((key) => !opcoesTodas.some((o) => o.v === key))
+              .map((key) => ({ v: key, l: key, d: undefined })),
+          ]
         : opcoesTodas;
+      const opcoes = opcoesBase;
       const alternar = (op: string) => {
         if (bloquearNovasSelecoes && !lista.includes(op)) return;
         if (aoAlternarPoder) { aoAlternarPoder(campo, op); return; }

@@ -9,6 +9,17 @@ export function campoEhDefeito(campo: CampoDef): boolean {
   return campo.semantico === "defeito" || campo.regraKind === "defeito" || campo.regra?.kind === "defeito";
 }
 
+/** Compatibilidade com o gerador de NPC: natureza humana só existe quando
+ * o ruleset a declara explicitamente como categoria H. */
+export function naturezaHumana(
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+  config?: ConfigSangue | null,
+): boolean {
+  const resolucao = resolverNaturezaSangue(estrutura, dados, config);
+  return resolucao.natureza?.categoriaContador === "H";
+}
+
 function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef): boolean {
   // Checkbox histórico pode estar persistido como 0/1, enquanto validarFicha
   // devolve boolean. Normalize ambos os lados antes de comparar.
@@ -50,7 +61,8 @@ export function poderesIncompativeisComNatureza(
   // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
   // oficial (Humano, Vampiro, Lobisomem ou desconhecida) falha fechado.
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
-  const podeReceberPoder = resolucao.natureza?.metaHumanoComPoder === true;
+  const podeReceberPoder = resolucao.natureza?.metaHumanoComPoder === true
+    && resolucao.natureza.categoriaContador !== "H";
   if (podeReceberPoder) return [];
 
   // Escolhas antigas continuam editáveis: pode remover ou reduzir, nunca
