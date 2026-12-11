@@ -110,11 +110,16 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const lugaresComPos = useMemo(() => lugaresAtivos.filter((l) => l.posX != null && l.posY != null), [lugaresAtivos]);
   const lugaresSemPos = useMemo(() => lugaresAtivos.filter((l) => l.posX == null || l.posY == null), [lugaresAtivos]);
   const mapasDisponiveis = useMemo(() => {
-    const ids = [...new Set(lugaresAtivos.map((l) => l.mapaFileId ?? ""))];
-    return ids.map((id) => ({
-      id,
-      nome: id ? arquivosMapa.find((a) => a.id === id)?.displayName || arquivosMapa.find((a) => a.id === id)?.fileName || `Mapa ${id.slice(0, 8)}` : "Sem imagem de mapa",
-    }));
+    // Inclui arquivos da biblioteca ainda não usados por nenhum lugar, para
+    // permitir associar a primeira imagem sem criar um vínculo prévio.
+    const ids = [...new Set(["", ...arquivosMapa.map((a) => a.id), ...lugaresAtivos.map((l) => l.mapaFileId ?? "")])];
+    return ids.map((id) => {
+      const arquivo = id ? arquivosMapa.find((a) => a.id === id) : undefined;
+      return {
+        id,
+        nome: id ? arquivo?.displayName || arquivo?.fileName || `Mapa ${id.slice(0, 8)}` : "Sem imagem de mapa",
+      };
+    });
   }, [lugaresAtivos, arquivosMapa]);
 
   // O conjunto visível depende do mapa selecionado: nunca misture coordenadas
@@ -361,10 +366,39 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    setArrastandoId(m.id);
+                    if (arrastandoId === m.id) {
+                      void salvarMarcador(m.id, m.x, m.y);
+                      setArrastandoId(null);
+                    } else {
+                      setArrastandoId(m.id);
+                      setEditorStatus({ tipo: "ok", mensagem: "Marcador selecionado. Use as setas para ajustar e Enter para salvar; Esc cancela." });
+                    }
+                    return;
                   }
+                  if (e.key === "Escape" && arrastandoId === m.id) {
+                    e.preventDefault();
+                    const persistido = (lugares ?? []).find((p) => p.id === m.id && !p.arquivado);
+                    if (persistido?.posX != null && persistido.posY != null) {
+                      setMarcadores((prev) => prev.map((item) => item.id === m.id ? { ...item, x: persistido.posX!, y: persistido.posY! } : item));
+                    }
+                    setArrastandoId(null);
+                    return;
+                  }
+                  if (arrastandoId !== m.id) return;
+                  const passo = e.shiftKey ? 0.05 : 0.01;
+                  const delta = {
+                    ArrowLeft: [-passo, 0],
+                    ArrowRight: [passo, 0],
+                    ArrowUp: [0, -passo],
+                    ArrowDown: [0, passo],
+                  }[e.key] as [number, number] | undefined;
+                  if (!delta) return;
+                  e.preventDefault();
+                  setMarcadores((prev) => prev.map((item) => item.id === m.id
+                    ? { ...item, x: Math.min(1, Math.max(0, item.x + delta[0])), y: Math.min(1, Math.max(0, item.y + delta[1])) }
+                    : item));
                 }}
-                onBlur={() => setArrastandoId(null)}
+                onBlur={() => setArrastandoId((atual) => atual === m.id ? null : atual)}
               >
                 <span className="marcador-ponto" />
                 <span className="marcador-rotulo">{m.nome}</span>
@@ -387,7 +421,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           {lugaresSemPos.length === 0 && <p className="meta sutil">Todos os lugares ativos já têm posição.</p>}
           <div className="lista-pendentes">
             {lugaresSemPos.map((l) => (
-              <div
+              <button
+                type="button"
                 key={l.id}
                 className="pendente-item"
                 draggable={true}
@@ -399,12 +434,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                 onDragEnd={() => setArrastandoDeLista(null)}
                 onClick={() => setArrastandoDeLista((atual) => atual?.id === l.id ? null : { id: l.id, nome: l.nome })}
                 aria-pressed={arrastandoDeLista?.id === l.id}
-                role="button"
-                tabIndex={0}
               >
                 <span className="pendente-nome">{l.nome}</span>
                 <span className="pendente-tipo">{l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo}</span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
