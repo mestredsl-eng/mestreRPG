@@ -2749,6 +2749,15 @@ textarea:focus-visible,
 }
 
 /* ---- Mapa do Editor Cartográfico ---- */
+.editor-mapa-seletor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 420px;
+  margin: 12px 0;
+}
+.editor-mapa-seletor select { width: 100%; }
+
 .mapa-container {
   position: relative;
   width: 100%;
