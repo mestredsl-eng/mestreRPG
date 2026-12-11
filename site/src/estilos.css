@@ -2747,3 +2747,131 @@ textarea:focus-visible,
   .patrocinio-diegetico__grade { grid-template-columns: 1fr; }
   .patrocinio-diegetico__marca img { height: 140px; }
 }
+
+/* ---- Mapa do Editor Cartográfico ---- */
+.editor-mapa-seletor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 420px;
+  margin: 12px 0;
+}
+.editor-mapa-seletor select { width: 100%; }
+
+.mapa-container {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  background: #0e1013;
+  border: 1px solid #2c3038;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-top: 1rem;
+  /* Sem aspect-ratio fixo: o container segue as dimensões da imagem
+     para que as coordenadas normalizadas (0-1) correspondam à área
+     efetivamente ocupada pela imagem em qualquer breakpoint. */
+}
+
+.mapa-sem-imagem { min-height: 16rem; }
+.mapa-container.sem-imagem { min-height: 300px; }
+
+.mapa-fundo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mapa-vazio {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #667085;
+  font-size: .9rem;
+}
+
+.marcador, .pendente-item { touch-action: none; user-select: none; }
+
+.marcador {
+  position: absolute;
+  touch-action: none;
+  left: var(--marcador-x);
+  top: var(--marcador-y);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.marcador-arrastar {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.marcador-arrastar:active { cursor: grabbing; }
+
+.marcador-ponto {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffd166;
+  border: 2px solid #14161a;
+  box-shadow: 0 2px 4px rgba(0,0,0,.5);
+}
+
+.marcador-rotulo {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: .75rem;
+  color: #e8e6e3;
+  background: #14161a;
+  border: 1px solid #2c3038;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.marcador-remover {
+  position: absolute;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #2c3038;
+  background: #ff6b6b;
+  color: #14161a;
+  font-weight: bold;
+  font-size: .8rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.marcador-remover:hover { background: #ff4d4d; }
+
+
+.editor-posicao-teclado {
+  display: grid;
+  gap: .6rem;
+  margin-top: .75rem;
+  padding: .75rem;
+  border: 1px solid #3b424d;
+  border-radius: 8px;
+}
+.editor-posicao-teclado label {
+  display: grid;
+  gap: .25rem;
+}
+.editor-posicao-teclado input {
+  width: 100%;
+}
