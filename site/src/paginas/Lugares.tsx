@@ -159,7 +159,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
 
   // Coordenada do mouse/touch dentro da área efetivamente ocupada pela imagem do mapa (0-1).
   // Quando object-fit: contain deixa letterboxing, só a parte ocupada pela imagem conta.
-  const coordenadaDoEvento = (e: React.PointerEvent | React.MouseEvent | TouchEvent): { x: number | null; y: number | null } => {
+  const coordenadaDoEvento = (e: React.PointerEvent | React.MouseEvent): { x: number | null; y: number | null } => {
     const el = e.currentTarget as HTMLElement;
     const img = el.querySelector("img.mapa-fundo") as HTMLImageElement | null;
     let rect: DOMRect;
@@ -170,14 +170,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     } else {
       rect = el.getBoundingClientRect();
     }
-    let clientX: number, clientY: number;
-    if (e instanceof TouchEvent) {
-      clientX = e.touches[0]?.clientX ?? 0;
-      clientY = e.touches[0]?.clientY ?? 0;
-    } else {
-      clientX = e.clientX;
-      clientY = e.clientY;
-    }
+    const clientX = e.clientX;
+    const clientY = e.clientY;
     const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
     return { x, y };
@@ -283,7 +277,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       <div className="linha-entre">
         <div>
           <h3>Editor cartográfico — posicionar lugares no mapa</h3>
-          <p className="meta">Arraste um lugar da lista de pendentes para o mapa, ou arraste um marcador já posicionado para reposicioná-lo. Somente posX/posY são alterados.</p>
+          <p className="meta">Selecione um lugar pendente e clique no mapa (ou arraste-o até lá). Arraste um marcador existente para reposicioná-lo; cada marcador pertence à imagem selecionada.</p>
         </div>
         <button type="button" className="secundario" onClick={fecharEditor} disabled={salvandoEditor}>Fechar editor</button>
       </div>
@@ -359,6 +353,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               aria-label={`Marcador ${m.nome} — X ${(m.x ?? 0).toFixed(2)}, Y ${(m.y ?? 0).toFixed(2)}`}
               onPointerDown={(e) => {
                 e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
                 setArrastandoId(m.id);
               }}
               onKeyDown={(e) => {
