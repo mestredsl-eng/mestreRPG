@@ -99,6 +99,28 @@ try {
   const idBC = r.json?.caminho?.id;
   t("A-3 cria segunda aresta B↔C", r.status === 201 && !!idBC, JSON.stringify(r.json));
 
+  const caminhoRestrito = {
+    origemPlaceId: D, destinoPlaceId: B, tipo: "passagem",
+    sentido: "origem_para_destino", acesso: "restrito", acessoRegra: "chave azul",
+    visibilidade: "mestre", geometria: [{ x: 0.3, y: 0.4 }, { x: 0.7, y: 0.8 }],
+  };
+  r = await R(M, "POST", "/caminhos", caminhoRestrito);
+  const idRestrito = r.json?.caminho?.id;
+  t("A-3a cria caminho restrito para regressão de PATCH", r.status === 201 && !!idRestrito, JSON.stringify(r.json));
+  r = await R(M, "PATCH", `/caminhos/${idRestrito}`, { tipo: "passagem editada" });
+  const dbPatch = abrirDb(BANCO);
+  const caminhoDepoisPatch = dbPatch.prepare(
+    "select sentido,acesso,acesso_regra,visibilidade,geometria from world_routes where id=?",
+  ).get(idRestrito);
+  dbPatch.close();
+  t("A-3b PATCH parcial preserva acesso, sentido, visibilidade e geometria",
+    r.status === 200 && caminhoDepoisPatch?.sentido === "origem_para_destino"
+      && caminhoDepoisPatch?.acesso === "restrito"
+      && caminhoDepoisPatch?.acesso_regra === "chave azul"
+      && caminhoDepoisPatch?.visibilidade === "mestre"
+      && JSON.stringify(JSON.parse(caminhoDepoisPatch?.geometria ?? "[]")) === JSON.stringify(caminhoRestrito.geometria),
+    JSON.stringify({ status: r.status, caminho: caminhoDepoisPatch, body: r.json }));
+
   // Mais de 500 arestas ativas não podem desaparecer do editor nem da projeção.
   const fixturePaginationIds = Array.from({ length: 501 }, () => crypto.randomUUID());
   const dbPaginacao = abrirDb(BANCO);
@@ -369,16 +391,35 @@ try {
 
   const pacoteAntigo = structuredClone(exportado.json);
   delete pacoteAntigo.estado.worldRoutes;
+  const arquivoPosteriorId = crypto.randomUUID();
+  const rotaLegadaComMapaId = crypto.randomUUID();
+  const dbLegadoMapa = abrirDb(BANCO);
+  dbLegadoMapa.prepare(
+    "insert into files (id,campaign_id,file_name,uploaded_by,created_at) values (?,?,?,?,?)",
+  ).run(arquivoPosteriorId, cid, "mapa-criado-depois-do-snapshot.png", c.usuarioMestreId, new Date(agora));
+  dbLegadoMapa.prepare(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,acesso_regra,visibilidade,mapa_file_id,geometria,arquivado,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    rotaLegadaComMapaId, cid, A, B, "passagem", "bidirecional", "livre", null,
+    "publica", arquivoPosteriorId, JSON.stringify([{ x: 0.2, y: 0.4 }, { x: 0.8, y: 0.6 }]),
+    0, null, null, new Date(agora), new Date(agora),
+  );
+  dbLegadoMapa.close();
   importado = await importarSubstituindo(pacoteAntigo);
   dbRotas = abrirDb(BANCO);
-  const idsRotasLegado = dbRotas.prepare(
-    "select id from world_routes where campaign_id=? order by id",
-  ).all(cid).map(x => x.id);
+  const rotasLegadas = dbRotas.prepare(
+    "select id,mapa_file_id,geometria from world_routes where campaign_id=? order by id",
+  ).all(cid);
+  const idsRotasLegado = rotasLegadas.map(x => x.id);
+  const rotaLegadaDesanexada = rotasLegadas.find(x => x.id === rotaLegadaComMapaId);
   dbRotas.close();
-  t("F-3 pacote antigo sem worldRoutes preserva o grafo já existente",
+  t("F-3 pacote antigo preserva caminho físico e desanexa mapa ausente",
     importado.status === 200
-      && JSON.stringify(idsRotasLegado) === JSON.stringify(idsRotasExportadas),
-    JSON.stringify({ status: importado.status, idsRotasLegado, idsRotasExportadas, body: importado.json }));
+      && idsRotasExportadas.every(id => idsRotasLegado.includes(id))
+      && idsRotasLegado.includes(rotaLegadaComMapaId)
+      && rotaLegadaDesanexada?.mapa_file_id === null
+      && JSON.stringify(JSON.parse(rotaLegadaDesanexada?.geometria ?? "[]")) === "[]",
+    JSON.stringify({ status: importado.status, idsRotasLegado, rotaLegadaDesanexada, body: importado.json }));
 
   // Restauração de snapshot anterior a uma rota: pedidos ativos que dependem
   // dela são interrompidos atomicamente, e não ficam pendentes para falhar depois.
@@ -459,6 +500,30 @@ try {
       && rotaNovaGravada?.destino_place_id === lugarNovoB
       && lugaresNovosGravados === 2,
     JSON.stringify({ status: importado.status, rotaNovaGravada, lugaresNovosGravados, body: importado.json }));
+
+  const cidLote = crypto.randomUUID();
+  const pacoteLote = structuredClone(pacoteNovaCampanha);
+  pacoteLote.campanhaId = cidLote;
+  pacoteLote.estado.worldPlaces = pacoteLote.estado.worldPlaces.map(x => ({ ...x, campaignId: cidLote }));
+  const rotaBaseLote = pacoteNovaCampanha.estado.worldRoutes[0];
+  pacoteLote.estado.worldRoutes = Array.from({ length: 3_000 }, () => ({
+    ...rotaBaseLote,
+    id: crypto.randomUUID(),
+    campaignId: cidLote,
+    requestId: null,
+    payloadHash: null,
+  }));
+  importado = await req(BASE, "POST", "/campaigns/importar", {
+    cookie: M, body: { pacote: pacoteLote, modo: "nova" },
+  });
+  dbRotas = abrirDb(BANCO);
+  const totalRotasLote = dbRotas.prepare(
+    "select count(*) as total from world_routes where campaign_id=?",
+  ).get(cidLote)?.total;
+  dbRotas.close();
+  t("F-5a importação em nova campanha restaura 3.000 caminhos sem estourar limite SQLite",
+    importado.status === 201 && totalRotasLote === 3_000,
+    JSON.stringify({ status: importado.status, totalRotasLote, body: importado.json }));
 
   const cidMalformado = crypto.randomUUID();
   const pacoteRotasMalformadas = structuredClone(pacoteNovaCampanha);

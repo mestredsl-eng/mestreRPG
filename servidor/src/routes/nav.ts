@@ -93,7 +93,17 @@ const caminhoCreateSchema = z.object({
   geometria: z.array(pontoCaminhoSchema).max(256).default([]),
   requestId: z.string().min(1).max(120).nullish(),
 }).strict();
-const caminhoPatchSchema = caminhoCreateSchema.partial().omit({ requestId: true }).strict();
+const caminhoPatchSchema = z.object({
+  origemPlaceId: z.string().min(1).optional(),
+  destinoPlaceId: z.string().min(1).optional(),
+  tipo: z.string().trim().min(1).max(40).optional(),
+  sentido: z.enum(["bidirecional", "origem_para_destino", "destino_para_origem"]).optional(),
+  acesso: z.enum(["livre", "condicionado", "restrito"]).optional(),
+  acessoRegra: z.string().trim().max(500).nullish(),
+  visibilidade: z.enum(["publica", "mestre"]).optional(),
+  mapaFileId: z.string().min(1).nullish(),
+  geometria: z.array(pontoCaminhoSchema).max(256).optional(),
+}).strict();
 
 const vincularSchema = z.object({ testeId: z.string().min(1) });
 
