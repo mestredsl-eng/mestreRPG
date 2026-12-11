@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
+import { createServer as createNetServer } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync, spawn } from "node:child_process";
 import { writeFileSync, readFileSync, mkdirSync, existsSync, statSync } from "node:fs";
 
-const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
+const RAIZ_REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TMP = mkdtempSync(join(tmpdir(), "e2e-"));
 const BANCO = join(TMP, "banco", "mestre-rpg.db");
 const ARQUIVOS = join(TMP, "arquivos", "campanhas");
@@ -19,6 +20,7 @@ process.env.MESTRE_ARQUIVOS = ARQUIVOS;
 process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
 process.env.MESTRE_PORTA = String(PORTA_API);
+process.env.MESTRE_HOST = "127.0.0.1";
 
 function log(msg) {
   console.log(`[global-setup] ${new Date().toISOString()} ${msg}`);
@@ -28,15 +30,14 @@ function resolvePath(p) {
   return p;
 }
 
-function portaLivre(porta) {
-  try {
-    const so = spawnSync("netstat", ["-ano"], { encoding: "utf8" });
-    const linhas = (so.stdout || "").split("\n");
-    return !linhas.some((l) => l.includes(":" + porta) && l.includes("LISTENING"));
-  } catch (_) {
-    // netstat pode não existir; assume livre e deixa o bind do servidor decidir.
-    return true;
-  }
+async function garantirPortaLivre(porta) {
+  await new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", (err) => reject(new Error(`Porta ${porta} indisponível para a API E2E: ${err.message}`)));
+    probe.listen(porta, "127.0.0.1", () => {
+      probe.close((err) => err ? reject(err) : resolve());
+    });
+  });
 }
 
 async function globalSetup() {
@@ -82,8 +83,7 @@ async function globalSetup() {
 
   log("Importando módulos do servidor...");
   const importStart = Date.now();
-  const { getDb } = await import("../../servidor/dist/db/index.js");
-const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-instancia.js");
+  const { getDb, fecharBanco } = await import("../../servidor/dist/db/index.js");
   const schema = await import("../../servidor/dist/db/schema.js");
   const { hashSenha } = await import("../../servidor/dist/lib/password.js");
   log("Módulos importados em " + (Date.now() - importStart) + "ms");
@@ -145,21 +145,31 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
     createdAt: agora,
     updatedAt: agora,
   });
+  await db.insert(schema.memberships).values({
+    id: "m-editor-cartografico-jogador-teste",
+    campaignId: CAMPAIGN_ID,
+    userId: JOGADOR_ID,
+    role: "jogador",
+    joinedAt: agora,
+    createdAt: agora,
+    updatedAt: agora,
+  });
   log("Campanha de teste criada em " + (Date.now() - campanhaStart) + "ms");
 
   log("Fechando conexão SQLite e liberando trava de instância...");
-  try { await db.close(); } catch (_) { /* best-effort */ }
-  liberarTravaInstancia();
+  fecharBanco();
   log("Conexão SQLite fechada e trava liberada");
 
   const estado = { TMP, BANCO, PORTA_API, CAMPAIGN_ID: "c-editor-cartografico-teste" };
   writeFileSync(ESTADO, JSON.stringify(estado, null, 2), "utf8");
   log("Estado salvo em " + ESTADO);
 
+  await garantirPortaLivre(PORTA_API);
+  log("Porta " + PORTA_API + " reservada para a API E2E (loopback)");
   log("Iniciando API em " + PORTA_API + " com banco temporário...");
   processoApi = spawn("node", [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
     cwd: RAIZ_REPO,
-    env: { ...process.env, MESTRE_PORTA: String(PORTA_API) },
+    env: { ...process.env, MESTRE_PORTA: String(PORTA_API), MESTRE_HOST: "127.0.0.1" },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -172,9 +182,20 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
   let saudavel = false;
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 1000));
+    if (processoApi.exitCode !== null || processoApi.signalCode !== null) {
+      throw new Error(`A API E2E encerrou antes do health (exit=${processoApi.exitCode}, signal=${processoApi.signalCode})\\n${apiSaida}`);
+    }
     try {
       const res = await fetch(urlHealth);
-      if (res.ok) { saudavel = true; log("API respondeu health na tentativa " + (i + 1)); break; }
+      if (res.ok) {
+        // Dá oportunidade ao evento "exit" de denunciar falha de bind antes de aceitar health.
+        await new Promise((r) => setImmediate(r));
+        if (processoApi.exitCode === null && processoApi.signalCode === null) {
+          saudavel = true;
+          log("API E2E própria respondeu health na tentativa " + (i + 1));
+          break;
+        }
+      }
     } catch (_) { /* ainda não está subindo */ }
   }
   if (!saudavel) {
@@ -183,7 +204,7 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
     console.error(apiSaida || "(vazia)");
     console.error("-------------------------");
     processoApi.kill();
-    process.exit(1);
+    throw new Error("API E2E não respondeu no prazo");
   }
   log("API disponível em " + urlHealth);
 
