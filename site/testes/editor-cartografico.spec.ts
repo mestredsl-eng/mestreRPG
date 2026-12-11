@@ -126,6 +126,16 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   const listaFinal = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
   const lugarFinal = (Array.isArray(listaFinal) ? listaFinal : listaFinal.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
   expect(lugarFinal.posY).toBeGreaterThan(0);
+
+  // Remover a posição deve preservar o lugar e devolvê-lo à lista de pendentes.
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Remover posição de Taverna sem posição" }).click();
+  await expect.poll(async () => {
+    const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`);
+    const dados = await resposta.json();
+    const lugar = (Array.isArray(dados) ? dados : dados.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
+    return lugar?.posX ?? null;
+  }, { timeout: 15000 }).toBeNull();
 });
 
 test("jogador membro não recebe controles administrativos do editor", async ({ page }) => {
