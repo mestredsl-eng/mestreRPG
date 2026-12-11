@@ -329,6 +329,77 @@ try {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "atk-j1-1" } });
   t("E-2 jogador na própria vez -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
 
+  sec("C4 — declaração de cena do Mestre e replay");
+  const encC4 = await criaEncontro([
+    { tipo: "jogador", membershipId: jogadores.j1.membershipId },
+    { tipo: "npc", characterId: atirador },
+    { tipo: "npc", characterId: alvoHum },
+  ], "Cobertura declarada");
+  const rotaC4 = `/encontros/${encC4.id}/ataque`;
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const declaracao = { linhaDeVisao: false, cobertura: "total", motivo: "Motivo privado da cena" };
+  r = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, cena: declaracao,
+  } });
+  t("C4-1 jogador não declara a cena", r.status === 403 && r.json?.erro === "cena_exclusiva_do_mestre");
+
+  await definirVez(encC4.id, `npc:${atirador}`);
+  const ataqueBloqueado = {
+    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo },
+    cena: declaracao, requestId: "c4-declaracao-cena-1",
+  };
+  const lerMunicaoC4 = () => q1("select sum(quantity) as total from inventory_entries where character_id=? and json_extract(data, '$.combate.municaoTipo')='9mm'", atirador)?.total;
+  const muniAntesC4 = lerMunicaoC4();
+  const hpAntesC4 = hpDe(alvoHum);
+  r = await R("POST", rotaC4, { cookie: M, body: ataqueBloqueado });
+  t("C4-2 sem linha de visão: nenhum teste, dano ou disparo",
+    r.status === 201 && r.json?.resolucao?.resultado?.motivo === "sem_linha_de_visao"
+      && r.json?.resolucao?.resultado?.testes?.length === 0
+      && hpDe(alvoHum) === hpAntesC4 && lerMunicaoC4() === muniAntesC4);
+  const auditC4 = JSON.parse(q1(
+    "select detail from audit_logs where action='combate.ataque' and json_extract(detail, '$.requestId')=?",
+    ataqueBloqueado.requestId)?.detail ?? "{}");
+  t("C4-3 motivo e Mestre persistidos no encontro e na auditoria",
+    r.json?.resolucao?.cena?.atorId === cenario.adminId && auditC4.cena?.motivo === declaracao.motivo);
+  const revisaoC4 = await R("POST", rotaC4, { cookie: M, body: ataqueBloqueado });
+  t("C4-4 replay devolve a declaração já gravada",
+    revisaoC4.status === 200 && revisaoC4.json?.replay === true
+      && revisaoC4.json.resolucao?.cena?.motivo === declaracao.motivo);
+  const leituraC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: J1 });
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
+  } });
+  const movimentoJogadorC4 = await R("POST", `/encontros/${encC4.id}/movimento`, { cookie: J1, body: {} });
+  t("C4-5 jogador não recebe dados privados na leitura ou nas ações",
+    leituraC4.status === 200 && !("data" in leituraC4.json.encontro)
+      && ataqueJogadorC4.status === 201 && !("data" in ataqueJogadorC4.json.encontro)
+      && movimentoJogadorC4.status === 200 && !("data" in movimentoJogadorC4.json.encontro));
+
+  const atacanteC4 = novoChar("Atacante C4", { for: 5 });
+  const encC4Cobertura = await criaEncontro([
+    { tipo: "npc", characterId: atacanteC4 },
+    { tipo: "npc", characterId: alvoHum },
+  ], "Cobertura parcial");
+  await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
+  r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" },
+    cena: { linhaDeVisao: true, cobertura: "parcial", ajusteDados: -5, motivo: "Cobertura parcial declarada" },
+  } });
+  t("C4-6 ajuste do Mestre reduz o pool existente",
+    r.status === 201 && r.json?.resolucao?.resultado?.testes?.[0]?.pool === 0
+      && r.json?.resolucao?.resultado?.abortouEm === "forca");
+
+  await proximaRodada(encC4Cobertura.id, 2);
+  await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
+  r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" },
+    cena: { linhaDeVisao: true, cobertura: "total", motivo: "Cobertura total declarada" },
+  } });
+  t("C4-7 cobertura total bloqueia mesmo com linha de visão",
+    r.status === 201 && r.json?.resolucao?.resultado?.motivo === "cobertura_total"
+      && r.json?.resolucao?.resultado?.testes?.length === 0);
+
   sec("F — dano letal via caminho canônico (avaliarMorte)");
   exec(`update characters set data=? where id=?`,
     JSON.stringify({ ...BASE_DADOS, esq: 0, __npcVisivel: { visivel: true }, __hp: { atual: 3, historico: [] } }), alvoMorto);

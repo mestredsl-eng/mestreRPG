@@ -26,7 +26,7 @@ import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
   nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
-  type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
+  type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
 
@@ -77,9 +77,17 @@ const armaSchema = z.object({
   municaoInventarioId: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
+const cenaAtaqueSchema = z.object({
+  linhaDeVisao: z.boolean(),
+  cobertura: z.enum(["nenhuma", "parcial", "total"]),
+  ajusteDados: z.number().int().min(-20).max(20).optional(),
+  motivo: z.string().trim().min(1).max(300),
+}).strict();
+
 const ataqueSchema = z.object({
   alvoAtorId: z.string().trim().min(1).max(300),
   arma: armaSchema,
+  cena: cenaAtaqueSchema.optional(),
   requestId: requestIdCampo,
 }).strict();
 
@@ -198,6 +206,7 @@ interface ResolucaoGravada {
   alvo: { atorId: string; nome: string; characterId: string };
   arma: { tipo: string; rotulo: string | null; entryId: string | null };
   resultado: unknown;
+  cena?: DeclaracaoCenaCombate & { atorId: string };
   danoHp: { antes: number | null; depois: number | null; morte: boolean } | null;
 }
 
@@ -278,6 +287,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
+  const { economia: _economia, resolucoes: _resolucoes, ...data } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
       if (d.requestId) {
@@ -302,7 +312,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
-        createdBy: req.usuario!.id, data: d.data ?? {},
+        createdBy: req.usuario!.id, data,
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
@@ -311,7 +321,9 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.encontro", row);
       return { encontro: row, replay: false };
     });
-    res.status(out.replay ? 200 : 201).json(out);
+    res.status(out.replay ? 200 : 201).json({
+      ...out, encontro: encontroPublico(out.encontro, req.membership!.role === "mestre"),
+    });
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e as Error).message);
@@ -464,7 +476,7 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
       return { encontro: row };
     });
-    res.json(out);
+    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre") });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
@@ -483,6 +495,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
   const b = ataqueSchema.safeParse(req.body ?? {});
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
+  const ehMestre = req.membership!.role === "mestre";
+  if (d.cena && !ehMestre) return erro(res, 403, "cena_exclusiva_do_mestre");
   const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
   try {
     const out = db.transaction((tx) => {
@@ -499,7 +513,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         const prev = resolucoes.find((r) => r.requestId === d.requestId);
         if (prev) {
           if (hash && prev.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
-          return { resolucao: prev.resultado, encontro: e, replay: true };
+          return { resolucao: prev.cena ? prev : prev.resultado, encontro: e, replay: true };
         }
       }
       const participantes = e.participantes as ParticipanteResolvido[];
@@ -589,7 +603,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
-        especieAlvo, arma, protecaoAlvo, defesaPermitida,
+        especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: d.cena,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
@@ -626,6 +640,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
         arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
         resultado,
+        ...(d.cena ? { cena: { ...d.cena, atorId: req.usuario!.id } } : {}),
         danoHp,
       };
       const resolucoesNovas = [...resolucoes, resolucao].slice(-500);
@@ -640,11 +655,12 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         encontroId: e.id, requestId: d.requestId ?? null,
         atacante: atorId, alvo: alvoP.atorId,
         danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
+        ...(resolucao.cena ? { cena: resolucao.cena, motivoResolucao: resultado.motivo } : {}),
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.ataque", row);
       return { resolucao, encontro: row, replay: false };
     });
-    res.status(out.replay ? 200 : 201).json(out);
+    res.status(out.replay ? 200 : 201).json({ ...out, encontro: encontroPublico(out.encontro, ehMestre) });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
