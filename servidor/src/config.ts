@@ -14,24 +14,24 @@ const ARQUIVO_ENV = resolve(__dirname, "..", ".env");
  * e valores com "=". Não faz expansão de variáveis nem executa conteúdo.
  */
 export function aplicarVariaveisEnv(conteudo: string, destino: NodeJS.ProcessEnv = process.env): void {
-  for (const linha of conteudo.split(/\\r?\\n/)) {
+  for (const linha of conteudo.split(/\r?\n/)) {
     const texto = linha.trim();
     if (!texto || texto.startsWith("#")) continue;
-    const entrada = /^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)$/.exec(texto);
+    const entrada = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(texto);
     if (!entrada) continue;
     const chave = entrada[1];
     if (destino[chave] !== undefined) continue;
     const bruto = entrada[2];
     const aspas = bruto[0];
     let valor = bruto;
-    if ((aspas === "\"" || aspas === "'" || aspas === "`") && bruto.endsWith(aspas) && bruto.length >= 2) {
+    if ((aspas === '"' || aspas === "'") && bruto.endsWith(aspas) && bruto.length >= 2) {
       valor = bruto.slice(1, -1);
-      if (aspas === "\"") {
-        valor = valor.replace(/\\\\n/g, "\\n").replace(/\\\\r/g, "\\r")
-          .replace(/\\\\\\\"/g, "\"").replace(/\\\\\\\\/g, "\\\\");
+      if (aspas === '"') {
+        valor = valor.replace(/\\n/g, "\n").replace(/\\r/g, "\r")
+          .replace(/\\"/g, '"').replace(/\\\\/g, "\\");
       }
     } else {
-      valor = bruto.replace(/\\s+#.*$/, "").trim();
+      valor = bruto.replace(/\s+#.*$/, "").trim();
     }
     destino[chave] = valor;
   }
