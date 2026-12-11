@@ -341,7 +341,9 @@ try {
     },
     arquivos: {},
   };
-  importado = await R(M, "POST", "/importar", { pacote: pacoteNovaCampanha, modo: "nova" });
+  importado = await req(BASE, "POST", "/campaigns/importar", {
+    cookie: M, body: { pacote: pacoteNovaCampanha, modo: "nova" },
+  });
   dbRotas = abrirDb(BANCO);
   const rotaNovaGravada = dbRotas.prepare(
     "select id, origem_place_id, destino_place_id from world_routes where campaign_id=?",
