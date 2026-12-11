@@ -144,6 +144,34 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
 
+test("editor cartográfico permite posicionar pendente por teclado", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+  const nomeLugar = `Lugar por teclado ${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  await abrirCampanhaPelaUI(page);
+  await page.click('button:has-text("Lugares")');
+  await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
+  await page.click('button:has-text("Editor do mapa")');
+
+  const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
+  await expect(pendente).toHaveCount(1);
+  await pendente.focus();
+  await pendente.press("Enter");
+  await expect(pendente).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("spinbutton", { name: "Coordenada X" }).fill("0.25");
+  await page.getByRole("spinbutton", { name: "Coordenada Y" }).fill("0.75");
+  await page.getByRole("button", { name: "Salvar posição" }).click();
+
+  await expect.poll(async () => {
+    const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
+    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
+    return lugar ? [lugar.posX, lugar.posY] : null;
+  }, { timeout: 15000 }).toEqual([0.25, 0.75]);
+});
+
 test("jogador membro não recebe controles administrativos do editor", async ({ page }) => {
   await login(page, JOGADOR_USERNAME);
   await abrirCampanhaPelaUI(page);
