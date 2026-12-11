@@ -1568,15 +1568,17 @@ export function validarRegras(
     }
   }
 
-  // 4) Obrigações (ex.: poder exige defeito associado — spec §6)
-  for (const [chave] of nivelPorElemento) {
+  // 4) Obrigações (ex.: poder exige defeito associado — spec §6).
+  // Vincula o erro ao campo que selecionou o elemento: a projeção da ficha
+  // usa campoId para não revelar obrigações de elementos em campos privados.
+  for (const [chave, info] of nivelPorElemento) {
     const el = regras.elementos.get(chave)!;
     for (const obrig of el.definition.obrigatorios) {
       const [okind, okey] = obrig.includes(":") ? obrig.split(/:(.*)/s) : [el.kind, obrig];
       if (nivelDe(okind, okey) < 1) {
         const alvo = regras.elementos.get(obrig.includes(":") ? obrig : CHAVE(el.kind, obrig));
         erros.push({
-          campoId: undefined,
+          campoId: info.campoId,
           codigo: "obrigatorio_pendente",
           mensagem: `"${el.name}" exige a escolha de ${alvo?.name ?? obrig}`,
         });

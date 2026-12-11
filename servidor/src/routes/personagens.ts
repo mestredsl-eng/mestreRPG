@@ -147,6 +147,8 @@ function montarFicha(
   dadosOverride?: Record<string, unknown>
 ) {
   const overrides = overridesDe(personagem);
+  // A exposição da ficha não comprova que o observador conhece a natureza.
+  const campoNaturezaPrivado = !ehMestre && !ehDono ? regras?.config.sangue?.campoNaturezaId : undefined;
   const dados = (dadosOverride ?? personagem.data ?? {}) as Record<string, unknown>;
   const campos: Record<string, unknown> = {};
   const estruturaFiltrada: EstruturaFicha = { ...estrutura, secoes: [] };
@@ -156,7 +158,7 @@ function montarFicha(
   const visMap = new Map<string, typeof estrutura.secoes[number]["campos"]>();
   for (const secao of estrutura.secoes) {
     visMap.set(secao.id, secao.campos.filter((c) =>
-      campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
+      c.id !== campoNaturezaPrivado && campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
     ));
   }
   const temFilhoVisivel = (id: string) =>
