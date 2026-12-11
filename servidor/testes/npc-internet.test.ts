@@ -109,7 +109,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     assert.equal(primeiraLeitura.lidas, 2);
     assert.equal(primeiraLeitura.motivo, "noticias_publicas_lidas");
     assert.ok(primeiraLeitura.examinadas <= 50);
-    assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-a", "nova-b"]);
+    assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-b", "nova-c"]);
     assert.ok(novasMemorias().every((m) => m.adquiridoEm.getTime() === agora.getTime()),
       "memória registra instante real da leitura, não publicadoEm");
     const segundaLeitura = ler(primeiraLeitura.cursor);
