@@ -310,6 +310,53 @@ try {
       && JSON.stringify(idsRotasLegado) === JSON.stringify(idsRotasExportadas),
     JSON.stringify({ status: importado.status, idsRotasLegado, idsRotasExportadas, body: importado.json }));
 
+  const cidNovo = crypto.randomUUID();
+  const lugarNovoA = crypto.randomUUID(), lugarNovoB = crypto.randomUUID(), rotaNova = crypto.randomUUID();
+  const dataPacote = new Date(agora).toISOString();
+  const pacoteNovaCampanha = {
+    versao: 1,
+    exportadoEm: dataPacote,
+    campanhaId: cidNovo,
+    estado: {
+      campanha: { name: "Importação de rotas N-MAPA-3", status: "preparacao", settings: {} },
+      memberships: [],
+      characters: [],
+      files: [],
+      worldPlaces: [
+        { id: lugarNovoA, campaignId: cidNovo, nome: "Novo A", tipo: "poi", placeTypeId: null,
+          organId: null, shopId: null, territoryId: null, parentId: null, acesso: "livre",
+          acessoRegra: null, posX: null, posY: null, mapaFileId: null, data: {}, arquivado: false,
+          createdAt: dataPacote, updatedAt: dataPacote },
+        { id: lugarNovoB, campaignId: cidNovo, nome: "Novo B", tipo: "poi", placeTypeId: null,
+          organId: null, shopId: null, territoryId: null, parentId: null, acesso: "livre",
+          acessoRegra: null, posX: null, posY: null, mapaFileId: null, data: {}, arquivado: false,
+          createdAt: dataPacote, updatedAt: dataPacote },
+      ],
+      worldRoutes: [
+        { id: rotaNova, campaignId: cidNovo, origemPlaceId: lugarNovoA, destinoPlaceId: lugarNovoB,
+          tipo: "rua", sentido: "bidirecional", acesso: "livre", acessoRegra: null,
+          visibilidade: "publica", mapaFileId: null, geometria: [], arquivado: false,
+          requestId: null, payloadHash: null, createdAt: dataPacote, updatedAt: dataPacote },
+      ],
+    },
+    arquivos: {},
+  };
+  importado = await R(M, "POST", "/importar", { pacote: pacoteNovaCampanha, modo: "nova" });
+  dbRotas = abrirDb(BANCO);
+  const rotaNovaGravada = dbRotas.prepare(
+    "select id, origem_place_id, destino_place_id from world_routes where campaign_id=?",
+  ).get(cidNovo);
+  const lugaresNovosGravados = dbRotas.prepare(
+    "select count(*) as total from world_places where campaign_id=?",
+  ).get(cidNovo)?.total;
+  dbRotas.close();
+  t("F-4 importação como nova campanha recria lugares e grafo físico",
+    importado.status === 201 && rotaNovaGravada?.id === rotaNova
+      && rotaNovaGravada?.origem_place_id === lugarNovoA
+      && rotaNovaGravada?.destino_place_id === lugarNovoB
+      && lugaresNovosGravados === 2,
+    JSON.stringify({ status: importado.status, rotaNovaGravada, lugaresNovosGravados, body: importado.json }));
+
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
 } finally {
   if (proc) await encerrarServidor(proc);
