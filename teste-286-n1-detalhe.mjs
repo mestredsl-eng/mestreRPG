@@ -56,6 +56,11 @@ try {
     rotina: "mestre de obras",    // chave livre (essencial — fica)
     __npcVisivel: { visivel: true },
     __simulacao: { acao: "dormir", localId: "local-interno", desdeMundoMs: 123 },
+    necessidades_requests: {
+      "npc:teste-atividade-123:comer": {
+        tipo: "comer", em: 123, medidores: { fome: 55, hidratacao: 0, sanitario: 0 },
+      },
+    },
     nivel_detalhe: "comum",
   };
 
@@ -96,6 +101,7 @@ try {
     && r.json?.nivelDetalhe === "comum"
     && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
     && r.json?.data?.__simulacao?.acao === "dormir"
+    && r.json?.data?.necessidades_requests?.["npc:teste-atividade-123:comer"]?.tipo === "comer"
     && r.json?.atividadeAtual?.acao === "dormir"
     && r.json?.historicoAtividades?.length === 1
     && r.json?.historicoAtividades?.[0]?.detail?.nova?.acao === "dormir",
@@ -108,6 +114,7 @@ try {
     && !("personalidade" in (r.json?.data ?? {}))
     && r.json?.data?.rotina === "mestre de obras"
     && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {}))
     && !("atividadeAtual" in (r.json ?? {}))
     && !("historicoAtividades" in (r.json ?? {})), JSON.stringify(r.json).slice(0, 200));
 
@@ -121,6 +128,7 @@ try {
   t("B-6 outro jogador também vê projeção sem estado interno nem histórico", r.status === 200
     && !("for" in (r.json?.data ?? {}))
     && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {}))
     && !("atividadeAtual" in (r.json ?? {}))
     && !("historicoAtividades" in (r.json ?? {})));
   r = await R("GET", `/npc/${crypto.randomUUID()}`, { cookie: mestre });
@@ -139,7 +147,8 @@ try {
   t("C-5 projeção 'relevante' mostra personalidade, esconde ficha e estado interno", r.status === 200
     && r.json?.data?.personalidade === "desconfiado"
     && !("for" in (r.json?.data ?? {}))
-    && !("__simulacao" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // rebaixamento sem motivo → 422
   r = await R("POST", `/npc/${npcVis}/detalhe`, { cookie: mestre, body: { nivel: "comum" } });
@@ -165,7 +174,8 @@ try {
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
   t("D-3 projeção 'atuante' = ficha integral p/ jogador", r.status === 200
     && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
-    && !("__simulacao" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // NPC de lote-style com ficha incompleta: forçar campo obrigatório
   // criando template com campo obrigatório via estrutura extra? — o

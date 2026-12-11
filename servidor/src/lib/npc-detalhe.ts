@@ -84,6 +84,9 @@ export function projetarDataNpcPorNivel(
   // projetada a jogadores, mesmo no nível 'atuante'. O GET mestre usa
   // a projeção administrativa própria e pode inspecioná-lo.
   delete d.__simulacao;
+  // Chave interna de idempotência registra tipo, horário e medidores de
+  // consumo. Nunca deve atravessar a fronteira da ficha projetada a jogadores.
+  delete d.necessidades_requests;
   if (nivel === "atuante") return d;
   for (const k of Object.keys(d)) {
     if (k.startsWith("__")) continue;
