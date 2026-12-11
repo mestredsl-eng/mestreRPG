@@ -901,7 +901,11 @@ async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<
     throw e;
   }
   const atual = await carregarPedido(cid, p0.id);
-  res.json({ deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!) });
+  const dadosAtuais = (atual?.data ?? {}) as Record<string, unknown>;
+  res.json({
+    deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!),
+    ...(dadosAtuais.destinoArquivado ? { destinoArquivado: true } : {}),
+  });
 }
 
 const acoesDeslocamento = {
@@ -985,13 +989,6 @@ const acoesDeslocamento = {
       });
       return null;
     });
-    // resposta com flag de destino arquivado quando aplicável
-    const cid = campanhaId(req);
-    const p = await carregarPedido(cid, req.params.id);
-    if (p) {
-      const data = p.data as Record<string, unknown> | null;
-      if (data?.destinoArquivado) return res.json({ deslocamento: pedidoMestre(p), destinoArquivado: true });
-    }
   },
   interromper: async (req: Request, res: Response) => {
     const parsed = motivoSchema.safeParse(req.body ?? {});
