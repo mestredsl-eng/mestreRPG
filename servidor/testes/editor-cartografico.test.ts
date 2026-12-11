@@ -174,6 +174,37 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     assert.equal(lugar.posY, 0.3);
   });
 
+  it("restauração usa as posições do pacote quando worldPlaces está presente", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    const pacoteAtualizado = {
+      ...est,
+      worldPlaces: est.worldPlaces.map((p) => p.id === IDS.placeB ? { ...p, posX: 0.81, posY: 0.64 } : p),
+    };
+    await restaurar.restaurarEstado(IDS.campaignA, pacoteAtualizado, { origem: "interna" });
+    const depois = await estado.exportarCampanha(IDS.campaignA);
+    const lugar = depois.worldPlaces.find((p: any) => p.id === IDS.placeB);
+    assert.equal(lugar?.posX, 0.81);
+    assert.equal(lugar?.posY, 0.64);
+  });
+
+  it("importação de campanha nova insere os lugares do pacote sem referências indisponíveis", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    const novaCampanha = "c-campanha-nova";
+    await db.insert(schema.campaigns).values({ id: novaCampanha, name: "Campanha Nova", ownerId: IDS.user, createdAt: agora, updatedAt: agora });
+    const lugaresPacote = est.worldPlaces.map((p) => ({
+      ...p, id: `novo-${p.id}`, campaignId: novaCampanha,
+      territoryId: "territorio-ausente", organId: "orgao-ausente",
+    }));
+    db.transaction((tx) => restaurar.inserirWorldPlacesPacote(tx, novaCampanha, lugaresPacote));
+    const inseridos = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, novaCampanha));
+    assert.equal(inseridos.length, est.worldPlaces.length);
+    const mercado = inseridos.find((p) => p.nome === "Mercado");
+    assert.equal(mercado?.posX, 0.2);
+    assert.equal(mercado?.posY, 0.3);
+    assert.equal(mercado?.territoryId, null);
+    assert.equal(mercado?.organId, null);
+  });
+
   it("importar em outra campanha preserva lugares e coordenadas", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
     const antes = await contar(IDS.campaignB);
