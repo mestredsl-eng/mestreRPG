@@ -253,7 +253,48 @@ try {
 
   const settingsAntesRotina = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsRotina = typeof settingsAntesRotina === "string" ? JSON.parse(settingsAntesRotina) : (settingsAntesRotina ?? {});
-  exec("update campaigns set settings=? where id=?", JSON.stringify({ ...settingsRotina, npcSimBudget: 256, npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null } }), cid);
+
+  // Prova do orçamento: os medidores de NPCs fora da fatia, mortos ou
+  // inativos não podem ser materializados pelo hook global do relógio.
+  const npcForaBudget = "ffffffff-ffff-4fff-8fff-fffffffffff0";
+  const necessidadesBase = { fome: 70, hidratacao: 60, sanitario: 50 };
+  const dadosComNecessidades = (extra = {}) => ({
+    for: 5, nat: "Humano", ...extra, necessidades: necessidadesBase,
+    necessidades_mundo_ultimo: mundoInicial,
+  });
+  exec("update characters set data=? where id=?", JSON.stringify(dadosComNecessidades(JSON.parse(q1("select data from characters where id=?", npcMorto)?.data ?? "{}"))), npcMorto);
+  exec("update characters set data=? where id=?", JSON.stringify(dadosComNecessidades(JSON.parse(q1("select data from characters where id=?", npcBloqueado)?.data ?? "{}"))), npcBloqueado);
+  exec(
+    "insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    npcForaBudget, cid, cenario.membMestre, verId, "NPC fora do orçamento",
+    JSON.stringify(dadosComNecessidades()), "{}", "aprovada", 1, placeA, agora, agora,
+  );
+  const dadosMortosAntesBudget = JSON.parse(q1("select data from characters where id=?", npcMorto).data);
+  const dadosInativosAntesBudget = JSON.parse(q1("select data from characters where id=?", npcBloqueado).data);
+  const dadosForaAntesBudget = JSON.parse(q1("select data from characters where id=?", npcForaBudget).data);
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRotina, npcSimBudget: 3,
+    npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv2-budget-necessidades", 1);
+  const dadosMortosDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcMorto).data);
+  const dadosInativosDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcBloqueado).data);
+  const dadosForaDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcForaBudget).data);
+  t("J-budget-1 NPC fora da fatia mantém medidores e âncora intactos",
+    r.status === 200 && (r.json?.npcSim?.processados ?? 99) <= 3
+      && isDeepStrictEqual(dadosForaDepoisBudget, dadosForaAntesBudget),
+    JSON.stringify({ npcSim: r.json?.npcSim, antes: dadosForaAntesBudget, depois: dadosForaDepoisBudget }));
+  t("J-budget-2 NPC morto não recebe decaimento nem nova âncora",
+    isDeepStrictEqual(dadosMortosDepoisBudget, dadosMortosAntesBudget),
+    JSON.stringify({ antes: dadosMortosAntesBudget, depois: dadosMortosDepoisBudget }));
+  t("J-budget-3 NPC inativo não recebe decaimento nem nova âncora",
+    isDeepStrictEqual(dadosInativosDepoisBudget, dadosInativosAntesBudget),
+    JSON.stringify({ antes: dadosInativosAntesBudget, depois: dadosInativosDepoisBudget }));
+
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRotina, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
 
   const horaAtual = Math.floor((((mundoInicial % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
   const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
@@ -316,17 +357,17 @@ try {
       AND json_extract(NEW.detail,\u0027$.npcId\u0027)=\u0027${npcFalhaAuditoria}\u0027
     BEGIN SELECT RAISE(ABORT, 'falha controlada da auditoria'); END`);
   r = await avanca("nv2-auditoria-falha", 1);
-  // O hook canônico NEC-F1 atualiza âncora e colapso antes do savepoint.
-  // Com taxas zero, os medidores só mudariam se o consumo não revertesse.
+  // A materialização do NPC acontece dentro do SAVEPOINT individual.
+  // Falha na auditoria deve restaurar também medidores e âncora.
   const { necessidades_mundo_ultimo: ancoraAposFalha, ...dadosFalha } = lerDados(npcFalhaAuditoria);
   const qtdAposFalha = lerQtdItemFalha();
   const eventosFalha = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
-  t("J-14 falha de auditoria reverte atividade, consumo e inventário do NPC",
+  t("J-14 falha de auditoria reverte atividade, consumo, medidores e âncora do NPC",
     r.status === 200 && r.json?.npcSim?.erros === 1
-      && ancoraAposFalha > ancoraAntesFalha
-      && isDeepStrictEqual(dadosFalha, { ...dadosAntesFalha, necessidades_colapso: false })
+      && ancoraAposFalha === ancoraAntesFalha
+      && isDeepStrictEqual(dadosFalha, dadosAntesFalha)
       && qtdAposFalha === 1 && eventosFalha === 0,
-    JSON.stringify({ status: r.status, erros: r.json?.npcSim?.erros, antes: dadosAntesFalha, depois: dadosFalha, qtdAposFalha, eventos: eventosFalha }));
+    JSON.stringify({ status: r.status, erros: r.json?.npcSim?.erros, ancoraAntesFalha, ancoraAposFalha, antes: dadosAntesFalha, depois: dadosFalha, qtdAposFalha, eventos: eventosFalha }));
   exec("DROP TRIGGER falha_auditoria_npc_atividade");
   const settingsRetryRaw = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsRetry = typeof settingsRetryRaw === "string" ? JSON.parse(settingsRetryRaw) : (settingsRetryRaw ?? {});

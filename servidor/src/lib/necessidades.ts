@@ -262,10 +262,10 @@ function decairPersonagemNaTx(
 }
 
 /** Hook do relógio de mundo (mesmo ponto de folha/fiscal/produção):
- *  materializa o decaimento de TODOS os personagens elegíveis da
- *  campanha até `mundo` (já avançado pelo caller). Colapso emite
- *  evento civil sanitizado; nunca mata. Idempotente: âncora avança
- *  junto — reexecução no mesmo mundo é no-op. */
+ *  materializa fichas de jogadores até `mundo` (já avançado pelo caller).
+ *  NPCs ficam fora desta varredura e entram apenas na fatia orçamentada
+ *  do simulador, com SAVEPOINT por personagem para rollback de decaimento,
+ *  consumo, estado e auditoria. Colapso emite evento civil; nunca mata. */
 export function materializarNecessidadesNaTx(
   tx: Tx, campaignId: string, mundo: number,
   emitirEvento?: (e: Parameters<typeof registrarEventoCivil>[1]) => void,
@@ -273,10 +273,16 @@ export function materializarNecessidadesNaTx(
   const regras = carregarRegrasSincrono(tx, campaignId);
   const cfg = configNecessidades(regras);
   if (!cfg) return { processados: 0, colapsos: 0 };
+  // Fichas de jogadores continuam no hook global NEC-F1. NPCs são
+  // materializados exclusivamente pela fatia orçamentada N-VIVO-1/2,
+  // dentro do SAVEPOINT individual que também cobre atividade e auditoria.
   const personagens = tx.select({
     id: characters.id, campaignId: characters.campaignId,
     templateVersionId: characters.templateVersionId, data: characters.data,
-  }).from(characters).where(eq(characters.campaignId, campaignId)).all() as unknown as PersonagemRow[];
+  }).from(characters).where(and(
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, false),
+  )).all() as unknown as PersonagemRow[];
   // Cache de estruturas por templateVersion (lotes compartilham).
   const estruturas = new Map<string, EstruturaFicha | null>();
   const estruturaDe = (tvid: string | null) => {
