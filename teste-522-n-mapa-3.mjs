@@ -156,6 +156,16 @@ try {
       && caminhoJ2Selecionado?.geometria?.length === 2,
     JSON.stringify(caminhoJ2Selecionado));
 
+  const dbLugarMapa = abrirDb(BANCO);
+  dbLugarMapa.prepare("update world_places set mapa_file_id=? where id=?").run(mapaSelecionadoId, A);
+  dbLugarMapa.close();
+  r = await R(j1.cookie, "GET", `/lugares/${A}`);
+  t("B-9 detalhe de lugar não projeta mapa selecionado a não destinatário",
+    r.status === 200 && !("mapaFileId" in (r.json?.lugar ?? {})), JSON.stringify(r.json?.lugar));
+  r = await R(j2.cookie, "GET", `/lugares/${A}`);
+  t("B-10 detalhe de lugar projeta mapa selecionado ao destinatário",
+    r.status === 200 && r.json?.lugar?.mapaFileId === mapaSelecionadoId, JSON.stringify(r.json?.lugar));
+
   sec("C. busca e gate de deslocamento");
   r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: C, modo: "caminhada" });
   t("C-1 deslocamento usa caminho A→B→C", r.status === 201, JSON.stringify(r.json));
