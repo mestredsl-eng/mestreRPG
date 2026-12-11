@@ -164,6 +164,10 @@ export function urlHealthServidor(cwd, porta) {
   return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}/api/health`;
 }
 
+export function urlBaseServidor(cwd, porta) {
+  return urlHealthServidor(cwd, porta).replace(/\\/api\\/health$/, "");
+}
+
 /** pid vivo? kill(pid,0) lança ESRCH quando não existe; EPERM e demais
  *  erros significam "existe mas sem permissão" → assumir vivo
  *  (fail-closed). Injetável nos testes sem enfraquecer a produção. */
@@ -472,13 +476,13 @@ const ehCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(impo
 if (ehCli) {
   const cmd = process.argv[2];
   const log = (m) => console.log(m);
-  if (cmd === "porta") {
+  if (cmd === "porta" || cmd === "base-url") {
     const r = resolverPortaServidor(RAIZ_REPO);
     if (!r.ok) {
       console.error(r.motivo);
       process.exit(1);
     }
-    console.log(r.porta);
+    console.log(cmd === "porta" ? r.porta : urlBaseServidor(RAIZ_REPO, r.porta));
   } else if (cmd === "adquirir") {
     adquirirLock({ cwd: process.cwd(), log })
       .then((r) => {
@@ -497,7 +501,7 @@ if (ehCli) {
     }
     process.exit(0);
   } else {
-    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta>");
+    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta|base-url>");
     process.exit(1);
   }
 }
