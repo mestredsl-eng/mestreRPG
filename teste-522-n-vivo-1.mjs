@@ -114,7 +114,7 @@ try {
   t("B-1 exatamente fatia1 personagens com __simulacao deste mundo", comSim.length === fatia1, `esperado ${fatia1}, veio ${comSim.length}`);
   const proc1 = comSim.filter((c) => {
     const d = JSON.parse(c.data);
-    return d.__simulacao?.acao === "ocioso" && d.__simulacao?.motivo === "aguardando_fatia"
+    return d.__simulacao?.acao === "ocioso" && d.__simulacao?.motivo === "sem_rotina_local_elegivel"
       && typeof d.__simulacao?.sequencia === "string" && d.__simulacao.sequencia.length === 16
       && typeof d.__simulacao?.ultimoAvancoEm === "string";
   });
@@ -186,6 +186,82 @@ try {
     typeof simVol?.candidatosLidos === "number" && simVol.candidatosLidos <= 40,
     `lidos=${simVol?.candidatosLidos} totalElegiveis=${totalElegiveis}`);
   t("I-4 leitura << população (prova anti-O(N))", (simVol?.candidatosLidos ?? 999) < totalElegiveis / 2, `lidos=${simVol?.candidatosLidos} vs ${totalElegiveis}`);
+
+  sec("J — rotina local N-VIVO-2 (emprego, loja aberta e residência)");
+  const empresaId = crypto.randomUUID(), lojaId = crypto.randomUUID(), localTrabalhoId = crypto.randomUUID();
+  const empresaFechadaId = crypto.randomUUID(), lojaFechadaId = crypto.randomUUID(), localFechadoId = crypto.randomUUID();
+  const localCasaId = crypto.randomUUID(), propriedadeId = crypto.randomUUID();
+  const npcTrabalhador = novoChar("NPC Trabalhador N-VIVO-2", { place: localTrabalhoId });
+  const npcLojaFechada = novoChar("NPC Loja Fechada N-VIVO-2", { place: localFechadoId });
+  const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId });
+
+  exec(`insert into companies (id,campaign_id,name,status,data,created_at,updated_at) values (?,?,?,?,?,?,?)`,
+    empresaId, cid, "Empresa Ativa N-VIVO-2", "ativo", "{}", agora, agora);
+  exec(`insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    lojaId, cid, "Loja Aberta N-VIVO-2", "servicos", 1, empresaId, "{}", agora, agora);
+  exec(`insert into world_places (id,campaign_id,nome,tipo,shop_id,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    localTrabalhoId, cid, "Local de Trabalho N-VIVO-2", "comercio", lojaId, "livre", "{}", 0, agora, agora);
+  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), cid, empresaId, npcTrabalhador, "Atendente", agora, 0, "ativo", agora, agora);
+
+  exec(`insert into companies (id,campaign_id,name,status,data,created_at,updated_at) values (?,?,?,?,?,?,?)`,
+    empresaFechadaId, cid, "Empresa Loja Fechada N-VIVO-2", "ativo", "{}", agora, agora);
+  exec(`insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    lojaFechadaId, cid, "Loja Fechada N-VIVO-2", "servicos", 0, empresaFechadaId, "{}", agora, agora);
+  exec(`insert into world_places (id,campaign_id,nome,tipo,shop_id,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    localFechadoId, cid, "Local Fechado N-VIVO-2", "comercio", lojaFechadaId, "livre", "{}", 0, agora, agora);
+  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), cid, empresaFechadaId, npcLojaFechada, "Atendente", agora, 0, "ativo", agora, agora);
+
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    localCasaId, cid, "Residência N-VIVO-2", "residencia", "livre", "{}", 0, agora, agora);
+  exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
+    propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
+  exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMorador);
+
+  const settingsRotinaRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
+  const settingsRotina = typeof settingsRotinaRaw === "string" ? JSON.parse(settingsRotinaRaw) : (settingsRotinaRaw ?? {});
+  exec(`update campaigns set settings=? where id=?`, JSON.stringify({ ...settingsRotina, npcSimBudget: 256 }), cid);
+
+  const relogio = q1(`select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?`, cid);
+  const mundoAtual = (relogio?.acumulado_ms ?? 0)
+    + (relogio?.vivo && relogio?.segmento_inicio_ms != null ? Math.max(0, Date.now() - relogio.segmento_inicio_ms) : 0);
+  const horaAtual = Math.floor((((mundoAtual % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
+  const dinheiroAntes = q1(`select count(*) n from money_transactions where character_id=?`, npcTrabalhador)?.n ?? 0;
+
+  r = await avanca("nv2-atividade-noite", horasAteNoite);
+  t("J-1 avanço até 22:00 do mundo → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 180)}`);
+  const lerSimulacao = (id) => {
+    const bruto = q1(`select data from characters where id=?`, id)?.data;
+    return bruto ? JSON.parse(bruto).__simulacao : null;
+  };
+  const simTrabalhoNoite = lerSimulacao(npcTrabalhador);
+  const simCasaNoite = lerSimulacao(npcMorador);
+  const simFechadaNoite = lerSimulacao(npcLojaFechada);
+  t("J-2 empregado no próprio estabelecimento aberto executa trabalhar",
+    simTrabalhoNoite?.acao === "trabalhar" && simTrabalhoNoite?.motivo === "emprego_ativo_em_estabelecimento_aberto",
+    JSON.stringify(simTrabalhoNoite));
+  t("J-3 residente dorme à noite no local da propriedade vinculada",
+    simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId,
+    JSON.stringify(simCasaNoite));
+  t("J-4 emprego em loja fechada não gera ação trabalhar",
+    simFechadaNoite?.acao === "ocioso" && simFechadaNoite?.motivo === "sem_rotina_local_elegivel",
+    JSON.stringify(simFechadaNoite));
+
+  r = await avanca("nv2-atividade-dia", 8);
+  t("J-5 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
+  const simTrabalhoDia = lerSimulacao(npcTrabalhador);
+  const simCasaDia = lerSimulacao(npcMorador);
+  t("J-6 residente passa a em_casa ao amanhecer",
+    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois,
+    JSON.stringify(simCasaDia));
+  t("J-7 atividade de trabalho contínua preserva início, sem repetir/reiniciar o turno",
+    simTrabalhoDia?.acao === "trabalhar" && simTrabalhoDia?.desdeMundoMs === simTrabalhoNoite?.desdeMundoMs,
+    JSON.stringify({ noite: simTrabalhoNoite, dia: simTrabalhoDia }));
+  const dinheiroDepois = q1(`select count(*) n from money_transactions where character_id=?`, npcTrabalhador)?.n ?? 0;
+  t("J-8 simulação de rotina não cria pagamento nem lança movimento financeiro",
+    dinheiroDepois === dinheiroAntes, `antes=${dinheiroAntes} depois=${dinheiroDepois}`);
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
