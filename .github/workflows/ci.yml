@@ -217,6 +217,8 @@ jobs:
         run: npx tsx --test servidor/testes/auth-cookie.test.ts
       - name: Testes unitários do schema de comércio (Issue #286)
         run: npx tsx --test servidor/testes/comercio-schema.test.ts
+      - name: Testes de configuração do ambiente (.env)
+        run: npm run test:config-env --workspace servidor
       - name: Testes unitários e HTTP do Editor Cartográfico (#550)
         run: |
           npm run test:editor-cartografico --workspace servidor
