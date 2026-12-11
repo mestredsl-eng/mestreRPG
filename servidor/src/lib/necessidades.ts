@@ -69,6 +69,8 @@ export const EFEITO_FAIXA: Record<FaixaNecessidade, string> = {
 };
 
 type PersonagemRow = typeof characters.$inferSelect;
+type PersonagemNecessidade = Pick<PersonagemRow, "id" | "templateVersionId" | "data" | "currentPlaceId">;
+type PersonagemDecaimento = Pick<PersonagemRow, "id" | "data">;
 
 function dadosDe(p: { data: unknown }): Record<string, unknown> {
   return p.data && typeof p.data === "object" && !Array.isArray(p.data)
@@ -129,7 +131,7 @@ function estruturaNaTx(
 /** Categoria de espécie do personagem para necessidades:
  *  H/MH/L elegíveis; V excluído; null = não resolvida → inelegível. */
 export function categoriaNecessidadesNaTx(
-  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: PersonagemRow,
+  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: Pick<PersonagemNecessidade, "templateVersionId" | "data">,
 ): "H" | "MH" | "L" | "V" | null {
   const estrutura = estruturaNaTx(tx, p.templateVersionId);
   if (!estrutura) return null;
@@ -157,6 +159,46 @@ function decair(
 
 function algumColapso(med: MedidoresNecessidade): boolean {
   return med.fome >= 91 || med.hidratacao >= 91 || med.sanitario >= 91;
+}
+
+/** Materializa necessidades de um único personagem dentro do tick.
+ *  Evita a varredura global de NEC-F1 para manter o orçamento keyset
+ *  do simulador. A classificação de espécie e o colapso são os mesmos
+ *  do serviço canônico; Vampiro/desconhecida continuam fail-closed. */
+export interface ResultadoNecessidadesPersonagem {
+  categoria: "H" | "MH" | "L";
+  medidores: MedidoresNecessidade;
+  dados: Record<string, unknown>;
+  colapsoEntrou: boolean;
+}
+
+export function materializarNecessidadesPersonagemNaTx(
+  tx: Tx,
+  campaignId: string,
+  p: PersonagemNecessidade,
+  mundo: number,
+  emitirEvento?: (e: Parameters<typeof registrarEventoCivil>[1]) => void,
+): ResultadoNecessidadesPersonagem | null {
+  const regras = carregarRegrasSincrono(tx, campaignId);
+  const cfg = configNecessidades(regras);
+  if (!cfg) return null;
+  const estrutura = estruturaNaTx(tx, p.templateVersionId);
+  if (!estrutura) return null;
+  const sangue = (regras?.config?.sangue ?? null) as ConfigSangue | null;
+  const categoria = categoriaEspecieMorte(estrutura, dadosDe(p), sangue).categoria;
+  if (!elegivelNecessidades(categoria)) return null;
+  const resultado = decairPersonagemNaTx(tx, campaignId, p, mundo, cfg, categoria);
+  if (!resultado) return null;
+  if (resultado.colapsoEntrou) {
+    const evento = {
+      campaignId, characterId: p.id, acao: "personagem.colapso" as const,
+      entidade: "character" as const, entidadeId: p.id, antes: null,
+      depois: { necessidade_colapso: true, medidores: resultado.medidores },
+    };
+    if (emitirEvento) emitirEvento(evento);
+    else registrarEventoCivil(tx, evento);
+  }
+  return { categoria, ...resultado };
 }
 
 export interface NecessidadesProjetadas {
@@ -195,7 +237,7 @@ export function necessidadesProjetadasNaTx(
  *  Retorna os medidores atualizados (null = inelegível/desabilitado).
  *  Emite `personagem.colapso` UMA vez por entrada em colapso. */
 function decairPersonagemNaTx(
-  tx: Tx, campaignId: string, p: PersonagemRow, mundo: number,
+  tx: Tx, campaignId: string, p: PersonagemDecaimento, mundo: number,
   cfg: { taxa: { fome: number; hidratacao: number; sanitario: number }; pontos: { comer: number; beber: number } },
   categoria: "H" | "MH" | "L",
 ): { medidores: MedidoresNecessidade; dados: Record<string, unknown>; colapsoEntrou: boolean } | null {
@@ -379,7 +421,8 @@ export interface ResultadoSatisfazer {
  *  decai → idempotência → valida → consome/satisfaz → grava →
  *  audit + evento civil sanitizado. */
 export function satisfazerNecessidadeNaTx(
-  tx: Tx, campaignId: string, p: PersonagemRow, pedido: PedidoSatisfazer,
+  tx: Tx, campaignId: string, p: PersonagemNecessidade, pedido: PedidoSatisfazer,
+  mundoOverride?: number,
 ): ResultadoSatisfazer {
   const regras = carregarRegrasSincrono(tx, campaignId);
   const cfg = configNecessidades(regras);
@@ -387,7 +430,9 @@ export function satisfazerNecessidadeNaTx(
   const categoria = categoriaNecessidadesNaTx(tx, campaignId, p);
   if (!elegivelNecessidades(categoria)) throw new NecessidadeErro(422, "personagem_sem_necessidades");
 
-  const mundo = mundoAgoraNaTx(tx, campaignId);
+  const mundo = typeof mundoOverride === "number" && Number.isFinite(mundoOverride)
+    ? mundoOverride
+    : mundoAgoraNaTx(tx, campaignId);
   // Decaimento pendente ANTES de qualquer mutação — satisfazer age
   // sobre o estado real do relógio.
   const decaido = decairPersonagemNaTx(tx, campaignId, p, mundo, cfg, categoria);
