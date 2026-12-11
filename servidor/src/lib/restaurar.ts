@@ -55,7 +55,14 @@ function reviverDatas(row: Record<string, unknown>, cols: Record<string, { dataT
 function inserir(tx: Tx, tabela: Parameters<typeof tx.insert>[0], rows: readonly unknown[] | undefined) {
   if (!rows?.length) return;
   const cols = getTableColumns(tabela as never) as Record<string, { dataType: string }>;
-  tx.insert(tabela).values((rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols)) as never).run();
+  const normalizados = (rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols));
+  // SQLite pode limitar parâmetros por instrução. Divide a inserção sem sair
+  // da transação atual, preservando atomicidade e ordem do snapshot.
+  const parametrosPorLinha = Math.max(1, Object.keys(cols).length);
+  const linhasPorLote = Math.max(1, Math.floor(30_000 / parametrosPorLinha));
+  for (let inicio = 0; inicio < normalizados.length; inicio += linhasPorLote) {
+    tx.insert(tabela).values(normalizados.slice(inicio, inicio + linhasPorLote) as never).run();
+  }
 }
 
 // `data.__arquivamento` é metadado reservado, autoridade exclusiva do
@@ -983,7 +990,17 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   const rotasParaRestaurar = pacotesRotas ?? d.worldRoutes;
   const lugaresNaTx = tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all();
   const arquivosNaTx = tx.select().from(files).where(eq(files.campaignId, campaignId)).all();
-  inserirWorldRoutesPacote(tx, campaignId, rotasParaRestaurar, lugaresNaTx, arquivosNaTx);
+  const idsArquivosNaTx = new Set(arquivosNaTx.map((arquivo) => arquivo.id));
+  // Snapshot antigo não enumerava worldRoutes nem seus arquivos associados.
+  // Preserve conectividade já existente, mas desanexe mapa/traçado quando o
+  // arquivo não foi incluído no snapshot restaurado. Pacotes explícitos
+  // continuam sujeitos à validação estrita abaixo.
+  const rotasCompatibilidade = pacotesRotas === undefined
+    ? rotasParaRestaurar.map((rota) => rota.mapaFileId && !idsArquivosNaTx.has(rota.mapaFileId)
+      ? { ...rota, mapaFileId: null, geometria: [] }
+      : rota)
+    : rotasParaRestaurar;
+  inserirWorldRoutesPacote(tx, campaignId, rotasCompatibilidade, lugaresNaTx, arquivosNaTx);
 
   // P2 0073 (contrato 7333843506 §4/T7): properties após world_places —
   // characters/companies já inseridas por inserirEstado; occupant
@@ -1647,9 +1664,13 @@ export function inserirWorldRoutesPacote(
   if (rows === undefined || rows.length === 0) return;
   const erro = validarWorldRoutesPacote(rows, campaignId, lugaresRows, arquivosRows);
   if (erro) throw new Error(erro);
-  const existentes = tx.select({ id: worldRoutes.id }).from(worldRoutes)
-    .where(inArray(worldRoutes.id, rows.map((r) => r.id))).all();
-  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de caminhos já existentes");
+  const idsRotas = rows.map((r) => r.id);
+  for (let inicio = 0; inicio < idsRotas.length; inicio += 900) {
+    const lote = idsRotas.slice(inicio, inicio + 900);
+    const existente = tx.select({ id: worldRoutes.id }).from(worldRoutes)
+      .where(inArray(worldRoutes.id, lote)).limit(1).get();
+    if (existente) throw new Error("Pacote cartográfico colide com IDs de caminhos já existentes");
+  }
   inserir(tx, worldRoutes, rows);
 }
 
@@ -1657,9 +1678,13 @@ export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: World
   if (!rows?.length) return;
   const erro = validarWorldPlacesPacote(rows, campaignId);
   if (erro) throw new Error(erro);
-  const existentes = tx.select({ id: worldPlaces.id }).from(worldPlaces)
-    .where(inArray(worldPlaces.id, rows.map((p) => p.id))).all();
-  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de lugares já existentes");
+  const idsLugares = rows.map((p) => p.id);
+  for (let inicio = 0; inicio < idsLugares.length; inicio += 900) {
+    const lote = idsLugares.slice(inicio, inicio + 900);
+    const existente = tx.select({ id: worldPlaces.id }).from(worldPlaces)
+      .where(inArray(worldPlaces.id, lote)).limit(1).get();
+    if (existente) throw new Error("Pacote cartográfico colide com IDs de lugares já existentes");
+  }
   inserirLugares(tx, campaignId, rows);
 }
 

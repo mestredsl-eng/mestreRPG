@@ -79,6 +79,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
   // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
+  const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
   const [caminhoFormAberto, setCaminhoFormAberto] = useState(false);
   const [caminhoEditandoId, setCaminhoEditandoId] = useState<string | null>(null);
   const [caminhoOrigemId, setCaminhoOrigemId] = useState("");
@@ -126,6 +127,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
   const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
 
+  const lugaresPorEndpoint = new Map(lugaresEndpoints.map((l) => [l.id, l]));
+  const opcoesLugaresCaminho = [...lugaresEndpoints]
+    .filter((l) => !l.arquivado || l.id === caminhoOrigemId || l.id === caminhoDestinoId)
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const mapas = new Map<string, string>();
   for (const f of arquivosMapa) mapas.set(f.id, f.displayName || f.fileName);
   const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
@@ -291,7 +296,9 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         acesso: caminhoAcesso,
         acessoRegra: caminhoAcesso === "condicionado" ? caminhoRegra.trim() : null,
         visibilidade: caminhoVisibilidade,
-        mapaFileId: geometriaFinal.length >= 2 ? mapaFinal : null,
+        // Mesmo sem pontos de desenho, preserva o mapa associado à
+        // conexão existente. Um caminho novo sem geometria continua sem mapa.
+        mapaFileId: mapaFinal,
         geometria: geometriaFinal,
       };
       if (caminhoEditandoId) {
@@ -349,6 +356,24 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
+    });
+    // Catálogo separado do diretório paginado/filtrado. O editor precisa
+    // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
+    void (async () => {
+      const todos: LugarCampanha[] = [];
+      let cursor: string | undefined;
+      do {
+        const pagina = await api.lugares(campaignId, {
+          incluirArquivados: true, limite: 200, cursor,
+        });
+        todos.push(...pagina.lugares);
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
+        cursor = proximo;
+      } while (cursor);
+      if (ativo) setLugaresEndpoints(todos);
+    })().catch((e) => {
+      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
     });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
@@ -619,13 +644,13 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               <label>Origem
                 <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione a origem…</option>
-                  {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                  {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
               <label>Destino
                 <select value={caminhoDestinoId} onChange={(e) => { setCaminhoDestinoId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione o destino…</option>
-                  {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                  {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
               <label>Tipo de caminho
@@ -686,8 +711,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         {caminhos.length === 0 ? <p className="meta">Nenhuma conexão física cadastrada.</p> : (
           <div className="lista-caminhos">
             {caminhos.map((r) => {
-              const origem = (lugares ?? []).find((l) => l.id === r.origemPlaceId)?.nome ?? "Origem desconhecida";
-              const destino = (lugares ?? []).find((l) => l.id === r.destinoPlaceId)?.nome ?? "Destino desconhecido";
+              const origem = lugaresPorEndpoint.get(r.origemPlaceId)?.nome ?? "Origem desconhecida";
+              const destino = lugaresPorEndpoint.get(r.destinoPlaceId)?.nome ?? "Destino desconhecido";
               return (
                 <div className="linha-entre caminho-registro" key={r.id}>
                   <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>

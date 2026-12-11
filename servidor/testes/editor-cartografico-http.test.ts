@@ -36,6 +36,7 @@ let getDb: () => import("../src/db/index.js").Db;
 let schema: typeof import("../src/db/schema.js");
 let db: import("../src/db/index.js").Db;
 let navRouter: typeof import("../src/routes/nav.js").navRouter;
+let arquivosRouter: typeof import("../src/routes/arquivos.js").arquivosRouter;
 
 async function bootstrap() {
   const auth = spawnSync("node", [join(RAIZ_REPO, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
@@ -53,6 +54,8 @@ async function bootstrap() {
   schema = await import("../src/db/schema.js");
   const nav = await import("../src/routes/nav.js");
   navRouter = nav.navRouter;
+  const arquivos = await import("../src/routes/arquivos.js");
+  arquivosRouter = arquivos.arquivosRouter;
 }
 
 async function setup() {
@@ -115,6 +118,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const { campanhaIORouter } = await import("../src/routes/campanha-io.js");
     app.use("/api/campaigns", campanhaIORouter);
     app.use("/api/campaigns/:campaignId", navRouter);
+    app.use("/api/campaigns/:campaignId/arquivos", arquivosRouter);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const addr = server.address() as AddressInfo;
@@ -239,6 +243,31 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.strictEqual(r.status, 200);
     const arquivado = await r.json() as { lugar: { arquivado: boolean } };
     assert.strictEqual(arquivado.lugar.arquivado, true);
+  });
+
+  it("DELETE de mapa referenciado por caminho retorna 409 e preserva o arquivo", async () => {
+    const fileId = "arquivo-mapa-referenciado";
+    await db.insert(schema.files).values({
+      id: fileId, campaignId, fileName: "mapa-referenciado.png", uploadedBy: userId, createdAt: new Date(),
+    });
+    const origem = await criarLugar({ nome: "Origem mapa", tipo: "poi", acesso: "livre" });
+    const destino = await criarLugar({ nome: "Destino mapa", tipo: "poi", acesso: "livre" });
+    const origemId = (await origem.json() as { lugar: { id: string } }).lugar.id;
+    const destinoId = (await destino.json() as { lugar: { id: string } }).lugar.id;
+    await db.insert(schema.worldRoutes).values({
+      id: "rota-mapa-referenciado", campaignId,
+      origemPlaceId: origemId, destinoPlaceId: destinoId,
+      tipo: "rua", sentido: "bidirecional", acesso: "livre",
+      visibilidade: "publica", mapaFileId: fileId, geometria: [],
+      arquivado: true,
+    });
+    const removido = await req("DELETE", `/api/campaigns/${campaignId}/arquivos/${fileId}`);
+    assert.equal(removido.status, 409);
+    const arquivoPersistido = await db.select().from(schema.files)
+      .where((await import("drizzle-orm")).eq(schema.files.id, fileId)).get();
+    assert.ok(arquivoPersistido);
+    assert.equal((await db.select().from(schema.worldRoutes)
+      .where((await import("drizzle-orm")).eq(schema.worldRoutes.id, "rota-mapa-referenciado")).get())?.mapaFileId, fileId);
   });
 
   it("DELETE /lugares/:id retorna 409 (exclusão física bloqueada)", async () => {
