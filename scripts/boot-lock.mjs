@@ -51,6 +51,7 @@
 // Códigos de saída do CLI: 0 = lock adquirido; 20 = servidor de outra
 // instância respondeu (boot deve encerrar sem erro); 1 = abortar.
 
+import { lookup } from "node:dns/promises";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync,
@@ -59,6 +60,12 @@ import {
 import { hostname, homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { carregarEnvServidor } from "./carregar-env.mjs";
+
+// As mesmas variáveis locais usadas pelo servidor também precisam orientar
+// a porta sondada e o diretório persistente do boot lock.
+const RAIZ_REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+carregarEnvServidor(RAIZ_REPO);
 
 const VERSAO_LOCK = 1;
 const TIMEOUT_ESPERA_MS = 120_000;
@@ -127,8 +134,7 @@ export function caminhoLock(dir, baseOverride) {
  * nunca assumir 3001 silenciosamente.
  * Retorno: { ok:true, porta, origem } ou { ok:false, motivo }.
  */
-export function resolverPortaServidor(cwd) {
-  const envNum = Number(process.env.MESTRE_PORTA) || null;
+function lerConfigServidor(cwd) {
   const arquivo = join(cwd, "configuracao", "servidor.json");
   let json = null;
   try {
@@ -136,6 +142,12 @@ export function resolverPortaServidor(cwd) {
   } catch {
     json = null; // inválido → ignorado (config.ts avisa e usa padrões)
   }
+  return json;
+}
+
+export function resolverPortaServidor(cwd) {
+  const envNum = Number(process.env.MESTRE_PORTA) || null;
+  const json = lerConfigServidor(cwd);
   const jsonPorta = json && typeof json === "object" && json.porta != null ? json.porta : null;
   // Cadeia || idêntica a config.ts: env inválida/ausente (NaN→null),
   // json.porta falsy (0/""/false) e ausente caem no próximo degrau.
@@ -145,6 +157,23 @@ export function resolverPortaServidor(cwd) {
     return { ok: false, motivo: `porta-invalida:${origem}=${String(jsonPorta ?? process.env.MESTRE_PORTA)}` };
   }
   return { ok: true, porta, origem };
+}
+
+function hostSondagem(cwd) {
+  const host = process.env.MESTRE_HOST?.trim() || lerConfigServidor(cwd)?.host || "0.0.0.0";
+  return host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+}
+
+function formatarUrlBase(destino, porta) {
+  return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}`;
+}
+
+export function urlBaseServidor(cwd, porta) {
+  return formatarUrlBase(hostSondagem(cwd), porta);
+}
+
+export function urlHealthServidor(cwd, porta) {
+  return `${urlBaseServidor(cwd, porta)}/api/health`;
 }
 
 /** pid vivo? kill(pid,0) lança ESRCH quando não existe; EPERM e demais
@@ -355,7 +384,7 @@ export async function adquirirLock(opts = {}) {
     return { codigo: 1, motivo: porta.motivo, lockPath };
   }
   const healthUrl = opts.healthUrl
-    ?? `http://127.0.0.1:${porta.porta}/api/health`;
+    ?? urlHealthServidor(repoDir, porta.porta);
 
   // Cria o diretório de locks com segurança antes de qualquer escrita.
   try {
@@ -455,7 +484,32 @@ const ehCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(impo
 if (ehCli) {
   const cmd = process.argv[2];
   const log = (m) => console.log(m);
-  if (cmd === "adquirir") {
+  if (cmd === "porta" || cmd === "url-local" || cmd === "base-url") {
+    const r = resolverPortaServidor(RAIZ_REPO);
+    if (!r.ok) {
+      console.error(r.motivo);
+      process.exit(1);
+    }
+    if (cmd === "url-local") {
+      let host = hostSondagem(RAIZ_REPO);
+      if (typeof host === "string" && host.toLowerCase() === "localhost") {
+        try {
+          ({ address: host } = await lookup(host));
+        } catch {
+          console.error("Nao foi possivel resolver localhost para o encerramento local.");
+          process.exit(1);
+        }
+      }
+      // A rota local aceita apenas loopback. Nunca envie o segredo para outro host.
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(host)) {
+        console.error("Encerramento local exige host de loopback. Use Ctrl+C ou o painel administrativo.");
+        process.exit(1);
+      }
+      console.log(formatarUrlBase(host, r.porta));
+    } else {
+      console.log(cmd === "porta" ? r.porta : urlBaseServidor(RAIZ_REPO, r.porta));
+    }
+  } else if (cmd === "adquirir") {
     adquirirLock({ cwd: process.cwd(), log })
       .then((r) => {
         if (r.codigo === 0) log("[boot-lock] Lock de inicialização adquirido.");
@@ -473,7 +527,7 @@ if (ehCli) {
     }
     process.exit(0);
   } else {
-    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar>");
+    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta|base-url|url-local>");
     process.exit(1);
   }
 }
