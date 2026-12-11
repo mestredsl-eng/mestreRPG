@@ -1,0 +1,169 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { worldPlaces, worldRoutes } from "../db/schema.js";
+import type { Tx } from "./titularidade.js";
+
+export type SentidoCaminho = "bidirecional" | "origem_para_destino" | "destino_para_origem";
+
+export interface ArestaCaminho {
+  id: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  sentido: SentidoCaminho;
+  acesso: string;
+  visibilidade: string;
+  arquivado: boolean;
+}
+
+export interface OpcoesBuscaCaminho {
+  /** Visão de Mestre: permite inspecionar arestas administrativas/restritas.
+   *  A decisão de viagem continua sendo o gate autoritativo do NAV. */
+  visaoMestre?: boolean;
+  maxProfundidade?: number;
+  maxNos?: number;
+  maxArestasPorNo?: number;
+}
+
+export type ResultadoBuscaCaminho =
+  | { ok: true; placeIds: string[]; routeIds: string[] }
+  | { ok: false; codigo: "lugar_inexistente" | "caminho_inexistente" | "caminho_complexo" };
+
+const MAX_PROFUNDIDADE = 64;
+const MAX_NOS = 2048;
+const MAX_ARESTAS_POR_NO = 256;
+
+/** Próximo endpoint de uma aresta dirigida; geometria não participa. */
+export function proximoLugarNaAresta(
+  aresta: ArestaCaminho,
+  lugarAtualId: string,
+  visaoMestre = false,
+): string | null {
+  if (aresta.arquivado) return null;
+  if (!visaoMestre && (aresta.acesso !== "livre" || aresta.visibilidade !== "publica")) return null;
+  if (aresta.origemPlaceId === lugarAtualId
+      && (aresta.sentido === "bidirecional" || aresta.sentido === "origem_para_destino")) {
+    return aresta.destinoPlaceId;
+  }
+  if (aresta.destinoPlaceId === lugarAtualId
+      && (aresta.sentido === "bidirecional" || aresta.sentido === "destino_para_origem")) {
+    return aresta.origemPlaceId;
+  }
+  return null;
+}
+
+/**
+ * Busca BFS limitada por índices de origem/destino. Não varre todos os lugares
+ * nem todas as arestas da campanha; cada expansão lê somente as ligações do
+ * nó atual, com teto defensivo por nó e por busca. PlaceId atual/destino e
+ * cada próximo nó são revalidados na mesma campanha.
+ */
+export function buscarCaminhoNaTx(
+  tx: Tx,
+  campaignId: string,
+  origemId: string,
+  destinoId: string,
+  opcoes: OpcoesBuscaCaminho = {},
+): ResultadoBuscaCaminho {
+  const maxProfundidade = Math.max(1, Math.min(opcoes.maxProfundidade ?? MAX_PROFUNDIDADE, MAX_PROFUNDIDADE));
+  const maxNos = Math.max(1, Math.min(opcoes.maxNos ?? MAX_NOS, MAX_NOS));
+  const maxArestasPorNo = Math.max(1, Math.min(opcoes.maxArestasPorNo ?? MAX_ARESTAS_POR_NO, MAX_ARESTAS_POR_NO));
+  const visaoMestre = opcoes.visaoMestre === true;
+
+  const endpoints = tx.select({
+    id: worldPlaces.id,
+    acesso: worldPlaces.acesso,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    eq(worldPlaces.arquivado, false),
+    inArray(worldPlaces.id, [...new Set([origemId, destinoId])]),
+  )).all();
+  const places = new Map(endpoints.map((p) => [p.id, p]));
+  if (!places.has(origemId) || !places.has(destinoId)) {
+    return { ok: false, codigo: "lugar_inexistente" };
+  }
+  if (origemId === destinoId) {
+    return { ok: true, placeIds: [origemId], routeIds: [] };
+  }
+  if (!visaoMestre && places.get(destinoId)?.acesso !== "livre") {
+    return { ok: false, codigo: "caminho_inexistente" };
+  }
+
+  const fila = [origemId];
+  const visitados = new Set<string>([origemId]);
+  const anterior = new Map<string, { placeId: string; routeId: string; profundidade: number }>();
+
+  for (let cabeca = 0; cabeca < fila.length; cabeca++) {
+    const atual = fila[cabeca];
+    const profundidadeAtual = atual === origemId ? 0 : anterior.get(atual)!.profundidade;
+    if (profundidadeAtual >= maxProfundidade) continue;
+
+    const [saidas, entradas] = [
+      tx.select().from(worldRoutes).where(and(
+        eq(worldRoutes.campaignId, campaignId),
+        eq(worldRoutes.arquivado, false),
+        eq(worldRoutes.origemPlaceId, atual),
+        inArray(worldRoutes.sentido, ["bidirecional", "origem_para_destino"]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+      )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
+      tx.select().from(worldRoutes).where(and(
+        eq(worldRoutes.campaignId, campaignId),
+        eq(worldRoutes.arquivado, false),
+        eq(worldRoutes.destinoPlaceId, atual),
+        inArray(worldRoutes.sentido, ["bidirecional", "destino_para_origem"]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+      )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
+    ];
+    const arestasPorId = new Map([...saidas, ...entradas].map((a) => [a.id, a]));
+    if (arestasPorId.size > maxArestasPorNo) {
+      return { ok: false, codigo: "caminho_complexo" };
+    }
+
+    const candidatos = [...arestasPorId.values()]
+      .map((a) => ({
+        aresta: a,
+        proximo: proximoLugarNaAresta(a, atual, visaoMestre),
+      }))
+      .filter((x): x is { aresta: typeof x.aresta; proximo: string } => !!x.proximo)
+      .sort((a, b) => a.proximo.localeCompare(b.proximo) || a.aresta.id.localeCompare(b.aresta.id));
+
+    const idsProximos = [...new Set(candidatos.map((c) => c.proximo))];
+    const lugaresProximos = idsProximos.length
+      ? tx.select({ id: worldPlaces.id, acesso: worldPlaces.acesso })
+          .from(worldPlaces).where(and(
+            eq(worldPlaces.campaignId, campaignId),
+            eq(worldPlaces.arquivado, false),
+            inArray(worldPlaces.id, idsProximos),
+          )).all()
+      : [];
+    const porId = new Map(lugaresProximos.map((p) => [p.id, p]));
+
+    for (const candidato of candidatos) {
+      const proximo = candidato.proximo;
+      const lugar = porId.get(proximo);
+      if (!lugar || visitados.has(proximo)) continue;
+      if (!visaoMestre && lugar.acesso !== "livre") continue;
+
+      visitados.add(proximo);
+      anterior.set(proximo, {
+        placeId: atual,
+        routeId: candidato.aresta.id,
+        profundidade: profundidadeAtual + 1,
+      });
+      if (visitados.size > maxNos) return { ok: false, codigo: "caminho_complexo" };
+
+      if (proximo === destinoId) {
+        const placeIds = [destinoId];
+        const routeIds: string[] = [];
+        let cursor = destinoId;
+        while (cursor !== origemId) {
+          const p = anterior.get(cursor)!;
+          routeIds.push(p.routeId);
+          cursor = p.placeId;
+          placeIds.push(cursor);
+        }
+        return { ok: true, placeIds: placeIds.reverse(), routeIds: routeIds.reverse() };
+      }
+      fila.push(proximo);
+    }
+  }
+  return { ok: false, codigo: "caminho_inexistente" };
+}
