@@ -143,7 +143,26 @@ try {
   assert.equal(compra.json.erro, "Poder incompatível com a natureza da ficha");
   const progressao = await req(base, "GET", `/characters/${id}/progressao`, { cookie });
   assert.equal(progressao.json.xp.saldo, 10);
-  console.log("Poder por natureza: criação, edição, aquisição por XP e compatibilidade legada verificadas.");
+
+  const pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteExportado.status, 200, JSON.stringify(pacoteExportado.json).slice(0, 500));
+  const pacoteAdulterado = structuredClone(pacoteExportado.json);
+  const metaNoPacote = pacoteAdulterado.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(metaNoPacote, "personagem Meta humano deve estar no pacote exportado");
+  const dataMeta = typeof metaNoPacote.data === "string" ? JSON.parse(metaNoPacote.data) : { ...metaNoPacote.data };
+  dataMeta.nat = "Humano";
+  metaNoPacote.data = dataMeta;
+  const importacaoAdulterada = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteAdulterado, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoAdulterada.status, 422, JSON.stringify(importacaoAdulterada.json));
+  assert.equal(importacaoAdulterada.json.codigo, "poder_natureza_incompativel");
+  const metaPersistido = await req(base, "GET", `/characters/${meta.json.personagem.id}`, { cookie: cookieMestre });
+  assert.equal(metaPersistido.status, 200, JSON.stringify(metaPersistido.json));
+  assert.equal(metaPersistido.json.data?.nat ?? metaPersistido.json.personagem?.data?.nat, "Meta humano");
+
+  console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
 } finally {
   if (servidor) await encerrarServidor(servidor);
   limparDir(dir);

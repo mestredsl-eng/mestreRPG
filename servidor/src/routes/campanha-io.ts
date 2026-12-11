@@ -17,6 +17,8 @@ import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldP
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
+import { estruturaFichaSchema } from "../lib/ficha.js";
+import { poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 const db = getDb();
 export const campanhaIORouter = Router({ mergeParams: true });
@@ -99,6 +101,44 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   return colecoesCoerentes && lugaresCoerentes;
 }
 
+function objetoJsonPacote(valor: unknown): Record<string, unknown> {
+  if (valor && typeof valor === "object" && !Array.isArray(valor)) return valor as Record<string, unknown>;
+  if (typeof valor === "string") {
+    try {
+      const parseado: unknown = JSON.parse(valor);
+      if (parseado && typeof parseado === "object" && !Array.isArray(parseado)) return parseado as Record<string, unknown>;
+    } catch { /* dados malformados não se tornam regra permissiva */ }
+  }
+  return {};
+}
+
+/** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
+ *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
+function validarPoderesPorNaturezaNoPacote(estado: EstadoCampanha): {
+  personagemId: string; campos: string[];
+}[] {
+  const versoes = new Map(estado.sheetVersions.map((v) => [v.id, v]));
+  const regraAtiva = estado.ruleSets.find((r) => r.isActive);
+  const config = objetoJsonPacote(regraAtiva?.config).sangue as import("../lib/sangue.js").ConfigSangue | undefined;
+  const erros: { personagemId: string; campos: string[] }[] = [];
+  for (const personagem of estado.characters) {
+    if (!personagem.templateVersionId) continue;
+    const versao = versoes.get(personagem.templateVersionId);
+    if (!versao) continue;
+    const estruturaRaw = versao.structure;
+    const estruturaValor = typeof estruturaRaw === "string"
+      ? (() => { try { return JSON.parse(estruturaRaw); } catch { return null; } })()
+      : estruturaRaw;
+    const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
+    if (!estrutura.success) continue;
+    const dados = objetoJsonPacote(personagem.data);
+    const campos = poderesIncompativeisComNatureza(estrutura.data, dados, config)
+      .map((campo) => campo.id);
+    if (campos.length) erros.push({ personagemId: personagem.id, campos });
+  }
+  return erros;
+}
+
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
 campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
   const body = importarSchema.safeParse(req.body ?? {});
@@ -119,6 +159,15 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     if (!m) { res.status(403).json({ erro: "Somente o mestre da campanha pode substituí-la" }); return; }
     if (pacote.campanhaId !== cid || !coerenteComCampanha(estado, cid)) {
       res.status(400).json({ erro: "O pacote não pertence a esta campanha" }); return;
+    }
+    const errosNatureza = validarPoderesPorNaturezaNoPacote(estado);
+    if (errosNatureza.length) {
+      res.status(422).json({
+        erro: "Pacote viola as regras de Poder por natureza",
+        codigo: "poder_natureza_incompativel",
+        personagens: errosNatureza,
+      });
+      return;
     }
 
     // mesma barreira exclusiva do snapshot: drena leases, evacua
@@ -216,6 +265,15 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
   if (typeof cid !== "string" || !/^[\w-]{8,64}$/.test(cid)) { res.status(400).json({ erro: "Identificador de campanha inválido no pacote" }); return; }
   if (!coerenteComCampanha(estado, cid)) {
     res.status(400).json({ erro: "Pacote inconsistente: entidades de outra campanha" }); return;
+  }
+  const errosNatureza = validarPoderesPorNaturezaNoPacote(estado);
+  if (errosNatureza.length) {
+    res.status(422).json({
+      erro: "Pacote viola as regras de Poder por natureza",
+      codigo: "poder_natureza_incompativel",
+      personagens: errosNatureza,
+    });
+    return;
   }
   const [existente] = await db.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.id, cid)).limit(1);
   if (existente) {
