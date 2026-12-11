@@ -157,9 +157,10 @@ try {
 
   // Criar uma rota alternativa depois da autorização não pode substituir
   // silenciosamente a cadeia A→B→C que estava no snapshot aprovado.
+  // A alternativa é só A→C para não reabrir C→A→B no teste D-5.
   r = await R(M, "POST", "/caminhos", {
     origemPlaceId: A, destinoPlaceId: C, tipo: "rua",
-    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    sentido: "origem_para_destino", acesso: "livre", visibilidade: "publica",
     geometria: [], requestId: "nmap3-edge-ac-alternativa",
   });
   t("D-3a rota alternativa é criada após autorização", r.status === 201, JSON.stringify(r.json));

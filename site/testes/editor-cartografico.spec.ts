@@ -344,12 +344,13 @@ test("editor cartográfico cria conexão lógica explícita entre dois lugares",
 
   await abrirLugares(page);
   await page.getByRole("button", { name: "Editor do mapa" }).click();
-  await expect(page.getByRole("heading", { name: "Caminhos e conexões" })).toBeVisible();
+  const conexoes = page.getByRole("region", { name: "Conexões físicas do mapa" });
+  await expect(conexoes.getByRole("heading", { name: "Caminhos e conexões" })).toBeVisible();
   await page.getByRole("button", { name: "Novo caminho" }).click();
-  await page.getByLabel("Origem").selectOption(origemId);
-  await page.getByLabel("Destino").selectOption(destinoId);
-  await page.getByLabel("Tipo de caminho").selectOption("trilha");
-  await page.getByLabel("Sentido").selectOption("origem_para_destino");
+  await page.getByRole("combobox", { name: "Origem", exact: true }).selectOption(origemId);
+  await page.getByRole("combobox", { name: "Destino", exact: true }).selectOption(destinoId);
+  await page.getByRole("combobox", { name: "Tipo de caminho", exact: true }).selectOption("trilha");
+  await page.getByRole("combobox", { name: "Sentido", exact: true }).selectOption("origem_para_destino");
   await page.getByRole("button", { name: "Criar conexão" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
 
@@ -369,8 +370,8 @@ test("editor cartográfico cria conexão lógica explícita entre dois lugares",
     geometria: [],
     arquivado: false,
   });
-  await expect(page.getByText(origemNome, { exact: true })).toBeVisible();
-  await expect(page.getByText(destinoNome, { exact: true })).toBeVisible();
+  await expect(conexoes.getByText(origemNome, { exact: true })).toBeVisible();
+  await expect(conexoes.getByText(destinoNome, { exact: true })).toBeVisible();
 });
 
 
@@ -412,11 +413,10 @@ test("editor cartográfico desenha geometria sem confundir traçado com endpoint
   await expect.poll(() => imagem.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
 
   await page.getByRole("button", { name: "Novo caminho" }).click();
-  await page.getByLabel("Origem").selectOption(origemId);
-  await page.getByLabel("Destino").selectOption(destinoId);
-  await page.getByLabel("Visibilidade").selectOption("mestre");
-  const area = (await mapa.boundingBox())!;
-  await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.5);
+  await page.getByRole("combobox", { name: "Origem", exact: true }).selectOption(origemId);
+  await page.getByRole("combobox", { name: "Destino", exact: true }).selectOption(destinoId);
+  await page.getByRole("combobox", { name: "Visibilidade", exact: true }).selectOption("mestre");
+  await mapa.click();
 
   await page.getByRole("button", { name: "Criar conexão" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
