@@ -21,8 +21,9 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
-import { campaigns, characters } from "../db/schema.js";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { campaigns, characters, companies, employments, properties, shops, worldPlaces } from "../db/schema.js";
+import { horaMundo } from "./relogio-mundo.js";
 import { morteVigente } from "./morte.js";
 import type { Tx } from "./titularidade.js";
 
@@ -99,6 +100,38 @@ function dadosPersonagem(data: unknown): Record<string, unknown> {
 interface SimulacaoGravada {
   mundoMs?: unknown;
   motivo?: unknown;
+  acao?: unknown;
+  localId?: unknown;
+  desdeMundoMs?: unknown;
+  empregoId?: unknown;
+}
+
+/** Ações locais deliberadamente limitadas aos vínculos e lugares canônicos já existentes. */
+export type AcaoNpcSimulada = "trabalhar" | "dormir" | "em_casa" | "ocioso";
+
+export interface ContextoAtividadeNpc {
+  horaMundo: number;
+  empregoNoLocalDeTrabalho: boolean;
+  naResidencia: boolean;
+}
+
+export interface ResultadoAtividadeNpc {
+  acao: AcaoNpcSimulada;
+  motivo: string;
+}
+
+/** Decisão determinística: não inventa jornada, rota ou trabalho sem relação válida. */
+export function escolherAtividadeNpc(contexto: ContextoAtividadeNpc): ResultadoAtividadeNpc {
+  if (contexto.empregoNoLocalDeTrabalho) {
+    return { acao: "trabalhar", motivo: "emprego_ativo_em_estabelecimento_aberto" };
+  }
+  if (contexto.naResidencia) {
+    const noite = contexto.horaMundo >= 20 || contexto.horaMundo < 6;
+    return noite
+      ? { acao: "dormir", motivo: "residencia_no_periodo_noturno" }
+      : { acao: "em_casa", motivo: "na_residencia_no_periodo_diurno" };
+  }
+  return { acao: "ocioso", motivo: "sem_rotina_local_elegivel" };
 }
 
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
@@ -112,6 +145,118 @@ interface CandidatoNpc {
   id: string;
   data: unknown;
   currentPlaceId: string | null;
+  residencePropertyId: string | null;
+}
+
+interface ContextosAtividadeNpcNaTx {
+  empregoPorPersonagem: Map<string, string>;
+  residenciaPersonagens: Set<string>;
+}
+
+/**
+ * Resolve rotina com consultas limitadas à página keyset atual.
+ * Trabalho exige, simultaneamente: emprego ativo na campanha, empresa ativa,
+ * loja aberta vinculada à empresa e personagem fisicamente naquele world_place.
+ * Residência exige propriedade ocupada/alugada, vínculo do personagem (titular
+ * ou ocupante) e lugar não arquivado na mesma campanha.
+ */
+function contextosAtividadeNpcNaTx(
+  tx: Tx,
+  campaignId: string,
+  candidatos: CandidatoNpc[],
+  mundoMs: number,
+): ContextosAtividadeNpcNaTx {
+  const idsPersonagens = [...new Set(candidatos.map((p) => p.id))];
+  const idsLugares = [...new Set(candidatos.flatMap((p) => p.currentPlaceId ? [p.currentPlaceId] : []))];
+  const idsResidencias = [...new Set(candidatos.flatMap((p) => p.residencePropertyId ? [p.residencePropertyId] : []))];
+
+  const lugares = idsLugares.length
+    ? tx.select({ id: worldPlaces.id, shopId: worldPlaces.shopId })
+        .from(worldPlaces)
+        .where(and(
+          eq(worldPlaces.campaignId, campaignId),
+          eq(worldPlaces.arquivado, false),
+          inArray(worldPlaces.id, idsLugares),
+        )).all()
+    : [];
+  const lojaIds = [...new Set(lugares.flatMap((l) => l.shopId ? [l.shopId] : []))];
+  const lojas = lojaIds.length
+    ? tx.select({ id: shops.id, companyId: shops.companyId })
+        .from(shops)
+        .where(and(
+          eq(shops.campaignId, campaignId),
+          eq(shops.isOpen, true),
+          inArray(shops.id, lojaIds),
+        )).all()
+    : [];
+  const empresaPorLoja = new Map(lojas
+    .filter((l): l is typeof l & { companyId: string } => l.companyId !== null)
+    .map((l) => [l.id, l.companyId]));
+  const empresaPorLugar = new Map(lugares.flatMap((l) => {
+    const companyId = l.shopId ? empresaPorLoja.get(l.shopId) : undefined;
+    return companyId ? [[l.id, companyId] as const] : [];
+  }));
+
+  const empregos = idsPersonagens.length
+    ? tx.select({
+        id: employments.id,
+        characterId: employments.characterId,
+        companyId: employments.companyId,
+      }).from(employments)
+        .innerJoin(companies, eq(employments.companyId, companies.id))
+        .where(and(
+          eq(employments.campaignId, campaignId),
+          eq(companies.campaignId, campaignId),
+          eq(employments.status, "ativo"),
+          eq(companies.status, "ativo"),
+          inArray(employments.characterId, idsPersonagens),
+          sql`(${employments.inicioMundoMs} IS NULL OR ${employments.inicioMundoMs} <= ${mundoMs})`,
+          sql`(${employments.fimMundoMs} IS NULL OR ${employments.fimMundoMs} > ${mundoMs})`,
+        )).all()
+    : [];
+  const empregoPorPersonagem = new Map<string, string>();
+  const empresaEmpregadoraPorPar = new Map<string, string>();
+  for (const e of empregos) {
+    empresaEmpregadoraPorPar.set(`${e.characterId}\u0000${e.companyId}`, e.id);
+  }
+  for (const p of candidatos) {
+    if (!p.currentPlaceId) continue;
+    const companyId = empresaPorLugar.get(p.currentPlaceId);
+    if (!companyId) continue;
+    const empregoId = empresaEmpregadoraPorPar.get(`${p.id}\u0000${companyId}`);
+    if (empregoId) empregoPorPersonagem.set(p.id, empregoId);
+  }
+
+  const propriedades = idsResidencias.length
+    ? tx.select({
+        id: properties.id,
+        worldPlaceId: properties.worldPlaceId,
+        characterId: properties.characterId,
+        occupantCharacterId: properties.occupantCharacterId,
+      }).from(properties)
+        .innerJoin(worldPlaces, and(
+          eq(properties.worldPlaceId, worldPlaces.id),
+          eq(worldPlaces.campaignId, campaignId),
+          eq(worldPlaces.arquivado, false),
+        ))
+        .where(and(
+          eq(properties.campaignId, campaignId),
+          inArray(properties.id, idsResidencias),
+          inArray(properties.status, ["ocupado", "alugado"]),
+        )).all()
+    : [];
+  const residenciaPersonagens = new Set<string>();
+  const propriedadePorId = new Map(propriedades.map((p) => [p.id, p]));
+  for (const p of candidatos) {
+    if (!p.residencePropertyId || !p.currentPlaceId) continue;
+    const residencia = propriedadePorId.get(p.residencePropertyId);
+    if (!residencia || residencia.worldPlaceId !== p.currentPlaceId) continue;
+    if (residencia.characterId === p.id || residencia.occupantCharacterId === p.id) {
+      residenciaPersonagens.add(p.id);
+    }
+  }
+
+  return { empregoPorPersonagem, residenciaPersonagens };
 }
 
 /** Processa uma fatia orçamentada de NPCs ativos no avanço de mundo.
@@ -153,7 +298,10 @@ export function materializarSimulacaoNpcNaTx(
   while (acoesRestantes() > 0 && telemetria.candidatosLidos < TETO_CANDIDATOS_AVANCO) {
     const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
     const pagina = tx.select({
-      id: characters.id, data: characters.data, currentPlaceId: characters.currentPlaceId,
+      id: characters.id,
+      data: characters.data,
+      currentPlaceId: characters.currentPlaceId,
+      residencePropertyId: characters.residencePropertyId,
     }).from(characters).where(and(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
@@ -161,6 +309,8 @@ export function materializarSimulacaoNpcNaTx(
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
     )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
+    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina, mundoMs);
+    const horaAtualMundo = horaMundo(mundoMs);
 
     if (pagina.length === 0) {
       // Fim do espaço: se ainda há cursor e não demos a volta, recomeça
@@ -187,15 +337,31 @@ export function materializarSimulacaoNpcNaTx(
         // mundoMs ⇒ conta como pulado, não reprocessa.
         if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
 
-        const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
+        const empregoId = contextosAtividade.empregoPorPersonagem.get(p.id) ?? null;
+        const escolha = p.currentPlaceId
+          ? escolherAtividadeNpc({
+              horaMundo: horaAtualMundo,
+              empregoNoLocalDeTrabalho: empregoId !== null,
+              naResidencia: contextosAtividade.residenciaPersonagens.has(p.id),
+            })
+          : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+        const mesmaAtividade = sim?.acao === escolha.acao
+          && sim?.localId === p.currentPlaceId
+          && (sim?.empregoId ?? null) === empregoId;
+        const desdeMundoMs = mesmaAtividade && typeof sim?.desdeMundoMs === "number"
+          ? sim.desdeMundoMs
+          : mundoMs;
         const novosDados = {
           ...dados,
           __simulacao: {
             mundoMs,
             ultimoAvancoEm: agoraIso,
-            motivo,
+            motivo: escolha.motivo,
             sequencia,
-            acao: "ocioso",
+            acao: escolha.acao,
+            localId: p.currentPlaceId,
+            desdeMundoMs,
+            empregoId,
           },
         };
         tx.update(characters)
