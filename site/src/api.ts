@@ -791,6 +791,18 @@ export const api = {
   lugarArquivar: (cid: string, id: string) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  // ---- Caminhos físicos explícitos (N-MAPA-3) ----
+  caminhos: (cid: string, personagem?: string) => {
+    const qs = personagem ? `?personagem=${encodeURIComponent(personagem)}` : "";
+    return requisicao<{ caminhos: CaminhoCampanha[]; visao: "mestre" | "habitante" }>(`/campaigns/${cid}/caminhos${qs}`);
+  },
+  caminhoCriar: (cid: string, dados: CaminhoInput) =>
+    requisicao<{ caminho: CaminhoCampanha; replay?: boolean }>(`/campaigns/${cid}/caminhos`, { method: "POST", body: JSON.stringify(dados) }),
+  caminhoAtualizar: (cid: string, id: string, dados: Partial<CaminhoInput>) =>
+    requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  caminhoArquivar: (cid: string, id: string) =>
+    requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
+
   // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
   orgaoMembroAvaliacoes: (cid: string, memberId: string) =>
     requisicao<{ avaliacoes: AvaliacaoOrgao[] }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/avaliacoes`),
@@ -2204,6 +2216,34 @@ export interface LugarInput {
   posY?: number | null;
   mapaFileId?: string | null;
   data?: Record<string, unknown>;
+}
+
+export type SentidoCaminho = "bidirecional" | "origem_para_destino" | "destino_para_origem";
+export interface PontoCaminho { x: number; y: number; }
+export interface CaminhoCampanha {
+  id: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  tipo: string;
+  sentido: SentidoCaminho;
+  acesso?: "livre" | "condicionado" | "restrito";
+  acessoRegra?: string | null;
+  visibilidade?: "publica" | "mestre";
+  mapaFileId?: string | null;
+  geometria: PontoCaminho[];
+  arquivado?: boolean;
+}
+export interface CaminhoInput {
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  tipo: string;
+  sentido?: SentidoCaminho;
+  acesso?: "livre" | "condicionado" | "restrito";
+  acessoRegra?: string | null;
+  visibilidade?: "publica" | "mestre";
+  mapaFileId?: string | null;
+  geometria?: PontoCaminho[];
+  requestId?: string;
 }
 
 export interface OrgaoResumo {
