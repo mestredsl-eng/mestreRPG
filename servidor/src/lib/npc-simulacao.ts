@@ -11,8 +11,8 @@
 //    desligado não processa, sem catch-up);
 //  - falha de um NPC grava `ultimoErroSimulacao` no cursor e segue —
 //    nunca rollback do relógio;
-//  - NPC sem `currentPlaceId` não entra na fila de ação: skip com
-//    motivo `sem_localizacao` registrado em `__simulacao`;
+//  - NPC sem `currentPlaceId` pode consumir comida/bebida do próprio
+//    inventário, mas nunca usa saneamento, dorme ou se desloca sem local;
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
@@ -365,7 +365,7 @@ export function materializarSimulacaoNpcNaTx(
         }
         tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
         savepoint = null;
-        if (p.currentPlaceId) telemetria.processados++;
+        if (p.currentPlaceId || acaoNecessidade) telemetria.processados++;
         else telemetria.pulados++;
       } catch (e) {
         // Se uma gravação individual falhou, nenhum dos seus efeitos
