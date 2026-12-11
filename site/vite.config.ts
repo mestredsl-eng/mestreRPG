@@ -31,7 +31,7 @@ const csp = [
   "frame-ancestors 'self'",
 ].join("; ");
 
-const apiTarget = env.MESTRE_VITE_API_TARGET ?? "http://localhost:3001";
+const apiTarget = env.MESTRE_VITE_API_TARGET ?? "http://127.0.0.1:3001";
 const proxyApi = {
   "/api": apiTarget,
   "/socket.io": { target: apiTarget, ws: true },

@@ -15,5 +15,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "../servidor/src/lib/regua.ts"]
+  "include": ["src", "../servidor/src/lib/regua.ts"],
+  "references": [{ "path": "./tsconfig.node.json" }]
 }
