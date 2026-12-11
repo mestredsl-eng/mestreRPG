@@ -24,8 +24,9 @@ try {
         naturezas: {
           Humano: { categoriaContador: "H" },
           "Meta humano": { categoriaContador: "MH", metaHumanoComPoder: true },
-          Vampiro: { categoriaContador: "V" },
-          Lobisomem: { categoriaContador: "L" },
+          // Mesmo flag contraditório não transforma espécie sobrenatural em Meta humano.
+          Vampiro: { categoriaContador: "V", metaHumanoComPoder: true },
+          Lobisomem: { categoriaContador: "L", metaHumanoComPoder: true },
         },
       },
     },

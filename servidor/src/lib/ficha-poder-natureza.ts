@@ -69,15 +69,15 @@ export function poderesIncompativeisComNatureza(
   // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
   // oficial (Humano, Vampiro, Lobisomem ou desconhecida) falha fechado.
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
-  const podeReceberPoder = resolucao.natureza?.metaHumanoComPoder === true
-    && resolucao.natureza.categoriaContador !== "H";
+  const podeReceberPoder = resolucao.natureza?.categoriaContador === "MH"
+    && resolucao.natureza.metaHumanoComPoder === true;
   if (podeReceberPoder) return [];
 
   // Em edição/substituição, não permita reclassificar para natureza restrita
   // mantendo um Poder que antes estava legitimamente associado a Meta humano.
   const naturezaAntes = antes ? resolverNaturezaSangue(estrutura, antes, config).natureza : null;
-  const reclassificacaoRestrita = naturezaAntes?.metaHumanoComPoder === true
-    && naturezaAntes.categoriaContador !== "H";
+  const reclassificacaoRestrita = naturezaAntes?.categoriaContador === "MH"
+    && naturezaAntes.metaHumanoComPoder === true;
   return camposPoder.filter((campo) =>
     (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
     || poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));

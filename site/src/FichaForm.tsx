@@ -187,7 +187,7 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
   const permitePoderPelaNatureza = naturezaConfigCarregada
     && (!sangueNaturezaHabilitado
-      || (naturezaFicha?.metaHumanoComPoder === true && naturezaFicha.categoriaContador !== "H"));
+      || (naturezaFicha?.categoriaContador === "MH" && naturezaFicha.metaHumanoComPoder === true));
   const permiteDefeitoPelaNatureza = naturezaConfigCarregada
     && (!sangueNaturezaHabilitado
       || naturezaFicha?.categoriaContador === "H"
