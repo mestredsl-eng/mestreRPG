@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
-  campaigns, memberships, users, snapshots, sessions, guilds,
+  campaigns, characters, memberships, users, snapshots, sessions, guilds,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -114,9 +114,10 @@ function objetoJsonPacote(valor: unknown): Record<string, unknown> {
 
 /** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
  *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
-function validarPoderesPorNaturezaNoPacote(estado: EstadoCampanha): {
-  personagemId: string; campos: string[];
-}[] {
+function validarPoderesPorNaturezaNoPacote(
+  estado: EstadoCampanha,
+  dadosAntesPorId: Map<string, Record<string, unknown>> = new Map(),
+): { personagemId: string; campos: string[] }[] {
   const versoes = new Map(estado.sheetVersions.map((v) => [v.id, v]));
   const regraAtiva = estado.ruleSets.find((r) => r.isActive);
   const config = objetoJsonPacote(regraAtiva?.config).sangue as import("../lib/sangue.js").ConfigSangue | undefined;
@@ -132,9 +133,10 @@ function validarPoderesPorNaturezaNoPacote(estado: EstadoCampanha): {
     const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
     if (!estrutura.success) continue;
     const dados = objetoJsonPacote(personagem.data);
-    const camposPoder = poderesIncompativeisComNatureza(estrutura.data, dados, config)
+    const dadosAntes = dadosAntesPorId.get(personagem.id);
+    const camposPoder = poderesIncompativeisComNatureza(estrutura.data, dados, config, dadosAntes)
       .map((campo) => campo.id);
-    const camposDefeito = defeitosIncompativeisComNatureza(estrutura.data, dados, config)
+    const camposDefeito = defeitosIncompativeisComNatureza(estrutura.data, dados, config, dadosAntes)
       .map((campo) => campo.id);
     if (camposPoder.length || camposDefeito.length) {
       erros.push({ personagemId: personagem.id, campos: [...camposPoder, ...camposDefeito] });
@@ -164,7 +166,15 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     if (pacote.campanhaId !== cid || !coerenteComCampanha(estado, cid)) {
       res.status(400).json({ erro: "O pacote não pertence a esta campanha" }); return;
     }
-    const errosNatureza = validarPoderesPorNaturezaNoPacote(estado);
+    const personagensAtuais = await db.select({
+      id: characters.id,
+      data: characters.data,
+    }).from(characters).where(eq(characters.campaignId, cid)).all();
+    const dadosAntesPorId = new Map(personagensAtuais.map((personagem) => [
+      personagem.id,
+      objetoJsonPacote(personagem.data),
+    ]));
+    const errosNatureza = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPorId);
     if (errosNatureza.length) {
       res.status(422).json({
         erro: "Pacote viola as regras de Poder por natureza",

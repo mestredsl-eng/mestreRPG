@@ -20,6 +20,14 @@ export function naturezaHumana(
   return resolucao.natureza?.categoriaContador === "H";
 }
 
+function temEscolhaAtiva(valor: unknown, campo: CampoDef): boolean {
+  if (campo.tipo === "checkbox") return valor === true || valor === 1;
+  if (typeof valor === "number") return valor > 0;
+  if (Array.isArray(valor)) return valor.length > 0;
+  if (typeof valor === "string") return valor.trim().length > 0;
+  return valor !== null && valor !== undefined && valor !== false;
+}
+
 function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef): boolean {
   // Checkbox histórico pode estar persistido como 0/1, enquanto validarFicha
   // devolve boolean. Normalize ambos os lados antes de comparar.
@@ -65,10 +73,14 @@ export function poderesIncompativeisComNatureza(
     && resolucao.natureza.categoriaContador !== "H";
   if (podeReceberPoder) return [];
 
-  // Escolhas antigas continuam editáveis: pode remover ou reduzir, nunca
-  // acrescentar/conceder novas escolhas em uma natureza não habilitada.
+  // Em edição/substituição, não permita reclassificar para natureza restrita
+  // mantendo um Poder que antes estava legitimamente associado a Meta humano.
+  const naturezaAntes = antes ? resolverNaturezaSangue(estrutura, antes, config).natureza : null;
+  const reclassificacaoRestrita = naturezaAntes?.metaHumanoComPoder === true
+    && naturezaAntes.categoriaContador !== "H";
   return camposPoder.filter((campo) =>
-    poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+    (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
+    || poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
 }
 
 /** Enquanto não houver fonte oficial do catálogo de cada espécie, Vampiros
@@ -85,6 +97,10 @@ export function defeitosIncompativeisComNatureza(
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
   const categoria = resolucao.natureza?.categoriaContador;
   if (categoria === "H" || categoria === "MH") return [];
+  const naturezaAntes = antes ? resolverNaturezaSangue(estrutura, antes, config).natureza : null;
+  const categoriaAntes = naturezaAntes?.categoriaContador;
+  const reclassificacaoRestrita = categoriaAntes === "H" || categoriaAntes === "MH";
   return camposDefeito.filter((campo) =>
-    poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+    (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
+    || poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
 }

@@ -158,8 +158,25 @@ try {
   const progressao = await req(base, "GET", `/characters/${id}/progressao`, { cookie });
   assert.equal(progressao.json.xp.saldo, 10);
 
+  // Simula uma ficha legada: Poder compartilhado já persistido em Vampiro.
+  // Importar a campanha sem alterar esse personagem deve preservar a escolha.
+  const vampiroLegadoId = humano.json.personagem.id;
+  const dbLegado = abrirDb(banco);
+  try {
+    const row = dbLegado.prepare("select data from characters where id=?").get(vampiroLegadoId);
+    const dadosLegados = JSON.parse(row.data);
+    dadosLegados.nat = "Vampiro";
+    dadosLegados.poder = [{ key: "teste", nivel: 1 }];
+    dbLegado.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosLegados), vampiroLegadoId);
+  } finally { dbLegado.close(); }
+
   const pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
   assert.equal(pacoteExportado.status, 200, JSON.stringify(pacoteExportado.json).slice(0, 500));
+  const restoreSemMudanca = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteExportado.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(restoreSemMudanca.status, 200, JSON.stringify(restoreSemMudanca.json).slice(0, 500));
   const pacoteAdulterado = structuredClone(pacoteExportado.json);
   const metaNoPacote = pacoteAdulterado.estado.characters.find((p) => p.id === meta.json.personagem.id);
   assert.ok(metaNoPacote, "personagem Meta humano deve estar no pacote exportado");
