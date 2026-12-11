@@ -3,10 +3,45 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// config.ts fica a 2 níveis da raiz tanto em src/ (dev/tsx) quanto em
-// dist/ (build): servidor/src|dist → servidor → raiz do repositório.
+// config.ts fica em servidor/src (dev) ou servidor/dist (build).
 const RAIZ = resolve(__dirname, "..", "..");
 const ARQUIVO_CONFIG = resolve(RAIZ, "configuracao", "servidor.json");
+const ARQUIVO_ENV = resolve(__dirname, "..", ".env");
+
+/**
+ * Aplica o .env local sem sobrescrever variáveis já definidas pelo processo.
+ * Suporta linhas KEY=valor, comentários, "export KEY=", aspas simples/duplas
+ * e valores com "=". Não faz expansão de variáveis nem executa conteúdo.
+ */
+export function aplicarVariaveisEnv(conteudo: string, destino: NodeJS.ProcessEnv = process.env): void {
+  for (const linha of conteudo.split(/\\r?\\n/)) {
+    const texto = linha.trim();
+    if (!texto || texto.startsWith("#")) continue;
+    const entrada = /^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)$/.exec(texto);
+    if (!entrada) continue;
+    const chave = entrada[1];
+    if (destino[chave] !== undefined) continue;
+    const bruto = entrada[2];
+    const aspas = bruto[0];
+    let valor = bruto;
+    if ((aspas === "\"" || aspas === "'" || aspas === "`") && bruto.endsWith(aspas) && bruto.length >= 2) {
+      valor = bruto.slice(1, -1);
+      if (aspas === "\"") {
+        valor = valor.replace(/\\\\n/g, "\\n").replace(/\\\\r/g, "\\r")
+          .replace(/\\\\\\\"/g, "\"").replace(/\\\\\\\\/g, "\\\\");
+      }
+    } else {
+      valor = bruto.replace(/\\s+#.*$/, "").trim();
+    }
+    destino[chave] = valor;
+  }
+}
+
+// O .env é opcional; quando existe, deve ser carregado antes dos módulos
+// que calculam caminhos/abrem SQLite. Variáveis do serviço/shell têm prioridade.
+if (existsSync(ARQUIVO_ENV)) {
+  aplicarVariaveisEnv(readFileSync(ARQUIVO_ENV, "utf8"));
+}
 
 interface ConfigServidor {
   host: string;
