@@ -13,7 +13,7 @@ import {
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  combatEncounters, deathOccurrences, worldPlaces,
+  combatEncounters, deathOccurrences, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 
 const db = getDb();
@@ -64,6 +64,8 @@ export interface EstadoCampanha {
   deathOccurrences?: (typeof deathOccurrences.$inferSelect)[];
   // Cartografia #546: lugares do mundo com posição no mapa.
   worldPlaces?: (typeof worldPlaces.$inferSelect)[];
+  // N-MAPA-3: grafo físico explícito; opcional para compatibilidade com pacotes antigos.
+  worldRoutes?: (typeof worldRoutes.$inferSelect)[];
 }
 
 /** Exporta o estado completo da campanha (spec §4/§5). */
@@ -135,6 +137,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
     // Cartografia #546: lugares do mundo com posição no mapa.
     worldPlaces: await db.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)),
+    worldRoutes: await db.select().from(worldRoutes).where(eq(worldRoutes.campaignId, campaignId)),
   };
 }
 

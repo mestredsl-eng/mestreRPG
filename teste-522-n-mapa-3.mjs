@@ -233,6 +233,42 @@ try {
       && JSON.stringify(r.json?.deslocamento?.data?.caminhoFisico?.routeIds) === JSON.stringify([idAB, idBE]),
     JSON.stringify(r.json));
 
+  sec("F. exportação, importação e compatibilidade de pacotes antigos");
+  const exportado = await R(M, "GET", "/exportar");
+  const pacoteRotas = exportado.json?.estado?.worldRoutes;
+  const idsRotasExportadas = Array.isArray(pacoteRotas) ? pacoteRotas.map(x => x.id).sort() : [];
+  t("F-1 exportação inclui a coleção worldRoutes", exportado.status === 200
+    && Array.isArray(pacoteRotas) && idsRotasExportadas.includes(idAB)
+    && idsRotasExportadas.includes(idHidden), JSON.stringify(pacoteRotas));
+
+  const importarSubstituindo = (pacote) => req(BASE, "POST", "/campaigns/importar", {
+    cookie: M,
+    body: { pacote, modo: "substituir", campaignId: cid, confirmacao: "SUBSTITUIR" },
+  });
+  let importado = await importarSubstituindo(exportado.json);
+  let dbRotas = abrirDb(BANCO);
+  let idsRotasRestauradas = dbRotas.prepare(
+    "select id from world_routes where campaign_id=? order by id",
+  ).all(cid).map(x => x.id);
+  dbRotas.close();
+  t("F-2 importação substituída restaura todas as arestas exportadas",
+    importado.status === 200
+      && JSON.stringify(idsRotasRestauradas) === JSON.stringify(idsRotasExportadas),
+    JSON.stringify({ status: importado.status, idsRotasRestauradas, idsRotasExportadas, body: importado.json }));
+
+  const pacoteAntigo = structuredClone(exportado.json);
+  delete pacoteAntigo.estado.worldRoutes;
+  importado = await importarSubstituindo(pacoteAntigo);
+  dbRotas = abrirDb(BANCO);
+  const idsRotasLegado = dbRotas.prepare(
+    "select id from world_routes where campaign_id=? order by id",
+  ).all(cid).map(x => x.id);
+  dbRotas.close();
+  t("F-3 pacote antigo sem worldRoutes preserva o grafo já existente",
+    importado.status === 200
+      && JSON.stringify(idsRotasLegado) === JSON.stringify(idsRotasExportadas),
+    JSON.stringify({ status: importado.status, idsRotasLegado, idsRotasExportadas, body: importado.json }));
+
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
 } finally {
   if (proc) await encerrarServidor(proc);

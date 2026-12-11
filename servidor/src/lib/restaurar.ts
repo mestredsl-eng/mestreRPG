@@ -20,7 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences,
+  combatEncounters, deathOccurrences, worldRoutes,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -502,6 +502,7 @@ type CivilEventRow = typeof civilRegistryEvents.$inferSelect;
 type TimelineRow = typeof campaignTimeline.$inferSelect;
 type MemoriaRow = typeof npcMemoria.$inferSelect;
 type WorldPlaceRow = typeof worldPlaces.$inferSelect;
+type WorldRouteRow = typeof worldRoutes.$inferSelect;
 type TravelRequestRow = typeof travelRequests.$inferSelect;
 type PropertyRow = typeof properties.$inferSelect;
 type PropertyRequestRow = typeof propertyRequests.$inferSelect;
@@ -535,6 +536,7 @@ type ProductionJobRow = typeof productionJobs.$inferSelect;
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
   worldPlaces: WorldPlaceRow[];
+  worldRoutes: WorldRouteRow[];
   travelRequests: TravelRequestRow[];
   // P2 0073 (#411, contrato 7333843506 §4/T7): imóveis no domínio
   // civil — refs fracas place/territory, FKs reais character/company.
@@ -625,6 +627,7 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     // travel_requests após world_places e antes de orgMembers
     // (adjudicação Dono — to/from_place_id FK física resolve aqui).
     worldPlaces: tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all(),
+    worldRoutes: tx.select().from(worldRoutes).where(eq(worldRoutes.campaignId, campaignId)).all(),
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
@@ -701,6 +704,13 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
       const pai = d.worldPlaces.find((x) => x.id === p.parentId);
       if (pai && pai.campaignId !== campaignId) falha("world_places.parent_id", p.parentId);
     }
+  }
+  // As arestas também são refs fracas: ambas as pontas precisam pertencer
+  // ao conjunto de lugares desta campanha antes de qualquer limpeza.
+  for (const rota of d.worldRoutes ?? []) {
+    if (rota.campaignId !== campaignId) falha("world_routes.campaign_id", rota.campaignId);
+    if (!placeIds.has(rota.origemPlaceId)) falha("world_routes.origem_place_id", rota.origemPlaceId);
+    if (!placeIds.has(rota.destinoPlaceId)) falha("world_routes.destino_place_id", rota.destinoPlaceId);
   }
   for (const tr of d.travelRequests) {
     if (tr.campaignId !== campaignId) falha("travel_requests.campaign_id", tr.campaignId);
@@ -910,8 +920,8 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   return ids;
 }
 
-function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"]) {
-  const vazio = !pacotesLugares?.length && !d.territories.length && !d.worldPlaces?.length && !d.travelRequests.length &&
+function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"], pacotesRotas: EstadoCampanha["worldRoutes"]) {
+  const vazio = !pacotesLugares?.length && !pacotesRotas?.length && !d.territories.length && !d.worldPlaces?.length && !d.worldRoutes.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
@@ -964,6 +974,14 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
 
   const placeIdsOk = inserirLugares(tx, campaignId, pacotesLugares, d.worldPlaces, terrIds,
     new Set(d.publicOrgans.map((o) => o.id)));
+
+  // As rotas só são inseridas depois dos lugares e arquivos. Se o pacote
+  // for antigo (worldRoutes ausente), preserva o grafo já existente; uma
+  // coleção explícita vazia, por outro lado, substitui-o por vazio.
+  const rotasParaRestaurar = pacotesRotas ?? d.worldRoutes;
+  const lugaresNaTx = tx.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)).all();
+  const arquivosNaTx = tx.select().from(files).where(eq(files.campaignId, campaignId)).all();
+  inserirWorldRoutesPacote(tx, campaignId, rotasParaRestaurar, lugaresNaTx, arquivosNaTx);
 
   // P2 0073 (contrato 7333843506 §4/T7): properties após world_places —
   // characters/companies já inseridas por inserirEstado; occupant
@@ -1495,6 +1513,122 @@ export function validarWorldPlacesPacote(rows: unknown, campaignId: string): str
   return null;
 }
 
+/**
+ * Valida as arestas físicas de um pacote antes de qualquer efeito colateral.
+ * `undefined` representa pacote antigo; `[]` representa coleção atual vazia.
+ */
+export function validarWorldRoutesPacote(
+  rows: unknown,
+  campaignId: string,
+  lugaresRows: unknown,
+  arquivosRows: unknown,
+): string | null {
+  if (rows === undefined) return null; // compatibilidade com pacotes antigos
+  if (!Array.isArray(rows)) return "Pacote cartográfico inválido: coleção de caminhos malformada";
+
+  const lugares = Array.isArray(lugaresRows) ? lugaresRows as Record<string, unknown>[] : [];
+  const lugarIds = new Set(lugares
+    .filter((p) => p.campaignId === campaignId && typeof p.id === "string")
+    .map((p) => p.id as string));
+  const arquivos = Array.isArray(arquivosRows) ? arquivosRows as Record<string, unknown>[] : [];
+  const arquivosPorId = new Map(arquivos
+    .filter((f) => f.campaignId === campaignId && typeof f.id === "string")
+    .map((f) => [f.id as string, f]));
+
+  const ids = new Set<string>();
+  const dataValida = (v: unknown) =>
+    v instanceof Date ? Number.isFinite(v.getTime())
+      : typeof v === "number" ? Number.isFinite(v)
+      : typeof v === "string" && Number.isFinite(Date.parse(v));
+
+  for (const item of rows) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return "Pacote cartográfico inválido: caminho malformado";
+    }
+    const r = item as Record<string, unknown>;
+    if (typeof r.id !== "string" || !r.id.trim() || ids.has(r.id)) {
+      return "Pacote cartográfico contém IDs de caminhos duplicados ou vazios";
+    }
+    ids.add(r.id);
+    if (r.campaignId !== campaignId) return "Pacote cartográfico contém caminho de outra campanha";
+    if (typeof r.origemPlaceId !== "string" || !lugarIds.has(r.origemPlaceId)
+        || typeof r.destinoPlaceId !== "string" || !lugarIds.has(r.destinoPlaceId)
+        || r.origemPlaceId === r.destinoPlaceId) {
+      return "Pacote cartográfico contém caminho com endpoints inválidos";
+    }
+    if (typeof r.tipo !== "string" || !r.tipo.trim() || r.tipo.length > 40) {
+      return "Pacote cartográfico contém tipo de caminho inválido";
+    }
+    if (!["bidirecional", "origem_para_destino", "destino_para_origem"].includes(String(r.sentido))) {
+      return "Pacote cartográfico contém sentido de caminho inválido";
+    }
+    if (!["livre", "condicionado", "restrito"].includes(String(r.acesso))) {
+      return "Pacote cartográfico contém acesso de caminho inválido";
+    }
+    const regra = typeof r.acessoRegra === "string" ? r.acessoRegra.trim() : "";
+    if ((r.acesso === "condicionado" && !regra) || (r.acesso !== "condicionado" && regra)) {
+      return "Pacote cartográfico contém regra de acesso incompatível";
+    }
+    if (!["publica", "mestre"].includes(String(r.visibilidade))) {
+      return "Pacote cartográfico contém visibilidade de caminho inválida";
+    }
+    if (typeof r.arquivado !== "boolean") return "Pacote cartográfico contém estado de arquivamento inválido";
+    if (!dataValida(r.createdAt) || !dataValida(r.updatedAt)) {
+      return "Pacote cartográfico contém datas de caminho inválidas";
+    }
+    if (r.requestId != null && (typeof r.requestId !== "string" || r.requestId.length > 120)) {
+      return "Pacote cartográfico contém requestId inválido";
+    }
+    if (r.payloadHash != null && typeof r.payloadHash !== "string") {
+      return "Pacote cartográfico contém hash de caminho inválido";
+    }
+    if (!Array.isArray(r.geometria) || r.geometria.length > 256 || r.geometria.length === 1) {
+      return "Pacote cartográfico contém geometria inválida";
+    }
+    for (const ponto of r.geometria) {
+      if (!ponto || typeof ponto !== "object" || Array.isArray(ponto)) {
+        return "Pacote cartográfico contém ponto de geometria inválido";
+      }
+      const p = ponto as Record<string, unknown>;
+      if (typeof p.x !== "number" || !Number.isFinite(p.x) || p.x < 0 || p.x > 1
+          || typeof p.y !== "number" || !Number.isFinite(p.y) || p.y < 0 || p.y > 1) {
+        return "Pacote cartográfico contém coordenadas de caminho inválidas";
+      }
+    }
+    if (r.geometria.length > 0 && typeof r.mapaFileId !== "string") {
+      return "Caminho com geometria precisa referenciar um mapa";
+    }
+    if (r.mapaFileId != null) {
+      if (typeof r.mapaFileId !== "string" || !r.mapaFileId.trim()) {
+        return "Pacote cartográfico contém mapa de caminho inválido";
+      }
+      const arquivo = arquivosPorId.get(r.mapaFileId);
+      if (!arquivo) return "Pacote cartográfico referencia mapa ausente ou de outra campanha";
+      if (r.visibilidade === "publica"
+          && !(arquivo.status === "aprovado" && ["publica", "selecionada"].includes(String(arquivo.visibility)))) {
+        return "Pacote cartográfico referencia mapa não público";
+      }
+    }
+  }
+  return null;
+}
+
+export function inserirWorldRoutesPacote(
+  tx: Tx,
+  campaignId: string,
+  rows: WorldRouteRow[] | undefined,
+  lugaresRows: unknown,
+  arquivosRows: unknown,
+): void {
+  if (rows === undefined || rows.length === 0) return;
+  const erro = validarWorldRoutesPacote(rows, campaignId, lugaresRows, arquivosRows);
+  if (erro) throw new Error(erro);
+  const existentes = tx.select({ id: worldRoutes.id }).from(worldRoutes)
+    .where(inArray(worldRoutes.id, rows.map((r) => r.id))).all();
+  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de caminhos já existentes");
+  inserir(tx, worldRoutes, rows);
+}
+
 export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: WorldPlaceRow[] | undefined): void {
   if (!rows?.length) return;
   const erro = validarWorldPlacesPacote(rows, campaignId);
@@ -1841,6 +1975,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // NAV: travel_requests antes de world_places (FK to_place RESTRICT)
     // e ambos antes de territories/characters (cascatas).
     limpar(travelRequests, eq(travelRequests.campaignId, campaignId));
+    limpar(worldRoutes, eq(worldRoutes.campaignId, campaignId));
     limpar(worldPlaces, eq(worldPlaces.campaignId, campaignId));
     limpar(territories, eq(territories.campaignId, campaignId));
     // Combate C1 (#286): encontros viajam no pacote EstadoCampanha —
@@ -1874,7 +2009,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Domínio civil/órgãos preservado: recriado após o Internet —
     // characters/memberships do pacote já estão no lugar para resolver
     // civil_records/org_members; FKs opcionais ausentes viram NULL.
-    restaurarDominioCivil(tx, campaignId, dominioCivil, dados.worldPlaces);
+    restaurarDominioCivil(tx, campaignId, dominioCivil, dados.worldPlaces, dados.worldRoutes);
     // Publicações Internet por último do domínio: órgãos emissores
     // (#411) já existem — FK orgao_emissor_id resolve de verdade.
     restaurarPublicacoesInternet(tx, campaignId, dominioInternet);
