@@ -102,7 +102,9 @@ try {
   r = await R("GET", `/npc/${npcRascunho}`, { cookie: j1.cookie });
   t("B-5 NPC rascunho → 404 p/ jogador", r.status === 404, `${r.status}`);
   r = await R("GET", `/npc/${npcVis}`, { cookie: j2.cookie });
-  t("B-6 outro jogador também vê projeção", r.status === 200 && !("for" in (r.json?.data ?? {})));
+  t("B-6 outro jogador também vê projeção sem estado interno", r.status === 200
+    && !("for" in (r.json?.data ?? {}))
+    && !("__simulacao" in (r.json?.data ?? {})));
   r = await R("GET", `/npc/${crypto.randomUUID()}`, { cookie: mestre });
   t("B-7 id inexistente → 404", r.status === 404);
 
@@ -116,9 +118,10 @@ try {
   t("C-4 evento civil npc.detalhe restrito", !!q1("select id from civil_registry_events where acao='npc.detalhe' and entidade_id=?", npcVis));
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
-  t("C-5 projeção 'relevante' mostra personalidade, esconde ficha", r.status === 200
+  t("C-5 projeção 'relevante' mostra personalidade, esconde ficha e estado interno", r.status === 200
     && r.json?.data?.personalidade === "desconfiado"
-    && !("for" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
+    && !("for" in (r.json?.data ?? {}))
+    && !("__simulacao" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // rebaixamento sem motivo → 422
   r = await R("POST", `/npc/${npcVis}/detalhe`, { cookie: mestre, body: { nivel: "comum" } });
