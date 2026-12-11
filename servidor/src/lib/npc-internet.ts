@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
@@ -53,6 +53,15 @@ export function lerNoticiasPublicasNpcNaTx(
   }
 
   const teto = Math.max(1, Math.min(Math.floor(limite), NPC_INTERNET_LEITURA_MAX));
+  // A chave única inclui memórias desatualizadas. Excluí-las junto com as
+  // vigentes antes do limite evita que ocupem vagas que não podem preencher.
+  const memoriaDaPublicacao = tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, characterId),
+    eq(npcMemoria.fonteTipo, "internet_publicacao"),
+    eq(npcMemoria.fonteId, internetPublicacoes.id),
+  ));
+
   // Mesma superfície pública do feed W4: só campanha, publicada e não
   // retirada/expirada. 'contatos' exige contas e arestas aceitas; NPCs não
   // têm conta diegética e portanto jamais leem esse conteúdo.
@@ -68,29 +77,13 @@ export function lerNoticiasPublicasNpcNaTx(
     isNotNull(internetPublicacoes.publicadoEm),
     isNull(internetPublicacoes.retiradoEm),
     or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
+    notExists(memoriaDaPublicacao),
   )).orderBy(desc(internetPublicacoes.publicadoEm), desc(internetPublicacoes.id))
-    .limit(12).all();
-
-  if (candidatas.length === 0) {
-    return { lidas: 0, motivo: "sem_noticias_publicas" };
-  }
-
-  // Consultar só as referências desta pequena página mantém a leitura
-  // limitada por NPC/tick; o UNIQUE no banco continua sendo a trava final.
-  const ids = candidatas.map((p) => p.id);
-  const existentes = tx.select({ fonteId: npcMemoria.fonteId }).from(npcMemoria).where(and(
-    eq(npcMemoria.campaignId, campaignId),
-    eq(npcMemoria.characterId, characterId),
-    eq(npcMemoria.fonteTipo, "internet_publicacao"),
-    inArray(npcMemoria.fonteId, ids),
-    isNull(npcMemoria.desatualizadoEm),
-  )).all();
-  const jaLidas = new Set(existentes.map((m) => m.fonteId));
+    .limit(teto).all();
 
   let lidas = 0;
   for (const noticia of candidatas) {
-    if (lidas >= teto) break;
-    if (jaLidas.has(noticia.id) || !noticia.publicadoEm) continue;
+    if (!noticia.publicadoEm) continue;
 
     // adquirida a partir do instante em que a publicação se tornou pública;
     // a memória guarda somente a referência e sua confiança editorial.
@@ -104,10 +97,7 @@ export function lerNoticiasPublicasNpcNaTx(
       visibilidadeFonte: "publica",
       adquiridoEm: noticia.publicadoEm,
     });
-    if (criada) {
-      jaLidas.add(noticia.id);
-      lidas++;
-    }
+    if (criada) lidas++;
   }
 
   return lidas > 0

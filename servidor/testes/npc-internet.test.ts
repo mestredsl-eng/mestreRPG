@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import * as schema from "../src/db/schema.js";
+
+test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite", async () => {
+  const pasta = mkdtempSync(join(tmpdir(), "mestre-npc-internet-"));
+  process.env.MESTRE_BANCO = join(pasta, "teste.db");
+  const { fecharBanco, getDb } = await import("../src/db/index.js");
+  try {
+    const { lerNoticiasPublicasNpcNaTx } = await import("../src/lib/npc-internet.js");
+    const db = getDb();
+    migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+
+    const agora = new Date("2026-01-01T12:00:00Z");
+    const campaignId = "campanha";
+    const characterId = "npc";
+    const outraCampanha = "outra-campanha";
+    db.insert(schema.users).values({
+      id: "mestre", username: "mestre", passwordHash: "teste", email: "mestre@example.test",
+      displayName: "Mestre", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.campaigns).values([campaignId, outraCampanha].map((id) => ({
+      id, name: id, ownerId: "mestre", createdAt: agora, updatedAt: agora,
+    }))).run();
+    db.insert(schema.memberships).values({
+      id: "membro", campaignId, userId: "mestre", role: "mestre", status: "ativo",
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.sheetTemplates).values({
+      id: "modelo", name: "Modelo", campaignId, ownerId: "mestre",
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.sheetVersions).values({
+      id: "modelo-1", templateId: "modelo", version: 1, createdAt: agora,
+      structure: { secoes: [{
+        id: "conhecimentos", titulo: "Conhecimentos",
+        campos: [{ id: "conhecimento", label: "Conhecimentos", tipo: "selecao_nivel",
+          semantico: "conhecimento", regraKind: "conhecimento" }],
+      }] },
+    }).run();
+    db.insert(schema.characters).values({
+      id: characterId, name: "NPC", campaignId, membershipId: "membro",
+      templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
+      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.ruleSets).values({
+      id: "regras", campaignId, name: "Regras", isActive: true,
+      config: { internet: { grupoPericiasA: ["computador"], dispositivoChaves: ["celular"] } },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.ruleDefinitions).values({
+      id: "computador", ruleSetId: "regras", kind: "conhecimento", key: "computador",
+      name: "Computador", createdAt: agora, updatedAt: agora,
+    }).run();
+
+    const noticia = (id: string, segundosAtras: number) => ({
+      id, campaignId, tipo: "noticia", status: "publicado", visibilidade: "campanha",
+      titulo: id, corpo: "Conteúdo de teste", publicadoEm: new Date(+agora - segundosAtras * 1000),
+      createdAt: agora, updatedAt: agora,
+    });
+    const vistas = Array.from({ length: 12 }, (_, indice) => noticia(`vista-${indice}`, 10 + indice));
+    db.insert(schema.internetPublicacoes).values([
+      ...vistas,
+      { ...noticia("privada", 1), visibilidade: "contatos" },
+      { ...noticia("outra", 2), campaignId: outraCampanha },
+      { ...noticia("expirada", 3), expiresAt: agora },
+      { ...noticia("retirada", 4), retiradoEm: agora },
+      noticia("nova-a", 30), noticia("nova-b", 31), noticia("nova-c", 32),
+    ]).run();
+    db.insert(schema.npcMemoria).values(vistas.map(({ id, publicadoEm }, indice) => ({
+      id: `memoria-${id}`, campaignId, characterId, fonteTipo: "internet_publicacao", fonteId: id,
+      canal: "informado", adquiridoEm: publicadoEm, desatualizadoEm: indice === 0 ? agora : null,
+      createdAt: agora,
+    }))).run();
+
+    const ler = () => db.transaction((tx) => lerNoticiasPublicasNpcNaTx(tx, campaignId, characterId, agora));
+    const novasMemorias = () => db.select({ fonteId: schema.npcMemoria.fonteId }).from(schema.npcMemoria)
+      .where(eq(schema.npcMemoria.characterId, characterId)).all()
+      .map((m) => m.fonteId).filter((id) => !id.startsWith("vista-")).sort();
+
+    assert.deepEqual(ler(), { lidas: 0, motivo: "gate_internet_nao_atendido" });
+    db.insert(schema.inventoryEntries).values({
+      id: "celular", characterId, name: "Celular", data: { regra: { kind: "item", key: "celular" } },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    assert.deepEqual(ler(), { lidas: 2, motivo: "noticias_publicas_lidas" });
+    assert.deepEqual(novasMemorias(), ["nova-a", "nova-b"]);
+    assert.deepEqual(ler(), { lidas: 1, motivo: "noticias_publicas_lidas" });
+    assert.deepEqual(novasMemorias(), ["nova-a", "nova-b", "nova-c"]);
+    assert.deepEqual(ler(), { lidas: 0, motivo: "sem_noticias_publicas" });
+  } finally {
+    fecharBanco();
+    rmSync(pasta, { recursive: true, force: true });
+  }
+});
