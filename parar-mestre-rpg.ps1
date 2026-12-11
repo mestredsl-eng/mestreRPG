@@ -7,7 +7,11 @@ if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse([string]$portaTexto, [ref]$port
     Write-Host '[ERRO] Nao foi possivel determinar a porta do servidor.'
     exit 1
 }
-$base = "http://127.0.0.1:$porta"
+$base = & node (Join-Path $raiz 'scripts\boot-lock.mjs') base-url
+if ($LASTEXITCODE -ne 0 -or -not [string]$base -or -not ([string]$base).StartsWith('http://')) {
+    Write-Host '[ERRO] Nao foi possivel determinar o endereco do servidor.'
+    exit 1
+}
 
 # Segredo local (somente este computador consegue le-lo)
 $segredo = $null
