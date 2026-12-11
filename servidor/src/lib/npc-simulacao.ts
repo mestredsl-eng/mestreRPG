@@ -4,9 +4,9 @@
 // Infra de processamento incremental no avanço do relógio: a cada
 // `avancarTempoNaTx` não-replay, uma FATIA ORÇAMENTADA de NPCs ativos
 // é processada (budget fixo, round-robin por cursor persistido em
-// campaigns.settings). Nesta fatia a única ação é `ocioso(motivo)` —
-// os vocabulários canônicos (deslocar/trabalhar/consumir/...) chegam
-// em N-VIVO-2/3/4.
+// campaigns.settings). N-VIVO-2 identifica trabalho no estabelecimento
+// do vínculo ativo e repouso na residência pela fase do relógio do mundo.
+// Deslocamento autônomo segue bloqueado até o grafo de rotas da #554.
 //
 // Invariantes do contrato:
 //  - nunca "todos a cada tick", nunca timer/setInterval — só dentro da
@@ -189,9 +189,10 @@ function contextosAtividadeNpcNaTx(
           inArray(shops.id, lojaIds),
         )).all()
     : [];
-  const empresaPorLoja = new Map(lojas
-    .filter((l): l is typeof l & { companyId: string } => l.companyId !== null)
-    .map((l) => [l.id, l.companyId]));
+  const empresaPorLoja = new Map<string, string>();
+  for (const loja of lojas) {
+    if (loja.companyId) empresaPorLoja.set(loja.id, loja.companyId);
+  }
   const empresaPorLugar = new Map(lugares.flatMap((l) => {
     const companyId = l.shopId ? empresaPorLoja.get(l.shopId) : undefined;
     return companyId ? [[l.id, companyId] as const] : [];
