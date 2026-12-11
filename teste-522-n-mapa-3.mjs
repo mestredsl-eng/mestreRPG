@@ -396,13 +396,13 @@ try {
   const dbLegadoMapa = abrirDb(BANCO);
   dbLegadoMapa.prepare(
     "insert into files (id,campaign_id,file_name,uploaded_by,created_at) values (?,?,?,?,?)",
-  ).run(arquivoPosteriorId, cid, "mapa-criado-depois-do-snapshot.png", c.usuarioMestreId, new Date(agora));
+  ).run(arquivoPosteriorId, cid, "mapa-criado-depois-do-snapshot.png", c.adminId, agora);
   dbLegadoMapa.prepare(
     "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,acesso_regra,visibilidade,mapa_file_id,geometria,arquivado,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   ).run(
     rotaLegadaComMapaId, cid, A, B, "passagem", "bidirecional", "livre", null,
     "publica", arquivoPosteriorId, JSON.stringify([{ x: 0.2, y: 0.4 }, { x: 0.8, y: 0.6 }]),
-    0, null, null, new Date(agora), new Date(agora),
+    0, null, null, agora, agora,
   );
   dbLegadoMapa.close();
   importado = await importarSubstituindo(pacoteAntigo);
