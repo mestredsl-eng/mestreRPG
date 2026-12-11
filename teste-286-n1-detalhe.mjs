@@ -55,6 +55,7 @@ try {
     personalidade: "desconfiado", // chave de nível 'relevante'
     rotina: "mestre de obras",    // chave livre (essencial — fica)
     __npcVisivel: { visivel: true },
+    __simulacao: { acao: "dormir", localId: "local-interno", desdeMundoMs: 123 },
     nivel_detalhe: "comum",
   };
 
@@ -83,14 +84,16 @@ try {
   r = await R("GET", `/npc/${npcVis}`, { cookie: mestre });
   t("B-1 mestre vê nivelDetalhe + ficha integral", r.status === 200
     && r.json?.nivelDetalhe === "comum"
-    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json).slice(0, 200));
+    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
+    && r.json?.data?.__simulacao?.acao === "dormir", JSON.stringify(r.json).slice(0, 200));
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
   t("B-2 jogador vê projeção 'comum' (sem ficha, sem relevante)", r.status === 200
     && r.json?.nivelDetalhe === "comum"
     && !("for" in (r.json?.data ?? {}))
     && !("personalidade" in (r.json?.data ?? {}))
-    && r.json?.data?.rotina === "mestre de obras", JSON.stringify(r.json).slice(0, 200));
+    && r.json?.data?.rotina === "mestre de obras"
+    && !("__simulacao" in (r.json?.data ?? {})), JSON.stringify(r.json).slice(0, 200));
 
   r = await R("GET", `/npc/${npcOculto}`, { cookie: j1.cookie });
   t("B-3 NPC não exposto → 404 p/ jogador", r.status === 404, `${r.status}`);
@@ -140,7 +143,8 @@ try {
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
   t("D-3 projeção 'atuante' = ficha integral p/ jogador", r.status === 200
-    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json?.data).slice(0, 200));
+    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
+    && !("__simulacao" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // NPC de lote-style com ficha incompleta: forçar campo obrigatório
   // criando template com campo obrigatório via estrutura extra? — o
