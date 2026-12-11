@@ -259,7 +259,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       origemPlaceId: origemId, destinoPlaceId: destinoId,
       tipo: "rua", sentido: "bidirecional", acesso: "livre",
       visibilidade: "publica", mapaFileId: fileId, geometria: [],
-      arquivado: true,
+      arquivado: true, createdAt: new Date(),
     });
     const removido = await req("DELETE", `/api/campaigns/${campaignId}/arquivos/${fileId}`);
     assert.equal(removido.status, 409);
