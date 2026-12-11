@@ -2798,6 +2798,20 @@ textarea:focus-visible,
   z-index: 2;
 }
 
+.marcador-arrastar {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.marcador-arrastar:active { cursor: grabbing; }
+
 .marcador-ponto {
   display: inline-block;
   width: 14px;
