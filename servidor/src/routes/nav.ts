@@ -382,7 +382,7 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     const invC = validarCoords({ posX: b.posX ?? atual.posX, posY: b.posY ?? atual.posY });
     if (invC) return erro(res, 400, invC);
   }
-  const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId ?? atual.mapaFileId };
+  const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId };
   const invR = await validarRefs(cid, refs); if (invR) return erro(res, 404, invR);
   if (b.placeTypeId !== undefined) {
     const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
