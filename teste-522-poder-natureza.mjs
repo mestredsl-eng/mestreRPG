@@ -96,14 +96,14 @@ try {
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
   verificarBloqueio(await criar("Vampiro sem catálogo oficial", { nat: "Vampiro", poder }), "poder");
   verificarBloqueio(await criar("Lobisomem sem catálogo oficial", { nat: "Lobisomem", poder }), "poder");
-  const defeitoBase = [{ key: "sede", nivel: 1 }];
-  const vampiroDefeito = await criar("Vampiro com defeito compartilhado", { nat: "Vampiro", defeito: defeitoBase });
+  const defeitoCompartilhado = [{ key: "sede", nivel: 1 }];
+  const vampiroDefeito = await criar("Vampiro com defeito compartilhado", { nat: "Vampiro", defeito: defeitoCompartilhado });
   assert.equal(vampiroDefeito.status, 400, JSON.stringify(vampiroDefeito.json));
   assert.ok(vampiroDefeito.json?.detalhes?.erros?.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"));
-  const lobisomemDefeito = await criar("Lobisomem com defeito compartilhado", { nat: "Lobisomem", defeito: defeitoBase });
+  const lobisomemDefeito = await criar("Lobisomem com defeito compartilhado", { nat: "Lobisomem", defeito: defeitoCompartilhado });
   assert.equal(lobisomemDefeito.status, 400, JSON.stringify(lobisomemDefeito.json));
   assert.ok(lobisomemDefeito.json?.detalhes?.erros?.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"));
-  const humanoDefeito = await criar("Humano com defeito geral", { nat: "Humano", defeito: defeitoBase });
+  const humanoDefeito = await criar("Humano com defeito geral", { nat: "Humano", defeito: defeitoCompartilhado });
   assert.equal(humanoDefeito.status, 201, JSON.stringify(humanoDefeito.json));
 
   // Sem vínculo explícito do campo de natureza, campos de Poder existentes
