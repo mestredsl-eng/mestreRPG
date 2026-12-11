@@ -161,6 +161,8 @@ try {
   t("G-1 avanço com budget=3 → 200", r.status === 200, `${r.status}`);
   const fatia3 = (r.json?.npcSim?.processados ?? 0) + (r.json?.npcSim?.pulados ?? 0) + (r.json?.npcSim?.erros ?? 0);
   t("G-2 fatia respeita budget=3", fatia3 === 3, `fatia=${fatia3} npcSim=${JSON.stringify(r.json?.npcSim)}`);
+  t("G-3 candidatosLidos conta toda a página SQL (budget 3 × fator 4)",
+    r.json?.npcSim?.candidatosLidos === 12, `lidos=${r.json?.npcSim?.candidatosLidos}`);
 
   sec("H — cursor persistido em campaigns.settings");
   const st = q1(`select settings from campaigns where id=?`, cid)?.settings;
@@ -291,7 +293,7 @@ try {
   t("J-9 atividade de trabalho gera um evento privado sem ator humano",
     eventosTrabalho.length === 1 && eventosTrabalho[0].actor_id == null
       && detalhesTrabalho[0]?.nova?.acao === "trabalhar"
-      && detalhesTrabalho[0]?.mundoMs === r.json?.mundoDepois,
+      && detalhesTrabalho[0]?.mundoMs === simTrabalhoNoite?.mundoMs,
     JSON.stringify({ quantidade: eventosTrabalho.length, eventos: detalhesTrabalho }));
   const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=? order by created_at", cid, npcMorador);
   const detalhesMorador = eventosMorador.map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
@@ -301,6 +303,33 @@ try {
       && detalhesMorador[1]?.anterior?.acao === "dormir"
       && detalhesMorador[1]?.nova?.acao === "em_casa",
     JSON.stringify(detalhesMorador));
+
+  // Falha forçada no audit_logs: a atualização de __simulacao precisa
+  // ser revertida junto com o evento, sem abortar o avanço do relógio.
+  const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", { place: localTrabalhoId });
+  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), cid, empresaId, npcFalhaAuditoria, "Atendente", agora, 0, "ativo", agora, agora);
+  exec(`CREATE TRIGGER falha_auditoria_npc_atividade
+    BEFORE INSERT ON audit_logs
+    WHEN NEW.action='npc.atividade'
+      AND json_extract(NEW.detail,'$.npcId')='${npcFalhaAuditoria}'
+    BEGIN SELECT RAISE(ABORT, 'falha controlada da auditoria'); END`);
+  r = await avanca("nv2-auditoria-falha", 1);
+  const dadosFalha = JSON.parse(q1(`select data from characters where id=?`, npcFalhaAuditoria)?.data ?? "{}");
+  const eventosFalha = q1(`select count(*) n from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=?`, cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-11 falha de auditoria não grava estado parcial do NPC", r.status === 200 && !dadosFalha.__simulacao && eventosFalha === 0,
+    JSON.stringify({ status: r.status, simulacao: dadosFalha.__simulacao, eventos: eventosFalha }));
+  exec("DROP TRIGGER falha_auditoria_npc_atividade");
+  const settingsRetryRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
+  const settingsRetry = typeof settingsRetryRaw === "string" ? JSON.parse(settingsRetryRaw) : (settingsRetryRaw ?? {});
+  settingsRetry.npcSimulacao = { ...(settingsRetry.npcSimulacao ?? {}), cursorCharacterId: null };
+  exec(`update campaigns set settings=? where id=?`, JSON.stringify(settingsRetry), cid);
+  r = await avanca("nv2-auditoria-retry", 1);
+  const dadosRetry = JSON.parse(q1(`select data from characters where id=?`, npcFalhaAuditoria)?.data ?? "{}");
+  const eventosRetry = q1(`select count(*) n from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=?`, cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-12 após corrigir auditoria o NPC é reprocessado com estado e evento juntos",
+    r.status === 200 && dadosRetry.__simulacao?.acao === "trabalhar" && eventosRetry === 1,
+    JSON.stringify({ status: r.status, simulacao: dadosRetry.__simulacao, eventos: eventosRetry }));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;

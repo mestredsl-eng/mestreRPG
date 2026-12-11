@@ -21,9 +21,9 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, companies, employments, properties, shops, worldPlaces } from "../db/schema.js";
-import { horaMundo } from "./relogio-mundo.js";
+import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import type { Tx } from "./titularidade.js";
 
@@ -167,7 +167,6 @@ function contextosAtividadeNpcNaTx(
   candidatos: CandidatoNpc[],
   mundoMs: number,
 ): ContextosAtividadeNpcNaTx {
-  const idsPersonagens = [...new Set(candidatos.map((p) => p.id))];
   const idsLugares = [...new Set(candidatos.flatMap((p) => p.currentPlaceId ? [p.currentPlaceId] : []))];
   const idsResidencias = [...new Set(candidatos.flatMap((p) => p.residencePropertyId ? [p.residencePropertyId] : []))];
 
@@ -199,7 +198,21 @@ function contextosAtividadeNpcNaTx(
     return companyId ? [[l.id, companyId] as const] : [];
   }));
 
-  const empregos = idsPersonagens.length
+  // Consulta somente o vínculo do NPC com a empresa do lugar onde ele está.
+  // Cada par (personagem, empresa) tem no máximo um vínculo ativo pelo
+  // índice employment_ativo_unico_idx; o LIMIT deixa o custo proporcional
+  // ao número de candidatos da página, não ao histórico de empregos.
+  const paresEmprego = candidatos.flatMap((p) => {
+    const companyId = p.currentPlaceId ? empresaPorLugar.get(p.currentPlaceId) : undefined;
+    return companyId ? [{ characterId: p.id, companyId }] : [];
+  });
+  const filtroParesEmprego = paresEmprego.length
+    ? or(...paresEmprego.map((par) => and(
+        eq(employments.characterId, par.characterId),
+        eq(employments.companyId, par.companyId),
+      )))
+    : undefined;
+  const empregos = filtroParesEmprego
     ? tx.select({
         id: employments.id,
         characterId: employments.characterId,
@@ -211,10 +224,10 @@ function contextosAtividadeNpcNaTx(
           eq(companies.campaignId, campaignId),
           eq(employments.status, "ativo"),
           eq(companies.status, "ativo"),
-          inArray(employments.characterId, idsPersonagens),
+          filtroParesEmprego,
           sql`(${employments.inicioMundoMs} IS NULL OR ${employments.inicioMundoMs} <= ${mundoMs})`,
           sql`(${employments.fimMundoMs} IS NULL OR ${employments.fimMundoMs} > ${mundoMs})`,
-        )).all()
+        )).limit(paresEmprego.length).all()
     : [];
   const empregoPorPersonagem = new Map<string, string>();
   const empresaEmpregadoraPorPar = new Map<string, string>();
@@ -310,9 +323,6 @@ export function materializarSimulacaoNpcNaTx(
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
     )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
-    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina, mundoMs);
-    const horaAtualMundo = horaMundo(mundoMs);
-
     if (pagina.length === 0) {
       // Fim do espaço: se ainda há cursor e não demos a volta, recomeça
       // do início até o cursor (cada linha lida no máx. 1×/avanço).
@@ -320,14 +330,20 @@ export function materializarSimulacaoNpcNaTx(
       break;
     }
 
+    // Conta todas as linhas materializadas pelo SELECT, inclusive as que
+    // não cabem no orçamento de ações e serão examinadas no próximo avanço.
+    telemetria.candidatosLidos += pagina.length;
+    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina, mundoMs);
+    const horaAtualMundo = horaMundo(mundoMs);
+
     for (const p of pagina) {
       // Budget cheio ⇒ para ANTES de marcar o candidato como examinado:
       // senão o cursor avançaria sobre uma linha nunca avaliada e ela
       // ficaria permanentemente atrás da fila (furo de cobertura).
       if (acoesRestantes() <= 0) break;
-      telemetria.candidatosLidos++;
       apos = p.id;
       cursorFinal = p.id;
+      let savepoint: string | null = null;
       try {
         const dados = dadosPersonagem(p.data);
         if (morteVigente(dados)) continue; // morto: leitura sim, ação não
@@ -366,6 +382,11 @@ export function materializarSimulacaoNpcNaTx(
             empregoId,
           },
         };
+        // Estado e trilha são uma unidade: se a auditoria falhar, o
+        // savepoint desfaz também a atualização de characters.data.
+        // O nome contém apenas o contador inteiro interno desta fatia.
+        savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
+        tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
         tx.update(characters)
           .set({ data: novosDados, updatedAt: new Date() })
           .where(eq(characters.id, p.id)).run();
@@ -398,12 +419,22 @@ export function materializarSimulacaoNpcNaTx(
             createdAt: new Date(),
           }).run();
         }
+        tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+        savepoint = null;
         if (p.currentPlaceId) {
           telemetria.processados++;
         } else {
           telemetria.pulados++;
         }
       } catch (e) {
+        // Se uma gravação individual falhou, nenhum dos seus efeitos
+        // (estado atual ou evento de auditoria) pode permanecer parcial.
+        // Falha ao restaurar o savepoint propaga e aborta a tx externa:
+        // continuar sem garantia de atomicidade seria inseguro.
+        if (savepoint) {
+          tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
+          tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+        }
         telemetria.erros++;
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }

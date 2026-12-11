@@ -321,9 +321,19 @@ export function primeiroItemCompativelComNecessidadeNaTx(
     : ["%bebida%", "%drink%", "%agua%", "%refrigerante%", "%suco%", "%cerveja%", "%vinho%", "%cafe%", "%whisky%", "%gin%", "%vodka%", "%destilado%"];
   const tipoDeclarado = sql`json_extract(${inventoryEntries.data}, '$.necessidade.tipo')`;
   const categoriaMatch = or(...padroes.map((p) => sql`lower(coalesce(${inventoryEntries.category}, '')) LIKE ${p}`));
+  const categoriaComestivel = or(
+    ...["%comida%", "%alimento%", "%comest%", "%racao%", "%lanche%", "%refeicao%", "%merenda%"]
+      .map((p) => sql`lower(coalesce(${inventoryEntries.category}, '')) LIKE ${p}`),
+  );
+  // classificarItemNecessidade prioriza COMESTIVEIS sobre BEBIVEIS.
+  // A SQL precisa excluir categorias mistas dessa busca por bebida para
+  // que um primeiro falso positivo não esconda uma bebida válida seguinte.
+  const categoriaPorPrioridade = tipo === "beber"
+    ? and(categoriaMatch!, sql`NOT (${categoriaComestivel!})`)
+    : categoriaMatch!;
   const compativel = or(
     sql`${tipoDeclarado} = ${tipo}`,
-    and(sql`(${tipoDeclarado} IS NULL OR ${tipoDeclarado} NOT IN ('comer','beber'))`, categoriaMatch!),
+    and(sql`(${tipoDeclarado} IS NULL OR ${tipoDeclarado} NOT IN ('comer','beber'))`, categoriaPorPrioridade!),
   )!;
   const [item] = tx.select({
     id: inventoryEntries.id, category: inventoryEntries.category, data: inventoryEntries.data,

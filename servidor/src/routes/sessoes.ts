@@ -281,7 +281,10 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     .orderBy(auditLogs.createdAt);
   const alteracoes = auditorias.filter((a) => {
     const t = new Date(a.createdAt).getTime();
-    return t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
+    const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
+    // A própria existência/cadência de uma atividade de NPC é metadado
+    // privado; ocultar só o detalhe ainda permitiria inferir a simulação.
+    return noPeriodo && (req.membership!.role === "mestre" || a.action !== "npc.atividade");
   });
   const atorIds = [...new Set(alteracoes.map((a) => a.actorId).filter(Boolean) as string[])];
   const atores = atorIds.length
