@@ -43,6 +43,7 @@ const IDS = {
 const agora = new Date();
 
 async function setup() {
+  await db.delete(schema.travelRequests);
   await db.delete(schema.worldPlaces);
   await db.delete(schema.characters);
   await db.delete(schema.memberships);
@@ -178,13 +179,51 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
     const pacoteAtualizado = {
       ...est,
-      worldPlaces: est.worldPlaces.map((p) => p.id === IDS.placeB ? { ...p, posX: 0.81, posY: 0.64 } : p),
+      worldPlaces: est.worldPlaces.map((p) => p.id === IDS.placeB
+        ? { ...p, posX: 0.81, posY: 0.64, mapaFileId: "arquivo-de-mapa-ausente" }
+        : p),
     };
     await restaurar.restaurarEstado(IDS.campaignA, pacoteAtualizado, { origem: "interna" });
     const depois = await estado.exportarCampanha(IDS.campaignA);
     const lugar = depois.worldPlaces.find((p: any) => p.id === IDS.placeB);
     assert.equal(lugar?.posX, 0.81);
     assert.equal(lugar?.posY, 0.64);
+    assert.equal(lugar?.mapaFileId, null, "não deve persistir referência para arquivo de mapa inexistente");
+  });
+
+  it("reconcilia lugares exigidos por deslocamentos preservados", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    await db.insert(schema.travelRequests).values({
+      id: "travel-preservado",
+      campaignId: IDS.campaignA,
+      characterId: IDS.charA,
+      fromPlaceId: IDS.placeA,
+      toPlaceId: IDS.placeB,
+      modo: "caminhada",
+      solicitadoPor: IDS.user,
+      data: {},
+      createdAt: agora,
+      updatedAt: agora,
+    });
+    const pacoteSemDestino = {
+      ...est,
+      worldPlaces: est.worldPlaces.filter((p) => p.id === IDS.placeA),
+    };
+    await restaurar.restaurarEstado(IDS.campaignA, pacoteSemDestino, { origem: "interna" });
+    const destino = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, IDS.placeB));
+    const viagem = await db.select().from(schema.travelRequests).where(eq(schema.travelRequests.id, "travel-preservado"));
+    assert.equal(destino.length, 1, "o lugar ausente do snapshot é preservado por ser dependência da viagem");
+    assert.equal(viagem.length, 1, "o deslocamento preservado continua íntegro");
+  });
+
+  it("valida coordenadas do pacote cartográfico em runtime", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    assert.equal(restaurar.validarWorldPlacesPacote(est.worldPlaces, IDS.campaignA), null);
+    const invalido = est.worldPlaces.map((p) => p.id === IDS.placeB ? { ...p, posX: 2 } : p);
+    assert.match(
+      restaurar.validarWorldPlacesPacote(invalido, IDS.campaignA) ?? "",
+      /coordenadas inválidas/,
+    );
   });
 
   it("importação de campanha nova insere os lugares do pacote sem referências indisponíveis", async () => {
