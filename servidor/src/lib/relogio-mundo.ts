@@ -31,6 +31,8 @@ import {
   orgMembers, relogioComandos,
 } from "../db/schema.js";
 import { mundoVivoAtivoNaTx } from "./mundo-vivo.js";
+import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
+export { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import {
   DIA_MUNDO_MS, HORA_MUNDO_MS, horaMundo, faseTemporalMundo,
 } from "./fase-temporal-mundo.js";
@@ -81,17 +83,6 @@ function gravarNaTx(tx: Tx, cid: string, valores: Partial<LinhaRelogio>, agoraMs
       atualizadoEm: agoraMs,
     }).run();
   }
-}
-
-/** Tempo de mundo acumulado da campanha (ms). Sem linha → 0
- *  (fail-closed: relógio zerado, nada amadurece). */
-export function mundoAgoraNaTx(tx: Tx, cid: string, agoraMs = Date.now()): number {
-  const r = linhaNaTx(tx, cid);
-  if (!r) return 0;
-  const seg = r.vivo && r.segmentoInicioMs != null
-    ? Math.max(0, agoraMs - r.segmentoInicioMs)
-    : 0;
-  return r.acumuladoMs + seg;
 }
 
 /** Passo 1 do fechamento exato: credita o segmento aberto até `agora`

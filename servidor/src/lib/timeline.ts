@@ -9,7 +9,6 @@ import { campaignTimeline, civilRegistryEvents, characters } from "../db/schema.
 import type { Tx } from "./titularidade.js";
 import { registrarMemoriaNpc } from "./npc-memoria.js";
 
-const db = getDb();
 
 export type VisibilidadeTimeline = "publica" | "restrita" | "privada";
 export type StatusCanonicoTimeline = "confirmado" | "proposto" | "mecanico";
@@ -372,6 +371,7 @@ export function projetarTimeline(
  *  boot (use scripts/backfill-timeline-411.mjs). Reexecutar é
  *  seguro (UNIQUE + dedupe de memória). */
 export function backfillTimelineCivil(campaignId?: string): { projetados: number; memorias: number } {
+  const db = getDb();
   let projetados = 0;
   let memorias = 0;
   // Reconstrução temporal da situação (Dono 7260059292 P2): eventos

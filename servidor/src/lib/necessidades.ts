@@ -26,7 +26,7 @@
 //    (`faixa`/`efeito`); penalidades de perícia aguardam a regra de
 //    fadiga/desvantagem (contrato deixa "a definir" — não inventado).
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
-import { getDb } from "../db/index.js";
+import type { getDb } from "../db/index.js";
 import {
   auditLogs, characters, inventoryEntries, placeTypes, sheetVersions, worldPlaces,
 } from "../db/schema.js";
@@ -34,11 +34,10 @@ import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { carregarRegrasSincrono, type RegrasCampanha } from "./regras.js";
 import { categoriaEspecieMorte } from "./mortes.js";
 import type { ConfigSangue } from "./sangue.js";
-import { mundoAgoraNaTx } from "./relogio-mundo.js";
+import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import type { Tx } from "./titularidade.js";
 
-const db = getDb();
 const HORA_MUNDO_MS = 60 * 60 * 1000;
 const LIMITE_PEDIDOS = 100;
 
@@ -111,13 +110,13 @@ function configNecessidades(regras: RegrasCampanha | null) {
   };
 }
 
-function configSangueNaTx(tx: Pick<typeof db, "select">, campaignId: string): ConfigSangue | null {
+function configSangueNaTx(tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string): ConfigSangue | null {
   const regras = carregarRegrasSincrono(tx, campaignId);
   return (regras?.config?.sangue ?? null) as ConfigSangue | null;
 }
 
 function estruturaNaTx(
-  tx: Pick<typeof db, "select">, templateVersionId: string | null | undefined,
+  tx: Pick<ReturnType<typeof getDb>, "select">, templateVersionId: string | null | undefined,
 ): EstruturaFicha | null {
   if (!templateVersionId) return null;
   const [ver] = tx.select({ structure: sheetVersions.structure })
@@ -130,7 +129,7 @@ function estruturaNaTx(
 /** Categoria de espécie do personagem para necessidades:
  *  H/MH/L elegíveis; V excluído; null = não resolvida → inelegível. */
 export function categoriaNecessidadesNaTx(
-  tx: Pick<typeof db, "select">, campaignId: string, p: PersonagemRow,
+  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: PersonagemRow,
 ): "H" | "MH" | "L" | "V" | null {
   const estrutura = estruturaNaTx(tx, p.templateVersionId);
   if (!estrutura) return null;
@@ -169,7 +168,7 @@ export interface NecessidadesProjetadas {
 /** Projeção de leitura (GET): aplica o decaimento pendente EM MEMÓRIA
  *  sobre o relógio atual — nunca escreve. Serve para ficha e rotas. */
 export function necessidadesProjetadasNaTx(
-  tx: Pick<typeof db, "select">, campaignId: string, p: PersonagemRow,
+  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: PersonagemRow,
 ): NecessidadesProjetadas {
   const categoria = categoriaNecessidadesNaTx(tx, campaignId, p);
   if (!elegivelNecessidades(categoria)) return { elegivel: false, medidores: null, faixas: null };
