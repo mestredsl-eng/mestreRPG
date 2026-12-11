@@ -133,19 +133,28 @@ function pedidoMestre(p: Pedido) {
   return { ...pedidoPublico(p), data: p.data, solicitadoPor: p.solicitadoPor, decididoPor: p.decididoPor, requestId: p.requestId, testeConducaoId: p.testeConducaoId };
 }
 
-/** mapaFileId só projeta se o arquivo for visível ao requisitante
- *  (status aprovado + visibility pública/selecionada; mestre vê tudo). */
-function mapaVisivel(file: { status: string; visibility: string } | undefined, mestre: boolean): boolean {
+/** Mapa é projetado somente para quem poderia abrir o arquivo na biblioteca.
+ *  Para visibility=selecionada, aplica a mesma regra de destinatários usada
+ *  por arquivoVisivel: usuário ou membership consta em recipients. */
+function mapaVisivel(
+  file: { status: string; visibility: string; recipients: string[] | null } | undefined,
+  mestre: boolean,
+  membershipIds: Set<string>,
+): boolean {
   if (!file) return false;
   if (mestre) return true;
-  return file.status === "aprovado" && (file.visibility === "publica" || file.visibility === "selecionada");
+  if (file.status !== "aprovado") return false;
+  if (file.visibility === "publica") return true;
+  if (file.visibility !== "selecionada") return false;
+  const recipients = file.recipients ?? [];
+  return recipients.some((id) => membershipIds.has(id));
 }
 
-async function arquivosPorId(ids: (string | null)[]): Promise<Map<string, { status: string; visibility: string }>> {
+async function arquivosPorId(ids: (string | null)[]): Promise<Map<string, { status: string; visibility: string; recipients: string[] | null }>> {
   const unicos = [...new Set(ids.filter((x): x is string => !!x))];
-  const mapa = new Map<string, { status: string; visibility: string }>();
+  const mapa = new Map<string, { status: string; visibility: string; recipients: string[] | null }>();
   if (unicos.length === 0) return mapa;
-  const rows = await db.select({ id: files.id, status: files.status, visibility: files.visibility })
+  const rows = await db.select({ id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients })
     .from(files).where(sql`${files.id} in (${sql.join(unicos.map((i) => sql`${i}`), sql`, `)})`).all();
   for (const r of rows) mapa.set(r.id, r);
   return mapa;
@@ -365,7 +374,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   res.json({
     lugares: pagina.map((l) => mestre
       ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false))),
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false, new Set([req.usuario!.id, req.membership!.id])))),
     nextCursor,
   });
 });
@@ -380,7 +389,7 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   if (!mestre && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
   if (mestre) return res.json({ lugar: lugarMestre(lugar) });
   const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
-  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false)) });
+  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false, new Set([req.usuario!.id, req.membership!.id]))) });
 });
 
 // I1: alias literal do contrato — POST /utilities/:id/status (o
@@ -567,9 +576,9 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
     inArray(worldRoutes.destinoPlaceId, alcance),
   )).orderBy(asc(worldRoutes.id)).limit(500).all();
   const arquivos = await arquivosPorId(rows.map((r) => r.mapaFileId));
-  const visiveis = rows.filter((r) => !r.mapaFileId || mapaVisivel(arquivos.get(r.mapaFileId), false));
+  const visiveis = rows.filter((r) => !r.mapaFileId || mapaVisivel(arquivos.get(r.mapaFileId), false, new Set([req.usuario!.id, req.membership!.id])));
   res.json({
-    caminhos: visiveis.map((r) => caminhoPublico(r, !!r.mapaFileId && mapaVisivel(arquivos.get(r.mapaFileId), false))),
+    caminhos: visiveis.map((r) => caminhoPublico(r, !!r.mapaFileId && mapaVisivel(arquivos.get(r.mapaFileId), false, new Set([req.usuario!.id, req.membership!.id])))),
     visao: "habitante",
   });
 });

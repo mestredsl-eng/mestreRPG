@@ -125,6 +125,37 @@ try {
   t("B-5 Mestre vê caminhos públicos, restritos e ocultos", r.status === 200
     && [idAB, idBC, idHidden, idCondicionado, idRestrito].every(id => caminhosMestre.some(x => x.id === id)));
 
+  // Mapa selecionado: a rota só pode revelar geometria/mapa ao destinatário.
+  const mapaSelecionadoId = crypto.randomUUID();
+  const dbMapa = abrirDb(BANCO);
+  dbMapa.prepare(
+    "insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,recipients,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+  ).run(mapaSelecionadoId, cid, "mapa-selecionado.png", c.adminId, "aprovado", "selecionada",
+    JSON.stringify([j2.id]), agora, agora);
+  dbMapa.close();
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: B, tipo: "rua",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    mapaFileId: mapaSelecionadoId,
+    geometria: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.5 }],
+    requestId: "nmap3-selected-map",
+  });
+  const idMapaSelecionado = r.json?.caminho?.id;
+  t("B-6 cria caminho público associado a mapa de destinatários", r.status === 201 && !!idMapaSelecionado, JSON.stringify(r.json));
+
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
+  const caminhosJ1Selecionado = r.json?.caminhos ?? [];
+  t("B-7 não destinatário não recebe rota, mapaFileId nem geometria selecionados",
+    r.status === 200 && !caminhosJ1Selecionado.some(x => x.id === idMapaSelecionado),
+    JSON.stringify(caminhosJ1Selecionado));
+
+  r = await R(j2.cookie, "GET", `/caminhos?personagem=${p2}`);
+  const caminhoJ2Selecionado = (r.json?.caminhos ?? []).find(x => x.id === idMapaSelecionado);
+  t("B-8 destinatário recebe a rota e seu mapa selecionado",
+    r.status === 200 && caminhoJ2Selecionado?.mapaFileId === mapaSelecionadoId
+      && caminhoJ2Selecionado?.geometria?.length === 2,
+    JSON.stringify(caminhoJ2Selecionado));
+
   sec("C. busca e gate de deslocamento");
   r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: C, modo: "caminhada" });
   t("C-1 deslocamento usa caminho A→B→C", r.status === 201, JSON.stringify(r.json));
