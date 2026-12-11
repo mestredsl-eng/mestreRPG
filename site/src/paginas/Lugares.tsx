@@ -673,7 +673,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               const destino = (lugares ?? []).find((l) => l.id === r.destinoPlaceId)?.nome ?? "Destino desconhecido";
               return (
                 <div className="linha-entre caminho-registro" key={r.id}>
-                  <span><strong>{origem}</strong> {r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
+                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
                   <div className="linha">
                     <button type="button" className="mini secundario" disabled={salvandoEditor} onClick={() => editarCaminho(r)}>Editar</button>
                     <button type="button" className="mini perigo" disabled={salvandoEditor} onClick={() => void arquivarCaminho(r)}>Arquivar</button>
