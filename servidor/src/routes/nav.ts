@@ -944,11 +944,34 @@ const acoesDeslocamento = {
       // N3 revalidação no consumo + N1 veículo vivo
       if (personagemInapto(tx, p)) return { status: 409, erro: "personagem_inapto" };
       if (veiculoContextoInvalido(tx, p)) return { status: 409, erro: "conducao_contexto_invalido" };
+
+      // N-MAPA-3: o snapshot identifica pedidos criados já sob o grafo físico.
+      // Revalidar arestas na MESMA tx que grava currentPlaceId impede que uma
+      // rota arquivada no meio da viagem seja consumida. Pedidos legados sem
+      // snapshot mantêm a semântica anterior para não bloquear viagens em curso.
+      let caminhoFisicoAtual: { placeIds: string[]; routeIds: string[] } | null = null;
+      const dadosPedido = (p.data ?? {}) as Record<string, unknown>;
+      const temSnapshotFisico = !!dadosPedido.caminhoFisico
+        && (p.modo === "caminhada" || p.modo === "veiculo_proprio");
+      if (temSnapshotFisico) {
+        if (!p.fromPlaceId) return { status: 409, erro: "localizacao_nao_fixada" };
+        const caminho = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
+          visaoMestre: true,
+          permitirDestinoArquivado: true,
+        });
+        if (!caminho.ok) return { status: 409, erro: caminho.codigo };
+        caminhoFisicoAtual = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+      }
+
       const agora = new Date();
       // destino arquivado mid-flight é PERMITIDO (N7) — flag p/ auditoria
       const destino = tx.select({ arquivado: worldPlaces.arquivado }).from(worldPlaces)
         .where(eq(worldPlaces.id, p.toPlaceId)).get();
-      const dataNovo = { ...(p.data as Record<string, unknown>), ...(destino?.arquivado ? { destinoArquivado: true } : {}) };
+      const dataNovo = {
+        ...dadosPedido,
+        ...(caminhoFisicoAtual ? { caminhoFisico: caminhoFisicoAtual } : {}),
+        ...(destino?.arquivado ? { destinoArquivado: true } : {}),
+      };
       tx.update(travelRequests).set({
         status: "concluido", concluidoEm: agora, updatedAt: agora,
         data: dataNovo, testeConducaoId: null, conducaoEstado: "nao_exigida",
