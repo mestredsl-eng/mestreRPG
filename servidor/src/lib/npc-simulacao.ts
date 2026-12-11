@@ -1,12 +1,9 @@
-// Motor de simulação orçamentada de NPCs — N-VIVO-1 (#522, contrato
-// TG `7506791566`, barra de qualidade Dono `7506656230`).
+// Motor de simulação orçamentada de NPCs — N-VIVO-1/N-VIVO-2 (#522).
 //
-// Infra de processamento incremental no avanço do relógio: a cada
-// `avancarTempoNaTx` não-replay, uma FATIA ORÇAMENTADA de NPCs ativos
-// é processada (budget fixo, round-robin por cursor persistido em
-// campaigns.settings). N-VIVO-2 identifica trabalho no estabelecimento
-// do vínculo ativo e repouso na residência pela fase do relógio do mundo.
-// Deslocamento autônomo segue bloqueado até o grafo de rotas da #554.
+// Cada avanço processa uma fatia keyset. N-VIVO-2 reutiliza NEC-F1 para
+// consumir necessidades reais do inventário e registra sono na residência.
+// Emprego/folha pertencem à #552; deslocamento depende do grafo explícito
+// e de um serviço NAV interno autorizado após #554.
 //
 // Invariantes do contrato:
 //  - nunca "todos a cada tick", nunca timer/setInterval — só dentro da
@@ -21,10 +18,17 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, companies, employments, properties, shops, worldPlaces } from "../db/schema.js";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { auditLogs, campaigns, characters, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
+import {
+  materializarNecessidadesPersonagemNaTx,
+  primeiroItemCompativelComNecessidadeNaTx,
+  NecessidadeErro,
+  satisfazerNecessidadeNaTx,
+  type MedidoresNecessidade,
+} from "./necessidades.js";
 import type { Tx } from "./titularidade.js";
 
 export const NPC_SIM_BUDGET_PADRAO = 32;
@@ -103,15 +107,14 @@ interface SimulacaoGravada {
   acao?: unknown;
   localId?: unknown;
   desdeMundoMs?: unknown;
-  empregoId?: unknown;
 }
 
-/** Ações locais deliberadamente limitadas aos vínculos e lugares canônicos já existentes. */
-export type AcaoNpcSimulada = "trabalhar" | "dormir" | "em_casa" | "ocioso";
+/** NEC-F1: ações reais de sobrevivência e estados de repouso. */
+export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso";
+export type TipoNecessidadeNpc = "comer" | "beber" | "sanitario";
 
 export interface ContextoAtividadeNpc {
   horaMundo: number;
-  empregoNoLocalDeTrabalho: boolean;
   naResidencia: boolean;
 }
 
@@ -120,11 +123,8 @@ export interface ResultadoAtividadeNpc {
   motivo: string;
 }
 
-/** Decisão determinística: não inventa jornada, rota ou trabalho sem relação válida. */
+/** Decisão determinística: não inventa jornada, rota ou expediente. */
 export function escolherAtividadeNpc(contexto: ContextoAtividadeNpc): ResultadoAtividadeNpc {
-  if (contexto.empregoNoLocalDeTrabalho) {
-    return { acao: "trabalhar", motivo: "emprego_ativo_em_estabelecimento_aberto" };
-  }
   if (contexto.naResidencia) {
     const noite = contexto.horaMundo >= 20 || contexto.horaMundo < 6;
     return noite
@@ -134,6 +134,17 @@ export function escolherAtividadeNpc(contexto: ContextoAtividadeNpc): ResultadoA
   return { acao: "ocioso", motivo: "sem_rotina_local_elegivel" };
 }
 
+/** Ordena somente necessidades em faixa crítica/colapso.
+ *  Maior urgência primeiro; empate determinístico: fome, hidratação, sanitário. */
+export function ordenarNecessidadesCriticasNpc(medidores: MedidoresNecessidade): TipoNecessidadeNpc[] {
+  return [
+    { tipo: "comer" as const, valor: medidores.fome, ordem: 0 },
+    { tipo: "beber" as const, valor: medidores.hidratacao, ordem: 1 },
+    { tipo: "sanitario" as const, valor: medidores.sanitario, ordem: 2 },
+  ].filter((n) => Number.isFinite(n.valor) && n.valor >= 76)
+    .sort((a, b) => b.valor - a.valor || a.ordem - b.ordem)
+    .map((n) => n.tipo);
+}
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
  *  (ou TETO absoluto). O budget limita AÇÕES gravadas; este teto
  *  limita LEITURAS — auditoria Dono 7507189136: sem varredura O(N)
@@ -144,109 +155,26 @@ const TETO_CANDIDATOS_AVANCO = 512;
 interface CandidatoNpc {
   id: string;
   data: unknown;
+  templateVersionId: string | null;
   currentPlaceId: string | null;
   residencePropertyId: string | null;
 }
 
 interface ContextosAtividadeNpcNaTx {
-  empregoPorPersonagem: Map<string, string>;
   residenciaPersonagens: Set<string>;
 }
 
-/**
- * Resolve rotina com consultas limitadas à página keyset atual.
- * Trabalho exige, simultaneamente: emprego ativo na campanha, empresa ativa,
- * loja aberta vinculada à empresa e personagem fisicamente naquele world_place.
- * Residência exige o vínculo canônico characters.residencePropertyId,
- * propriedade ocupada/alugada e lugar não arquivado na mesma campanha.
- * A titularidade e a locação são relações independentes da moradia.
- */
+/** Resolve somente o vínculo residencial no mesmo território/campanha.
+ *  Emprego, estabelecimento, folha e rotina de expediente pertencem à #552. */
 function contextosAtividadeNpcNaTx(
   tx: Tx,
   campaignId: string,
   candidatos: CandidatoNpc[],
-  mundoMs: number,
 ): ContextosAtividadeNpcNaTx {
-  const idsLugares = [...new Set(candidatos.flatMap((p) => p.currentPlaceId ? [p.currentPlaceId] : []))];
   const idsResidencias = [...new Set(candidatos.flatMap((p) => p.residencePropertyId ? [p.residencePropertyId] : []))];
-
-  const lugares = idsLugares.length
-    ? tx.select({ id: worldPlaces.id, shopId: worldPlaces.shopId })
-        .from(worldPlaces)
-        .where(and(
-          eq(worldPlaces.campaignId, campaignId),
-          eq(worldPlaces.arquivado, false),
-          inArray(worldPlaces.id, idsLugares),
-        )).all()
-    : [];
-  const lojaIds = [...new Set(lugares.flatMap((l) => l.shopId ? [l.shopId] : []))];
-  const lojas = lojaIds.length
-    ? tx.select({ id: shops.id, companyId: shops.companyId })
-        .from(shops)
-        .where(and(
-          eq(shops.campaignId, campaignId),
-          eq(shops.isOpen, true),
-          inArray(shops.id, lojaIds),
-        )).all()
-    : [];
-  const empresaPorLoja = new Map<string, string>();
-  for (const loja of lojas) {
-    if (loja.companyId) empresaPorLoja.set(loja.id, loja.companyId);
-  }
-  const empresaPorLugar = new Map(lugares.flatMap((l) => {
-    const companyId = l.shopId ? empresaPorLoja.get(l.shopId) : undefined;
-    return companyId ? [[l.id, companyId] as const] : [];
-  }));
-
-  // Consulta somente o vínculo do NPC com a empresa do lugar onde ele está.
-  // Cada par (personagem, empresa) tem no máximo um vínculo ativo pelo
-  // índice employment_ativo_unico_idx; o LIMIT deixa o custo proporcional
-  // ao número de candidatos da página, não ao histórico de empregos.
-  const paresEmprego = candidatos.flatMap((p) => {
-    const companyId = p.currentPlaceId ? empresaPorLugar.get(p.currentPlaceId) : undefined;
-    return companyId ? [{ characterId: p.id, companyId }] : [];
-  });
-  const filtroParesEmprego = paresEmprego.length
-    ? or(...paresEmprego.map((par) => and(
-        eq(employments.characterId, par.characterId),
-        eq(employments.companyId, par.companyId),
-      )))
-    : undefined;
-  const empregos = filtroParesEmprego
-    ? tx.select({
-        id: employments.id,
-        characterId: employments.characterId,
-        companyId: employments.companyId,
-      }).from(employments)
-        .innerJoin(companies, eq(employments.companyId, companies.id))
-        .where(and(
-          eq(employments.campaignId, campaignId),
-          eq(companies.campaignId, campaignId),
-          eq(employments.status, "ativo"),
-          eq(companies.status, "ativo"),
-          filtroParesEmprego,
-          sql`(${employments.inicioMundoMs} IS NULL OR ${employments.inicioMundoMs} <= ${mundoMs})`,
-          sql`(${employments.fimMundoMs} IS NULL OR ${employments.fimMundoMs} > ${mundoMs})`,
-        )).limit(paresEmprego.length).all()
-    : [];
-  const empregoPorPersonagem = new Map<string, string>();
-  const empresaEmpregadoraPorPar = new Map<string, string>();
-  for (const e of empregos) {
-    empresaEmpregadoraPorPar.set(`${e.characterId}\u0000${e.companyId}`, e.id);
-  }
-  for (const p of candidatos) {
-    if (!p.currentPlaceId) continue;
-    const companyId = empresaPorLugar.get(p.currentPlaceId);
-    if (!companyId) continue;
-    const empregoId = empresaEmpregadoraPorPar.get(`${p.id}\u0000${companyId}`);
-    if (empregoId) empregoPorPersonagem.set(p.id, empregoId);
-  }
-
   const propriedades = idsResidencias.length
-    ? tx.select({
-        id: properties.id,
-        worldPlaceId: properties.worldPlaceId,
-      }).from(properties)
+    ? tx.select({ id: properties.id, worldPlaceId: properties.worldPlaceId })
+        .from(properties)
         .innerJoin(worldPlaces, and(
           eq(properties.worldPlaceId, worldPlaces.id),
           eq(worldPlaces.campaignId, campaignId),
@@ -255,22 +183,17 @@ function contextosAtividadeNpcNaTx(
         .where(and(
           eq(properties.campaignId, campaignId),
           inArray(properties.id, idsResidencias),
-          inArray(properties.status, ["ocupado", "alugado"]),
         )).all()
     : [];
-  const residenciaPersonagens = new Set<string>();
   const propriedadePorId = new Map(propriedades.map((p) => [p.id, p]));
+  const residenciaPersonagens = new Set<string>();
   for (const p of candidatos) {
     if (!p.residencePropertyId || !p.currentPlaceId) continue;
-    const residencia = propriedadePorId.get(p.residencePropertyId);
-    if (!residencia || residencia.worldPlaceId !== p.currentPlaceId) continue;
-    // residencePropertyId é o vínculo canônico do morador: titularidade
-    // (characterId/companyId) e locação (occupantCharacterId) são relações
-    // independentes e não podem restringir a rotina doméstica.
-    residenciaPersonagens.add(p.id);
+    if (propriedadePorId.get(p.residencePropertyId)?.worldPlaceId === p.currentPlaceId) {
+      residenciaPersonagens.add(p.id);
+    }
   }
-
-  return { empregoPorPersonagem, residenciaPersonagens };
+  return { residenciaPersonagens };
 }
 
 /** Processa uma fatia orçamentada de NPCs ativos no avanço de mundo.
@@ -316,6 +239,7 @@ export function materializarSimulacaoNpcNaTx(
       data: characters.data,
       currentPlaceId: characters.currentPlaceId,
       residencePropertyId: characters.residencePropertyId,
+      templateVersionId: characters.templateVersionId,
     }).from(characters).where(and(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
@@ -333,7 +257,7 @@ export function materializarSimulacaoNpcNaTx(
     // Conta todas as linhas materializadas pelo SELECT, inclusive as que
     // não cabem no orçamento de ações e serão examinadas no próximo avanço.
     telemetria.candidatosLidos += pagina.length;
-    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina, mundoMs);
+    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina);
     const horaAtualMundo = horaMundo(mundoMs);
 
     for (const p of pagina) {
@@ -345,75 +269,95 @@ export function materializarSimulacaoNpcNaTx(
       cursorFinal = p.id;
       let savepoint: string | null = null;
       try {
-        const dados = dadosPersonagem(p.data);
-        if (morteVigente(dados)) continue; // morto: leitura sim, ação não
-        const simBruta = dados.__simulacao;
+        const dadosOriginais = dadosPersonagem(p.data);
+        if (morteVigente(dadosOriginais)) continue;
+        const simBruta = dadosOriginais.__simulacao;
         const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
           ? simBruta as SimulacaoGravada : null;
-        // Idempotência por instante de mundo: já processado neste
-        // mundoMs ⇒ conta como pulado, não reprocessa.
         if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
 
-        const empregoId = contextosAtividade.empregoPorPersonagem.get(p.id) ?? null;
-        const escolha = p.currentPlaceId
-          ? escolherAtividadeNpc({
-              horaMundo: horaAtualMundo,
-              empregoNoLocalDeTrabalho: empregoId !== null,
-              naResidencia: contextosAtividade.residenciaPersonagens.has(p.id),
-            })
-          : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+        // Savepoint cobre decaimento, consumo do inventário, estado e
+        // trilha. Falha em qualquer etapa desfaz tudo para este NPC.
+        savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
+        tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
+        let dadosBase = dadosOriginais;
+        let acaoNecessidade: TipoNecessidadeNpc | null = null;
+        let necessidadeSemRecurso = false;
+
+        const necessidades = materializarNecessidadesPersonagemNaTx(
+          tx, campaignId,
+          { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
+          mundoMs,
+        );
+        if (necessidades) {
+          dadosBase = necessidades.dados;
+          for (const tipo of ordenarNecessidadesCriticasNpc(necessidades.medidores)) {
+            const itemId = tipo === "sanitario" ? undefined
+              : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
+            if (tipo !== "sanitario" && !itemId) {
+              necessidadeSemRecurso = true;
+              continue;
+            }
+            if (tipo === "sanitario" && !p.currentPlaceId) {
+              necessidadeSemRecurso = true;
+              continue;
+            }
+            try {
+              satisfazerNecessidadeNaTx(
+                tx, campaignId,
+                { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
+                {
+                  tipo,
+                  ...(itemId ? { itemId } : {}),
+                  requestId: "npc:" + p.id + ":" + mundoMs + ":" + tipo,
+                  actorId: null,
+                },
+                mundoMs,
+              );
+              const atual = tx.select({ data: characters.data }).from(characters)
+                .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId)))
+                .limit(1).all()[0];
+              dadosBase = dadosPersonagem(atual?.data ?? dadosBase);
+              acaoNecessidade = tipo;
+              break; // no máximo uma ação de consumo por NPC/tick
+            } catch (erro) {
+              if (!(erro instanceof NecessidadeErro)) throw erro;
+              necessidadeSemRecurso = true;
+            }
+          }
+        }
+
+        const escolha = acaoNecessidade
+          ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
+          : necessidadeSemRecurso
+            ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
+            : p.currentPlaceId
+              ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPersonagens.has(p.id) })
+              : { acao: "ocioso" as const, motivo: "sem_localizacao" };
         const mesmaAtividade = sim?.acao === escolha.acao
           && sim?.motivo === escolha.motivo
-          && sim?.localId === p.currentPlaceId
-          && (sim?.empregoId ?? null) === empregoId;
+          && sim?.localId === p.currentPlaceId;
         const desdeMundoMs = mesmaAtividade && typeof sim?.desdeMundoMs === "number"
           ? sim.desdeMundoMs
           : mundoMs;
         const novosDados = {
-          ...dados,
-          __simulacao: {
-            mundoMs,
-            ultimoAvancoEm: agoraIso,
-            motivo: escolha.motivo,
-            sequencia,
-            acao: escolha.acao,
-            localId: p.currentPlaceId,
-            desdeMundoMs,
-            empregoId,
-          },
+          ...dadosBase,
+          __simulacao: { mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
+            sequencia, acao: escolha.acao, localId: p.currentPlaceId, desdeMundoMs },
         };
-        // Estado e trilha são uma unidade: se a auditoria falhar, o
-        // savepoint desfaz também a atualização de characters.data.
-        // O nome contém apenas o contador inteiro interno desta fatia.
-        savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
-        tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
-        tx.update(characters)
-          .set({ data: novosDados, updatedAt: new Date() })
-          .where(eq(characters.id, p.id)).run();
+        tx.update(characters).set({ data: novosDados, updatedAt: new Date() })
+          .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
 
-        // Trilha privada por transição real de atividade. O estado atual
-        // segue em characters.data.__simulacao; audit_logs preserva o
-        // histórico para consulta administrativa sem criar tabela paralela.
         if (!mesmaAtividade) {
           tx.insert(auditLogs).values({
-            id: crypto.randomUUID(),
-            actorId: null, // executor interno: nenhuma identidade humana é simulada
-            campaignId,
-            guildId: null,
+            id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
             action: "npc.atividade",
             detail: {
-              npcId: p.id,
-              mundoMs,
-              sequencia,
+              npcId: p.id, mundoMs, sequencia,
               anterior: typeof sim?.acao === "string"
                 ? { acao: sim.acao, motivo: sim.motivo ?? null, localId: sim.localId ?? null }
                 : null,
-              nova: {
-                acao: escolha.acao,
-                motivo: escolha.motivo,
-                localId: p.currentPlaceId,
-                empregoId,
-              },
+              nova: { acao: escolha.acao, motivo: escolha.motivo, localId: p.currentPlaceId },
               desdeMundoMs,
             },
             createdAt: new Date(),
@@ -421,16 +365,11 @@ export function materializarSimulacaoNpcNaTx(
         }
         tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
         savepoint = null;
-        if (p.currentPlaceId) {
-          telemetria.processados++;
-        } else {
-          telemetria.pulados++;
-        }
+        if (p.currentPlaceId) telemetria.processados++;
+        else telemetria.pulados++;
       } catch (e) {
         // Se uma gravação individual falhou, nenhum dos seus efeitos
-        // (estado atual ou evento de auditoria) pode permanecer parcial.
-        // Falha ao restaurar o savepoint propaga e aborta a tx externa:
-        // continuar sem garantia de atomicidade seria inseguro.
+        // (estado atual, medidores, inventário ou auditoria) pode ficar parcial.
         if (savepoint) {
           tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
           tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
