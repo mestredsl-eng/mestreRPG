@@ -286,6 +286,21 @@ try {
   const dinheiroDepois = q1(`select count(*) n from money_transactions where character_id=?`, npcTrabalhador)?.n ?? 0;
   t("J-8 simulação de rotina não cria pagamento nem lança movimento financeiro",
     dinheiroDepois === dinheiroAntes, `antes=${dinheiroAntes} depois=${dinheiroDepois}`);
+  const eventosTrabalho = qa("select actor_id, detail from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=? order by created_at", cid, npcTrabalhador);
+  const detalhesTrabalho = eventosTrabalho.map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
+  t("J-9 atividade de trabalho gera um evento privado sem ator humano",
+    eventosTrabalho.length === 1 && eventosTrabalho[0].actor_id == null
+      && detalhesTrabalho[0]?.nova?.acao === "trabalhar"
+      && detalhesTrabalho[0]?.mundoMs === r.json?.mundoDepois,
+    JSON.stringify({ quantidade: eventosTrabalho.length, eventos: detalhesTrabalho }));
+  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=? order by created_at", cid, npcMorador);
+  const detalhesMorador = eventosMorador.map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
+  t("J-10 mudança dormir → em_casa registra duas transições, sem duplicar a permanência",
+    detalhesMorador.length === 2
+      && detalhesMorador[0]?.nova?.acao === "dormir"
+      && detalhesMorador[1]?.anterior?.acao === "dormir"
+      && detalhesMorador[1]?.nova?.acao === "em_casa",
+    JSON.stringify(detalhesMorador));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
