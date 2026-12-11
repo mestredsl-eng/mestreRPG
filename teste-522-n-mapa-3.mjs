@@ -146,12 +146,47 @@ try {
   r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: D, modo: "caminhada" });
   t("C-4 coordenadas coincidentes/condição de acesso não criam caminho público", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
 
-  sec("D. arquivamento");
+  sec("D. revalidação ao consumir e arquivamento");
+  r = await R(M, "POST", `/deslocamentos/${deslocamentoId}/decidir`, { acao: "autorizar" });
+  t("D-1 Mestre autoriza viagem antes de alterar o grafo", r.status === 200 && r.json?.deslocamento?.status === "autorizado", JSON.stringify(r.json));
   r = await R(M, "POST", `/caminhos/${idBC}/arquivar`, {});
-  t("D-1 arquiva aresta sem apagar histórico", r.status === 200 && r.json?.caminho?.arquivado === true);
-  // p2 está em C; a aresta C↔B era bidirecional e deixa de ligar após arquivamento.
+  t("D-2 arquiva aresta sem apagar histórico", r.status === 200 && r.json?.caminho?.arquivado === true);
+  r = await R(M, "POST", `/deslocamentos/${deslocamentoId}/concluir`, {});
+  t("D-3 viagem não consome aresta arquivada após autorização", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+  const dbPos = abrirDb(BANCO);
+  const localP1 = dbPos.prepare("select current_place_id from characters where id=?").get(p1)?.current_place_id;
+  dbPos.close();
+  t("D-4 falha no consumo não altera a localização do personagem", localP1 === A, `local atual=${localP1}`);
+
+  // p2 está em C; a aresta C↔B era bidirecional e deixou de ligar após arquivamento.
   r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: B, modo: "caminhada" });
-  t("D-2 aresta arquivada deixa de conectar", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+  t("D-5 aresta arquivada deixa de conectar", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+
+  // N7: o destino pode ser arquivado durante o trajeto, desde que a cadeia
+  // de arestas continue ativa; a conclusão deve preservar a exceção existente.
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: C, destinoPlaceId: D, tipo: "rua",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    geometria: [], requestId: "nmap3-edge-cd-n7",
+  });
+  const idCD = r.json?.caminho?.id;
+  t("D-6 cria caminho livre para testar o destino arquivado", r.status === 201 && !!idCD, JSON.stringify(r.json));
+  r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: D, modo: "caminhada" });
+  const viagemN7 = r.json?.deslocamento?.id;
+  t("D-7 jogador solicita viagem antes do arquivamento do destino", r.status === 201 && !!viagemN7, JSON.stringify(r.json));
+  if (viagemN7) {
+    r = await R(M, "POST", `/deslocamentos/${viagemN7}/decidir`, { acao: "autorizar" });
+    t("D-8 Mestre autoriza viagem N7", r.status === 200 && r.json?.deslocamento?.status === "autorizado", JSON.stringify(r.json));
+    r = await R(M, "POST", `/lugares/${D}/arquivar`, {});
+    t("D-9 arquiva apenas o destino durante a viagem", r.status === 200 && r.json?.lugar?.arquivado === true, JSON.stringify(r.json));
+    r = await R(M, "POST", `/deslocamentos/${viagemN7}/concluir`, {});
+    t("D-10 N7 permite concluir no destino arquivado com arestas ativas", r.status === 200
+      && r.json?.deslocamento?.status === "concluido" && r.json?.destinoArquivado === true, JSON.stringify(r.json));
+  } else {
+    for (const nome of ["D-8 Mestre autoriza viagem N7", "D-9 arquiva apenas o destino durante a viagem", "D-10 N7 permite concluir no destino arquivado com arestas ativas"]) {
+      t(nome, false, "viagem não foi criada");
+    }
+  }
 
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
 } finally {
