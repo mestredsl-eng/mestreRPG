@@ -7,7 +7,8 @@ import { getDb } from "../db/index.js";
 import {
   characters, inventoryEntries, equipmentEntries, itemTemplates, sheetVersions, memberships,
 } from "../db/schema.js";
-import { carregarRegras } from "./regras.js";
+import { carregarRegras, carregarRegrasSincrono } from "./regras.js";
+import type { Tx } from "./titularidade.js";
 import { avaliarElegibilidadeInternet, chaveItemDe } from "./internet.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 
@@ -26,6 +27,45 @@ async function estruturaDoPersonagem(p: typeof characters.$inferSelect): Promise
 /** Gate Internet fail-closed: estrutura+regras+patrimonio do personagem.
  *  Resolve templateId→catálogo (data.regra.key do template) para que item
  *  comprado de template de dispositivo também habilite — mesma regra da UI. */
+/**
+ * Avaliação síncrona do mesmo gate para a simulação de NPC dentro do tick
+ * transacional. Diferente do gate realtime humano, não exige membership,
+ * conta Internet nem socket; competência + dispositivo seguem idênticos.
+ * Ausência de ruleset ativo falha fechado e não cria regras durante o tick.
+ */
+export function gateInternetDoNpcNaTx(
+  tx: Tx,
+  p: typeof characters.$inferSelect,
+) {
+  const [versao] = p.templateVersionId
+    ? tx.select().from(sheetVersions).where(eq(sheetVersions.id, p.templateVersionId)).limit(1).all()
+    : [];
+  const parse = versao ? estruturaFichaSchema.safeParse(versao.structure) : null;
+  const estrutura = parse?.success ? parse.data : ESTRUTURA_VAZIA;
+  const regras = carregarRegrasSincrono(tx, p.campaignId);
+  if (!regras) return { elegivel: false, motivos: ["ruleset_ativo_ausente"] };
+
+  const dados = (p.data ?? {}) as Record<string, unknown>;
+  const itens = tx.select({ data: inventoryEntries.data }).from(inventoryEntries)
+    .where(eq(inventoryEntries.characterId, p.id)).all();
+  const equip = tx.select({ data: equipmentEntries.data }).from(equipmentEntries)
+    .where(eq(equipmentEntries.characterId, p.id)).all();
+  const todos = [...itens, ...equip];
+  const templateIds = [...new Set(
+    todos.map((i) => chaveItemDe(i.data).templateId).filter((x): x is string => !!x),
+  )];
+  const chavesTemplate = new Map<string, string | undefined>();
+  if (templateIds.length) {
+    const tpls = tx.select({ id: itemTemplates.id, data: itemTemplates.data }).from(itemTemplates)
+      .where(and(
+        inArray(itemTemplates.id, templateIds),
+        eq(itemTemplates.campaignId, p.campaignId),
+      )).all();
+    for (const tpl of tpls) chavesTemplate.set(tpl.id, chaveItemDe(tpl.data).regraKey);
+  }
+  return avaliarElegibilidadeInternet(estrutura, dados, regras, todos, chavesTemplate);
+}
+
 export async function gateInternetDoPersonagem(p: typeof characters.$inferSelect) {
   const [estrutura, regras] = await Promise.all([estruturaDoPersonagem(p), carregarRegras(p.campaignId)]);
   const dados = (p.data ?? {}) as Record<string, unknown>;
