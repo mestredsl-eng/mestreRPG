@@ -153,6 +153,18 @@ try {
   t("D-2 arquiva aresta sem apagar histórico", r.status === 200 && r.json?.caminho?.arquivado === true);
   r = await R(M, "POST", `/deslocamentos/${deslocamentoId}/concluir`, {});
   t("D-3 viagem não consome aresta arquivada após autorização", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+
+  // Criar uma rota alternativa depois da autorização não pode substituir
+  // silenciosamente a cadeia A→B→C que estava no snapshot aprovado.
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: C, tipo: "rua",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    geometria: [], requestId: "nmap3-edge-ac-alternativa",
+  });
+  t("D-3a rota alternativa é criada após autorização", r.status === 201, JSON.stringify(r.json));
+  r = await R(M, "POST", `/deslocamentos/${deslocamentoId}/concluir`, {});
+  t("D-3b rota alternativa não substitui caminho aprovado", r.status === 409 && r.json?.erro === "caminho_alterado", JSON.stringify(r.json));
+
   const dbPos = abrirDb(BANCO);
   const localP1 = dbPos.prepare("select current_place_id from characters where id=?").get(p1)?.current_place_id;
   dbPos.close();
