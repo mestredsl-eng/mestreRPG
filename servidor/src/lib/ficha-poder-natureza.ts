@@ -1,28 +1,18 @@
-import { mapaCampos, todosCampos, type CampoDef, type EstruturaFicha } from "./ficha.js";
-import { rotuloDeSelecao, type ConfigSangue } from "./sangue.js";
+import { todosCampos, type CampoDef, type EstruturaFicha } from "./ficha.js";
+import { resolverNaturezaSangue, type ConfigSangue } from "./sangue.js";
 
 export function campoEhPoder(campo: CampoDef): boolean {
   return campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder";
 }
 
-function lerNatureza(estrutura: EstruturaFicha, dados: Record<string, unknown>, config?: ConfigSangue | null) {
-  const id = config?.campoNaturezaId;
-  if (!id || !mapaCampos(estrutura).has(id)) return null;
-  return rotuloDeSelecao(dados[id]);
-}
-
-function rotuloHumano(rotulo: string | null, config?: ConfigSangue | null): boolean {
-  if (!rotulo) return false;
-  return /^humano(?:\s|$)/i.test(rotulo) || config?.naturezas?.[rotulo]?.categoriaContador === "H";
-}
-
-export function naturezaHumana(
-  estrutura: EstruturaFicha, dados: Record<string, unknown>, config?: ConfigSangue | null,
-): boolean {
-  return rotuloHumano(lerNatureza(estrutura, dados, config), config);
-}
-
-function poderFoiAcrescentado(valor: unknown, anterior: unknown): boolean {
+function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef): boolean {
+  // Checkbox histórico pode estar persistido como 0/1, enquanto validarFicha
+  // devolve boolean. Normalize ambos os lados antes de comparar.
+  if (campo.tipo === "checkbox") {
+    const atual = valor === true || valor === 1;
+    const salvo = anterior === true || anterior === 1;
+    return atual && !salvo;
+  }
   if (valor == null || valor === "" || valor === false) return false;
   if (typeof valor === "number") {
     return valor > (typeof anterior === "number" ? Math.max(0, anterior) : 0);
@@ -49,12 +39,18 @@ export function poderesIncompativeisComNatureza(
   config?: ConfigSangue | null,
   antes?: Record<string, unknown>,
 ): CampoDef[] {
-  const campoNaturezaId = config?.campoNaturezaId;
-  if (!campoNaturezaId || !mapaCampos(estrutura).has(campoNaturezaId)) return [];
-  const rotulo = rotuloDeSelecao(dados[campoNaturezaId]);
-  if (rotulo !== null && !rotuloHumano(rotulo, config)) return [];
-  const rotuloAntes = antes ? rotuloDeSelecao(antes[campoNaturezaId]) : null;
-  const manterLegado = rotuloAntes === null || rotuloHumano(rotuloAntes, config);
-  return todosCampos(estrutura).filter((campo) =>
-    campoEhPoder(campo) && poderFoiAcrescentado(dados[campo.id], manterLegado ? antes?.[campo.id] : undefined));
+  const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
+  if (camposPoder.length === 0) return [];
+
+  // Só a natureza explicitamente marcada como Meta humano com Poder mantém
+  // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
+  // oficial (Humano, Vampiro, Lobisomem ou desconhecida) falha fechado.
+  const resolucao = resolverNaturezaSangue(estrutura, dados, config);
+  const podeReceberPoder = resolucao.natureza?.metaHumanoComPoder === true;
+  if (podeReceberPoder) return [];
+
+  // Escolhas antigas continuam editáveis: pode remover ou reduzir, nunca
+  // acrescentar/conceder novas escolhas em uma natureza não habilitada.
+  return camposPoder.filter((campo) =>
+    poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
 }

@@ -19,11 +19,27 @@ try {
     jogadores: { jogador: "poder_teste" },
     config: {
       personagens: { limiteAtivosPorConta: null },
-      sangue: { habilitado: true, campoCapacidadeId: "cap", campoNaturezaId: "nat" },
+      sangue: {
+        habilitado: true, campoCapacidadeId: "cap", campoNaturezaId: "nat",
+        naturezas: {
+          Humano: { categoriaContador: "H" },
+          "Meta humano": { categoriaContador: "MH", metaHumanoComPoder: true },
+          Vampiro: { categoriaContador: "V" },
+          Lobisomem: { categoriaContador: "L" },
+        },
+      },
     },
   });
   const cookie = jogadores.jogador.cookie;
   const rota = `/campaigns/${campId}`;
+  const dbRead = (sql, ...params) => {
+    const db = abrirDb(banco);
+    try { return db.prepare(sql).get(...params); } finally { db.close(); }
+  };
+  const dbRun = (sql, ...params) => {
+    const db = abrirDb(banco);
+    try { return db.prepare(sql).run(...params); } finally { db.close(); }
+  };
   const mod = await req(base, "POST", `${rota}/sheet-templates`, { cookie: cookieMestre, body: { name: "Ficha de teste" } });
   assert.equal(mod.status, 201, JSON.stringify(mod.json));
   const { id: tid, versionId } = mod.json.modelo;
@@ -35,6 +51,7 @@ try {
         { id: "cap", label: "Capacidade", tipo: "inteiro" },
         { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
         { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", regra: { kind: "poder", key: "escala" } },
+        { id: "poderCheckbox", label: "Poder Checkbox", tipo: "checkbox", semantico: "poder" },
       ],
     }],
   };
@@ -69,8 +86,20 @@ try {
   const id = humano.json.personagem.id;
   verificarBloqueio(await editar(id, { poderEscalar: 2 }, cookieMestre, true), "poderEscalar");
   verificarBloqueio(await editar(id, { nat: "", poder }), "poder");
-  const meta = await criar("Meta", { nat: "Meta humano", poder });
+  const meta = await criar("Meta", { nat: "Meta humano", poder, poderCheckbox: true });
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
+  verificarBloqueio(await criar("Vampiro sem catálogo oficial", { nat: "Vampiro", poder }), "poder");
+  verificarBloqueio(await criar("Lobisomem sem catálogo oficial", { nat: "Lobisomem", poder }), "poder");
+
+  // Sem vínculo explícito do campo de natureza, campos de Poder existentes
+  // ficam bloqueados em vez de serem aceitos como Meta humano por omissão.
+  const cfgRaw = dbRead("select id, config from rule_sets where campaign_id=? and is_active=1", campId);
+  const cfgId = cfgRaw.id;
+  const cfgOriginal = JSON.parse(cfgRaw.config);
+  const cfgSemVinculo = { ...cfgOriginal, sangue: { ...cfgOriginal.sangue, campoNaturezaId: undefined } };
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgSemVinculo), cfgId);
+  verificarBloqueio(await criar("Sem vínculo de natureza", { nat: "Meta humano", poder }), "poder");
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
   verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Humano" }), "poder");
 
   // Simula uma ficha persistida antes da regra: editar outros campos e
@@ -92,6 +121,17 @@ try {
   assert.deepEqual(removido.json.ficha.campos.poder, []);
   const aprovado = await req(base, "PATCH", `/characters/${id}`, { cookie: cookieMestre, body: { status: "aprovada" } });
   assert.equal(aprovado.status, 200, JSON.stringify(aprovado.json));
+  // Checkbox legado armazenado como 0/1 precisa ser comparado como boolean:
+  // reenviar 1 após o parser converter para true não é nova concessão.
+  const dbCheckbox = abrirDb(banco);
+  try {
+    const row = dbCheckbox.prepare("select data from characters where id = ?").get(id);
+    const dados = { ...JSON.parse(row.data), poderCheckbox: 1 };
+    dbCheckbox.prepare("update characters set data = ? where id = ?").run(JSON.stringify(dados), id);
+  } finally { dbCheckbox.close(); }
+  const reenvioCheckbox = await editar(id, { poderCheckbox: 1 }, cookieMestre, true);
+  assert.equal(reenvioCheckbox.status, 200, JSON.stringify(reenvioCheckbox.json));
+
   const xp = await req(base, "POST", `/characters/${id}/xp`, {
     cookie: cookieMestre, body: { acao: "conceder", quantidade: 10, motivo: "Validação do bloqueio" },
   });
