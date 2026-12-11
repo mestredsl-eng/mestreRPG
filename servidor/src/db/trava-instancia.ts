@@ -28,36 +28,29 @@ export function adquirirTravaInstancia(caminhoBanco: string): void {
   if (trava) return;
   const caminho = caminhoTrava(caminhoBanco);
   mkdirSync(dirname(caminho), { recursive: true });
-  const db = new Database(caminho);
-  db.pragma("busy_timeout = 0"); // cada tentativa falha na hora; a espera é o retry externo limitado
-  // BUSY transitório na criação/abertura simultânea do arquivo .trava
-  // (dois processos no mesmo instante — ex.: corrida de boot no CI) pode
-  // fazer BEGIN EXCLUSIVE falhar para AMBOS. Retry limitado e fail-closed:
-  // se uma instância detém a trava de verdade, todas as tentativas falham
-  // e a rejeição acontece após no máximo TENTATIVAS×ESPERA_MS.
+  // BEGIN EXCLUSIVE passa por locks intermediários do SQLite. Feche a
+  // conexão perdedora antes de esperar para garantir que não retenha um
+  // lock parcial. Varie a espera para que dois boots não repitam juntos
+  // a mesma disputa. Uma instância ativa continua segurando sua conexão.
   const TENTATIVAS = 40;
-  const ESPERA_MS = 50;
   const sab = new Int32Array(new SharedArrayBuffer(4));
   let ultimoErro: unknown = null;
   for (let i = 0; i < TENTATIVAS; i++) {
+    let db: Database.Database | undefined;
     try {
+      db = new Database(caminho, { timeout: 0 });
       db.exec("BEGIN EXCLUSIVE");
-      ultimoErro = null;
-      break;
+      trava = db;
+      return;
     } catch (e) {
       ultimoErro = e;
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!/locked|busy/i.test(msg)) break; // erro não-BUSY: falha imediata
-      try { db.exec("ROLLBACK"); } catch { /* sem transação ativa */ }
-      if (i < TENTATIVAS - 1) Atomics.wait(sab, 0, 0, ESPERA_MS);
+      db?.close();
+      if (!(e instanceof Database.SqliteError) || !/^SQLITE_(BUSY|LOCKED)(_|$)/.test(e.code)) break;
+      if (i < TENTATIVAS - 1) Atomics.wait(sab, 0, 0, 25 + Math.floor(Math.random() * 26));
     }
   }
-  if (ultimoErro) {
-    try { db.close(); } catch { /* ignora */ }
-    const msg = ultimoErro instanceof Error ? ultimoErro.message : String(ultimoErro);
-    throw new Error(`outra instância do Mestre RPG já está ativa neste banco (${msg})`);
-  }
-  trava = db;
+  const msg = ultimoErro instanceof Error ? ultimoErro.message : String(ultimoErro);
+  throw new Error(`outra instância do Mestre RPG já está ativa neste banco (${msg})`);
 }
 
 /** Libera a trava (encerramento gracioso). Idempotente. */
