@@ -1843,6 +1843,27 @@ export const worldPlaces = sqliteTable("world_places", {
   index("world_places_place_type_idx").on(t.placeTypeId),
 ]);
 
+// N-MAPA-4: marcadores são anotações diegéticas do mapa, com ciclo de
+// vida e visibilidade próprios. Os vínculos nunca alteram a entidade de origem.
+export const mapMarkers = sqliteTable("map_markers", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  tipo: text("tipo", { enum: ["pista", "evidencia", "objeto", "cadaver", "testemunha", "esconderijo", "ocorrencia"] }).notNull(),
+  titulo: text("titulo").notNull(),
+  descricao: text("descricao").notNull().default(""),
+  placeId: text("place_id"), // vínculo fraco: mantém o marcador se o lugar for excluído
+  deathOccurrenceId: text("death_occurrence_id"), // vínculo fraco; somente administrativo
+  posX: real("pos_x"),
+  posY: real("pos_y"),
+  visibilidade: text("visibilidade", { enum: ["mestre", "descoberta", "publica"] }).notNull().default("mestre"),
+  descobertoPor: text("descoberto_por", { mode: "json" }).$type<string[]>().notNull().default([]),
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("map_markers_campaign_idx").on(t.campaignId, t.id),
+]);
+
 // Deslocamentos físicos (#411): pedido → decisão do mestre → conclusão
 // grava characters.current_place_id na MESMA tx. 1 pedido ativo por
 // personagem (índice parcial). `data` guarda snapshot acessoDestino,

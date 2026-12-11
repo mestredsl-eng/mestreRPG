@@ -14,6 +14,7 @@ import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
 import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
+import { validarMarcadoresPacote } from "../lib/map-markers.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -96,7 +97,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
-  return colecoesCoerentes && lugaresCoerentes;
+  return colecoesCoerentes && lugaresCoerentes && validarMarcadoresPacote(estado.mapMarkers, cid);
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */

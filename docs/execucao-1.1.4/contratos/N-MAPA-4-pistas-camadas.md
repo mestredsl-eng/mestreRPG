@@ -25,3 +25,11 @@ Não revelar pista por proximidade de pixels; não transformar notas OOC em evid
 - Export/import/snapshot/restore e testes de vazamento entre campanhas/personagens.
 
 **Dependência:** projeção N-MAPA-2 (#549) e editor MVP #550. Pode avançar na auditoria/serviços sem bloquear na UI de #550.
+
+
+## Implementação no servidor
+- O mapa mantém referências para lugares e ocorrências de morte canônicos. `world_places` tem listagem universal, `notes` guarda anotações fora da ficção, `files` guarda arquivos e `death_occurrences` registra a morte confirmada. Nenhum desses registros modela um marcador independente com posição, arquivo e descoberta por personagem.
+- As rotas `GET/POST /api/campaigns/:campaignId/mapa/marcadores` e `PATCH /api/campaigns/:campaignId/mapa/marcadores/:marcadorId` atendem ao Mestre. A visibilidade padrão é privada e alterações de descoberta ficam na auditoria administrativa.
+- A projeção N-MAPA-2 devolve marcadores publicados e os descobertos pelo observador autorizado. Se a pista estiver associada a um lugar, ele precisa fazer parte do alcance projetado. Arquivo, vínculos internos e listas de destinatários não aparecem na projeção do jogador.
+- O pacote de campanha inclui marcadores e destinatários para importação e restauração. Suítes de build do servidor e de HTTP do editor cobrem os fluxos de permissão, projeção, escopo, paginação, arquivo e importação.
+- A interface de gestão e as camadas alternáveis no cliente continuam pendentes, incluindo a camada de rotas dependente de #554.

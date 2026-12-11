@@ -32,6 +32,10 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
+import {
+  criarMarcadorSchema, editarMarcadorSchema, listarMarcadoresMestreNaTx,
+  paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
+} from "../lib/map-markers.js";
 
 const db = getDb();
 export const campanhasRouter = Router();
@@ -267,6 +271,8 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   }
   const visaoMestre = req.query.visao === "mestre";
   if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
+  const pagina = paginaMarcadoresSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
   const saida = db.transaction((tx) => {
     const proj = entidadesVisiveisNaTx(tx, {
       campaignId: cid,
@@ -274,10 +280,39 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       opcoes: visaoMestre ? { visaoMestre: true } : {},
     });
     if (!proj) return null;
-    return { ...proj, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
+    const marcadores = visaoMestre
+      ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
+      : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
+    return { ...proj, ...marcadores, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
   });
   if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
   res.json(saida);
+});
+
+// Sem personagem obrigatório para operação administrativa no editor.
+campanhasRouter.get("/:campaignId/mapa/marcadores", requirePapel("mestre"), (req, res) => {
+  const pagina = paginaMarcadoresSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
+  const resposta = db.transaction((tx) => listarMarcadoresMestreNaTx(tx, req.params.campaignId, pagina.data));
+  res.json(resposta);
+});
+
+campanhasRouter.post("/:campaignId/mapa/marcadores", requirePapel("mestre"), (req, res) => {
+  const body = criarMarcadorSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
+  const resposta = db.transaction((tx) => salvarMarcadorNaTx(tx, req.params.campaignId, req.usuario!.id, body.data));
+  if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  res.status(201).json(resposta.marcador);
+});
+
+campanhasRouter.patch("/:campaignId/mapa/marcadores/:marcadorId", requirePapel("mestre"), (req, res) => {
+  const body = editarMarcadorSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
+  const resposta = db.transaction((tx) => salvarMarcadorNaTx(
+    tx, req.params.campaignId, req.usuario!.id, body.data, req.params.marcadorId,
+  ));
+  if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  res.json(resposta.marcador);
 });
 
 // Avanço manual do tempo de mundo (contrato §4): ação deliberada e

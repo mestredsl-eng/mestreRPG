@@ -20,7 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences,
+  combatEncounters, deathOccurrences, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { lerHp } from "./vida.js";
@@ -1597,6 +1597,7 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
   inserir(tx, deathOccurrences, mortesOk);
+  inserir(tx, mapMarkers, dados.mapMarkers);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
@@ -1826,6 +1827,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
     // aqui e recriadas por inserirEstado (não são domínio preservado).
     limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
+    limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
     // commit); linhas capturadas no início da tx são recriadas ao final.
