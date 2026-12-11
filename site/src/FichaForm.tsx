@@ -148,7 +148,9 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
     if (!campanhaRegrasId) {
       setCampoNaturezaFichaId(null);
       setNaturezasFicha({});
-      setSangueNaturezaHabilitado(false);
+      // Sem contexto para consultar o ruleset, não presumir que a regra
+      // esteja desativada; mantém o editor fail-closed até haver campanha.
+      setSangueNaturezaHabilitado(true);
       setNaturezaConfigCarregada(true);
       return;
     }
@@ -168,7 +170,8 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
       if (!vivo) return;
       setCampoNaturezaFichaId(null);
       setNaturezasFicha({});
-      setSangueNaturezaHabilitado(false);
+      // Falha na leitura não é prova de que o módulo está desabilitado.
+      setSangueNaturezaHabilitado(true);
       setNaturezaConfigCarregada(true);
     });
     return () => { vivo = false; };
@@ -183,12 +186,11 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
       : "";
   const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
   const permitePoderPelaNatureza = naturezaConfigCarregada
-    && sangueNaturezaHabilitado
-    && naturezaFicha?.metaHumanoComPoder === true
-    && naturezaFicha.categoriaContador !== "H";
+    && (!sangueNaturezaHabilitado
+      || (naturezaFicha?.metaHumanoComPoder === true && naturezaFicha.categoriaContador !== "H"));
   const permiteDefeitoPelaNatureza = naturezaConfigCarregada
-    && sangueNaturezaHabilitado
-    && (naturezaFicha?.categoriaContador === "H"
+    && (!sangueNaturezaHabilitado
+      || naturezaFicha?.categoriaContador === "H"
       || naturezaFicha?.categoriaContador === "MH"
       || naturezaFicha?.metaHumanoComPoder === true);
   const bloquearNovasSelecoesDe = (campo: CampoDef) =>

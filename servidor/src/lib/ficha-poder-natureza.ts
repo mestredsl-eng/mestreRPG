@@ -55,7 +55,7 @@ export function poderesIncompativeisComNatureza(
   antes?: Record<string, unknown>,
 ): CampoDef[] {
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
-  if (camposPoder.length === 0) return [];
+  if (camposPoder.length === 0 || config?.habilitado !== true) return [];
 
   // Só a natureza explicitamente marcada como Meta humano com Poder mantém
   // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
@@ -81,7 +81,7 @@ export function defeitosIncompativeisComNatureza(
   antes?: Record<string, unknown>,
 ): CampoDef[] {
   const camposDefeito = todosCampos(estrutura).filter(campoEhDefeito);
-  if (camposDefeito.length === 0) return [];
+  if (camposDefeito.length === 0 || config?.habilitado !== true) return [];
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
   const categoria = resolucao.natureza?.categoriaContador;
   if (categoria === "H" || categoria === "MH") return [];
