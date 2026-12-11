@@ -592,14 +592,15 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
   const b = parsed.data;
   const dados = {
     ...b,
-    acessoRegra: b.acesso === "condicionado" ? b.acessoRegra?.trim() ?? null : null,
+    acessoRegra: b.acessoRegra?.trim() ?? null,
     geometria: b.geometria,
   };
   const invalido = await validarCaminhoNaCampanha(cid, dados);
   if (invalido) return erro(res, 422, invalido);
+  const acessoRegraGravada = b.acesso === "condicionado" ? dados.acessoRegra : null;
 
   const payloadHash = b.requestId
-    ? hashPayload({ ...dados, requestId: null })
+    ? hashPayload({ ...dados, acessoRegra: acessoRegraGravada, requestId: null })
     : null;
   try {
     const resultado = db.transaction((tx) => {
@@ -622,7 +623,7 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         tipo: b.tipo,
         sentido: b.sentido,
         acesso: b.acesso,
-        acessoRegra: dados.acessoRegra,
+        acessoRegra: acessoRegraGravada,
         visibilidade: b.visibilidade,
         mapaFileId: b.mapaFileId ?? null,
         geometria: b.geometria,
@@ -664,20 +665,23 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
   const parsed = caminhoPatchSchema.safeParse(req.body ?? {});
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
   const b = parsed.data;
-  const novo = {
+  const dadosNovo = {
     origemPlaceId: b.origemPlaceId ?? atual.origemPlaceId,
     destinoPlaceId: b.destinoPlaceId ?? atual.destinoPlaceId,
     tipo: b.tipo ?? atual.tipo,
     sentido: b.sentido ?? atual.sentido,
     acesso: b.acesso ?? atual.acesso,
-    acessoRegra: b.acessoRegra !== undefined ? b.acessoRegra : atual.acessoRegra,
+    acessoRegra: b.acessoRegra !== undefined ? b.acessoRegra?.trim() ?? null : atual.acessoRegra,
     visibilidade: b.visibilidade ?? atual.visibilidade,
     mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
     geometria: b.geometria ?? atual.geometria,
   };
-  novo.acessoRegra = novo.acesso === "condicionado" ? novo.acessoRegra?.trim() ?? null : null;
-  const invalido = await validarCaminhoNaCampanha(cid, novo);
+  const invalido = await validarCaminhoNaCampanha(cid, dadosNovo);
   if (invalido) return erro(res, 422, invalido);
+  const novo = {
+    ...dadosNovo,
+    acessoRegra: dadosNovo.acesso === "condicionado" ? dadosNovo.acessoRegra : null,
+  };
 
   db.transaction((tx) => {
     tx.update(worldRoutes).set({ ...novo, updatedAt: new Date() })
