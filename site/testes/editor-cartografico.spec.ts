@@ -93,7 +93,11 @@ async function abrirCampanhaPelaUI(page: any) {
   await page.click(`text="${CAMPANHA_NOME}"`);
 }
 
-test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", async ({ page }) => {
+test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", async ({ page }, testInfo) => {
+  // A criação/remoção é coberta neste fluxo no desktop. O projeto mobile tem
+  // cenário próprio de toque, evitando disputar a mesma fixture/campanha.
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+
   // 1. Login como mestre
   await login(page, MESTRE_USERNAME);
 
