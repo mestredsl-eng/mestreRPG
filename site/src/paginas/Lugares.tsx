@@ -106,15 +106,16 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   }, [tipos]);
 
   // Lugares com posição (visíveis no mapa) e sem posição (pendentes).
-  const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
-  const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
+  const lugaresAtivos = useMemo(() => (lugares ?? []).filter((l) => !l.arquivado), [lugares]);
+  const lugaresComPos = useMemo(() => lugaresAtivos.filter((l) => l.posX != null && l.posY != null), [lugaresAtivos]);
+  const lugaresSemPos = useMemo(() => lugaresAtivos.filter((l) => l.posX == null || l.posY == null), [lugaresAtivos]);
   const mapasDisponiveis = useMemo(() => {
-    const ids = [...new Set(lugaresComPos.map((l) => l.mapaFileId ?? ""))];
+    const ids = [...new Set(lugaresAtivos.map((l) => l.mapaFileId ?? ""))];
     return ids.map((id) => ({
       id,
       nome: id ? arquivosMapa.find((a) => a.id === id)?.displayName || arquivosMapa.find((a) => a.id === id)?.fileName || `Mapa ${id.slice(0, 8)}` : "Sem imagem de mapa",
     }));
-  }, [lugaresComPos, arquivosMapa]);
+  }, [lugaresAtivos, arquivosMapa]);
 
   // O conjunto visível depende do mapa selecionado: nunca misture coordenadas
   // normalizadas de imagens diferentes na mesma superfície.
@@ -129,7 +130,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const salvarMarcador = async (id: string, x: number, y: number) => {
     setSalvandoEditor(true);
     try {
-      await api.lugarAtualizar(campaignId, id, { posX: x, posY: y });
+      await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
       setMarcadores((prev) => prev.map((m) => m.id === id ? { ...m, x, y } : m));
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
       await carregar();
@@ -186,7 +187,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setErroForm(null);
     setEditorStatus({ tipo: null, mensagem: "" });
     // Abre primeiro mapa já associado; os demais ficam selecionáveis no editor.
-    const arquivo = lugaresComPos.find((l) => l.mapaFileId)?.mapaFileId ?? null;
+    const arquivo = lugaresAtivos.find((l) => l.mapaFileId)?.mapaFileId ?? null;
     setMapaArquivoId(arquivo);
     setMarcadores(lugaresComPos.filter((l) => (l.mapaFileId ?? "") === (arquivo ?? "")).map((l) => ({
       id: l.id, nome: l.nome, x: l.posX!, y: l.posY!,
