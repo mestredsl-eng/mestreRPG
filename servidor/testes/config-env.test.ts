@@ -31,3 +31,15 @@ test("variáveis já definidas pelo processo prevalecem sobre o .env", () => {
   assert.equal(env.MESTRE_BANCO, "C:/dados/real.db");
   assert.equal(env.MESTRE_PORTA, "3123");
 });
+
+test("remove comentário após aspas e decodifica escapes sem corromper caminhos Windows", () => {
+  const env: NodeJS.ProcessEnv = {};
+  aplicarVariaveisEnv([
+    'MESTRE_BANCO="/tmp/mesa.db" # local',
+    'MESTRE_CAMINHO="C:\\\\novo\\\\rpg.db"',
+    'MESTRE_HASH="valor # mantido" # comentário externo',
+  ].join("\\n"), env);
+  assert.equal(env.MESTRE_BANCO, "/tmp/mesa.db");
+  assert.equal(env.MESTRE_CAMINHO, "C:\\novo\\rpg.db");
+  assert.equal(env.MESTRE_HASH, "valor # mantido");
+});
