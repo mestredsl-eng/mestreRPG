@@ -1379,7 +1379,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     const snapshot = dados.caminhoFisico;
     if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return tr;
     const visaoMestre = (snapshot as { visaoMestre?: unknown }).visaoMestre === true;
-    const caminhoValido = caminhoAprovadoValidoNaTx(
+    const caminhoValido = !!tr.fromPlaceId && caminhoAprovadoValidoNaTx(
       tx, campaignId, tr.fromPlaceId, tr.toPlaceId,
       snapshot as { placeIds?: unknown; routeIds?: unknown }, visaoMestre,
     );
