@@ -84,6 +84,11 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       setLugares(l.lugares);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
+      // Mantém o editor consistente com o estado persistido após edição/arquivamento.
+      setMarcadores(l.lugares.filter((p) => p.posX != null && p.posY != null && !p.arquivado).map((p) => ({
+        id: p.id, nome: p.nome, x: p.posX!, y: p.posY!,
+        tipo: (p.placeTypeId ? t.tipos.find((tipo) => tipo.id === p.placeTypeId)?.nome : p.tipo) || "Lugar",
+      })));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
     }
@@ -115,6 +120,11 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
       await carregar();
     } catch (e) {
+      // Reverte a alteração otimista para a última posição confirmada pelo servidor.
+      const persistido = (lugares ?? []).find((p) => p.id === id && !p.arquivado);
+      setMarcadores((prev) => persistido?.posX != null && persistido.posY != null
+        ? prev.map((m) => m.id === id ? { ...m, x: persistido.posX!, y: persistido.posY! } : m)
+        : prev.filter((m) => m.id !== id));
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
     } finally { setSalvandoEditor(false); }
   };
@@ -134,7 +144,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
 
   // Coordenada do mouse/touch dentro da área efetivamente ocupada pela imagem do mapa (0-1).
   // Quando object-fit: contain deixa letterboxing, só a parte ocupada pela imagem conta.
-  const coordenadaDoEvento = (e: React.PointerEvent | TouchEvent): { x: number | null; y: number | null } => {
+  const coordenadaDoEvento = (e: React.PointerEvent | React.MouseEvent | TouchEvent): { x: number | null; y: number | null } => {
     const el = e.currentTarget as HTMLElement;
     const img = el.querySelector("img.mapa-fundo") as HTMLImageElement | null;
     let rect: DOMRect;
@@ -174,6 +184,12 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const fecharEditor = () => { setEditorAberto(false); setArrastandoId(null); setArrastandoDeLista(null); };
+
+  const posicionarPendente = (id: string, nome: string, x: number, y: number) => {
+    setMarcadores((prev) => [...prev.filter((m) => m.id !== id), { id, nome, x, y, tipo: "Lugar" }]);
+    void salvarMarcador(id, x, y);
+    setArrastandoDeLista(null);
+  };
 
   // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
@@ -265,17 +281,20 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       <div className="editor-area">
         {/* Mapa */}
         <div
-          className="mapa-container"
+          className={`mapa-container${mapaArquivoId ? "" : " sem-imagem"}`}
           role="region"
           aria-label="Mapa da campanha"
-          onPointerDown={(e) => {
+          onClick={(e) => {
             if (!arrastandoDeLista) return;
             const { x, y } = coordenadaDoEvento(e);
-            if (x == null || y == null) return;
-            const id = arrastandoDeLista.id;
-            setMarcadores((prev) => [...prev, { id, nome: arrastandoDeLista.nome, x, y, tipo: "Lugar" }]);
-            void salvarMarcador(id, x, y);
-            setArrastandoDeLista(null);
+            if (x != null && y != null) posicionarPendente(arrastandoDeLista.id, arrastandoDeLista.nome, x, y);
+          }}
+          onDragOver={(e) => { if (arrastandoDeLista) e.preventDefault(); }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!arrastandoDeLista) return;
+            const { x, y } = coordenadaDoEvento(e as unknown as React.MouseEvent);
+            if (x != null && y != null) posicionarPendente(arrastandoDeLista.id, arrastandoDeLista.nome, x, y);
           }}
           onPointerMove={(e) => {
             if (!arrastandoId) return;
@@ -288,6 +307,15 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             const { x, y } = coordenadaDoEvento(e);
             if (x == null || y == null) { setArrastandoId(null); return; }
             void salvarMarcador(arrastandoId, x, y);
+            setArrastandoId(null);
+          }}
+          onPointerCancel={() => {
+            if (arrastandoId) {
+              const persistido = (lugares ?? []).find((p) => p.id === arrastandoId && !p.arquivado);
+              if (persistido?.posX != null && persistido.posY != null) {
+                setMarcadores((prev) => prev.map((m) => m.id === arrastandoId ? { ...m, x: persistido.posX!, y: persistido.posY! } : m));
+              }
+            }
             setArrastandoId(null);
           }}
         >
@@ -311,13 +339,6 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                 e.stopPropagation();
                 setArrastandoId(m.id);
               }}
-              onPointerUp={() => {
-                if (arrastandoId === m.id) {
-                  const mx = m.x ?? 0; const my = m.y ?? 0;
-                  void salvarMarcador(m.id, mx, my);
-                  setArrastandoId(null);
-                }
-              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -328,7 +349,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             >
               <span className="marcador-ponto" />
               <span className="marcador-rotulo">{m.nome}</span>
-              <button type="button" className="marcador-remover" onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }} aria-label={`Remover posição de ${m.nome}`}>&times;</button>
+              <button type="button" className="marcador-remover" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }} aria-label={`Remover posição de ${m.nome}`}>&times;</button>
             </div>
           ))}
         </div>
@@ -350,13 +371,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                   setArrastandoDeLista({ id: l.id, nome: l.nome });
                 }}
                 onDragEnd={() => setArrastandoDeLista(null)}
-                onPointerDown={(e) => {
-                  // Pointer para criar direto no mapa (desktop e mobile).
-                  const { x, y } = coordenadaDoEvento(e as unknown as React.PointerEvent);
-                  if (x == null || y == null) return;
-                  setMarcadores((prev) => [...prev, { id: l.id, nome: l.nome, x, y, tipo: "Lugar" }]);
-                  void salvarMarcador(l.id, x, y);
-                }}
+                onClick={() => setArrastandoDeLista((atual) => atual?.id === l.id ? null : { id: l.id, nome: l.nome })}
+                aria-pressed={arrastandoDeLista?.id === l.id}
                 role="button"
                 tabIndex={0}
               >
