@@ -24,11 +24,21 @@ export function aplicarVariaveisEnv(conteudo: string, destino: NodeJS.ProcessEnv
     const bruto = entrada[2];
     const aspas = bruto[0];
     let valor = bruto;
-    if ((aspas === '"' || aspas === "'") && bruto.endsWith(aspas) && bruto.length >= 2) {
-      valor = bruto.slice(1, -1);
+    if (aspas === '"' || aspas === "'") {
+      // Encontra o fechamento real das aspas; um comentário externo
+      // (\"valor\" # comentário) não pode virar parte do valor.
+      let fechamento = -1;
+      for (let i = 1; i < bruto.length; i++) {
+        if (aspas === '"' && bruto[i] === "\\" ) { i++; continue; }
+        if (bruto[i] === aspas) { fechamento = i; break; }
+      }
+      if (fechamento < 0) continue;
+      const restante = bruto.slice(fechamento + 1).trim();
+      if (restante && !restante.startsWith("#")) continue;
+      valor = bruto.slice(1, fechamento);
       if (aspas === '"') {
-        valor = valor.replace(/\\n/g, "\n").replace(/\\r/g, "\r")
-          .replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+        const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
+        valor = valor.replace(/\\(["\\nrt])/g, (_sequencia, escape: string) => escapes[escape]);
       }
     } else {
       valor = bruto.replace(/\s+#.*$/, "").trim();
