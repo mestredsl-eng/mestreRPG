@@ -2856,3 +2856,20 @@ textarea:focus-visible,
 }
 
 .marcador-remover:hover { background: #ff4d4d; }
+
+
+.editor-posicao-teclado {
+  display: grid;
+  gap: .6rem;
+  margin-top: .75rem;
+  padding: .75rem;
+  border: 1px solid #3b424d;
+  border-radius: 8px;
+}
+.editor-posicao-teclado label {
+  display: grid;
+  gap: .25rem;
+}
+.editor-posicao-teclado input {
+  width: 100%;
+}
