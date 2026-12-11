@@ -134,7 +134,8 @@ try {
     t("C-2 pedido grava snapshot da cadeia física e IDs das arestas",
       detalhe.status === 200
         && JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico?.placeIds) === JSON.stringify([A, B, C])
-        && JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico?.routeIds) === JSON.stringify([idAB, idBC]),
+        && JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico?.routeIds) === JSON.stringify([idAB, idBC])
+        && detalhe.json?.deslocamento?.data?.caminhoFisico?.visaoMestre === false,
       JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico));
   } else {
     t("C-2 pedido grava snapshot da cadeia física e IDs das arestas", false, "sem ID de deslocamento");
