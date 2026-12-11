@@ -202,7 +202,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const marcadoresSalvos = await db.select().from(schema.mapMarkers)
       .where(eq(schema.mapMarkers.campaignId, novoId)).all();
     assert.equal(marcadoresSalvos.length, 2_500);
-    assert.equal(marcadoresSalvos[0].titulo, "Pista importada 0");
+    assert.ok(marcadoresSalvos.some((m) => m.id === "marcador-importado-0000" && m.titulo === "Pista importada 0"));
   });
 
   it("POST /lugares rejeita placeTypeId inexistente", async () => {
