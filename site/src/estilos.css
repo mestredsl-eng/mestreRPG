@@ -2838,10 +2838,11 @@ textarea:focus-visible,
 
 .marcador-remover {
   position: absolute;
-  right: -6px;
-  top: -6px;
+  right: -16px;
+  top: -10px;
   width: 18px;
   height: 18px;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid #2c3038;
   background: #ff6b6b;
