@@ -1420,6 +1420,64 @@ function eventoLetalHp(d: Record<string, unknown>): { em: string; causa: string 
   return null;
 }
 
+/**
+ * Insere os lugares exportados ao criar uma campanha nova.
+ * A restauração de uma campanha existente usa restaurarDominioCivil, que
+ * também preserva territórios e os demais dados civis fora do pacote.
+ */
+export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: WorldPlaceRow[] | undefined): void {
+  if (!rows?.length) return;
+  const ids = new Set<string>();
+  for (const p of rows) {
+    if (!p.id || ids.has(p.id)) throw new Error("Pacote cartográfico contém IDs de lugares duplicados ou vazios");
+    ids.add(p.id);
+    if (p.campaignId !== campaignId) throw new Error("Pacote cartográfico contém lugar de outra campanha");
+    if (typeof p.nome !== "string" || !p.nome.trim() || typeof p.tipo !== "string" || !p.tipo.trim()) {
+      throw new Error("Pacote cartográfico contém lugar sem nome ou tipo");
+    }
+    const x = p.posX ?? null;
+    const y = p.posY ?? null;
+    if ((x === null) !== (y === null) ||
+      (x !== null && (!Number.isFinite(x) || x < 0 || x > 1)) ||
+      (y !== null && (!Number.isFinite(y) || y < 0 || y > 1))) {
+      throw new Error("Pacote cartográfico contém coordenadas inválidas");
+    }
+    if (!["livre", "condicionado", "restrito"].includes(p.acesso)) {
+      throw new Error("Pacote cartográfico contém regra de acesso inválida");
+    }
+    if (p.acesso === "condicionado" && !(typeof p.acessoRegra === "string" && p.acessoRegra.trim())) {
+      throw new Error("Lugar com acesso condicionado precisa informar a regra de acesso");
+    }
+  }
+
+  const existentes = tx.select({ id: worldPlaces.id }).from(worldPlaces)
+    .where(inArray(worldPlaces.id, [...ids])).all();
+  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de lugares já existentes");
+
+  const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  const shopIds = new Set(tx.select({ id: shops.id }).from(shops).where(eq(shops.campaignId, campaignId)).all().map((r) => r.id));
+  const territoryIds = new Set(tx.select({ id: territories.id }).from(territories).where(eq(territories.campaignId, campaignId)).all().map((r) => r.id));
+  const fileIds = new Set(tx.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId)).all().map((r) => r.id));
+
+  const lugares = rows.map((p) => ({
+    ...p,
+    campaignId,
+    placeTypeId: p.placeTypeId != null && placeTypeIds.has(p.placeTypeId) ? p.placeTypeId : null,
+    // Órgãos e territórios não integram EstadoCampanha; não crie referências órfãs.
+    organId: null,
+    shopId: p.shopId && shopIds.has(p.shopId) ? p.shopId : null,
+    territoryId: p.territoryId && territoryIds.has(p.territoryId) ? p.territoryId : null,
+    parentId: p.parentId && ids.has(p.parentId) ? p.parentId : null,
+    mapaFileId: p.mapaFileId && fileIds.has(p.mapaFileId) ? p.mapaFileId : null,
+    posX: p.posX ?? null,
+    posY: p.posY ?? null,
+    data: p.data && typeof p.data === "object" && !Array.isArray(p.data) ? p.data : {},
+    arquivado: Boolean(p.arquivado),
+    acessoRegra: p.acesso === "condicionado" ? p.acessoRegra : null,
+  }));
+  inserir(tx, worldPlaces, lugares);
+}
+
 export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);
@@ -1618,6 +1676,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // fora do pacote EstadoCampanha — captura + validação fail-closed
     // antes de qualquer delete.
     const dominioCivil = capturarDominioCivil(tx, campaignId);
+    // Pacotes recentes carregam worldPlaces; quando o campo existe, ele é a
+    // fonte autoritativa dos lugares. Pacotes antigos preservam o domínio atual.
+    if (Array.isArray(dados.worldPlaces)) dominioCivil.worldPlaces = dados.worldPlaces;
     validarIntegridadeDominioCivil(dominioCivil, campaignId);
     // P1: arestas precisam resolver DENTRO da campanha — id global de
     // outra campanha não é prova de pertencimento. Inconsistência
