@@ -665,7 +665,10 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
     geometria: b.geometria ?? atual.geometria,
   };
-  const invalido = await validarCaminhoNaCampanha(cid, dadosNovo);
+  const invalido = await validarCaminhoNaCampanha(cid, {
+    ...dadosNovo,
+    geometria: dadosNovo.geometria as { x: number; y: number }[],
+  });
   if (invalido) return erro(res, 422, invalido);
   const novo = {
     ...dadosNovo,
