@@ -1,6 +1,6 @@
 // Testes HTTP do Editor Cartográfico (#546).
 // Banco temporário exclusivo com migrações oficiais. Nunca toca no banco real da campanha.
-// Executar: npx tsx --test servidor/testes/editor-cartografico-http.test.ts
+// Executar: npm run build && npx tsx --test servidor/testes/editor-cartografico-http.test.ts
 import assert from "node:assert/strict";
 import { describe, it, before, beforeEach, afterEach, after } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -176,13 +176,31 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.ok(json.lugares.length >= 2);
   });
 
-  it("PATCH /lugares/:id atualiza", async () => {
-    const criacao = await criarLugar({ nome: "Antigo", tipo: "comercio", acesso: "livre", placeTypeId: null });
+  it("PATCH /lugares/:id atualiza e permite remover explicitamente o mapa", async () => {
+    await db.insert(schema.files).values({
+      id: "arquivo-mapa-http", campaignId, fileName: "mapa.png", uploadedBy: userId,
+    });
+    const criacao = await criarLugar({
+      nome: "Antigo", tipo: "comercio", acesso: "livre", placeTypeId: null,
+      mapaFileId: "arquivo-mapa-http",
+    });
     const json = await criacao.json() as { lugar: { id: string } };
     const r = await req("PATCH", `/api/campaigns/${campaignId}/lugares/${json.lugar.id}`, { nome: "Novo" });
     assert.strictEqual(r.status, 200);
     const atualizado = await r.json() as { lugar: { nome: string } };
     assert.strictEqual(atualizado.lugar.nome, "Novo");
+
+    const limparMapa = await req("PATCH", `/api/campaigns/${campaignId}/lugares/${json.lugar.id}`, {
+      posX: 0.4, posY: 0.6, mapaFileId: null,
+    });
+    assert.strictEqual(limparMapa.status, 200);
+    const persistido = await db.select().from(schema.worldPlaces).where(
+      (await import("drizzle-orm")).eq(schema.worldPlaces.id, json.lugar.id),
+    ).get();
+    assert.ok(persistido);
+    assert.strictEqual(persistido.mapaFileId, null);
+    assert.strictEqual(persistido.posX, 0.4);
+    assert.strictEqual(persistido.posY, 0.6);
   });
 
   it("POST /lugares/:id/arquivar arquiva", async () => {
