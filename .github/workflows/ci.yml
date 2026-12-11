@@ -604,7 +604,7 @@ jobs:
           set -euo pipefail
           cd site
           # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
-          npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host --port 5173 > vite-editor.log 2>&1 &
           VITE_PID=$!
           echo "$VITE_PID" > vite-editor.pid
 
@@ -638,11 +638,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Resolver revisão do editor
+        id: alvo
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "sha=$EVENT_REF" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number inválido"
+            exit 1
+          fi
+          ref="refs/pull/$PR_NUMBER/merge"
+          merge_sha="$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$ref" | awk 'NR == 1 { print $1 }')"
+          if ! [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Merge ref da PR #$PR_NUMBER ausente ou inválida"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
       - name: Checkout da PR
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ steps.alvo.outputs.ref || steps.alvo.outputs.sha }}
           fetch-depth: 0
+      - name: Confirmar revisão testada
+        env:
+          SHA_ESPERADO: ${{ steps.alvo.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SHA_ESPERADO"
 
       - uses: actions/setup-node@v4
         with:
@@ -671,7 +700,7 @@ jobs:
           set -euo pipefail
 
           # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
-          npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host --port 5173 > vite-editor.log 2>&1 &
           VITE_PID=$!
           echo "$VITE_PID" > vite-editor.pid
 

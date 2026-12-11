@@ -13,6 +13,7 @@ const BACKUPS = join(TMP, "backups");
 const STATE = join(TMP, "state");
 const ESTADO = join(TMP, "estado.json");
 const PORTA_API = 3001;
+const HOST_API = "127.0.0.1";
 
 process.env.MESTRE_BANCO = BANCO;
 process.env.MESTRE_ARQUIVOS = ARQUIVOS;
@@ -24,19 +25,37 @@ function log(msg) {
   console.log(`[global-setup] ${new Date().toISOString()} ${msg}`);
 }
 
-function resolvePath(p) {
-  return p;
-}
-
-function portaLivre(porta) {
-  try {
-    const so = spawnSync("netstat", ["-ano"], { encoding: "utf8" });
-    const linhas = (so.stdout || "").split("\n");
-    return !linhas.some((l) => l.includes(":" + porta) && l.includes("LISTENING"));
-  } catch (_) {
-    // netstat pode não existir; assume livre e deixa o bind do servidor decidir.
-    return true;
-  }
+function aguardarListen(filho, urlHealth) {
+  return new Promise((resolve, reject) => {
+    let saida = "";
+    const limite = setTimeout(() => falhar("tempo de inicialização esgotado"), 60_000);
+    function limpar() {
+      clearTimeout(limite);
+      filho.off("exit", onExit);
+      filho.off("error", onError);
+      filho.stdout.off("data", onData);
+      filho.stderr.off("data", onStderr);
+    }
+    function falhar(motivo) {
+      limpar();
+      reject(new Error(`API da fixture: ${motivo}\n${saida}`));
+    }
+    function onExit(code, signal) { falhar(`processo encerrou (${code ?? signal})`); }
+    function onError(error) { falhar(error.message); }
+    function onStderr(chunk) { saida += chunk; }
+    function onData(chunk) {
+      saida += chunk;
+      // Esta linha só é emitida pelo callback de listen deste filho.
+      if (saida.split(/\r?\n/).some((linha) => linha.trim() === `Health: ${urlHealth}`)) {
+        limpar();
+        resolve();
+      }
+    }
+    filho.once("exit", onExit);
+    filho.once("error", onError);
+    filho.stdout.on("data", onData);
+    filho.stderr.on("data", onStderr);
+  });
 }
 
 async function globalSetup() {
@@ -82,8 +101,7 @@ async function globalSetup() {
 
   log("Importando módulos do servidor...");
   const importStart = Date.now();
-  const { getDb } = await import("../../servidor/dist/db/index.js");
-const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-instancia.js");
+  const { getDb, fecharBanco } = await import("../../servidor/dist/db/index.js");
   const schema = await import("../../servidor/dist/db/schema.js");
   const { hashSenha } = await import("../../servidor/dist/lib/password.js");
   log("Módulos importados em " + (Date.now() - importStart) + "ms");
@@ -141,6 +159,17 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
     campaignId: CAMPAIGN_ID,
     userId: MESTRE_ID,
     role: "mestre",
+    status: "ativo",
+    joinedAt: agora,
+    createdAt: agora,
+    updatedAt: agora,
+  });
+  await db.insert(schema.memberships).values({
+    id: "m-jogador-editor-cartografico",
+    campaignId: CAMPAIGN_ID,
+    userId: JOGADOR_ID,
+    role: "jogador",
+    status: "ativo",
     joinedAt: agora,
     createdAt: agora,
     updatedAt: agora,
@@ -148,8 +177,7 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
   log("Campanha de teste criada em " + (Date.now() - campanhaStart) + "ms");
 
   log("Fechando conexão SQLite e liberando trava de instância...");
-  try { await db.close(); } catch (_) { /* best-effort */ }
-  liberarTravaInstancia();
+  fecharBanco();
   log("Conexão SQLite fechada e trava liberada");
 
   const estado = { TMP, BANCO, PORTA_API, CAMPAIGN_ID: "c-editor-cartografico-teste" };
@@ -159,31 +187,19 @@ const { liberarTravaInstancia } = await import("../../servidor/dist/db/trava-ins
   log("Iniciando API em " + PORTA_API + " com banco temporário...");
   processoApi = spawn("node", [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
     cwd: RAIZ_REPO,
-    env: { ...process.env, MESTRE_PORTA: String(PORTA_API) },
-    encoding: "utf8",
+    env: { ...process.env, MESTRE_PORTA: String(PORTA_API), MESTRE_HOST: HOST_API },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let apiSaida = "";
-  processoApi.stdout.on("data", (d) => { apiSaida += d.toString(); });
-  processoApi.stderr.on("data", (d) => { apiSaida += d.toString(); });
-
-  // Aguarda /api/health responder.
-  const urlHealth = `http://127.0.0.1:${PORTA_API}/api/health`;
-  let saudavel = false;
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    try {
-      const res = await fetch(urlHealth);
-      if (res.ok) { saudavel = true; log("API respondeu health na tentativa " + (i + 1)); break; }
-    } catch (_) { /* ainda não está subindo */ }
-  }
-  if (!saudavel) {
-    console.error("[global-setup] API não respondeu em " + urlHealth);
-    console.error("--- saída do servidor ---");
-    console.error(apiSaida || "(vazia)");
-    console.error("-------------------------");
+  const urlHealth = `http://${HOST_API}:${PORTA_API}/api/health`;
+  try {
+    await aguardarListen(processoApi, urlHealth);
+    const res = await fetch(urlHealth, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok || processoApi.exitCode !== null || processoApi.signalCode !== null) {
+      throw new Error(`API da fixture não está saudável (HTTP ${res.status})`);
+    }
+  } catch (err) {
     processoApi.kill();
-    process.exit(1);
+    throw err;
   }
   log("API disponível em " + urlHealth);
 

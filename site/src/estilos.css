@@ -2763,6 +2763,8 @@ textarea:focus-visible,
      efetivamente ocupada pela imagem em qualquer breakpoint. */
 }
 
+.mapa-sem-imagem { min-height: 16rem; }
+
 .mapa-fundo {
   display: block;
   width: 100%;
@@ -2777,6 +2779,8 @@ textarea:focus-visible,
   color: #667085;
   font-size: .9rem;
 }
+
+.marcador, .pendente-item { touch-action: none; user-select: none; }
 
 .marcador {
   position: absolute;

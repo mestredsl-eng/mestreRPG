@@ -2202,6 +2202,7 @@ export interface LugarInput {
   acessoRegra?: string | null;
   posX?: number | null;
   posY?: number | null;
+  mapaFileId?: string | null;
   data?: Record<string, unknown>;
 }
 

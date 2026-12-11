@@ -162,33 +162,27 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     }
   });
 
-  it("restaurar preserva os mesmos dados (roundtrip)", async () => {
+  it("restaura coordenadas do pacote sem duplicar lugares ou perder o território", async () => {
+    const territoryId = "territorio-cartografico";
+    await db.insert(schema.territories).values({
+      id: territoryId, campaignId: IDS.campaignA, nome: "Centro", slug: "centro",
+      createdAt: agora, updatedAt: agora,
+    });
+    await db.update(schema.worldPlaces).set({ territoryId }).where(eq(schema.worldPlaces.id, IDS.placeB));
     const est = await estado.exportarCampanha(IDS.campaignA);
+    await db.update(schema.worldPlaces).set({ posX: 0.8, posY: 0.9 }).where(eq(schema.worldPlaces.id, IDS.placeB));
 
-    const res = await restaurar.restaurarEstado(IDS.campaignA, est, { origem: "interna" });
-    assert.ok(res, "restauração retornou relatório");
+    await restaurar.restaurarEstado(IDS.campaignA, est, { origem: "interna" });
 
+    assert.equal(await contar(IDS.campaignA), 2);
     const est2 = await estado.exportarCampanha(IDS.campaignA);
-    const lugar = est2.worldPlaces.find((p: any) => p.id === IDS.placeB);
+    const lugar = est2.worldPlaces?.find((p) => p.id === IDS.placeB);
+    assert.ok(lugar);
     assert.equal(lugar.posX, 0.2);
     assert.equal(lugar.posY, 0.3);
+    assert.equal(lugar.territoryId, territoryId);
   });
 
-  it("importar em outra campanha preserva lugares e coordenadas", async () => {
-    const est = await estado.exportarCampanha(IDS.campaignA);
-    const antes = await contar(IDS.campaignB);
-    assert.equal(antes, 1, "campanha B começa com só o lugar C");
-
-    for (const p of est.worldPlaces) {
-      await db.insert(schema.worldPlaces).values({ id: `importado-${p.id}`, campaignId: IDS.campaignB, nome: p.nome, tipo: p.tipo, acesso: p.acesso, posX: p.posX, posY: p.posY, data: p.data ?? {}, arquivado: p.arquivado ? true : false, createdAt: agora, updatedAt: agora });
-    }
-    const depois = await db.select({ id: schema.worldPlaces.id, nome: schema.worldPlaces.nome, posX: schema.worldPlaces.posX, posY: schema.worldPlaces.posY }).from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, IDS.campaignB));
-    const importados = depois.filter((d) => d.id.startsWith("importado-"));
-    assert.equal(importados.length, est.worldPlaces.length);
-    const mercadoImp = importados.find((d) => d.nome === "Mercado");
-    assert.equal(mercadoImp.posX, 0.2);
-    assert.equal(mercadoImp.posY, 0.3);
-  });
   it("restauração de pacote antigo sem worldPlaces não falha (compatibilidade)", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
     // Simula pacote antigo (pré-0023) que não traz o campo worldPlaces.

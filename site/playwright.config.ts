@@ -36,6 +36,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "npm run dev",
+    env: { MESTRE_VITE_API_TARGET: "http://127.0.0.1:3001" },
     port: 5173,
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 
-const RAIZ_REPO = resolve(process.cwd(), "..", "..");
+const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
 
 // ---------- Banco temporário exclusivo (env definidos antes de qualquer importação que use getDb) ----------
 const TMP = mkdtempSync(join(tmpdir(), "editor-cartografico-http-"));
@@ -97,6 +97,8 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const express = await import("express");
     const app = express.default();
     app.use(express.json({ limit: "2mb" }));
+    const { campanhaIORouter } = await import("../src/routes/campanha-io.js");
+    app.use("/api/campaigns", campanhaIORouter);
     app.use("/api/campaigns/:campaignId", navRouter);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -136,6 +138,33 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const json = await r.json() as { lugar: { id: string; nome: string; placeTypeId: number | null } };
     assert.strictEqual(json.lugar.nome, "Taverna do Porto");
     assert.strictEqual(json.lugar.placeTypeId, 20);
+  });
+
+  it("importação nova valida os lugares e remove referências a territórios não exportados", async () => {
+    const { exportarPacote } = await import("../src/lib/estado.js");
+    const criado = await criarLugar({ nome: "Lugar para importar", tipo: "comercio", posX: 0.2, posY: 0.3 });
+    assert.equal(criado.status, 201);
+    const pacote = await exportarPacote(campaignId);
+    const novoId = "cmp-editor-importado";
+    const base = { ...pacote, campanhaId: novoId, estado: { ...pacote.estado, memberships: [] } };
+    const exportado = pacote.estado.worldPlaces?.find((p) => p.nome === "Lugar para importar");
+    assert.ok(exportado);
+    const lugar = { ...exportado, campaignId: novoId, id: "lugar-importado", territoryId: "territorio-nao-exportado" };
+    const importar = (worldPlaces: unknown) => req("POST", "/api/campaigns/importar", {
+      modo: "nova", pacote: { ...base, estado: { ...base.estado, worldPlaces } },
+    });
+
+    assert.equal((await importar([{ ...lugar, campaignId }])).status, 400);
+    assert.equal((await importar([{ ...lugar, posX: "0.2" }])).status, 400);
+    assert.equal((await importar([lugar, lugar])).status, 400);
+    const importado = await importar([lugar]);
+    assert.equal(importado.status, 201, await importado.text());
+    const res = await req("GET", `/api/campaigns/${novoId}/lugares/${lugar.id}`);
+    assert.equal(res.status, 200);
+    const { lugar: salvo } = await res.json() as { lugar: typeof lugar };
+    assert.equal(salvo.posX, 0.2);
+    assert.equal(salvo.posY, 0.3);
+    assert.equal(salvo.territoryId, null);
   });
 
   it("POST /lugares rejeita placeTypeId inexistente", async () => {

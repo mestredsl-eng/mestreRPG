@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 // Usuários fixos criados pelo global-setup
 const MESTRE_USERNAME = "mestre_e2e";
@@ -11,7 +11,7 @@ const CAMPAIGN_ID = "c-editor-cartografico-teste";
 const SESSION_TOKENS: Record<string, string> = {};
 
 // Login com usuário conhecido
-async function login(page: any, username: string) {
+async function login(page: Page, username: string) {
   const token = SESSION_TOKENS[username];
   if (token) {
     await page.context().addCookies([{ name: "mestre_rpg_session", value: token, domain: "localhost", path: "/" }]);
@@ -53,7 +53,7 @@ async function login(page: any, username: string) {
   await page.waitForURL(/.*\/$/, { timeout: 10000 });
 }
 
-async function cookieHeader(page: any, username?: string): Promise<string | undefined> {
+async function cookieHeader(page: Page, username?: string): Promise<string | undefined> {
   const usuario = username ?? MESTRE_USERNAME;
   const token = SESSION_TOKENS[usuario];
   if (token) return `mestre_rpg_session=${token}`;
@@ -63,15 +63,11 @@ async function cookieHeader(page: any, username?: string): Promise<string | unde
   return `${sessao.name}=${sessao.value}`;
 }
 
-async function apiPost(page: any, url: string, data: any, username?: string) {
-  return page.request.post(url, { data, headers: { Cookie: await cookieHeader(page, username) } });
-}
-
-async function apiGet(page: any, url: string, username?: string) {
+async function apiGet(page: Page, url: string, username?: string) {
   return page.request.get(url, { headers: { Cookie: await cookieHeader(page, username) } });
 }
 
-async function criarLugarViaAPI(page: any, campaignId: string, nome: string, username?: string) {
+async function criarLugarViaAPI(page: Page, campaignId: string, nome: string, username?: string) {
   const res = await page.request.post(
     `/api/campaigns/${campaignId}/lugares`,
     { data: { tipo: "estabelecimento", nome, posX: null, posY: null }, headers: { Cookie: await cookieHeader(page, username) } }
@@ -81,11 +77,11 @@ async function criarLugarViaAPI(page: any, campaignId: string, nome: string, use
     throw new Error("Falha ao criar lugar via API: " + res.status() + " " + corpo);
   }
   const data = await res.json();
-  return data.id;
+  return data.lugar.id as string;
 }
 
 // Navega pela UI: entra na aba Campanhas e abre a campanha existente
-async function abrirCampanhaPelaUI(page: any) {
+async function abrirCampanhaPelaUI(page: Page) {
   await page.goto("/");
   await page.click('button:has-text("Campanhas")');
   // Espera a lista de campanhas carregar e o card da campanha criada aparecer
@@ -93,63 +89,119 @@ async function abrirCampanhaPelaUI(page: any) {
   await page.click(`text="${CAMPANHA_NOME}"`);
 }
 
-test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", async ({ page }) => {
-  // 1. Login como mestre
-  await login(page, MESTRE_USERNAME);
-
-  // 2. Criar lugar sem coordenadas via API (campanha já existe no global-setup)
-  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Taverna sem posição");
-
-  // 3. Abrir campanha pela UI e ativar a aba Lugares
+async function abrirLugares(page: Page) {
   await abrirCampanhaPelaUI(page);
-  await page.click('button:has-text("Lugares")');
-  await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
+  await page.getByRole("tab", { name: "Lugares", exact: true }).click();
+  await expect(page.locator("#painel-lugares")).toBeVisible();
+}
 
-  // 4. O mestre vê o botão de abrir o editor cartográfico
-  await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
+test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page }, testInfo) => {
+  await login(page, MESTRE_USERNAME);
+  const nome = `Taverna sem posição (${testInfo.project.name})`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nome);
+  const rota = `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`;
+  const lerLugar = async () => {
+    const res = await apiGet(page, rota);
+    expect(res.ok()).toBe(true);
+    return (await res.json()).lugar;
+  };
+  expect(await lerLugar()).toMatchObject({ id: lugarId, posX: null, posY: null });
 
-  // 5. O lugar criado via API existe na lista de lugares do servidor
-  const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
-  const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
-  expect(lugar).toBeDefined();
-  expect(lugar.posX).toBeNull();
-  expect(lugar.posY).toBeNull();
-});
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const mapa = page.getByRole("region", { name: "Mapa da campanha" });
+  const pendente = page.locator(".pendente-item").filter({ hasText: nome });
+  await expect(pendente).toBeVisible();
+  await pendente.scrollIntoViewIfNeeded();
+  const origem = (await pendente.boundingBox())!;
+  const destino = (await mapa.boundingBox())!;
+  expect(destino.height).toBeGreaterThan(100);
+  const inicio = { x: origem.x + origem.width / 2, y: origem.y + origem.height / 2 };
+  const fim = { x: destino.x + destino.width * 0.3, y: destino.y + destino.height * 0.8 };
+  const gravacoes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && new URL(r.url()).pathname === rota) gravacoes.push(r.method());
+  });
+  if (testInfo.project.name === "mobile-chrome") {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [inicio] });
+    expect(await lerLugar()).toMatchObject({ posX: null, posY: null });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [fim] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+  } else {
+    await page.mouse.move(inicio.x, inicio.y);
+    await page.mouse.down();
+    expect(await lerLugar()).toMatchObject({ posX: null, posY: null });
+    await page.mouse.move(fim.x, fim.y, { steps: 8 });
+    await page.mouse.up();
+  }
+  await expect(page.getByRole("status").filter({ hasText: "Posição salva no mapa." })).toBeVisible();
+  const posicionado = await lerLugar();
+  expect(posicionado.posX).toBeCloseTo(0.3, 2);
+  expect(posicionado.posY).toBeCloseTo(0.8, 2);
+  expect(gravacoes).toHaveLength(1);
 
-test("jogador não recebe controles administrativos do editor", async ({ page }) => {
-  // 1. Login como jogador (não é membro da campanha de teste)
-  await login(page, JOGADOR_USERNAME);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: `Remover posição de ${nome}` }).click();
+  await expect(pendente).toBeVisible();
+  expect(await lerLugar()).toMatchObject({ id: lugarId, nome, posX: null, posY: null });
+  expect(gravacoes).toHaveLength(2);
 
-  // 2. Tentar abrir a campanha pela UI (jogador não é membro → não encontra)
-  await page.goto("/");
-  await page.click('button:has-text("Campanhas")');
-  const temCampanha = await page.locator(`text="${CAMPANHA_NOME}"`).count();
-  if (temCampanha > 0) {
-    await page.click(`text="${CAMPANHA_NOME}"`);
-    await page.click('button:has-text("Lugares")');
-    await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
-    // 3. Jogador não mestre não deve ver o botão de abrir editor do mapa
-    const botaoEditor = page.locator('button:has-text("Editor do mapa")');
-    await expect(botaoEditor).toHaveCount(0);
+  if (testInfo.project.name === "chromium") {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=", "base64");
+    const mapas: string[] = [];
+    for (const arquivo of ["norte.png", "sul.png"]) {
+      const res = await page.request.post(`/api/campaigns/${CAMPAIGN_ID}/arquivos/upload`, {
+        data: png, headers: {
+          "content-type": "application/octet-stream", "x-file-name": arquivo, "x-file-mime": "image/png",
+          Cookie: (await cookieHeader(page))!,
+        },
+      });
+      expect(res.ok(), await res.text()).toBe(true);
+      mapas.push((await res.json()).id);
+    }
+
+    await page.getByRole("button", { name: "Fechar editor" }).click();
+    await page.getByRole("button", { name: "Editor do mapa" }).click();
+    const seletor = page.getByLabel("Arquivo de mapa");
+    await seletor.selectOption(mapas[1]);
+    const imagem = mapa.getByRole("img");
+    await expect(imagem).toHaveAttribute("src", new RegExp(`/${mapas[1]}$`));
+    await expect.poll(() => imagem.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+
+    await pendente.scrollIntoViewIfNeeded();
+    const item = (await pendente.boundingBox())!;
+    const area = (await imagem.boundingBox())!;
+    const apontar = async () => {
+      await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(area.x + area.width * 0.25, area.y + area.height * 0.8, { steps: 8 });
+      await page.mouse.up();
+    };
+    await page.route(rota, (route) => route.fulfill({ status: 500, json: { erro: "Falha simulada" } }), { times: 1 });
+    await apontar();
+    await expect(page.getByRole("status").filter({ hasText: "Falha simulada" })).toBeVisible();
+    await expect(pendente).toBeVisible();
+    await expect(mapa.locator(".marcador")).toHaveCount(0);
+    expect(await lerLugar()).toMatchObject({ posX: null, posY: null });
+
+    await apontar();
+    const remover = page.getByRole("button", { name: `Remover posição de ${nome}` });
+    await expect(remover).toBeEnabled();
+    expect(await lerLugar()).toMatchObject({ mapaFileId: mapas[1] });
+    await seletor.selectOption(mapas[0]);
+    await expect(remover).toHaveCount(0);
+    await seletor.selectOption(mapas[1]);
+    page.once("dialog", (dialog) => dialog.accept());
+    await remover.click();
+    await expect(pendente).toBeVisible();
   }
 });
 
-test("comportamento em tela móvel", async ({ page }, testInfo) => {
-  // Executado apenas no projeto mobile-chrome
-  if (testInfo.project.name !== "mobile-chrome") return;
-
-  await login(page, MESTRE_USERNAME);
-  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Lugar mobile");
-
-  await abrirCampanhaPelaUI(page);
-  await page.click('button:has-text("Lugares")');
-  await page.waitForSelector('[role="tabpanel"]#painel-lugares', { timeout: 10000 });
-
-  // O editor deve abrir e ser usável em tela móvel
-  await page.click('button:has-text("Editor do mapa")');
-  await page.waitForSelector('.editor-cartografico', { timeout: 5000 });
-
-  // O mapa e os marcadores devem estar visíveis
-  const mapa = page.locator('.mapa-container').first();
-  await expect(mapa).toBeVisible();
+test("jogador ativo não recebe controles administrativos do editor", async ({ page }) => {
+  await login(page, JOGADOR_USERNAME);
+  await abrirLugares(page);
+  await expect(page.getByRole("heading", { name: "Lugares físicos" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editor do mapa" })).toHaveCount(0);
 });

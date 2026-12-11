@@ -18,7 +18,7 @@ interface ConfigServidor {
 }
 
 const padrao: ConfigServidor = {
-  host: "0.0.0.0",
+  host: process.env.MESTRE_HOST || "0.0.0.0",
   porta: Number(process.env.MESTRE_PORTA) || 3001,
   sitePorta: 5173,
   caminhos: { banco: "banco/mestre-rpg.db", arquivos: "arquivos/campanhas", backups: "backups" },
@@ -34,7 +34,7 @@ function carregar(): ConfigServidor {
     try {
       const json = JSON.parse(readFileSync(ARQUIVO_CONFIG, "utf-8")) as Partial<ConfigServidor>;
       cfg = {
-        host: json.host ?? padrao.host,
+        host: process.env.MESTRE_HOST || (json.host ?? padrao.host),
         // Prioridade efetiva histórica: MESTRE_PORTA (env) > servidor.json > 3001.
         // O env precisa vencer o JSON — é o contrato usado por todos os
         // harness/testes e por quem sobe instâncias em portas alternativas.

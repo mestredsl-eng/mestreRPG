@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirLugares } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -51,8 +51,38 @@ function pacoteValido(p: unknown): p is PacoteExportacao {
     && typeof pacote.arquivos === "object" && pacote.arquivos !== null;
 }
 
+const referenciaLugar = z.string().min(1).nullable();
+const coordenadaLugar = z.number().min(0).max(1).nullable();
+const lugaresPacoteSchema = z.array(z.object({
+  id: z.string().min(1),
+  campaignId: z.string().min(1),
+  nome: z.string().min(1),
+  tipo: z.string().min(1),
+  placeTypeId: z.number().int().nullable(),
+  organId: referenciaLugar,
+  shopId: referenciaLugar,
+  territoryId: referenciaLugar,
+  parentId: referenciaLugar,
+  acesso: z.enum(["livre", "condicionado", "restrito"]),
+  acessoRegra: z.string().nullable(),
+  posX: coordenadaLugar,
+  posY: coordenadaLugar,
+  mapaFileId: referenciaLugar,
+  data: z.record(z.string(), z.unknown()),
+  arquivado: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+}).refine((l) => (l.posX === null) === (l.posY === null))).optional();
+
 /** Garante que todas as entidades do pacote pertencem ao campaignId declarado (anti-adulteração). */
 function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
+  const lugares = lugaresPacoteSchema.safeParse(estado.worldPlaces);
+  if (!lugares.success) return false;
+  const ids = new Set<string>();
+  for (const l of lugares.data ?? []) {
+    if (l.campaignId !== cid || ids.has(l.id)) return false;
+    ids.add(l.id);
+  }
   const colecoes = [
     estado.memberships, estado.invitations, estado.sheetTemplates, estado.characters,
     estado.ruleSets, estado.itemTemplates, estado.vehicles, estado.financialAccounts,
@@ -252,6 +282,7 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         chaveAssinatura,
         campanhaIdOrigem: pacote.campanhaId,
       });
+      inserirLugares(tx, cid, estado.worldPlaces);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
         tx.insert(memberships).values({
