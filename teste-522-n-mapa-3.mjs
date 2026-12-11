@@ -1,0 +1,161 @@
+// Smoke N-MAPA-3 — arestas físicas explícitas, projeção e gate de NAV.
+// Usa banco temporário; não toca em campanhas reais.
+import crypto from "node:crypto";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+let pass = 0, fail = 0;
+const t = (name, ok, extra = "") => {
+  if (ok) { pass++; console.log("  ok", name); }
+  else { fail++; console.log("  FALHOU", name, extra); }
+};
+const sec = (name) => console.log("\n== " + name + " ==");
+
+const DIR = dirTeste("522-n-mapa-3");
+const BANCO = join(DIR, "banco", "mestre-rpg.db");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: join(DIR, "arq"), backups: join(DIR, "bks") });
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, { jogadores: { j1: "mapa3_j1", j2: "mapa3_j2" } });
+  const cid = c.campId;
+  const M = c.cookieMestre;
+  const j1 = c.jogadores.j1;
+  const j2 = c.jogadores.j2;
+  const p1 = c.novoPersonagem(j1.membershipId, "Explorador A");
+  const p2 = c.novoPersonagem(j2.membershipId, "Explorador C");
+
+  const A = crypto.randomUUID(), B = crypto.randomUUID(), C = crypto.randomUUID(), D = crypto.randomUUID();
+  const agora = Date.now();
+  const db = abrirDb(BANCO);
+  const inserirLugar = (id, nome, vizinhos, x, y) => db.prepare(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,pos_x,pos_y,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(id, cid, nome, "poi", "livre", JSON.stringify({ vizinhos }), x, y, 0, agora, agora);
+  inserirLugar(A, "Origem", [B, C, D], 0.1, 0.1);
+  inserirLugar(B, "Intermediário", [A, C], 0.5, 0.5);
+  inserirLugar(C, "Destino", [A, B], 0.9, 0.9);
+  // D usa as mesmas coordenadas de A: pixels coincidentes não criam caminho.
+  inserirLugar(D, "Sem conexão", [A], 0.1, 0.1);
+  db.prepare("update characters set current_place_id=? where id=?").run(A, p1);
+  db.prepare("update characters set current_place_id=? where id=?").run(C, p2);
+  db.close();
+
+  const R = (cookie, method, path, body) => req(BASE, method, `/campaigns/${cid}${path}`, {
+    cookie, ...(body !== undefined ? { body } : {}),
+  });
+
+  sec("A. criação de arestas");
+  const rotaAB = {
+    origemPlaceId: A, destinoPlaceId: B, tipo: "trilha",
+    sentido: "origem_para_destino", acesso: "livre", visibilidade: "publica",
+    geometria: [], requestId: "nmap3-edge-ab-001",
+  };
+  let r = await R(M, "POST", "/caminhos", rotaAB);
+  t("A-1 cria caminho A→B", r.status === 201 && r.json?.caminho?.sentido === "origem_para_destino", JSON.stringify(r.json));
+  const idAB = r.json?.caminho?.id;
+
+  r = await R(M, "POST", "/caminhos", rotaAB);
+  t("A-2 replay idempotente devolve a mesma aresta", r.status === 200 && r.json?.replay === true && r.json?.caminho?.id === idAB, JSON.stringify(r.json));
+
+  const rotaBC = {
+    origemPlaceId: B, destinoPlaceId: C, tipo: "ponte",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    geometria: [], requestId: "nmap3-edge-bc-001",
+  };
+  r = await R(M, "POST", "/caminhos", rotaBC);
+  const idBC = r.json?.caminho?.id;
+  t("A-3 cria segunda aresta B↔C", r.status === 201 && !!idBC, JSON.stringify(r.json));
+
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: C, tipo: "passagem",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "mestre", geometria: [],
+  });
+  t("A-4 caminho oculto mestre-only criado", r.status === 201 && r.json?.caminho?.visibilidade === "mestre");
+  const idHidden = r.json?.caminho?.id;
+
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: D, tipo: "túnel",
+    sentido: "bidirecional", acesso: "condicionado", acessoRegra: "Somente com autorização",
+    visibilidade: "publica", geometria: [],
+  });
+  t("A-5 caminho condicionado criado com regra explícita", r.status === 201, JSON.stringify(r.json));
+  const idCondicionado = r.json?.caminho?.id;
+
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: crypto.randomUUID(), destinoPlaceId: C, tipo: "rua",
+    geometria: [],
+  });
+  t("A-6 endpoint fora da campanha rejeitado", r.status === 422 && r.json?.erro === "place_invalido", JSON.stringify(r.json));
+
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: A, tipo: "rua", geometria: [],
+  });
+  t("A-7 origem igual ao destino rejeitada", r.status === 422 && r.json?.erro === "origem_igual_destino", JSON.stringify(r.json));
+
+  sec("B. projeção por alcance perceptível");
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: C, destinoPlaceId: D, tipo: "rua",
+    sentido: "bidirecional", acesso: "restrito", visibilidade: "publica", geometria: [],
+  });
+  const idRestrito = r.json?.caminho?.id;
+  t("B-1 caminho restrito criado", r.status === 201, JSON.stringify(r.json));
+
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
+  const caminhosPlayer = r.json?.caminhos ?? [];
+  const idsPlayer = caminhosPlayer.map(x => x.id);
+  t("B-2 jogador vê só as arestas públicas/livres com ambos endpoints perceptíveis",
+    r.status === 200 && idsPlayer.includes(idAB) && idsPlayer.includes(idBC)
+      && !idsPlayer.includes(idHidden) && !idsPlayer.includes(idCondicionado) && !idsPlayer.includes(idRestrito),
+    JSON.stringify(idsPlayer));
+  t("B-3 projeção pública não revela acessoRegra/visibilidade administrativa",
+    caminhosPlayer.every(x => !("acessoRegra" in x) && !("visibilidade" in x) && !("arquivado" in x)));
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p2}`);
+  t("B-4 jogador não consulta personagem pertencente a outro membro", r.status === 403, JSON.stringify(r.json));
+
+  r = await R(M, "GET", "/caminhos");
+  const caminhosMestre = r.json?.caminhos ?? [];
+  t("B-5 Mestre vê caminhos públicos, restritos e ocultos", r.status === 200
+    && [idAB, idBC, idHidden, idCondicionado, idRestrito].every(id => caminhosMestre.some(x => x.id === id)));
+
+  sec("C. busca e gate de deslocamento");
+  r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: C, modo: "caminhada" });
+  t("C-1 deslocamento usa caminho A→B→C", r.status === 201, JSON.stringify(r.json));
+  const deslocamentoId = r.json?.deslocamento?.id;
+  if (deslocamentoId) {
+    const detalhe = await R(M, "GET", `/deslocamentos/${deslocamentoId}`);
+    t("C-2 pedido grava snapshot da cadeia física e IDs das arestas",
+      detalhe.status === 200
+        && JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico?.placeIds) === JSON.stringify([A, B, C])
+        && JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico?.routeIds) === JSON.stringify([idAB, idBC]),
+      JSON.stringify(detalhe.json?.deslocamento?.data?.caminhoFisico));
+  } else {
+    t("C-2 pedido grava snapshot da cadeia física e IDs das arestas", false, "sem ID de deslocamento");
+  }
+
+  r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: A, modo: "caminhada" });
+  t("C-3 caminho inverso respeita sentido; B→A não é inferido", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+
+  r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: D, modo: "caminhada" });
+  t("C-4 coordenadas coincidentes/condição de acesso não criam caminho público", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+
+  sec("D. arquivamento");
+  r = await R(M, "POST", `/caminhos/${idAB}/arquivar`, {});
+  t("D-1 arquiva aresta sem apagar histórico", r.status === 200 && r.json?.caminho?.arquivado === true);
+  // p2 está em C e não possui uma aresta livre C→A após arquivar A→B.
+  r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: A, modo: "caminhada" });
+  t("D-2 aresta arquivada deixa de conectar", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
+
+  console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
+} finally {
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+process.exit(fail ? 1 : 0);
