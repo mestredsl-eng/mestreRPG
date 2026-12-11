@@ -964,6 +964,18 @@ const acoesDeslocamento = {
           permitirDestinoArquivado: true,
         });
         if (!caminho.ok) return { status: 409, erro: caminho.codigo };
+        const snapshot = dadosPedido.caminhoFisico as {
+          placeIds?: unknown;
+          routeIds?: unknown;
+        };
+        const mesmaLista = (a: unknown, b: string[]) =>
+          Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
+        if (!mesmaLista(snapshot.placeIds, caminho.placeIds)
+            || !mesmaLista(snapshot.routeIds, caminho.routeIds)) {
+          // Falha fechada: não trocar silenciosamente o trajeto que o Mestre
+          // autorizou por uma rota alternativa criada durante a viagem.
+          return { status: 409, erro: "caminho_alterado" };
+        }
         caminhoFisicoAtual = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
       }
 
