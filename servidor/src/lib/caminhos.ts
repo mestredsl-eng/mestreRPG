@@ -117,13 +117,13 @@ export function buscarCaminhoNaTx(
       return { ok: false, codigo: "caminho_complexo" };
     }
 
-    const candidatos = [...arestasPorId.values()]
-      .map((a) => ({
-        aresta: a,
-        proximo: proximoLugarNaAresta(a, atual, visaoMestre),
-      }))
-      .filter((x): x is { aresta: typeof x.aresta; proximo: string } => !!x.proximo)
-      .sort((a, b) => a.proximo.localeCompare(b.proximo) || a.aresta.id.localeCompare(b.aresta.id));
+    const candidatos: { aresta: typeof worldRoutes.$inferSelect; proximo: string }[] = [];
+    for (const aresta of arestasPorId.values()) {
+      const proximo = proximoLugarNaAresta(aresta, atual, visaoMestre);
+      if (proximo) candidatos.push({ aresta, proximo });
+    }
+    candidatos.sort((a, b) =>
+      a.proximo.localeCompare(b.proximo) || a.aresta.id.localeCompare(b.aresta.id));
 
     const idsProximos = [...new Set(candidatos.map((c) => c.proximo))];
     const lugaresProximos = idsProximos.length
