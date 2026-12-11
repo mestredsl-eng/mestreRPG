@@ -38,7 +38,7 @@ test("remove comentário após aspas e decodifica escapes sem corromper caminhos
     'MESTRE_BANCO="/tmp/mesa.db" # local',
     'MESTRE_CAMINHO="C:\\\\novo\\\\rpg.db"',
     'MESTRE_HASH="valor # mantido" # comentário externo',
-  ].join("\\n"), env);
+  ].join("\n"), env);
   assert.equal(env.MESTRE_BANCO, "/tmp/mesa.db");
   assert.equal(env.MESTRE_CAMINHO, "C:\\novo\\rpg.db");
   assert.equal(env.MESTRE_HASH, "valor # mantido");
