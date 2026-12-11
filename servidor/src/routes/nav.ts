@@ -959,6 +959,11 @@ const acoesDeslocamento = {
         && (p.modo === "caminhada" || p.modo === "veiculo_proprio");
       if (temSnapshotFisico) {
         if (!p.fromPlaceId) return { status: 409, erro: "localizacao_nao_fixada" };
+        const snapshot = dadosPedido.caminhoFisico as {
+          placeIds?: unknown;
+          routeIds?: unknown;
+          visaoMestre?: unknown;
+        };
         const caminho = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
           // A conclusão humana não eleva a visão original do pedido:
           // pedido de jogador continua restrito a rotas públicas/livres.
@@ -966,11 +971,6 @@ const acoesDeslocamento = {
           permitirDestinoArquivado: true,
         });
         if (!caminho.ok) return { status: 409, erro: caminho.codigo };
-        const snapshot = dadosPedido.caminhoFisico as {
-          placeIds?: unknown;
-          routeIds?: unknown;
-          visaoMestre?: unknown;
-        };
         const mesmaLista = (a: unknown, b: string[]) =>
           Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
         if (!mesmaLista(snapshot.placeIds, caminho.placeIds)
