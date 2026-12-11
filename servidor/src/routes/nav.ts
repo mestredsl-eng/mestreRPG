@@ -293,17 +293,6 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
   const invR = await validarRefs(cid, b); if (invR) return erro(res, 404, invR);
   const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
   const invP = await validarParent(cid, b.parentId); if (invP) return erro(res, 400, invP);
-  // Caminhada e veículo próprio exigem conectividade física explícita.
-  // Transporte público permanece no domínio transitRoutes/bookings (C-T2).
-  let caminhoFisico: { placeIds: string[]; routeIds: string[] } | null = null;
-  if (modo === "caminhada" || modo === "veiculo_proprio") {
-    const caminho = db.transaction((tx) => buscarCaminhoNaTx(tx, cid, origem, destino.id, {
-      visaoMestre: isMestre(req),
-    }));
-    if (!caminho.ok) return erro(res, 409, caminho.codigo);
-    caminhoFisico = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
-  }
-
   const id = randomUUID();
   const agora = new Date();
   try {
@@ -797,6 +786,18 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
       return erro(res, 409, "requestId_conflito");
     }
   }
+
+  // Caminhada e veículo próprio exigem conectividade física explícita.
+  // Transporte público permanece no domínio transitRoutes/bookings (C-T2).
+  let caminhoFisico: { placeIds: string[]; routeIds: string[] } | null = null;
+  if (modo === "caminhada" || modo === "veiculo_proprio") {
+    const caminho = db.transaction((tx) => buscarCaminhoNaTx(tx, cid, origem, destino.id, {
+      visaoMestre: isMestre(req),
+    }));
+    if (!caminho.ok) return erro(res, 409, caminho.codigo);
+    caminhoFisico = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+  }
+
   const id = randomUUID();
   const agora = new Date();
   // condução: risco declarado em contexto veicular é registrado como
