@@ -459,6 +459,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         <div ref={mapaRef} className={`mapa-container${mapaArquivoId ? "" : " mapa-sem-imagem"}`}
           role="region" aria-label="Mapa da campanha" onClick={(e) => {
             if (ignorarClick.current) { ignorarClick.current = false; return; }
+            if (caminhoFormAberto && podeDesenharCaminho && !salvandoEditor) {
+              const pos = coordenadaDoEvento(e, true);
+              if (pos) { setPontosIntermediarios((pontos) => [...pontos, pos].slice(0, 254)); return; }
+            }
             if (!posicaoTeclado || salvandoEditor) return;
             const pos = coordenadaDoEvento(e, true);
             if (pos) { void salvarMarcador(posicaoTeclado.id, pos.x, pos.y); setPosicaoTeclado(null); }
@@ -469,6 +473,22 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             <div className="mapa-vazio">{lugaresComPos.some((l) => l.mapaFileId && !mapaDisponivel(l.mapaFileId))
               ? "Alguns lugares usam uma imagem indisponível. Seus pontos aparecem sem imagem."
               : "Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1)."}</div>
+          )}
+          {mapaArquivoId && caminhosDoMapa.length > 0 && (
+            <svg className="caminhos-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {caminhosDoMapa.map((r) => (
+                <polyline
+                  key={r.id}
+                  points={(r.geometria ?? []).map((p) => (p.x * 100) + "," + (p.y * 100)).join(" ")}
+                  className={r.visibilidade === "mestre" ? "caminho-linha caminho-mestre" : "caminho-linha"}
+                />
+              ))}
+            </svg>
+          )}
+          {caminhoFormAberto && geometriaCaminho.length >= 2 && (
+            <svg className="caminhos-overlay caminho-previa" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline points={geometriaCaminho.map((p) => (p.x * 100) + "," + (p.y * 100)).join(" ")} />
+            </svg>
           )}
           {marcadores.map((m) => {
             const pos = previa?.id === m.id ? previa : { x: m.posX ?? 0, y: m.posY ?? 0 };
@@ -553,8 +573,106 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             <button type="submit" disabled={salvandoEditor}>Salvar posição</button>
             <button type="button" className="secundario" onClick={() => setPosicaoTeclado(null)}>Cancelar</button>
           </form>}
+
         </div>
       </div>
+      <section className="editor-caminhos" aria-label="Conexões físicas do mapa">
+        <div className="linha-entre">
+          <div>
+            <h4>Caminhos e conexões</h4>
+            <p className="meta">A conexão lógica é independente da linha desenhada. Sem geometria, o caminho continua conectando os lugares, mas não aparece traçado sobre a imagem.</p>
+          </div>
+          <button type="button" className="secundario" disabled={salvandoEditor} onClick={novoCaminho}>Novo caminho</button>
+        </div>
+        {caminhoFormAberto && (
+          <form className="editor-form-caminho" onSubmit={(e) => void salvarCaminho(e)}>
+            <strong>{caminhoEditandoId ? "Editar conexão" : "Conectar dois lugares"}</strong>
+            <div className="grade-2">
+              <label>Origem
+                <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
+                  <option value="">Selecione a origem…</option>
+                  {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                </select>
+              </label>
+              <label>Destino
+                <select value={caminhoDestinoId} onChange={(e) => { setCaminhoDestinoId(e.target.value); setPontosIntermediarios([]); }} required>
+                  <option value="">Selecione o destino…</option>
+                  {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                </select>
+              </label>
+              <label>Tipo de caminho
+                <select value={caminhoTipo} onChange={(e) => setCaminhoTipo(e.target.value)}>
+                  <option value="rua">Rua</option>
+                  <option value="calcada">Calçada</option>
+                  <option value="trilha">Trilha</option>
+                  <option value="ponte">Ponte</option>
+                  <option value="tunel">Túnel</option>
+                  <option value="escada">Escada</option>
+                  <option value="passagem">Passagem</option>
+                  <option value="outro">Outro</option>
+                </select>
+              </label>
+              <label>Sentido
+                <select value={caminhoSentido} onChange={(e) => setCaminhoSentido(e.target.value as SentidoCaminho)}>
+                  <option value="bidirecional">Mão dupla</option>
+                  <option value="origem_para_destino">Origem → destino</option>
+                  <option value="destino_para_origem">Destino → origem</option>
+                </select>
+              </label>
+              <label>Acesso
+                <select value={caminhoAcesso} onChange={(e) => setCaminhoAcesso(e.target.value as "livre" | "condicionado" | "restrito")}>
+                  <option value="livre">Livre</option>
+                  <option value="condicionado">Condicionado</option>
+                  <option value="restrito">Restrito</option>
+                </select>
+              </label>
+              <label>Visibilidade
+                <select value={caminhoVisibilidade} onChange={(e) => setCaminhoVisibilidade(e.target.value as "publica" | "mestre")}>
+                  <option value="publica">Pública</option>
+                  <option value="mestre">Somente Mestre</option>
+                </select>
+              </label>
+            </div>
+            {caminhoAcesso === "condicionado" && (
+              <label>Condição de acesso
+                <input value={caminhoRegra} onChange={(e) => setCaminhoRegra(e.target.value)} maxLength={500} required />
+              </label>
+            )}
+            {podeDesenharCaminho ? (
+              <div className="editor-geometria-caminho">
+                <p className="meta">Os dois lugares estão posicionados neste mapa. Clique sobre a imagem para adicionar pontos intermediários à linha. Pontos: {pontosIntermediarios.length}.</p>
+                <div className="linha">
+                  <button type="button" className="mini secundario" disabled={pontosIntermediarios.length === 0} onClick={() => setPontosIntermediarios((p) => p.slice(0, -1))}>Desfazer ponto</button>
+                  <button type="button" className="mini secundario" disabled={pontosIntermediarios.length === 0} onClick={() => setPontosIntermediarios([])}>Limpar traçado</button>
+                </div>
+              </div>
+            ) : (
+              <p className="meta">A conexão será salva sem geometria desenhada. Para traçar a linha, posicione origem e destino na mesma imagem selecionada.</p>
+            )}
+            <div className="linha">
+              <button type="submit" disabled={salvandoEditor || !caminhoOrigemId || !caminhoDestinoId}>{salvandoEditor ? "Salvando…" : caminhoEditandoId ? "Salvar caminho" : "Criar conexão"}</button>
+              <button type="button" className="secundario" disabled={salvandoEditor} onClick={cancelarCaminho}>Cancelar</button>
+            </div>
+          </form>
+        )}
+        {caminhos.length === 0 ? <p className="meta">Nenhuma conexão física cadastrada.</p> : (
+          <div className="lista-caminhos">
+            {caminhos.map((r) => {
+              const origem = (lugares ?? []).find((l) => l.id === r.origemPlaceId)?.nome ?? "Origem desconhecida";
+              const destino = (lugares ?? []).find((l) => l.id === r.destinoPlaceId)?.nome ?? "Destino desconhecido";
+              return (
+                <div className="linha-entre caminho-registro" key={r.id}>
+                  <span><strong>{origem}</strong> {r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
+                  <div className="linha">
+                    <button type="button" className="mini secundario" disabled={salvandoEditor} onClick={() => editarCaminho(r)}>Editar</button>
+                    <button type="button" className="mini perigo" disabled={salvandoEditor} onClick={() => void arquivarCaminho(r)}>Arquivar</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
       </>}
     </section>
   );
