@@ -22,7 +22,7 @@ const ROOT = process.cwd();
 const BAT = join(ROOT, "iniciar-mestre-rpg.bat");
 const TEMP = mkdtempSync(join(tmpdir(), "mestre-p10c-bat-"));
 const SCRIPTS = [
-  "boot-lock.mjs",
+  "boot-lock.mjs", "carregar-env.mjs",
   "estado-externo.mjs",
   "autorizar-bootstrap.mjs",
   "avaliar-boot.mjs",

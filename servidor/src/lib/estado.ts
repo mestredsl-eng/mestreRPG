@@ -13,7 +13,7 @@ import {
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  combatEncounters, deathOccurrences,
+  combatEncounters, deathOccurrences, worldPlaces,
 } from "../db/schema.js";
 
 const db = getDb();
@@ -62,6 +62,8 @@ export interface EstadoCampanha {
   // Opcional — pacotes/snapshots anteriores à feature não carregam o
   // campo; restore trata ausência como lista vazia.
   deathOccurrences?: (typeof deathOccurrences.$inferSelect)[];
+  // Cartografia #546: lugares do mundo com posição no mapa.
+  worldPlaces?: (typeof worldPlaces.$inferSelect)[];
 }
 
 /** Exporta o estado completo da campanha (spec §4/§5). */
@@ -131,6 +133,8 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
+    // Cartografia #546: lugares do mundo com posição no mapa.
+    worldPlaces: await db.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)),
   };
 }
 

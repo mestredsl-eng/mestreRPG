@@ -6,6 +6,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { lookup } from "node:dns/promises";
 import { tmpdir, hostname } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,7 @@ const RAIZ = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(RAIZ, "scripts", "boot-lock.mjs");
 const BAT = join(RAIZ, "iniciar-mestre-rpg.bat");
 
-const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor } =
+const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor, urlHealthServidor, urlBaseServidor } =
   await import("./scripts/boot-lock.mjs");
 
 let pass = 0, fail = 0;
@@ -216,6 +217,51 @@ try {
   const repoPorta = join(TMP, "repo porta");
   mkdirSync(join(repoPorta, "configuracao"), { recursive: true });
   const cfgPorta = join(repoPorta, "configuracao", "servidor.json");
+  const hostAnterior = process.env.MESTRE_HOST;
+  try {
+    writeFileSync(cfgPorta, JSON.stringify({ host: "127.0.0.2" }));
+    delete process.env.MESTRE_HOST;
+    t("sonda host do JSON", urlHealthServidor(repoPorta, 4567) === "http://127.0.0.2:4567/api/health");
+    process.env.MESTRE_HOST = "::";
+    t("host IPv6 curinga sonda loopback IPv6", urlHealthServidor(repoPorta, 4567) === "http://[::1]:4567/api/health");
+    process.env.MESTRE_HOST = "0.0.0.0";
+    t("host IPv4 curinga sonda loopback IPv4", urlHealthServidor(repoPorta, 4567) === "http://127.0.0.1:4567/api/health");
+    process.env.MESTRE_HOST = "::1";
+    t("URL base de encerramento usa IPv6 entre colchetes", urlBaseServidor(repoPorta, 3123) === "http://[::1]:3123");
+    process.env.MESTRE_HOST = "0.0.0.0";
+    t("URL base de encerramento mapeia host curinga para IPv4 loopback", urlBaseServidor(repoPorta, 3123) === "http://127.0.0.1:3123");
+  } finally {
+    if (hostAnterior === undefined) delete process.env.MESTRE_HOST;
+    else process.env.MESTRE_HOST = hostAnterior;
+  }
+  const pastaShutdown = join(TMP, "shutdown");
+  mkdirSync(join(pastaShutdown, "scripts"), { recursive: true });
+  mkdirSync(join(pastaShutdown, "servidor"), { recursive: true });
+  for (const nome of ["boot-lock.mjs", "carregar-env.mjs"]) {
+    copyFileSync(join(RAIZ, "scripts", nome), join(pastaShutdown, "scripts", nome));
+  }
+  const envShutdown = { ...process.env };
+  delete envShutdown.MESTRE_HOST;
+  delete envShutdown.MESTRE_PORTA;
+  for (const [host, url] of [["::", "http://[::1]:4321"], ["0.0.0.0", "http://127.0.0.1:4321"], ["192.0.2.1", null]]) {
+    writeFileSync(join(pastaShutdown, "servidor", ".env"), `MESTRE_HOST=${host}\nMESTRE_PORTA=4321\n`);
+    const r = spawnSync(process.execPath, [join(pastaShutdown, "scripts", "boot-lock.mjs"), "url-local"], {
+      env: envShutdown, encoding: "utf8",
+    });
+    t(`url-local para ${host}`, url === null
+      ? r.status === 1 && !r.stdout.trim()
+      : r.status === 0 && r.stdout.trim() === url, r.stderr);
+  }
+  mkdirSync(join(pastaShutdown, "configuracao"), { recursive: true });
+  writeFileSync(join(pastaShutdown, "configuracao", "servidor.json"), JSON.stringify({ host: "localhost", porta: 4321 }));
+  rmSync(join(pastaShutdown, "servidor", ".env"));
+  const addrLocalhost = (await lookup("localhost")).address;
+  const rLocalhost = spawnSync(process.execPath, [join(pastaShutdown, "scripts", "boot-lock.mjs"), "url-local"], {
+    env: envShutdown, encoding: "utf8",
+  });
+  const urlLocalhost = addrLocalhost.includes(":") ? `http://[${addrLocalhost}]:4321` : `http://${addrLocalhost}:4321`;
+  t("url-local resolve localhost sem delegar DNS ao cliente HTTP", rLocalhost.status === 0 && rLocalhost.stdout.trim() === urlLocalhost,
+    rLocalhost.stderr);
   const envAntigo = process.env.MESTRE_PORTA;
   const definirEnv = (v) => { if (v === undefined) delete process.env.MESTRE_PORTA; else process.env.MESTRE_PORTA = v; };
 
@@ -405,6 +451,7 @@ try {
           writeFileSync(join(dir, "scripts", "boot-lock.mjs"), "process.exit(3);\n");
         } else {
           copyFileSync(SCRIPT, join(dir, "scripts", "boot-lock.mjs"));
+          copyFileSync(join(RAIZ, "scripts", "carregar-env.mjs"), join(dir, "scripts", "carregar-env.mjs"));
         }
       }
       // Esta suíte mede Boot Lock + caminho pós-autorização (auto-update,
