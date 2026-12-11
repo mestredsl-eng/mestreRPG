@@ -11,6 +11,7 @@
 // restaurador aborta (fail-safe). Trava corrompida/ausente de forma
 // inconsistente nunca autoriza a escrita.
 import Database from "better-sqlite3";
+import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -36,7 +37,8 @@ export function adquirirTravaInstancia(caminhoBanco: string): void {
   // se uma instância detém a trava de verdade, todas as tentativas falham
   // e a rejeição acontece após no máximo TENTATIVAS×ESPERA_MS.
   const TENTATIVAS = 40;
-  const ESPERA_MS = 50;
+  const ESPERA_MIN_MS = 25;
+  const ESPERA_MAX_MS = 75;
   const sab = new Int32Array(new SharedArrayBuffer(4));
   let ultimoErro: unknown = null;
   for (let i = 0; i < TENTATIVAS; i++) {
@@ -49,7 +51,10 @@ export function adquirirTravaInstancia(caminhoBanco: string): void {
       const msg = e instanceof Error ? e.message : String(e);
       if (!/locked|busy/i.test(msg)) break; // erro não-BUSY: falha imediata
       try { db.exec("ROLLBACK"); } catch { /* sem transação ativa */ }
-      if (i < TENTATIVAS - 1) Atomics.wait(sab, 0, 0, ESPERA_MS);
+      // Jitter evita que dois boots concorrentes repitam a tentativa
+      // exatamente em sincronia (thundering herd) e ambos percam a janela
+      // de aquisição. A trava continua sendo BEGIN EXCLUSIVE no SQLite.
+      if (i < TENTATIVAS - 1) Atomics.wait(sab, 0, 0, randomInt(ESPERA_MIN_MS, ESPERA_MAX_MS + 1));
     }
   }
   if (ultimoErro) {
