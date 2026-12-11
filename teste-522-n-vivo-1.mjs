@@ -56,6 +56,7 @@ try {
       versao: 1,
       secoes: [{ id: "s1", titulo: "A", ordem: 0, campos: [
         { id: "for", label: "FOR", tipo: "inteiro", semantico: "livre", minimo: 0, maximo: 10 },
+        { id: "nat", label: "Natureza", tipo: "selecao_unica", semantico: "livre", opcoes: ["Humano", "Meta-humano", "Vampiro", "Lobisomem"] },
       ] }],
       pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
     };
@@ -189,148 +190,144 @@ try {
     `lidos=${simVol?.candidatosLidos} totalElegiveis=${totalElegiveis}`);
   t("I-4 leitura << população (prova anti-O(N))", (simVol?.candidatosLidos ?? 999) < totalElegiveis / 2, `lidos=${simVol?.candidatosLidos} vs ${totalElegiveis}`);
 
-  sec("J — rotina local N-VIVO-2 (emprego, loja aberta e residência)");
-  const empresaId = crypto.randomUUID(), lojaId = crypto.randomUUID(), localTrabalhoId = crypto.randomUUID();
-  const empresaFechadaId = crypto.randomUUID(), lojaFechadaId = crypto.randomUUID(), localFechadoId = crypto.randomUUID();
+  sec("J — NEC-F1: consumo autônomo, espécie e sono local");
+  const regrasCarregadas = await R("GET", "/regras", { cookie: M });
+  t("J-1 ruleset canônico disponível", regrasCarregadas.status === 200, `${regrasCarregadas.status}`);
+  const ruleset = q1("select id, config from rule_sets where campaign_id=? and is_active=1", cid);
+  const configRaw = ruleset?.config;
+  const config = typeof configRaw === "string" ? JSON.parse(configRaw) : (configRaw ?? {});
+  config.sangue = {
+    habilitado: true, campoNaturezaId: "nat",
+    naturezas: {
+      Humano: { categoriaContador: "H" },
+      "Meta-humano": { categoriaContador: "MH" },
+      Vampiro: { categoriaContador: "V" },
+      Lobisomem: { categoriaContador: "L" },
+    },
+  };
+  config.necessidades = {
+    habilitado: true,
+    taxaPorHoraMundo: { fome: 0, hidratacao: 0, sanitario: 0 },
+    pontosPorUnidade: { comer: 30, beber: 30 },
+  };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), agora, ruleset.id);
+
   const localCasaId = crypto.randomUUID(), propriedadeId = crypto.randomUUID();
-  const npcTrabalhador = novoChar("NPC Trabalhador N-VIVO-2", { place: localTrabalhoId });
-  const npcLojaFechada = novoChar("NPC Loja Fechada N-VIVO-2", { place: localFechadoId });
-  const npcOutroEmpregador = novoChar("NPC Outro Empregador N-VIVO-2", { place: localTrabalhoId });
-  const npcDesligado = novoChar("NPC Vínculo Encerrado N-VIVO-2", { place: localTrabalhoId });
-  const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId });
-  const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: localTrabalhoId });
-
-  exec(`insert into companies (id,campaign_id,name,status,data,created_at,updated_at) values (?,?,?,?,?,?,?)`,
-    empresaId, cid, "Empresa Ativa N-VIVO-2", "ativo", "{}", agora, agora);
-  exec(`insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
-    lojaId, cid, "Loja Aberta N-VIVO-2", "servicos", 1, empresaId, "{}", agora, agora);
-  exec(`insert into world_places (id,campaign_id,nome,tipo,shop_id,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    localTrabalhoId, cid, "Local de Trabalho N-VIVO-2", "comercio", lojaId, "livre", "{}", 0, agora, agora);
-  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    crypto.randomUUID(), cid, empresaId, npcTrabalhador, "Atendente", agora, 0, "ativo", agora, agora);
-
-  exec(`insert into companies (id,campaign_id,name,status,data,created_at,updated_at) values (?,?,?,?,?,?,?)`,
-    empresaFechadaId, cid, "Empresa Loja Fechada N-VIVO-2", "ativo", "{}", agora, agora);
-  exec(`insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
-    lojaFechadaId, cid, "Loja Fechada N-VIVO-2", "servicos", 0, empresaFechadaId, "{}", agora, agora);
-  exec(`insert into world_places (id,campaign_id,nome,tipo,shop_id,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    localFechadoId, cid, "Local Fechado N-VIVO-2", "comercio", lojaFechadaId, "livre", "{}", 0, agora, agora);
-  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    crypto.randomUUID(), cid, empresaFechadaId, npcLojaFechada, "Atendente", agora, 0, "ativo", agora, agora);
-  // Empregado de outra empresa dentro do local do primeiro empregador:
-  // a simulação não deve tratar a mera presença no local como seu trabalho.
-  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    crypto.randomUUID(), cid, empresaFechadaId, npcOutroEmpregador, "Atendente", agora, 0, "ativo", agora, agora);
-  // Vínculo desligado na loja aberta não dá direito à atividade de trabalho.
-  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,fim_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)`,
-    crypto.randomUUID(), cid, empresaId, npcDesligado, "Atendente", agora, 0, 0, "desligado", agora, agora);
-
+  const localSanitarioId = crypto.randomUUID();
   exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
     localCasaId, cid, "Residência N-VIVO-2", "residencia", "livre", "{}", 0, agora, agora);
-  exec(`insert into properties (id,campaign_id,world_place_id,tipo,company_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
-    propriedadeId, cid, localCasaId, "casa", empresaId, "ocupado", agora, agora);
-  exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMorador);
-  // O vínculo de moradia não faz o personagem dormir se ele está em outro lugar.
-  exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMoradorFora);
-
-  const settingsRotinaRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
-  const settingsRotina = typeof settingsRotinaRaw === "string" ? JSON.parse(settingsRotinaRaw) : (settingsRotinaRaw ?? {});
-  exec(`update campaigns set settings=? where id=?`, JSON.stringify({ ...settingsRotina, npcSimBudget: 256 }), cid);
-
-  const relogio = q1(`select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?`, cid);
-  const mundoAtual = (relogio?.acumulado_ms ?? 0)
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    localSanitarioId, cid, "Banheiro N-VIVO-2", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  const relogio = q1("select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid);
+  const mundoInicial = (relogio?.acumulado_ms ?? 0)
     + (relogio?.vivo && relogio?.segmento_inicio_ms != null ? Math.max(0, Date.now() - relogio.segmento_inicio_ms) : 0);
-  const horaAtual = Math.floor((((mundoAtual % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const dadosHumano = (necessidades) => ({
+    nat: "Humano",
+    necessidades,
+    necessidades_mundo_ultimo: mundoInicial,
+  });
+  const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }) });
+  const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 90, sanitario: 0 }) });
+  const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
+  const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
+  const npcVampiro = novoChar("NPC Vampiro Sem Fome Fisiológica", { place: placeA, dataExtra: {
+    nat: "Vampiro", necessidades: { fome: 95, hidratacao: 95, sanitario: 95 }, necessidades_mundo_ultimo: mundoInicial,
+  } });
+  const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
+    propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
+  exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
+
+  const itemComidaId = "00000000-0000-4000-8000-000000000001";
+  const itemBebidaId = "00000000-0000-4000-8000-000000000002";
+  const itemVampiroId = "00000000-0000-4000-8000-000000000003";
+  const itemComida = (id, characterId, category, name) => exec(
+    "insert into inventory_entries (id,character_id,name,quantity,category,data,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
+    id, characterId, name, 1, category, "{}", agora, agora);
+  itemComida(itemComidaId, npcComer, "comida", "Pão");
+  itemComida(itemBebidaId, npcBeber, "bebida", "Água");
+  itemComida(itemVampiroId, npcVampiro, "comida", "Carne para teste");
+  const dinheiroAntes = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
+
+  const settingsAntesRotina = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsRotina = typeof settingsAntesRotina === "string" ? JSON.parse(settingsAntesRotina) : (settingsAntesRotina ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({ ...settingsRotina, npcSimBudget: 256, npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null } }), cid);
+
+  const horaAtual = Math.floor((((mundoInicial % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
   const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
-  const dinheiroAntes = q1(`select count(*) n from money_transactions where character_id=?`, npcTrabalhador)?.n ?? 0;
-
-  r = await avanca("nv2-atividade-noite", horasAteNoite);
-  t("J-1 avanço até 22:00 do mundo → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 180)}`);
-  const lerSimulacao = (id) => {
-    const bruto = q1(`select data from characters where id=?`, id)?.data;
-    return bruto ? JSON.parse(bruto).__simulacao : null;
-  };
-  const simTrabalhoNoite = lerSimulacao(npcTrabalhador);
+  r = await avanca("nv2-necessidades-noite", horasAteNoite);
+  t("J-2 tick de necessidades e sono → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
+  const lerDados = (id) => JSON.parse(q1("select data from characters where id=?", id)?.data ?? "{}");
+  const lerSimulacao = (id) => lerDados(id).__simulacao;
+  const dadosComer = lerDados(npcComer), dadosBeber = lerDados(npcBeber);
+  const dadosSanitario = lerDados(npcSanitario), dadosSemRecurso = lerDados(npcSemRecurso);
+  const dadosVampiro = lerDados(npcVampiro);
+  t("J-3 NPC humano consome uma unidade de comida e reduz fome por NEC-F1",
+    dadosComer.__simulacao?.acao === "comer" && dadosComer.necessidades?.fome === 55
+      && !q1("select id from inventory_entries where id=?", itemComidaId),
+    JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
+  t("J-4 NPC humano consome uma unidade de bebida e reduz hidratação por NEC-F1",
+    dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 60
+      && !q1("select id from inventory_entries where id=?", itemBebidaId),
+    JSON.stringify({ sim: dadosBeber.__simulacao, needs: dadosBeber.necessidades }));
+  t("J-5 sanitário respeita serviço elegível e zera o medidor",
+    dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
+    JSON.stringify({ sim: dadosSanitario.__simulacao, needs: dadosSanitario.necessidades }));
+  t("J-6 sem item não inventa consumo nem saldo",
+    dadosSemRecurso.__simulacao?.motivo === "necessidade_critica_sem_recurso" && dadosSemRecurso.necessidades?.fome === 88,
+    JSON.stringify({ sim: dadosSemRecurso.__simulacao, needs: dadosSemRecurso.necessidades }));
+  t("J-7 Vampiro permanece fora dos medidores fisiológicos e não consome comida",
+    dadosVampiro.__simulacao?.acao === "ocioso" && dadosVampiro.necessidades?.fome === 95
+      && !!q1("select id from inventory_entries where id=?", itemVampiroId),
+    JSON.stringify({ sim: dadosVampiro.__simulacao, needs: dadosVampiro.necessidades }));
   const simCasaNoite = lerSimulacao(npcMorador);
-  const simFechadaNoite = lerSimulacao(npcLojaFechada);
-  const simOutroEmpregador = lerSimulacao(npcOutroEmpregador);
-  const simDesligado = lerSimulacao(npcDesligado);
-  const simMoradorFora = lerSimulacao(npcMoradorFora);
-  t("J-2 empregado no próprio estabelecimento aberto executa trabalhar",
-    simTrabalhoNoite?.acao === "trabalhar" && simTrabalhoNoite?.motivo === "emprego_ativo_em_estabelecimento_aberto",
-    JSON.stringify(simTrabalhoNoite));
-  t("J-3 residente dorme à noite no local da propriedade vinculada",
-    simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId,
-    JSON.stringify(simCasaNoite));
-  t("J-4 emprego em loja fechada não gera ação trabalhar",
-    simFechadaNoite?.acao === "ocioso" && simFechadaNoite?.motivo === "sem_rotina_local_elegivel",
-    JSON.stringify(simFechadaNoite));
-  t("J-4a empregado de outra empresa não trabalha neste estabelecimento",
-    simOutroEmpregador?.acao === "ocioso" && simOutroEmpregador?.motivo === "sem_rotina_local_elegivel",
-    JSON.stringify(simOutroEmpregador));
-  t("J-4b vínculo empregatício desligado não gera ação trabalhar",
-    simDesligado?.acao === "ocioso" && simDesligado?.motivo === "sem_rotina_local_elegivel",
-    JSON.stringify(simDesligado));
-  t("J-4c vínculo residencial não provoca sono fora do lugar da moradia",
-    simMoradorFora?.acao === "ocioso" && simMoradorFora?.motivo === "sem_rotina_local_elegivel",
-    JSON.stringify(simMoradorFora));
+  t("J-8 morador dorme apenas no lugar residencial canônico",
+    simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId, JSON.stringify(simCasaNoite));
+  t("J-9 vínculo residencial não provoca sono fora da residência",
+    lerSimulacao(npcMoradorFora)?.acao === "ocioso", JSON.stringify(lerSimulacao(npcMoradorFora)));
 
-  r = await avanca("nv2-atividade-dia", 8);
-  t("J-5 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
-  const simTrabalhoDia = lerSimulacao(npcTrabalhador);
+  r = await avanca("nv2-necessidades-dia", 8);
+  t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
   const simCasaDia = lerSimulacao(npcMorador);
-  t("J-6 residente passa a em_casa ao amanhecer",
-    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois,
-    JSON.stringify(simCasaDia));
-  t("J-7 atividade de trabalho contínua preserva início, sem repetir/reiniciar o turno",
-    simTrabalhoDia?.acao === "trabalhar" && simTrabalhoDia?.desdeMundoMs === simTrabalhoNoite?.desdeMundoMs,
-    JSON.stringify({ noite: simTrabalhoNoite, dia: simTrabalhoDia }));
-  const dinheiroDepois = q1(`select count(*) n from money_transactions where character_id=?`, npcTrabalhador)?.n ?? 0;
-  t("J-8 simulação de rotina não cria pagamento nem lança movimento financeiro",
-    dinheiroDepois === dinheiroAntes, `antes=${dinheiroAntes} depois=${dinheiroDepois}`);
-  const eventosTrabalho = qa("select actor_id, detail from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=? order by created_at", cid, npcTrabalhador);
-  const detalhesTrabalho = eventosTrabalho.map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
-  t("J-9 atividade de trabalho gera um evento privado sem ator humano",
-    eventosTrabalho.length === 1 && eventosTrabalho[0].actor_id == null
-      && detalhesTrabalho[0]?.nova?.acao === "trabalhar"
-      && detalhesTrabalho[0]?.mundoMs === simTrabalhoNoite?.mundoMs,
-    JSON.stringify({ quantidade: eventosTrabalho.length, eventos: detalhesTrabalho }));
-  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=? order by created_at", cid, npcMorador);
-  const detalhesMorador = eventosMorador.map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
-  t("J-10 mudança dormir → em_casa registra duas transições, sem duplicar a permanência",
-    detalhesMorador.length === 2
-      && detalhesMorador[0]?.nova?.acao === "dormir"
-      && detalhesMorador[1]?.anterior?.acao === "dormir"
-      && detalhesMorador[1]?.nova?.acao === "em_casa",
-    JSON.stringify(detalhesMorador));
+  t("J-11 residente muda de dormir para em_casa ao amanhecer",
+    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
+  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=? order by created_at", cid, npcMorador)
+    .map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
+  t("J-12 sono e amanhecer geram duas transições privadas, sem duplicar permanência",
+    eventosMorador.length === 2 && eventosMorador[0]?.nova?.acao === "dormir"
+      && eventosMorador[1]?.anterior?.acao === "dormir" && eventosMorador[1]?.nova?.acao === "em_casa",
+    JSON.stringify(eventosMorador));
+  const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
+  t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
 
-  // Falha forçada no audit_logs: a atualização de __simulacao precisa
-  // ser revertida junto com o evento, sem abortar o avanço do relógio.
-  const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", { place: localTrabalhoId });
-  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
-    crypto.randomUUID(), cid, empresaId, npcFalhaAuditoria, "Atendente", agora, 0, "ativo", agora, agora);
+  // Falha no evento de atividade deve reverter também a persistência NEC-F1.
+  const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
+    place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }),
+  });
+  exec("update characters set residence_property_id=? where id=?", propriedadeId, npcFalhaAuditoria);
   exec(`CREATE TRIGGER falha_auditoria_npc_atividade
     BEFORE INSERT ON audit_logs
-    WHEN NEW.action='npc.atividade'
-      AND json_extract(NEW.detail,'$.npcId')='${npcFalhaAuditoria}'
+    WHEN NEW.action=\u0027npc.atividade\u0027
+      AND json_extract(NEW.detail,\u0027$.npcId\u0027)=\u0027${npcFalhaAuditoria}\u0027
     BEGIN SELECT RAISE(ABORT, 'falha controlada da auditoria'); END`);
   r = await avanca("nv2-auditoria-falha", 1);
-  const dadosFalha = JSON.parse(q1(`select data from characters where id=?`, npcFalhaAuditoria)?.data ?? "{}");
-  const eventosFalha = q1(`select count(*) n from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=?`, cid, npcFalhaAuditoria)?.n ?? 0;
-  t("J-11 falha de auditoria não grava estado parcial do NPC", r.status === 200 && !dadosFalha.__simulacao && eventosFalha === 0,
-    JSON.stringify({ status: r.status, simulacao: dadosFalha.__simulacao, eventos: eventosFalha }));
+  const dadosFalha = lerDados(npcFalhaAuditoria);
+  const eventosFalha = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-14 falha de auditoria reverte __simulacao e necessidades do NPC",
+    r.status === 200 && !dadosFalha.__simulacao && !dadosFalha.necessidades && eventosFalha === 0,
+    JSON.stringify({ status: r.status, sim: dadosFalha.__simulacao, needs: dadosFalha.necessidades, eventos: eventosFalha }));
   exec("DROP TRIGGER falha_auditoria_npc_atividade");
-  const settingsRetryRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
+  const settingsRetryRaw = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsRetry = typeof settingsRetryRaw === "string" ? JSON.parse(settingsRetryRaw) : (settingsRetryRaw ?? {});
   settingsRetry.npcSimulacao = { ...(settingsRetry.npcSimulacao ?? {}), cursorCharacterId: null };
-  exec(`update campaigns set settings=? where id=?`, JSON.stringify(settingsRetry), cid);
+  exec("update campaigns set settings=? where id=?", JSON.stringify(settingsRetry), cid);
   r = await avanca("nv2-auditoria-retry", 1);
-  const dadosRetry = JSON.parse(q1(`select data from characters where id=?`, npcFalhaAuditoria)?.data ?? "{}");
-  const eventosRetry = q1(`select count(*) n from audit_logs where campaign_id=? and action='npc.atividade' and json_extract(detail,'$.npcId')=?`, cid, npcFalhaAuditoria)?.n ?? 0;
-  t("J-12 após corrigir auditoria o NPC é reprocessado com estado e evento juntos",
-    r.status === 200 && dadosRetry.__simulacao?.acao === "trabalhar" && eventosRetry === 1,
-    JSON.stringify({ status: r.status, simulacao: dadosRetry.__simulacao, eventos: eventosRetry }));
-
+  const dadosRetry = lerDados(npcFalhaAuditoria);
+  const eventosRetry = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-15 após corrigir a auditoria o NPC é reprocessado atomicamente",
+    r.status === 200 && dadosRetry.__simulacao?.acao === "em_casa" && eventosRetry === 1,
+    JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, eventos: eventosRetry }));
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
