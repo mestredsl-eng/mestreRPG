@@ -73,6 +73,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
   const [arrastandoDeLista, setArrastandoDeLista] = useState<{ id: string; nome: string } | null>(null);
+  const [posicaoPendenteTeclado, setPosicaoPendenteTeclado] = useState<{ id: string; x: string; y: string } | null>(null);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -195,12 +196,18 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setEditorAberto(true);
   };
 
-  const fecharEditor = () => { setEditorAberto(false); setArrastandoId(null); setArrastandoDeLista(null); };
+  const fecharEditor = () => {
+    setEditorAberto(false);
+    setArrastandoId(null);
+    setArrastandoDeLista(null);
+    setPosicaoPendenteTeclado(null);
+  };
 
   const posicionarPendente = (id: string, nome: string, x: number, y: number) => {
     setMarcadores((prev) => [...prev.filter((m) => m.id !== id), { id, nome, x, y, tipo: "Lugar" }]);
     void salvarMarcador(id, x, y);
     setArrastandoDeLista(null);
+    setPosicaoPendenteTeclado(null);
   };
 
   // ---------- Formulário existente ----------
@@ -431,9 +438,14 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                   e.stopPropagation();
                   e.dataTransfer?.setDragImage?.(new Image(), 0, 0);
                   setArrastandoDeLista({ id: l.id, nome: l.nome });
+                  setPosicaoPendenteTeclado({ id: l.id, x: "0.5", y: "0.5" });
                 }}
                 onDragEnd={() => setArrastandoDeLista(null)}
-                onClick={() => setArrastandoDeLista((atual) => atual?.id === l.id ? null : { id: l.id, nome: l.nome })}
+                onClick={() => {
+                  const selecionar = arrastandoDeLista?.id !== l.id;
+                  setArrastandoDeLista(selecionar ? { id: l.id, nome: l.nome } : null);
+                  setPosicaoPendenteTeclado(selecionar ? { id: l.id, x: "0.5", y: "0.5" } : null);
+                }}
                 aria-pressed={arrastandoDeLista?.id === l.id}
               >
                 <span className="pendente-nome">{l.nome}</span>
@@ -441,6 +453,40 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               </button>
             ))}
           </div>
+          {arrastandoDeLista && posicaoPendenteTeclado?.id === arrastandoDeLista.id && (
+            <form
+              className="editor-posicao-teclado"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const x = Number(posicaoPendenteTeclado.x);
+                const y = Number(posicaoPendenteTeclado.y);
+                if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+                  setEditorStatus({ tipo: "erro", mensagem: "As coordenadas precisam estar entre 0 e 1." });
+                  return;
+                }
+                posicionarPendente(arrastandoDeLista.id, arrastandoDeLista.nome, x, y);
+              }}
+            >
+              <strong>Posicionar {arrastandoDeLista.nome} pelo teclado</strong>
+              <label>
+                Coordenada X (0–1)
+                <input aria-label="Coordenada X" type="number" min="0" max="1" step="0.01" required
+                  value={posicaoPendenteTeclado.x}
+                  onChange={(e) => setPosicaoPendenteTeclado((atual) => atual ? { ...atual, x: e.target.value } : atual)} />
+              </label>
+              <label>
+                Coordenada Y (0–1)
+                <input aria-label="Coordenada Y" type="number" min="0" max="1" step="0.01" required
+                  value={posicaoPendenteTeclado.y}
+                  onChange={(e) => setPosicaoPendenteTeclado((atual) => atual ? { ...atual, y: e.target.value } : atual)} />
+              </label>
+              <button type="submit" disabled={salvandoEditor}>Salvar posição</button>
+              <button type="button" className="secundario" onClick={() => {
+                setArrastandoDeLista(null);
+                setPosicaoPendenteTeclado(null);
+              }}>Cancelar</button>
+            </form>
+          )}
         </div>
       </div>
     </section>
