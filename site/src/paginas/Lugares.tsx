@@ -138,9 +138,19 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
+  // Endpoints podem estar fora da primeira página do diretório; injeta os dois
+  // selecionados no canvas para que continuem desenháveis sem depender do filtro.
+  for (const id of [caminhoOrigemId, caminhoDestinoId]) {
+    const endpoint = lugaresPorEndpoint.get(id);
+    if (endpoint && endpoint.posX != null && endpoint.posY != null
+      && mapaDisponivel(endpoint.mapaFileId) === mapaArquivoId
+      && !marcadores.some((l) => l.id === endpoint.id)) {
+      marcadores.push(endpoint);
+    }
+  }
 
-  const origemCaminho = (lugares ?? []).find((l) => l.id === caminhoOrigemId) ?? null;
-  const destinoCaminho = (lugares ?? []).find((l) => l.id === caminhoDestinoId) ?? null;
+  const origemCaminho = lugaresPorEndpoint.get(caminhoOrigemId) ?? null;
+  const destinoCaminho = lugaresPorEndpoint.get(caminhoDestinoId) ?? null;
   const podeDesenharCaminho = !!mapaArquivoId && !!origemCaminho && !!destinoCaminho
     && origemCaminho.id !== destinoCaminho.id
     && origemCaminho.mapaFileId === mapaArquivoId && destinoCaminho.mapaFileId === mapaArquivoId
