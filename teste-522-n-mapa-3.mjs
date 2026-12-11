@@ -166,6 +166,15 @@ try {
   t("B-10 detalhe de lugar projeta mapa selecionado ao destinatário",
     r.status === 200 && r.json?.lugar?.mapaFileId === mapaSelecionadoId, JSON.stringify(r.json?.lugar));
 
+  r = await R(M, "POST", `/caminhos/${idMapaSelecionado}/arquivar`, {});
+  t("B-11 arquiva a aresta-fixture para não interferir nos testes de deslocamento",
+    r.status === 200 && r.json?.caminho?.arquivado === true, JSON.stringify(r.json));
+
+  // Revogar o mapa não pode tornar o backup/restauro da rota irrestaurável.
+  const dbMapaPrivado = abrirDb(BANCO);
+  dbMapaPrivado.prepare("update files set visibility='mestre', recipients=NULL where id=?").run(mapaSelecionadoId);
+  dbMapaPrivado.close();
+
   sec("C. busca e gate de deslocamento");
   r = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, { toPlaceId: C, modo: "caminhada" });
   t("C-1 deslocamento usa caminho A→B→C", r.status === 201, JSON.stringify(r.json));
@@ -310,6 +319,37 @@ try {
       && JSON.stringify(idsRotasLegado) === JSON.stringify(idsRotasExportadas),
     JSON.stringify({ status: importado.status, idsRotasLegado, idsRotasExportadas, body: importado.json }));
 
+  // Restauração de snapshot anterior a uma rota: pedidos ativos que dependem
+  // dela são interrompidos atomicamente, e não ficam pendentes para falhar depois.
+  r = await R(M, "POST", "/caminhos", {
+    origemPlaceId: E, destinoPlaceId: A, tipo: "rua",
+    sentido: "origem_para_destino", acesso: "livre", visibilidade: "publica",
+  });
+  const idRotaPosterior = r.json?.caminho?.id;
+  t("F-4a cria uma rota posterior ao snapshot", r.status === 201 && !!idRotaPosterior, JSON.stringify(r.json));
+  const pedidoPosterior = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, {
+    toPlaceId: A, modo: "caminhada",
+  });
+  const pedidoPosteriorId = pedidoPosterior.json?.deslocamento?.id;
+  t("F-4b cria pedido ativo dependente da rota posterior",
+    pedidoPosterior.status === 201 && !!pedidoPosteriorId, JSON.stringify(pedidoPosterior.json));
+
+  const snapshotAnterior = structuredClone(exportado.json);
+  snapshotAnterior.estado.worldRoutes = (snapshotAnterior.estado.worldRoutes ?? [])
+    .filter(x => x.id !== idRotaPosterior);
+  importado = await importarSubstituindo(snapshotAnterior);
+  const pedidoDepoisRestore = await R(M, "GET", `/deslocamentos/${pedidoPosteriorId}`);
+  dbRotas = abrirDb(BANCO);
+  const rotaPosteriorDepoisRestore = dbRotas.prepare(
+    "select id from world_routes where campaign_id=? and id=?",
+  ).get(cid, idRotaPosterior);
+  dbRotas.close();
+  t("F-4c restore remove rota posterior e interrompe o pedido incompatível",
+    importado.status === 200 && !rotaPosteriorDepoisRestore
+      && pedidoDepoisRestore.json?.deslocamento?.status === "interrompido"
+      && String(pedidoDepoisRestore.json?.deslocamento?.motivo ?? "").includes("restauração"),
+    JSON.stringify({ status: importado.status, rotaPosteriorDepoisRestore, pedido: pedidoDepoisRestore.json }));
+
   const cidNovo = crypto.randomUUID();
   const lugarNovoA = crypto.randomUUID(), lugarNovoB = crypto.randomUUID(), rotaNova = crypto.randomUUID();
   const dataPacote = new Date(agora).toISOString();
@@ -352,12 +392,30 @@ try {
     "select count(*) as total from world_places where campaign_id=?",
   ).get(cidNovo)?.total;
   dbRotas.close();
-  t("F-4 importação como nova campanha recria lugares e grafo físico",
+  t("F-5 importação como nova campanha recria lugares e grafo físico",
     importado.status === 201 && rotaNovaGravada?.id === rotaNova
       && rotaNovaGravada?.origem_place_id === lugarNovoA
       && rotaNovaGravada?.destino_place_id === lugarNovoB
       && lugaresNovosGravados === 2,
     JSON.stringify({ status: importado.status, rotaNovaGravada, lugaresNovosGravados, body: importado.json }));
+
+  const cidMalformado = crypto.randomUUID();
+  const pacoteRotasMalformadas = structuredClone(pacoteNovaCampanha);
+  pacoteRotasMalformadas.campanhaId = cidMalformado;
+  pacoteRotasMalformadas.estado.worldPlaces = pacoteRotasMalformadas.estado.worldPlaces
+    .map(x => ({ ...x, campaignId: cidMalformado }));
+  pacoteRotasMalformadas.estado.worldRoutes = { rotas: [] };
+  const respostaMalformada = await req(BASE, "POST", "/campaigns/importar", {
+    cookie: M, body: { pacote: pacoteRotasMalformadas, modo: "nova" },
+  });
+  const dbMalformado = abrirDb(BANCO);
+  const campanhaMalformadaCriada = dbMalformado.prepare(
+    "select id from campaigns where id=?",
+  ).get(cidMalformado);
+  dbMalformado.close();
+  t("F-6 coleção worldRoutes malformada recebe 400 sem criar campanha",
+    respostaMalformada.status === 400 && !campanhaMalformadaCriada,
+    JSON.stringify({ status: respostaMalformada.status, body: respostaMalformada.json, campanhaMalformadaCriada }));
 
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
 } finally {

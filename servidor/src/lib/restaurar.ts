@@ -23,6 +23,8 @@ import {
   combatEncounters, deathOccurrences, worldRoutes,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { registrarEventoCivil } from "./civil-organs.js";
+import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
@@ -1367,7 +1369,30 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.error(`restore: characters.residence_property_id órfão — ${orfaosMoradia.length} personagem(ns) apontam para properties ausente (campanha ${campaignId})`);
     throw new Error("restore: residence_property_id órfão — restauração abortada");
   }
-  inserir(tx, travelRequests, travelOk);
+  // Um restore pode remover/arquivar uma aresta que sustentava um pedido
+  // ativo criado depois do snapshot. Não deixe o pedido pendente até falhar
+  // na conclusão: interrompa-o nesta mesma transação e registre o motivo.
+  const travelConciliados = travelOk.map((tr) => {
+    if (!["pendente", "autorizado", "em_andamento"].includes(tr.status)) return tr;
+    const dados = tr.data && typeof tr.data === "object" && !Array.isArray(tr.data)
+      ? tr.data as Record<string, unknown> : {};
+    const snapshot = dados.caminhoFisico;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return tr;
+    const visaoMestre = (snapshot as { visaoMestre?: unknown }).visaoMestre === true;
+    const caminhoValido = caminhoAprovadoValidoNaTx(
+      tx, campaignId, tr.fromPlaceId, tr.toPlaceId,
+      snapshot as { placeIds?: unknown; routeIds?: unknown }, visaoMestre,
+    );
+    if (caminhoValido) return tr;
+    const motivo = "Trajeto físico interrompido porque as conexões mudaram durante a restauração";
+    registrarEventoCivil(tx, {
+      campaignId, atorId: null, characterId: tr.characterId,
+      acao: "deslocamento.interromper", entidade: "travel_request", entidadeId: tr.id,
+      antes: { status: tr.status }, depois: { status: "interrompido", motivo },
+    });
+    return { ...tr, status: "interrompido", motivo, updatedAt: new Date() };
+  });
+  inserir(tx, travelRequests, travelConciliados);
 
   // F5b-A: avaliações depois dos membros (FK member_id), antes dos
   // eventos — organId/memberId já validados; usuário/personagem
@@ -1604,10 +1629,9 @@ export function validarWorldRoutesPacote(
       }
       const arquivo = arquivosPorId.get(r.mapaFileId);
       if (!arquivo) return "Pacote cartográfico referencia mapa ausente ou de outra campanha";
-      if (r.visibilidade === "publica"
-          && !(arquivo.status === "aprovado" && ["publica", "selecionada"].includes(String(arquivo.visibility)))) {
-        return "Pacote cartográfico referencia mapa não público";
-      }
+      // A visibilidade do arquivo pode ser revogada depois da criação da rota.
+      // Isso não invalida a referência histórica nem pode tornar backups
+      // irrestauráveis; o NAV continua aplicando o gate de leitura do mapa.
     }
   }
   return null;

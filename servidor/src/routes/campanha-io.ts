@@ -89,7 +89,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     estado.moneyTransactions, estado.shops, estado.shopManagers, estado.shopOffers,
     estado.shopOrders, estado.sessions, estado.chatMessages, estado.rolls,
     estado.tests, estado.notes, estado.files, estado.folders,
-    estado.combatEncounters ?? [], estado.deathOccurrences, estado.worldRoutes ?? [],
+    estado.combatEncounters ?? [], estado.deathOccurrences,
   ];
   const colecoesCoerentes = colecoes.every((rows) =>
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
