@@ -27,7 +27,7 @@ const t = (name, ok, detail = "") => {
 };
 const ROOT = process.cwd();
 const SCRIPTS_NECESSARIOS = [
-  "adotar-legado.mjs", "estado-externo.mjs", "boot-lock.mjs",
+  "adotar-legado.mjs", "estado-externo.mjs", "boot-lock.mjs", "carregar-env.mjs",
   "autorizar-bootstrap.mjs", "avaliar-boot.mjs",
   "protocolo-auto-update.json",
 ];

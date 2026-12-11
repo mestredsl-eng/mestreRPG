@@ -30,7 +30,7 @@ const TEMP = mkdtempSync(join(ROOT, ".tmp-bat-adocao-"));
 const MIGRATIONS = join(ROOT, "servidor", "migrations");
 const ULTIMO_IDX_108 = 33;
 const SCRIPTS = [
-  "boot-lock.mjs", "estado-externo.mjs", "autorizar-bootstrap.mjs",
+  "boot-lock.mjs", "carregar-env.mjs", "estado-externo.mjs", "autorizar-bootstrap.mjs",
   "avaliar-boot.mjs", "adotar-legado.mjs", "protocolo-auto-update.json",
 ];
 

@@ -678,7 +678,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     throw new Error("restore: domínio civil inconsistente — restauração abortada");
   }
   const terrIds = new Set(d.territories.map((t) => t.id));
-  const placeIds = new Set(d.worldPlaces.map((p) => p.id));
+  const placeIds = new Set(d.worldPlaces?.map((p) => p.id) ?? []);
   const organIds = new Set(d.publicOrgans.map((o) => o.id));
   const charIds = new Set(d.characterIds);
   const memIds = new Set(d.membershipIds);
@@ -691,7 +691,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
     // por construção; divergência é corrupção → aborta.
     if (t.parentId && !terrIds.has(t.parentId)) falha("territories.parent_id", t.parentId);
   }
-  for (const p of d.worldPlaces) {
+  for (const p of d.worldPlaces ?? []) {
     if (p.campaignId !== campaignId) falha("world_places.campaign_id", p.campaignId);
     if (p.territoryId && !terrIds.has(p.territoryId)) falha("world_places.territory_id", p.territoryId);
     // parent_id é ref fraca (ciclo na tx) — divergência de campanha é
@@ -872,8 +872,46 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   }
 }
 
-function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado) {
-  const vazio = !d.territories.length && !d.worldPlaces.length && !d.travelRequests.length &&
+// O estado existente preserva as arestas civis; o pacote só substitui
+// os dados cartográficos dos lugares já existentes.
+export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly WorldPlaceRow[] = [],
+  preservados: readonly WorldPlaceRow[] = [], territorioIds = new Set<string>(), orgaoIds = new Set<string>()) {
+  const porId = new Map(preservados.map((p) => [p.id, p]));
+  if (!pacote.length && !porId.size) return new Set<string>();
+  const ids = new Set([...porId.keys(), ...pacote.map((p) => p.id)]);
+  const idsArquivos = new Set(tx.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId)).all().map((f) => f.id));
+  const idsLojas = new Set(tx.select({ id: shops.id }).from(shops).where(eq(shops.campaignId, campaignId)).all().map((l) => l.id));
+  for (const p of pacote) {
+    const atual = porId.get(p.id);
+    const mapaFileId = p.mapaFileId && idsArquivos.has(p.mapaFileId) ? p.mapaFileId : null;
+    porId.set(p.id, atual ? { ...atual, posX: p.posX, posY: p.posY, mapaFileId } : {
+      ...p, campaignId, mapaFileId,
+      parentId: p.parentId && ids.has(p.parentId) ? p.parentId : null,
+      organId: p.organId && orgaoIds.has(p.organId) ? p.organId : null,
+      shopId: p.shopId && idsLojas.has(p.shopId) ? p.shopId : null,
+    });
+  }
+  // Campanhas novas não incluem territórios; no restauro, só usamos
+  // territórios da campanha que já foram reinseridos.
+  const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
+  let placesTypeOrfaos = 0;
+  inserir(tx, worldPlaces, [...porId.values()].map((p) => {
+    const tipoOrfao = p.placeTypeId != null && !placeTypeIds.has(p.placeTypeId);
+    if (tipoOrfao) placesTypeOrfaos++;
+    return {
+      ...p,
+      territoryId: p.territoryId && territorioIds.has(p.territoryId) ? p.territoryId : null,
+      placeTypeId: tipoOrfao ? null : p.placeTypeId,
+    };
+  }));
+  if (placesTypeOrfaos) {
+    console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
+  }
+  return ids;
+}
+
+function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"]) {
+  const vazio = !pacotesLugares?.length && !d.territories.length && !d.worldPlaces?.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
@@ -924,26 +962,8 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   }
   const terrIds = new Set(terrOk.keys());
 
-  // NAV: lugares após territórios (territory_id FK set-null se o
-  // território não veio); parent_id é ref fraca — preservado como
-  // está (hierarquia histórica, ciclo já validado na escrita).
-  // A1 (#286): place_type_id é FK real p/ catálogo GLOBAL place_types —
-  // órfão (dado corrompido) vira NULL com warn, mesmo padrão dos demais.
-  const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
-  let placesTypeOrfaos = 0;
-  const placesOk = d.worldPlaces.map((p) => {
-    let row = p.territoryId && !terrIds.has(p.territoryId) ? { ...p, territoryId: null } : p;
-    if (row.placeTypeId != null && !placeTypeIds.has(row.placeTypeId)) {
-      row = { ...row, placeTypeId: null };
-      placesTypeOrfaos++;
-    }
-    return row;
-  });
-  if (placesTypeOrfaos) {
-    console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
-  }
-  inserir(tx, worldPlaces, placesOk);
-  const placeIdsOk = new Set(placesOk.map((p) => p.id));
+  const placeIdsOk = inserirLugares(tx, campaignId, pacotesLugares, d.worldPlaces, terrIds,
+    new Set(d.publicOrgans.map((o) => o.id)));
 
   // P2 0073 (contrato 7333843506 §4/T7): properties após world_places —
   // characters/companies já inseridas por inserirEstado; occupant
@@ -1420,6 +1440,71 @@ function eventoLetalHp(d: Record<string, unknown>): { em: string; causa: string 
   return null;
 }
 
+/**
+ * Insere os lugares exportados ao criar uma campanha nova.
+ * A restauração de uma campanha existente usa restaurarDominioCivil, que
+ * também preserva territórios e os demais dados civis fora do pacote.
+ */
+/** Valida os lugares do pacote antes de qualquer efeito colateral da importação. */
+export function validarWorldPlacesPacote(rows: unknown, campaignId: string): string | null {
+  if (rows === undefined) return null; // compatibilidade com pacotes antigos
+  if (!Array.isArray(rows)) return "Pacote cartográfico inválido: coleção de lugares malformada";
+  const pais = new Map<string, string | null>();
+  for (const item of rows) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return "Pacote cartográfico inválido: lugar malformado";
+    }
+    const p = item as Record<string, unknown>;
+    if (typeof p.id !== "string" || !p.id.trim() || pais.has(p.id)) {
+      return "Pacote cartográfico contém IDs de lugares duplicados ou vazios";
+    }
+    pais.set(p.id, typeof p.parentId === "string" ? p.parentId : null);
+    if (p.campaignId !== campaignId) return "Pacote cartográfico contém lugar de outra campanha";
+    if (typeof p.nome !== "string" || !p.nome.trim() || typeof p.tipo !== "string" || !p.tipo.trim()) {
+      return "Pacote cartográfico contém lugar sem nome ou tipo";
+    }
+    const x = p.posX ?? null;
+    const y = p.posY ?? null;
+    if ((x === null) !== (y === null) ||
+      (x !== null && (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > 1)) ||
+      (y !== null && (typeof y !== "number" || !Number.isFinite(y) || y < 0 || y > 1))) {
+      return "Pacote cartográfico contém coordenadas inválidas";
+    }
+    if (typeof p.acesso !== "string" || !["livre", "condicionado", "restrito"].includes(p.acesso)) {
+      return "Pacote cartográfico contém regra de acesso inválida";
+    }
+    if (p.acesso === "condicionado" && !(typeof p.acessoRegra === "string" && p.acessoRegra.trim())) {
+      return "Lugar com acesso condicionado precisa informar a regra de acesso";
+    }
+    if (p.acesso !== "condicionado" && typeof p.acessoRegra === "string" && p.acessoRegra.trim()) {
+      return "Lugar tem regra incompatível com o tipo de acesso";
+    }
+  }
+  // O limite de oito ancestrais é o mesmo da criação/edição de lugares.
+  for (const id of pais.keys()) {
+    let pai = pais.get(id);
+    let profundidade = 0;
+    const vistos = new Set([id]);
+    while (pai && pais.has(pai)) {
+      if (vistos.has(pai)) return "Pacote cartográfico contém ciclo na hierarquia de lugares";
+      vistos.add(pai);
+      if (++profundidade > 8) return "Pacote cartográfico excede a profundidade da hierarquia de lugares";
+      pai = pais.get(pai);
+    }
+  }
+  return null;
+}
+
+export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: WorldPlaceRow[] | undefined): void {
+  if (!rows?.length) return;
+  const erro = validarWorldPlacesPacote(rows, campaignId);
+  if (erro) throw new Error(erro);
+  const existentes = tx.select({ id: worldPlaces.id }).from(worldPlaces)
+    .where(inArray(worldPlaces.id, rows.map((p) => p.id))).all();
+  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de lugares já existentes");
+  inserirLugares(tx, campaignId, rows);
+}
+
 export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);
@@ -1789,7 +1874,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Domínio civil/órgãos preservado: recriado após o Internet —
     // characters/memberships do pacote já estão no lugar para resolver
     // civil_records/org_members; FKs opcionais ausentes viram NULL.
-    restaurarDominioCivil(tx, campaignId, dominioCivil);
+    restaurarDominioCivil(tx, campaignId, dominioCivil, dados.worldPlaces);
     // Publicações Internet por último do domínio: órgãos emissores
     // (#411) já existem — FK orgao_emissor_id resolve de verdade.
     restaurarPublicacoesInternet(tx, campaignId, dominioInternet);
