@@ -231,6 +231,8 @@ jobs:
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
+      - name: Homologação de privacidade da atividade NPC nas fichas
+        run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
         run: node teste-522-n-vivo-1.mjs
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
