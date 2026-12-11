@@ -631,17 +631,18 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         payloadHash,
         createdAt: agora, updatedAt: agora,
       }).run();
-      registrarEventoCivil(tx, {
-        campaignId: cid, atorId: req.usuario!.id,
-        acao: "nav.caminho_criar", entidade: "world_route", entidadeId: id,
-        depois: {
-          origemPlaceId: b.origemPlaceId, destinoPlaceId: b.destinoPlaceId,
-          tipo: b.tipo, sentido: b.sentido, acesso: b.acesso, visibilidade: b.visibilidade,
-        },
-      });
       return { replay: false, caminho: tx.select().from(worldRoutes).where(eq(worldRoutes.id, id)).get()! };
     });
     if ("conflito" in resultado) return erro(res, 409, "requestId_conflito");
+    if (!resultado.replay) {
+      await audit(req, "nav.caminho_criar", {
+        id: resultado.caminho.id,
+        origemPlaceId: resultado.caminho.origemPlaceId,
+        destinoPlaceId: resultado.caminho.destinoPlaceId,
+        tipo: resultado.caminho.tipo,
+        sentido: resultado.caminho.sentido,
+      }, { campaignId: cid });
+    }
     res.status(resultado.replay ? 200 : 201).json({
       caminho: caminhoMestre(resultado.caminho),
       ...(resultado.replay ? { replay: true } : {}),
@@ -681,13 +682,12 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
   db.transaction((tx) => {
     tx.update(worldRoutes).set({ ...novo, updatedAt: new Date() })
       .where(and(eq(worldRoutes.id, atual.id), eq(worldRoutes.campaignId, cid))).run();
-    registrarEventoCivil(tx, {
-      campaignId: cid, atorId: req.usuario!.id,
-      acao: "nav.caminho_alterar", entidade: "world_route", entidadeId: atual.id,
-      antes: { origemPlaceId: atual.origemPlaceId, destinoPlaceId: atual.destinoPlaceId, arquivado: false },
-      depois: { origemPlaceId: novo.origemPlaceId, destinoPlaceId: novo.destinoPlaceId, tipo: novo.tipo, sentido: novo.sentido },
-    });
   });
+  await audit(req, "nav.caminho_alterar", {
+    id: atual.id,
+    antes: { origemPlaceId: atual.origemPlaceId, destinoPlaceId: atual.destinoPlaceId },
+    depois: { origemPlaceId: novo.origemPlaceId, destinoPlaceId: novo.destinoPlaceId },
+  }, { campaignId: cid });
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
   res.json({ caminho: caminhoMestre(caminho!) });
 });
@@ -702,12 +702,8 @@ navRouter.post("/caminhos/:id/arquivar", requirePapel("mestre"), async (req, res
     db.transaction((tx) => {
       tx.update(worldRoutes).set({ arquivado: true, updatedAt: new Date() })
         .where(and(eq(worldRoutes.id, atual.id), eq(worldRoutes.campaignId, cid))).run();
-      registrarEventoCivil(tx, {
-        campaignId: cid, atorId: req.usuario!.id,
-        acao: "nav.caminho_arquivar", entidade: "world_route", entidadeId: atual.id,
-        antes: { arquivado: false }, depois: { arquivado: true },
-      });
     });
+    await audit(req, "nav.caminho_arquivar", { id: atual.id }, { campaignId: cid });
   }
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
   res.json({ caminho: caminhoMestre(caminho!) });
