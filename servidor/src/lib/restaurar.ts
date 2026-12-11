@@ -1500,6 +1500,9 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, sheetTemplates, dados.sheetTemplates);
   inserir(tx, sheetVersions, dados.sheetVersions);
   inserir(tx, characters, dados.characters);
+  // Editor cartográfico (#550): worldPlaces após characters (campaignId já
+  // definido); coordenadas exportadas são reaplicadas, não as do banco atual.
+  inserir(tx, worldPlaces, dados.worldPlaces ?? []);
   // v1.1.4 contadores de mortes: ocorrências viajam no pacote —
   // saneadas (estado/categoria válidos) e inseridas após characters
   // (refs de vítima/atribuídos são fracas — sem FK).
