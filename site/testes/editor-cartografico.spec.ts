@@ -102,7 +102,8 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   await login(page, MESTRE_USERNAME);
 
   // 2. Criar lugar sem coordenadas via API (campanha já existe no global-setup)
-  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Taverna sem posição");
+  const nomeLugar = `Taverna sem posição ${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
 
   // 3. Abrir campanha pela UI e ativar a aba Lugares
   await abrirCampanhaPelaUI(page);
@@ -112,7 +113,7 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // 4. O mestre vê o botão de abrir o editor cartográfico
   await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
   await page.click('button:has-text("Editor do mapa")');
-  const pendente = page.locator(".pendente-item").filter({ hasText: "Taverna sem posição" });
+  const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
   await expect(pendente).toHaveCount(1);
   await pendente.click();
   await expect(pendente).toHaveAttribute("aria-pressed", "true");
@@ -124,22 +125,23 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // A posição precisa persistir na API, não apenas aparecer otimisticamente na tela.
   await expect.poll(async () => {
     const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
-    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
+    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
     return lugar?.posX ?? null;
   }, { timeout: 15000 }).toBeGreaterThan(0);
   const listaFinal = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
-  const lugarFinal = (Array.isArray(listaFinal) ? listaFinal : listaFinal.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
+  const lugarFinal = (Array.isArray(listaFinal) ? listaFinal : listaFinal.lugares ?? []).find((l: any) => l.id === lugarId);
+  expect(lugarFinal).toBeTruthy();
   expect(lugarFinal.posY).toBeGreaterThan(0);
 
   // Remover a posição deve preservar o lugar e devolvê-lo à lista de pendentes.
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Remover posição de Taverna sem posição" }).click();
+  await page.getByRole("button", { name: `Remover posição de ${nomeLugar}` }).click();
   await expect.poll(async () => {
     const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`);
     const dados = await resposta.json();
-    const lugar = (Array.isArray(dados) ? dados : dados.lugares ?? []).find((l: any) => l.nome === "Taverna sem posição");
-    return lugar?.posX ?? null;
-  }, { timeout: 15000 }).toBeNull();
+    const lugar = (Array.isArray(dados) ? dados : dados.lugares ?? []).find((l: any) => l.id === lugarId);
+    return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
+  }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
 
 test("jogador membro não recebe controles administrativos do editor", async ({ page }) => {
@@ -161,7 +163,8 @@ test("comportamento em tela móvel", async ({ page }, testInfo) => {
   if (testInfo.project.name !== "mobile-chrome") return;
 
   await login(page, MESTRE_USERNAME);
-  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, "Lugar mobile");
+  const nomeLugar = `Lugar mobile ${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
 
   await abrirCampanhaPelaUI(page);
   await page.click('button:has-text("Lugares")');
@@ -170,7 +173,7 @@ test("comportamento em tela móvel", async ({ page }, testInfo) => {
   // O editor deve abrir e permitir selecionar um lugar pendente por toque.
   await page.click('button:has-text("Editor do mapa")');
   await page.waitForSelector('.editor-cartografico', { timeout: 5000 });
-  const pendente = page.locator(".pendente-item").filter({ hasText: "Lugar mobile" });
+  const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
   await expect(pendente).toHaveCount(1);
   await pendente.tap();
   await expect(pendente).toHaveAttribute("aria-pressed", "true");
@@ -181,7 +184,7 @@ test("comportamento em tela móvel", async ({ page }, testInfo) => {
   await mapa.tap({ position: { x: 120, y: 150 } });
   await expect.poll(async () => {
     const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
-    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.nome === "Lugar mobile");
+    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
     return lugar?.posX ?? null;
   }, { timeout: 15000 }).toBeGreaterThan(0);
 });
