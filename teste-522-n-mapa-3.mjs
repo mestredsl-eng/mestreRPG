@@ -99,6 +99,42 @@ try {
   const idBC = r.json?.caminho?.id;
   t("A-3 cria segunda aresta B↔C", r.status === 201 && !!idBC, JSON.stringify(r.json));
 
+  // Mais de 500 arestas ativas não podem desaparecer do editor nem da projeção.
+  const fixturePaginationIds = Array.from({ length: 501 }, () => crypto.randomUUID());
+  const dbPaginacao = abrirDb(BANCO);
+  const inserirPaginacao = dbPaginacao.prepare(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,acesso_regra,visibilidade,mapa_file_id,geometria,arquivado,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  const inserirLotePaginacao = dbPaginacao.transaction(() => {
+    for (const id of fixturePaginationIds) inserirPaginacao.run(
+      id, cid, A, B, "fixture_paginacao", "bidirecional", "livre", null, "publica",
+      null, "[]", 0, null, null, agora, agora,
+    );
+  });
+  inserirLotePaginacao();
+  dbPaginacao.close();
+  r = await R(M, "GET", "/caminhos");
+  const paginaMestre1 = r.json?.caminhos ?? [];
+  const cursorMestre = r.json?.nextCursor;
+  r = await R(M, "GET", `/caminhos?cursor=${encodeURIComponent(cursorMestre ?? "")}`);
+  const idsPaginadosMestre = new Set([...paginaMestre1, ...(r.json?.caminhos ?? [])].map((x) => x.id));
+  t("A-3a Mestre pagina além de 500 caminhos sem perder registros",
+    paginaMestre1.length === 500 && !!cursorMestre && r.status === 200
+      && fixturePaginationIds.every((id) => idsPaginadosMestre.has(id)),
+    `p1=${paginaMestre1.length},p2=${r.json?.caminhos?.length},cursor=${!!cursorMestre}`);
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
+  const paginaJogador1 = r.json?.caminhos ?? [];
+  const cursorJogador = r.json?.nextCursor;
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}&cursor=${encodeURIComponent(cursorJogador ?? "")}`);
+  const idsPaginadosJogador = new Set([...paginaJogador1, ...(r.json?.caminhos ?? [])].map((x) => x.id));
+  t("A-3b projeção do jogador pagina além de 500 caminhos",
+    paginaJogador1.length === 500 && !!cursorJogador && r.status === 200
+      && fixturePaginationIds.every((id) => idsPaginadosJogador.has(id)),
+    `p1=${paginaJogador1.length},p2=${r.json?.caminhos?.length},cursor=${!!cursorJogador}`);
+  const dbLimparPaginacao = abrirDb(BANCO);
+  dbLimparPaginacao.prepare("update world_routes set arquivado=1 where campaign_id=? and tipo='fixture_paginacao'").run(cid);
+  dbLimparPaginacao.close();
+
   r = await R(M, "POST", "/caminhos", {
     origemPlaceId: A, destinoPlaceId: C, tipo: "passagem",
     sentido: "bidirecional", acesso: "livre", visibilidade: "mestre", geometria: [],

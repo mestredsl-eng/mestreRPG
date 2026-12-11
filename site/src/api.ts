@@ -792,9 +792,27 @@ export const api = {
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
   // ---- Caminhos físicos explícitos (N-MAPA-3) ----
-  caminhos: (cid: string, personagem?: string) => {
-    const qs = personagem ? `?personagem=${encodeURIComponent(personagem)}` : "";
-    return requisicao<{ caminhos: CaminhoCampanha[]; visao: "mestre" | "habitante" }>(`/campaigns/${cid}/caminhos${qs}`);
+  caminhos: async (cid: string, personagem?: string) => {
+    const caminhos: CaminhoCampanha[] = [];
+    let cursor: string | null = null;
+    let visao: "mestre" | "habitante" | null = null;
+    do {
+      const qs = new URLSearchParams();
+      if (personagem) qs.set("personagem", personagem);
+      if (cursor) qs.set("cursor", cursor);
+      const sufixo = qs.size ? `?${qs.toString()}` : "";
+      const pagina = await requisicao<{
+        caminhos: CaminhoCampanha[];
+        visao: "mestre" | "habitante";
+        nextCursor?: string | null;
+      }>(`/campaigns/${cid}/caminhos${sufixo}`);
+      caminhos.push(...pagina.caminhos);
+      visao = pagina.visao;
+      const proximo = pagina.nextCursor ?? null;
+      if (proximo && proximo === cursor) throw new Error("Paginação de caminhos não avançou o cursor.");
+      cursor = proximo;
+    } while (cursor);
+    return { caminhos, visao: visao ?? (personagem ? "habitante" : "mestre") };
   },
   caminhoCriar: (cid: string, dados: CaminhoInput) =>
     requisicao<{ caminho: CaminhoCampanha; replay?: boolean }>(`/campaigns/${cid}/caminhos`, { method: "POST", body: JSON.stringify(dados) }),

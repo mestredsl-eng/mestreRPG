@@ -542,12 +542,28 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   const mestre = isMestre(req);
   const incluirArquivados = mestre && req.query.incluirArquivados === "true";
 
+  const cursorValido = req.query.cursor === undefined
+    ? undefined
+    : typeof req.query.cursor === "string" && req.query.cursor.length <= 120
+      ? req.query.cursor
+      : null;
+  if (cursorValido === null) return erro(res, 400, "cursor_invalido");
+  const cursor = cursorValido || undefined;
+  const limite = 500;
+
   if (mestre) {
-    const rows = await db.select().from(worldRoutes).where(and(
+    const pagina = await db.select().from(worldRoutes).where(and(
       eq(worldRoutes.campaignId, cid),
       ...(incluirArquivados ? [] : [eq(worldRoutes.arquivado, false)]),
-    )).orderBy(asc(worldRoutes.id)).limit(500).all();
-    return res.json({ caminhos: rows.map(caminhoMestre), visao: "mestre" });
+      ...(cursor ? [gt(worldRoutes.id, cursor)] : []),
+    )).orderBy(asc(worldRoutes.id)).limit(limite + 1).all();
+    const temMais = pagina.length > limite;
+    const rows = pagina.slice(0, limite);
+    return res.json({
+      caminhos: rows.map(caminhoMestre),
+      visao: "mestre",
+      nextCursor: temMais ? rows[rows.length - 1]?.id ?? null : null,
+    });
   }
 
   const characterId = typeof req.query.personagem === "string" ? req.query.personagem : "";
@@ -567,22 +583,29 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   }));
   if (!projecao) return erro(res, 404, "personagem_inexistente");
   const alcance = [...new Set(projecao.alcance)];
-  if (alcance.length === 0) return res.json({ caminhos: [], visao: "habitante" });
+  if (alcance.length === 0) return res.json({ caminhos: [], visao: "habitante", nextCursor: null });
 
-  const rows = await db.select().from(worldRoutes).where(and(
+  // O cursor avança sobre as linhas consultadas, antes do filtro de ACL do mapa,
+  // para que uma página composta por arquivos não destinatários não bloqueie
+  // o acesso às páginas seguintes.
+  const pagina = await db.select().from(worldRoutes).where(and(
     eq(worldRoutes.campaignId, cid),
     eq(worldRoutes.arquivado, false),
     eq(worldRoutes.acesso, "livre"),
     eq(worldRoutes.visibilidade, "publica"),
     inArray(worldRoutes.origemPlaceId, alcance),
     inArray(worldRoutes.destinoPlaceId, alcance),
-  )).orderBy(asc(worldRoutes.id)).limit(500).all();
+    ...(cursor ? [gt(worldRoutes.id, cursor)] : []),
+  )).orderBy(asc(worldRoutes.id)).limit(limite + 1).all();
+  const temMais = pagina.length > limite;
+  const rows = pagina.slice(0, limite);
   const arquivos = await arquivosPorId(rows.map((r) => r.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const visiveis = rows.filter((r) => !r.mapaFileId || mapaVisivel(arquivos.get(r.mapaFileId), false, membershipIdsMapa));
   res.json({
     caminhos: visiveis.map((r) => caminhoPublico(r, !!r.mapaFileId && mapaVisivel(arquivos.get(r.mapaFileId), false, membershipIdsMapa))),
     visao: "habitante",
+    nextCursor: temMais ? rows[rows.length - 1]?.id ?? null : null,
   });
 });
 
