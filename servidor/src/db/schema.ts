@@ -1843,6 +1843,35 @@ export const worldPlaces = sqliteTable("world_places", {
   index("world_places_place_type_idx").on(t.placeTypeId),
 ]);
 
+// Grafo físico N-MAPA-3 (#522): arestas explícitas entre lugares.
+ // Geometria é apresentação (nunca conectividade); transit_routes segue
+ // separado para transporte público programado (C-T2). Refs de endpoints
+ // e arquivo são fracas e validadas na camada de aplicação/mesma campanha.
+export const worldRoutes = sqliteTable("world_routes", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  origemPlaceId: text("origem_place_id").notNull(),
+  destinoPlaceId: text("destino_place_id").notNull(),
+  tipo: text("tipo").notNull(), // rua|calcada|trilha|ponte|tunel|escada|passagem|outro
+  sentido: text("sentido").notNull().default("bidirecional"), // bidirecional|origem_para_destino|destino_para_origem
+  acesso: text("acesso").notNull().default("livre"), // livre|condicionado|restrito
+  acessoRegra: text("acesso_regra"),
+  visibilidade: text("visibilidade").notNull().default("publica"), // publica|mestre
+  mapaFileId: text("mapa_file_id"), // ref fraca → files.id
+  geometria: text("geometria", { mode: "json" }).notNull().default([]), // pontos normalizados {x,y}; só renderização
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("world_routes_campaign_archive_idx").on(t.campaignId, t.arquivado),
+  index("world_routes_origin_active_idx").on(t.campaignId, t.origemPlaceId, t.arquivado),
+  index("world_routes_dest_active_idx").on(t.campaignId, t.destinoPlaceId, t.arquivado),
+  uniqueIndex("world_routes_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+]);
+
 // Deslocamentos físicos (#411): pedido → decisão do mestre → conclusão
 // grava characters.current_place_id na MESMA tx. 1 pedido ativo por
 // personagem (índice parcial). `data` guarda snapshot acessoDestino,
