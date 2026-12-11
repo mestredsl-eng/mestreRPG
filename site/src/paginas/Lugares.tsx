@@ -89,6 +89,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [caminhoRegra, setCaminhoRegra] = useState("");
   const [caminhoVisibilidade, setCaminhoVisibilidade] = useState<"publica" | "mestre">("publica");
   const [pontosIntermediarios, setPontosIntermediarios] = useState<PontoCaminho[]>([]);
+  // Mantém a mesma chave caso o POST seja gravado e a atualização da lista falhe.
+  const caminhoRequestPendente = useRef<{ assinatura: string; requestId: string } | null>(null);
 
 
   const carregar = useCallback(async () => {
@@ -217,6 +219,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const novoCaminho = () => {
+    caminhoRequestPendente.current = null;
     setCaminhoEditandoId(null);
     setCaminhoOrigemId("");
     setCaminhoDestinoId("");
@@ -231,6 +234,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const editarCaminho = (caminho: CaminhoCampanha) => {
+    caminhoRequestPendente.current = null;
+    setMapaEscolhido(caminho.mapaFileId ?? null);
     setCaminhoEditandoId(caminho.id);
     setCaminhoOrigemId(caminho.origemPlaceId);
     setCaminhoDestinoId(caminho.destinoPlaceId);
@@ -245,6 +250,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const cancelarCaminho = () => {
+    caminhoRequestPendente.current = null;
     setCaminhoFormAberto(false);
     setCaminhoEditandoId(null);
     setPontosIntermediarios([]);
@@ -291,13 +297,20 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       if (caminhoEditandoId) {
         await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
       } else {
-        payload.requestId = globalThis.crypto.randomUUID();
+        const assinatura = JSON.stringify(payload);
+        const pendente = caminhoRequestPendente.current;
+        const requestId = pendente?.assinatura === assinatura
+          ? pendente.requestId
+          : globalThis.crypto.randomUUID();
+        caminhoRequestPendente.current = { assinatura, requestId };
+        payload.requestId = requestId;
         await api.caminhoCriar(campaignId, payload);
       }
       const atualizados = await api.caminhos(campaignId);
       setCaminhos(atualizados.caminhos);
       setCaminhoFormAberto(false);
       setCaminhoEditandoId(null);
+      caminhoRequestPendente.current = null;
       setPontosIntermediarios([]);
       setEditorStatus({
         tipo: "ok",
@@ -437,10 +450,14 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
             arrasto.current = null;
             setPrevia(null);
-            setMapaEscolhido(e.target.value || null);
+            const proximoMapa = e.target.value || null;
+            setMapaEscolhido(proximoMapa);
             setPosicaoTeclado(null);
             setMovendoTeclado(null);
-            setPontosIntermediarios([]);
+            const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
+            setPontosIntermediarios(original && proximoMapa === (original.mapaFileId ?? null)
+              ? (original.geometria ?? []).slice(1, -1)
+              : []);
           }}>
             <option value="">Sem imagem</option>
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
