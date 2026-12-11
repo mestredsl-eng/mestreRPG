@@ -59,10 +59,16 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     estado.moneyTransactions, estado.shops, estado.shopManagers, estado.shopOffers,
     estado.shopOrders, estado.sessions, estado.chatMessages, estado.rolls,
     estado.tests, estado.notes, estado.files, estado.folders,
-    estado.combatEncounters ?? [], estado.deathOccurrences, estado.worldPlaces ?? [],
+    estado.combatEncounters ?? [], estado.deathOccurrences,
   ];
-  return colecoes.every((rows) =>
+  const colecoesCoerentes = colecoes.every((rows) =>
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
+  // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
+  // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
+  const lugares = estado.worldPlaces;
+  const lugaresCoerentes = lugares === undefined || (Array.isArray(lugares) && lugares.every((r) =>
+    !!r && typeof r === "object" && !Array.isArray(r) && (r as { campaignId?: string }).campaignId === cid));
+  return colecoesCoerentes && lugaresCoerentes;
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
