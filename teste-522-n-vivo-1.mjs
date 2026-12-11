@@ -215,8 +215,8 @@ try {
 
   exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
     localCasaId, cid, "Residência N-VIVO-2", "residencia", "livre", "{}", 0, agora, agora);
-  exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
-    propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
+  exec(`insert into properties (id,campaign_id,world_place_id,tipo,company_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
+    propriedadeId, cid, localCasaId, "casa", empresaId, "ocupado", agora, agora);
   exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMorador);
 
   const settingsRotinaRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
