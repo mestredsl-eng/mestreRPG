@@ -193,7 +193,10 @@ try {
   const localCasaId = crypto.randomUUID(), propriedadeId = crypto.randomUUID();
   const npcTrabalhador = novoChar("NPC Trabalhador N-VIVO-2", { place: localTrabalhoId });
   const npcLojaFechada = novoChar("NPC Loja Fechada N-VIVO-2", { place: localFechadoId });
+  const npcOutroEmpregador = novoChar("NPC Outro Empregador N-VIVO-2", { place: localTrabalhoId });
+  const npcDesligado = novoChar("NPC Vínculo Encerrado N-VIVO-2", { place: localTrabalhoId });
   const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId });
+  const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: localTrabalhoId });
 
   exec(`insert into companies (id,campaign_id,name,status,data,created_at,updated_at) values (?,?,?,?,?,?,?)`,
     empresaId, cid, "Empresa Ativa N-VIVO-2", "ativo", "{}", agora, agora);
@@ -212,12 +215,21 @@ try {
     localFechadoId, cid, "Local Fechado N-VIVO-2", "comercio", lojaFechadaId, "livre", "{}", 0, agora, agora);
   exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
     crypto.randomUUID(), cid, empresaFechadaId, npcLojaFechada, "Atendente", agora, 0, "ativo", agora, agora);
+  // Empregado de outra empresa dentro do local do primeiro empregador:
+  // a simulação não deve tratar a mera presença no local como seu trabalho.
+  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), cid, empresaFechadaId, npcOutroEmpregador, "Atendente", agora, 0, "ativo", agora, agora);
+  // Vínculo desligado na loja aberta não dá direito à atividade de trabalho.
+  exec(`insert into employments (id,campaign_id,company_id,character_id,cargo,inicio,inicio_mundo_ms,fim_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)`,
+    crypto.randomUUID(), cid, empresaId, npcDesligado, "Atendente", agora, 0, 0, "desligado", agora, agora);
 
   exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
     localCasaId, cid, "Residência N-VIVO-2", "residencia", "livre", "{}", 0, agora, agora);
   exec(`insert into properties (id,campaign_id,world_place_id,tipo,company_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
     propriedadeId, cid, localCasaId, "casa", empresaId, "ocupado", agora, agora);
   exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMorador);
+  // O vínculo de moradia não faz o personagem dormir se ele está em outro lugar.
+  exec(`update characters set residence_property_id=? where id=?`, propriedadeId, npcMoradorFora);
 
   const settingsRotinaRaw = q1(`select settings from campaigns where id=?`, cid)?.settings;
   const settingsRotina = typeof settingsRotinaRaw === "string" ? JSON.parse(settingsRotinaRaw) : (settingsRotinaRaw ?? {});
@@ -239,6 +251,9 @@ try {
   const simTrabalhoNoite = lerSimulacao(npcTrabalhador);
   const simCasaNoite = lerSimulacao(npcMorador);
   const simFechadaNoite = lerSimulacao(npcLojaFechada);
+  const simOutroEmpregador = lerSimulacao(npcOutroEmpregador);
+  const simDesligado = lerSimulacao(npcDesligado);
+  const simMoradorFora = lerSimulacao(npcMoradorFora);
   t("J-2 empregado no próprio estabelecimento aberto executa trabalhar",
     simTrabalhoNoite?.acao === "trabalhar" && simTrabalhoNoite?.motivo === "emprego_ativo_em_estabelecimento_aberto",
     JSON.stringify(simTrabalhoNoite));
@@ -248,6 +263,15 @@ try {
   t("J-4 emprego em loja fechada não gera ação trabalhar",
     simFechadaNoite?.acao === "ocioso" && simFechadaNoite?.motivo === "sem_rotina_local_elegivel",
     JSON.stringify(simFechadaNoite));
+  t("J-4a empregado de outra empresa não trabalha neste estabelecimento",
+    simOutroEmpregador?.acao === "ocioso" && simOutroEmpregador?.motivo === "sem_rotina_local_elegivel",
+    JSON.stringify(simOutroEmpregador));
+  t("J-4b vínculo empregatício desligado não gera ação trabalhar",
+    simDesligado?.acao === "ocioso" && simDesligado?.motivo === "sem_rotina_local_elegivel",
+    JSON.stringify(simDesligado));
+  t("J-4c vínculo residencial não provoca sono fora do lugar da moradia",
+    simMoradorFora?.acao === "ocioso" && simMoradorFora?.motivo === "sem_rotina_local_elegivel",
+    JSON.stringify(simMoradorFora));
 
   r = await avanca("nv2-atividade-dia", 8);
   t("J-5 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
