@@ -348,25 +348,34 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                 left: `${(m.x ?? 0) * 100}%`,
                 top: `${(m.y ?? 0) * 100}%`,
               }}
-              role="button"
-              tabIndex={0}
-              aria-label={`Marcador ${m.nome} — X ${(m.x ?? 0).toFixed(2)}, Y ${(m.y ?? 0).toFixed(2)}`}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setArrastandoId(m.id);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setArrastandoId(m.id);
-                }
-              }}
-              onBlur={() => setArrastandoId(null)}
             >
-              <span className="marcador-ponto" />
-              <span className="marcador-rotulo">{m.nome}</span>
-              <button type="button" className="marcador-remover" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }} aria-label={`Remover posição de ${m.nome}`}>&times;</button>
+              <button
+                type="button"
+                className="marcador-arrastar"
+                aria-label={`Mover marcador ${m.nome} — X ${(m.x ?? 0).toFixed(2)}, Y ${(m.y ?? 0).toFixed(2)}`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setArrastandoId(m.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setArrastandoId(m.id);
+                  }
+                }}
+                onBlur={() => setArrastandoId(null)}
+              >
+                <span className="marcador-ponto" />
+                <span className="marcador-rotulo">{m.nome}</span>
+              </button>
+              <button
+                type="button"
+                className="marcador-remover"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }}
+                aria-label={`Remover posição de ${m.nome}`}
+              >&times;</button>
             </div>
           ))}
         </div>
