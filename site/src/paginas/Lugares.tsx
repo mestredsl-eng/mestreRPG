@@ -196,7 +196,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const iniciarArrasto = (e: PointerEvent, id: string, pendente: boolean) => {
-    if (e.button !== 0 || salvandoEditor || arrasto.current) return;
+    if (e.button !== 0 || salvandoEditor || arrasto.current || caminhoFormAberto) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setMapaEscolhido(mapaArquivoId);
     arrasto.current = { id, ponteiro: e.pointerId, pendente, inicioX: e.clientX, inicioY: e.clientY };
@@ -267,6 +267,16 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     }
     setSalvandoEditor(true);
     try {
+      const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
+      const mesmosEndpoints = !!original
+        && original.origemPlaceId === caminhoOrigemId
+        && original.destinoPlaceId === caminhoDestinoId;
+      const geometriaFinal = geometriaCaminho.length >= 2
+        ? geometriaCaminho
+        : mesmosEndpoints ? (original?.geometria ?? []) : [];
+      const mapaFinal = geometriaCaminho.length >= 2
+        ? mapaArquivoId
+        : mesmosEndpoints ? (original?.mapaFileId ?? null) : null;
       const payload: CaminhoInput = {
         origemPlaceId: caminhoOrigemId,
         destinoPlaceId: caminhoDestinoId,
@@ -275,8 +285,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         acesso: caminhoAcesso,
         acessoRegra: caminhoAcesso === "condicionado" ? caminhoRegra.trim() : null,
         visibilidade: caminhoVisibilidade,
-        mapaFileId: geometriaCaminho.length >= 2 ? mapaArquivoId : null,
-        geometria: geometriaCaminho,
+        mapaFileId: geometriaFinal.length >= 2 ? mapaFinal : null,
+        geometria: geometriaFinal,
       };
       if (caminhoEditandoId) {
         await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
@@ -430,6 +440,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             setMapaEscolhido(e.target.value || null);
             setPosicaoTeclado(null);
             setMovendoTeclado(null);
+            setPontosIntermediarios([]);
           }}>
             <option value="">Sem imagem</option>
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
