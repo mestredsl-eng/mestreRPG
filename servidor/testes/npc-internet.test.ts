@@ -14,6 +14,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
     const { lerNoticiasPublicasNpcNaTx } = await import("../src/lib/npc-internet.js");
+    const { projetarDataNpcPorNivel } = await import("../src/lib/npc-detalhe.js");
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
 
@@ -59,6 +60,19 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       id: "computador", ruleSetId: "regras", kind: "conhecimento", key: "computador",
       name: "Computador", createdAt: agora, updatedAt: agora,
     }).run();
+
+    const dataComAtividadePrivada = {
+      __simulacao: { acao: "consultar_noticias", desdeMundoMs: 123 },
+      __npcVisivel: { visivel: true },
+      personalidade: "reservado",
+      for: 5,
+    };
+    for (const nivel of ["comum", "relevante", "atuante"] as const) {
+      const projetada = projetarDataNpcPorNivel(dataComAtividadePrivada, nivel, new Set(["for"]));
+      assert.equal("__simulacao" in projetada, false, `${nivel} não deve expor a atividade privada`);
+      assert.equal(projetada.__npcVisivel !== undefined, true, "metadado de visibilidade permanece preservado");
+      if (nivel === "atuante") assert.equal(projetada.for, 5, "a ficha atuante continua integral");
+    }
 
     const noticia = (id: string, segundosAtras: number) => ({
       id, campaignId, tipo: "noticia", status: "publicado", visibilidade: "campanha",
