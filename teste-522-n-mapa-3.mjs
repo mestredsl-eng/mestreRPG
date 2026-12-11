@@ -147,10 +147,10 @@ try {
   t("C-4 coordenadas coincidentes/condição de acesso não criam caminho público", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
 
   sec("D. arquivamento");
-  r = await R(M, "POST", `/caminhos/${idAB}/arquivar`, {});
+  r = await R(M, "POST", `/caminhos/${idBC}/arquivar`, {});
   t("D-1 arquiva aresta sem apagar histórico", r.status === 200 && r.json?.caminho?.arquivado === true);
-  // p2 está em C e não possui uma aresta livre C→A após arquivar A→B.
-  r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: A, modo: "caminhada" });
+  // p2 está em C; a aresta C↔B era bidirecional e deixa de ligar após arquivamento.
+  r = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, { toPlaceId: B, modo: "caminhada" });
   t("D-2 aresta arquivada deixa de conectar", r.status === 409 && r.json?.erro === "caminho_inexistente", JSON.stringify(r.json));
 
   console.log(`\n===== ${pass} passaram / ${fail} falharam =====`);
