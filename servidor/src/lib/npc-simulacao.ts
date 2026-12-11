@@ -157,8 +157,9 @@ interface ContextosAtividadeNpcNaTx {
  * Resolve rotina com consultas limitadas à página keyset atual.
  * Trabalho exige, simultaneamente: emprego ativo na campanha, empresa ativa,
  * loja aberta vinculada à empresa e personagem fisicamente naquele world_place.
- * Residência exige propriedade ocupada/alugada, vínculo do personagem (titular
- * ou ocupante) e lugar não arquivado na mesma campanha.
+ * Residência exige o vínculo canônico characters.residencePropertyId,
+ * propriedade ocupada/alugada e lugar não arquivado na mesma campanha.
+ * A titularidade e a locação são relações independentes da moradia.
  */
 function contextosAtividadeNpcNaTx(
   tx: Tx,
@@ -232,8 +233,6 @@ function contextosAtividadeNpcNaTx(
     ? tx.select({
         id: properties.id,
         worldPlaceId: properties.worldPlaceId,
-        characterId: properties.characterId,
-        occupantCharacterId: properties.occupantCharacterId,
       }).from(properties)
         .innerJoin(worldPlaces, and(
           eq(properties.worldPlaceId, worldPlaces.id),
@@ -252,9 +251,10 @@ function contextosAtividadeNpcNaTx(
     if (!p.residencePropertyId || !p.currentPlaceId) continue;
     const residencia = propriedadePorId.get(p.residencePropertyId);
     if (!residencia || residencia.worldPlaceId !== p.currentPlaceId) continue;
-    if (residencia.characterId === p.id || residencia.occupantCharacterId === p.id) {
-      residenciaPersonagens.add(p.id);
-    }
+    // residencePropertyId é o vínculo canônico do morador: titularidade
+    // (characterId/companyId) e locação (occupantCharacterId) são relações
+    // independentes e não podem restringir a rotina doméstica.
+    residenciaPersonagens.add(p.id);
   }
 
   return { empregoPorPersonagem, residenciaPersonagens };
