@@ -25,3 +25,9 @@ Não executar `--apply` nos 336 registros antigos; essa operação exige plano o
 - Snapshot, export/import, restore e pausa preservam vínculos.
 
 **Responsáveis por função:** PAI implementa; FILHO testa transações e persistência; INTER audita propriedade e abuso; GerExec coordena qualquer operação de dados separada desta PR.
+
+## Auditoria de vínculos
+
+Executar `node auditar-lote-npc.mjs --db=ARQUIVO --campaign=CAMPANHA --lote-prefix=PREFIXO --vinculos` em um banco com as migrações atuais. O relatório identifica referências inválidas de moradia e emprego e indica a presença do NPC em um lugar ativo ligado à empresa pelo cadastro da loja. Moradia sem local e emprego sem loja vinculada não são tratados como erros.
+
+O relatório usa vínculos existentes. A presença não confirma expediente, e a titularidade do imóvel não precisa pertencer ao morador. O teste `node --test teste-auditar-lote-npc.mjs` usa um banco temporário, cobre campanhas distintas e verifica que a auditoria mantém o arquivo do banco intacto.
