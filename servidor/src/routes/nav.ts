@@ -596,13 +596,26 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
     acessoRegra: b.acessoRegra?.trim() ?? null,
     geometria: b.geometria,
   };
-  const invalido = await validarCaminhoNaCampanha(cid, dados);
-  if (invalido) return erro(res, 422, invalido);
   const acessoRegraGravada = b.acesso === "condicionado" ? dados.acessoRegra : null;
-
   const payloadHash = b.requestId
     ? hashPayload({ ...dados, acessoRegra: acessoRegraGravada, requestId: null })
     : null;
+
+  // Idempotência precede validações do estado vivo: um retry do mesmo POST
+  // deve devolver a aresta já criada mesmo se um endpoint foi arquivado depois.
+  if (b.requestId) {
+    const existente = await db.select().from(worldRoutes).where(and(
+      eq(worldRoutes.campaignId, cid),
+      eq(worldRoutes.requestId, b.requestId),
+    )).get();
+    if (existente) {
+      if (existente.payloadHash !== payloadHash) return erro(res, 409, "requestId_conflito");
+      return res.status(200).json({ caminho: caminhoMestre(existente), replay: true });
+    }
+  }
+
+  const invalido = await validarCaminhoNaCampanha(cid, dados);
+  if (invalido) return erro(res, 422, invalido);
   try {
     const resultado = db.transaction((tx) => {
       if (b.requestId) {

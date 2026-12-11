@@ -65,6 +65,31 @@ try {
   r = await R(M, "POST", "/caminhos", rotaAB);
   t("A-2 replay idempotente devolve a mesma aresta", r.status === 200 && r.json?.replay === true && r.json?.caminho?.id === idAB, JSON.stringify(r.json));
 
+  // Retry idempotente continua válido mesmo se o destino foi arquivado após o POST.
+  const destinoReplay = crypto.randomUUID();
+  const dbReplayCreate = abrirDb(BANCO);
+  dbReplayCreate.prepare(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,pos_x,pos_y,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(destinoReplay, cid, "Destino do replay", "poi", "livre", "{}", 0.25, 0.3, 0, agora, agora);
+  dbReplayCreate.close();
+  const payloadReplay = {
+    origemPlaceId: A, destinoPlaceId: destinoReplay, tipo: "beco",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    geometria: [], requestId: "nmap3-replay-destino-arquivado",
+  };
+  r = await R(M, "POST", "/caminhos", payloadReplay);
+  const idReplay = r.json?.caminho?.id;
+  t("A-2a cria aresta usada no teste de replay", r.status === 201 && !!idReplay, JSON.stringify(r.json));
+  const dbReplayArchive = abrirDb(BANCO);
+  dbReplayArchive.prepare("update world_places set arquivado=1 where id=?").run(destinoReplay);
+  dbReplayArchive.close();
+  r = await R(M, "POST", "/caminhos", payloadReplay);
+  t("A-2b replay retorna a mesma aresta após arquivar o destino",
+    r.status === 200 && r.json?.replay === true && r.json?.caminho?.id === idReplay, JSON.stringify(r.json));
+  r = await R(M, "POST", "/caminhos", { ...payloadReplay, tipo: "corredor" });
+  t("A-2c requestId reaproveitado com payload diferente → 409",
+    r.status === 409 && r.json?.erro === "requestId_conflito", JSON.stringify(r.json));
+
   const rotaBC = {
     origemPlaceId: B, destinoPlaceId: C, tipo: "ponte",
     sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
