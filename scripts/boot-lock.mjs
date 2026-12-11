@@ -164,12 +164,16 @@ function hostSondagem(cwd) {
   return host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
 }
 
-function urlBaseServidor(destino, porta) {
+function formatarUrlBase(destino, porta) {
   return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}`;
 }
 
+export function urlBaseServidor(cwd, porta) {
+  return formatarUrlBase(hostSondagem(cwd), porta);
+}
+
 export function urlHealthServidor(cwd, porta) {
-  return `${urlBaseServidor(hostSondagem(cwd), porta)}/api/health`;
+  return `${urlBaseServidor(cwd, porta)}/api/health`;
 }
 
 /** pid vivo? kill(pid,0) lança ESRCH quando não existe; EPERM e demais
@@ -480,7 +484,7 @@ const ehCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(impo
 if (ehCli) {
   const cmd = process.argv[2];
   const log = (m) => console.log(m);
-  if (cmd === "porta" || cmd === "url-local") {
+  if (cmd === "porta" || cmd === "url-local" || cmd === "base-url") {
     const r = resolverPortaServidor(RAIZ_REPO);
     if (!r.ok) {
       console.error(r.motivo);
@@ -501,9 +505,9 @@ if (ehCli) {
         console.error("Encerramento local exige host de loopback. Use Ctrl+C ou o painel administrativo.");
         process.exit(1);
       }
-      console.log(urlBaseServidor(host, r.porta));
+      console.log(formatarUrlBase(host, r.porta));
     } else {
-      console.log(r.porta);
+      console.log(cmd === "porta" ? r.porta : urlBaseServidor(RAIZ_REPO, r.porta));
     }
   } else if (cmd === "adquirir") {
     adquirirLock({ cwd: process.cwd(), log })
@@ -523,7 +527,7 @@ if (ehCli) {
     }
     process.exit(0);
   } else {
-    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta|url-local>");
+    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta|base-url|url-local>");
     process.exit(1);
   }
 }

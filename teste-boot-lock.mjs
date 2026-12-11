@@ -15,7 +15,7 @@ const RAIZ = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(RAIZ, "scripts", "boot-lock.mjs");
 const BAT = join(RAIZ, "iniciar-mestre-rpg.bat");
 
-const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor, urlHealthServidor } =
+const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor, urlHealthServidor, urlBaseServidor } =
   await import("./scripts/boot-lock.mjs");
 
 let pass = 0, fail = 0;
@@ -226,6 +226,10 @@ try {
     t("host IPv6 curinga sonda loopback IPv6", urlHealthServidor(repoPorta, 4567) === "http://[::1]:4567/api/health");
     process.env.MESTRE_HOST = "0.0.0.0";
     t("host IPv4 curinga sonda loopback IPv4", urlHealthServidor(repoPorta, 4567) === "http://127.0.0.1:4567/api/health");
+    process.env.MESTRE_HOST = "::1";
+    t("URL base de encerramento usa IPv6 entre colchetes", urlBaseServidor(repoPorta, 3123) === "http://[::1]:3123");
+    process.env.MESTRE_HOST = "0.0.0.0";
+    t("URL base de encerramento mapeia host curinga para IPv4 loopback", urlBaseServidor(repoPorta, 3123) === "http://127.0.0.1:3123");
   } finally {
     if (hostAnterior === undefined) delete process.env.MESTRE_HOST;
     else process.env.MESTRE_HOST = hostAnterior;
