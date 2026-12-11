@@ -22,7 +22,7 @@
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
-import { campaigns, characters, companies, employments, properties, shops, worldPlaces } from "../db/schema.js";
+import { auditLogs, campaigns, characters, companies, employments, properties, shops, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./relogio-mundo.js";
 import { morteVigente } from "./morte.js";
 import type { Tx } from "./titularidade.js";
@@ -347,6 +347,7 @@ export function materializarSimulacaoNpcNaTx(
             })
           : { acao: "ocioso" as const, motivo: "sem_localizacao" };
         const mesmaAtividade = sim?.acao === escolha.acao
+          && sim?.motivo === escolha.motivo
           && sim?.localId === p.currentPlaceId
           && (sim?.empregoId ?? null) === empregoId;
         const desdeMundoMs = mesmaAtividade && typeof sim?.desdeMundoMs === "number"
@@ -368,6 +369,35 @@ export function materializarSimulacaoNpcNaTx(
         tx.update(characters)
           .set({ data: novosDados, updatedAt: new Date() })
           .where(eq(characters.id, p.id)).run();
+
+        // Trilha privada por transição real de atividade. O estado atual
+        // segue em characters.data.__simulacao; audit_logs preserva o
+        // histórico para consulta administrativa sem criar tabela paralela.
+        if (!mesmaAtividade) {
+          tx.insert(auditLogs).values({
+            id: crypto.randomUUID(),
+            actorId: null, // executor interno: nenhuma identidade humana é simulada
+            campaignId,
+            guildId: null,
+            action: "npc.atividade",
+            detail: {
+              npcId: p.id,
+              mundoMs,
+              sequencia,
+              anterior: typeof sim?.acao === "string"
+                ? { acao: sim.acao, motivo: sim.motivo ?? null, localId: sim.localId ?? null }
+                : null,
+              nova: {
+                acao: escolha.acao,
+                motivo: escolha.motivo,
+                localId: p.currentPlaceId,
+                empregoId,
+              },
+              desdeMundoMs,
+            },
+            createdAt: new Date(),
+          }).run();
+        }
         if (p.currentPlaceId) {
           telemetria.processados++;
         } else {
