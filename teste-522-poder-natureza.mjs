@@ -52,6 +52,7 @@ try {
         { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
         { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", regra: { kind: "poder", key: "escala" } },
         { id: "poderCheckbox", label: "Poder Checkbox", tipo: "checkbox", semantico: "poder" },
+        { id: "defeito", label: "Defeito", tipo: "selecao_nivel", regraKind: "defeito" },
       ],
     }],
   };
@@ -65,6 +66,10 @@ try {
     });
     assert.equal(elemento.status, 201, JSON.stringify(elemento.json));
   }
+  const defeitoBase = await req(base, "POST", `${rota}/regras/elementos`, {
+    cookie: cookieMestre, body: { kind: "defeito", key: "sede", name: "Sede", definition: { disponivel: true, custoPontos: 1 } },
+  });
+  assert.equal(defeitoBase.status, 201, JSON.stringify(defeitoBase.json));
 
   function criar(name, data, auth = cookie, isNpc = false) {
     return req(base, "POST", `${rota}/characters`, { cookie: auth, body: { name, templateVersionId: versionId, data, isNpc } });
@@ -90,6 +95,15 @@ try {
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
   verificarBloqueio(await criar("Vampiro sem catálogo oficial", { nat: "Vampiro", poder }), "poder");
   verificarBloqueio(await criar("Lobisomem sem catálogo oficial", { nat: "Lobisomem", poder }), "poder");
+  const defeitoBase = [{ key: "sede", nivel: 1 }];
+  const vampiroDefeito = await criar("Vampiro com defeito compartilhado", { nat: "Vampiro", defeito: defeitoBase });
+  assert.equal(vampiroDefeito.status, 400, JSON.stringify(vampiroDefeito.json));
+  assert.ok(vampiroDefeito.json?.detalhes?.erros?.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"));
+  const lobisomemDefeito = await criar("Lobisomem com defeito compartilhado", { nat: "Lobisomem", defeito: defeitoBase });
+  assert.equal(lobisomemDefeito.status, 400, JSON.stringify(lobisomemDefeito.json));
+  assert.ok(lobisomemDefeito.json?.detalhes?.erros?.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"));
+  const humanoDefeito = await criar("Humano com defeito geral", { nat: "Humano", defeito: defeitoBase });
+  assert.equal(humanoDefeito.status, 201, JSON.stringify(humanoDefeito.json));
 
   // Sem vínculo explícito do campo de natureza, campos de Poder existentes
   // ficam bloqueados em vez de serem aceitos como Meta humano por omissão.
@@ -158,9 +172,9 @@ try {
   });
   assert.equal(importacaoAdulterada.status, 422, JSON.stringify(importacaoAdulterada.json));
   assert.equal(importacaoAdulterada.json.codigo, "poder_natureza_incompativel");
-  const metaPersistido = await req(base, "GET", `/characters/${meta.json.personagem.id}`, { cookie: cookieMestre });
-  assert.equal(metaPersistido.status, 200, JSON.stringify(metaPersistido.json));
-  assert.equal(metaPersistido.json.data?.nat ?? metaPersistido.json.personagem?.data?.nat, "Meta humano");
+  const metaPersistido = dbRead("select data from characters where id=?", meta.json.personagem.id);
+  const metaPersistidoData = typeof metaPersistido.data === "string" ? JSON.parse(metaPersistido.data) : metaPersistido.data;
+  assert.equal(metaPersistidoData.nat, "Meta humano", "pacote rejeitado não pode alterar a ficha persistida");
 
   console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
 } finally {

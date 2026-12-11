@@ -18,7 +18,7 @@ import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { estruturaFichaSchema } from "../lib/ficha.js";
-import { poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 const db = getDb();
 export const campanhaIORouter = Router({ mergeParams: true });
@@ -132,9 +132,13 @@ function validarPoderesPorNaturezaNoPacote(estado: EstadoCampanha): {
     const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
     if (!estrutura.success) continue;
     const dados = objetoJsonPacote(personagem.data);
-    const campos = poderesIncompativeisComNatureza(estrutura.data, dados, config)
+    const camposPoder = poderesIncompativeisComNatureza(estrutura.data, dados, config)
       .map((campo) => campo.id);
-    if (campos.length) erros.push({ personagemId: personagem.id, campos });
+    const camposDefeito = defeitosIncompativeisComNatureza(estrutura.data, dados, config)
+      .map((campo) => campo.id);
+    if (camposPoder.length || camposDefeito.length) {
+      erros.push({ personagemId: personagem.id, campos: [...camposPoder, ...camposDefeito] });
+    }
   }
   return erros;
 }

@@ -8,7 +8,7 @@ import { characters, sheetTemplates, sheetVersions, memberships, users, tests, m
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
-import { poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -134,11 +134,18 @@ function mesmoValorCampo(a: unknown, b: unknown): boolean {
 function errosPoderesNatureza(
   estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
 ) {
-  return poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
-    campoId: campo.id,
-    codigo: "poder_natureza_incompativel",
-    mensagem: "Poder incompatível com a natureza da ficha",
-  }));
+  return [
+    ...poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
+      campoId: campo.id,
+      codigo: "poder_natureza_incompativel",
+      mensagem: "Poder incompatível com a natureza da ficha ou sem catálogo oficial habilitado",
+    })),
+    ...defeitosIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
+      campoId: campo.id,
+      codigo: "defeito_natureza_catalogo_pendente",
+      mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
+    })),
+  ];
 }
 
 /**

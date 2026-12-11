@@ -5,6 +5,10 @@ export function campoEhPoder(campo: CampoDef): boolean {
   return campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder";
 }
 
+export function campoEhDefeito(campo: CampoDef): boolean {
+  return campo.semantico === "defeito" || campo.regraKind === "defeito" || campo.regra?.kind === "defeito";
+}
+
 function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef): boolean {
   // Checkbox histórico pode estar persistido como 0/1, enquanto validarFicha
   // devolve boolean. Normalize ambos os lados antes de comparar.
@@ -52,5 +56,23 @@ export function poderesIncompativeisComNatureza(
   // Escolhas antigas continuam editáveis: pode remover ou reduzir, nunca
   // acrescentar/conceder novas escolhas em uma natureza não habilitada.
   return camposPoder.filter((campo) =>
+    poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+}
+
+/** Enquanto não houver fonte oficial do catálogo de cada espécie, Vampiros
+ * e Lobisomens não recebem novos Defeitos do catálogo compartilhado. Humanos
+ * e Meta-humanos conservam o catálogo atual; escolhas legadas podem ser reduzidas/removidas. */
+export function defeitosIncompativeisComNatureza(
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+  config?: ConfigSangue | null,
+  antes?: Record<string, unknown>,
+): CampoDef[] {
+  const camposDefeito = todosCampos(estrutura).filter(campoEhDefeito);
+  if (camposDefeito.length === 0) return [];
+  const resolucao = resolverNaturezaSangue(estrutura, dados, config);
+  const categoria = resolucao.natureza?.categoriaContador;
+  if (categoria === "H" || categoria === "MH") return [];
+  return camposDefeito.filter((campo) =>
     poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
 }
