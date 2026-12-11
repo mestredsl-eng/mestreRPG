@@ -2841,8 +2841,7 @@ textarea:focus-visible,
 
 .marcador-remover {
   position: absolute;
-  right: -16px;
-  top: -10px;
+  z-index: 3;
   width: 18px;
   height: 18px;
   padding: 0;

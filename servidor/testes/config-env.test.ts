@@ -43,3 +43,9 @@ test("remove comentário após aspas e decodifica escapes sem corromper caminhos
   assert.equal(env.MESTRE_CAMINHO, "C:\\novo\\rpg.db");
   assert.equal(env.MESTRE_HASH, "valor # mantido");
 });
+
+test("comentário após igual representa valor vazio, exceto dentro de aspas", () => {
+  const env = {};
+  aplicarVariaveisEnv('MESTRE_PORTA= # padrão\nMESTRE_NOME="# mapa"\nMESTRE_HOST=# padrão', env);
+  assert.deepEqual(env, { MESTRE_PORTA: "", MESTRE_NOME: "# mapa", MESTRE_HOST: "" });
+});

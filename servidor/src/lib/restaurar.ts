@@ -1449,16 +1449,16 @@ function eventoLetalHp(d: Record<string, unknown>): { em: string; causa: string 
 export function validarWorldPlacesPacote(rows: unknown, campaignId: string): string | null {
   if (rows === undefined) return null; // compatibilidade com pacotes antigos
   if (!Array.isArray(rows)) return "Pacote cartográfico inválido: coleção de lugares malformada";
-  const ids = new Set<string>();
+  const pais = new Map<string, string | null>();
   for (const item of rows) {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return "Pacote cartográfico inválido: lugar malformado";
     }
     const p = item as Record<string, unknown>;
-    if (typeof p.id !== "string" || !p.id.trim() || ids.has(p.id)) {
+    if (typeof p.id !== "string" || !p.id.trim() || pais.has(p.id)) {
       return "Pacote cartográfico contém IDs de lugares duplicados ou vazios";
     }
-    ids.add(p.id);
+    pais.set(p.id, typeof p.parentId === "string" ? p.parentId : null);
     if (p.campaignId !== campaignId) return "Pacote cartográfico contém lugar de outra campanha";
     if (typeof p.nome !== "string" || !p.nome.trim() || typeof p.tipo !== "string" || !p.tipo.trim()) {
       return "Pacote cartográfico contém lugar sem nome ou tipo";
@@ -1475,6 +1475,21 @@ export function validarWorldPlacesPacote(rows: unknown, campaignId: string): str
     }
     if (p.acesso === "condicionado" && !(typeof p.acessoRegra === "string" && p.acessoRegra.trim())) {
       return "Lugar com acesso condicionado precisa informar a regra de acesso";
+    }
+    if (p.acesso !== "condicionado" && typeof p.acessoRegra === "string" && p.acessoRegra.trim()) {
+      return "Lugar tem regra incompatível com o tipo de acesso";
+    }
+  }
+  // O limite de oito ancestrais é o mesmo da criação/edição de lugares.
+  for (const id of pais.keys()) {
+    let pai = pais.get(id);
+    let profundidade = 0;
+    const vistos = new Set([id]);
+    while (pai && pais.has(pai)) {
+      if (vistos.has(pai)) return "Pacote cartográfico contém ciclo na hierarquia de lugares";
+      vistos.add(pai);
+      if (++profundidade > 8) return "Pacote cartográfico excede a profundidade da hierarquia de lugares";
+      pai = pais.get(pai);
     }
   }
   return null;

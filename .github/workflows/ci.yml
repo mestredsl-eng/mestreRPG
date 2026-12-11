@@ -610,7 +610,7 @@ jobs:
           set -euo pipefail
           cd site
           # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
-          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host 127.0.0.1 --port 5173 > vite-editor.log 2>&1 &
           VITE_PID=$!
           echo "$VITE_PID" > vite-editor.pid
 
@@ -621,7 +621,7 @@ jobs:
           # Aguarda disponibilidade HTTP com limite de tentativas (sem sleep fixo longo).
           tentativas=0
           maximo=60
-          until curl -sf http://localhost:5173/ > /dev/null 2>&1; do
+          until curl -sf http://127.0.0.1:5173/ > /dev/null 2>&1; do
             tentativas=$((tentativas + 1))
             if [ "$tentativas" -ge "$maximo" ]; then
               echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"
@@ -706,7 +706,7 @@ jobs:
           set -euo pipefail
 
           # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
-          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host --port 5173 > vite-editor.log 2>&1 &
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host 127.0.0.1 --port 5173 > vite-editor.log 2>&1 &
           VITE_PID=$!
           echo "$VITE_PID" > vite-editor.pid
 
@@ -717,7 +717,7 @@ jobs:
           # Aguarda disponibilidade HTTP com limite de tentativas.
           tentativas=0
           maximo=60
-          until curl -sf http://localhost:5173/ > /dev/null 2>&1; do
+          until curl -sf http://127.0.0.1:5173/ > /dev/null 2>&1; do
             tentativas=$((tentativas + 1))
             if [ "$tentativas" -ge "$maximo" ]; then
               echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"

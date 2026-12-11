@@ -14,7 +14,7 @@ const RAIZ = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(RAIZ, "scripts", "boot-lock.mjs");
 const BAT = join(RAIZ, "iniciar-mestre-rpg.bat");
 
-const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor } =
+const { adquirirLock, liberarLock, caminhoLock, caminhoCanonicoRepo, diretorioBaseEstado, diretorioEstado, instalacaoId, resolverPortaServidor, urlHealthServidor } =
   await import("./scripts/boot-lock.mjs");
 
 let pass = 0, fail = 0;
@@ -216,6 +216,19 @@ try {
   const repoPorta = join(TMP, "repo porta");
   mkdirSync(join(repoPorta, "configuracao"), { recursive: true });
   const cfgPorta = join(repoPorta, "configuracao", "servidor.json");
+  const hostAnterior = process.env.MESTRE_HOST;
+  try {
+    writeFileSync(cfgPorta, JSON.stringify({ host: "127.0.0.2" }));
+    delete process.env.MESTRE_HOST;
+    t("sonda host do JSON", urlHealthServidor(repoPorta, 4567) === "http://127.0.0.2:4567/api/health");
+    process.env.MESTRE_HOST = "::";
+    t("host IPv6 curinga sonda loopback IPv6", urlHealthServidor(repoPorta, 4567) === "http://[::1]:4567/api/health");
+    process.env.MESTRE_HOST = "0.0.0.0";
+    t("host IPv4 curinga sonda loopback IPv4", urlHealthServidor(repoPorta, 4567) === "http://127.0.0.1:4567/api/health");
+  } finally {
+    if (hostAnterior === undefined) delete process.env.MESTRE_HOST;
+    else process.env.MESTRE_HOST = hostAnterior;
+  }
   const envAntigo = process.env.MESTRE_PORTA;
   const definirEnv = (v) => { if (v === undefined) delete process.env.MESTRE_PORTA; else process.env.MESTRE_PORTA = v; };
 
@@ -405,6 +418,7 @@ try {
           writeFileSync(join(dir, "scripts", "boot-lock.mjs"), "process.exit(3);\n");
         } else {
           copyFileSync(SCRIPT, join(dir, "scripts", "boot-lock.mjs"));
+          copyFileSync(join(RAIZ, "scripts", "carregar-env.mjs"), join(dir, "scripts", "carregar-env.mjs"));
         }
       }
       // Esta suíte mede Boot Lock + caminho pós-autorização (auto-update,

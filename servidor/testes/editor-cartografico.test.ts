@@ -2,8 +2,8 @@
 // Banco temporário isolado. Nunca toca no banco real da campanha.
 // Executar: npx tsx --test servidor/testes/editor-cartografico.test.ts
 import assert from "node:assert/strict";
-import { describe, it, before, afterEach } from "node:test";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { describe, it, before, afterEach, after } from "node:test";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -82,6 +82,15 @@ before(async () => {
   estado = await import("../src/lib/estado.js");
   restaurar = await import("../src/lib/restaurar.js");
   await setup();
+});
+
+after(async () => {
+  try {
+    const { fecharBanco } = await import("../src/db/index.js");
+    fecharBanco();
+  } finally {
+    rmSync(TMP, { recursive: true, force: true });
+  }
 });
 
 afterEach(async () => {
@@ -202,6 +211,11 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
 
   it("reconcilia lugares exigidos por deslocamentos preservados", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
+    await db.insert(schema.worldPlaces).values({
+      id: "pai-destino", campaignId: IDS.campaignA, nome: "Pai do destino", tipo: "poi",
+      createdAt: agora, updatedAt: agora,
+    });
+    await db.update(schema.worldPlaces).set({ parentId: "pai-destino" }).where(eq(schema.worldPlaces.id, IDS.placeB));
     await db.insert(schema.travelRequests).values({
       id: "travel-preservado",
       campaignId: IDS.campaignA,
@@ -222,7 +236,22 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     const destino = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, IDS.placeB));
     const viagem = await db.select().from(schema.travelRequests).where(eq(schema.travelRequests.id, "travel-preservado"));
     assert.equal(destino.length, 1, "o lugar ausente do snapshot é preservado por ser dependência da viagem");
+    assert.equal(destino[0]?.parentId, "pai-destino");
+    assert.equal((await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, "pai-destino"))).length, 1);
     assert.equal(viagem.length, 1, "o deslocamento preservado continua íntegro");
+  });
+
+  it("mantém o lugar de um curso mesmo quando o pacote não contém o lugar", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    await db.insert(schema.courses).values({
+      id: "curso-preservado", campaignId: IDS.campaignA, worldPlaceId: IDS.placeB,
+      titulo: "Curso", disciplina: "História", nivel: "basico", duracaoMundoHoras: 1,
+      createdAt: agora, updatedAt: agora,
+    });
+    const lugares = est.worldPlaces.filter((p) => p.id !== IDS.placeB);
+    await restaurar.restaurarEstado(IDS.campaignA, { ...est, worldPlaces: lugares }, { origem: "interna" });
+    const [curso] = await db.select().from(schema.courses).where(eq(schema.courses.id, "curso-preservado"));
+    assert.equal(curso?.worldPlaceId, IDS.placeB);
   });
 
   it("preserva incidente cujo lugar surgiu depois do snapshot", async () => {
@@ -238,6 +267,20 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     await restaurar.restaurarEstado(IDS.campaignA, pacote, { origem: "interna" });
     assert.equal((await db.select().from(schema.incidents).where(eq(schema.incidents.id, "incidente-posterior"))).length, 1);
     assert.equal((await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, "lugar-incidente"))).length, 1);
+  });
+
+  it("rejeita ciclos, profundidade excessiva e regras de acesso incompatíveis", () => {
+    const lugar = { id: "lugar", campaignId: IDS.campaignA, nome: "Lugar", tipo: "poi", acesso: "livre" };
+    const validar = (rows: unknown) => restaurar.validarWorldPlacesPacote(rows, IDS.campaignA);
+    assert.match(validar([{ ...lugar, parentId: lugar.id }]) ?? "", /ciclo/);
+    const cadeia = Array.from({ length: 10 }, (_, n) => ({
+      ...lugar, id: String(n), parentId: n > 0 ? String(n - 1) : null,
+    }));
+    assert.equal(validar(cadeia.slice(0, 9)), null);
+    assert.match(validar(cadeia) ?? "", /profundidade/);
+    assert.equal(validar([{ ...lugar, parentId: "ausente" }]), null);
+    assert.match(validar([{ ...lugar, acessoRegra: "chave" }]) ?? "", /incompatível/);
+    assert.equal(validar([{ ...lugar, acesso: "condicionado", acessoRegra: "chave" }]), null);
   });
 
   it("valida coordenadas do pacote cartográfico em runtime", async () => {

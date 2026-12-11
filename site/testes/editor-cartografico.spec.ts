@@ -12,9 +12,10 @@ const SESSION_TOKENS: Record<string, string> = {};
 
 // Login com usuário conhecido
 async function login(page: Page, username: string) {
+  const { baseURL } = test.info().project.use;
   const token = SESSION_TOKENS[username];
   if (token) {
-    await page.context().addCookies([{ name: "mestre_rpg_session", value: token, domain: "localhost", path: "/" }]);
+    await page.context().addCookies([{ name: "mestre_rpg_session", value: token, url: baseURL ?? "http://localhost:5173" }]);
     await page.goto("/");
     await page.waitForURL(/.*\/$/, { timeout: 10000 });
     return;
@@ -46,7 +47,7 @@ async function login(page: Page, username: string) {
     throw new Error("Login não retornou cookie mestre_rpg_session");
   }
   SESSION_TOKENS[username] = t;
-  await page.context().addCookies([{ name: "mestre_rpg_session", value: t, domain: "localhost", path: "/" }]);
+  await page.context().addCookies([{ name: "mestre_rpg_session", value: t, url: baseURL ?? "http://localhost:5173" }]);
 
   // Ainda navega pela UI para carregar a sessão do Shell
   await page.goto("/");
@@ -213,15 +214,33 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
 
   await abrirLugares(page);
-  await page.click('button:has-text("Editor do mapa")');
+  let liberarListagem!: () => void;
+  const listagem = new Promise<void>((resolve) => { liberarListagem = resolve; });
+  await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+    await listagem;
+    await route.fulfill({ status: 500, json: { erro: "Falha simulada" } });
+  }, { times: 1 });
 
+  const abrir = page.getByRole("button", { name: "Editor do mapa" });
   const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
+  await abrir.click();
+  try {
+    await expect(page.getByText("Carregando imagens do mapa…")).toBeVisible();
+    await expect(pendente).toHaveCount(0);
+  } finally {
+    liberarListagem();
+  }
+  await expect(page.getByRole("alert").filter({ hasText: "Não foi possível carregar as imagens" })).toBeVisible();
+  await expect(pendente).toHaveCount(0);
+  await page.getByRole("button", { name: "Fechar editor" }).click();
+  await abrir.click();
+
   await expect(pendente).toHaveCount(1);
   await pendente.focus();
   await pendente.press("Enter");
   await expect(pendente).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("spinbutton", { name: "Coordenada X" }).fill("0.25");
+  await page.getByRole("spinbutton", { name: "Coordenada X" }).fill("0.99");
   await page.getByRole("spinbutton", { name: "Coordenada Y" }).fill("0.75");
   await page.getByRole("button", { name: "Salvar posição" }).click();
 
@@ -229,7 +248,7 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
     const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
     const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
     return lugar ? [lugar.posX, lugar.posY] : null;
-  }, { timeout: 15000 }).toEqual([0.25, 0.75]);
+  }, { timeout: 15000 }).toEqual([0.99, 0.75]);
 
   const mover = page.getByRole("button", { name: new RegExp(`^Mover marcador ${nomeLugar}`) });
   await mover.focus();
@@ -239,7 +258,11 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   await expect.poll(async () => {
     const { lugar } = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`)).json();
     return lugar.posX;
-  }).toBeCloseTo(0.26);
+  }).toBe(1);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: `Remover posição de ${nomeLugar}` }).click();
+  await expect(pendente).toBeVisible();
 });
 
 test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", async ({ page }, testInfo) => {

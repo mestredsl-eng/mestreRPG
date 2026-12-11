@@ -133,8 +133,7 @@ export function caminhoLock(dir, baseOverride) {
  * nunca assumir 3001 silenciosamente.
  * Retorno: { ok:true, porta, origem } ou { ok:false, motivo }.
  */
-export function resolverPortaServidor(cwd) {
-  const envNum = Number(process.env.MESTRE_PORTA) || null;
+function lerConfigServidor(cwd) {
   const arquivo = join(cwd, "configuracao", "servidor.json");
   let json = null;
   try {
@@ -142,6 +141,12 @@ export function resolverPortaServidor(cwd) {
   } catch {
     json = null; // inválido → ignorado (config.ts avisa e usa padrões)
   }
+  return json;
+}
+
+export function resolverPortaServidor(cwd) {
+  const envNum = Number(process.env.MESTRE_PORTA) || null;
+  const json = lerConfigServidor(cwd);
   const jsonPorta = json && typeof json === "object" && json.porta != null ? json.porta : null;
   // Cadeia || idêntica a config.ts: env inválida/ausente (NaN→null),
   // json.porta falsy (0/""/false) e ausente caem no próximo degrau.
@@ -151,6 +156,12 @@ export function resolverPortaServidor(cwd) {
     return { ok: false, motivo: `porta-invalida:${origem}=${String(jsonPorta ?? process.env.MESTRE_PORTA)}` };
   }
   return { ok: true, porta, origem };
+}
+
+export function urlHealthServidor(cwd, porta) {
+  const host = process.env.MESTRE_HOST?.trim() || lerConfigServidor(cwd)?.host || "0.0.0.0";
+  const destino = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+  return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}/api/health`;
 }
 
 /** pid vivo? kill(pid,0) lança ESRCH quando não existe; EPERM e demais
@@ -361,7 +372,7 @@ export async function adquirirLock(opts = {}) {
     return { codigo: 1, motivo: porta.motivo, lockPath };
   }
   const healthUrl = opts.healthUrl
-    ?? `http://127.0.0.1:${porta.porta}/api/health`;
+    ?? urlHealthServidor(repoDir, porta.porta);
 
   // Cria o diretório de locks com segurança antes de qualquer escrita.
   try {
@@ -461,7 +472,14 @@ const ehCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(impo
 if (ehCli) {
   const cmd = process.argv[2];
   const log = (m) => console.log(m);
-  if (cmd === "adquirir") {
+  if (cmd === "porta") {
+    const r = resolverPortaServidor(RAIZ_REPO);
+    if (!r.ok) {
+      console.error(r.motivo);
+      process.exit(1);
+    }
+    console.log(r.porta);
+  } else if (cmd === "adquirir") {
     adquirirLock({ cwd: process.cwd(), log })
       .then((r) => {
         if (r.codigo === 0) log("[boot-lock] Lock de inicialização adquirido.");
@@ -479,7 +497,7 @@ if (ehCli) {
     }
     process.exit(0);
   } else {
-    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar>");
+    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta>");
     process.exit(1);
   }
 }

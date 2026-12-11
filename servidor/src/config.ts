@@ -41,7 +41,7 @@ export function aplicarVariaveisEnv(conteudo: string, destino: NodeJS.ProcessEnv
         valor = valor.replace(/\\(["\\nrt])/g, (_sequencia, escape: string) => escapes[escape]);
       }
     } else {
-      valor = bruto.replace(/\s+#.*$/, "").trim();
+      valor = bruto.replace(/(?:^|\s+)#.*$/, "").trim();
     }
     destino[chave] = valor;
   }

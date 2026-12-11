@@ -1,7 +1,13 @@
 # Encerramento controlado do Mestre RPG (chamado por parar-mestre-rpg.bat)
 $ErrorActionPreference = 'SilentlyContinue'
 $raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base = 'http://127.0.0.1:3001'
+$portaTexto = & node (Join-Path $raiz 'scripts\boot-lock.mjs') porta
+$porta = 0
+if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse([string]$portaTexto, [ref]$porta) -or $porta -lt 1 -or $porta -gt 65535) {
+    Write-Host '[ERRO] Nao foi possivel determinar a porta do servidor.'
+    exit 1
+}
+$base = "http://127.0.0.1:$porta"
 
 # Segredo local (somente este computador consegue le-lo)
 $segredo = $null
@@ -31,10 +37,10 @@ Write-Host ''
 Write-Host '[AVISO] O servidor nao encerrou no tempo esperado (possiveis conexoes em andamento).'
 Write-Host '         Aguardando mais 5 segundos antes do encerramento forcado...'
 Start-Sleep -Seconds 5
-$conn = Get-NetTCPConnection -LocalPort 3001 -State Listen
+$conn = Get-NetTCPConnection -LocalPort $porta -State Listen
 if ($conn) {
     Stop-Process -Id $conn.OwningProcess -Force
     Write-Host '[OK] Processo encerrado (modo forcado).'
 } else {
-    Write-Host '[OK] Nenhum processo ouvindo na porta 3001.'
+    Write-Host "[OK] Nenhum processo ouvindo na porta $porta."
 }

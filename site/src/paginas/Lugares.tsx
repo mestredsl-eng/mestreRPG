@@ -3,7 +3,7 @@
 // casa, igreja, comércio, estabelecimento ou ponto físico visitável.
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -68,6 +68,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [editorAberto, setEditorAberto] = useState(false);
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
+  const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -111,16 +112,17 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
 
   const mapas = new Map<string, string>();
-  for (const l of lugares ?? []) if (l.mapaFileId) mapas.set(l.mapaFileId, l.mapaFileId);
-  const primeiroMapa = lugaresComPos.find((l) => l.mapaFileId)?.mapaFileId ?? null;
   for (const f of arquivosMapa) mapas.set(f.id, f.displayName || f.fileName);
+  const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
+  const primeiroMapa = lugaresComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean) ?? null;
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
-  const marcadores = lugaresComPos.filter((l) => (l.mapaFileId ?? null) === mapaArquivoId);
+  const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
   const salvarMarcador = async (id: string, x: number, y: number) => {
+    if (salvandoEditor) return;
     setSalvandoEditor(true);
     setPrevia({ id, x, y });
     try {
@@ -179,6 +181,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const abrirEditor = () => {
     setErroForm(null);
     setEditorStatus({ tipo: null, mensagem: "" });
+    if (!editorAberto) setEstadoArquivosMapa("carregando");
     setMapaEscolhido(undefined);
     setEditorAberto(true);
   };
@@ -186,9 +189,12 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
+    setEstadoArquivosMapa("carregando");
     void api.listarArquivos(campaignId).then(({ arquivos }) => {
-      if (ativo) setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
-    }).catch(() => { if (ativo) setArquivosMapa([]); });
+      if (!ativo) return;
+      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
+      setEstadoArquivosMapa("pronto");
+    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
 
@@ -281,7 +287,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       {editorStatus.tipo && <div className={`editor-status ${editorStatus.tipo}`} role="status">{editorStatus.mensagem}</div>}
       {salvandoEditor && <div className="editor-status" role="status">Salvando…</div>}
 
-      {(mapas.size > 1 || (mapas.size > 0 && (!primeiroMapa || lugaresComPos.some((l) => !l.mapaFileId)))) && (
+      {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
+      {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
+      {estadoArquivosMapa === "pronto" && <>
+      {(mapas.size > 1 || (mapas.size > 0 && (!primeiroMapa || lugaresComPos.some((l) => !mapaDisponivel(l.mapaFileId))))) && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
             arrasto.current = null;
@@ -325,19 +334,23 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           {mapaArquivoId ? (
             <img className="mapa-fundo" src={api.urlArquivo(campaignId, mapaArquivoId)} alt="Mapa da campanha" draggable={false} />
           ) : (
-            <div className="mapa-vazio">Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1).</div>
+            <div className="mapa-vazio">{lugaresComPos.some((l) => l.mapaFileId && !mapaDisponivel(l.mapaFileId))
+              ? "Alguns lugares usam uma imagem indisponível. Seus pontos aparecem sem imagem."
+              : "Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1)."}</div>
           )}
           {marcadores.map((m) => {
             const pos = previa?.id === m.id ? previa : { x: m.posX ?? 0, y: m.posY ?? 0 };
             return (
-              <div key={m.id} className="marcador"
+              <Fragment key={m.id}>
+              <div className="marcador"
                 style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
                 >
-                <button type="button" className="marcador-arrastar"
+                <button type="button" className="marcador-arrastar" disabled={salvandoEditor}
                   aria-label={`Mover marcador ${m.nome} — X ${pos.x.toFixed(2)}, Y ${pos.y.toFixed(2)}`}
                   onPointerDown={(e) => { e.stopPropagation(); iniciarArrasto(e, m.id, false); }}
                   onClick={(e) => { e.stopPropagation(); ignorarClick.current = false; }}
                   onKeyDown={(e) => {
+                    if (salvandoEditor || arrasto.current) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       if (movendoTeclado === m.id) { void salvarMarcador(m.id, pos.x, pos.y); setMovendoTeclado(null); }
@@ -353,17 +366,22 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                     e.preventDefault();
                     setPrevia({ id: m.id, x: Math.min(1, Math.max(0, pos.x + d[0])), y: Math.min(1, Math.max(0, pos.y + d[1])) });
                   }}
-                  onBlur={() => { if (movendoTeclado === m.id) { setMovendoTeclado(null); setPrevia(null); } }}>
+                  onBlur={() => { if (movendoTeclado === m.id) { setMovendoTeclado(null); if (!salvandoEditor) setPrevia((atual) => atual?.id === m.id ? null : atual); } }}>
                   <span className="marcador-ponto" />
                   <span className="marcador-rotulo">{m.nome}</span>
                 </button>
+              </div>
                 {pendenteEmPrevia?.id !== m.id && (
                   <button type="button" className="marcador-remover" disabled={salvandoEditor}
                     onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => void removerPosicao(m.id, m.nome)}
+                    style={{
+                      left: `clamp(0px, calc(${pos.x * 100}% + 12px), calc(100% - 18px))`,
+                      top: `clamp(0px, calc(${pos.y * 100}% - 22px), calc(100% - 18px))`,
+                    }}
+                    onClick={(e) => { e.stopPropagation(); void removerPosicao(m.id, m.nome); }}
                     aria-label={`Remover posição de ${m.nome}`}>&times;</button>
                 )}
-              </div>
+              </Fragment>
             );
           })}
         </div>
@@ -377,7 +395,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             {lugaresSemPos.map((l) => (
               <button type="button"
                 key={l.id}
-                className="pendente-item"
+                className="pendente-item" disabled={salvandoEditor}
                 aria-pressed={posicaoTeclado?.id === l.id}
                 onPointerDown={(e) => iniciarArrasto(e, l.id, true)}
                 onClick={() => {
@@ -405,6 +423,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           </form>}
         </div>
       </div>
+      </>}
     </section>
   );
 

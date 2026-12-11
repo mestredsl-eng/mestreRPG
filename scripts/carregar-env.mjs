@@ -29,7 +29,7 @@ export function carregarEnvServidor(repoDir, env = process.env) {
         valor = valor.replace(/\\(["\\nrt])/g, (_sequencia, escape) => escapes[escape]);
       }
     } else {
-      valor = bruto.replace(/\s+#.*$/, "").trim();
+      valor = bruto.replace(/(?:^|\s+)#.*$/, "").trim();
     }
     env[entrada[1]] = valor;
   }
