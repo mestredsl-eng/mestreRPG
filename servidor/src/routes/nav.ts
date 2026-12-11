@@ -792,13 +792,13 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
 
   // Caminhada e veículo próprio exigem conectividade física explícita.
   // Transporte público permanece no domínio transitRoutes/bookings (C-T2).
-  let caminhoFisico: { placeIds: string[]; routeIds: string[] } | null = null;
+  let caminhoFisico: { placeIds: string[]; routeIds: string[]; visaoMestre: boolean } | null = null;
   if (modo === "caminhada" || modo === "veiculo_proprio") {
     const caminho = db.transaction((tx) => buscarCaminhoNaTx(tx, cid, origem, destino.id, {
       visaoMestre: isMestre(req),
     }));
     if (!caminho.ok) return erro(res, 409, caminho.codigo);
-    caminhoFisico = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+    caminhoFisico = { placeIds: caminho.placeIds, routeIds: caminho.routeIds, visaoMestre: isMestre(req) };
   }
 
   const id = randomUUID();
@@ -953,20 +953,23 @@ const acoesDeslocamento = {
       // Revalidar arestas na MESMA tx que grava currentPlaceId impede que uma
       // rota arquivada no meio da viagem seja consumida. Pedidos legados sem
       // snapshot mantêm a semântica anterior para não bloquear viagens em curso.
-      let caminhoFisicoAtual: { placeIds: string[]; routeIds: string[] } | null = null;
+      let caminhoFisicoAtual: { placeIds: string[]; routeIds: string[]; visaoMestre: boolean } | null = null;
       const dadosPedido = (p.data ?? {}) as Record<string, unknown>;
       const temSnapshotFisico = !!dadosPedido.caminhoFisico
         && (p.modo === "caminhada" || p.modo === "veiculo_proprio");
       if (temSnapshotFisico) {
         if (!p.fromPlaceId) return { status: 409, erro: "localizacao_nao_fixada" };
         const caminho = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
-          visaoMestre: true,
+          // A conclusão humana não eleva a visão original do pedido:
+          // pedido de jogador continua restrito a rotas públicas/livres.
+          visaoMestre: snapshot.visaoMestre === true,
           permitirDestinoArquivado: true,
         });
         if (!caminho.ok) return { status: 409, erro: caminho.codigo };
         const snapshot = dadosPedido.caminhoFisico as {
           placeIds?: unknown;
           routeIds?: unknown;
+          visaoMestre?: unknown;
         };
         const mesmaLista = (a: unknown, b: string[]) =>
           Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
@@ -976,7 +979,11 @@ const acoesDeslocamento = {
           // autorizou por uma rota alternativa criada durante a viagem.
           return { status: 409, erro: "caminho_alterado" };
         }
-        caminhoFisicoAtual = { placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+        caminhoFisicoAtual = {
+          placeIds: caminho.placeIds,
+          routeIds: caminho.routeIds,
+          visaoMestre: snapshot.visaoMestre === true,
+        };
       }
 
       const agora = new Date();
