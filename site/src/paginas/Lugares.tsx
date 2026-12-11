@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarInput, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 
@@ -77,6 +77,19 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const ignorarClick = useRef(false);
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
+  // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
+  const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
+  const [caminhoFormAberto, setCaminhoFormAberto] = useState(false);
+  const [caminhoEditandoId, setCaminhoEditandoId] = useState<string | null>(null);
+  const [caminhoOrigemId, setCaminhoOrigemId] = useState("");
+  const [caminhoDestinoId, setCaminhoDestinoId] = useState("");
+  const [caminhoTipo, setCaminhoTipo] = useState("rua");
+  const [caminhoSentido, setCaminhoSentido] = useState<SentidoCaminho>("bidirecional");
+  const [caminhoAcesso, setCaminhoAcesso] = useState<"livre" | "condicionado" | "restrito">("livre");
+  const [caminhoRegra, setCaminhoRegra] = useState("");
+  const [caminhoVisibilidade, setCaminhoVisibilidade] = useState<"publica" | "mestre">("publica");
+  const [pontosIntermediarios, setPontosIntermediarios] = useState<PontoCaminho[]>([]);
+
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -118,6 +131,23 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
+
+  const origemCaminho = (lugares ?? []).find((l) => l.id === caminhoOrigemId) ?? null;
+  const destinoCaminho = (lugares ?? []).find((l) => l.id === caminhoDestinoId) ?? null;
+  const podeDesenharCaminho = !!mapaArquivoId && !!origemCaminho && !!destinoCaminho
+    && origemCaminho.id !== destinoCaminho.id
+    && origemCaminho.mapaFileId === mapaArquivoId && destinoCaminho.mapaFileId === mapaArquivoId
+    && origemCaminho.posX != null && origemCaminho.posY != null
+    && destinoCaminho.posX != null && destinoCaminho.posY != null;
+  const geometriaCaminho: PontoCaminho[] = podeDesenharCaminho
+    ? [
+        { x: origemCaminho!.posX!, y: origemCaminho!.posY! },
+        ...pontosIntermediarios,
+        { x: destinoCaminho!.posX!, y: destinoCaminho!.posY! },
+      ]
+    : [];
+  const caminhosDoMapa = caminhos.filter((r) =>
+    !r.arquivado && r.mapaFileId === mapaArquivoId && (r.geometria?.length ?? 0) >= 2);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
@@ -186,6 +216,103 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setEditorAberto(true);
   };
 
+  const novoCaminho = () => {
+    setCaminhoEditandoId(null);
+    setCaminhoOrigemId("");
+    setCaminhoDestinoId("");
+    setCaminhoTipo("rua");
+    setCaminhoSentido("bidirecional");
+    setCaminhoAcesso("livre");
+    setCaminhoRegra("");
+    setCaminhoVisibilidade("publica");
+    setPontosIntermediarios([]);
+    setCaminhoFormAberto(true);
+    setEditorStatus({ tipo: null, mensagem: "" });
+  };
+
+  const editarCaminho = (caminho: CaminhoCampanha) => {
+    setCaminhoEditandoId(caminho.id);
+    setCaminhoOrigemId(caminho.origemPlaceId);
+    setCaminhoDestinoId(caminho.destinoPlaceId);
+    setCaminhoTipo(caminho.tipo);
+    setCaminhoSentido(caminho.sentido);
+    setCaminhoAcesso(caminho.acesso ?? "livre");
+    setCaminhoRegra(caminho.acessoRegra ?? "");
+    setCaminhoVisibilidade(caminho.visibilidade ?? "publica");
+    setPontosIntermediarios((caminho.geometria ?? []).slice(1, -1));
+    setCaminhoFormAberto(true);
+    setEditorStatus({ tipo: null, mensagem: "" });
+  };
+
+  const cancelarCaminho = () => {
+    setCaminhoFormAberto(false);
+    setCaminhoEditandoId(null);
+    setPontosIntermediarios([]);
+  };
+
+  const salvarCaminho = async (e: FormEvent) => {
+    e.preventDefault();
+    if (salvandoEditor || !caminhoOrigemId || !caminhoDestinoId) return;
+    if (caminhoOrigemId === caminhoDestinoId) {
+      setEditorStatus({ tipo: "erro", mensagem: "Origem e destino precisam ser lugares diferentes." });
+      return;
+    }
+    if (!caminhoTipo.trim()) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe o tipo de caminho." });
+      return;
+    }
+    if (caminhoAcesso === "condicionado" && !caminhoRegra.trim()) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe a condição de acesso." });
+      return;
+    }
+    setSalvandoEditor(true);
+    try {
+      const payload: CaminhoInput = {
+        origemPlaceId: caminhoOrigemId,
+        destinoPlaceId: caminhoDestinoId,
+        tipo: caminhoTipo.trim(),
+        sentido: caminhoSentido,
+        acesso: caminhoAcesso,
+        acessoRegra: caminhoAcesso === "condicionado" ? caminhoRegra.trim() : null,
+        visibilidade: caminhoVisibilidade,
+        mapaFileId: geometriaCaminho.length >= 2 ? mapaArquivoId : null,
+        geometria: geometriaCaminho,
+      };
+      if (caminhoEditandoId) {
+        await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+      } else {
+        payload.requestId = globalThis.crypto.randomUUID();
+        await api.caminhoCriar(campaignId, payload);
+      }
+      const atualizados = await api.caminhos(campaignId);
+      setCaminhos(atualizados.caminhos);
+      setCaminhoFormAberto(false);
+      setCaminhoEditandoId(null);
+      setPontosIntermediarios([]);
+      setEditorStatus({
+        tipo: "ok",
+        mensagem: caminhoEditandoId
+          ? "Caminho atualizado; conectividade e geometria foram salvas separadamente."
+          : "Caminho criado; a conexão lógica foi salva no servidor.",
+      });
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar o caminho." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+  const arquivarCaminho = async (caminho: CaminhoCampanha) => {
+    if (salvandoEditor || !window.confirm("Arquivar esta conexão? O histórico será preservado e ela deixará de conectar lugares.")) return;
+    setSalvandoEditor(true);
+    try {
+      await api.caminhoArquivar(campaignId, caminho.id);
+      setCaminhos((prev) => prev.filter((r) => r.id !== caminho.id));
+      setEditorStatus({ tipo: "ok", mensagem: "Conexão arquivada; ela não participa mais do grafo." });
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível arquivar o caminho." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
@@ -195,10 +322,15 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
       setEstadoArquivosMapa("pronto");
     }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+    void api.caminhos(campaignId).then(({ caminhos: lista }) => {
+      if (ativo) setCaminhos(lista);
+    }).catch((e) => {
+      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
+    });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
 
-  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); };
+  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); cancelarCaminho(); };
 
   // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
