@@ -1440,6 +1440,56 @@ function eventoLetalHp(d: Record<string, unknown>): { em: string; causa: string 
   return null;
 }
 
+/**
+ * Insere os lugares exportados ao criar uma campanha nova.
+ * A restauração de uma campanha existente usa restaurarDominioCivil, que
+ * também preserva territórios e os demais dados civis fora do pacote.
+ */
+/** Valida os lugares do pacote antes de qualquer efeito colateral da importação. */
+export function validarWorldPlacesPacote(rows: unknown, campaignId: string): string | null {
+  if (rows === undefined) return null; // compatibilidade com pacotes antigos
+  if (!Array.isArray(rows)) return "Pacote cartográfico inválido: coleção de lugares malformada";
+  const ids = new Set<string>();
+  for (const item of rows) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return "Pacote cartográfico inválido: lugar malformado";
+    }
+    const p = item as Record<string, unknown>;
+    if (typeof p.id !== "string" || !p.id.trim() || ids.has(p.id)) {
+      return "Pacote cartográfico contém IDs de lugares duplicados ou vazios";
+    }
+    ids.add(p.id);
+    if (p.campaignId !== campaignId) return "Pacote cartográfico contém lugar de outra campanha";
+    if (typeof p.nome !== "string" || !p.nome.trim() || typeof p.tipo !== "string" || !p.tipo.trim()) {
+      return "Pacote cartográfico contém lugar sem nome ou tipo";
+    }
+    const x = p.posX ?? null;
+    const y = p.posY ?? null;
+    if ((x === null) !== (y === null) ||
+      (x !== null && (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > 1)) ||
+      (y !== null && (typeof y !== "number" || !Number.isFinite(y) || y < 0 || y > 1))) {
+      return "Pacote cartográfico contém coordenadas inválidas";
+    }
+    if (typeof p.acesso !== "string" || !["livre", "condicionado", "restrito"].includes(p.acesso)) {
+      return "Pacote cartográfico contém regra de acesso inválida";
+    }
+    if (p.acesso === "condicionado" && !(typeof p.acessoRegra === "string" && p.acessoRegra.trim())) {
+      return "Lugar com acesso condicionado precisa informar a regra de acesso";
+    }
+  }
+  return null;
+}
+
+export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: WorldPlaceRow[] | undefined): void {
+  if (!rows?.length) return;
+  const erro = validarWorldPlacesPacote(rows, campaignId);
+  if (erro) throw new Error(erro);
+  const existentes = tx.select({ id: worldPlaces.id }).from(worldPlaces)
+    .where(inArray(worldPlaces.id, rows.map((p) => p.id))).all();
+  if (existentes.length) throw new Error("Pacote cartográfico colide com IDs de lugares já existentes");
+  inserirLugares(tx, campaignId, rows);
+}
+
 export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);

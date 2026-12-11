@@ -59,6 +59,12 @@ import {
 import { hostname, homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { carregarEnvServidor } from "./carregar-env.mjs";
+
+// As mesmas variáveis locais usadas pelo servidor também precisam orientar
+// a porta sondada e o diretório persistente do boot lock.
+const RAIZ_REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+carregarEnvServidor(RAIZ_REPO);
 
 const VERSAO_LOCK = 1;
 const TIMEOUT_ESPERA_MS = 120_000;

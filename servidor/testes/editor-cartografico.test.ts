@@ -43,6 +43,7 @@ const IDS = {
 const agora = new Date();
 
 async function setup() {
+  await db.delete(schema.travelRequests);
   await db.delete(schema.worldPlaces);
   await db.delete(schema.characters);
   await db.delete(schema.memberships);
@@ -183,6 +184,105 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     assert.equal(lugar.territoryId, territoryId);
   });
 
+  it("restauração usa as posições do pacote quando worldPlaces está presente", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    const pacoteAtualizado = {
+      ...est,
+      worldPlaces: est.worldPlaces.map((p) => p.id === IDS.placeB
+        ? { ...p, posX: 0.81, posY: 0.64, mapaFileId: "arquivo-de-mapa-ausente" }
+        : p),
+    };
+    await restaurar.restaurarEstado(IDS.campaignA, pacoteAtualizado, { origem: "interna" });
+    const depois = await estado.exportarCampanha(IDS.campaignA);
+    const lugar = depois.worldPlaces.find((p: any) => p.id === IDS.placeB);
+    assert.equal(lugar?.posX, 0.81);
+    assert.equal(lugar?.posY, 0.64);
+    assert.equal(lugar?.mapaFileId, null, "não deve persistir referência para arquivo de mapa inexistente");
+  });
+
+  it("reconcilia lugares exigidos por deslocamentos preservados", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    await db.insert(schema.travelRequests).values({
+      id: "travel-preservado",
+      campaignId: IDS.campaignA,
+      characterId: IDS.charA,
+      fromPlaceId: IDS.placeA,
+      toPlaceId: IDS.placeB,
+      modo: "caminhada",
+      solicitadoPor: IDS.user,
+      data: {},
+      createdAt: agora,
+      updatedAt: agora,
+    });
+    const pacoteSemDestino = {
+      ...est,
+      worldPlaces: est.worldPlaces.filter((p) => p.id === IDS.placeA),
+    };
+    await restaurar.restaurarEstado(IDS.campaignA, pacoteSemDestino, { origem: "interna" });
+    const destino = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, IDS.placeB));
+    const viagem = await db.select().from(schema.travelRequests).where(eq(schema.travelRequests.id, "travel-preservado"));
+    assert.equal(destino.length, 1, "o lugar ausente do snapshot é preservado por ser dependência da viagem");
+    assert.equal(viagem.length, 1, "o deslocamento preservado continua íntegro");
+  });
+
+  it("preserva incidente cujo lugar surgiu depois do snapshot", async () => {
+    const pacote = await estado.exportarCampanha(IDS.campaignA);
+    await db.insert(schema.worldPlaces).values({
+      id: "lugar-incidente", campaignId: IDS.campaignA, nome: "Lugar posterior", tipo: "poi",
+      data: {}, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.incidents).values({
+      id: "incidente-posterior", campaignId: IDS.campaignA, placeId: "lugar-incidente",
+      tipo: "roubo", abertoMundoMs: 0, data: {}, createdAt: agora, updatedAt: agora,
+    });
+    await restaurar.restaurarEstado(IDS.campaignA, pacote, { origem: "interna" });
+    assert.equal((await db.select().from(schema.incidents).where(eq(schema.incidents.id, "incidente-posterior"))).length, 1);
+    assert.equal((await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, "lugar-incidente"))).length, 1);
+  });
+
+  it("valida coordenadas do pacote cartográfico em runtime", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    assert.equal(restaurar.validarWorldPlacesPacote(est.worldPlaces, IDS.campaignA), null);
+    const invalido = est.worldPlaces.map((p) => p.id === IDS.placeB ? { ...p, posX: 2 } : p);
+    assert.match(
+      restaurar.validarWorldPlacesPacote(invalido, IDS.campaignA) ?? "",
+      /coordenadas inválidas/,
+    );
+  });
+
+  it("importação de campanha nova insere os lugares do pacote sem referências indisponíveis", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    const novaCampanha = "c-campanha-nova";
+    await db.insert(schema.campaigns).values({ id: novaCampanha, name: "Campanha Nova", ownerId: IDS.user, createdAt: agora, updatedAt: agora });
+    const lugaresPacote = est.worldPlaces.map((p) => ({
+      ...p, id: `novo-${p.id}`, campaignId: novaCampanha,
+      territoryId: "territorio-ausente", organId: "orgao-ausente",
+    }));
+    db.transaction((tx) => restaurar.inserirWorldPlacesPacote(tx, novaCampanha, lugaresPacote));
+    const inseridos = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, novaCampanha));
+    assert.equal(inseridos.length, est.worldPlaces.length);
+    const mercado = inseridos.find((p) => p.nome === "Mercado");
+    assert.equal(mercado?.posX, 0.2);
+    assert.equal(mercado?.posY, 0.3);
+    assert.equal(mercado?.territoryId, null);
+    assert.equal(mercado?.organId, null);
+  });
+
+  it("importar em outra campanha preserva lugares e coordenadas", async () => {
+    const est = await estado.exportarCampanha(IDS.campaignA);
+    const antes = await contar(IDS.campaignB);
+    assert.equal(antes, 1, "campanha B começa com só o lugar C");
+
+    for (const p of est.worldPlaces) {
+      await db.insert(schema.worldPlaces).values({ id: `importado-${p.id}`, campaignId: IDS.campaignB, nome: p.nome, tipo: p.tipo, acesso: p.acesso, posX: p.posX, posY: p.posY, data: p.data ?? {}, arquivado: p.arquivado ? true : false, createdAt: agora, updatedAt: agora });
+    }
+    const depois = await db.select({ id: schema.worldPlaces.id, nome: schema.worldPlaces.nome, posX: schema.worldPlaces.posX, posY: schema.worldPlaces.posY }).from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, IDS.campaignB));
+    const importados = depois.filter((d) => d.id.startsWith("importado-"));
+    assert.equal(importados.length, est.worldPlaces.length);
+    const mercadoImp = importados.find((d) => d.nome === "Mercado");
+    assert.equal(mercadoImp.posX, 0.2);
+    assert.equal(mercadoImp.posY, 0.3);
+  });
   it("restauração de pacote antigo sem worldPlaces não falha (compatibilidade)", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
     // Simula pacote antigo (pré-0023) que não traz o campo worldPlaces.

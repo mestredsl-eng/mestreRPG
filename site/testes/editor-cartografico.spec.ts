@@ -97,7 +97,7 @@ async function abrirLugares(page: Page) {
 
 test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page }, testInfo) => {
   await login(page, MESTRE_USERNAME);
-  const nome = `Taverna sem posição (${testInfo.project.name})`;
+  const nome = `Taverna sem posição (${testInfo.project.name}-${testInfo.workerIndex}-${testInfo.retry}-${Date.now()})`;
   const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nome);
   const rota = `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`;
   const lerLugar = async () => {
@@ -204,4 +204,89 @@ test("jogador ativo não recebe controles administrativos do editor", async ({ p
   await abrirLugares(page);
   await expect(page.getByRole("heading", { name: "Lugares físicos" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Editor do mapa" })).toHaveCount(0);
+});
+
+test("editor cartográfico permite posicionar pendente por teclado", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+  const nomeLugar = `Lugar por teclado ${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  await abrirLugares(page);
+  await page.click('button:has-text("Editor do mapa")');
+
+  const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
+  await expect(pendente).toHaveCount(1);
+  await pendente.focus();
+  await pendente.press("Enter");
+  await expect(pendente).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("spinbutton", { name: "Coordenada X" }).fill("0.25");
+  await page.getByRole("spinbutton", { name: "Coordenada Y" }).fill("0.75");
+  await page.getByRole("button", { name: "Salvar posição" }).click();
+
+  await expect.poll(async () => {
+    const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
+    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
+    return lugar ? [lugar.posX, lugar.posY] : null;
+  }, { timeout: 15000 }).toEqual([0.25, 0.75]);
+
+  const mover = page.getByRole("button", { name: new RegExp(`^Mover marcador ${nomeLugar}`) });
+  await mover.focus();
+  await mover.press("Enter");
+  await mover.press("ArrowRight");
+  await mover.press("Enter");
+  await expect.poll(async () => {
+    const { lugar } = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`)).json();
+    return lugar.posX;
+  }).toBeCloseTo(0.26);
+});
+
+test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", async ({ page }, testInfo) => {
+  // A criação/remoção é coberta neste fluxo no desktop. O projeto mobile tem
+  // cenário próprio de toque, evitando disputar a mesma fixture/campanha.
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+
+  // 1. Login como mestre
+  await login(page, MESTRE_USERNAME);
+
+  // 2. Criar lugar sem coordenadas via API (campanha já existe no global-setup)
+  const nomeLugar = `Taverna sem posição ${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  // 3. Abrir campanha pela UI e ativar a aba Lugares
+  await abrirLugares(page);
+
+  // 4. O mestre vê o botão de abrir o editor cartográfico
+  await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
+  await page.click('button:has-text("Editor do mapa")');
+  const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
+  await expect(pendente).toHaveCount(1);
+  await pendente.click();
+  await expect(pendente).toHaveAttribute("aria-pressed", "true");
+  const mapa = page.locator(".mapa-container").first();
+  const mapaBox = await mapa.boundingBox();
+  expect(mapaBox).not.toBeNull();
+  await mapa.click({ position: { x: Math.round(mapaBox!.width * 0.4), y: Math.round(mapaBox!.height * 0.6) } });
+
+  // A posição precisa persistir na API, não apenas aparecer otimisticamente na tela.
+  await expect.poll(async () => {
+    const lista = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
+    const lugar = (Array.isArray(lista) ? lista : lista.lugares ?? []).find((l: any) => l.id === lugarId);
+    return lugar?.posX ?? null;
+  }, { timeout: 15000 }).toBeGreaterThan(0);
+  const listaFinal = await (await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`)).json();
+  const lugarFinal = (Array.isArray(listaFinal) ? listaFinal : listaFinal.lugares ?? []).find((l: any) => l.id === lugarId);
+  expect(lugarFinal).toBeTruthy();
+  expect(lugarFinal.posY).toBeGreaterThan(0);
+
+  // Remover a posição deve preservar o lugar e devolvê-lo à lista de pendentes.
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: `Remover posição de ${nomeLugar}` }).click();
+  await expect.poll(async () => {
+    const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares?limite=50`);
+    const dados = await resposta.json();
+    const lugar = (Array.isArray(dados) ? dados : dados.lugares ?? []).find((l: any) => l.id === lugarId);
+    return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
+  }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });

@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado, inserirLugares } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -91,8 +91,12 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     estado.tests, estado.notes, estado.files, estado.folders,
     estado.combatEncounters ?? [], estado.deathOccurrences,
   ];
-  return colecoes.every((rows) =>
+  const colecoesCoerentes = colecoes.every((rows) =>
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
+  // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
+  // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
+  const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
+  return colecoesCoerentes && lugaresCoerentes;
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
@@ -282,7 +286,7 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         chaveAssinatura,
         campanhaIdOrigem: pacote.campanhaId,
       });
-      inserirLugares(tx, cid, estado.worldPlaces);
+      inserirWorldPlacesPacote(tx, cid, estado.worldPlaces);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
         tx.insert(memberships).values({

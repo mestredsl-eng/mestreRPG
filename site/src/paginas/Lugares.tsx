@@ -71,6 +71,9 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [posicaoTeclado, setPosicaoTeclado] = useState<{ id: string; x: string; y: string } | null>(null);
+  const [movendoTeclado, setMovendoTeclado] = useState<string | null>(null);
+  const ignorarClick = useRef(false);
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
 
@@ -145,7 +148,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     } finally { setSalvandoEditor(false); }
   };
 
-  const coordenadaDoEvento = (e: PointerEvent, dentro: boolean) => {
+  const coordenadaDoEvento = (e: PointerEvent | React.MouseEvent, dentro: boolean) => {
     const mapa = mapaRef.current;
     if (!mapa) return null;
     const img = mapa.querySelector("img");
@@ -189,7 +192,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
 
-  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); };
+  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); };
 
   // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
@@ -284,6 +287,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             arrasto.current = null;
             setPrevia(null);
             setMapaEscolhido(e.target.value || null);
+            setPosicaoTeclado(null);
+            setMovendoTeclado(null);
           }}>
             <option value="">Sem imagem</option>
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
@@ -303,14 +308,20 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           arrasto.current = null;
           const pos = coordenadaDoEvento(e, atual.pendente);
           const moveu = Math.hypot(e.clientX - atual.inicioX, e.clientY - atual.inicioY) >= 3;
-          if (pos && moveu) void salvarMarcador(atual.id, pos.x, pos.y);
+          if (moveu) ignorarClick.current = true;
+          if (pos && moveu) { setPosicaoTeclado(null); void salvarMarcador(atual.id, pos.x, pos.y); }
           else setPrevia(null);
         }}
         onPointerCancel={cancelarArrasto}
         onLostPointerCapture={cancelarArrasto}
       >
         <div ref={mapaRef} className={`mapa-container${mapaArquivoId ? "" : " mapa-sem-imagem"}`}
-          role="region" aria-label="Mapa da campanha">
+          role="region" aria-label="Mapa da campanha" onClick={(e) => {
+            if (ignorarClick.current) { ignorarClick.current = false; return; }
+            if (!posicaoTeclado || salvandoEditor) return;
+            const pos = coordenadaDoEvento(e, true);
+            if (pos) { void salvarMarcador(posicaoTeclado.id, pos.x, pos.y); setPosicaoTeclado(null); }
+          }}>
           {mapaArquivoId ? (
             <img className="mapa-fundo" src={api.urlArquivo(campaignId, mapaArquivoId)} alt="Mapa da campanha" draggable={false} />
           ) : (
@@ -321,9 +332,31 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             return (
               <div key={m.id} className="marcador"
                 style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
-                onPointerDown={(e) => iniciarArrasto(e, m.id, false)}>
-                <span className="marcador-ponto" />
-                <span className="marcador-rotulo">{m.nome}</span>
+                >
+                <button type="button" className="marcador-arrastar"
+                  aria-label={`Mover marcador ${m.nome} — X ${pos.x.toFixed(2)}, Y ${pos.y.toFixed(2)}`}
+                  onPointerDown={(e) => { e.stopPropagation(); iniciarArrasto(e, m.id, false); }}
+                  onClick={(e) => { e.stopPropagation(); ignorarClick.current = false; }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      if (movendoTeclado === m.id) { void salvarMarcador(m.id, pos.x, pos.y); setMovendoTeclado(null); }
+                      else { setMovendoTeclado(m.id); setEditorStatus({ tipo: "ok", mensagem: "Use as setas para ajustar e Enter para salvar; Esc cancela." }); }
+                      return;
+                    }
+                    if (e.key === "Escape" && movendoTeclado === m.id) { e.preventDefault(); setMovendoTeclado(null); setPrevia(null); return; }
+                    if (movendoTeclado !== m.id) return;
+                    const passo = e.shiftKey ? 0.05 : 0.01;
+                    const delta: Record<string, [number, number]> = { ArrowLeft: [-passo, 0], ArrowRight: [passo, 0], ArrowUp: [0, -passo], ArrowDown: [0, passo] };
+                    const d = delta[e.key];
+                    if (!d) return;
+                    e.preventDefault();
+                    setPrevia({ id: m.id, x: Math.min(1, Math.max(0, pos.x + d[0])), y: Math.min(1, Math.max(0, pos.y + d[1])) });
+                  }}
+                  onBlur={() => { if (movendoTeclado === m.id) { setMovendoTeclado(null); setPrevia(null); } }}>
+                  <span className="marcador-ponto" />
+                  <span className="marcador-rotulo">{m.nome}</span>
+                </button>
                 {pendenteEmPrevia?.id !== m.id && (
                   <button type="button" className="marcador-remover" disabled={salvandoEditor}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -342,16 +375,34 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           {lugaresSemPos.length === 0 && <p className="meta sutil">Todos os lugares ativos já têm posição.</p>}
           <div className="lista-pendentes">
             {lugaresSemPos.map((l) => (
-              <div
+              <button type="button"
                 key={l.id}
                 className="pendente-item"
+                aria-pressed={posicaoTeclado?.id === l.id}
                 onPointerDown={(e) => iniciarArrasto(e, l.id, true)}
+                onClick={() => {
+                  if (ignorarClick.current) { ignorarClick.current = false; return; }
+                  setPosicaoTeclado((prev) => prev?.id === l.id ? null : { id: l.id, x: "0.5", y: "0.5" });
+                }}
               >
                 <span className="pendente-nome">{l.nome}</span>
                 <span className="pendente-tipo">{l.placeTypeId ? tipoPorId.get(String(l.placeTypeId))?.nome : l.tipo}</span>
-              </div>
+              </button>
             ))}
           </div>
+          {posicaoTeclado && <form className="editor-posicao-teclado" onSubmit={(e) => {
+            e.preventDefault();
+            const x = Number(posicaoTeclado.x), y = Number(posicaoTeclado.y);
+            if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return;
+            void salvarMarcador(posicaoTeclado.id, x, y);
+            setPosicaoTeclado(null);
+          }}>
+            <strong>Posicionar pelo teclado</strong>
+            <label>Coordenada X (0–1)<input aria-label="Coordenada X" type="number" min="0" max="1" step="0.01" required value={posicaoTeclado.x} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, x: e.target.value })} /></label>
+            <label>Coordenada Y (0–1)<input aria-label="Coordenada Y" type="number" min="0" max="1" step="0.01" required value={posicaoTeclado.y} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, y: e.target.value })} /></label>
+            <button type="submit" disabled={salvandoEditor}>Salvar posição</button>
+            <button type="button" className="secundario" onClick={() => setPosicaoTeclado(null)}>Cancelar</button>
+          </form>}
         </div>
       </div>
     </section>

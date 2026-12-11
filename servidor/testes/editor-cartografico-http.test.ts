@@ -1,17 +1,18 @@
 // Testes HTTP do Editor Cartográfico (#546).
 // Banco temporário exclusivo com migrações oficiais. Nunca toca no banco real da campanha.
-// Executar: npx tsx --test servidor/testes/editor-cartografico-http.test.ts
+// Executar: npm run build && npx tsx --test servidor/testes/editor-cartografico-http.test.ts
 import assert from "node:assert/strict";
-import { describe, it, before, beforeEach, afterEach } from "node:test";
-import { mkdtempSync } from "node:fs";
+import { describe, it, before, beforeEach, afterEach, after } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 
-const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const RAIZ_REPO = resolve(__dirname, "..", "..");
 
 // ---------- Banco temporário exclusivo (env definidos antes de qualquer importação que use getDb) ----------
 const TMP = mkdtempSync(join(tmpdir(), "editor-cartografico-http-"));
@@ -26,13 +27,15 @@ process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
 
 const userId = "usr-editor-http";
+const playerId = "usr-editor-http-jogador";
 const campaignId = "cmp-editor-http";
 const token = "token-editor-http-secreto";
+const playerToken = "token-editor-http-jogador-secreto";
 
-let getDb: () => ReturnType<import("../src/db/index.js").Db>;
+let getDb: () => import("../src/db/index.js").Db;
 let schema: typeof import("../src/db/schema.js");
-let db: ReturnType<import("../src/db/index.js").Db>;
-let navRouter: ReturnType<typeof import("../src/routes/nav.js")>["navRouter"];
+let db: import("../src/db/index.js").Db;
+let navRouter: typeof import("../src/routes/nav.js").navRouter;
 
 async function bootstrap() {
   const auth = spawnSync("node", [join(RAIZ_REPO, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
@@ -64,6 +67,10 @@ async function setup() {
     id: userId, username: "mestre-http", passwordHash: "x", email: "m@e.com",
     displayName: "Mestre HTTP", createdAt: agora, updatedAt: agora,
   });
+  await db.insert(schema.users).values({
+    id: playerId, username: "jogador-http", passwordHash: "x", email: "j@e.com",
+    displayName: "Jogador HTTP", createdAt: agora, updatedAt: agora,
+  });
   await db.insert(schema.campaigns).values({
     id: campaignId, name: "Campanha HTTP", ownerId: userId, createdAt: agora, updatedAt: agora,
   });
@@ -71,9 +78,17 @@ async function setup() {
     id: "mem-http", campaignId, userId, role: "mestre", status: "ativo",
     permissions: "{}", createdAt: agora, updatedAt: agora,
   });
+  await db.insert(schema.memberships).values({
+    id: "mem-http-jogador", campaignId, userId: playerId, role: "jogador", status: "ativo",
+    permissions: "{}", createdAt: agora, updatedAt: agora,
+  });
   const password = await import("../src/lib/password.js");
   await db.insert(schema.authSessions).values({
     id: "sess-http", userId, tokenHash: await password.hashToken(token),
+    expiresAt: new Date(Date.now() + 1000 * 60 * 60), createdAt: agora,
+  });
+  await db.insert(schema.authSessions).values({
+    id: "sess-http-jogador", userId: playerId, tokenHash: await password.hashToken(playerToken),
     expiresAt: new Date(Date.now() + 1000 * 60 * 60), createdAt: agora,
   });
 }
@@ -107,7 +122,11 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
   });
 
   afterEach(async () => {
-    try { server.close(); } catch {}
+    if (server?.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => err ? reject(err) : resolve());
+      });
+    }
   });
 
   async function req(method: string, path: string, body?: unknown, headers?: Record<string, string>, auth = true) {
@@ -186,13 +205,31 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.ok(json.lugares.length >= 2);
   });
 
-  it("PATCH /lugares/:id atualiza", async () => {
-    const criacao = await criarLugar({ nome: "Antigo", tipo: "comercio", acesso: "livre", placeTypeId: null });
+  it("PATCH /lugares/:id atualiza e permite remover explicitamente o mapa", async () => {
+    await db.insert(schema.files).values({
+      id: "arquivo-mapa-http", campaignId, fileName: "mapa.png", uploadedBy: userId, createdAt: new Date(),
+    });
+    const criacao = await criarLugar({
+      nome: "Antigo", tipo: "comercio", acesso: "livre", placeTypeId: null,
+      mapaFileId: "arquivo-mapa-http",
+    });
     const json = await criacao.json() as { lugar: { id: string } };
     const r = await req("PATCH", `/api/campaigns/${campaignId}/lugares/${json.lugar.id}`, { nome: "Novo" });
     assert.strictEqual(r.status, 200);
     const atualizado = await r.json() as { lugar: { nome: string } };
     assert.strictEqual(atualizado.lugar.nome, "Novo");
+
+    const limparMapa = await req("PATCH", `/api/campaigns/${campaignId}/lugares/${json.lugar.id}`, {
+      posX: 0.4, posY: 0.6, mapaFileId: null,
+    });
+    assert.strictEqual(limparMapa.status, 200);
+    const persistido = await db.select().from(schema.worldPlaces).where(
+      (await import("drizzle-orm")).eq(schema.worldPlaces.id, json.lugar.id),
+    ).get();
+    assert.ok(persistido);
+    assert.strictEqual(persistido.mapaFileId, null);
+    assert.strictEqual(persistido.posX, 0.4);
+    assert.strictEqual(persistido.posY, 0.6);
   });
 
   it("POST /lugares/:id/arquivar arquiva", async () => {
@@ -211,8 +248,24 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.strictEqual(r.status, 409);
   });
 
+  it("jogador autenticado não pode criar lugar (403)", async () => {
+    const r = await req("POST", `/api/campaigns/${campaignId}/lugares`, {
+      nome: "Lugar indevido", tipo: "comercio", acesso: "livre", placeTypeId: null,
+    }, { authorization: `Bearer ${playerToken}` });
+    assert.strictEqual(r.status, 403);
+  });
+
   it("sem sessão retorna 401", async () => {
     const r = await req("GET", `/api/campaigns/${campaignId}/lugares`, undefined, {}, false);
     assert.strictEqual(r.status, 401);
   });
+});
+
+after(async () => {
+  try {
+    const idx = await import("../src/db/index.js");
+    idx.fecharBanco();
+  } finally {
+    rmSync(TMP, { recursive: true, force: true });
+  }
 });

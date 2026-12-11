@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
+import { createServer as createNetServer } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync, spawn } from "node:child_process";
 import { writeFileSync, readFileSync, mkdirSync, existsSync, statSync } from "node:fs";
 
-const RAIZ_REPO = resolve(fileURLToPath(import.meta.url), "..", "..", "..");
+const RAIZ_REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TMP = mkdtempSync(join(tmpdir(), "e2e-"));
 const BANCO = join(TMP, "banco", "mestre-rpg.db");
 const ARQUIVOS = join(TMP, "arquivos", "campanhas");
@@ -20,6 +21,7 @@ process.env.MESTRE_ARQUIVOS = ARQUIVOS;
 process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
 process.env.MESTRE_PORTA = String(PORTA_API);
+process.env.MESTRE_HOST = "127.0.0.1";
 
 function log(msg) {
   console.log(`[global-setup] ${new Date().toISOString()} ${msg}`);
@@ -55,6 +57,14 @@ function aguardarListen(filho, urlHealth) {
     filho.once("error", onError);
     filho.stdout.on("data", onData);
     filho.stderr.on("data", onStderr);
+  });
+}
+
+async function garantirPortaLivre(porta) {
+  await new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", (err) => reject(new Error(`Porta ${porta} indisponível para a API E2E: ${err.message}`)));
+    probe.listen(porta, HOST_API, () => probe.close((err) => err ? reject(err) : resolve()));
   });
 }
 
@@ -184,6 +194,8 @@ async function globalSetup() {
   writeFileSync(ESTADO, JSON.stringify(estado, null, 2), "utf8");
   log("Estado salvo em " + ESTADO);
 
+  await garantirPortaLivre(PORTA_API);
+  log("Porta " + PORTA_API + " reservada para a API E2E (loopback)");
   log("Iniciando API em " + PORTA_API + " com banco temporário...");
   processoApi = spawn("node", [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
     cwd: RAIZ_REPO,
