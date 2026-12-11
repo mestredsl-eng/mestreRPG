@@ -24,7 +24,7 @@ import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { campaigns, characters } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
-import { lerNoticiasPublicasNpcNaTx } from "./npc-internet.js";
+import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
 import type { Tx } from "./titularidade.js";
 
 export const NPC_SIM_BUDGET_PADRAO = 32;
@@ -102,6 +102,7 @@ interface SimulacaoGravada {
   mundoMs?: unknown;
   motivo?: unknown;
   ultimaLeituraInternetMundoMs?: unknown;
+  cursorNoticiasInternet?: unknown;
 }
 
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
@@ -194,6 +195,13 @@ export function materializarSimulacaoNpcNaTx(
           ? sim.ultimaLeituraInternetMundoMs
           : null;
         let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
+        let cursorNoticiasInternet: CursorNoticiasNpc | null =
+          sim?.cursorNoticiasInternet
+          && typeof sim.cursorNoticiasInternet === "object"
+          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).publicadoEmMs === "number"
+          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
+            ? sim.cursorNoticiasInternet as CursorNoticiasNpc
+            : null;
         let acao = "ocioso";
         let motivo = p.currentPlaceId ? "intervalo_internet_ainda_nao_vencido" : "sem_localizacao";
 
@@ -201,8 +209,9 @@ export function materializarSimulacaoNpcNaTx(
           ultimaLeituraAnterior === null
           || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
         )) {
-          const leitura = lerNoticiasPublicasNpcNaTx(tx, campaignId, p.id, new Date(), 2);
+          const leitura = lerNoticiasPublicasNpcNaTx(tx, campaignId, p.id, new Date(), 2, cursorNoticiasInternet);
           ultimaLeituraInternetMundoMs = mundoMs;
+          cursorNoticiasInternet = leitura.cursor;
           motivo = leitura.motivo;
           if (leitura.lidas > 0) acao = "consultar_internet";
         }
@@ -216,6 +225,7 @@ export function materializarSimulacaoNpcNaTx(
             sequencia,
             acao,
             ultimaLeituraInternetMundoMs,
+            cursorNoticiasInternet,
           },
         };
         tx.update(characters)

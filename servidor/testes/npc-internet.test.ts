@@ -94,21 +94,44 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       createdAt: agora,
     }))).run();
 
-    const ler = () => db.transaction((tx) => lerNoticiasPublicasNpcNaTx(tx, campaignId, characterId, agora));
-    const novasMemorias = () => db.select({ fonteId: schema.npcMemoria.fonteId }).from(schema.npcMemoria)
+    const ler = (cursor: import("../src/lib/npc-internet.js").CursorNoticiasNpc | null = null) =>
+      db.transaction((tx) => lerNoticiasPublicasNpcNaTx(tx, campaignId, characterId, agora, 2, cursor));
+    const novasMemorias = () => db.select().from(schema.npcMemoria)
       .where(eq(schema.npcMemoria.characterId, characterId)).all()
-      .map((m) => m.fonteId).filter((id) => !id.startsWith("vista-")).sort();
+      .filter((m) => !m.fonteId.startsWith("vista-"));
 
-    assert.deepEqual(ler(), { lidas: 0, motivo: "gate_internet_nao_atendido" });
+    assert.equal(ler().motivo, "gate_internet_nao_atendido");
     db.insert(schema.inventoryEntries).values({
       id: "celular", characterId, name: "Celular", data: { regra: { kind: "item", key: "celular" } },
       createdAt: agora, updatedAt: agora,
     }).run();
-    assert.deepEqual(ler(), { lidas: 2, motivo: "noticias_publicas_lidas" });
-    assert.deepEqual(novasMemorias(), ["nova-a", "nova-b"]);
-    assert.deepEqual(ler(), { lidas: 1, motivo: "noticias_publicas_lidas" });
-    assert.deepEqual(novasMemorias(), ["nova-a", "nova-b", "nova-c"]);
-    assert.deepEqual(ler(), { lidas: 0, motivo: "sem_noticias_publicas" });
+    const primeiraLeitura = ler();
+    assert.equal(primeiraLeitura.lidas, 2);
+    assert.equal(primeiraLeitura.motivo, "noticias_publicas_lidas");
+    assert.ok(primeiraLeitura.examinadas <= 50);
+    assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-a", "nova-b"]);
+    assert.ok(novasMemorias().every((m) => m.adquiridoEm.getTime() === agora.getTime()),
+      "memória registra instante real da leitura, não publicadoEm");
+    const segundaLeitura = ler(primeiraLeitura.cursor);
+    assert.equal(segundaLeitura.lidas, 1);
+    assert.equal(segundaLeitura.motivo, "noticias_publicas_lidas");
+    assert.ok(segundaLeitura.examinadas <= 50);
+    assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-a", "nova-b", "nova-c"]);
+
+    // 120 publicações adicionais, já conhecidas, não devem causar varredura
+    // histórica ilimitada: cada avanço examina no máximo 50 linhas.
+    const loteConhecido = Array.from({ length: 120 }, (_, indice) => noticia(
+      `historico-${String(indice).padStart(3, "0")}`, 20 - indice / 10,
+    ));
+    db.insert(schema.internetPublicacoes).values(loteConhecido).run();
+    db.insert(schema.npcMemoria).values(loteConhecido.map((n) => ({
+      id: `memoria-${n.id}`, campaignId, characterId, fonteTipo: "internet_publicacao",
+      fonteId: n.id, canal: "informado", adquiridoEm: agora, createdAt: agora,
+    }))).run();
+    const varreduraLimitada = ler(segundaLeitura.cursor);
+    assert.equal(varreduraLimitada.lidas, 0);
+    assert.ok(varreduraLimitada.examinadas <= 50);
+    assert.deepEqual(ler(varreduraLimitada.cursor).examinadas <= 50, true);
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
