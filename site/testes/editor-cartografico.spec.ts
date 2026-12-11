@@ -191,6 +191,25 @@ test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page
     const remover = page.getByRole("button", { name: `Remover posição de ${nome}` });
     await expect(remover).toBeEnabled();
     expect(await lerLugar()).toMatchObject({ mapaFileId: mapas[1] });
+    // Mesmo com uma única imagem e todos os pontos nela, é possível trocar
+    // para a superfície sem imagem.
+    await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+      const resposta = await route.fetch();
+      const dados = await resposta.json();
+      dados.arquivos = dados.arquivos.filter((arquivo: { id: string }) => arquivo.id === mapas[1]);
+      await route.fulfill({ response: resposta, json: dados });
+    }, { times: 1 });
+    const fecharEditor = page.getByRole("button", { name: "Fechar editor" });
+    const abrirEditor = page.getByRole("button", { name: "Editor do mapa" });
+    await fecharEditor.click();
+    await abrirEditor.click();
+    await expect(seletor).toHaveValue(mapas[1]);
+    await expect(seletor.locator("option")).toHaveCount(2);
+    await seletor.selectOption({ label: "Sem imagem" });
+    await expect(remover).toHaveCount(0);
+    await fecharEditor.click();
+    await abrirEditor.click();
+
     await seletor.selectOption(mapas[0]);
     await expect(remover).toHaveCount(0);
     await seletor.selectOption(mapas[1]);

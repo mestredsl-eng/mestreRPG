@@ -290,7 +290,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
-      {(mapas.size > 1 || (mapas.size > 0 && (!primeiroMapa || lugaresComPos.some((l) => !mapaDisponivel(l.mapaFileId))))) && (
+      {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
             arrasto.current = null;

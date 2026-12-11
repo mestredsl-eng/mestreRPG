@@ -51,6 +51,7 @@
 // Códigos de saída do CLI: 0 = lock adquirido; 20 = servidor de outra
 // instância respondeu (boot deve encerrar sem erro); 1 = abortar.
 
+import { lookup } from "node:dns/promises";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync,
@@ -158,10 +159,17 @@ export function resolverPortaServidor(cwd) {
   return { ok: true, porta, origem };
 }
 
-export function urlHealthServidor(cwd, porta) {
+function hostSondagem(cwd) {
   const host = process.env.MESTRE_HOST?.trim() || lerConfigServidor(cwd)?.host || "0.0.0.0";
-  const destino = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
-  return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}/api/health`;
+  return host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+}
+
+function urlBaseServidor(destino, porta) {
+  return `http://${destino.includes(":") ? `[${destino}]` : destino}:${porta}`;
+}
+
+export function urlHealthServidor(cwd, porta) {
+  return `${urlBaseServidor(hostSondagem(cwd), porta)}/api/health`;
 }
 
 /** pid vivo? kill(pid,0) lança ESRCH quando não existe; EPERM e demais
@@ -472,13 +480,31 @@ const ehCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(impo
 if (ehCli) {
   const cmd = process.argv[2];
   const log = (m) => console.log(m);
-  if (cmd === "porta") {
+  if (cmd === "porta" || cmd === "url-local") {
     const r = resolverPortaServidor(RAIZ_REPO);
     if (!r.ok) {
       console.error(r.motivo);
       process.exit(1);
     }
-    console.log(r.porta);
+    if (cmd === "url-local") {
+      let host = hostSondagem(RAIZ_REPO);
+      if (typeof host === "string" && host.toLowerCase() === "localhost") {
+        try {
+          ({ address: host } = await lookup(host));
+        } catch {
+          console.error("Nao foi possivel resolver localhost para o encerramento local.");
+          process.exit(1);
+        }
+      }
+      // A rota local aceita apenas loopback. Nunca envie o segredo para outro host.
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(host)) {
+        console.error("Encerramento local exige host de loopback. Use Ctrl+C ou o painel administrativo.");
+        process.exit(1);
+      }
+      console.log(urlBaseServidor(host, r.porta));
+    } else {
+      console.log(r.porta);
+    }
   } else if (cmd === "adquirir") {
     adquirirLock({ cwd: process.cwd(), log })
       .then((r) => {
@@ -497,7 +523,7 @@ if (ehCli) {
     }
     process.exit(0);
   } else {
-    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta>");
+    console.error("Uso: node scripts/boot-lock.mjs <adquirir|liberar|porta|url-local>");
     process.exit(1);
   }
 }

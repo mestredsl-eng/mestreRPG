@@ -6,6 +6,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { lookup } from "node:dns/promises";
 import { tmpdir, hostname } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,6 +230,34 @@ try {
     if (hostAnterior === undefined) delete process.env.MESTRE_HOST;
     else process.env.MESTRE_HOST = hostAnterior;
   }
+  const pastaShutdown = join(TMP, "shutdown");
+  mkdirSync(join(pastaShutdown, "scripts"), { recursive: true });
+  mkdirSync(join(pastaShutdown, "servidor"), { recursive: true });
+  for (const nome of ["boot-lock.mjs", "carregar-env.mjs"]) {
+    copyFileSync(join(RAIZ, "scripts", nome), join(pastaShutdown, "scripts", nome));
+  }
+  const envShutdown = { ...process.env };
+  delete envShutdown.MESTRE_HOST;
+  delete envShutdown.MESTRE_PORTA;
+  for (const [host, url] of [["::", "http://[::1]:4321"], ["0.0.0.0", "http://127.0.0.1:4321"], ["192.0.2.1", null]]) {
+    writeFileSync(join(pastaShutdown, "servidor", ".env"), `MESTRE_HOST=${host}\nMESTRE_PORTA=4321\n`);
+    const r = spawnSync(process.execPath, [join(pastaShutdown, "scripts", "boot-lock.mjs"), "url-local"], {
+      env: envShutdown, encoding: "utf8",
+    });
+    t(`url-local para ${host}`, url === null
+      ? r.status === 1 && !r.stdout.trim()
+      : r.status === 0 && r.stdout.trim() === url, r.stderr);
+  }
+  mkdirSync(join(pastaShutdown, "configuracao"), { recursive: true });
+  writeFileSync(join(pastaShutdown, "configuracao", "servidor.json"), JSON.stringify({ host: "localhost", porta: 4321 }));
+  rmSync(join(pastaShutdown, "servidor", ".env"));
+  const addrLocalhost = (await lookup("localhost")).address;
+  const rLocalhost = spawnSync(process.execPath, [join(pastaShutdown, "scripts", "boot-lock.mjs"), "url-local"], {
+    env: envShutdown, encoding: "utf8",
+  });
+  const urlLocalhost = addrLocalhost.includes(":") ? `http://[${addrLocalhost}]:4321` : `http://${addrLocalhost}:4321`;
+  t("url-local resolve localhost sem delegar DNS ao cliente HTTP", rLocalhost.status === 0 && rLocalhost.stdout.trim() === urlLocalhost,
+    rLocalhost.stderr);
   const envAntigo = process.env.MESTRE_PORTA;
   const definirEnv = (v) => { if (v === undefined) delete process.env.MESTRE_PORTA; else process.env.MESTRE_PORTA = v; };
 
