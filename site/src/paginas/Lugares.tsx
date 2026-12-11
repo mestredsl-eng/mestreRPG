@@ -132,10 +132,19 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     } finally { setSalvandoEditor(false); }
   };
 
-  // Coordenada do mouse/touch dentro do container do mapa (0-1).
+  // Coordenada do mouse/touch dentro da área efetivamente ocupada pela imagem do mapa (0-1).
+  // Quando object-fit: contain deixa letterboxing, só a parte ocupada pela imagem conta.
   const coordenadaDoEvento = (e: React.PointerEvent | TouchEvent): { x: number | null; y: number | null } => {
     const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
+    const img = el.querySelector("img.mapa-fundo") as HTMLImageElement | null;
+    let rect: DOMRect;
+    if (img && img.complete && img.naturalWidth > 0) {
+      // Retângulo efetivo da imagem dentro do container (considera object-fit contain).
+      const cr = img.getBoundingClientRect();
+      rect = cr;
+    } else {
+      rect = el.getBoundingClientRect();
+    }
     let clientX: number, clientY: number;
     if (e instanceof TouchEvent) {
       clientX = e.touches[0]?.clientX ?? 0;
