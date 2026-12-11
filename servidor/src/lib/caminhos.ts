@@ -22,6 +22,8 @@ export interface OpcoesBuscaCaminho {
   maxProfundidade?: number;
   maxNos?: number;
   maxArestasPorNo?: number;
+  /** NAV N7: destino arquivado depois do início pode concluir; rotas seguem revalidadas. */
+  permitirDestinoArquivado?: boolean;
 }
 
 export type ResultadoBuscaCaminho =
@@ -69,16 +71,19 @@ export function buscarCaminhoNaTx(
   const maxArestasPorNo = Math.max(1, Math.min(opcoes.maxArestasPorNo ?? MAX_ARESTAS_POR_NO, MAX_ARESTAS_POR_NO));
   const visaoMestre = opcoes.visaoMestre === true;
 
+  const permitirDestinoArquivado = opcoes.permitirDestinoArquivado === true;
   const endpoints = tx.select({
     id: worldPlaces.id,
     acesso: worldPlaces.acesso,
+    arquivado: worldPlaces.arquivado,
   }).from(worldPlaces).where(and(
     eq(worldPlaces.campaignId, campaignId),
-    eq(worldPlaces.arquivado, false),
     inArray(worldPlaces.id, [...new Set([origemId, destinoId])]),
   )).all();
   const places = new Map(endpoints.map((p) => [p.id, p]));
-  if (!places.has(origemId) || !places.has(destinoId)) {
+  const origem = places.get(origemId);
+  const destino = places.get(destinoId);
+  if (!origem || !destino || origem.arquivado || (destino.arquivado && !permitirDestinoArquivado)) {
     return { ok: false, codigo: "lugar_inexistente" };
   }
   if (origemId === destinoId) {
@@ -128,12 +133,14 @@ export function buscarCaminhoNaTx(
 
     const idsProximos = [...new Set(candidatos.map((c) => c.proximo))];
     const lugaresProximos = idsProximos.length
-      ? tx.select({ id: worldPlaces.id, acesso: worldPlaces.acesso })
-          .from(worldPlaces).where(and(
-            eq(worldPlaces.campaignId, campaignId),
-            eq(worldPlaces.arquivado, false),
-            inArray(worldPlaces.id, idsProximos),
-          )).all()
+      ? tx.select({
+          id: worldPlaces.id,
+          acesso: worldPlaces.acesso,
+          arquivado: worldPlaces.arquivado,
+        }).from(worldPlaces).where(and(
+          eq(worldPlaces.campaignId, campaignId),
+          inArray(worldPlaces.id, idsProximos),
+        )).all()
       : [];
     const porId = new Map(lugaresProximos.map((p) => [p.id, p]));
 
@@ -141,6 +148,7 @@ export function buscarCaminhoNaTx(
       const proximo = candidato.proximo;
       const lugar = porId.get(proximo);
       if (!lugar || visitados.has(proximo)) continue;
+      if (lugar.arquivado && !(permitirDestinoArquivado && proximo === destinoId)) continue;
       if (!visaoMestre && lugar.acesso !== "livre") continue;
 
       visitados.add(proximo);
