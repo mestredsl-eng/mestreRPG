@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -59,7 +59,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     estado.moneyTransactions, estado.shops, estado.shopManagers, estado.shopOffers,
     estado.shopOrders, estado.sessions, estado.chatMessages, estado.rolls,
     estado.tests, estado.notes, estado.files, estado.folders,
-    estado.combatEncounters ?? [], estado.deathOccurrences,
+    estado.combatEncounters ?? [], estado.deathOccurrences, estado.worldPlaces ?? [],
   ];
   return colecoes.every((rows) =>
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
@@ -252,6 +252,9 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         chaveAssinatura,
         campanhaIdOrigem: pacote.campanhaId,
       });
+      // Campanha nova não tem domínio civil previamente capturado: insere
+      // explicitamente os lugares do pacote, saneando referências ausentes.
+      inserirWorldPlacesPacote(tx, cid, estado.worldPlaces);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
         tx.insert(memberships).values({
