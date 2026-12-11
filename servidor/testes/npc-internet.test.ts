@@ -121,7 +121,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     // 120 publicações adicionais, já conhecidas, não devem causar varredura
     // histórica ilimitada: cada avanço examina no máximo 50 linhas.
     const loteConhecido = Array.from({ length: 120 }, (_, indice) => noticia(
-      `historico-${String(indice).padStart(3, "0")}`, 20 - indice / 10,
+      `historico-${String(indice).padStart(3, "0")}`, 5 - (indice * 4 / 119),
     ));
     db.insert(schema.internetPublicacoes).values(loteConhecido).run();
     db.insert(schema.npcMemoria).values(loteConhecido.map((n) => ({
