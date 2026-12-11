@@ -8,7 +8,8 @@ export interface ArestaCaminho {
   id: string;
   origemPlaceId: string;
   destinoPlaceId: string;
-  sentido: SentidoCaminho;
+  // SQLite/Drizzle expõe text como string; valores válidos são impostos pelo Zod na escrita.
+  sentido: string;
   acesso: string;
   visibilidade: string;
   arquivado: boolean;
