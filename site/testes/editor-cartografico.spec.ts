@@ -332,3 +332,43 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
     return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
+
+
+test("editor cartográfico cria conexão lógica explícita entre dois lugares", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+  const origemNome = `Origem caminho ${Date.now()}`;
+  const destinoNome = `Destino caminho ${Date.now()}`;
+  const origemId = await criarLugarViaAPI(page, CAMPAIGN_ID, origemNome);
+  const destinoId = await criarLugarViaAPI(page, CAMPAIGN_ID, destinoNome);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await expect(page.getByRole("heading", { name: "Caminhos e conexões" })).toBeVisible();
+  await page.getByRole("button", { name: "Novo caminho" }).click();
+  await page.getByLabel("Origem").selectOption(origemId);
+  await page.getByLabel("Destino").selectOption(destinoId);
+  await page.getByLabel("Tipo de caminho").selectOption("trilha");
+  await page.getByLabel("Sentido").selectOption("origem_para_destino");
+  await page.getByRole("button", { name: "Criar conexão" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
+
+  const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/caminhos`);
+  expect(resposta.ok()).toBe(true);
+  const dados = await resposta.json();
+  const caminho = (dados.caminhos ?? []).find((r: any) =>
+    r.origemPlaceId === origemId && r.destinoPlaceId === destinoId);
+  expect(caminho).toMatchObject({
+    origemPlaceId: origemId,
+    destinoPlaceId: destinoId,
+    tipo: "trilha",
+    sentido: "origem_para_destino",
+    acesso: "livre",
+    visibilidade: "publica",
+    mapaFileId: null,
+    geometria: [],
+    arquivado: false,
+  });
+  await expect(page.getByText(origemNome, { exact: true })).toBeVisible();
+  await expect(page.getByText(destinoNome, { exact: true })).toBeVisible();
+});
