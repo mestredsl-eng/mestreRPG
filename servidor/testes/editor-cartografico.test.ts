@@ -189,8 +189,6 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     assert.equal(mercadoImp.posX, 0.2);
     assert.equal(mercadoImp.posY, 0.3);
   });
-});
-
   it("restauração de pacote antigo sem worldPlaces não falha (compatibilidade)", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);
     // Simula pacote antigo (pré-0023) que não traz o campo worldPlaces.
@@ -201,6 +199,7 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     const depois = await estado.exportarCampanha(IDS.campaignA);
     assert.equal(depois.worldPlaces.length, 2, "lugares existentes não foram apagados");
   });
+});
 
 describe("Editor Cartográfico #546 — volume (não carrega dados desnecessários)", () => {
   it("exportação com quantidade significativa de lugares inclui só worldPlaces", async () => {
@@ -217,4 +216,3 @@ describe("Editor Cartográfico #546 — volume (não carrega dados desnecessári
     }
   });
 });
-
