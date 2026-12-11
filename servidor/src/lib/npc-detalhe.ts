@@ -71,8 +71,9 @@ export function estruturaDoPersonagemNaTx(
  *  - relevante: sem chaves de ficha (bloco Caçadores oculto);
  *  - atuante: integral.
  *  Chaves `__*` de infraestrutura (npcVisivel/diretorio/hp/morte)
- *  são preservadas em todos os níveis — são metadados do sistema,
- *  não conteúdo de nível. */
+ *  são preservadas, mas `__simulacao` é sempre removida desta projeção:
+ *  o estado interno de rotina só pode ser lido pelo endpoint administrativo
+ *  do Mestre. */
 export function projetarDataNpcPorNivel(
   data: Record<string, unknown> | null | undefined,
   nivel: NivelDetalhe,
