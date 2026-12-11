@@ -386,12 +386,13 @@ export default function Lugares({ campaignId, souMestre }: Props) {
                   }
                   if (arrastandoId !== m.id) return;
                   const passo = e.shiftKey ? 0.05 : 0.01;
-                  const delta = {
+                  const deltaPorTecla: Record<string, [number, number]> = {
                     ArrowLeft: [-passo, 0],
                     ArrowRight: [passo, 0],
                     ArrowUp: [0, -passo],
                     ArrowDown: [0, passo],
-                  }[e.key] as [number, number] | undefined;
+                  };
+                  const delta = deltaPorTecla[e.key];
                   if (!delta) return;
                   e.preventDefault();
                   setMarcadores((prev) => prev.map((item) => item.id === m.id
