@@ -47,7 +47,7 @@ try {
   const agora = Date.now();
 
   sec("Setup — template + mundo ativo + lugares + NPCs");
-  await ativarMundoVivo(BASE, M, cid);
+  const sessaoId = await ativarMundoVivo(BASE, M, cid);
 
   let verId;
   {
@@ -228,7 +228,7 @@ try {
     necessidades_mundo_ultimo: mundoInicial,
   });
   const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }) });
-  const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 90, sanitario: 0 }) });
+  const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 75.5, sanitario: 0 }) });
   const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
   const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
   const npcVampiro = novoChar("NPC Vampiro Sem Fome Fisiológica", { place: placeA, dataExtra: {
@@ -269,7 +269,7 @@ try {
       && !q1("select id from inventory_entries where id=?", itemComidaId),
     JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
   t("J-4 NPC humano consome uma unidade de bebida e reduz hidratação por NEC-F1",
-    dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 60
+    dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
       && !q1("select id from inventory_entries where id=?", itemBebidaId),
     JSON.stringify({ sim: dadosBeber.__simulacao, needs: dadosBeber.necessidades }));
   t("J-5 sanitário respeita serviço elegível e zera o medidor",
@@ -339,6 +339,26 @@ try {
     r.status === 200 && dadosRetry.__simulacao?.acao === "comer" && eventosRetry === 1
       && dadosRetry.necessidades?.fome === 55 && lerQtdItemFalha() === 0,
     JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, needs: dadosRetry.necessidades, qtd: lerQtdItemFalha(), eventos: eventosRetry }));
+  sec("K — histórico da sessão preserva a privacidade da simulação");
+  const itemJogador = crypto.randomUUID();
+  exec("update characters set data=? where id=?", JSON.stringify(dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 })), jogador);
+  itemComida(itemJogador, jogador, "comida", "Pão");
+  const cookieJogador = cenario.jogadores.j1.cookie;
+  const consumoJogador = await req(BASE, "POST", `/characters/${jogador}/necessidades/satisfazer`, {
+    cookie: cookieJogador,
+    body: { tipo: "comer", itemId: itemJogador, requestId: "nv2-consumo-jogador" },
+  });
+  const historicoMestre = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: M });
+  const historicoJogador = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: cookieJogador });
+  const consumos = (r) => r.json?.alteracoes?.filter((a) => a.action === "necessidade.satisfazer") ?? [];
+  t("K-1 Mestre recebe a auditoria do consumo autônomo",
+    historicoMestre.status === 200 && consumos(historicoMestre).some((a) => a.detalhe?.characterId === npcBeber));
+  t("K-2 jogador recebe o consumo manual sem expor ações autônomas",
+    consumoJogador.status === 200 && historicoJogador.status === 200
+      && consumos(historicoJogador).length === 1
+      && consumos(historicoJogador)[0]?.autor?.id === cenario.jogadores.j1.id
+      && !historicoJogador.json.alteracoes.some((a) => a.action === "npc.atividade"));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {

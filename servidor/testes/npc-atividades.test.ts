@@ -14,6 +14,10 @@ describe("N-VIVO-2 — sobrevivência e repouso", () => {
     assert.deepEqual(ordenarNecessidadesCriticasNpc({ fome: 75, hidratacao: 50, sanitario: 0 }), []);
   });
 
+  it("inclui valores fracionários acima de 75 na faixa crítica", () => {
+    assert.deepEqual(ordenarNecessidadesCriticasNpc({ fome: 75, hidratacao: 75.5, sanitario: 76 }), ["sanitario", "beber"]);
+  });
+
   it("inclui colapso na prioridade, sem passar de uma ação por tick", () => {
     assert.deepEqual(ordenarNecessidadesCriticasNpc({ fome: 91, hidratacao: 95, sanitario: 91 }), ["beber", "comer", "sanitario"]);
   });

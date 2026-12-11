@@ -284,7 +284,9 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
     // A própria existência/cadência de uma atividade de NPC é metadado
     // privado; ocultar só o detalhe ainda permitiria inferir a simulação.
-    return noPeriodo && (req.membership!.role === "mestre" || a.action !== "npc.atividade");
+    const atividadePrivada = a.action === "npc.atividade"
+      || (a.action === "necessidade.satisfazer" && a.actorId === null);
+    return noPeriodo && (ehMestre || !atividadePrivada);
   });
   const atorIds = [...new Set(alteracoes.map((a) => a.actorId).filter(Boolean) as string[])];
   const atores = atorIds.length

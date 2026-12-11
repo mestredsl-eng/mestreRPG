@@ -23,6 +23,7 @@ import { auditLogs, campaigns, characters, properties, worldPlaces } from "../db
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import {
+  faixaDeNecessidade,
   materializarNecessidadesPersonagemNaTx,
   primeiroItemCompativelComNecessidadeNaTx,
   NecessidadeErro,
@@ -141,7 +142,11 @@ export function ordenarNecessidadesCriticasNpc(medidores: MedidoresNecessidade):
     { tipo: "comer" as const, valor: medidores.fome, ordem: 0 },
     { tipo: "beber" as const, valor: medidores.hidratacao, ordem: 1 },
     { tipo: "sanitario" as const, valor: medidores.sanitario, ordem: 2 },
-  ].filter((n) => Number.isFinite(n.valor) && n.valor >= 76)
+  ].filter(({ valor }) => {
+    if (!Number.isFinite(valor)) return false;
+    const faixa = faixaDeNecessidade(valor);
+    return faixa === "critico" || faixa === "colapso";
+  })
     .sort((a, b) => b.valor - a.valor || a.ordem - b.ordem)
     .map((n) => n.tipo);
 }
