@@ -386,7 +386,7 @@ export function primeiroItemCompativelComNecessidadeNaTx(
     id: inventoryEntries.id, category: inventoryEntries.category, data: inventoryEntries.data,
   }).from(inventoryEntries).where(and(
     eq(inventoryEntries.characterId, characterId),
-    gt(inventoryEntries.quantity, 0),
+    sql`${inventoryEntries.quantity} >= 1`,
     compativel,
   )).orderBy(asc(inventoryEntries.id)).limit(1).all();
   if (!item || classificarItemNecessidade(item, { comer: 0, beber: 0 })?.tipo !== tipo) return null;
@@ -463,17 +463,19 @@ export function satisfazerNecessidadeNaTx(
   // Idempotência por requestId (mapa limitado em data — zero
   // migration; padrão property_requests adaptado ao blob).
   const reqs = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
-    ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, { tipo?: string; medidores?: MedidoresNecessidade; em?: number }>;
-  // Rotina autônoma e cliente manual têm namespaces distintos. A rotina
-  // antiga gravava o requestId cru; só a própria rotina pode reconhecer
-  // essa chave legada. Uma chamada manual nunca pode virar replay de NPC.
+    ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, {
+      tipo?: string; medidores?: MedidoresNecessidade; em?: number; requestId?: string;
+    }>;
+  // Rotina autônoma e cliente manual têm namespaces distintos. Entradas
+  // novas guardam o requestId original; a leitura da chave crua é permitida
+  // somente para registros legados (anteriores ao namespace), evitando que
+  // requestId "x" colida com outro pedido literal "manual:x".
   const chavePedido = pedido.origemPrivadaNpc
     ? `npc:${pedido.requestId}`
     : `manual:${pedido.requestId}`;
+  const legado = reqs[pedido.requestId];
   const anterior = reqs[chavePedido] ?? (
-    pedido.origemPrivadaNpc || !pedido.requestId.startsWith("npc:")
-      ? reqs[pedido.requestId] as { tipo?: string; medidores?: MedidoresNecessidade; em?: number } | undefined
-      : undefined
+    legado && typeof legado.requestId !== "string" ? legado : undefined
   );
   if (anterior) {
     return {
@@ -526,7 +528,7 @@ export function satisfazerNecessidadeNaTx(
   // Persiste medidores + pedido (mapa FIFO limitado).
   const chaves = Object.keys(reqs);
   if (chaves.length >= LIMITE_PEDIDOS) delete reqs[chaves[0]];
-  reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo };
+  reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo, requestId: pedido.requestId };
   dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };
   tx.update(characters).set({ data: dados, updatedAt: agora })
     .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
