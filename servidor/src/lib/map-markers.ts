@@ -133,11 +133,18 @@ export function salvarMarcadorNaTx(
   }
   novos.descobertoPor = [...new Set(novos.descobertoPor)].sort();
   if (dados.descobertoPor !== undefined && novos.descobertoPor.length) {
-    const encontrados = tx.select({ id: characters.id }).from(characters).where(and(
-      eq(characters.campaignId, campaignId), inArray(characters.id, novos.descobertoPor),
-    )).all();
-    if (encontrados.length !== novos.descobertoPor.length) {
-      return { erro: "personagem_invalido", status: 400 } as const;
+    // IDs já persistidos são referências históricas: personagens excluídos
+    // não podem ser reatribuídos, mas também não devem impedir novas concessões.
+    // Validamos no banco somente os IDs adicionados nesta mutação.
+    const anterioresPersistidos = new Set(atual?.descobertoPor ?? []);
+    const novosIds = novos.descobertoPor.filter((personagem) => !anterioresPersistidos.has(personagem));
+    if (novosIds.length) {
+      const encontrados = tx.select({ id: characters.id }).from(characters).where(and(
+        eq(characters.campaignId, campaignId), inArray(characters.id, novosIds),
+      )).all();
+      if (encontrados.length !== novosIds.length) {
+        return { erro: "personagem_invalido", status: 400 } as const;
+      }
     }
   }
 
