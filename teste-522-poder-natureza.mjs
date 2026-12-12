@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import {
   abrirDb, criarCenario, dirTeste, encerrarServidor, esperarSaudavel, limparDir,
   portaLivre, prepararBanco, req, subirServidor,
@@ -9,11 +10,19 @@ const dir = dirTeste("poder-natureza");
 const banco = join(dir, "mestre-rpg.db");
 const porta = await portaLivre();
 const base = `http://localhost:${porta}`;
+const pausaRestoreFlag = join(dir, "pausa-importacao-natureza");
+const pausaRestoreMarker = `${pausaRestoreFlag}.pausado`;
 let servidor;
 
 try {
   await prepararBanco(banco);
-  servidor = subirServidor(porta, { banco, arquivos: join(dir, "arquivos"), backups: join(dir, "backups") });
+  servidor = subirServidor(porta, {
+    banco, arquivos: join(dir, "arquivos"), backups: join(dir, "backups"),
+    env: {
+      MESTRE_PAUSA_FLAG: pausaRestoreFlag,
+      MESTRE_PAUSA_MATCH: "importar:pre-barreira",
+    },
+  });
   await esperarSaudavel(base, servidor);
   const { campId, cookieMestre, jogadores } = await criarCenario(base, banco, {
     jogadores: { jogador: "poder_teste" },
@@ -235,6 +244,40 @@ try {
     body: { pacote: pacoteExportado.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
   });
   assert.equal(restoreSemMudanca.status, 200, JSON.stringify(restoreSemMudanca.json).slice(0, 500));
+
+  // Corrida de restore: o primeiro gate observa o Poder legado do Vampiro;
+  // um PATCH remove a escolha antes da barreira. A revalidação pós-drenagem
+  // precisa rejeitar o pacote obsoleto em vez de restaurar a escolha removida.
+  writeFileSync(pausaRestoreFlag, "importar:pre-barreira");
+  const restoreConcorrentePendente = req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteExportado.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  let alcancouPreBarreira = false;
+  let remocaoDuranteRestore;
+  try {
+    const limitePausa = Date.now() + 8000;
+    while (!existsSync(pausaRestoreMarker) && Date.now() < limitePausa) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    alcancouPreBarreira = existsSync(pausaRestoreMarker);
+    if (alcancouPreBarreira) {
+      remocaoDuranteRestore = await editar(vampiroLegadoId, { poder: [] }, cookieMestre, true);
+    }
+  } finally {
+    if (existsSync(pausaRestoreFlag)) unlinkSync(pausaRestoreFlag);
+  }
+  const restoreConcorrente = await restoreConcorrentePendente;
+  if (existsSync(pausaRestoreMarker)) unlinkSync(pausaRestoreMarker);
+  assert.ok(alcancouPreBarreira, "importação deve alcançar a janela pré-barreira controlada");
+  assert.equal(remocaoDuranteRestore?.status, 200, JSON.stringify(remocaoDuranteRestore?.json));
+  assert.equal(restoreConcorrente.status, 422, JSON.stringify(restoreConcorrente.json));
+  assert.equal(restoreConcorrente.json.codigo, "poder_natureza_incompativel");
+  const vampiroDepoisDaCorrida = dbRead("select data from characters where id=?", vampiroLegadoId);
+  const vampiroDepoisDaCorridaData = typeof vampiroDepoisDaCorrida.data === "string"
+    ? JSON.parse(vampiroDepoisDaCorrida.data) : vampiroDepoisDaCorrida.data;
+  assert.deepEqual(vampiroDepoisDaCorridaData.poder, [],
+    "restore não pode reintroduzir Poder removido durante a validação inicial");
   const pacoteAdulterado = structuredClone(pacoteExportado.json);
   const metaNoPacote = pacoteAdulterado.estado.characters.find((p) => p.id === meta.json.personagem.id);
   assert.ok(metaNoPacote, "personagem Meta humano deve estar no pacote exportado");
