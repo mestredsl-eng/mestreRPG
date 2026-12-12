@@ -23,6 +23,7 @@ import {
   combatEncounters, deathOccurrences, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
@@ -485,7 +486,9 @@ function restaurarPublicacoesInternet(tx: Tx, campaignId: string, d: DominioInte
   const vazio = !d.publicacoes.length && !d.denuncias.length &&
     !d.fontes.length && !d.pautas.length;
   if (vazio) return;
-  inserir(tx, internetPublicacoes, d.publicacoes);
+  // Retificações têm self-FK: a publicação corrigida precisa existir antes
+  // da correção, inclusive quando o INSERT é dividido em lotes SQLite.
+  inserir(tx, internetPublicacoes, ordenarPublicacoesPorDependencia(d.publicacoes));
   inserir(tx, internetPublicacaoFontes, d.fontes);
   inserir(tx, npcPautas, d.pautas);
   inserir(tx, internetDenuncias, d.denuncias);
