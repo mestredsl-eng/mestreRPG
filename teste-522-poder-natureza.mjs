@@ -649,7 +649,12 @@ try {
   assert.ok(campoNatNpc, "campo Natureza precisa existir para a fábrica NPC");
   campoNatNpc.padrao = "Vampiro";
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaNpcVampiro), versionId);
-  dbRun("update sheet_templates set is_active=1,is_default=1,current_version_id=? where id=?", versionId, tid);
+  // criarCenario já tem um modelo padrão; a API substitui o padrão anterior.
+  const modeloNpcPadrao = await req(base, "PATCH", `${rota}/sheet-templates/${tid}`, {
+    cookie: cookieMestre,
+    body: { isActive: true, isDefault: true },
+  });
+  assert.equal(modeloNpcPadrao.status, 200, JSON.stringify(modeloNpcPadrao.json));
   const loteNpcVampiro = await req(base, "POST", `${rota}/npc/lotes`, {
     cookie: cookieMestre,
     body: { quantidade: 1, perfil: "cidadao", requestId: "teste-npc-vampiro-sem-catalogo-defeito", seed: "teste-npc-vampiro-sem-catalogo-defeito" },
@@ -666,10 +671,14 @@ try {
   );
   assert.equal(itemLoteNpc?.status_item, "materializado", JSON.stringify(itemLoteNpc));
   assert.ok(itemLoteNpc?.character_id, "o lote precisa ter materializado o NPC");
-  const dadosNpcVampiro = JSON.parse(dbRead(
-    "select data from characters where id=?", itemLoteNpc.character_id,
-  ).data);
+  const fichaNpcVampiro = dbRead(
+    "select data,template_version_id from characters where id=?", itemLoteNpc.character_id,
+  );
+  assert.equal(fichaNpcVampiro.template_version_id, versionId, "o NPC deve usar a versão do modelo Vampiro");
+  const dadosNpcVampiro = JSON.parse(fichaNpcVampiro.data);
   assert.equal(dadosNpcVampiro.nat, "Vampiro");
+  assert.equal(Object.hasOwn(dadosNpcVampiro, "poder"), false,
+    "Vampiro não pode receber Poder do catálogo Meta-humano mesmo com metaHumanoComPoder ativo");
   assert.equal(Object.prototype.hasOwnProperty.call(dadosNpcVampiro, "defeito"), false,
     "Vampiro não pode receber Defeito do catálogo compartilhado sem catálogo oficial da espécie");
 

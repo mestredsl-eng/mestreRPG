@@ -1,5 +1,5 @@
 import { todosCampos, type CampoDef, type EstruturaFicha } from "./ficha.js";
-import { resolverNaturezaSangue, type ConfigSangue } from "./sangue.js";
+import { resolverNaturezaSangue, type ConfigNaturezaSangue, type ConfigSangue } from "./sangue.js";
 
 export function campoEhPoder(campo: CampoDef): boolean {
   return campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder";
@@ -9,15 +9,9 @@ export function campoEhDefeito(campo: CampoDef): boolean {
   return campo.semantico === "defeito" || campo.regraKind === "defeito" || campo.regra?.kind === "defeito";
 }
 
-/** Compatibilidade com o gerador de NPC: natureza humana só existe quando
- * o ruleset a declara explicitamente como categoria H. */
-export function naturezaHumana(
-  estrutura: EstruturaFicha,
-  dados: Record<string, unknown>,
-  config?: ConfigSangue | null,
-): boolean {
-  const resolucao = resolverNaturezaSangue(estrutura, dados, config);
-  return resolucao.natureza?.categoriaContador === "H";
+/** O catálogo compartilhado de Poder é exclusivo de Meta-humanos habilitados. */
+export function naturezaPermitePoder(natureza: ConfigNaturezaSangue | null): boolean {
+  return natureza?.categoriaContador === "MH" && natureza.metaHumanoComPoder === true;
 }
 
 function temEscolhaAtiva(valor: unknown, campo: CampoDef): boolean {
@@ -112,9 +106,7 @@ export function poderesIncompativeisComNatureza(
   // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
   // oficial (Humano, Vampiro, Lobisomem ou desconhecida) falha fechado.
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
-  const podeReceberPoder = resolucao.natureza?.categoriaContador === "MH"
-    && resolucao.natureza.metaHumanoComPoder === true;
-  if (podeReceberPoder) return [];
+  if (naturezaPermitePoder(resolucao.natureza)) return [];
 
   // Em edição/substituição, não permita reclassificar para natureza restrita
   // mantendo um Poder que antes estava legitimamente associado a Meta humano.
@@ -122,8 +114,7 @@ export function poderesIncompativeisComNatureza(
   const naturezaAntes = antes && estruturaAnterior
     ? resolverNaturezaSangue(estruturaAnterior, antes, antesContexto ? antesContexto.config : config).natureza
     : null;
-  const reclassificacaoRestrita = naturezaAntes?.categoriaContador === "MH"
-    && naturezaAntes.metaHumanoComPoder === true;
+  const reclassificacaoRestrita = naturezaPermitePoder(naturezaAntes);
   return camposPoder.filter((campo) => {
     const campoAnterior = campoAnteriorEhMesmaEscolha(campo, estruturaAnterior, "poder");
     const valorAnterior = campoAnterior ? antes?.[campo.id] : undefined;

@@ -15,7 +15,7 @@ import {
 } from "./regras.js";
 import { comSeloPontos } from "./pontos.js";
 import { resolverNaturezaSangue } from "./sangue.js";
-import { campoEhDefeito, campoEhPoder, naturezaHumana } from "./ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, naturezaPermitePoder } from "./ficha-poder-natureza.js";
 import type { PerfilNpc } from "./npc-perfis.js";
 import crypto from "node:crypto";
 
@@ -312,7 +312,7 @@ export function gerarFichaNpc(
     if (!campoEhPoder(campo) && !campoEhDefeito(campo)) preencherCampo(campo, false);
   }
   const natureza = resolverNaturezaSangue(estrutura, dados, regras?.config.sangue);
-  const permitirPoder = natureza.metaHumanoComPoder && !naturezaHumana(estrutura, dados, regras?.config.sangue);
+  const permitirPoder = naturezaPermitePoder(natureza.natureza);
   for (const campo of campos) {
     if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
   }
