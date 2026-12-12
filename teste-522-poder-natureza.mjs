@@ -499,6 +499,47 @@ try {
   );
   assert.ok(poderReutilizadoSemVinculo.some((campo) => campo.id === "x"));
 
+  // Vazio explícito em Poder não é substituído pelo padrão ao importar
+  // sem alterações; uma alteração real para o valor padrão continua vedada.
+  const metaComPoderVazioAntes = JSON.parse(dbRead(
+    "select data from characters where id=?", meta.json.personagem.id,
+  ).data);
+  metaComPoderVazioAntes.poderEscalar = "";
+  dbRun("update characters set data=? where id=?", JSON.stringify(metaComPoderVazioAntes), meta.json.personagem.id);
+  const estruturaComPadraoEscala = structuredClone(estrutura);
+  const campoEscalaComPadrao = estruturaComPadraoEscala.secoes.flatMap((s) => s.campos).find((c) => c.id === "poderEscalar");
+  assert.ok(campoEscalaComPadrao, "campo Poder Escalar precisa existir");
+  campoEscalaComPadrao.padrao = 1;
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadraoEscala), versionId);
+  const pacoteEscalaVazia = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteEscalaVazia.status, 200, JSON.stringify(pacoteEscalaVazia.json).slice(0, 500));
+  const restoreEscalaVazia = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteEscalaVazia.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(restoreEscalaVazia.status, 200, JSON.stringify(restoreEscalaVazia.json).slice(0, 500));
+  const metaEscalaDepoisRestore = JSON.parse(dbRead(
+    "select data from characters where id=?", meta.json.personagem.id,
+  ).data);
+  assert.equal(metaEscalaDepoisRestore.poderEscalar, "",
+    "restore sem alterações deve preservar o vazio explícito em Poder");
+  const pacoteEscalaConcedida = structuredClone(pacoteEscalaVazia.json);
+  const metaEscalaNoPacote = pacoteEscalaConcedida.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(metaEscalaNoPacote, "Meta humano precisa constar no pacote");
+  const dadosMetaEscala = typeof metaEscalaNoPacote.data === "string"
+    ? JSON.parse(metaEscalaNoPacote.data) : { ...metaEscalaNoPacote.data };
+  dadosMetaEscala.poderEscalar = 1;
+  metaEscalaNoPacote.data = dadosMetaEscala;
+  const importacaoEscalaConcedida = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteEscalaConcedida, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoEscalaConcedida.status, 422, JSON.stringify(importacaoEscalaConcedida.json));
+  assert.equal(importacaoEscalaConcedida.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoEscalaConcedida.json.personagens.some((p) =>
+    p.personagemId === meta.json.personagem.id && p.campos.includes("poderEscalar")),
+    "concessão real do valor padrão deve continuar bloqueada");
+
   // Um padrão de Poder do template não é uma escolha legada persistida.
   // Se o banco não contém a chave, um pacote que a envia explicitamente
   // deve ser rejeitado para Vampiro, mesmo quando o valor coincide com o padrão.
