@@ -84,9 +84,18 @@ const cenaAtaqueSchema = z.object({
   motivo: z.string().trim().min(1).max(300),
 }).strict();
 
+const declararCenaSchema = z.object({
+  atacanteAtorId: z.string().trim().min(1).max(300),
+  alvoAtorId: z.string().trim().min(1).max(300),
+  cena: cenaAtaqueSchema,
+  requestId: requestIdCampo,
+}).strict();
+
 const ataqueSchema = z.object({
   alvoAtorId: z.string().trim().min(1).max(300),
   arma: armaSchema,
+  // Campo usado apenas em ataques executados pelo Mestre. Jogadores recebem
+  // a declaração do servidor, nunca enviam a própria geometria.
   cena: cenaAtaqueSchema.optional(),
   requestId: requestIdCampo,
 }).strict();
@@ -206,13 +215,40 @@ interface ResolucaoGravada {
   alvo: { atorId: string; nome: string; characterId: string };
   arma: { tipo: string; rotulo: string | null; entryId: string | null };
   resultado: unknown;
-  cena?: DeclaracaoCenaCombate & { atorId: string };
+  cena?: DeclaracaoCenaCombate & {
+    atorId: string;
+    origem: "mestre";
+    atacanteAtorId: string;
+    alvoAtorId: string;
+  };
   danoHp: { antes: number | null; depois: number | null; morte: boolean } | null;
 }
 
 function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
   const data = (e.data ?? {}) as Record<string, unknown>;
   return Array.isArray(data.resolucoes) ? data.resolucoes as ResolucaoGravada[] : [];
+}
+
+/** Resposta de mutação não pode expor declaração espacial privada do Mestre. */
+function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
+  if (ehMestre || !resolucao || typeof resolucao !== "object" || Array.isArray(resolucao)) {
+    return resolucao;
+  }
+  const copia = { ...(resolucao as Record<string, unknown>) };
+  delete copia.cena;
+  const resultado = copia.resultado;
+  if (resultado && typeof resultado === "object" && !Array.isArray(resultado)) {
+    const resultadoCopia = { ...(resultado as Record<string, unknown>) };
+    if (resultadoCopia.abortouEm === "cena") {
+      delete resultadoCopia.abortouEm;
+      resultadoCopia.motivo = "ataque_bloqueado";
+    }
+    copia.resultado = resultadoCopia;
+  } else if (copia.abortouEm === "cena") {
+    delete copia.abortouEm;
+    copia.motivo = "ataque_bloqueado";
+  }
+  return copia;
 }
 
 /** Ator da vez = ordem[atual]. Jogador só age quando a vez é dele. */
@@ -249,7 +285,7 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
   return resto;
 }
 
-function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento", e: CombatEncounterRow) {
+function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento" | "combate.cena", e: CombatEncounterRow) {
   registrarEventoCivil(tx, {
     campaignId,
     acao,
@@ -484,6 +520,71 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
   }
 });
 
+// Declaração espacial — somente o Mestre define cobertura/linha de visão.
+ // Uma declaração é vinculada a atacante, alvo e rodada; o dado fica no
+ // espaço privado do encontro e será consumido pela rota de ataque do jogador.
+combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = declararCenaSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const hash = d.requestId
+    ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d })
+    : null;
+  try {
+    const out = db.transaction((tx) => {
+      const e = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const participantes = e.participantes as ParticipanteResolvido[];
+      const atacante = participantes.find((p) => p.atorId === d.atacanteAtorId);
+      const alvo = participantes.find((p) => p.atorId === d.alvoAtorId);
+      if (!atacante || !alvo) fail(422, "participante_invalido");
+      if (d.atacanteAtorId === d.alvoAtorId) fail(422, "alvo_invalido");
+      const dados = (e.data ?? {}) as Record<string, unknown>;
+      const anteriores = Array.isArray(dados.cenasC4)
+        ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      if (d.requestId) {
+        const anterior = anteriores.find((x) => x.requestId === d.requestId);
+        if (anterior) {
+          if (hash && anterior.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
+          return { encontro: e, replay: true };
+        }
+      }
+      const agora = new Date();
+      const declaracao = {
+        ...d.cena,
+        atacanteAtorId: d.atacanteAtorId,
+        alvoAtorId: d.alvoAtorId,
+        rodada: e.rodada,
+        atorId: req.usuario!.id,
+        requestId: d.requestId ?? null,
+        hash,
+        em: agora.toISOString(),
+      };
+      const cenasC4 = [...anteriores, declaracao].slice(-200);
+      const [row] = tx.update(combatEncounters).set({
+        data: { ...dados, cenasC4 },
+        updatedAt: agora,
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.cena_declarada", {
+        encontroId: e.id, rodada: e.rodada,
+        atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
+      });
+      eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
+      return { encontro: row, replay: false };
+    });
+    res.status(out.replay ? 200 : 201).json({
+      ok: true, replay: out.replay,
+      encontro: encontroPublico(out.encontro, true),
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
+
 // Ataque — C2: resolvedor da cadeia de testes da ficha (contrato C-ATK
 // + matriz espécie→campo do adendo 2) + economia de munição (C-AMMO:
 // arma de fogo exige `data.combate.municaoTipo` e consome 1 unidade de
@@ -521,6 +622,32 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const alvoP = participantes.find((p) => p.atorId === d.alvoAtorId);
       if (!atacanteP || !alvoP) fail(422, "participante_invalido");
       if (atacanteP.atorId === alvoP.atorId) fail(422, "alvo_invalido");
+
+      const dadosEncontro = (e.data ?? {}) as Record<string, unknown>;
+      const cenasC4 = Array.isArray(dadosEncontro.cenasC4)
+        ? dadosEncontro.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      const cenaRegistrada = [...cenasC4].reverse().find((x) =>
+        x.atacanteAtorId === atorId
+        && x.alvoAtorId === d.alvoAtorId
+        && x.rodada === e.rodada
+        && typeof x.atorId === "string");
+      if (!ehMestre && !cenaRegistrada) fail(409, "cena_nao_declarada");
+      const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena
+        ?? (cenaRegistrada ? {
+          linhaDeVisao: cenaRegistrada.linhaDeVisao === true,
+          cobertura: cenaRegistrada.cobertura === "parcial" || cenaRegistrada.cobertura === "total"
+            ? cenaRegistrada.cobertura : "nenhuma",
+          ...(typeof cenaRegistrada.ajusteDados === "number" ? { ajusteDados: cenaRegistrada.ajusteDados } : {}),
+          motivo: typeof cenaRegistrada.motivo === "string" ? cenaRegistrada.motivo : "Declaração do Mestre",
+        } : undefined);
+      const cenaParaRegistro = cenaEfetiva ? {
+        ...cenaEfetiva,
+        atorId: d.cena ? req.usuario!.id : String(cenaRegistrada!.atorId),
+        origem: "mestre" as const,
+        atacanteAtorId: atorId,
+        alvoAtorId: d.alvoAtorId,
+      } : undefined;
 
       const econ = economiaNaTx(e);
       const usoAtacante = econ.porAtor[atorId] ?? {};
@@ -603,7 +730,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
-        especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: d.cena,
+        especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: cenaEfetiva,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
@@ -640,7 +767,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
         arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
         resultado,
-        ...(d.cena ? { cena: { ...d.cena, atorId: req.usuario!.id } } : {}),
+        ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,
       };
       const resolucoesNovas = [...resolucoes, resolucao].slice(-500);
@@ -660,7 +787,11 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.ataque", row);
       return { resolucao, encontro: row, replay: false };
     });
-    res.status(out.replay ? 200 : 201).json({ ...out, encontro: encontroPublico(out.encontro, ehMestre) });
+    res.status(out.replay ? 200 : 201).json({
+      ...out,
+      resolucao: resolucaoPublica(out.resolucao, ehMestre),
+      encontro: encontroPublico(out.encontro, ehMestre),
+    });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);

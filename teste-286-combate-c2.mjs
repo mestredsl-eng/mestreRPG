@@ -322,6 +322,12 @@ try {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" } } });
   t("E-1 jogador fora da vez -> 403", r.status === 403, `${r.status}`);
   await R("POST", `/encontros/${encE.id}/turno`, { cookie: M, body: { acao: "definir", indice: idxJ1 } });
+  const cenaE2 = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena livre declarada pelo Mestre" },
+    requestId: "scene-e2-1",
+  } });
+  t("E-2a Mestre declara cena para o atacante jogador", cenaE2.status === 201, JSON.stringify(cenaE2.json).slice(0, 180));
   r = await R("POST", `/encontros/${encE.id}/ataque`, { cookie: J1, body: {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "atk-j1-1" } });
   t("E-2 jogador na própria vez -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
@@ -365,13 +371,23 @@ try {
       && revisaoC4.json.resolucao?.cena?.motivo === declaracao.motivo);
   const leituraC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: J1 });
   await definirVez(encC4.id, jogadores.j1.membershipId);
+  const declaracaoJogadorC4 = await R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId,
+    alvoAtorId: `npc:${alvoHumC4}`,
+    cena: declaracao,
+    requestId: "c4-cena-jogador-1",
+  } });
+  t("C4-5a Mestre declara cena do ataque do jogador", declaracaoJogadorC4.status === 201);
   const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
     alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
   } });
   const movimentoJogadorC4 = await R("POST", `/encontros/${encC4.id}/movimento`, { cookie: J1, body: {} });
-  t("C4-5 jogador não recebe dados privados na leitura ou nas ações",
+  t("C4-5 jogador não recebe declaração nem motivo privado na leitura ou nas ações",
     leituraC4.status === 200 && !("data" in leituraC4.json.encontro)
       && ataqueJogadorC4.status === 201 && !("data" in ataqueJogadorC4.json.encontro)
+      && !("cena" in (ataqueJogadorC4.json?.resolucao ?? {}))
+      && !JSON.stringify(ataqueJogadorC4.json?.resolucao).includes("Motivo privado da cena")
+      && ataqueJogadorC4.json?.resolucao?.resultado?.motivo === "ataque_bloqueado"
       && movimentoJogadorC4.status === 200 && !("data" in movimentoJogadorC4.json.encontro));
 
   const atacanteC4 = novoChar("Atacante C4", { for: 5 });
