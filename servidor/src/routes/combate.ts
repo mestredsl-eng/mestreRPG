@@ -270,10 +270,10 @@ function cenaAuditadaNaTx(
   return null;
 }
 
-function hashAuditadoRequestCenaNaTx(
+function auditoriaRequestCenaNaTx(
   tx: Tx, campaignId: string, encounterId: string, actorId: string,
   requestId: string,
-): string | null {
+): { hash: string | null } | null {
   const logs = tx.select({ detail: auditLogs.detail }).from(auditLogs).where(and(
     eq(auditLogs.campaignId, campaignId),
     eq(auditLogs.actorId, actorId),
@@ -281,8 +281,48 @@ function hashAuditadoRequestCenaNaTx(
   )).orderBy(desc(auditLogs.createdAt)).all();
   for (const log of logs) {
     const detail = detalheAuditoriaComoObjeto(log.detail);
-    if (detail?.encontroId === encounterId && detail.requestId === requestId
-      && typeof detail.hash === "string") return detail.hash;
+    if (detail?.encontroId === encounterId && detail.requestId === requestId) {
+      return { hash: typeof detail.hash === "string" ? detail.hash : null };
+    }
+  }
+  return null;
+}
+
+function cenaAtivaAuditadaNaTx(
+  tx: Tx, campaignId: string, encounterId: string,
+  atacanteAtorId: string, alvoAtorId: string, rodada: number,
+): { cena: z.infer<typeof cenaAtaqueSchema>; atorId: string } | null {
+  const encontro = tx.select({ data: combatEncounters.data }).from(combatEncounters)
+    .where(and(eq(combatEncounters.id, encounterId), eq(combatEncounters.campaignId, campaignId)))
+    .limit(1).get();
+  const data = (encontro?.data ?? {}) as Record<string, unknown>;
+  const ativas = Array.isArray(data.cenasC4Ativas)
+    ? data.cenasC4Ativas.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+    : [];
+  const ativa = [...ativas].reverse().find((x) =>
+    x.atacanteAtorId === atacanteAtorId
+    && x.alvoAtorId === alvoAtorId
+    && x.rodada === rodada
+    && typeof x.declaracaoId === "string");
+  if (!ativa) return null;
+
+  // O snapshot restaura o ponteiro da decisão ativa. A auditoria é a fonte
+  // confiável do conteúdo, de modo que logs posteriores à captura não
+  // substituem a decisão que o snapshot efetivamente restaurou.
+  const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
+    .from(auditLogs).where(and(
+      eq(auditLogs.campaignId, campaignId),
+      eq(auditLogs.action, "combate.cena_declarada"),
+    )).orderBy(desc(auditLogs.createdAt)).all();
+  for (const log of logs) {
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    if (!log.actorId || detail?.declaracaoId !== ativa.declaracaoId
+      || detail.encontroId !== encounterId
+      || detail.rodada !== rodada
+      || detail.atacanteAtorId !== atacanteAtorId
+      || detail.alvoAtorId !== alvoAtorId) continue;
+    const cena = cenaAtaqueSchema.safeParse(detail.cena);
+    if (cena.success) return { cena: cena.data, atorId: log.actorId };
   }
   return null;
 }
@@ -383,7 +423,8 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
   const {
     economia: _economia, resolucoes: _resolucoes,
-    cenasC4: _cenasC4, cenasC4Requests: _cenasC4Requests, ...data
+    cenasC4: _cenasC4, cenasC4Ativas: _cenasC4Ativas,
+    cenasC4Requests: _cenasC4Requests, ...data
   } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
@@ -609,12 +650,11 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         ? dados.cenasC4Requests.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
         : [];
       if (d.requestId) {
-        const anterior = pedidosAnteriores.find((x) => x.requestId === d.requestId);
-        const hashAnteriorAuditado = anterior
-          ? hashAuditadoRequestCenaNaTx(tx, campaignId, e.id, req.usuario!.id, d.requestId)
-          : null;
-        if (anterior && hashAnteriorAuditado !== null) {
-          if (hashAnteriorAuditado !== hash || anterior.hash !== hash) {
+        const auditoriaAnterior = auditoriaRequestCenaNaTx(
+          tx, campaignId, e.id, req.usuario!.id, d.requestId,
+        );
+        if (auditoriaAnterior) {
+          if (auditoriaAnterior.hash !== hash) {
             fail(409, "requestId já utilizado com payload diferente");
           }
           return { encontro: e, replay: true };
@@ -622,7 +662,9 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
       }
       if (d.rodadaEsperada !== e.rodada) fail(409, "rodada_alterada");
       const agora = new Date();
+      const declaracaoId = crypto.randomUUID();
       const declaracao = {
+        declaracaoId,
         ...d.cena,
         atacanteAtorId: d.atacanteAtorId,
         alvoAtorId: d.alvoAtorId,
@@ -636,7 +678,11 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
       const cenasAnteriores = Array.isArray(dados.cenasC4)
         ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
         : [];
+      const cenasAtivasAnteriores = Array.isArray(dados.cenasC4Ativas)
+        ? dados.cenasC4Ativas.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
       const cenasC4 = atualizarCenasAtivas(cenasAnteriores, declaracao);
+      const cenasC4Ativas = atualizarCenasAtivas(cenasAtivasAnteriores, declaracao);
       const cenasC4Requests = d.requestId
         ? atualizarLogRequestsCena(pedidosAnteriores, {
             requestId: d.requestId, hash, rodada: e.rodada,
@@ -645,13 +691,13 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
           })
         : pedidosAnteriores;
       const [row] = tx.update(combatEncounters).set({
-        data: { ...dados, cenasC4, cenasC4Requests },
+        data: { ...dados, cenasC4, cenasC4Ativas, cenasC4Requests },
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.cena_declarada", {
         encontroId: e.id, rodada: e.rodada,
         atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
-        requestId: d.requestId ?? null, hash,
+        requestId: d.requestId ?? null, hash, declaracaoId,
         cena: d.cena,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
@@ -709,14 +755,16 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       // Nunca autorize pelo JSON cenasC4: ele pode ter vindo de um encontro
       // antigo criado por jogador. A fonte confiável é a auditoria gravada
       // atomicamente com a declaração do Mestre, incluindo os dados da cena.
-      const cenaAuditada = !ehMestre
-        ? cenaAuditadaNaTx(tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada)
-        : null;
+      const cenaAuditada = cenaAtivaAuditadaNaTx(
+        tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada,
+      );
       if (!ehMestre && !cenaAuditada) fail(409, "cena_nao_declarada");
+      // A declaração ativa restaurada aplica-se aos dois papéis. O Mestre
+      // ainda pode fazer override explícito no próprio ataque.
       const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena ?? cenaAuditada?.cena;
       const cenaParaRegistro = cenaEfetiva ? {
         ...cenaEfetiva,
-        atorId: d.cena ? req.usuario!.id : String(cenaAuditada!.atorId),
+        atorId: d.cena ? req.usuario!.id : String(cenaAuditada?.atorId ?? req.usuario!.id),
         origem: "mestre" as const,
         atacanteAtorId: atorId,
         alvoAtorId: d.alvoAtorId,
