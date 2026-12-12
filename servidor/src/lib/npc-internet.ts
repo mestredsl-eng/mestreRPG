@@ -73,7 +73,8 @@ export function lerNoticiasPublicasNpcNaTx(
     return { lidas: 0, examinadas: 0, cursor: cursorValido, motivo: "gate_internet_nao_atendido" };
   }
 
-  const teto = Math.max(1, Math.min(Math.floor(limite), NPC_INTERNET_LEITURA_MAX));
+  const teto = Number.isNaN(limite) ? NPC_INTERNET_LEITURA_PADRAO
+    : Math.max(1, Math.min(Math.floor(limite), NPC_INTERNET_LEITURA_MAX));
   const baseWhere = [
     eq(internetPublicacoes.campaignId, campaignId),
     eq(internetPublicacoes.tipo, "noticia"),

@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
 
-test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite", async () => {
+test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite", async (contexto) => {
   const pasta = mkdtempSync(join(tmpdir(), "mestre-npc-internet-"));
   process.env.MESTRE_BANCO = join(pasta, "teste.db");
+  process.env.MESTRE_ARQUIVOS = join(pasta, "arquivos");
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
     const { lerNoticiasPublicasNpcNaTx } = await import("../src/lib/npc-internet.js");
@@ -234,6 +235,80 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       )).get());
     assert.equal(leituraRestaurada.cursor?.ordem, "updated_at_v1");
 
+    db.insert(schema.internetPublicacoes).values(Array.from({ length: 6 }, (_, indice) =>
+      noticia(`limite-${indice}`, 0))).run();
+    const lerComLimite = (limite: number) => db.transaction((tx) =>
+      lerNoticiasPublicasNpcNaTx(tx, campaignId, characterId, agora, limite));
+    assert.equal(lerComLimite(Number.NaN).lidas, 2, "limite inválido usa o orçamento padrão");
+    assert.equal(lerComLimite(100).lidas, 3, "limite alto respeita o teto");
+    assert.equal(ler().lidas, 1);
+
+    await contexto.test("restaura cursor e preserva memórias sem leitura parcial ou repetida", async () => {
+      const { exportarCampanha } = await import("../src/lib/estado.js");
+      const { restaurarEstado } = await import("../src/lib/restaurar.js");
+      const { materializarSimulacaoNpcNaTx, lerCursorSimulacaoNpc, NPC_INTERNET_INTERVALO_MUNDO_MS: intervalo } =
+        await import("../src/lib/npc-simulacao.js");
+      db.insert(schema.worldPlaces).values({
+        id: "local", campaignId, nome: "Local", tipo: "poi", createdAt: agora, updatedAt: agora,
+      }).run();
+      db.update(schema.characters).set({ currentPlaceId: "local" }).where(eq(schema.characters.id, characterId)).run();
+      db.insert(schema.internetPublicacoes).values([
+        noticia("recente", -10), noticia("recente-2", -11), noticia("antiga", 60),
+      ]).run();
+      const avancar = (tempo: number) => db.transaction((tx) => materializarSimulacaoNpcNaTx(tx, campaignId, tempo));
+      type Simulacao = { cursorNoticiasInternet: { modo: string }; ultimaLeituraInternetMundoMs: number };
+      const simulacao = () => {
+        const { data } = db.select().from(schema.characters).where(eq(schema.characters.id, characterId)).get()!;
+        return (data as { __simulacao: Simulacao }).__simulacao;
+      };
+      const cursorCampanha = () => lerCursorSimulacaoNpc(db.select().from(schema.campaigns)
+        .where(eq(schema.campaigns.id, campaignId)).get()!.settings);
+      const memorias = () => db.select().from(schema.npcMemoria).where(eq(schema.npcMemoria.characterId, characterId))
+        .orderBy(schema.npcMemoria.id).all();
+      const iniciais = memorias();
+      db.run(sql`CREATE TEMP TRIGGER falha_cursor BEFORE UPDATE OF data ON characters
+        WHEN EXISTS (SELECT 1 FROM npc_memoria WHERE fonte_id = 'recente')
+        BEGIN SELECT RAISE(ABORT, 'falha_cursor'); END`);
+      assert.equal(avancar(intervalo).erros, 1);
+      db.run(sql`DROP TRIGGER falha_cursor`);
+      assert.equal(simulacao(), undefined);
+      assert.deepEqual(memorias(), iniciais);
+
+      assert.equal(avancar(intervalo).processados, 1);
+      const salva = simulacao();
+      const cursorSalvo = cursorCampanha();
+      assert.equal(cursorSalvo.cursorCharacterId, characterId);
+      assert.equal(salva.cursorNoticiasInternet.modo, "historico");
+      assert.equal(salva.ultimaLeituraInternetMundoMs, intervalo);
+      assert.equal(memorias().length, iniciais.length + 2);
+      const snapshot = JSON.parse(JSON.stringify(await exportarCampanha(campaignId)));
+      assert.equal(avancar(2 * intervalo).processados, 1);
+      const posterior = simulacao();
+      const cursorPosterior = cursorCampanha();
+      assert.equal(cursorPosterior.ultimoAvancoEm, 2 * intervalo);
+      assert.notDeepEqual(posterior.cursorNoticiasInternet, salva.cursorNoticiasInternet);
+      const preservadas = memorias();
+      assert.equal(preservadas.length, iniciais.length + 3);
+      assert.ok(preservadas.some((memoria) => memoria.fonteId === "antiga"));
+
+      const restaurar = () => restaurarEstado(campaignId, structuredClone(snapshot), { origem: "interna" });
+      db.run(sql`CREATE TEMP TRIGGER falha_memoria BEFORE INSERT ON npc_memoria
+        BEGIN SELECT RAISE(ABORT, 'falha_memoria'); END`);
+      await assert.rejects(restaurar(), (erro: Error) => String(erro.cause ?? erro).includes("falha_memoria"));
+      db.run(sql`DROP TRIGGER falha_memoria`);
+      assert.deepEqual(simulacao(), posterior);
+      assert.deepEqual(cursorCampanha(), cursorPosterior);
+      assert.deepEqual(memorias(), preservadas);
+      await restaurar();
+      assert.deepEqual(simulacao(), salva);
+      assert.deepEqual(cursorCampanha(), cursorSalvo);
+      assert.deepEqual(memorias(), preservadas);
+      assert.equal(avancar(intervalo).pulados, 1);
+      assert.equal(avancar(2 * intervalo).processados, 1);
+      assert.deepEqual(simulacao().cursorNoticiasInternet, posterior.cursorNoticiasInternet);
+      assert.deepEqual(memorias(), preservadas);
+    });
+
     // O gate humano não pode herdar o teto defensivo do tick NPC:
     // patrimônios grandes continuam válidos quando competência e dispositivo
     // estão presentes, inclusive depois de uma operação elevar a contagem a 501.
@@ -250,6 +325,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       updatedAt: agora,
     }))).run();
     const gateHumano = await gateInternetDoPersonagem(personagemGate);
+    assert.equal(ler().motivo, "gate_internet_nao_atendido", "o teto de 500 continua válido para NPCs");
     assert.equal(gateHumano.elegivel, true,
       "mais de 500 registros não podem bloquear competência + dispositivo existentes");
   } finally {
