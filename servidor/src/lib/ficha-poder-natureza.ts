@@ -55,9 +55,42 @@ function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef
   if (typeof valor === "number") {
     return valor > (typeof anterior === "number" ? Math.max(0, anterior) : 0);
   }
-  if (Array.isArray(valor)) {
-    const itensAnteriores = Array.isArray(anterior) ? anterior : [];
-    return valor.some((item: unknown) => {
+
+  // selecao_multipla legada pode estar gravada como escalar, enquanto o
+  // formulário/validador atual a normaliza para array. Compare as escolhas,
+  // não a forma de serialização.
+  const selecaoMultipla = campo.tipo === "selecao_multipla";
+  const itensAtuais = Array.isArray(valor) ? valor : selecaoMultipla ? [valor] : null;
+  const itensAnteriores = Array.isArray(anterior)
+    ? [...anterior]
+    : selecaoMultipla && anterior != null && anterior !== ""
+      ? [anterior]
+      : [];
+
+  // Em campos inteiros repetíveis, cada ocorrência numérica é um nível
+  // independente. Uma ocorrência atual pode consumir uma anterior igual ou
+  // maior; só aumento ou ocorrência nova constitui concessão.
+  if (campo.tipo === "inteiro" && campo.repetivel === true && itensAtuais) {
+    const niveisAnteriores = itensAnteriores.filter((item): item is number =>
+      typeof item === "number" && Number.isFinite(item));
+    const outrosAnteriores = itensAnteriores.filter((item) =>
+      typeof item !== "number" || !Number.isFinite(item));
+    for (const item of itensAtuais) {
+      if (typeof item === "number" && Number.isFinite(item)) {
+        const indice = niveisAnteriores.findIndex((nivel) => nivel >= item);
+        if (indice < 0) return true;
+        niveisAnteriores.splice(indice, 1);
+        continue;
+      }
+      const indice = outrosAnteriores.findIndex((antes) => JSON.stringify(antes) === JSON.stringify(item));
+      if (indice < 0) return true;
+      outrosAnteriores.splice(indice, 1);
+    }
+    return false;
+  }
+
+  if (itensAtuais) {
+    return itensAtuais.some((item: unknown) => {
       if (item && typeof item === "object" && "key" in item && "nivel" in item && typeof item.nivel === "number") {
         const nivel = item.nivel;
         return !itensAnteriores.some((antes: unknown) =>
