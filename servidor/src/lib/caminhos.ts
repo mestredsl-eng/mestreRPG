@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { worldPlaces, worldRoutes } from "../db/schema.js";
+import { files, worldPlaces, worldRoutes } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 
 export type SentidoCaminho = "bidirecional" | "origem_para_destino" | "destino_para_origem";
@@ -24,6 +24,8 @@ export interface OpcoesBuscaCaminho {
   maxArestasPorNo?: number;
   /** NAV N7: destino arquivado depois do início pode concluir; rotas seguem revalidadas. */
   permitirDestinoArquivado?: boolean;
+  /** IDs do usuário e membership que solicitou o trajeto; usados na ACL do mapa. */
+  membershipIds?: string[];
 }
 
 export type ResultadoBuscaCaminho =
@@ -33,6 +35,39 @@ export type ResultadoBuscaCaminho =
 const MAX_PROFUNDIDADE = 64;
 const MAX_NOS = 2048;
 const MAX_ARESTAS_POR_NO = 256;
+
+/** Retorna somente IDs de mapas que o solicitante ainda pode abrir.
+ *  Ausência de mapa é válida; mapa privado, pendente ou com destinatários
+ *  revogados falha fechado para jogadores. */
+function mapasVisiveisNaTx(
+  tx: Tx,
+  fileIds: string[],
+  membershipIds: string[] = [],
+): Set<string> {
+  const ids = [...new Set(fileIds.filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const destinatariosPermitidos = new Set(membershipIds);
+  const rows = tx.select({
+    id: files.id,
+    status: files.status,
+    visibility: files.visibility,
+    recipients: files.recipients,
+  }).from(files).where(inArray(files.id, ids)).all();
+  const visiveis = new Set<string>();
+  for (const arquivo of rows) {
+    if (arquivo.status !== "aprovado") continue;
+    if (arquivo.visibility === "publica") {
+      visiveis.add(arquivo.id);
+      continue;
+    }
+    if (arquivo.visibility !== "selecionada" || destinatariosPermitidos.size === 0) continue;
+    const recipients = Array.isArray(arquivo.recipients) ? arquivo.recipients : [];
+    if (recipients.some((id) => typeof id === "string" && destinatariosPermitidos.has(id))) {
+      visiveis.add(arquivo.id);
+    }
+  }
+  return visiveis;
+}
 
 /** Próximo endpoint de uma aresta dirigida; geometria não participa. */
 export function proximoLugarNaAresta(
@@ -63,6 +98,7 @@ export function caminhoAprovadoValidoNaTx(
   destinoId: string,
   snapshot: { placeIds?: unknown; routeIds?: unknown },
   visaoMestre: boolean,
+  membershipIds: string[] = [],
 ): boolean {
   const { placeIds, routeIds } = snapshot;
   const ehId = (id: unknown): id is string => typeof id === "string" && id.length > 0;
@@ -90,6 +126,14 @@ export function caminhoAprovadoValidoNaTx(
     inArray(worldRoutes.id, routeIds),
   )).all();
   const arestasPorId = new Map(arestas.map((aresta) => [aresta.id, aresta]));
+  if (!visaoMestre) {
+    const mapasVisiveis = mapasVisiveisNaTx(
+      tx,
+      arestas.map((aresta) => aresta.mapaFileId ?? ""),
+      membershipIds,
+    );
+    if (arestas.some((aresta) => aresta.mapaFileId && !mapasVisiveis.has(aresta.mapaFileId))) return false;
+  }
   return routeIds.every((id, i) => {
     const aresta = arestasPorId.get(id);
     return !!aresta && proximoLugarNaAresta(aresta, placeIds[i], visaoMestre) === placeIds[i + 1];
@@ -113,6 +157,7 @@ export function buscarCaminhoNaTx(
   const maxNos = Math.max(1, Math.min(opcoes.maxNos ?? MAX_NOS, MAX_NOS));
   const maxArestasPorNo = Math.max(1, Math.min(opcoes.maxArestasPorNo ?? MAX_ARESTAS_POR_NO, MAX_ARESTAS_POR_NO));
   const visaoMestre = opcoes.visaoMestre === true;
+  const membershipIds = opcoes.membershipIds ?? [];
 
   const permitirDestinoArquivado = opcoes.permitirDestinoArquivado === true;
   const endpoints = tx.select({
@@ -165,9 +210,16 @@ export function buscarCaminhoNaTx(
     if (arestasPorId.size > maxArestasPorNo) {
       return { ok: false, codigo: "caminho_complexo" };
     }
+    const arestas = [...arestasPorId.values()];
+    const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
+      tx,
+      arestas.map((aresta) => aresta.mapaFileId ?? ""),
+      membershipIds,
+    );
 
     const candidatos: { aresta: typeof worldRoutes.$inferSelect; proximo: string }[] = [];
-    for (const aresta of arestasPorId.values()) {
+    for (const aresta of arestas) {
+      if (!visaoMestre && aresta.mapaFileId && !mapasVisiveis.has(aresta.mapaFileId)) continue;
       const proximo = proximoLugarNaAresta(aresta, atual, visaoMestre);
       if (proximo) candidatos.push({ aresta, proximo });
     }
