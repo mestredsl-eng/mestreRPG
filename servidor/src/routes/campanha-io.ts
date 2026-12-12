@@ -183,7 +183,7 @@ function validarPoderesPorNaturezaNoPacote(
   const versoes = new Map((estado.sheetVersions ?? []).map((v) => [v.id, v]));
   const regraAtiva = (estado.ruleSets ?? []).find((r) => r.isActive);
   const config = objetoJsonPacote(regraAtiva?.config).sangue as import("../lib/sangue.js").ConfigSangue | undefined;
-  const erros: { personagemId: string; campos: string[] }[] = [];
+  const erros: { personagemId: string; campos: string[]; codigo?: "template_versao_ausente" | "template_estrutura_invalida" }[] = [];
   for (const personagem of estado.characters) {
     if (!personagem.templateVersionId) continue;
     const versao = versoes.get(personagem.templateVersionId);
