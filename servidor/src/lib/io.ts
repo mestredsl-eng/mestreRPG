@@ -318,7 +318,10 @@ export async function retomarBarreiraPendenteRestauracao(
  */
 export async function iniciarBarreiraRestauracao(campaignId: string): Promise<string | "timeout" | "falha" | null> {
   const retomada = await retomarBarreiraPendenteRestauracao(campaignId);
-  if (retomada !== "livre") return null; // restauração ativa ou recuperação ainda falhando → 409
+  // Outra chamada pode concluir a mesma recuperação enquanto este await
+  // está suspenso. Revalide a posse depois do await e antes de instalar
+  // qualquer restoreId, sem outro ponto de suspensão entre os dois passos.
+  if (retomada !== "livre" || barreiras.has(campaignId)) return null;
   const restoreId = crypto.randomUUID();
   const b: Barreira = { restoreId, evacuados: new Map() };
   barreiras.set(campaignId, b); // atômico: novas operações já falham aqui
