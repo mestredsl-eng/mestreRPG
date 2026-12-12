@@ -270,21 +270,21 @@ function cenaAuditadaNaTx(
   return null;
 }
 
-function auditoriaRequestCenaNaTx(
+function hashAuditadoRequestCenaNaTx(
   tx: Tx, campaignId: string, encounterId: string, actorId: string,
-  requestId: string, hash: string | null,
-): boolean {
+  requestId: string,
+): string | null {
   const logs = tx.select({ detail: auditLogs.detail }).from(auditLogs).where(and(
     eq(auditLogs.campaignId, campaignId),
     eq(auditLogs.actorId, actorId),
     eq(auditLogs.action, "combate.cena_declarada"),
   )).orderBy(desc(auditLogs.createdAt)).all();
-  return logs.some((log) => {
+  for (const log of logs) {
     const detail = detalheAuditoriaComoObjeto(log.detail);
-    return detail?.encontroId === encounterId
-      && detail.requestId === requestId
-      && detail.hash === hash;
-  });
+    if (detail?.encontroId === encounterId && detail.requestId === requestId
+      && typeof detail.hash === "string") return detail.hash;
+  }
+  return null;
 }
 
 /** Resposta de mutação não pode expor declaração espacial privada do Mestre. */
@@ -610,10 +610,13 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         : [];
       if (d.requestId) {
         const anterior = pedidosAnteriores.find((x) => x.requestId === d.requestId);
-        if (anterior && auditoriaRequestCenaNaTx(
-          tx, campaignId, e.id, req.usuario!.id, d.requestId, hash,
-        )) {
-          if (anterior.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
+        const hashAnteriorAuditado = anterior
+          ? hashAuditadoRequestCenaNaTx(tx, campaignId, e.id, req.usuario!.id, d.requestId)
+          : null;
+        if (anterior && hashAnteriorAuditado !== null) {
+          if (hashAnteriorAuditado !== hash || anterior.hash !== hash) {
+            fail(409, "requestId já utilizado com payload diferente");
+          }
           return { encontro: e, replay: true };
         }
       }

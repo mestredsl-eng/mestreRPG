@@ -324,17 +324,21 @@ try {
   await R("POST", `/encontros/${encE.id}/turno`, { cookie: M, body: { acao: "definir", indice: idxJ1 } });
   const estadoE2 = await R("GET", `/encontros/${encE.id}`, { cookie: M });
   const rodadaE2 = estadoE2.json?.encontro?.rodada;
+  // Simula avanço concorrente do turno entre a inspeção da cena e sua gravação.
+  exec("update combat_encounters set rodada=rodada+1 where id=?", encE.id);
   const cenaE2Obsoleta = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
-    rodadaEsperada: rodadaE2 + 1,
+    rodadaEsperada: rodadaE2,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena obsoleta" },
     requestId: "scene-e2-stale",
   } });
-  t("E-2a declaração com rodada desatualizada é rejeitada", cenaE2Obsoleta.status === 409
+  t("E-2a turno avançado invalida declaração preparada na rodada anterior", cenaE2Obsoleta.status === 409
     && cenaE2Obsoleta.json?.erro === "rodada_alterada");
+  const estadoE2Atualizado = await R("GET", `/encontros/${encE.id}`, { cookie: M });
+  const rodadaE2Atual = estadoE2Atualizado.json?.encontro?.rodada;
   const cenaE2 = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
-    rodadaEsperada: rodadaE2,
+    rodadaEsperada: rodadaE2Atual,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena livre declarada pelo Mestre" },
     requestId: "scene-e2-1",
   } });

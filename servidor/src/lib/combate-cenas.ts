@@ -1,17 +1,5 @@
 /** Estado ativo de cena e log de idempotência têm ciclos de vida diferentes. */
-export interface DeclaracaoCenaRegistrada {
-  rodada: number;
-  atacanteAtorId: string;
-  alvoAtorId: string;
-  [key: string]: unknown;
-}
-
-export interface PedidoCenaRegistrado {
-  requestId: string;
-  [key: string]: unknown;
-}
-
-export function atualizarCenasAtivas<T extends DeclaracaoCenaRegistrada>(
+export function atualizarCenasAtivas<T extends Record<string, unknown>>(
   anteriores: readonly T[],
   nova: T,
 ): T[] {
@@ -25,7 +13,7 @@ export function atualizarCenasAtivas<T extends DeclaracaoCenaRegistrada>(
 }
 
 /** Janela curta de repetição; não limita nem remove decisões ainda ativas. */
-export function atualizarLogRequestsCena<T extends PedidoCenaRegistrado>(
+export function atualizarLogRequestsCena<T extends Record<string, unknown> & { requestId: string }>(
   anteriores: readonly T[],
   novo: T,
   limite = 200,
