@@ -103,7 +103,7 @@ export function lerNoticiasPublicasNpcNaTx(
         publicadoEm: internetPublicacoes.publicadoEm,
       }).from(internetPublicacoes).where(and(...baseWhere))
         .orderBy(desc(internetPublicacoes.publicadoEm), desc(internetPublicacoes.id))
-        .limit(NPC_INTERNET_CANDIDATAS_MAX).all();
+        .limit(NPC_INTERNET_CANDIDATAS_MAX).all().reverse();
 
   const idsCandidatas = candidatas.map((noticia) => noticia.id);
   const memoriasExistentes = idsCandidatas.length
@@ -156,7 +156,7 @@ export function lerNoticiasPublicasNpcNaTx(
     const concluiuJanela = examinadas === candidatas.length && lidas < teto;
     if (concluiuJanela && candidatas.length === NPC_INTERNET_CANDIDATAS_MAX) {
       const ancoraAnterior = cursorAnterior;
-      const maisAntigaDaJanela = candidatas[candidatas.length - 1];
+      const maisAntigaDaJanela = candidatas[0];
       const ancora = ancoraAnterior ?? (maisAntigaDaJanela?.publicadoEm
         ? { publicadoEmMs: maisAntigaDaJanela.publicadoEm.getTime(), id: maisAntigaDaJanela.id }
         : null);
