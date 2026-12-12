@@ -12,6 +12,7 @@ const porta = await portaLivre();
 const base = `http://localhost:${porta}`;
 const pausaRestoreFlag = join(dir, "pausa-importacao-natureza");
 const pausaRestoreMarker = `${pausaRestoreFlag}.pausado`;
+const falhaRestoreFlag = join(dir, "falha-liberacao-restore");
 let servidor;
 
 try {
@@ -21,6 +22,7 @@ try {
     env: {
       MESTRE_PAUSA_FLAG: pausaRestoreFlag,
       MESTRE_PAUSA_MATCH: "importar:pre-barreira",
+      MESTRE_FALHA_FLAG: falhaRestoreFlag,
     },
   });
   await esperarSaudavel(base, servidor);
@@ -237,7 +239,7 @@ try {
     dbLegado.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosLegados), vampiroLegadoId);
   } finally { dbLegado.close(); }
 
-  const pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  let pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
   assert.equal(pacoteExportado.status, 200, JSON.stringify(pacoteExportado.json).slice(0, 500));
   const restoreSemMudanca = await req(base, "POST", "/campaigns/importar", {
     cookie: cookieMestre,
@@ -263,6 +265,9 @@ try {
     alcancouPreBarreira = existsSync(pausaRestoreMarker);
     if (alcancouPreBarreira) {
       remocaoDuranteRestore = await editar(vampiroLegadoId, { poder: [] }, cookieMestre, true);
+      // A primeira recomposição falha uma única vez; a repetição do mesmo
+      // pacote deve recuperar a barreira antes de rejeitar novamente o pacote.
+      writeFileSync(falhaRestoreFlag, "rejoins-members");
     }
   } finally {
     if (existsSync(pausaRestoreFlag)) unlinkSync(pausaRestoreFlag);
@@ -271,13 +276,27 @@ try {
   if (existsSync(pausaRestoreMarker)) unlinkSync(pausaRestoreMarker);
   assert.ok(alcancouPreBarreira, "importação deve alcançar a janela pré-barreira controlada");
   assert.equal(remocaoDuranteRestore?.status, 200, JSON.stringify(remocaoDuranteRestore?.json));
-  assert.equal(restoreConcorrente.status, 422, JSON.stringify(restoreConcorrente.json));
-  assert.equal(restoreConcorrente.json.codigo, "poder_natureza_incompativel");
+  assert.equal(restoreConcorrente.status, 503, JSON.stringify(restoreConcorrente.json));
+  assert.equal(restoreConcorrente.json.codigo, "restauracao_recuperacao_pendente");
   const vampiroDepoisDaCorrida = dbRead("select data from characters where id=?", vampiroLegadoId);
   const vampiroDepoisDaCorridaData = typeof vampiroDepoisDaCorrida.data === "string"
     ? JSON.parse(vampiroDepoisDaCorrida.data) : vampiroDepoisDaCorrida.data;
   assert.deepEqual(vampiroDepoisDaCorridaData.poder, [],
     "restore não pode reintroduzir Poder removido durante a validação inicial");
+  const retryRecuperacao = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteExportado.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(retryRecuperacao.status, 422, JSON.stringify(retryRecuperacao.json));
+  assert.equal(retryRecuperacao.json.codigo, "poder_natureza_incompativel");
+  assert.ok(retryRecuperacao.json.personagens.some((p) =>
+    p.personagemId === vampiroLegadoId && p.campos.includes("poder")),
+    "repetição deve recuperar primeiro e depois rejeitar o Poder obsoleto");
+  const operacaoAposRecuperacao = await editar(vampiroLegadoId, { cap: 1 }, cookieMestre, true);
+  assert.equal(operacaoAposRecuperacao.status, 200,
+    "a campanha deve voltar a aceitar operações após recuperar a barreira");
+  pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteExportado.status, 200, JSON.stringify(pacoteExportado.json).slice(0, 500));
   const pacoteAdulterado = structuredClone(pacoteExportado.json);
   const metaNoPacote = pacoteAdulterado.estado.characters.find((p) => p.id === meta.json.personagem.id);
   assert.ok(metaNoPacote, "personagem Meta humano deve estar no pacote exportado");
