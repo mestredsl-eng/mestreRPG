@@ -448,6 +448,18 @@ export function satisfazerNecessidadeNaTx(
   let dados = decaido.dados;
   const medidores = { ...decaido.medidores };
 
+  // O decaimento pendente também pode fazer o NPC entrar em colapso antes
+  // da satisfação manual. Registre a transição antes do retorno de replay:
+  // o pedido pode estar duplicado, mas o relógio pode ter cruzado o limiar.
+  if (decaido.colapsoEntrou) {
+    registrarEventoCivil(tx, {
+      campaignId, atorId: pedido.actorId ?? null, characterId: p.id,
+      acao: "personagem.colapso", entidade: "character", entidadeId: p.id,
+      antes: null,
+      depois: { necessidade_colapso: true, medidores: decaido.medidores },
+    });
+  }
+
   // Idempotência por requestId (mapa limitado em data — zero
   // migration; padrão property_requests adaptado ao blob).
   const reqs = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
@@ -471,17 +483,6 @@ export function satisfazerNecessidadeNaTx(
     };
   }
 
-  // O decaimento pendente também pode fazer o NPC entrar em colapso antes
-  // da satisfação manual. Registre a transição na mesma transação; a
-  // satisfação seguinte poderá aliviar outro medidor sem apagar o evento.
-  if (decaido.colapsoEntrou) {
-    registrarEventoCivil(tx, {
-      campaignId, atorId: pedido.actorId ?? null, characterId: p.id,
-      acao: "personagem.colapso", entidade: "character", entidadeId: p.id,
-      antes: null,
-      depois: { necessidade_colapso: true, medidores: decaido.medidores },
-    });
-  }
 
   const agora = new Date();
   let consumido: ResultadoSatisfazer["consumido"] = null;
