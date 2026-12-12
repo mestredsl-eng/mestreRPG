@@ -183,7 +183,9 @@ export function lerNoticiasPublicasNpcNaTx(
       // A janela recente terminou. Se havia uma âncora histórica preservada,
       // retoma a varredura; sem âncora, não há histórico pendente.
       cursor = cursorValido ? { ...cursorValido, modo: "historico" } : null;
-    } else if (!concluiuJanela && cursorValido) {
+    } else if (!concluiuJanela && cursorValido && cursor?.modo !== "historico") {
+      // Não sobrescreva o modo histórico definido quando o feed recente
+      // consumiu o teto antes de examinar toda a página.
       cursor = { ...cursorValido, modo: "recentes" };
     }
   } else if (examinadas === candidatas.length && lidas < teto) {
