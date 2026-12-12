@@ -355,6 +355,27 @@ try {
   r = await R(M, "POST", `/caminhos/${idMapaSelecionado}/arquivar`, {});
   t("B-11 arquiva a aresta-fixture para não interferir nos testes de deslocamento",
     r.status === 200 && r.json?.caminho?.arquivado === true, JSON.stringify(r.json));
+  const exclusaoMapaAntesDesvinculo = await R(M, "DELETE", `/arquivos/${mapaSelecionadoId}`);
+  t("B-11a arquivo referenciado continua protegido contra exclusão",
+    exclusaoMapaAntesDesvinculo.status === 409
+      && exclusaoMapaAntesDesvinculo.json?.erro === "arquivo_referenciado_em_caminho",
+    JSON.stringify(exclusaoMapaAntesDesvinculo.json));
+  const desvinculoArquivado = await R(M, "PATCH", `/caminhos/${idMapaSelecionado}`, {
+    mapaFileId: null, geometria: [],
+  });
+  t("B-11b Mestre desvincula mapa de caminho arquivado sem reabri-lo",
+    desvinculoArquivado.status === 200
+      && desvinculoArquivado.json?.caminho?.arquivado === true
+      && desvinculoArquivado.json?.caminho?.mapaFileId === null
+      && JSON.stringify(desvinculoArquivado.json?.caminho?.geometria) === "[]",
+    JSON.stringify(desvinculoArquivado.json));
+  const dbLimparMapa = abrirDb(BANCO);
+  dbLimparMapa.prepare("update world_places set mapa_file_id=NULL where id=?").run(A);
+  dbLimparMapa.close();
+  const exclusaoMapaDepoisDesvinculo = await R(M, "DELETE", `/arquivos/${mapaSelecionadoId}`);
+  t("B-11c arquivo é excluível após remover todas as referências do caminho",
+    exclusaoMapaDepoisDesvinculo.status === 200,
+    JSON.stringify(exclusaoMapaDepoisDesvinculo.json));
 
   // Revogar o mapa não pode tornar o backup/restauro da rota irrestaurável.
   const dbMapaPrivado = abrirDb(BANCO);
@@ -511,18 +532,27 @@ try {
   importado = await importarSubstituindo(pacoteAntigo);
   dbRotas = abrirDb(BANCO);
   const rotasLegadas = dbRotas.prepare(
-    "select id,mapa_file_id,geometria from world_routes where campaign_id=? order by id",
+    "select id,mapa_file_id,geometria,visibilidade from world_routes where campaign_id=? order by id",
   ).all(cid);
   const idsRotasLegado = rotasLegadas.map(x => x.id);
   const rotaLegadaDesanexada = rotasLegadas.find(x => x.id === rotaLegadaComMapaId);
   dbRotas.close();
-  t("F-3 pacote antigo preserva caminho físico e desanexa mapa ausente",
+  const rotasJogadorAposSnapshotAntigo = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
+  const rotaOmitidaJogador = !(rotasJogadorAposSnapshotAntigo.json?.caminhos ?? [])
+    .some(x => x.id === rotaLegadaComMapaId);
+  const rotasMestreAposSnapshotAntigo = await R(M, "GET", "/caminhos");
+  const rotaPreservadaMestre = (rotasMestreAposSnapshotAntigo.json?.caminhos ?? [])
+    .find(x => x.id === rotaLegadaComMapaId);
+  t("F-3 pacote antigo preserva conectividade, mas mantém rota sem mapa privada",
     importado.status === 200
       && idsRotasExportadas.every(id => idsRotasLegado.includes(id))
       && idsRotasLegado.includes(rotaLegadaComMapaId)
       && rotaLegadaDesanexada?.mapa_file_id === null
-      && JSON.stringify(JSON.parse(rotaLegadaDesanexada?.geometria ?? "[]")) === "[]",
-    JSON.stringify({ status: importado.status, idsRotasLegado, rotaLegadaDesanexada, body: importado.json }));
+      && JSON.stringify(JSON.parse(rotaLegadaDesanexada?.geometria ?? "[]")) === "[]"
+      && rotaLegadaDesanexada?.visibilidade === "mestre"
+      && rotasJogadorAposSnapshotAntigo.status === 200 && rotaOmitidaJogador
+      && rotaPreservadaMestre?.visibilidade === "mestre",
+    JSON.stringify({ status: importado.status, rotaLegadaDesanexada, rotaOmitidaJogador, rotaPreservadaMestre, body: importado.json }));
 
   // Restauração de snapshot anterior a uma rota: pedidos ativos que dependem
   // dela são interrompidos atomicamente, e não ficam pendentes para falhar depois.
@@ -655,4 +685,4 @@ try {
   if (proc) await encerrarServidor(proc);
   limparDir(DIR);
 }
-process.exit(fail ? 1 : 0);
+if (fail > 0) process.exitCode = 1;
