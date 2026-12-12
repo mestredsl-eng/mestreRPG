@@ -98,6 +98,7 @@ test("auditoria de vínculos do lote distingue dados válidos de referências en
     // um relatório híbrido com moradia antiga e lista de empregos vazia.
     const pausa = join(pasta, "pausa-auditoria");
     const marcadorPausa = `${pausa}.pausado`;
+    writeFileSync(pausa, "pausar após moradias");
     const processo = spawn(process.execPath, [
       script, `--db=${caminhoBanco}`, "--campaign=campanha", "--lote-prefix=lote", "--vinculos",
     ], {
@@ -115,7 +116,6 @@ test("auditoria de vínculos do lote distingue dados válidos de referências en
     const encerramento = new Promise((resolve) => {
       processo.once("close", (code, signal) => resolve({ code, signal }));
     });
-    writeFileSync(pausa, "pausar após moradias");
     const limite = Date.now() + 8000;
     while (!existsSync(marcadorPausa) && Date.now() < limite) {
       await new Promise((resolve) => setTimeout(resolve, 25));
