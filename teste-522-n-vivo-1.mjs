@@ -76,8 +76,8 @@ try {
   exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
     placeB, cid, "Mercado", "comercio", "livre", "{}", 0, agora, agora);
 
-  const novoChar = (nome, { isNpc = 1, status = "aprovada", place = null, dataExtra = {}, membershipId = cenario.membMestre } = {}) => {
-    const id = crypto.randomUUID();
+  const novoChar = (nome, { id: idInformado, isNpc = 1, status = "aprovada", place = null, dataExtra = {}, membershipId = cenario.membMestre } = {}) => {
+    const id = idInformado ?? crypto.randomUUID();
     exec(`insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, cid, membershipId, verId, nome, JSON.stringify({ for: 5, ...dataExtra }), "{}", status, isNpc, place, agora, agora);
     return id;
@@ -424,6 +424,64 @@ try {
     r.status === 200 && dadosRetry.__simulacao?.acao === "comer" && eventosRetry === 1
       && dadosRetry.necessidades?.fome === 55 && lerQtdItemFalha() === 0,
     JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, needs: dadosRetry.necessidades, qtd: lerQtdItemFalha(), eventos: eventosRetry }));
+
+  // Arquivar remove NPCs da fila N-VIVO. Antes da transição de status,
+  // o endpoint precisa materializar o decaimento pendente em tempo de mundo.
+  const mundoAntesArquivarRaw = q1(
+    "select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid,
+  );
+  const mundoAntesArquivar = (mundoAntesArquivarRaw?.acumulado_ms ?? 0)
+    + (mundoAntesArquivarRaw?.vivo && mundoAntesArquivarRaw?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - mundoAntesArquivarRaw.segmento_inicio_ms) : 0);
+  config.necessidades.taxaPorHoraMundo = { fome: 5, hidratacao: 0, sanitario: 0 };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
+  const settingsAntesArquivarRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAntesArquivar = typeof settingsAntesArquivarRaw === "string"
+    ? JSON.parse(settingsAntesArquivarRaw) : (settingsAntesArquivarRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAntesArquivar,
+    npcSimBudget: 1,
+    npcSimulacao: { ...(settingsAntesArquivar.npcSimulacao ?? {}), cursorCharacterId: "00000000-0000-4000-8000-000000000001" },
+  }), cid);
+  const npcBloqueadorArquivo = novoChar("NPC bloqueador da fatia de arquivamento", {
+    id: "00000000-0000-4000-8000-000000000002",
+    place: placeA,
+    dataExtra: { ...dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }), necessidades_mundo_ultimo: mundoAntesArquivar },
+  });
+  const npcArquivarPendente = novoChar("NPC arquivado antes da próxima fatia", {
+    id: "00000000-0000-4000-8000-000000000003",
+    place: placeA,
+    dataExtra: {
+      ...dadosHumano({ fome: 90, hidratacao: 0, sanitario: 0 }),
+      necessidades_mundo_ultimo: mundoAntesArquivar,
+      necessidades_colapso: false,
+    },
+  });
+  r = await avanca("nv2-arquivamento-pendente", 1);
+  const dadosAntesArquivarNpc = lerDados(npcArquivarPendente);
+  const simBloqueadorArquivo = lerSimulacao(npcBloqueadorArquivo);
+  t("J-16 NPC pendente não recebe a fatia quando o budget 1 é gasto pelo anterior",
+    r.status === 200 && (r.json?.npcSim?.processados ?? 0) === 1
+      && simBloqueadorArquivo?.mundoMs === r.json?.mundoDepois
+      && !dadosAntesArquivarNpc.__simulacao
+      && dadosAntesArquivarNpc.necessidades?.fome === 90,
+    JSON.stringify({ status: r.status, npcSim: r.json?.npcSim, blocker: simBloqueadorArquivo, target: dadosAntesArquivarNpc }));
+  const arquivamentoNpcPendente = await req(BASE, "POST", `/api/characters/${npcArquivarPendente}/arquivar`, { cookie: M });
+  const dadosDepoisArquivarNpc = lerDados(npcArquivarPendente);
+  const eventosColapsoArquivar = q1(
+    "select count(*) n from civil_registry_events where campaign_id=? and character_id=? and acao='personagem.colapso'",
+    cid, npcArquivarPendente,
+  )?.n ?? 0;
+  t("J-17 arquivamento materializa o cruzamento de colapso antes de tirar NPC da fila",
+    arquivamentoNpcPendente.status === 200
+      && q1("select status from characters where id=?", npcArquivarPendente)?.status === "arquivado"
+      && dadosDepoisArquivarNpc.necessidades?.fome === 95
+      && dadosDepoisArquivarNpc.necessidades_colapso === true
+      && eventosColapsoArquivar === 1,
+    JSON.stringify({ status: arquivamentoNpcPendente.status, needs: dadosDepoisArquivarNpc.necessidades, colapso: dadosDepoisArquivarNpc.necessidades_colapso, eventosColapsoArquivar }));
+  config.necessidades.taxaPorHoraMundo = { fome: 0, hidratacao: 0, sanitario: 0 };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
+  exec("update campaigns set settings=? where id=?", JSON.stringify(settingsAntesArquivar), cid);
   sec("K — histórico da sessão preserva a privacidade da simulação");
   const itemJogador = crypto.randomUUID();
   exec("update characters set data=? where id=?", JSON.stringify(dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 })), jogador);
