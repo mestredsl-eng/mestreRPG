@@ -97,7 +97,12 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
-  return colecoesCoerentes && lugaresCoerentes && validarMarcadoresPacote(estado.mapMarkers, cid);
+  const referenciasMarcadores = {
+    lugarIds: new Set((estado.worldPlaces ?? []).map((l) => l.id)),
+    personagemIds: new Set(estado.characters.map((p) => p.id)),
+  };
+  return colecoesCoerentes && lugaresCoerentes
+    && validarMarcadoresPacote(estado.mapMarkers, cid, referenciasMarcadores);
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */

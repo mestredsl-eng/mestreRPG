@@ -38,12 +38,25 @@ export const marcadoresPacoteSchema = z.array(campos.extend({
   updatedAt: z.iso.datetime(),
 })).optional();
 
-export function validarMarcadoresPacote(rows: unknown, campaignId: string): boolean {
+export interface ReferenciasMarcadoresPacote {
+  lugarIds: ReadonlySet<string>;
+  personagemIds: ReadonlySet<string>;
+}
+
+export function validarMarcadoresPacote(
+  rows: unknown,
+  campaignId: string,
+  referencias?: ReferenciasMarcadoresPacote,
+): boolean {
   const parsed = marcadoresPacoteSchema.safeParse(rows);
   if (!parsed.success) return false;
   const ids = new Set<string>();
   for (const row of parsed.data ?? []) {
     if (row.campaignId !== campaignId || ids.has(row.id) || (row.posX === null) !== (row.posY === null)) return false;
+    // No pacote, vínculos fracos precisam continuar resolvíveis no estado
+    // final que será restaurado; do contrário a pista fica invisível.
+    if (referencias && row.placeId !== null && !referencias.lugarIds.has(row.placeId)) return false;
+    if (referencias && row.descobertoPor.some((id) => !referencias.personagemIds.has(id))) return false;
     ids.add(row.id);
   }
   return true;
