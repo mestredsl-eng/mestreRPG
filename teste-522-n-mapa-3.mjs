@@ -554,6 +554,56 @@ try {
       && rotaPreservadaMestre?.visibilidade === "mestre",
     JSON.stringify({ status: importado.status, rotaLegadaDesanexada, rotaOmitidaJogador, rotaPreservadaMestre, body: importado.json }));
 
+  // Um trajeto criado com mapa selecionado deve sobreviver à restauração
+  // quando o solicitante original ainda consta entre os destinatários.
+  const mapaRestoreAclId = crypto.randomUUID();
+  const dbMapaRestoreAcl = abrirDb(BANCO);
+  dbMapaRestoreAcl.prepare(
+    "insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,recipients,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+  ).run(mapaRestoreAclId, cid, "mapa-restore-acl.png", c.adminId, "aprovado", "selecionada",
+    JSON.stringify([j2.id]), agora, agora);
+  dbMapaRestoreAcl.prepare("update characters set current_place_id=? where id=?").run(A, p2);
+  dbMapaRestoreAcl.close();
+  const rotaRestoreAcl = await R(M, "POST", "/caminhos", {
+    origemPlaceId: A, destinoPlaceId: D, tipo: "rua",
+    sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    mapaFileId: mapaRestoreAclId,
+    geometria: [{ x: 0.1, y: 0.1 }, { x: 0.8, y: 0.8 }],
+  });
+  const idRotaRestoreAcl = rotaRestoreAcl.json?.caminho?.id;
+  const pedidoRestoreAcl = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, {
+    toPlaceId: D, modo: "caminhada",
+  });
+  const idPedidoRestoreAcl = pedidoRestoreAcl.json?.deslocamento?.id;
+  const pacoteRestoreAcl = await R(M, "GET", "/exportar");
+  const respostaRestoreAcl = await importarSubstituindo(pacoteRestoreAcl.json);
+  const dbRestoreAcl = abrirDb(BANCO);
+  const estadoPedidoRestoreAcl = dbRestoreAcl.prepare(
+    "select status,data from travel_requests where id=?",
+  ).get(idPedidoRestoreAcl);
+  dbRestoreAcl.close();
+  const dadosPedidoRestoreAcl = typeof estadoPedidoRestoreAcl?.data === "string"
+    ? JSON.parse(estadoPedidoRestoreAcl.data) : (estadoPedidoRestoreAcl?.data ?? {});
+  const autorizacaoRestoreAcl = await R(M, "POST", `/deslocamentos/${idPedidoRestoreAcl}/decidir`, { acao: "autorizar" });
+  const conclusaoRestoreAcl = await R(M, "POST", `/deslocamentos/${idPedidoRestoreAcl}/concluir`, {});
+  t("F-3b restauração preserva trajeto selecionado ao solicitante original",
+    rotaRestoreAcl.status === 201 && !!idRotaRestoreAcl
+      && pedidoRestoreAcl.status === 201 && !!idPedidoRestoreAcl
+      && pacoteRestoreAcl.status === 200 && respostaRestoreAcl.status === 200
+      && estadoPedidoRestoreAcl?.status === "pendente"
+      && dadosPedidoRestoreAcl.caminhoFisico?.solicitanteUserId === j2.id
+      && dadosPedidoRestoreAcl.caminhoFisico?.solicitanteMembershipId === j2.membershipId
+      && autorizacaoRestoreAcl.status === 200 && conclusaoRestoreAcl.status === 200,
+    JSON.stringify({
+      route: rotaRestoreAcl.json,
+      request: pedidoRestoreAcl.json,
+      restored: respostaRestoreAcl.json,
+      restoredStatus: estadoPedidoRestoreAcl?.status,
+      requester: dadosPedidoRestoreAcl.caminhoFisico,
+      authorize: autorizacaoRestoreAcl.json,
+      complete: conclusaoRestoreAcl.json,
+    }));
+
   // Restauração de snapshot anterior a uma rota: pedidos ativos que dependem
   // dela são interrompidos atomicamente, e não ficam pendentes para falhar depois.
   r = await R(M, "POST", "/caminhos", {
