@@ -498,11 +498,14 @@ sec("I — munição explicitamente escolhida + prata canônica C3");
   t("I-1 pilha inexistente -> 422 sem_municao_compativel", r.status === 422 && r.json?.erro === "sem_municao_compativel", `${r.status} ${JSON.stringify(r.json)}`);
   t("I-2 falha de seleção não consome ação", (await R("GET", `/encontros/${encPrata.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atiradorPrata}`]?.acao !== true);
 
+  // Isola o efeito da pilha escolhida: Esquiva zero ainda rola um dado genérico.
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
-  t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
-    && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
+    (res) => res.sucesso === true, M, 40, true);
+  t("I-3 escolher munição comum mantém imunidade V/L",
+    loopComum.res?.motivo === "imunidade_especie" && loopComum.res.testes.length === 3
+    && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0,
+    `${loopComum.r?.status} ${JSON.stringify(loopComum.r?.json?.resolucao?.resultado ?? loopComum.r?.json)} (${loopComum.tentativas} tent.)`);
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
   t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
     && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
@@ -510,11 +513,10 @@ sec("I — munição explicitamente escolhida + prata canônica C3");
   const hpVampAntesPrata = hpDe(alvoPrata);
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
-    (res) => res.sucesso === true && res.testes.length === 3
-      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
-  t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
+    (res) => res.sucesso === true, M, 40, true);
+  t("I-5 escolher municao_prata fere Vampiro", loopPrata.res?.testes.length === 3
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
-    JSON.stringify(loopPrata.res));
+    `${loopPrata.r?.status} ${JSON.stringify(loopPrata.r?.json?.resolucao?.resultado ?? loopPrata.r?.json)} (${loopPrata.tentativas} tent.)`);
   t("I-6 só a pilha prata foi debitada", q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity < 40
     && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity === qtdComumAposComum);
   t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < 100,
