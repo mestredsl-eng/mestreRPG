@@ -518,6 +518,11 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           role="region" aria-label="Mapa da campanha" onClick={(e) => {
             if (ignorarClick.current) { ignorarClick.current = false; return; }
             if (formMarcador && !salvandoMarcadorNarrativo) {
+              const lugarAssociado = lugaresComPos.find((l) => l.id === formMarcador.placeId);
+              if (lugarAssociado?.mapaFileId && lugarAssociado.mapaFileId !== mapaArquivoId) {
+                setErroFormMarcador("O lugar selecionado usa outro mapa. Selecione o mapa associado ao lugar antes de posicionar a pista.");
+                return;
+              }
               const pos = coordenadaDoEvento(e, true);
               if (pos) {
                 setFormMarcador((atual) => atual ? { ...atual, posX: String(Number(pos.x.toFixed(4))), posY: String(Number(pos.y.toFixed(4))) } : null);
@@ -713,7 +718,18 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             {formMarcador.visibilidade === "descoberta" && (
               <label>Personagens que já descobriram
                 <select multiple size={6} value={formMarcador.descobertoPor}
-                  onChange={(e) => setFormMarcador({ ...formMarcador, descobertoPor: Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value) })}>
+                  onChange={(e) => {
+                    const selecionados = Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value);
+                    const idsDisponiveis = new Set(personagensMarcadores.map((p) => p.id));
+                    // Personagens arquivados/removidos da lista continuam sendo
+                    // descobridores históricos. Selecionar outro não os revoga.
+                    const descobridoresForaDaLista = formMarcador.descobertoPor
+                      .filter((id) => !idsDisponiveis.has(id));
+                    setFormMarcador({
+                      ...formMarcador,
+                      descobertoPor: [...new Set([...descobridoresForaDaLista, ...selecionados])],
+                    });
+                  }}>
                   {personagensMarcadores.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}
                 </select>
                 <span className="meta">A descoberta é individual: selecionar um personagem não revela a pista aos demais.</span>
