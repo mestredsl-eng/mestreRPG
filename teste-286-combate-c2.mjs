@@ -459,7 +459,7 @@ try {
     !!resH7 && !!resH7.json?.resolucao?.resultado?.defesa?.teste,
     JSON.stringify(resH7?.json?.resolucao?.resultado?.defesa ?? null));
 
-sec("I — munição explicitamente escolhida + prata canônica C3");
+  sec("I — munição explicitamente escolhida + prata canônica C3");
   const regraSet = q1("select id from rule_sets where campaign_id=? and is_active=1", cid);
   t("I-0 ruleset ativo disponível", !!regraSet?.id);
   if (regraSet?.id) {
@@ -495,27 +495,30 @@ sec("I — munição explicitamente escolhida + prata canônica C3");
   t("I-1 pilha inexistente -> 422 sem_municao_compativel", r.status === 422 && r.json?.erro === "sem_municao_compativel", `${r.status} ${JSON.stringify(r.json)}`);
   t("I-2 falha de seleção não consome ação", (await R("GET", `/encontros/${encPrata.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atiradorPrata}`]?.acao !== true);
 
+  // Munição comum e prata enfrentam o mesmo alvo sem uma nova reação.
+  // O bloco H cobre a rolagem e a renovação da Esquiva.
+  const chegouAoDano = (res) => res.sucesso === true && res.testes.length === 3 && !!res.dano;
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
+    chegouAoDano, M, 40, true);
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
     && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
   t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
     && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
 
-  const hpVampAntesPrata = hpDe(alvoPrata);
+  const hpVampAntesPrata = hpDe(alvoPrata) ?? 100;
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
-    (res) => res.sucesso === true && res.testes.length === 3
-      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
+    chegouAoDano, M, 40, true);
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
-    JSON.stringify(loopPrata.res));
+    `${loopPrata.tentativas} tent., HTTP ${loopPrata.r?.status}: ${JSON.stringify(loopPrata.r?.json?.resolucao?.resultado ?? loopPrata.r?.json)}`);
   t("I-6 só a pilha prata foi debitada", q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity < 40
     && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity === qtdComumAposComum);
-  t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < 100,
-    `antes=${hpVampAntesPrata} depois=${hpDe(alvoPrata)}`);
+  const hpVampDepoisPrata = hpDe(alvoPrata);
+  t("I-7 HP do Vampiro caiu após prata", hpVampDepoisPrata !== null && hpVampDepoisPrata < hpVampAntesPrata,
+    `antes=${hpVampAntesPrata} depois=${hpVampDepoisPrata}`);
 } finally {
   encerrarServidor(proc);
   limparDir(DIR);
