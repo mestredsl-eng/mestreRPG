@@ -13,7 +13,7 @@ export function atualizarCenasAtivas<T extends Record<string, unknown>>(
 }
 
 /** Janela curta de repetição; não limita nem remove decisões ainda ativas. */
-export function atualizarLogRequestsCena<T extends Record<string, unknown> & { requestId: string }>(
+export function atualizarLogRequestsCena<T extends Record<string, unknown>>(
   anteriores: readonly T[],
   novo: T,
   limite = 200,
