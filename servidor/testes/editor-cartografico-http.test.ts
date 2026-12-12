@@ -25,6 +25,7 @@ process.env.MESTRE_BANCO = BANCO;
 process.env.MESTRE_ARQUIVOS = ARQUIVOS;
 process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
+process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS = "20";
 
 const userId = "usr-editor-http";
 const playerId = "usr-editor-http-jogador";
@@ -350,6 +351,41 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const listaMestre = await (await req("GET", admin)).json();
     assert.equal(listaMestre.marcadores.find((m: { id: string }) => m.id === idPista).arquivado, true);
   });
+
+  it("criar e arquivar marcador agenda snapshot automático após o commit", async () => {
+    const criado = await req("POST", `/api/campaigns/${campaignId}/mapa/marcadores`, {
+      tipo: "pista", titulo: `Autosave de pista ${Date.now()}`, visibilidade: "mestre",
+    });
+    assert.equal(criado.status, 201);
+    const marcador = await criado.json() as { id: string };
+    assert.ok(marcador.id);
+
+    const snapshotContem = async (arquivado: boolean) => {
+      const limite = Date.now() + 3_000;
+      while (Date.now() < limite) {
+        const snapshots = await db.select().from(schema.snapshots).all();
+        const encontrado = snapshots.some((snapshot) => {
+          if (snapshot.campaignId !== campaignId || snapshot.kind !== "automatico") return false;
+          const estado = snapshot.data as unknown as {
+            mapMarkers?: Array<{ id: string; arquivado: boolean }>;
+          };
+          return (estado.mapMarkers ?? []).some((item) =>
+            item.id === marcador.id && item.arquivado === arquivado,
+          );
+        });
+        if (encontrado) return true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return false;
+    };
+
+    assert.equal(await snapshotContem(false), true, "criação deve entrar no próximo snapshot automático");
+    const arquivado = await req("PATCH", `/api/campaigns/${campaignId}/mapa/marcadores/${marcador.id}`, {
+      arquivado: true,
+    });
+    assert.equal(arquivado.status, 200);
+    assert.equal(await snapshotContem(true), true, "arquivamento deve entrar no próximo snapshot automático");
+  }, { timeout: 10_000 });
 
   it("sem sessão retorna 401", async () => {
     const r = await req("GET", `/api/campaigns/${campaignId}/lugares`, undefined, {}, false);
