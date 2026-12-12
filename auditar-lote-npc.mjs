@@ -204,8 +204,10 @@ function examinarVinculos(vinculos, achados) {
   };
 }
 
+let transacaoAtiva = false;
 try {
   db.exec("BEGIN"); // todas as leituras do relatório compartilham o mesmo snapshot SQLite
+  transacaoAtiva = true;
   const prefixo = `${LOTE_PREFIX}%`;
   const rows = db.prepare(`
     SELECT
@@ -411,6 +413,10 @@ try {
       observacao: "Nenhuma ficha foi alterada. Naturezas/poderes de espécies com regras próprias exigem validação humana antes de qualquer reparo.",
     };
 
+    // Materializa todas as leituras no objeto antes de liberar o snapshot.
+    // A escrita do relatório pode ser lenta; não mantenha o WAL preso durante I/O.
+    db.exec("COMMIT");
+    transacaoAtiva = false;
     console.log(JSON.stringify(relatorio, null, 2));
     if (OUT_PATH) {
       const destino = resolve(OUT_PATH);
@@ -419,9 +425,14 @@ try {
       console.error(`Relatório gravado em: ${destino}`);
     }
   }
-  db.exec("COMMIT");
+  if (transacaoAtiva) {
+    db.exec("COMMIT");
+    transacaoAtiva = false;
+  }
 } catch (erro) {
-  try { db.exec("ROLLBACK"); } catch { /* transação pode não ter sido iniciada */ }
+  if (transacaoAtiva) {
+    try { db.exec("ROLLBACK"); } catch { /* transação pode não estar mais ativa */ }
+  }
   throw erro;
 } finally {
   db.close();
