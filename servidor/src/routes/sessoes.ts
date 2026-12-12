@@ -279,22 +279,15 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const auditorias = await db.select().from(auditLogs)
     .where(and(eq(auditLogs.campaignId, req.params.campaignId)))
     .orderBy(auditLogs.createdAt);
-  // Relacione o consumo ao personagem que o originou, em vez de tratar
-  // todo evento sem actorId como simulação: ações legítimas sem usuário
-  // autenticado não devem desaparecer do histórico.
-  const npcIds = new Set((await db.select({ id: characters.id }).from(characters).where(and(
-    eq(characters.campaignId, req.params.campaignId),
-    eq(characters.isNpc, true),
-  ))).map((personagem) => personagem.id));
+  // A origem privada é persistida no evento; não dependa de characters
+  // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
   const alteracoes = auditorias.filter((a) => {
     const t = new Date(a.createdAt).getTime();
     const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
     const detalhe = a.detail && typeof a.detail === "object" && !Array.isArray(a.detail)
       ? a.detail as Record<string, unknown> : {};
-    const consumoNpc = a.action === "necessidade.satisfazer"
-      && typeof detalhe.characterId === "string" && npcIds.has(detalhe.characterId);
-    // A própria existência/cadência de atividade de NPC é metadado privado.
-    const atividadePrivada = a.action === "npc.atividade" || consumoNpc;
+    const atividadePrivada = a.action === "npc.atividade"
+      || (a.action === "necessidade.satisfazer" && detalhe.origemPrivadaNpc === true);
     return noPeriodo && (ehMestre || !atividadePrivada);
   });
   const atorIds = [...new Set(alteracoes.map((a) => a.actorId).filter(Boolean) as string[])];

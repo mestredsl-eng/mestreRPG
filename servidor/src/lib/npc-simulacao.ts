@@ -316,6 +316,7 @@ export function materializarSimulacaoNpcNaTx(
                   ...(itemId ? { itemId } : {}),
                   requestId: "npc:" + p.id + ":" + mundoMs + ":" + tipo,
                   actorId: null,
+                  origemPrivadaNpc: true,
                 },
                 mundoMs,
               );

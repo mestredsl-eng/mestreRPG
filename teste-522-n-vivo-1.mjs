@@ -241,13 +241,15 @@ try {
   exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
 
   const itemComidaId = "00000000-0000-4000-8000-000000000001";
+  const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001a";
   const itemBebidaId = "00000000-0000-4000-8000-000000000002";
   const itemVampiroId = "00000000-0000-4000-8000-000000000003";
   const itemComida = (id, characterId, category, name) => exec(
     "insert into inventory_entries (id,character_id,name,quantity,category,data,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
     id, characterId, name, 1, category, "{}", agora, agora);
   itemComida(itemComidaId, npcComer, "comida", "Pão");
-  itemComida(itemBebidaId, npcBeber, "bebida", "Água");
+  itemComida(itemMistoBebidaId, npcBeber, "comida e bebida", "Refeição líquida");
+  itemComida(itemBebidaId, npcBeber, "agua", "Água");
   itemComida(itemVampiroId, npcVampiro, "comida", "Carne para teste");
   const dinheiroAntes = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
 
@@ -323,9 +325,10 @@ try {
     dadosComer.__simulacao?.acao === "comer" && dadosComer.necessidades?.fome === 55
       && !q1("select id from inventory_entries where id=?", itemComidaId),
     JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
-  t("J-4 NPC humano consome uma unidade de bebida e reduz hidratação por NEC-F1",
+  t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
-      && !q1("select id from inventory_entries where id=?", itemBebidaId),
+      && !q1("select id from inventory_entries where id=?", itemBebidaId)
+      && !!q1("select id from inventory_entries where id=?", itemMistoBebidaId),
     JSON.stringify({ sim: dadosBeber.__simulacao, needs: dadosBeber.necessidades }));
   t("J-5 sanitário respeita serviço elegível e zera o medidor",
     dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
@@ -413,6 +416,14 @@ try {
       && consumos(historicoJogador).length === 1
       && consumos(historicoJogador)[0]?.autor?.id === cenario.jogadores.j1.id
       && !historicoJogador.json.alteracoes.some((a) => a.action === "npc.atividade"));
+  // Simula o caso em que o NPC sai do roster ou é removido: a marca de
+  // origem precisa manter o evento privado sem depender da tabela characters.
+  exec("update characters set is_npc=0 where id=?", npcBeber);
+  const historicoAposRemoverNpc = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: cookieJogador });
+  t("K-3 consumo autônomo continua oculto após NPC sair do roster",
+    historicoAposRemoverNpc.status === 200
+      && consumos(historicoAposRemoverNpc).length === 1
+      && consumos(historicoAposRemoverNpc)[0]?.autor?.id === cenario.jogadores.j1.id);
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;

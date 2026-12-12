@@ -415,6 +415,8 @@ export interface PedidoSatisfazer {
   placeId?: string;
   requestId: string;
   actorId?: string | null;
+  /** Marca durável para ocultar ações autônomas mesmo após excluir o NPC. */
+  origemPrivadaNpc?: boolean;
 }
 
 export interface ResultadoSatisfazer {
@@ -513,6 +515,7 @@ export function satisfazerNecessidadeNaTx(
     guildId: null, action: "necessidade.satisfazer",
     detail: {
       characterId: p.id, tipo: pedido.tipo, requestId: pedido.requestId,
+      ...(pedido.origemPrivadaNpc ? { origemPrivadaNpc: true } : {}),
       medidor: pedido.tipo === "sanitario" ? "sanitario" : (pedido.tipo === "comer" ? "fome" : "hidratacao"),
       itemId: consumido?.itemId ?? null, placeId: p.currentPlaceId ?? null,
       medidores,
