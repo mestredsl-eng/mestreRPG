@@ -474,12 +474,14 @@ export function satisfazerNecessidadeNaTx(
     ? `npc:${pedido.requestId}`
     : `manual:${pedido.requestId}`;
   const legado = reqs[pedido.requestId];
-  const podeConsultarChaveLegada = pedido.origemPrivadaNpc
-    || (!pedido.requestId.startsWith("manual:") && !pedido.requestId.startsWith("npc:"));
-  const anterior = reqs[chavePedido] ?? (
-    podeConsultarChaveLegada && legado && typeof legado.requestId !== "string"
-      ? legado : undefined
-  );
+  // Compatibilidade com o formato antigo (chave crua), inclusive IDs que
+  // começam com "manual:" ou "npc:". Uma chave namespaced nova só vale
+  // como legado quando seu requestId gravado corresponde exatamente ao
+  // pedido atual; assim "manual:x" nunca sequestra o retry de "x".
+  const anteriorLegado = legado && (
+    typeof legado.requestId !== "string" || legado.requestId === pedido.requestId
+  ) ? legado : undefined;
+  const anterior = reqs[chavePedido] ?? anteriorLegado;
   if (anterior) {
     return {
       replay: true,
