@@ -243,6 +243,47 @@ try {
   const metaPersistidoData = typeof metaPersistido.data === "string" ? JSON.parse(metaPersistido.data) : metaPersistido.data;
   assert.equal(metaPersistidoData.nat, "Meta humano", "pacote rejeitado não pode alterar a ficha persistida");
 
+  // Natureza explicitamente null também é ausência: não herde o padrão
+  // "Meta humano" para autorizar Poder que será persistido junto com null.
+  const pacoteNaturezaNula = structuredClone(pacoteExportado.json);
+  const baseNaturezaNula = pacoteNaturezaNula.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(baseNaturezaNula, "personagem Meta deve estar no pacote");
+  const personagemNaturezaNula = structuredClone(baseNaturezaNula);
+  personagemNaturezaNula.id = "88888888-8888-4888-8888-888888888888";
+  personagemNaturezaNula.name = "Concessão com natureza explicitamente null";
+  const dadosNaturezaNula = typeof personagemNaturezaNula.data === "string"
+    ? JSON.parse(personagemNaturezaNula.data) : { ...personagemNaturezaNula.data };
+  dadosNaturezaNula.nat = null;
+  personagemNaturezaNula.data = dadosNaturezaNula;
+  pacoteNaturezaNula.estado.characters.push(personagemNaturezaNula);
+  const importacaoNaturezaNula = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteNaturezaNula, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoNaturezaNula.status, 422, JSON.stringify(importacaoNaturezaNula.json));
+  assert.equal(importacaoNaturezaNula.json.codigo, "poder_natureza_incompativel");
+  assert.equal(dbRead("select id from characters where id=?", personagemNaturezaNula.id), undefined,
+    "personagem com natureza null e Poder não pode ser inserido");
+
+  // A mesma ficha legada com nat=null e Poder já existente deve sobreviver
+  // à substituição sem alterações. O contexto anterior precisa preservar null
+  // também, ou o gate confundirá a normalização do template com reclassificação.
+  const linhaMetaNula = dbRead("select data from characters where id=?", meta.json.personagem.id);
+  const dadosMetaNula = typeof linhaMetaNula.data === "string" ? JSON.parse(linhaMetaNula.data) : { ...linhaMetaNula.data };
+  dadosMetaNula.nat = null;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosMetaNula), meta.json.personagem.id);
+  const pacoteLegadoNulo = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteLegadoNulo.status, 200, JSON.stringify(pacoteLegadoNulo.json).slice(0, 500));
+  const restoreLegadoNulo = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteLegadoNulo.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(restoreLegadoNulo.status, 200, JSON.stringify(restoreLegadoNulo.json).slice(0, 500));
+  const metaNulaPersistida = dbRead("select data from characters where id=?", meta.json.personagem.id);
+  const metaNulaPersistidaData = typeof metaNulaPersistida.data === "string"
+    ? JSON.parse(metaNulaPersistida.data) : metaNulaPersistida.data;
+  assert.equal(metaNulaPersistidaData.nat, null, "reimportação deve preservar null explícito");
+
   // Um valor inválido no campo de Poder é removido da cópia de validarFicha.
   // A importação não pode ignorar esse erro e persistir o valor bruto (6).
   const pacotePoderInvalido = structuredClone(pacoteExportado.json);

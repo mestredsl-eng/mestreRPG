@@ -113,6 +113,23 @@ function objetoJsonPacote(valor: unknown): Record<string, unknown> {
   return {};
 }
 
+/** validarFicha aplica o padrão também a null e string vazia. No gate de
+ * natureza, esses valores explícitos significam ausência e precisam refletir
+ * o que será persistido pelo importador (que grava os dados brutos). */
+function preservarNaturezaExplicita(
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+  config?: ConfigSangue,
+): Record<string, unknown> {
+  const campo = config?.campoNaturezaId;
+  if (typeof campo !== "string" || !Object.prototype.hasOwnProperty.call(dadosBrutos, campo)) {
+    return dadosValidados;
+  }
+  const valor = dadosBrutos[campo];
+  if (valor !== null && valor !== "") return dadosValidados;
+  return { ...dadosValidados, [campo]: valor };
+}
+
 /** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
  *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
 interface ContextoFichaAntesImportacao {
@@ -145,16 +162,7 @@ function validarPoderesPorNaturezaNoPacote(
     // e preserva valores explícitos, inclusive false. Erros em campos que
     // participam do gate não podem ser descartados junto com a cópia inválida.
     const validacaoFicha = validarFicha(estrutura.data, dadosBrutos, { estrito: false });
-    const dados = { ...validacaoFicha.dados };
-    // validarFicha aplica o padrão também a "". Para o gate de natureza,
-    // string vazia enviada explicitamente significa "sem natureza"; não
-    // pode herdar a categoria autorizadora de Poder do padrão do template,
-    // pois o importador persiste os dados brutos do pacote.
-    if (typeof config?.campoNaturezaId === "string"
-      && Object.prototype.hasOwnProperty.call(dadosBrutos, config.campoNaturezaId)
-      && dadosBrutos[config.campoNaturezaId] === "") {
-      dados[config.campoNaturezaId] = "";
-    }
+    const dados = preservarNaturezaExplicita(validacaoFicha.dados, dadosBrutos, config);
     const camposProtegidos = new Set([
       ...todosCampos(estrutura.data)
         .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
@@ -233,7 +241,11 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         : null;
       if (estruturaAntes?.success) {
         dadosAntesPorId.set(personagem.id, {
-          dados: validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+          dados: preservarNaturezaExplicita(
+            validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+            dadosBrutos,
+            configSangueAntes,
+          ),
           estrutura: estruturaAntes.data,
           configSangue: configSangueAntes,
         });
