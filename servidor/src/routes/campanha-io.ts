@@ -216,6 +216,20 @@ function validarPoderesPorNaturezaNoPacote(
       erros.push({ personagemId: personagem.id, campos: errosCamposProtegidos });
       continue;
     }
+    // validarFicha aplica o padrão do template ao campo ausente, mas o
+    // importador persiste personagem.data. Materialize a natureza efetiva
+    // no pacote antes do restore; caso contrário, a ficha exibida pode ser
+    // Meta humano enquanto a progressão lê natureza ausente e bloqueia XP.
+    // null/vazio explícitos permanecem ausências explícitas.
+    const campoNaturezaId = config?.campoNaturezaId;
+    if (typeof campoNaturezaId === "string"
+      && !Object.prototype.hasOwnProperty.call(dadosBrutos, campoNaturezaId)
+      && Object.prototype.hasOwnProperty.call(dados, campoNaturezaId)) {
+      const dadosMaterializados = { ...dadosBrutos, [campoNaturezaId]: dados[campoNaturezaId] };
+      personagem.data = typeof personagem.data === "string"
+        ? JSON.stringify(dadosMaterializados)
+        : dadosMaterializados;
+    }
     const dadosAntes = dadosAntesPorId.get(personagem.id);
     // A presença do contexto diferencia importação sem estrutura anterior
     // de PATCH comum (que usa a estrutura atual como identidade do campo).
