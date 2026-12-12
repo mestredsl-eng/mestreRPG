@@ -207,7 +207,7 @@ try {
   t("A-3c cursor do jogador não revela IDs de rotas filtradas e atravessa página oculta",
     primeiraPaginaAcl.length === 0
       && cursorAcl === "500"
-      && cursoresAcl.every((c) => /^\\d+$/.test(c))
+      && cursoresAcl.every((c) => Number.isSafeInteger(Number(c)) && Number(c) >= 0)
       && idsOcultosCursor.every((id) => !idsAclRecebidos.has(id))
       && idsVisiveisCursor.every((id) => idsAclRecebidos.has(id)),
     `primeira=${primeiraPaginaAcl.length},cursor=${cursorAcl},paginas=${paginasAcl},visiveis=${idsVisiveisCursor.filter((id) => idsAclRecebidos.has(id)).length}`);

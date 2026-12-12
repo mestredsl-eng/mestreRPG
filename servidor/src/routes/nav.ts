@@ -564,7 +564,7 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   // uma rota que pode ter sido removida da página pelo ACL do mapa.
   const offsetJogador = !mestre && cursor !== undefined ? Number(cursor) : 0;
   if (!mestre && cursor !== undefined
-    && (!/^\d{1,9}$/.test(cursor) || !Number.isSafeInteger(offsetJogador) || offsetJogador < 0)) {
+    && (!Number.isSafeInteger(offsetJogador) || offsetJogador < 0 || String(offsetJogador) !== cursor)) {
     return erro(res, 400, "cursor_invalido");
   }
 
