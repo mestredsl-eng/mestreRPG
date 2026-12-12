@@ -130,6 +130,25 @@ function preservarNaturezaExplicita(
   return { ...dadosValidados, [campo]: valor };
 }
 
+/** Padrões de Poder/Defeito não provam que uma escolha existia no estado
+ * persistido. Ao comparar legado, use apenas valores realmente gravados;
+ * os demais campos continuam normalizados pela ficha canônica. */
+function preservarEscolhasLegadasPersistidas(
+  estrutura: EstruturaFicha,
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+): Record<string, unknown> {
+  const dados = { ...dadosValidados };
+  for (const campo of todosCampos(estrutura).filter((item) => campoEhPoder(item) || campoEhDefeito(item))) {
+    if (Object.prototype.hasOwnProperty.call(dadosBrutos, campo.id)) {
+      dados[campo.id] = dadosBrutos[campo.id];
+    } else {
+      delete dados[campo.id];
+    }
+  }
+  return dados;
+}
+
 /** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
  *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
 interface ContextoFichaAntesImportacao {
@@ -225,7 +244,11 @@ async function capturarContextoFichasAntes(cid: string): Promise<Map<string, Con
     if (estruturaAntes?.success) {
       dadosAntesPorId.set(personagem.id, {
         dados: preservarNaturezaExplicita(
-          validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+          preservarEscolhasLegadasPersistidas(
+            estruturaAntes.data,
+            validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+            dadosBrutos,
+          ),
           dadosBrutos,
           configSangueAntes,
         ),
