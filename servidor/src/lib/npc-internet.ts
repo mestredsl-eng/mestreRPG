@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
@@ -19,6 +19,9 @@ export function confiancaDaNaturezaPublicacao(natureza: string | null): Confianc
 export interface CursorNoticiasNpc {
   publicadoEmMs: number;
   id: string;
+  /** Alterna feed recente e varredura histórica para capturar notícias antigas
+   *  desconhecidas sem deixar de detectar publicações novas. Ausente = legado/recentes. */
+  modo?: "recentes" | "historico";
 }
 
 export interface ResultadoLeituraNoticiasNpc {
@@ -72,21 +75,13 @@ export function lerNoticiasPublicasNpcNaTx(
     isNull(internetPublicacoes.retiradoEm),
     or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
   ];
-  // Primeira leitura: somente a janela das 50 notícias mais recentes,
-  // processada da mais antiga para a mais nova. Leituras seguintes usam
-  // keyset (publicadoEm,id) persistido em __simulacao. Assim o custo por
-  // NPC fica limitado a 50 publicações + 50 memórias, sem anti-join que
-  // possa varrer indefinidamente milhares de notícias já conhecidas.
-  const loteDesc = cursorAnterior
-    ? null
-    : tx.select({
-        id: internetPublicacoes.id,
-        natureza: internetPublicacoes.natureza,
-        publicadoEm: internetPublicacoes.publicadoEm,
-      }).from(internetPublicacoes).where(and(...baseWhere))
-        .orderBy(desc(internetPublicacoes.publicadoEm), desc(internetPublicacoes.id))
-        .limit(NPC_INTERNET_CANDIDATAS_MAX).all();
-  const candidatas = cursorAnterior
+  const modoHistorico = cursorAnterior?.modo === "historico";
+  // Cada chamada consulta no máximo uma página de 50 registros:
+  // - recentes: prioriza a janela atual e detecta publicações novas;
+  // - histórico: caminha para trás a partir da última página examinada.
+  // A alternância impede que um cursor avançado até a notícia mais recente
+  // abandone para sempre uma notícia antiga ainda desconhecida.
+  const candidatas = modoHistorico
     ? tx.select({
         id: internetPublicacoes.id,
         natureza: internetPublicacoes.natureza,
@@ -94,15 +89,21 @@ export function lerNoticiasPublicasNpcNaTx(
       }).from(internetPublicacoes).where(and(
         ...baseWhere,
         or(
-          gt(internetPublicacoes.publicadoEm, new Date(cursorAnterior.publicadoEmMs)),
+          lt(internetPublicacoes.publicadoEm, new Date(cursorAnterior!.publicadoEmMs)),
           and(
-            eq(internetPublicacoes.publicadoEm, new Date(cursorAnterior.publicadoEmMs)),
-            gt(internetPublicacoes.id, cursorAnterior.id),
+            eq(internetPublicacoes.publicadoEm, new Date(cursorAnterior!.publicadoEmMs)),
+            lt(internetPublicacoes.id, cursorAnterior!.id),
           ),
         )!,
-      )).orderBy(asc(internetPublicacoes.publicadoEm), asc(internetPublicacoes.id))
+      )).orderBy(desc(internetPublicacoes.publicadoEm), desc(internetPublicacoes.id))
         .limit(NPC_INTERNET_CANDIDATAS_MAX).all()
-    : (loteDesc ?? []).reverse();
+    : tx.select({
+        id: internetPublicacoes.id,
+        natureza: internetPublicacoes.natureza,
+        publicadoEm: internetPublicacoes.publicadoEm,
+      }).from(internetPublicacoes).where(and(...baseWhere))
+        .orderBy(desc(internetPublicacoes.publicadoEm), desc(internetPublicacoes.id))
+        .limit(NPC_INTERNET_CANDIDATAS_MAX).all();
 
   const idsCandidatas = candidatas.map((noticia) => noticia.id);
   const memoriasExistentes = idsCandidatas.length
@@ -121,7 +122,13 @@ export function lerNoticiasPublicasNpcNaTx(
   for (const noticia of candidatas) {
     if (!noticia.publicadoEm) continue;
     examinadas++;
-    cursor = { publicadoEmMs: noticia.publicadoEm.getTime(), id: noticia.id };
+    if (modoHistorico) {
+      cursor = {
+        publicadoEmMs: noticia.publicadoEm.getTime(),
+        id: noticia.id,
+        modo: "historico",
+      };
+    }
     if (fontesConhecidas.has(noticia.id)) continue;
 
     const criada = registrarMemoriaNpc(tx, {
@@ -137,7 +144,32 @@ export function lerNoticiasPublicasNpcNaTx(
       adquiridoEm: agora,
     });
     if (criada) lidas++;
-    if (lidas >= teto) break;
+    if (lidas >= teto) {
+      if (modoHistorico && cursor) cursor = { ...cursor, modo: "recentes" };
+      else if (!modoHistorico && cursorAnterior) cursor = { ...cursorAnterior, modo: "recentes" };
+      else if (!modoHistorico) cursor = null;
+      break;
+    }
+  }
+
+  if (!modoHistorico) {
+    const concluiuJanela = examinadas === candidatas.length && lidas < teto;
+    if (concluiuJanela && candidatas.length === NPC_INTERNET_CANDIDATAS_MAX) {
+      const ancoraAnterior = cursorAnterior;
+      const maisAntigaDaJanela = candidatas[candidatas.length - 1];
+      const ancora = ancoraAnterior ?? (maisAntigaDaJanela?.publicadoEm
+        ? { publicadoEmMs: maisAntigaDaJanela.publicadoEm.getTime(), id: maisAntigaDaJanela.id }
+        : null);
+      cursor = ancora ? { ...ancora, modo: "historico" } : null;
+    } else if (concluiuJanela && candidatas.length < NPC_INTERNET_CANDIDATAS_MAX && !cursorAnterior) {
+      cursor = null;
+    } else if (!concluiuJanela && cursorAnterior) {
+      cursor = { ...cursorAnterior, modo: "recentes" };
+    }
+  } else if (examinadas === candidatas.length && lidas < teto) {
+    cursor = candidatas.length === NPC_INTERNET_CANDIDATAS_MAX && cursor
+      ? { ...cursor, modo: "recentes" }
+      : null;
   }
 
   return {

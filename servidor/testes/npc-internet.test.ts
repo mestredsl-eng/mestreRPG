@@ -118,20 +118,42 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     assert.ok(segundaLeitura.examinadas <= 50);
     assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-a", "nova-b", "nova-c"]);
 
-    // 120 publicações adicionais, já conhecidas, não devem causar varredura
-    // histórica ilimitada: cada avanço examina no máximo 50 linhas.
+    // Regressão CodeRabbit: se as 50 notícias mais recentes já são conhecidas,
+    // a 51ª, ainda desconhecida, precisa ser alcançada por paginação histórica.
+    const janelaConhecida = Array.from({ length: 50 }, (_, indice) =>
+      noticia(`janela-${String(indice).padStart(2, "0")}`, indice + 1));
+    db.insert(schema.internetPublicacoes).values([
+      ...janelaConhecida,
+      noticia("antiga-desconhecida", 51),
+    ]).run();
+    db.insert(schema.npcMemoria).values(janelaConhecida.map((n) => ({
+      id: `memoria-${n.id}`, campaignId, characterId, fonteTipo: "internet_publicacao",
+      fonteId: n.id, canal: "informado", adquiridoEm: agora, createdAt: agora,
+    }))).run();
+    const janelaLida = ler(null);
+    assert.equal(janelaLida.lidas, 0);
+    assert.equal(janelaLida.examinadas, 50);
+    assert.equal(janelaLida.cursor?.modo, "historico");
+    const historicoLido = ler(janelaLida.cursor);
+    assert.equal(historicoLido.lidas, 1);
+    assert.ok(historicoLido.examinadas <= 50);
+    assert.ok(novasMemorias().some((m) => m.fonteId === "antiga-desconhecida"));
+
+    // Histórico grande permanece em páginas limitadas, com a fronteira
+    // persistida para a próxima execução.
     const loteConhecido = Array.from({ length: 120 }, (_, indice) => noticia(
-      `historico-${String(indice).padStart(3, "0")}`, 5 - (indice * 4 / 119),
+      `historico-${String(indice).padStart(3, "0")}`, 0.5 + (indice * 4.5 / 119),
     ));
     db.insert(schema.internetPublicacoes).values(loteConhecido).run();
     db.insert(schema.npcMemoria).values(loteConhecido.map((n) => ({
       id: `memoria-${n.id}`, campaignId, characterId, fonteTipo: "internet_publicacao",
       fonteId: n.id, canal: "informado", adquiridoEm: agora, createdAt: agora,
     }))).run();
-    const varreduraLimitada = ler(segundaLeitura.cursor);
+    const varreduraLimitada = ler(historicoLido.cursor);
     assert.equal(varreduraLimitada.lidas, 0);
     assert.ok(varreduraLimitada.examinadas <= 50);
-    assert.deepEqual(ler(varreduraLimitada.cursor).examinadas <= 50, true);
+    const paginaSeguinte = ler(varreduraLimitada.cursor);
+    assert.ok(paginaSeguinte.examinadas <= 50);
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
