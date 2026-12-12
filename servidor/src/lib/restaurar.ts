@@ -992,12 +992,14 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   const arquivosNaTx = tx.select().from(files).where(eq(files.campaignId, campaignId)).all();
   const idsArquivosNaTx = new Set(arquivosNaTx.map((arquivo) => arquivo.id));
   // Snapshot antigo não enumerava worldRoutes nem seus arquivos associados.
-  // Preserve conectividade já existente, mas desanexe mapa/traçado quando o
-  // arquivo não foi incluído no snapshot restaurado. Pacotes explícitos
-  // continuam sujeitos à validação estrita abaixo.
+  // Se o arquivo de mapa não sobreviveu ao snapshot, preservamos a conectividade
+  // histórica, mas removemos a geometria e tornamos a rota mestre-only.
+  // Desanexar mapa sem restringir visibilidade ampliaria a leitura para todos
+  // os jogadores (a ausência de mapa normalmente é pública). O Mestre poderá
+  // reassociar um mapa e reabrir a visibilidade explicitamente.
   const rotasCompatibilidade = pacotesRotas === undefined
     ? rotasParaRestaurar.map((rota) => rota.mapaFileId && !idsArquivosNaTx.has(rota.mapaFileId)
-      ? { ...rota, mapaFileId: null, geometria: [] }
+      ? { ...rota, mapaFileId: null, geometria: [], visibilidade: "mestre" }
       : rota)
     : rotasParaRestaurar;
   inserirWorldRoutesPacote(tx, campaignId, rotasCompatibilidade, lugaresNaTx, arquivosNaTx);
