@@ -380,10 +380,10 @@ async function errosVinculoNaturezaNpcCampanha(
   config: ConfigRegras,
   campaignId: string,
 ): Promise<string[]> {
-  const campoNaturezaId = config.sangue?.habilitado === true
-    ? config.sangue.campoNaturezaId
-    : undefined;
-  if (!campoNaturezaId) return [];
+  // O vínculo continua controlando o sigilo da projeção dos NPCs mesmo
+  // quando o módulo Sangue está desligado; valide-o sempre que configurado.
+  const campoNaturezaId = config.sangue?.campoNaturezaId;
+  if (typeof campoNaturezaId !== "string" || !campoNaturezaId.trim()) return [];
 
   const vinculosNpc = await db.select({ templateVersionId: characters.templateVersionId })
     .from(characters)

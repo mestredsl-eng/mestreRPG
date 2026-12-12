@@ -143,12 +143,14 @@ try {
     && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json?.data).slice(0, 200));
 
   sec("Configuração — vínculo de natureza também precisa servir aos NPCs");
-  // Não há personagem de jogador elegível neste ponto; o NPC acima usa uma
-  // ficha publicada com "for" (inteiro). Não permita que essa chave civil
-  // seja aceita como campo de natureza e esconda atributos do NPC.
+  // Isole a validação de NPC: uma ficha de jogador com o mesmo template não
+  // pode reprovar a configuração antes de errosVinculoNaturezaNpcCampanha.
+  exec("update characters set status='arquivado' where campaign_id=? and is_npc=0", campId);
+  // Mesmo com Sangue desligado, campoNaturezaId ainda controla a projeção e
+  // não pode apontar para um atributo civil (inteiro) da ficha dos NPCs.
   const configNaturezaCivil = await R("PUT", "/regras/config", {
     cookie: mestre,
-    body: { sangue: { habilitado: true, campoCapacidadeId: "for", campoNaturezaId: "for" } },
+    body: { sangue: { habilitado: false, campoNaturezaId: "for" } },
   });
   t("configuração rejeita campo civil de NPC como campoNaturezaId",
     configNaturezaCivil.status === 400
