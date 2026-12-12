@@ -1861,6 +1861,9 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
     // aqui e recriadas por inserirEstado (não são domínio preservado).
     limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
+    const ultimaVersao = tx.select({ ms: sql<number>`coalesce(max(${mapMarkers.updatedAt}), 0)` })
+      .from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)).get()!;
+    const versaoRestauro = Math.max(Date.now(), ultimaVersao.ms + 1);
     limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
@@ -1898,7 +1901,13 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     tx.update(campaigns).set(upd).where(eq(campaigns.id, campaignId)).run();
 
     // reinsere na ordem de dependência (datas voltam de ISO string para Date)
-    saneamento = inserirEstado(tx, dados, {
+    saneamento = inserirEstado(tx, {
+      ...dados,
+      mapMarkers: dados.mapMarkers?.map((marcador) => ({
+        ...marcador,
+        updatedAt: new Date(Math.max(versaoRestauro, new Date(marcador.updatedAt).getTime() + 1)),
+      })),
+    }, {
       origem: opts.origem,
       chaveAssinatura,
       campanhaIdOrigem: opts.campanhaIdOrigem ?? null,

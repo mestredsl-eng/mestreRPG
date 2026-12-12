@@ -418,6 +418,29 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(listaMestre.marcadores.find((m: { id: string }) => m.id === idPista).arquivado, true);
   });
 
+  it("restaurar marcador invalida editores anteriores à restauração", async () => {
+    const criado = await req("POST", `/api/campaigns/${campaignId}/mapa/marcadores`, {
+      tipo: "pista", titulo: "Pista original",
+    });
+    assert.equal(criado.status, 201);
+    const { id, updatedAt } = await criado.json();
+    const pacote = await (await req("GET", `/api/campaigns/${campaignId}/exportar`)).json();
+    assert.equal((await patchMarcador(id, { arquivado: true }, updatedAt)).status, 200);
+    const versaoArquivada = await versaoMarcador(id);
+    const resposta = await req("POST", "/api/campaigns/importar", {
+      modo: "substituir", campaignId, confirmacao: "SUBSTITUIR", pacote,
+    });
+    assert.equal(resposta.status, 200, await resposta.text());
+    for (const versao of [updatedAt, versaoArquivada]) {
+      assert.equal((await patchMarcador(id, { titulo: "Edição antiga" }, versao)).status, 409);
+    }
+    const atual = await patchMarcador(id, { descricao: "Revisada" });
+    assert.equal(atual.status, 200);
+    const restaurado = await atual.json();
+    assert.equal(restaurado.arquivado, false);
+    assert.equal(restaurado.titulo, "Pista original");
+  });
+
   it("criar e arquivar marcador agenda snapshot automático após o commit", async () => {
     const criado = await req("POST", `/api/campaigns/${campaignId}/mapa/marcadores`, {
       tipo: "pista", titulo: `Autosave de pista ${Date.now()}`, visibilidade: "mestre",

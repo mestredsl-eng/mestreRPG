@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, typ
 import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
+import { useSincronizacaoCampanha } from "../useSincronizacao";
 
 interface Props { campaignId: string; souMestre: boolean; }
 
@@ -89,6 +90,20 @@ const VISIBILIDADES_MARCADOR: Record<MarcadorMapa["visibilidade"], string> = {
 };
 
 export default function Lugares({ campaignId, souMestre }: Props) {
+  const [editorAberto, setEditorAberto] = useState(false);
+  const [restauracao, setRestauracao] = useState(0);
+  useSincronizacaoCampanha(["campanha:restaurada"], (evento, dados) => {
+    if (evento !== "campanha:restaurada" || !dados || typeof dados !== "object"
+      || !("campaignId" in dados) || dados.campaignId !== campaignId) return;
+    setRestauracao((anterior) => anterior + 1);
+  });
+  return <LugaresCampanha key={`${campaignId}:${restauracao}`} campaignId={campaignId} souMestre={souMestre}
+    editorAberto={souMestre && editorAberto} setEditorAberto={setEditorAberto} />;
+}
+
+function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto }: Props & {
+  editorAberto: boolean; setEditorAberto: (aberto: boolean) => void;
+}) {
   const rotuloDescricaoMarcadorId = useId();
   const [lugares, setLugares] = useState<LugarCampanha[] | null>(null);
   const [tipos, setTipos] = useState<TipoLugar[]>([]);
@@ -102,7 +117,6 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
 
   // ---------- Editor cartográfico ----------
-  const [editorAberto, setEditorAberto] = useState(false);
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
