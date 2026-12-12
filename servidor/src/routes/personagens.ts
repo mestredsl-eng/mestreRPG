@@ -1832,7 +1832,9 @@ personagensRouter.post("/:characterId/arquivar", requireLeasePersonagem(), async
     // da fila, materialize o decaimento pendente na mesma transação; assim,
     // uma entrada em colapso ocorrida no intervalo sem fatia não se perde
     // definitivamente da trilha civil.
-    if (atual.isNpc === true && (atual.status === "aprovada" || atual.status === "reaberta")) {
+    if (atual.isNpc === true
+      && (atual.status === "aprovada" || atual.status === "reaberta")
+      && !morteVigente(dados)) {
       const necessidades = materializarNecessidadesPersonagemNaTx(
         tx,
         atual.campaignId,
