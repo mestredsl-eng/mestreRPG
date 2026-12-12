@@ -145,9 +145,19 @@ export function lerNoticiasPublicasNpcNaTx(
     });
     if (criada) lidas++;
     if (lidas >= teto) {
-      if (modoHistorico && cursor) cursor = { ...cursor, modo: "recentes" };
-      else if (!modoHistorico && cursorAnterior) cursor = { ...cursorAnterior, modo: "recentes" };
-      else if (!modoHistorico) cursor = null;
+      if (modoHistorico && cursor) {
+        cursor = { ...cursor, modo: "recentes" };
+      } else if (!modoHistorico) {
+        // Mesmo quando a janela recente atinge o teto, reserva a próxima
+        // chamada para o histórico. Sem âncora anterior, inicia abaixo da
+        // notícia mais antiga da janela atual; com âncora, retoma de onde
+        // a última página histórica parou. Assim, chegadas contínuas não
+        // monopolizam o orçamento de leitura.
+        const ancora = cursorAnterior ?? (candidatas[0]?.publicadoEm
+          ? { publicadoEmMs: candidatas[0].publicadoEm.getTime(), id: candidatas[0].id }
+          : null);
+        cursor = ancora ? { ...ancora, modo: "historico" } : null;
+      }
       break;
     }
   }

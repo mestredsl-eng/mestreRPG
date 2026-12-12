@@ -165,6 +165,29 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     assert.equal(historicoTerceiraPagina.lidas, 1);
     assert.ok(historicoTerceiraPagina.examinadas <= 50);
     assert.ok(novasMemorias().some((m) => m.fonteId === "antiga-desconhecida"));
+
+    // Mesmo com duas publicações novas em cada atualização do feed,
+    // a varredura histórica precisa receber chamadas e avançar.
+    db.insert(schema.internetPublicacoes).values([
+      noticia("fluxo-antiga-desconhecida", 49),
+      noticia("fluxo-novo-a", -1),
+      noticia("fluxo-novo-b", -2),
+    ]).run();
+    const feedSobPressao = ler(null);
+    assert.equal(feedSobPressao.lidas, 2);
+    assert.equal(feedSobPressao.cursor?.modo, "historico");
+    const historicoSobPressao = ler(feedSobPressao.cursor);
+    assert.equal(historicoSobPressao.lidas, 1);
+    assert.equal(historicoSobPressao.cursor?.modo, "recentes");
+    assert.ok(novasMemorias().some((m) => m.fonteId === "fluxo-antiga-desconhecida"));
+
+    db.insert(schema.internetPublicacoes).values([
+      noticia("fluxo-novo-c", -3),
+      noticia("fluxo-novo-d", -4),
+    ]).run();
+    const novoFeedSobPressao = ler(historicoSobPressao.cursor);
+    assert.equal(novoFeedSobPressao.lidas, 2);
+    assert.equal(novoFeedSobPressao.cursor?.modo, "historico");
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
