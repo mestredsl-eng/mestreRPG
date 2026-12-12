@@ -194,6 +194,51 @@ function validarPoderesPorNaturezaNoPacote(
   return erros;
 }
 
+/** Captura o estado anterior das fichas para validar preservação de escolhas legadas.
+ *  Deve ser executado novamente depois da barreira de restauração, pois o
+ *  estado pode mudar entre a validação otimista e a drenagem das operações. */
+async function capturarContextoFichasAntes(cid: string): Promise<Map<string, ContextoFichaAntesImportacao>> {
+  const personagensAtuais = await db.select({
+    id: characters.id,
+    data: characters.data,
+    templateVersionId: characters.templateVersionId,
+  }).from(characters).where(eq(characters.campaignId, cid)).all();
+  const idsVersoesAntes = [...new Set(
+    personagensAtuais.map((personagem) => personagem.templateVersionId).filter((id): id is string => !!id),
+  )];
+  const versoesAntes = idsVersoesAntes.length
+    ? await db.select().from(sheetVersions).where(inArray(sheetVersions.id, idsVersoesAntes)).all()
+    : [];
+  const versoesAntesPorId = new Map(versoesAntes.map((versao) => [versao.id, versao]));
+  const [regrasAntes] = await db.select().from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, cid), eq(ruleSets.isActive, true))).limit(1);
+  const configSangueAntes = objetoJsonPacote(regrasAntes?.config).sangue as ConfigSangue | undefined;
+  const dadosAntesPorId = new Map<string, ContextoFichaAntesImportacao>();
+  for (const personagem of personagensAtuais) {
+    const dadosBrutos = objetoJsonPacote(personagem.data);
+    const versao = personagem.templateVersionId
+      ? versoesAntesPorId.get(personagem.templateVersionId)
+      : undefined;
+    const estruturaAntes = versao
+      ? estruturaFichaSchema.safeParse(versao.structure)
+      : null;
+    if (estruturaAntes?.success) {
+      dadosAntesPorId.set(personagem.id, {
+        dados: preservarNaturezaExplicita(
+          validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+          dadosBrutos,
+          configSangueAntes,
+        ),
+        estrutura: estruturaAntes.data,
+        configSangue: configSangueAntes,
+      });
+    } else {
+      dadosAntesPorId.set(personagem.id, { dados: dadosBrutos, configSangue: configSangueAntes });
+    }
+  }
+  return dadosAntesPorId;
+}
+
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
 campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
   const body = importarSchema.safeParse(req.body ?? {});
@@ -215,44 +260,7 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     if (pacote.campanhaId !== cid || !coerenteComCampanha(estado, cid)) {
       res.status(400).json({ erro: "O pacote não pertence a esta campanha" }); return;
     }
-    const personagensAtuais = await db.select({
-      id: characters.id,
-      data: characters.data,
-      templateVersionId: characters.templateVersionId,
-    }).from(characters).where(eq(characters.campaignId, cid)).all();
-    const idsVersoesAntes = [...new Set(
-      personagensAtuais.map((personagem) => personagem.templateVersionId).filter((id): id is string => !!id),
-    )];
-    const versoesAntes = idsVersoesAntes.length
-      ? await db.select().from(sheetVersions).where(inArray(sheetVersions.id, idsVersoesAntes)).all()
-      : [];
-    const versoesAntesPorId = new Map(versoesAntes.map((versao) => [versao.id, versao]));
-    const [regrasAntes] = await db.select().from(ruleSets)
-      .where(and(eq(ruleSets.campaignId, cid), eq(ruleSets.isActive, true))).limit(1);
-    const configSangueAntes = objetoJsonPacote(regrasAntes?.config).sangue as ConfigSangue | undefined;
-    const dadosAntesPorId = new Map<string, ContextoFichaAntesImportacao>();
-    for (const personagem of personagensAtuais) {
-      const dadosBrutos = objetoJsonPacote(personagem.data);
-      const versao = personagem.templateVersionId
-        ? versoesAntesPorId.get(personagem.templateVersionId)
-        : undefined;
-      const estruturaAntes = versao
-        ? estruturaFichaSchema.safeParse(versao.structure)
-        : null;
-      if (estruturaAntes?.success) {
-        dadosAntesPorId.set(personagem.id, {
-          dados: preservarNaturezaExplicita(
-            validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
-            dadosBrutos,
-            configSangueAntes,
-          ),
-          estrutura: estruturaAntes.data,
-          configSangue: configSangueAntes,
-        });
-      } else {
-        dadosAntesPorId.set(personagem.id, { dados: dadosBrutos, configSangue: configSangueAntes });
-      }
-    }
+    const dadosAntesPorId = await capturarContextoFichasAntes(cid);
     const errosNatureza = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPorId);
     if (errosNatureza.length) {
       res.status(422).json({
@@ -267,6 +275,8 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     // sockets e bloqueia entradas/operações ANTES de capturar o
     // estado; uma segunda substituição recebe 409 e NUNCA cria
     // snapshot prévio próprio
+    // Janela determinística para provar que a validação será repetida após a drenagem.
+    await pausaTesteEmit("importar:pre-barreira");
     const restoreId = await iniciarBarreiraRestauracao(cid);
     if (restoreId === "timeout") {
       res.status(503).json({ erro: "Substituição abortada: operações em andamento não terminaram a tempo — tente novamente" });
@@ -289,6 +299,20 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     if (!mAgora) {
       await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
       res.status(403).json({ erro: "Autorização revogada antes da substituição" });
+      return;
+    }
+    // A primeira validação é otimista. Depois da barreira, todas as operações
+    // anteriores terminaram; releia as fichas para que um PATCH concluído na
+    // janela pré-barreira não autorize restaurar uma escolha que já foi removida.
+    const dadosAntesPosBarreira = await capturarContextoFichasAntes(cid);
+    const errosNaturezaPosBarreira = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPosBarreira);
+    if (errosNaturezaPosBarreira.length) {
+      await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
+      res.status(422).json({
+        erro: "Pacote viola as regras de Poder por natureza",
+        codigo: "poder_natureza_incompativel",
+        personagens: errosNaturezaPosBarreira,
+      });
       return;
     }
     let commitado = false;
