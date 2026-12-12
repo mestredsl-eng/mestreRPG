@@ -504,7 +504,7 @@ export function satisfazerNecessidadeNaTx(
   const chaves = Object.keys(reqs);
   if (chaves.length >= LIMITE_PEDIDOS) delete reqs[chaves[0]];
   reqs[pedido.requestId] = { tipo: pedido.tipo, medidores, em: mundo };
-  dados = { ...dados, necessidades: medidores, necessidades_requests: reqs };
+  dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };
   tx.update(characters).set({ data: dados, updatedAt: agora })
     .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
 
