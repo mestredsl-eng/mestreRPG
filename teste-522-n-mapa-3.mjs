@@ -286,6 +286,11 @@ try {
   const idMapaSelecionado = r.json?.caminho?.id;
   t("B-6 cria caminho público associado a mapa de destinatários", r.status === 201 && !!idMapaSelecionado, JSON.stringify(r.json));
 
+  // Ambos observam a partir de A, onde A e D estão no alcance perceptível.
+  const dbSolicitanteMapa = abrirDb(BANCO);
+  dbSolicitanteMapa.prepare("update characters set current_place_id=? where id=?").run(A, p2);
+  dbSolicitanteMapa.close();
+
   r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
   const caminhosJ1Selecionado = r.json?.caminhos ?? [];
   t("B-7 não destinatário não recebe rota, mapaFileId nem geometria selecionados",
@@ -297,7 +302,7 @@ try {
   t("B-8 destinatário recebe a rota e seu mapa selecionado",
     r.status === 200 && caminhoJ2Selecionado?.mapaFileId === mapaSelecionadoId
       && caminhoJ2Selecionado?.geometria?.length === 2,
-    JSON.stringify(caminhoJ2Selecionado));
+    JSON.stringify({ status: r.status, caminho: caminhoJ2Selecionado, resposta: r.json }));
 
   // A listagem filtrada não basta: a criação HTTP direta também precisa
   // aplicar a ACL do mapa. A mesma ACL é revalidada na conclusão pelo Mestre.
@@ -308,9 +313,6 @@ try {
     pedidoMapaOculto.status === 409 && pedidoMapaOculto.json?.erro === "caminho_inexistente",
     JSON.stringify(pedidoMapaOculto.json));
 
-  const dbSolicitanteMapa = abrirDb(BANCO);
-  dbSolicitanteMapa.prepare("update characters set current_place_id=? where id=?").run(A, p2);
-  dbSolicitanteMapa.close();
   const pedidoDestinatarioMapa = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, {
     toPlaceId: D, modo: "caminhada",
   });
@@ -556,8 +558,13 @@ try {
 
   // Um trajeto criado com mapa selecionado deve sobreviver à restauração
   // quando o solicitante original ainda consta entre os destinatários.
+  // D permanece arquivado pelo teste N7; use um destino ativo e sem outra rota.
+  const destinoRestoreAcl = crypto.randomUUID();
   const mapaRestoreAclId = crypto.randomUUID();
   const dbMapaRestoreAcl = abrirDb(BANCO);
+  dbMapaRestoreAcl.prepare(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+  ).run(destinoRestoreAcl, cid, "Destino do teste de restauração", "poi", "livre", "{}", 0, agora, agora);
   dbMapaRestoreAcl.prepare(
     "insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,recipients,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
   ).run(mapaRestoreAclId, cid, "mapa-restore-acl.png", c.adminId, "aprovado", "selecionada",
@@ -565,14 +572,14 @@ try {
   dbMapaRestoreAcl.prepare("update characters set current_place_id=? where id=?").run(A, p2);
   dbMapaRestoreAcl.close();
   const rotaRestoreAcl = await R(M, "POST", "/caminhos", {
-    origemPlaceId: A, destinoPlaceId: D, tipo: "rua",
+    origemPlaceId: A, destinoPlaceId: destinoRestoreAcl, tipo: "rua",
     sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
     mapaFileId: mapaRestoreAclId,
     geometria: [{ x: 0.1, y: 0.1 }, { x: 0.8, y: 0.8 }],
   });
   const idRotaRestoreAcl = rotaRestoreAcl.json?.caminho?.id;
   const pedidoRestoreAcl = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, {
-    toPlaceId: D, modo: "caminhada",
+    toPlaceId: destinoRestoreAcl, modo: "caminhada",
   });
   const idPedidoRestoreAcl = pedidoRestoreAcl.json?.deslocamento?.id;
   const pacoteRestoreAcl = await R(M, "GET", "/exportar");
@@ -593,7 +600,9 @@ try {
       && estadoPedidoRestoreAcl?.status === "pendente"
       && dadosPedidoRestoreAcl.caminhoFisico?.solicitanteUserId === j2.id
       && dadosPedidoRestoreAcl.caminhoFisico?.solicitanteMembershipId === j2.membershipId
-      && autorizacaoRestoreAcl.status === 200 && conclusaoRestoreAcl.status === 200,
+      && JSON.stringify(dadosPedidoRestoreAcl.caminhoFisico?.routeIds) === JSON.stringify([idRotaRestoreAcl])
+      && autorizacaoRestoreAcl.status === 200 && conclusaoRestoreAcl.status === 200
+      && conclusaoRestoreAcl.json?.deslocamento?.status === "concluido",
     JSON.stringify({
       route: rotaRestoreAcl.json,
       request: pedidoRestoreAcl.json,
