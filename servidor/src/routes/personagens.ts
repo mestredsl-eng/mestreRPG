@@ -8,7 +8,8 @@ import { characters, sheetTemplates, sheetVersions, memberships, users, tests, m
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
-import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { resolverNaturezaSangue } from "../lib/sangue.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -288,6 +289,23 @@ function montarFicha(
     estrutura, estruturaFiltrada, regras,
   });
 
+  // O dono pode não receber o campo de natureza quando ele é privado ao
+  // Mestre. Entregamos somente os gates efetivos, nunca o valor/categoria
+  // da natureza, para que a UI não bloqueie escolhas legítimas nem revele
+  // metadados da ficha que estão fora da visibilidade do jogador.
+  const configSangue = regras?.config.sangue;
+  const naturezaResolvida = configSangue?.habilitado === true
+    ? resolverNaturezaSangue(estrutura, dados, configSangue).natureza
+    : null;
+  const permissoesNatureza = ehMestre || ehDono
+    ? {
+        podeSelecionarPoder: configSangue?.habilitado !== true || naturezaPermitePoder(naturezaResolvida),
+        podeSelecionarDefeito: configSangue?.habilitado !== true
+          || naturezaResolvida?.categoriaContador === "H"
+          || naturezaResolvida?.categoriaContador === "MH",
+      }
+    : undefined;
+
   return {
     campos,
     calculados,
@@ -299,6 +317,7 @@ function montarFicha(
     // Config Poderes×Defeitos da campanha — a ficha usa p/ UX (limite,
     // aviso de defeito obrigatório). A validação real é do backend.
     poderes: regras?.config.poderes ?? null,
+    permissoesNatureza,
     // Bônus individual de pontos (__pontos): valor sempre visível;
     // histórico só para o mestre.
     pontosBonus: (() => {
