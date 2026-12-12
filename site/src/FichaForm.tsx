@@ -178,12 +178,22 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   }, [campanhaRegrasId]);
 
   const naturezaBruta = campoNaturezaFichaId ? valores[campoNaturezaFichaId] : null;
-  const rotuloNaturezaFicha = typeof naturezaBruta === "string"
-    ? naturezaBruta.trim()
-    : naturezaBruta && typeof naturezaBruta === "object"
-      ? String((naturezaBruta as { key?: unknown; name?: unknown }).key
-        ?? (naturezaBruta as { name?: unknown }).name ?? "").trim()
-      : "";
+  const rotuloNaturezaFicha = (() => {
+    const extrairRotulo = (valor: unknown): string | null => {
+      if (typeof valor === "string" && valor.trim()) return valor.trim();
+      if (valor && typeof valor === "object") {
+        const item = valor as Record<string, unknown>;
+        const chave = typeof item.key === "string" ? item.key : null;
+        const nome = typeof item.name === "string" ? item.name : null;
+        return (chave ?? nome)?.trim() || null;
+      }
+      return null;
+    };
+    if (Array.isArray(naturezaBruta)) {
+      return naturezaBruta.map(extrairRotulo).find((rotulo): rotulo is string => !!rotulo) ?? "";
+    }
+    return extrairRotulo(naturezaBruta) ?? "";
+  })();
   const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
   const permitePoderPelaNatureza = naturezaConfigCarregada
     && (!sangueNaturezaHabilitado
@@ -191,8 +201,7 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   const permiteDefeitoPelaNatureza = naturezaConfigCarregada
     && (!sangueNaturezaHabilitado
       || naturezaFicha?.categoriaContador === "H"
-      || naturezaFicha?.categoriaContador === "MH"
-      || naturezaFicha?.metaHumanoComPoder === true);
+      || naturezaFicha?.categoriaContador === "MH");
   const bloquearNovasSelecoesDe = (campo: CampoDef) =>
     (ehPoder(campo) && !permitePoderPelaNatureza)
     || (ehDefeito(campo) && !permiteDefeitoPelaNatureza);

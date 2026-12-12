@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
-  campaigns, characters, memberships, users, snapshots, sessions, guilds,
+  campaigns, characters, memberships, users, snapshots, sessions, guilds, sheetVersions, ruleSets,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -17,7 +17,8 @@ import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldP
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
-import { estruturaFichaSchema } from "../lib/ficha.js";
+import { estruturaFichaSchema, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
+import type { ConfigSangue } from "../lib/sangue.js";
 import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 const db = getDb();
@@ -114,9 +115,15 @@ function objetoJsonPacote(valor: unknown): Record<string, unknown> {
 
 /** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
  *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
+interface ContextoFichaAntesImportacao {
+  dados: Record<string, unknown>;
+  estrutura?: EstruturaFicha;
+  configSangue?: ConfigSangue;
+}
+
 function validarPoderesPorNaturezaNoPacote(
   estado: EstadoCampanha,
-  dadosAntesPorId: Map<string, Record<string, unknown>> = new Map(),
+  dadosAntesPorId: Map<string, ContextoFichaAntesImportacao> = new Map(),
 ): { personagemId: string; campos: string[] }[] {
   // Pacotes v1 mínimos podem omitir coleções vazias.
   const versoes = new Map((estado.sheetVersions ?? []).map((v) => [v.id, v]));
@@ -133,12 +140,20 @@ function validarPoderesPorNaturezaNoPacote(
       : estruturaRaw;
     const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
     if (!estrutura.success) continue;
-    const dados = objetoJsonPacote(personagem.data);
+    const dadosBrutos = objetoJsonPacote(personagem.data);
+    // Igual ao POST/PATCH: aplica padrões do template somente aos campos ausentes
+    // e preserva valores explícitos, inclusive false.
+    const dados = validarFicha(estrutura.data, dadosBrutos, { estrito: false }).dados;
     const dadosAntes = dadosAntesPorId.get(personagem.id);
-    const camposPoder = poderesIncompativeisComNatureza(estrutura.data, dados, config, dadosAntes)
-      .map((campo) => campo.id);
-    const camposDefeito = defeitosIncompativeisComNatureza(estrutura.data, dados, config, dadosAntes)
-      .map((campo) => campo.id);
+    const contextoAntes = dadosAntes?.estrutura
+      ? { estrutura: dadosAntes.estrutura, config: dadosAntes.configSangue }
+      : undefined;
+    const camposPoder = poderesIncompativeisComNatureza(
+      estrutura.data, dados, config, dadosAntes?.dados, contextoAntes,
+    ).map((campo) => campo.id);
+    const camposDefeito = defeitosIncompativeisComNatureza(
+      estrutura.data, dados, config, dadosAntes?.dados, contextoAntes,
+    ).map((campo) => campo.id);
     if (camposPoder.length || camposDefeito.length) {
       erros.push({ personagemId: personagem.id, campos: [...camposPoder, ...camposDefeito] });
     }
@@ -170,11 +185,37 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     const personagensAtuais = await db.select({
       id: characters.id,
       data: characters.data,
+      templateVersionId: characters.templateVersionId,
     }).from(characters).where(eq(characters.campaignId, cid)).all();
-    const dadosAntesPorId = new Map(personagensAtuais.map((personagem) => [
-      personagem.id,
-      objetoJsonPacote(personagem.data),
-    ]));
+    const idsVersoesAntes = [...new Set(
+      personagensAtuais.map((personagem) => personagem.templateVersionId).filter((id): id is string => !!id),
+    )];
+    const versoesAntes = idsVersoesAntes.length
+      ? await db.select().from(sheetVersions).where(inArray(sheetVersions.id, idsVersoesAntes)).all()
+      : [];
+    const versoesAntesPorId = new Map(versoesAntes.map((versao) => [versao.id, versao]));
+    const [regrasAntes] = await db.select().from(ruleSets)
+      .where(and(eq(ruleSets.campaignId, cid), eq(ruleSets.isActive, true))).limit(1);
+    const configSangueAntes = objetoJsonPacote(regrasAntes?.config).sangue as ConfigSangue | undefined;
+    const dadosAntesPorId = new Map<string, ContextoFichaAntesImportacao>();
+    for (const personagem of personagensAtuais) {
+      const dadosBrutos = objetoJsonPacote(personagem.data);
+      const versao = personagem.templateVersionId
+        ? versoesAntesPorId.get(personagem.templateVersionId)
+        : undefined;
+      const estruturaAntes = versao
+        ? estruturaFichaSchema.safeParse(versao.structure)
+        : null;
+      if (estruturaAntes?.success) {
+        dadosAntesPorId.set(personagem.id, {
+          dados: validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+          estrutura: estruturaAntes.data,
+          configSangue: configSangueAntes,
+        });
+      } else {
+        dadosAntesPorId.set(personagem.id, { dados: dadosBrutos, configSangue: configSangueAntes });
+      }
+    }
     const errosNatureza = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPorId);
     if (errosNatureza.length) {
       res.status(422).json({

@@ -61,6 +61,7 @@ export function poderesIncompativeisComNatureza(
   dados: Record<string, unknown>,
   config?: ConfigSangue | null,
   antes?: Record<string, unknown>,
+  antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
   if (camposPoder.length === 0 || config?.habilitado !== true) return [];
@@ -75,7 +76,9 @@ export function poderesIncompativeisComNatureza(
 
   // Em edição/substituição, não permita reclassificar para natureza restrita
   // mantendo um Poder que antes estava legitimamente associado a Meta humano.
-  const naturezaAntes = antes ? resolverNaturezaSangue(estrutura, antes, config).natureza : null;
+  const naturezaAntes = antes
+    ? resolverNaturezaSangue(antesContexto?.estrutura ?? estrutura, antes, antesContexto ? antesContexto.config : config).natureza
+    : null;
   const reclassificacaoRestrita = naturezaAntes?.categoriaContador === "MH"
     && naturezaAntes.metaHumanoComPoder === true;
   return camposPoder.filter((campo) =>
@@ -91,13 +94,16 @@ export function defeitosIncompativeisComNatureza(
   dados: Record<string, unknown>,
   config?: ConfigSangue | null,
   antes?: Record<string, unknown>,
+  antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposDefeito = todosCampos(estrutura).filter(campoEhDefeito);
   if (camposDefeito.length === 0 || config?.habilitado !== true) return [];
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
   const categoria = resolucao.natureza?.categoriaContador;
   if (categoria === "H" || categoria === "MH") return [];
-  const naturezaAntes = antes ? resolverNaturezaSangue(estrutura, antes, config).natureza : null;
+  const naturezaAntes = antes
+    ? resolverNaturezaSangue(antesContexto?.estrutura ?? estrutura, antes, antesContexto ? antesContexto.config : config).natureza
+    : null;
   const categoriaAntes = naturezaAntes?.categoriaContador;
   const reclassificacaoRestrita = categoriaAntes === "H" || categoriaAntes === "MH";
   return camposDefeito.filter((campo) =>
