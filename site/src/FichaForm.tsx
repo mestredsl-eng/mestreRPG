@@ -292,7 +292,15 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
 
   /** Chaves de elementos selecionadas num campo (strings ou {key,nivel}). */
   const chavesSelecionadas = (c: CampoDef): string[] => {
-    const v = valores[c.id];
+    const valorPersistido = valores[c.id];
+    const ehCatalogoNatureza = c.semantico === "poder" || c.semantico === "defeito"
+      || c.regraKind === "poder" || c.regraKind === "defeito"
+      || c.regra?.kind === "poder" || c.regra?.kind === "defeito";
+    // Espelha o valor efetivo renderizado: padrão só quando o campo está
+    // ausente; null explícito em Poder/Defeito continua representando vazio.
+    const v = ehCatalogoNatureza && valorPersistido === null
+      ? null
+      : (valorPersistido ?? c.padrao);
     if (Array.isArray(v)) {
       return v
         .map((x) => (typeof x === "object" && x !== null ? String((x as { key?: unknown }).key ?? "") : String(x)))
