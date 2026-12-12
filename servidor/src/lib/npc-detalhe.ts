@@ -87,6 +87,12 @@ export function projetarDataNpcPorNivel(
   // Chave interna de idempotência registra tipo, horário e medidores de
   // consumo. Nunca deve atravessar a fronteira da ficha projetada a jogadores.
   delete d.necessidades_requests;
+  // NEC-F1 é estado operacional privado, mesmo quando o NPC está revelado
+  // e atuante. Não exponha valores, âncora de mundo ou multiplicador de
+  // decaimento em projeções de jogador/espectador.
+  delete d.necessidades;
+  delete d.necessidades_mundo_ultimo;
+  delete d.taxa_necessidades_lobisomem;
   if (nivel === "atuante") return d;
   for (const k of Object.keys(d)) {
     if (k.startsWith("__")) continue;
