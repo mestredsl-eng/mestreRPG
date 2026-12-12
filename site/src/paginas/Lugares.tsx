@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 
@@ -32,6 +32,19 @@ interface Arrasto {
   inicioY: number;
 }
 
+interface FormMarcadorMapa {
+  alvo: MarcadorMapa | null;
+  tipo: MarcadorMapa["tipo"];
+  titulo: string;
+  descricao: string;
+  placeId: string;
+  deathOccurrenceId: string;
+  posX: string;
+  posY: string;
+  visibilidade: MarcadorMapa["visibilidade"];
+  descobertoPor: string[];
+}
+
 const CATEGORIAS: Record<string, string> = {
   moradia_urbanismo: "Moradia e urbanismo",
   alimentacao_varejo: "Alimentação e comércio",
@@ -51,6 +64,29 @@ function formVazio(): FormLugar {
   return { alvo: null, nome: "", placeTypeId: "", tipoCustom: "", territoryId: "", parentId: "",
     acesso: "livre", acessoRegra: "", posX: "", posY: "", descricao: "" };
 }
+
+function formMarcadorVazio(): FormMarcadorMapa {
+  return {
+    alvo: null, tipo: "pista", titulo: "", descricao: "", placeId: "", deathOccurrenceId: "",
+    posX: "", posY: "", visibilidade: "mestre", descobertoPor: [],
+  };
+}
+
+const TIPOS_MARCADOR: Record<MarcadorMapa["tipo"], string> = {
+  pista: "Pista",
+  evidencia: "Evidência",
+  objeto: "Objeto",
+  cadaver: "Cadáver",
+  testemunha: "Testemunha",
+  esconderijo: "Esconderijo",
+  ocorrencia: "Ocorrência",
+};
+
+const VISIBILIDADES_MARCADOR: Record<MarcadorMapa["visibilidade"], string> = {
+  mestre: "Somente Mestre",
+  descoberta: "Personagens selecionados",
+  publica: "Pública",
+};
 
 export default function Lugares({ campaignId, souMestre }: Props) {
   const [lugares, setLugares] = useState<LugarCampanha[] | null>(null);
@@ -78,6 +114,20 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
 
+  // N-MAPA-4 (#555): gestão dos marcadores narrativos dentro do editor existente.
+  const [marcadoresNarrativos, setMarcadoresNarrativos] = useState<MarcadorMapa[]>([]);
+  const [cursorMarcadoresNarrativos, setCursorMarcadoresNarrativos] = useState<string | null>(null);
+  const [carregandoMarcadoresNarrativos, setCarregandoMarcadoresNarrativos] = useState(false);
+  const [erroMarcadoresNarrativos, setErroMarcadoresNarrativos] = useState<string | null>(null);
+  const [personagensMarcadores, setPersonagensMarcadores] = useState<PersonagemResumo[]>([]);
+  const [formMarcador, setFormMarcador] = useState<FormMarcadorMapa | null>(null);
+  const [erroFormMarcador, setErroFormMarcador] = useState<string | null>(null);
+  const [salvandoMarcadorNarrativo, setSalvandoMarcadorNarrativo] = useState(false);
+  const [mostrarArquivadosNarrativos, setMostrarArquivadosNarrativos] = useState(false);
+  const [camadaPistasAtiva, setCamadaPistasAtiva] = useState(true);
+  const [camadaObjetosAtiva, setCamadaObjetosAtiva] = useState(true);
+  const [camadaOcorrenciasAtiva, setCamadaOcorrenciasAtiva] = useState(true);
+
   const carregar = useCallback(async () => {
     setErro(null);
     try {
@@ -95,6 +145,43 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   }, [campaignId, busca, incluirArquivados, tipos]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  const carregarMarcadoresNarrativos = useCallback(async (cursor?: string, acumular = false) => {
+    setCarregandoMarcadoresNarrativos(true);
+    setErroMarcadoresNarrativos(null);
+    try {
+      const pagina = await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+      setMarcadoresNarrativos((anteriores) => acumular ? [...anteriores, ...pagina.marcadores] : pagina.marcadores);
+      setCursorMarcadoresNarrativos(pagina.proximoCursorMarcadores);
+    } catch (e) {
+      setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível carregar as pistas do mapa.");
+    } finally {
+      setCarregandoMarcadoresNarrativos(false);
+    }
+  }, [campaignId]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    let ativo = true;
+    void carregarMarcadoresNarrativos();
+    void (async () => {
+      try {
+        const acumulados: PersonagemResumo[] = [];
+        let cursor: string | undefined;
+        for (let pagina = 0; pagina < 10; pagina++) {
+          const resposta = await api.listarPersonagens(campaignId, false, { limite: 100, cursor });
+          if (!ativo) return;
+          acumulados.push(...resposta.personagens);
+          if (!resposta.nextCursor) break;
+          cursor = resposta.nextCursor;
+        }
+        if (ativo) setPersonagensMarcadores(acumulados.filter((personagem) => personagem.status !== "arquivado"));
+      } catch {
+        if (ativo) setPersonagensMarcadores([]);
+      }
+    })();
+    return () => { ativo = false; };
+  }, [campaignId, editorAberto, souMestre, carregarMarcadoresNarrativos]);
 
   const tipoPorId = useMemo(() => new Map(tipos.map((t) => [String(t.id), t])), [tipos]);
   const territorioPorId = useMemo(() => new Map(territorios.map((t) => [t.id, t.nome])), [territorios]);
@@ -119,6 +206,13 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     ? mapaEscolhido : primeiroMapa;
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
+  const marcadoresNarrativosNoMapa = useMemo(() => {
+    const lugarPorId = new Map((lugares ?? []).map((lugar) => [lugar.id, lugar]));
+    return marcadoresNarrativos.filter((marcador) => {
+      if (marcador.arquivado || marcador.posX === null || marcador.posY === null || !marcador.placeId) return false;
+      return lugarPorId.get(marcador.placeId)?.mapaFileId === mapaArquivoId;
+    });
+  }, [lugares, mapaArquivoId, marcadoresNarrativos]);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
   const salvarMarcador = async (id: string, x: number, y: number) => {
@@ -199,6 +293,100 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   }, [campaignId, editorAberto, souMestre]);
 
   const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); };
+
+
+  const abrirNovoMarcadorNarrativo = () => {
+    setErroFormMarcador(null);
+    setFormMarcador(formMarcadorVazio());
+  };
+
+  const abrirEditarMarcadorNarrativo = (marcador: MarcadorMapa) => {
+    setErroFormMarcador(null);
+    setFormMarcador({
+      alvo: marcador,
+      tipo: marcador.tipo,
+      titulo: marcador.titulo,
+      descricao: marcador.descricao,
+      placeId: marcador.placeId ?? "",
+      deathOccurrenceId: marcador.deathOccurrenceId ?? "",
+      posX: marcador.posX === null ? "" : String(marcador.posX),
+      posY: marcador.posY === null ? "" : String(marcador.posY),
+      visibilidade: marcador.visibilidade,
+      descobertoPor: [...marcador.descobertoPor],
+    });
+  };
+
+  const salvarMarcadorNarrativo = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!formMarcador || salvandoMarcadorNarrativo) return;
+    const x = formMarcador.posX.trim() === "" ? null : Number(formMarcador.posX);
+    const y = formMarcador.posY.trim() === "" ? null : Number(formMarcador.posY);
+    if ((x === null) !== (y === null)) {
+      setErroFormMarcador("Preencha X e Y juntos ou deixe as duas coordenadas vazias.");
+      return;
+    }
+    if ((x !== null && (!Number.isFinite(x) || x < 0 || x > 1))
+      || (y !== null && (!Number.isFinite(y) || y < 0 || y > 1))) {
+      setErroFormMarcador("As coordenadas precisam estar entre 0 e 1.");
+      return;
+    }
+    if ((x !== null || y !== null) && !formMarcador.placeId) {
+      setErroFormMarcador("Associe a pista a um lugar para identificar em qual mapa ela aparece.");
+      return;
+    }
+    const dados: MarcadorMapaInput = {
+      tipo: formMarcador.tipo,
+      titulo: formMarcador.titulo.trim(),
+      descricao: formMarcador.descricao,
+      placeId: formMarcador.placeId || null,
+      deathOccurrenceId: formMarcador.deathOccurrenceId || null,
+      posX: x,
+      posY: y,
+      visibilidade: formMarcador.visibilidade,
+      descobertoPor: formMarcador.descobertoPor,
+      arquivado: false,
+    };
+    if (!dados.titulo) {
+      setErroFormMarcador("Informe um título para o marcador.");
+      return;
+    }
+    setSalvandoMarcadorNarrativo(true);
+    setErroFormMarcador(null);
+    try {
+      if (formMarcador.alvo) {
+        await api.atualizarMarcadorMapa(campaignId, formMarcador.alvo.id, dados);
+        setEditorStatus({ tipo: "ok", mensagem: "Marcador atualizado." });
+      } else {
+        await api.criarMarcadorMapa(campaignId, dados);
+        setEditorStatus({ tipo: "ok", mensagem: "Marcador criado." });
+      }
+      setFormMarcador(null);
+      await carregarMarcadoresNarrativos();
+    } catch (e) {
+      setErroFormMarcador(e instanceof Error ? e.message : "Não foi possível salvar o marcador.");
+    } finally {
+      setSalvandoMarcadorNarrativo(false);
+    }
+  };
+
+  const alternarArquivoMarcadorNarrativo = async (marcador: MarcadorMapa) => {
+    if (salvandoMarcadorNarrativo) return;
+    const arquivar = !marcador.arquivado;
+    if (arquivar && !window.confirm(`Arquivar “${marcador.titulo}”? O histórico e as descobertas serão preservados.`)) return;
+    setSalvandoMarcadorNarrativo(true);
+    try {
+      await api.atualizarMarcadorMapa(campaignId, marcador.id, { arquivado: arquivar });
+      await carregarMarcadoresNarrativos();
+      setEditorStatus({ tipo: "ok", mensagem: arquivar ? "Marcador arquivado." : "Marcador restaurado." });
+    } catch (e) {
+      setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível alterar o arquivamento do marcador.");
+    } finally {
+      setSalvandoMarcadorNarrativo(false);
+    }
+  };
+
+  const nomeLugarMarcador = (placeId: string | null) =>
+    placeId ? (lugares ?? []).find((lugar) => lugar.id === placeId)?.nome ?? "Lugar não carregado" : "Sem lugar associado";
 
   // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
@@ -327,6 +515,14 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         <div ref={mapaRef} className={`mapa-container${mapaArquivoId ? "" : " mapa-sem-imagem"}`}
           role="region" aria-label="Mapa da campanha" onClick={(e) => {
             if (ignorarClick.current) { ignorarClick.current = false; return; }
+            if (formMarcador && !salvandoMarcadorNarrativo) {
+              const pos = coordenadaDoEvento(e, true);
+              if (pos) {
+                setFormMarcador((atual) => atual ? { ...atual, posX: String(Number(pos.x.toFixed(4))), posY: String(Number(pos.y.toFixed(4))) } : null);
+                setErroFormMarcador(null);
+              }
+              return;
+            }
             if (!posicaoTeclado || salvandoEditor) return;
             const pos = coordenadaDoEvento(e, true);
             if (pos) { void salvarMarcador(posicaoTeclado.id, pos.x, pos.y); setPosicaoTeclado(null); }
@@ -384,6 +580,21 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               </Fragment>
             );
           })}
+          {marcadoresNarrativosNoMapa.filter((marcador) => {
+            if (marcador.tipo === "cadaver" || marcador.tipo === "ocorrencia") return camadaOcorrenciasAtiva;
+            if (marcador.tipo === "objeto") return camadaObjetosAtiva;
+            return camadaPistasAtiva;
+          }).map((marcador) => (
+            <div key={marcador.id} className={`marcador marcador-camada-narrativa marcador-camada-${marcador.tipo}`}
+              style={{ left: `${(marcador.posX ?? 0) * 100}%`, top: `${(marcador.posY ?? 0) * 100}%` }}>
+              <button type="button" className="marcador-arrastar marcador-camada-botao"
+                aria-label={`Editar ${TIPOS_MARCADOR[marcador.tipo]}: ${marcador.titulo}`}
+                onClick={(evento) => { evento.stopPropagation(); abrirEditarMarcadorNarrativo(marcador); }}>
+                <span className="marcador-ponto marcador-ponto-narrativo">{marcador.tipo === "cadaver" ? "†" : marcador.tipo === "ocorrencia" ? "!" : marcador.tipo === "evidencia" ? "E" : "?"}</span>
+                <span className="marcador-rotulo">{marcador.titulo}</span>
+              </button>
+            </div>
+          ))}
         </div>
 
         {/* Lista de pendentes (sem posição) */}
@@ -423,6 +634,94 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           </form>}
         </div>
       </div>
+      <section className="editor-marcadores" aria-label="Camadas e marcadores narrativos">
+        <div className="linha-entre">
+          <div>
+            <h4>Pistas, evidências e ocorrências</h4>
+            <p className="meta">Associe cada marcador a um lugar. A visibilidade e o alcance perceptível são aplicados pelo servidor na projeção para personagens.</p>
+          </div>
+          <button type="button" onClick={abrirNovoMarcadorNarrativo} disabled={salvandoMarcadorNarrativo}>Novo marcador</button>
+        </div>
+        <div className="linha editor-camadas">
+          <label className="check"><input type="checkbox" checked={camadaPistasAtiva} onChange={(e) => setCamadaPistasAtiva(e.target.checked)} /> Pistas e evidências</label>
+          <label className="check"><input type="checkbox" checked={camadaObjetosAtiva} onChange={(e) => setCamadaObjetosAtiva(e.target.checked)} /> Objetos e testemunhas</label>
+          <label className="check"><input type="checkbox" checked={camadaOcorrenciasAtiva} onChange={(e) => setCamadaOcorrenciasAtiva(e.target.checked)} /> Cadáveres e ocorrências</label>
+          <label className="check"><input type="checkbox" checked={mostrarArquivadosNarrativos} onChange={(e) => setMostrarArquivadosNarrativos(e.target.checked)} /> Mostrar arquivados</label>
+        </div>
+        {erroMarcadoresNarrativos && <p className="erro" role="alert">{erroMarcadoresNarrativos}</p>}
+        {carregandoMarcadoresNarrativos && <p className="meta" role="status">Carregando marcadores…</p>}
+        {!carregandoMarcadoresNarrativos && marcadoresNarrativos.filter((m) => mostrarArquivadosNarrativos || !m.arquivado).length === 0
+          && <p className="meta sutil">Nenhuma pista ou evidência cadastrada nesta campanha.</p>}
+        <div className="editor-marcadores-lista">
+          {marcadoresNarrativos.filter((m) => mostrarArquivadosNarrativos || !m.arquivado).map((m) => (
+            <article key={m.id} className="editor-marcador-item">
+              <div>
+                <strong>{m.titulo}</strong>
+                <div className="meta">{TIPOS_MARCADOR[m.tipo]} · {VISIBILIDADES_MARCADOR[m.visibilidade]} · {nomeLugarMarcador(m.placeId)}</div>
+                {m.arquivado && <span className="badge">Arquivado</span>}
+              </div>
+              <div className="linha">
+                <button type="button" className="mini secundario" onClick={() => abrirEditarMarcadorNarrativo(m)} disabled={salvandoMarcadorNarrativo}>Editar</button>
+                <button type="button" className={m.arquivado ? "mini secundario" : "mini perigo"}
+                  onClick={() => void alternarArquivoMarcadorNarrativo(m)} disabled={salvandoMarcadorNarrativo}>
+                  {m.arquivado ? "Restaurar" : "Arquivar"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+        {cursorMarcadoresNarrativos && <button type="button" className="secundario" onClick={() => void carregarMarcadoresNarrativos(cursorMarcadoresNarrativos, true)} disabled={carregandoMarcadoresNarrativos}>Carregar mais marcadores</button>}
+      </section>
+      {formMarcador && (
+        <section className="cartao editor-marcador-form">
+          <h4>{formMarcador.alvo ? "Editar marcador" : "Novo marcador no mapa"}</h4>
+          <form className="formulario" onSubmit={(evento) => void salvarMarcadorNarrativo(evento)}>
+            <label>Tipo
+              <select value={formMarcador.tipo} onChange={(e) => setFormMarcador({ ...formMarcador, tipo: e.target.value as MarcadorMapa["tipo"] })}>
+                {Object.entries(TIPOS_MARCADOR).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+              </select>
+            </label>
+            <label>Título<input value={formMarcador.titulo} maxLength={160} required onChange={(e) => setFormMarcador({ ...formMarcador, titulo: e.target.value })} /></label>
+            <label>Descrição<textarea value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} /></label>
+            <label>Lugar associado
+              <select value={formMarcador.placeId} onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
+                <option value="">Sem lugar</option>
+                {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              </select>
+            </label>
+            <label>Ocorrência relacionada (opcional)
+              <input value={formMarcador.deathOccurrenceId} maxLength={128} onChange={(e) => setFormMarcador({ ...formMarcador, deathOccurrenceId: e.target.value })} />
+            </label>
+            <fieldset>
+              <legend>Posição no mapa (opcional)</legend>
+              <p className="meta">Associe o marcador ao lugar e clique no mapa para escolher a posição, ou informe coordenadas normalizadas de 0 a 1.</p>
+              <div className="grade-2">
+                <label>X<input type="number" min="0" max="1" step="0.001" value={formMarcador.posX} onChange={(e) => setFormMarcador({ ...formMarcador, posX: e.target.value })} /></label>
+                <label>Y<input type="number" min="0" max="1" step="0.001" value={formMarcador.posY} onChange={(e) => setFormMarcador({ ...formMarcador, posY: e.target.value })} /></label>
+              </div>
+            </fieldset>
+            <label>Visibilidade
+              <select value={formMarcador.visibilidade} onChange={(e) => setFormMarcador({ ...formMarcador, visibilidade: e.target.value as MarcadorMapa["visibilidade"] })}>
+                {Object.entries(VISIBILIDADES_MARCADOR).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+              </select>
+            </label>
+            {formMarcador.visibilidade === "descoberta" && (
+              <label>Personagens que já descobriram
+                <select multiple size={6} value={formMarcador.descobertoPor}
+                  onChange={(e) => setFormMarcador({ ...formMarcador, descobertoPor: Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value) })}>
+                  {personagensMarcadores.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}
+                </select>
+                <span className="meta">A descoberta é individual: selecionar um personagem não revela a pista aos demais.</span>
+              </label>
+            )}
+            {erroFormMarcador && <p className="erro" role="alert">{erroFormMarcador}</p>}
+            <div className="linha">
+              <button type="submit" disabled={salvandoMarcadorNarrativo}>{salvandoMarcadorNarrativo ? "Salvando…" : "Salvar marcador"}</button>
+              <button type="button" className="secundario" disabled={salvandoMarcadorNarrativo} onClick={() => setFormMarcador(null)}>Cancelar</button>
+            </div>
+          </form>
+        </section>
+      )}
       </>}
     </section>
   );
