@@ -317,10 +317,20 @@ try {
     npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null },
   }), cid);
 
+  // Isole os fixtures de consumo durante o avanço noturno inicial:
+  // o objetivo desse avanço é testar sono/residência. Um segundo avanço
+  // processa os cinco fixtures depois, sem permitir consumo antecipado.
+  const fixturesConsumo = [npcComer, npcBeber, npcSanitario, npcSemRecurso, npcVampiro];
+  exec(`update characters set status='pendente' where id in (${fixturesConsumo.map(() => "?").join(",")})`, ...fixturesConsumo);
   const horaAtual = Math.floor((((mundoInicial % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
   const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
   r = await avanca("nv2-necessidades-noite", horasAteNoite);
-  t("J-2 tick de necessidades e sono → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
+  t("J-2 tick de sono/residência isolado → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
+  // Reativa apenas após o cenário noturno e processa os fixtures numa
+  // fatia própria, mantendo budget e cursor reais do motor.
+  exec(`update characters set status='aprovada' where id in (${fixturesConsumo.map(() => "?").join(",")})`, ...fixturesConsumo);
+  r = await avanca("nv2-necessidades-consumo", 1);
+  t("J-2b tick de consumo isolado → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
   const lerDados = (id) => JSON.parse(q1("select data from characters where id=?", id)?.data ?? "{}");
   const lerSimulacao = (id) => lerDados(id).__simulacao;
   const dadosComer = lerDados(npcComer), dadosBeber = lerDados(npcBeber);
