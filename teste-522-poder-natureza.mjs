@@ -105,6 +105,28 @@ try {
   verificarBloqueio(await editar(id, { nat: "", poder }), "poder");
   const meta = await criar("Meta", { nat: "Meta humano", poder, poderCheckbox: true });
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
+
+  // O campo de natureza pode ser privado ao Mestre; o dono não recebe seu
+  // valor, mas recebe apenas os gates efetivos necessários à edição da ficha.
+  const estruturaNaturezaOculta = structuredClone(estrutura);
+  estruturaNaturezaOculta.secoes[0].campos.find((campo) => campo.id === "nat").visibilidade = "mestre";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaNaturezaOculta), versionId);
+  const detalheMetaNaturezaOculta = await req(base, "GET", `/characters/${meta.json.personagem.id}`, { cookie });
+  assert.equal(detalheMetaNaturezaOculta.status, 200, JSON.stringify(detalheMetaNaturezaOculta.json));
+  assert.equal(Object.hasOwn(detalheMetaNaturezaOculta.json.ficha.campos, "nat"), false,
+    "o valor privado da natureza não pode ser projetado ao dono");
+  assert.equal(detalheMetaNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarPoder, true,
+    "Meta-humano com natureza privada mantém o catálogo de Poder");
+  assert.equal(detalheMetaNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarDefeito, true,
+    "Meta-humano com natureza privada mantém o catálogo de Defeitos");
+  const detalheHumanoNaturezaOculta = await req(base, "GET", `/characters/${id}`, { cookie });
+  assert.equal(detalheHumanoNaturezaOculta.status, 200, JSON.stringify(detalheHumanoNaturezaOculta.json));
+  assert.equal(Object.hasOwn(detalheHumanoNaturezaOculta.json.ficha.campos, "nat"), false);
+  assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarPoder, false,
+    "Humano continua sem acesso a Poder mesmo com natureza privada");
+  assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarDefeito, true);
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
+
   verificarBloqueio(await criar("Vampiro sem catálogo oficial", { nat: "Vampiro", poder }), "poder");
   verificarBloqueio(await criar("Lobisomem sem catálogo oficial", { nat: "Lobisomem", poder }), "poder");
   const defeitoCompartilhado = [{ key: "sede", nivel: 1 }];
