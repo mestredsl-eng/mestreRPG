@@ -64,15 +64,18 @@ export function poderesIncompativeisComNatureza(
   antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
-  if (camposPoder.length === 0 || config?.habilitado !== true) return [];
+  if (camposPoder.length === 0) return [];
 
-  // Sem vínculo válido não há como distinguir Humano de outra natureza:
-  // não autorize nem preserve Poder ativo por suposição. Modelos sem escolhas
-  // de Poder continuam válidos e não precisam ganhar um seletor duplicado.
-  const campoNaturezaConfigurado = typeof config.campoNaturezaId === "string"
+  // Sem configuração ativa/vínculo válido não há prova de que o catálogo
+  // pertence a Meta humano. Bloqueia novas concessões, mas preserva escolhas
+  // legadas sem aumento (e permite reduzi-las/removê-las) para não tornar
+  // toda edição de fichas antigas impossível. Modelos sem Poder seguem livres.
+  const campoNaturezaConfigurado = config?.habilitado === true
+    && typeof config.campoNaturezaId === "string"
     && todosCampos(estrutura).some((campo) => campo.id === config.campoNaturezaId);
   if (!campoNaturezaConfigurado) {
-    return camposPoder.filter((campo) => temEscolhaAtiva(dados[campo.id], campo));
+    return camposPoder.filter((campo) =>
+      poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
   }
 
   // Só a natureza explicitamente marcada como Meta humano com Poder mantém

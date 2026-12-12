@@ -114,7 +114,17 @@ try {
   const cfgSemVinculo = { ...cfgOriginal, sangue: { ...cfgOriginal.sangue, campoNaturezaId: undefined } };
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgSemVinculo), cfgId);
   verificarBloqueio(await criar("Sem vínculo de natureza", { nat: "Meta humano", poder }), "poder");
-  verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Meta humano" }, cookieMestre, true), "poder");
+  const legadoSemVinculo = await editar(meta.json.personagem.id, { nat: "Meta humano" }, cookieMestre, true);
+  assert.equal(legadoSemVinculo.status, 200, "Poder legado sem aumento deve ser preservado");
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
+
+  // Sem qualquer configuração de Sangue, a natureza não pode ser presumida
+  // nem liberar novas concessões de Poder.
+  const cfgSemSangue = { ...cfgOriginal, sangue: undefined };
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgSemSangue), cfgId);
+  verificarBloqueio(await criar("Sem configuração de Sangue", { nat: "Meta humano", poder }), "poder");
+  const legadoSemConfig = await editar(meta.json.personagem.id, { nat: "Meta humano" }, cookieMestre, true);
+  assert.equal(legadoSemConfig.status, 200, "Poder legado continua editável sem aumento");
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
   verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Humano" }), "poder");
 
