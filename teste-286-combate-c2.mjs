@@ -409,6 +409,15 @@ try {
     requestId: "c4-cena-jogador-1",
   } });
   t("C4-5a Mestre declara cena do ataque do jogador", declaracaoJogadorC4.status === 201);
+  const replayCenaJogadorC4 = await R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId,
+    alvoAtorId: `npc:${alvoHumC4}`,
+    rodadaEsperada: rodadaCenaJogadorC4,
+    cena: declaracao,
+    requestId: "c4-cena-jogador-1",
+  } });
+  t("C4-5b replay da declaração mantém idempotência", replayCenaJogadorC4.status === 200
+    && replayCenaJogadorC4.json?.replay === true);
   const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
     alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
   } });
