@@ -13,6 +13,7 @@ import {
   characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
+import { emitirCampanha } from "../lib/io.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import {
@@ -594,6 +595,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
       let danoHp: ResolucaoGravada["danoHp"] = null;
+      let personagensAlterados: string[] = [];
       if (resultado.dano && resultado.dano.final > 0) {
         const r = aplicarDanoCombateNaTx(tx, {
           campaignId, characterId: fichaAlvo.characterId,
@@ -603,6 +605,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           autorNome: req.usuario!.displayName || req.usuario!.username,
         });
         if (!r.ok) fail(422, `dano_falhou:${r.erro ?? "desconhecido"}`);
+        personagensAlterados = r.alterados ?? [];
         danoHp = { antes: hpAntes, depois: typeof (r.hp as { atual?: number })?.atual === "number" ? (r.hp as { atual: number }).atual : null, morte: !!r.morteNova };
       }
 
@@ -642,9 +645,11 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.ataque", row);
-      return { resolucao, encontro: row, replay: false };
+      return { resolucao, encontro: row, replay: false, personagensAlterados };
     });
-    res.status(out.replay ? 200 : 201).json(out);
+    const { personagensAlterados, ...resposta } = out;
+    for (const id of personagensAlterados ?? []) emitirCampanha(campaignId, "personagens:atualizados", { characterId: id });
+    res.status(out.replay ? 200 : 201).json(resposta);
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);

@@ -50,10 +50,23 @@ export function horaMundo(mundoAgora: number): number {
 }
 
 export type FaseTemporalMundo = "diurno" | "noturno";
+const INICIO_DIA = 6;
+const INICIO_NOITE = 20;
 
 export function faseTemporalMundo(mundoAgora: number): FaseTemporalMundo {
   const h = horaMundo(mundoAgora);
-  return h >= 6 && h < 20 ? "diurno" : "noturno";
+  return h >= INICIO_DIA && h < INICIO_NOITE ? "diurno" : "noturno";
+}
+
+/** Janela da próxima noite (a noite em curso não pode contar como a próxima). */
+export function proximaNoiteMundo(mundoMs: number) {
+  const hoje = Math.floor(mundoMs / DIA_MUNDO_MS) * DIA_MUNDO_MS;
+  const hojeInicio = hoje + INICIO_NOITE * HORA_MUNDO_MS;
+  return noiteMundo(mundoMs < hojeInicio ? hojeInicio : hojeInicio + DIA_MUNDO_MS);
+}
+
+export function noiteMundo(inicio: number) {
+  return { inicio, fim: inicio + DIA_MUNDO_MS - (INICIO_NOITE - INICIO_DIA) * HORA_MUNDO_MS };
 }
 
 /** Predicado SQL de mandato de mundo VIGENTE em org_members (F5b-B

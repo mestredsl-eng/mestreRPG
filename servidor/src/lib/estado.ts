@@ -16,6 +16,8 @@ import {
   combatEncounters, deathOccurrences, worldPlaces,
 } from "../db/schema.js";
 
+import { assinarHistoricoVampirico, capturarHistoricoVampirico, type HistoricoVampirico } from "./vampiros-pacote.js";
+
 const db = getDb();
 
 export interface EstadoCampanha {
@@ -63,6 +65,7 @@ export interface EstadoCampanha {
   // campo; restore trata ausência como lista vazia.
   deathOccurrences?: (typeof deathOccurrences.$inferSelect)[];
   // Cartografia #546: lugares do mundo com posição no mapa.
+  historicoVampirico?: HistoricoVampirico;
   worldPlaces?: (typeof worldPlaces.$inferSelect)[];
 }
 
@@ -70,7 +73,6 @@ export interface EstadoCampanha {
 export async function exportarCampanha(campaignId: string): Promise<EstadoCampanha> {
   const campanha = (await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1))[0];
   const tplIds = (await db.select({ id: sheetTemplates.id }).from(sheetTemplates).where(eq(sheetTemplates.campaignId, campaignId))).map((r) => r.id);
-  const charIds = (await db.select({ id: characters.id }).from(characters).where(eq(characters.campaignId, campaignId))).map((r) => r.id);
   const sessIds = (await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.campaignId, campaignId))).map((r) => r.id);
   const ruleSetIds = (await db.select({ id: ruleSets.id }).from(ruleSets).where(eq(ruleSets.campaignId, campaignId))).map((r) => r.id);
   const noteIds = (await db.select({ id: notes.id }).from(notes).where(eq(notes.campaignId, campaignId))).map((r) => r.id);
@@ -78,18 +80,30 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
 
   const { id: _id, createdAt: _c, updatedAt: _u, ownerId: _o, ...restoCampanha } = campanha ?? {};
 
+  // O ciclo vampírico, os itens e suas consequências são lidos na
+  // mesma tx para que a exportação não assine um estado intermediário.
+  const { fichas, charIds, inventario, mortes, historicoVampirico } = db.transaction((tx) => {
+    const fichas = tx.select().from(characters).where(eq(characters.campaignId, campaignId)).all();
+    const charIds = fichas.map((r) => r.id);
+    return { fichas, charIds,
+      inventario: charIds.length ? tx.select().from(inventoryEntries).where(inArray(inventoryEntries.characterId, charIds)).all() : [],
+      mortes: tx.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)).all(),
+      historicoVampirico: capturarHistoricoVampirico(tx, campaignId, fichas),
+    };
+  });
   return {
+    ...(historicoVampirico ? { historicoVampirico } : {}),
     campanha: restoCampanha as Record<string, unknown>,
     memberships: await db.select().from(memberships).where(eq(memberships.campaignId, campaignId)),
     invitations: await db.select().from(invitations).where(eq(invitations.campaignId, campaignId)),
     sheetTemplates: await db.select().from(sheetTemplates).where(eq(sheetTemplates.campaignId, campaignId)),
     sheetVersions: tplIds.length ? await db.select().from(sheetVersions).where(inArray(sheetVersions.templateId, tplIds)) : [],
-    characters: await db.select().from(characters).where(eq(characters.campaignId, campaignId)),
+    characters: fichas,
     characterFields: charIds.length ? await db.select().from(characterFields).where(inArray(characterFields.characterId, charIds)) : [],
     ruleSets: await db.select().from(ruleSets).where(eq(ruleSets.campaignId, campaignId)),
     ruleDefinitions: ruleSetIds.length ? await db.select().from(ruleDefinitions).where(inArray(ruleDefinitions.ruleSetId, ruleSetIds)) : [],
     itemTemplates: await db.select().from(itemTemplates).where(eq(itemTemplates.campaignId, campaignId)),
-    inventoryEntries: charIds.length ? await db.select().from(inventoryEntries).where(inArray(inventoryEntries.characterId, charIds)) : [],
+    inventoryEntries: inventario,
     equipmentEntries: charIds.length ? await db.select().from(equipmentEntries).where(inArray(equipmentEntries.characterId, charIds)) : [],
     vehicles: await db.select().from(vehicles).where(eq(vehicles.campaignId, campaignId)),
     vehicleRentals: await db.select().from(vehicleRentals).where(eq(vehicleRentals.campaignId, campaignId)),
@@ -132,7 +146,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     combatEncounters: await db.select().from(combatEncounters).where(eq(combatEncounters.campaignId, campaignId)),
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
-    deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
+    deathOccurrences: mortes,
     // Cartografia #546: lugares do mundo com posição no mapa.
     worldPlaces: await db.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)),
   };
@@ -250,6 +264,9 @@ export async function exportarPacote(campaignId: string): Promise<PacoteExportac
     const xpObj = xp as Record<string, unknown>;
     const { sig: _antiga, ...xpSem } = xpObj;
     xpObj.sig = assinarLedgerXp(ctxAss, String(row.id), xpSem);
+  }
+  if (estado.historicoVampirico) {
+    estado.historicoVampirico.assinatura = assinarHistoricoVampirico(chave, campaignId, estado);
   }
   return { versao: 1, exportadoEm: new Date().toISOString(), campanhaId: campaignId, estado, arquivos };
 }

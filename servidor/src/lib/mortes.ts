@@ -80,7 +80,7 @@ export function categoriaEspecieMorte(
 
 /** Carrega estrutura do templateVersion dentro da tx (fonte
  *  autoritativa — mesma usada no conflito do PATCH). */
-function estruturaNaTx(tx: Tx, templateVersionId: string | null | undefined): EstruturaFicha | null {
+export function estruturaNaTx(tx: Tx, templateVersionId: string | null | undefined): EstruturaFicha | null {
   if (!templateVersionId) return null;
   const [ver] = tx.select({ structure: sheetVersions.structure })
     .from(sheetVersions).where(eq(sheetVersions.id, templateVersionId)).limit(1).all();
@@ -89,7 +89,7 @@ function estruturaNaTx(tx: Tx, templateVersionId: string | null | undefined): Es
   return parse.success ? parse.data : null;
 }
 
-function configSangueNaTx(tx: Tx, campaignId: string): ConfigSangue | null {
+export function configSangueNaTx(tx: Tx, campaignId: string): ConfigSangue | null {
   const regras = carregarRegrasSincrono(tx, campaignId) as RegrasCampanha | null;
   return (regras?.config?.sangue ?? null) as ConfigSangue | null;
 }

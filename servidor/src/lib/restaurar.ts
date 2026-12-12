@@ -23,6 +23,9 @@ import {
   combatEncounters, deathOccurrences,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { categoriaEspecieMorte } from "./mortes.js";
+import { CHAVE_VAMPIRO } from "./vampiros.js";
+import { restaurarHistoricoVampirico, verificarHistoricoVampirico } from "./vampiros-pacote.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
@@ -1505,9 +1508,10 @@ export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: World
   inserirLugares(tx, campaignId, rows);
 }
 
-export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
+export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null; adiarHistoricoVampirico?: boolean } = {}): RelatorioSaneamento {
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);
+  if (origem === "externa") verificarHistoricoVampirico(dados, opts.chaveAssinatura, opts.campanhaIdOrigem);
   const chars = (dados.characters ?? []) as Record<string, unknown>[];
   for (const r of chars) sanitizarArquivamento(r);
   if (origem === "interna") {
@@ -1517,11 +1521,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     for (const r of chars) removerCredenciaisTransporte(r);
   }
 
-  // __morte é server-managed (Internet pública v2.6 + DP-8/9): pacote
-  // externo não forja epochs — descartadas e re-derivadas do __hp
-  // saneado. HP≤0 ⇒ epoch + notícia de sistema na mesma tx (apenas
-  // primeira morte da ficha). Snapshots internos (origem='interna')
-  // não passam por aqui — estado confiável preservado integralmente.
+  // __morte é server-managed (Internet pública v2.6 + DP-8/9).
+  // O importador comum rederiva épocas a partir de HP saneado. O ciclo
+  // vampírico autenticado preserva as épocas que a instalação assinou.
+  // Snapshots internos preservam o estado sem saneamento externo.
   if (origem === "externa" && chars.length) {
     // autoria: autorId precisa existir nesta instalação para manter o nome
     const autores = new Map<string, string | null>();
@@ -1542,8 +1545,12 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
       const dadosRow = row.data;
       if (dadosRow && typeof dadosRow === "object" && !Array.isArray(dadosRow)) {
         const d = dadosRow as Record<string, unknown>;
-        delete d[CHAVE_MORTE];
-        const hpAtual = lerHp(d)?.atual ?? null;
+        // O histórico do ciclo só entra de um pacote autenticado acima.
+        const cicloAutenticado = Object.hasOwn(d, CHAVE_VAMPIRO);
+        if (!cicloAutenticado) delete d[CHAVE_MORTE];
+        const estrutura = ctx.estruturas.get(String(row.templateVersionId ?? ""));
+        const vampiroLegado = estrutura && categoriaEspecieMorte(estrutura, d, ctx.config.sangue).categoria === "V";
+        const hpAtual = cicloAutenticado || vampiroLegado ? null : lerHp(d)?.atual ?? null;
         if (hpAtual !== null && hpAtual <= 0) {
           const letal = eventoLetalHp(d);
           const r = avaliarMorte(d, {
@@ -1597,6 +1604,8 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
   inserir(tx, deathOccurrences, mortesOk);
+  const cidVampiros = (dados.characters ?? [])[0]?.campaignId;
+  if (cidVampiros && !opts.adiarHistoricoVampirico) restaurarHistoricoVampirico(tx, dados.historicoVampirico, cidVampiros);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
@@ -1864,6 +1873,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // reinsere na ordem de dependência (datas voltam de ISO string para Date)
     saneamento = inserirEstado(tx, dados, {
       origem: opts.origem,
+      adiarHistoricoVampirico: true,
       chaveAssinatura,
       campanhaIdOrigem: opts.campanhaIdOrigem ?? null,
     });
@@ -1878,6 +1888,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Publicações Internet por último do domínio: órgãos emissores
     // (#411) já existem — FK orgao_emissor_id resolve de verdade.
     restaurarPublicacoesInternet(tx, campaignId, dominioInternet);
+    restaurarHistoricoVampirico(tx, dados.historicoVampirico, campaignId);
   });
 
   // ---- arquivos físicos: lixeira dos substituídos + gravação dos importados ----

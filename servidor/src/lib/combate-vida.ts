@@ -6,15 +6,14 @@
 // nem criar motor paralelo (vida.ts/morte.ts/mortes.ts intactos).
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { auditLogs, characters, internetPublicacoes, sheetVersions } from "../db/schema.js";
+import { characters, sheetVersions } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { carregarRegrasSincrono } from "./regras.js";
 import {
   aplicarHp, hpMaximo, lerHp, lerVitalidade, nivelExigidoPorHp,
   resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE,
 } from "./vida.js";
-import { avaliarMorte, noticiaMorteTexto } from "./morte.js";
-import { registrarOcorrenciaMorteNaTx } from "./mortes.js";
+import { avaliarMortePersonagemNaTx, bloqueioRecuperacaoVampiroNaTx, lerVampiro } from "./vampiros.js";
 
 const db = getDb();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -27,30 +26,8 @@ export interface ResultadoDanoCombate {
   deltaHp?: number;
   vitalidade?: unknown;
   ferimento?: { de: number; para: number };
+  alterados?: string[];
   morteNova?: { em: string; causa?: string | null } | null;
-}
-
-function registrarNoticiaMorteCombateTx(
-  tx: Tx, cid: string, characterId: string, nome: string,
-  morte: { em: string; causa?: string | null }, actorId: string | null,
-) {
-  const { titulo, corpo } = noticiaMorteTexto(nome, morte.causa ?? null);
-  const pubId = crypto.randomUUID();
-  const agora = new Date();
-  tx.insert(internetPublicacoes).values({
-    id: pubId, campaignId: cid, tipo: "noticia",
-    titulo, corpo, formato: "texto", status: "publicado",
-    visibilidade: "campanha", autorModo: "identificado",
-    autorContaId: null, origem: "sistema",
-    fonteRef: `morte:${characterId}`, personagemId: characterId,
-    publicadoEm: agora, createdAt: agora, updatedAt: agora,
-  }).run();
-  tx.insert(auditLogs).values({
-    id: crypto.randomUUID(), actorId, campaignId: cid, guildId: null,
-    action: "personagem_morreu",
-    detail: { characterId, publicacaoId: pubId, morteEm: morte.em, origem: "combate" },
-    createdAt: agora,
-  }).run();
 }
 
 /** Aplica `delta` (negativo = dano) no HP do personagem DENTRO da tx.
@@ -69,6 +46,10 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
     .where(eq(characters.id, e.characterId)).limit(1).all();
   if (!atual || atual.campaignId !== e.campaignId) {
     return { ok: false, erro: "personagem_inexistente" };
+  }
+  if (lerVampiro(atual.data).definitiva || e.delta > 0) {
+    const bloqueio = bloqueioRecuperacaoVampiroNaTx(tx, atual);
+    if (bloqueio) return { ok: false, erro: "hp_erro", detalheHp: bloqueio };
   }
   const [ver] = atual.templateVersionId
     ? tx.select({ structure: sheetVersions.structure })
@@ -140,31 +121,16 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
     }
   }
 
-  // Avaliador único de morte — mesma regra do PATCH /hp.
-  const morte = avaliarMorte(novosDados, {
-    hpAtual: lerHp(novosDados)?.atual ?? null,
-    em: agora.toISOString(),
-    causa: e.motivo,
+  const morte = avaliarMortePersonagemNaTx(tx, atual, novosDados, {
+    agora, causa: e.motivo, actorId: e.autorId, origem: "combate",
   });
-  let morteNova: { em: string; causa?: string | null } | null = null;
-  if (morte.morteNova) {
-    novosDados = morte.dados;
-    morteNova = morte.morteNova;
-    registrarNoticiaMorteCombateTx(tx, e.campaignId, e.characterId, atual.name, morte.morteNova, e.autorId);
-    registrarOcorrenciaMorteNaTx(tx, {
-      campaignId: e.campaignId,
-      vitima: { id: e.characterId, templateVersionId: atual.templateVersionId, data: novosDados },
-      morteEm: morte.morteNova.em,
-      causa: morte.morteNova.causa ?? null,
-      atribuidos: [],
-    });
-  }
+  novosDados = morte.dados;
 
   tx.update(characters).set({ data: novosDados, updatedAt: agora })
     .where(eq(characters.id, e.characterId)).run();
   return {
     ok: true,
     hp: novo, deltaHp: deltaEfetivo, vitalidade: vitalidadeNova,
-    ferimento, morteNova,
+    ferimento, morteNova: morte.morteNova, alterados: morte.alterados,
   };
 }

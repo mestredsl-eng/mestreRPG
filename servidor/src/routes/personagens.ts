@@ -4,40 +4,11 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
-import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
-import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, territories } from "../db/schema.js";
+import { morteVigente, reverterMorte } from "../lib/morte.js";
+import { contadoresMortesDoPersonagem } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
-
-type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/** Notícia automática de morte + auditoria NA MESMA TX (DP-8):
- *  template server-side, origem='sistema', visibilidade='campanha',
- *  somente-leitura. Toda epoch nova de `__morte` gera UMA notícia —
- *  mortes subsequentes após ressurreição também são notícia (DP-9:
- *  correção de causa só por nova publicação do autor). */
-function registrarNoticiaMorteTx(
-  tx: TxPersonagem, cid: string, characterId: string, nome: string,
-  morte: { em: string; causa?: string | null }, actorId: string | null,
-) {
-  const { titulo, corpo } = noticiaMorteTexto(nome, morte.causa ?? null);
-  const pubId = crypto.randomUUID();
-  const agora = new Date();
-  tx.insert(internetPublicacoes).values({
-    id: pubId, campaignId: cid, tipo: "noticia",
-    titulo, corpo, formato: "texto", status: "publicado",
-    visibilidade: "campanha", autorModo: "identificado",
-    autorContaId: null, origem: "sistema",
-    fonteRef: `morte:${characterId}`, personagemId: characterId,
-    publicadoEm: agora, createdAt: agora, updatedAt: agora,
-  }).run();
-  tx.insert(auditLogs).values({
-    id: crypto.randomUUID(), actorId, campaignId: cid, guildId: null,
-    action: "personagem_morreu",
-    detail: { characterId, publicacaoId: pubId, morteEm: morte.em },
-    createdAt: agora,
-  }).run();
-}
+import { avaliarMortePersonagemNaTx, bloqueioRecuperacaoVampiroNaTx, cicloVampiroNaTx, lerVampiro } from "../lib/vampiros.js";
 import { CHAVE_NPC_VISIVEL, npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, requireLeasePersonagem, getMembership, permissoesDe } from "../lib/permissoes.js";
@@ -274,6 +245,7 @@ function montarFicha(
     validacao,
     carteiras,
     vida,
+    ...(ehMestre && dados.__vampiro ? { vampiro: lerVampiro(dados) } : {}),
     // Config Poderes×Defeitos da campanha — a ficha usa p/ UX (limite,
     // aviso de defeito obrigatório). A validação real é do backend.
     poderes: regras?.config.poderes ?? null,
@@ -631,19 +603,12 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   // HP começa cheio na criação quando a campanha habilita Pontos de Vida.
   let dadosCriacao = { ...validacao.dados } as Record<string, unknown>;
   const hpMax = hpMaximo(regras.config.hp, carregada.estrutura, dadosCriacao);
-  let morteCriacao: { em: string; causa?: string | null } | null = null;
   if (hpMax !== null) {
     dadosCriacao[CHAVE_HP] = {
       atual: hpMax,
       historico: [{ em: new Date().toISOString(), tipo: "inicial", quantidade: hpMax, motivo: "HP inicial", autorId: req.usuario!.id, autorNome: null }],
     };
-    // Config patológica (base=0 e atributo=0) ⇒ HP inicial ≤ 0: o
-    // personagem nasce morto — avaliarMorte registra a epoch e a
-    // notícia sai após o insert (criação não é transacional).
-    const morteIni = avaliarMorte(dadosCriacao, {
-      hpAtual: hpMax, em: new Date().toISOString(), causa: "HP inicial zerado pela configuração",
-    });
-    if (morteIni.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
+
   }
   // NPC nasce RASCUNHO sem selo (decisão Dono #411 — ciclo de vida
   // canônico): o mestre preenche a ficha em edição e só a transição
@@ -685,7 +650,7 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
         if (ocupados >= limite) return { limiteAtingido: true as const, ocupados, limite };
       }
     }
-    tx.insert(characters).values({
+    const [criado] = tx.insert(characters).values({
       id,
       campaignId: req.params.campaignId,
       membershipId: req.membership!.id,
@@ -697,7 +662,13 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
       isNpc,
       createdAt: agora,
       updatedAt: agora,
-    }).run();
+    }).returning().all();
+    if (hpMax !== null && hpMax <= 0) {
+      const r = avaliarMortePersonagemNaTx(tx, criado, dadosCriacao, {
+        agora, actorId: req.usuario!.id, causa: "HP inicial zerado pela configuração", origem: "criacao",
+      });
+      tx.update(characters).set({ data: r.dados }).where(eq(characters.id, id)).run();
+    }
     return { limiteAtingido: false as const };
   });
   if (resultado.limiteAtingido) {
@@ -707,36 +678,6 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
       ativos: resultado.ocupados,
     });
     return;
-  }
-  if (morteCriacao) {
-    // Nascimento com HP ≤ 0 (config patológica): mesma notícia de
-    // sistema + auditoria do caminho de HP — fora de tx porque a
-    // criação em si não é transacional.
-    const { titulo, corpo } = noticiaMorteTexto(body.data.name, morteCriacao.causa ?? null);
-    const pubId = crypto.randomUUID();
-    await db.insert(internetPublicacoes).values({
-      id: pubId, campaignId: req.params.campaignId, tipo: "noticia",
-      titulo, corpo, formato: "texto", status: "publicado",
-      visibilidade: "campanha", autorModo: "identificado",
-      autorContaId: null, origem: "sistema",
-      fonteRef: `morte:${id}`, personagemId: id,
-      publicadoEm: agora, createdAt: agora, updatedAt: agora,
-    });
-    await db.insert(auditLogs).values({
-      id: crypto.randomUUID(), actorId: req.usuario!.id,
-      campaignId: req.params.campaignId, guildId: null,
-      action: "personagem_morreu",
-      detail: { characterId: id, publicacaoId: pubId, morteEm: morteCriacao.em, origem: "criacao" },
-      createdAt: agora,
-    });
-    // Ocorrência canônica dos contadores de mortes (v1.1.4): mesma
-    // chave de dedup do epoch — nascimento morto não tem algoz.
-    db.transaction((tx) => registrarOcorrenciaMorteNaTx(tx, {
-      campaignId: req.params.campaignId,
-      vitima: { id, templateVersionId: versionId, data: dadosCriacao },
-      morteEm: morteCriacao.em,
-      causa: morteCriacao.causa ?? null,
-    }));
   }
   await audit(req, "personagem.criado", { characterId: id, name: body.data.name, isNpc });
   emitirCampanha(req.params.campaignId, "personagens:atualizados", { characterId: id });
@@ -1239,26 +1180,10 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
     if (!regrasTx || impressaoDigitalRegras(regrasTx) !== regrasFp) return "conflito" as const;
     let dadosFinaisTx = dadosFinais;
     if (hpInicialZeradoEm) {
-      // Init de __hp com máximo ≤ 0 ⇒ morte na primeira gravação:
-      // epoch + notícia de sistema na mesma tx (cobre TODOS os
-      // escritores de __hp — aqui o init legado).
-      const m = avaliarMorte(dadosFinaisTx, {
-        hpAtual: lerHp(dadosFinaisTx)?.atual ?? null,
-        em: hpInicialZeradoEm,
+      dadosFinaisTx = avaliarMortePersonagemNaTx(tx, atual, dadosFinaisTx, {
+        agora: new Date(hpInicialZeradoEm), actorId: req.usuario!.id,
         causa: "HP inicial zerado pela configuração",
-      });
-      if (m.morteNova) {
-        dadosFinaisTx = m.dados;
-        registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, m.morteNova, req.usuario?.id ?? null);
-        // Contadores de mortes (v1.1.4): ocorrência canônica na mesma
-        // tx do epoch — init de HP ≤ 0 também é morte confirmada.
-        registrarOcorrenciaMorteNaTx(tx, {
-          campaignId: p.campaignId,
-          vitima: { id: p.id, templateVersionId: atual.templateVersionId, data: dadosFinaisTx },
-          morteEm: m.morteNova.em,
-          causa: m.morteNova.causa ?? null,
-        });
-      }
+      }).dados;
     }
     tx.update(characters)
       .set({
@@ -1377,10 +1302,16 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
   const autorNome = await nomeUsuario(req.usuario!.id);
   let resposta: { hp: unknown; deltaHp: number; vitalidade?: unknown; ferimento?: { de: number; para: number } } | null = null;
   let erroHp: string | null = null;
+  let bloqueioVampiro: string | null = null;
+  let alterados: string[] = [];
   let sumiu = false;
   await db.transaction((tx) => {
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
-    if (!atual) { sumiu = true; return; }
+    if (!atual || atual.campaignId !== p.campaignId) { sumiu = true; return; }
+    if (lerVampiro(atual.data).definitiva || delta > 0) {
+      bloqueioVampiro = bloqueioRecuperacaoVampiroNaTx(tx, atual);
+      if (bloqueioVampiro) return;
+    }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
     const maxTx = hpMaximo(cfg, estrutura, dadosTx);
     if (maxTx === null) { erroHp = "maximo"; return; }
@@ -1441,32 +1372,18 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
         }
       }
     }
-    // Morte (Internet pública v2.6 + DP-8/DP-9, #365): avaliador único
-    // sobre o HP resultante — cobre este caminho de escrita de __hp.
-    // Toda epoch nova ⇒ notícia automática de sistema NA MESMA TX
-    // (imutável, origem='sistema', visibilidade='campanha').
-    const morte = avaliarMorte(novosDados, {
-      hpAtual: lerHp(novosDados)?.atual ?? null,
-      em: agora.toISOString(),
-      causa: motivo?.trim() || null,
+    const morte = avaliarMortePersonagemNaTx(tx, atual, novosDados, {
+      agora, actorId: req.usuario!.id, causa: motivo?.trim() || null,
+      atribuidos: atribuidos.filter((a) => tx.select({ id: characters.id }).from(characters)
+        .where(and(eq(characters.id, a.characterId), eq(characters.campaignId, atual.campaignId))).get()),
     });
-    if (morte.morteNova) {
-      novosDados = morte.dados;
-      registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, morte.morteNova, req.usuario?.id ?? null);
-      // Contadores de mortes (v1.1.4): ocorrência canônica + vínculos
-      // declarados pelo mestre — mesma tx do epoch e da notícia.
-      registrarOcorrenciaMorteNaTx(tx, {
-        campaignId: p.campaignId,
-        vitima: { id: p.id, templateVersionId: atual.templateVersionId, data: novosDados },
-        morteEm: morte.morteNova.em,
-        causa: morte.morteNova.causa ?? null,
-        atribuidos,
-      });
-    }
+    novosDados = morte.dados;
+    alterados = morte.alterados;
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
   });
   if (sumiu) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
+  if (bloqueioVampiro) { res.status(409).json({ erro: bloqueioVampiro }); return; }
   if (erroHp === "maximo") {
     res.status(400).json({ erro: "Não foi possível calcular o HP máximo (verifique o atributo configurado)" });
     return;
@@ -1474,7 +1391,43 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
   if (erroHp) { res.status(400).json({ erro: erroHp }); return; }
   await audit(req, "personagem.hp", { characterId: p.id, acao, delta: resposta!.deltaHp, ferimento: resposta!.ferimento ?? null });
   emitirCampanha(p.campaignId, "personagens:atualizados", { characterId: p.id });
+  for (const id of alterados) if (id !== p.id) emitirCampanha(p.campaignId, "personagens:atualizados", { characterId: id });
   res.json({ ok: true, hp: resposta!.hp, vitalidade: resposta!.vitalidade, ferimento: resposta!.ferimento });
+});
+
+const idVampiro = z.string().trim().min(1).max(80);
+const cicloVampiroSchema = z.discriminatedUnion("acao", [
+  z.strictObject({ acao: z.literal("linhagem"), progenitorId: idVampiro.nullable() }),
+  z.strictObject({ acao: z.literal("vincular-caixao"), itemId: idVampiro }),
+  z.strictObject({ acao: z.literal("destruir-caixao"), itemId: idVampiro }),
+  z.strictObject({ acao: z.literal("retorno-noturno"), quedaEm: z.iso.datetime(), hp: z.number().positive() }),
+]);
+
+personagensRouter.post("/:characterId/vampiro", requireLeasePersonagem(), async (req, res) => {
+  const acesso = await carregarPersonagemComAcesso(req);
+  if ("erro" in acesso) {
+    res.status(acesso.erro ?? 500).json({ erro: "Personagem indisponível" });
+    return;
+  }
+  if (!acesso.ehMestre) { res.status(403).json({ erro: "A ação exige permissão de mestre" }); return; }
+  const body = cicloVampiroSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
+  const p = acesso.personagem;
+  const r = db.transaction((tx) => {
+    if (membroAutorizadoTx(tx, acesso.membership.id, req.usuario!.id, p.campaignId)?.role !== "mestre") {
+      return { erro: "sem_permissao" } as const;
+    }
+    return cicloVampiroNaTx(tx, p.campaignId, p.id, body.data, { agora: new Date(), actorId: req.usuario!.id });
+  });
+  if ("erro" in r) {
+    res.status(r.erro === "sem_permissao" ? 403 : r.erro === "personagem_inexistente" ? 404 : 409).json(r);
+    return;
+  }
+  for (const id of r.alterados) emitirCampanha(p.campaignId, "personagens:atualizados", { characterId: id });
+  if (r.alterados.length && body.data.acao === "destruir-caixao") {
+    emitirCampanha(p.campaignId, "patrimonio:atualizado", { characterId: p.id });
+  }
+  res.json({ ok: true, vampiro: r.estado });
 });
 
 const ressuscitarSchema = z.object({
@@ -1505,10 +1458,12 @@ personagensRouter.post("/:characterId/ressuscitar", requireLeasePersonagem(), as
   }
   const agora = new Date();
   let semMorte = false;
+  let definitiva = false;
   await db.transaction((tx) => {
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { semMorte = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
+    if (lerVampiro(dadosTx).definitiva) { definitiva = true; return; }
     const r = reverterMorte(dadosTx, agora.toISOString());
     if (!r.revertida) { semMorte = true; return; }
     tx.update(characters).set({ data: r.dados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
@@ -1523,6 +1478,7 @@ personagensRouter.post("/:characterId/ressuscitar", requireLeasePersonagem(), as
       createdAt: agora,
     }).run();
   });
+  if (definitiva) { res.status(409).json({ erro: "morte_vampirica_definitiva" }); return; }
   if (semMorte) { res.status(409).json({ erro: "sem_morte_vigente" }); return; }
   // Auditoria única e atômica: gravada dentro da tx acima
   // (action 'personagem_ressuscitado', com motivo) — sem audit() pós-tx
@@ -1737,7 +1693,7 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   }
   const { personagem: p } = acesso;
 
-  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada";
+  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada" | "historico_vampirico";
   const resultado = db.transaction((tx): Resultado => {
     // Revalida TUDO com dados frescos dentro da transação — personagem,
     // vínculo do requisitante (papel atual) e propriedade (status e dono
@@ -1755,6 +1711,7 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
         return "sem_permissao";
       }
     }
+    if (Object.keys(lerVampiro(atual.data)).length) return "historico_vampirico";
     const temTeste = tx.select({ id: tests.id }).from(tests).where(eq(tests.characterId, p.id)).limit(1).all().length > 0;
     if (temTeste) return "historico_testes";
     const temTxPropria = tx.select({ id: moneyTransactions.id }).from(moneyTransactions).where(eq(moneyTransactions.characterId, p.id)).limit(1).all().length > 0;
@@ -1780,6 +1737,10 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   if (resultado === "ausente") { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
   if (resultado === "sem_permissao") {
     res.status(403).json({ erro: "Sem permissão para excluir este personagem" });
+    return;
+  }
+  if (resultado === "historico_vampirico") {
+    res.status(409).json({ erro: "Arquive o personagem para preservar o histórico vampírico", codigo: resultado });
     return;
   }
   if (resultado === "historico_testes") {
