@@ -349,13 +349,13 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
 
   await page.getByRole("button", { name: "Novo marcador" }).click();
   const formulario = page.locator(".editor-marcador-form");
-  await formulario.getByLabel("Tipo", { exact: true }).selectOption("evidencia");
+  await formulario.getByLabel("Tipo").selectOption("evidencia");
   await formulario.getByLabel("Título", { exact: true }).fill(titulo);
   await formulario.getByLabel("Descrição", { exact: true }).fill("Fragmento encontrado junto à entrada.");
-  await formulario.getByLabel("Lugar associado", { exact: true }).selectOption(lugarId);
+  await formulario.getByLabel("Lugar associado").selectOption(lugarId);
   await formulario.getByLabel("X", { exact: true }).fill("0.42");
   await formulario.getByLabel("Y", { exact: true }).fill("0.38");
-  await formulario.getByLabel("Visibilidade", { exact: true }).selectOption("publica");
+  await formulario.getByLabel("Visibilidade").selectOption("publica");
   await formulario.getByRole("button", { name: "Salvar marcador" }).click();
 
   const item = page.locator(".editor-marcador-item").filter({ hasText: titulo });
