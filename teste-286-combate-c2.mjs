@@ -330,32 +330,33 @@ try {
   t("E-2 jogador na própria vez -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
 
   sec("C4 — declaração de cena do Mestre e replay");
+  const alvoHumC4 = novoChar("Alvo C4", { for: 5 });
   const encC4 = await criaEncontro([
     { tipo: "jogador", membershipId: jogadores.j1.membershipId },
     { tipo: "npc", characterId: atirador },
-    { tipo: "npc", characterId: alvoHum },
+    { tipo: "npc", characterId: alvoHumC4 },
   ], "Cobertura declarada");
   const rotaC4 = `/encontros/${encC4.id}/ataque`;
   await definirVez(encC4.id, jogadores.j1.membershipId);
   const declaracao = { linhaDeVisao: false, cobertura: "total", motivo: "Motivo privado da cena" };
   r = await R("POST", rotaC4, { cookie: J1, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, cena: declaracao,
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, cena: declaracao,
   } });
   t("C4-1 jogador não declara a cena", r.status === 403 && r.json?.erro === "cena_exclusiva_do_mestre");
 
   await definirVez(encC4.id, `npc:${atirador}`);
   const ataqueBloqueado = {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo },
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo },
     cena: declaracao, requestId: "c4-declaracao-cena-1",
   };
   const lerMunicaoC4 = () => q1("select sum(quantity) as total from inventory_entries where character_id=? and json_extract(data, '$.combate.municaoTipo')='9mm'", atirador)?.total;
   const muniAntesC4 = lerMunicaoC4();
-  const hpAntesC4 = hpDe(alvoHum);
+  const hpAntesC4 = hpDe(alvoHumC4);
   r = await R("POST", rotaC4, { cookie: M, body: ataqueBloqueado });
   t("C4-2 sem linha de visão: nenhum teste, dano ou disparo",
     r.status === 201 && r.json?.resolucao?.resultado?.motivo === "sem_linha_de_visao"
       && r.json?.resolucao?.resultado?.testes?.length === 0
-      && hpDe(alvoHum) === hpAntesC4 && lerMunicaoC4() === muniAntesC4);
+      && hpDe(alvoHumC4) === hpAntesC4 && lerMunicaoC4() === muniAntesC4);
   const auditC4 = JSON.parse(q1(
     "select detail from audit_logs where action='combate.ataque' and json_extract(detail, '$.requestId')=?",
     ataqueBloqueado.requestId)?.detail ?? "{}");
@@ -368,7 +369,7 @@ try {
   const leituraC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: J1 });
   await definirVez(encC4.id, jogadores.j1.membershipId);
   const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
   } });
   const movimentoJogadorC4 = await R("POST", `/encontros/${encC4.id}/movimento`, { cookie: J1, body: {} });
   t("C4-5 jogador não recebe dados privados na leitura ou nas ações",
