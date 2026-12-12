@@ -179,8 +179,10 @@ export function lerNoticiasPublicasNpcNaTx(
         ? { ordenadoEmMs: maisAntigaDaJanela.atualizadoEm.getTime(), id: maisAntigaDaJanela.id, ordem: "updated_at_v1" as const }
         : null);
       cursor = ancora ? { ...ancora, modo: "historico" } : null;
-    } else if (concluiuJanela && candidatas.length < NPC_INTERNET_CANDIDATAS_MAX && !cursorAnterior) {
-      cursor = null;
+    } else if (concluiuJanela && candidatas.length < NPC_INTERNET_CANDIDATAS_MAX) {
+      // A janela recente terminou. Se havia uma âncora histórica preservada,
+      // retoma a varredura; sem âncora, não há histórico pendente.
+      cursor = cursorValido ? { ...cursorValido, modo: "historico" } : null;
     } else if (!concluiuJanela && cursorValido) {
       cursor = { ...cursorValido, modo: "recentes" };
     }
