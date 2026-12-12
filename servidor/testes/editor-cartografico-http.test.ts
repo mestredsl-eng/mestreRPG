@@ -354,11 +354,26 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(textoB.includes("sigiloso"), false);
     assert.equal((await mapa("observador-b", "&visao=mestre")).status, 403);
 
-    const pag = await (await req("GET", `${admin}?limiteMarcadores=1`)).json();
-    assert.equal(pag.marcadores.length, 1);
-    const pag2 = await (await req("GET", `${admin}?limiteMarcadores=1&cursorMarcadores=${pag.proximoCursorMarcadores}`)).json();
-    assert.notEqual(pag2.marcadores[0].id, pag.marcadores[0].id);
-    assert.equal(pag2.proximoCursorMarcadores, null);
+    const idsEsperados = [idPublico, idPista, idHistorico];
+    const idsPaginados: string[] = [];
+    const consulta = new URLSearchParams({ limiteMarcadores: "1" });
+    for (let i = 0; i < idsEsperados.length; i++) {
+      const resposta = await req("GET", `${admin}?${consulta}`);
+      assert.equal(resposta.status, 200);
+      const pagina = await resposta.json() as {
+        marcadores: Array<{ id: string }>;
+        proximoCursorMarcadores: string | null;
+      };
+      assert.equal(pagina.marcadores.length, 1);
+      idsPaginados.push(pagina.marcadores[0].id);
+      if (i < idsEsperados.length - 1) {
+        assert.ok(pagina.proximoCursorMarcadores);
+        consulta.set("cursorMarcadores", pagina.proximoCursorMarcadores);
+      } else {
+        assert.equal(pagina.proximoCursorMarcadores, null);
+      }
+    }
+    assert.deepEqual(idsPaginados.sort(), idsEsperados.sort());
 
     const oculta = await req("PATCH", `${admin}/${idPista}`, { posX: 0.75, arquivado: true });
     assert.equal(oculta.status, 200);
