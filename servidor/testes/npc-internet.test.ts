@@ -118,42 +118,42 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     assert.ok(segundaLeitura.examinadas <= 50);
     assert.deepEqual(novasMemorias().map((m) => m.fonteId).sort(), ["nova-a", "nova-b", "nova-c"]);
 
-    // Regressão CodeRabbit: se as 50 notícias mais recentes já são conhecidas,
-    // a 51ª, ainda desconhecida, precisa ser alcançada por paginação histórica.
+    // Regressão CodeRabbit: 50 notícias recentes e 120 históricas já
+    // conhecidas não podem ocultar uma notícia ainda desconhecida depois delas.
     const janelaConhecida = Array.from({ length: 50 }, (_, indice) =>
       noticia(`janela-${String(indice).padStart(2, "0")}`, indice + 1));
+    const historicoConhecido = Array.from({ length: 120 }, (_, indice) =>
+      noticia(`historico-${String(indice).padStart(3, "0")}`, 51 + indice));
+    const antigaDesconhecida = noticia("antiga-desconhecida", 171);
     db.insert(schema.internetPublicacoes).values([
-      ...janelaConhecida,
-      noticia("antiga-desconhecida", 51),
+      ...janelaConhecida, ...historicoConhecido, antigaDesconhecida,
     ]).run();
-    db.insert(schema.npcMemoria).values(janelaConhecida.map((n) => ({
+    db.insert(schema.npcMemoria).values([
+      ...janelaConhecida, ...historicoConhecido,
+    ].map((n) => ({
       id: `memoria-${n.id}`, campaignId, characterId, fonteTipo: "internet_publicacao",
       fonteId: n.id, canal: "informado", adquiridoEm: agora, createdAt: agora,
     }))).run();
+
     const janelaLida = ler(null);
     assert.equal(janelaLida.lidas, 0);
     assert.equal(janelaLida.examinadas, 50);
     assert.equal(janelaLida.cursor?.modo, "historico");
-    const historicoLido = ler(janelaLida.cursor);
-    assert.equal(historicoLido.lidas, 1);
-    assert.ok(historicoLido.examinadas <= 50);
-    assert.ok(novasMemorias().some((m) => m.fonteId === "antiga-desconhecida"));
 
-    // Histórico grande permanece em páginas limitadas, com a fronteira
-    // persistida para a próxima execução.
-    const loteConhecido = Array.from({ length: 120 }, (_, indice) => noticia(
-      `historico-${String(indice).padStart(3, "0")}`, 0.5 + (indice * 4.5 / 119),
-    ));
-    db.insert(schema.internetPublicacoes).values(loteConhecido).run();
-    db.insert(schema.npcMemoria).values(loteConhecido.map((n) => ({
-      id: `memoria-${n.id}`, campaignId, characterId, fonteTipo: "internet_publicacao",
-      fonteId: n.id, canal: "informado", adquiridoEm: agora, createdAt: agora,
-    }))).run();
-    const varreduraLimitada = ler(historicoLido.cursor);
-    assert.equal(varreduraLimitada.lidas, 0);
-    assert.ok(varreduraLimitada.examinadas <= 50);
-    const paginaSeguinte = ler(varreduraLimitada.cursor);
-    assert.ok(paginaSeguinte.examinadas <= 50);
+    const historicoPrimeiraPagina = ler(janelaLida.cursor);
+    assert.equal(historicoPrimeiraPagina.lidas, 0);
+    assert.equal(historicoPrimeiraPagina.examinadas, 50);
+    assert.equal(historicoPrimeiraPagina.cursor?.modo, "historico");
+
+    const historicoSegundaPagina = ler(historicoPrimeiraPagina.cursor);
+    assert.equal(historicoSegundaPagina.lidas, 0);
+    assert.equal(historicoSegundaPagina.examinadas, 50);
+    assert.equal(historicoSegundaPagina.cursor?.modo, "historico");
+
+    const historicoTerceiraPagina = ler(historicoSegundaPagina.cursor);
+    assert.equal(historicoTerceiraPagina.lidas, 1);
+    assert.ok(historicoTerceiraPagina.examinadas <= 50);
+    assert.ok(novasMemorias().some((m) => m.fonteId === "antiga-desconhecida"));
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
