@@ -332,3 +332,65 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
     return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
+
+
+test("editor cartográfico permite criar, editar e arquivar pistas com visibilidade controlada", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const nomeLugar = `Lugar da pista ${sufixo}`;
+  const titulo = `Evidência encontrada ${sufixo}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await expect(page.getByRole("heading", { name: "Pistas, evidências e ocorrências" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Novo marcador" }).click();
+  const formulario = page.locator(".editor-marcador-form");
+  await formulario.getByLabel("Tipo", { exact: true }).selectOption("evidencia");
+  await formulario.getByLabel("Título", { exact: true }).fill(titulo);
+  await formulario.getByLabel("Descrição", { exact: true }).fill("Fragmento encontrado junto à entrada.");
+  await formulario.getByLabel("Lugar associado", { exact: true }).selectOption(lugarId);
+  await formulario.getByLabel("X", { exact: true }).fill("0.42");
+  await formulario.getByLabel("Y", { exact: true }).fill("0.38");
+  await formulario.getByLabel("Visibilidade", { exact: true }).selectOption("publica");
+  await formulario.getByRole("button", { name: "Salvar marcador" }).click();
+
+  const item = page.locator(".editor-marcador-item").filter({ hasText: titulo });
+  await expect(item).toBeVisible();
+  await expect(page.getByRole("button", { name: `Editar Evidência: ${titulo}` })).toBeVisible();
+  const respostaInicial = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  expect(respostaInicial.ok()).toBe(true);
+  const listaInicial = await respostaInicial.json();
+  const marcador = listaInicial.marcadores.find((registro: any) => registro.titulo === titulo);
+  expect(marcador).toMatchObject({
+    tipo: "evidencia", placeId: lugarId, posX: 0.42, posY: 0.38, visibilidade: "publica", arquivado: false,
+  });
+
+  await page.getByRole("button", { name: `Editar Evidência: ${titulo}` }).click();
+  const edicao = page.locator(".editor-marcador-form");
+  await edicao.getByLabel("Descrição", { exact: true }).fill("Fragmento catalogado e fotografado.");
+  await edicao.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(item).toContainText("Evidência");
+  const respostaEditada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEditada = await respostaEditada.json();
+  expect(listaEditada.marcadores.find((registro: any) => registro.id === marcador.id)?.descricao)
+    .toBe("Fragmento catalogado e fotografado.");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await item.getByRole("button", { name: "Arquivar" }).click();
+  await expect(item).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Mostrar arquivados" }).check();
+  await expect(item).toBeVisible();
+  const respostaArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaArquivada = await respostaArquivada.json();
+  expect(listaArquivada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(true);
+
+  await item.getByRole("button", { name: "Restaurar" }).click();
+  await expect(item).toBeVisible();
+  const respostaRestaurada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaRestaurada = await respostaRestaurada.json();
+  expect(listaRestaurada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(false);
+});
