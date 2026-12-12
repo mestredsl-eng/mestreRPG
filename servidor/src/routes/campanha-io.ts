@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote, inserirWorldRoutesPacote, validarWorldRoutesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -96,7 +96,10 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
-  return colecoesCoerentes && lugaresCoerentes;
+  // Rotas são opcionais em pacotes antigos; quando presentes, endpoints e
+  // mapas precisam pertencer às coleções importadas da mesma campanha.
+  const rotasCoerentes = validarWorldRoutesPacote(estado.worldRoutes, cid, estado.worldPlaces, estado.files) === null;
+  return colecoesCoerentes && lugaresCoerentes && rotasCoerentes;
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
@@ -287,6 +290,7 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         campanhaIdOrigem: pacote.campanhaId,
       });
       inserirWorldPlacesPacote(tx, cid, estado.worldPlaces);
+      inserirWorldRoutesPacote(tx, cid, estado.worldRoutes, estado.worldPlaces, estado.files);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
         tx.insert(memberships).values({

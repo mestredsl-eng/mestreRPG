@@ -5,7 +5,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import { config } from "../config.js";
-import { files, folders, memberships, users, notes, noteAttachments, sessions } from "../db/schema.js";
+import { files, folders, memberships, users, notes, noteAttachments, sessions, worldRoutes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, permissoesDe } from "../lib/permissoes.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -467,6 +467,15 @@ arquivosRouter.delete("/:fileId", requirePapel("mestre", "jogador", "espectador"
   const ehMestre = req.membership!.role === "mestre";
   const ehDono = f.uploadedBy === req.usuario!.id;
   if (!ehMestre && !ehDono) { res.status(403).json({ erro: "Sem permissão" }); return; }
+  const rotaReferenciada = await db.select({ id: worldRoutes.id }).from(worldRoutes)
+    .where(and(eq(worldRoutes.campaignId, cid), eq(worldRoutes.mapaFileId, f.id))).limit(1).get();
+  if (rotaReferenciada) {
+    res.status(409).json({
+      erro: "arquivo_referenciado_em_caminho",
+      mensagem: "Este mapa está vinculado a um ou mais caminhos. Remova a referência antes de excluir o arquivo.",
+    });
+    return;
+  }
   if (f.storageName) {
     const origem = caminhoFisico(cid, f.storageName);
     const destino = caminhoLixeira(cid, f.storageName);
