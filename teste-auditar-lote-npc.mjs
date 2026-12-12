@@ -9,6 +9,20 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 
+test("auditoria sinaliza NPC removido entre seleção e leitura de vínculos", async () => {
+  const { resolverVinculosDoLote } = await import("./auditar-lote-npc-vinculos.mjs");
+  const vinculos = new Map([["npc-presente", { moradia: { id: "casa-1" }, empregos: [] }]]);
+
+  assert.deepEqual(resolverVinculosDoLote(vinculos, "npc-presente"), {
+    estado: "encontrado",
+    vinculos: { moradia: { id: "casa-1" }, empregos: [] },
+  });
+  assert.deepEqual(resolverVinculosDoLote(vinculos, "npc-removido"), {
+    estado: "excluido_durante_auditoria",
+    vinculos: null,
+  });
+});
+
 test("auditoria de vínculos do lote distingue dados válidos de referências entre campanhas", () => {
   const pasta = mkdtempSync(join(tmpdir(), "mestre-auditoria-vinculos-"));
   const caminhoBanco = join(pasta, "teste.db");

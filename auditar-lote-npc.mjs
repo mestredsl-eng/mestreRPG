@@ -5,6 +5,7 @@
 // O banco é aberto read-only e query_only=ON. Este script NUNCA corrige fichas.
 
 import Database from "better-sqlite3";
+import { resolverVinculosDoLote } from "./auditar-lote-npc-vinculos.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
@@ -240,12 +241,28 @@ try {
       achadosPoder: 0,
       estruturaAusente: 0,
       naturezaAusenteOuDesconhecida: 0,
-      ...(vinculos ? { achadosMoradia: 0, achadosEmprego: 0 } : {}),
+      ...(vinculos ? {
+        achadosMoradia: 0,
+        achadosEmprego: 0,
+        npcsExcluidosDuranteAuditoria: 0,
+      } : {}),
     };
 
     for (const row of rows) {
       const achados = [];
-      const dadosVinculos = vinculos ? examinarVinculos(vinculos.get(row.id), achados) : null;
+      const leituraVinculos = vinculos ? resolverVinculosDoLote(vinculos, row.id) : null;
+      const dadosVinculos = !leituraVinculos
+        ? null
+        : leituraVinculos.estado === "encontrado"
+          ? examinarVinculos(leituraVinculos.vinculos, achados)
+          : {
+              estado: "npc_excluido_durante_auditoria",
+              imovelId: null,
+              empregosAtivos: [],
+            };
+      if (leituraVinculos?.estado === "excluido_durante_auditoria") {
+        contagem.npcsExcluidosDuranteAuditoria++;
+      }
       let dados = {};
       let estrutura = null;
       try { dados = row.data ? JSON.parse(row.data) : {}; }
