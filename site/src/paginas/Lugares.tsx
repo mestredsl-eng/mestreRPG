@@ -406,7 +406,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     if (arquivar && !window.confirm(`Arquivar “${marcador.titulo}”? O histórico e as descobertas serão preservados.`)) return;
     setSalvandoMarcadorNarrativo(true);
     try {
-      await api.atualizarMarcadorMapa(campaignId, marcador.id, { arquivado: arquivar });
+      await api.atualizarMarcadorMapa(campaignId, marcador.id, {
+        arquivado: arquivar,
+        expectedUpdatedAt: marcador.updatedAt,
+      });
       await carregarMarcadoresNarrativos();
       setEditorStatus({ tipo: "ok", mensagem: arquivar ? "Marcador arquivado." : "Marcador restaurado." });
     } catch (e) {
