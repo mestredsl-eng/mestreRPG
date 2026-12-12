@@ -288,6 +288,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     await db.insert(schema.characters).values([
       { id: "observador-a", campaignId, membershipId: "mem-http-jogador", name: "A", status: "aprovada", createdAt: agora, updatedAt: agora },
       { id: "observador-b", campaignId, membershipId: "mem-http-jogador", name: "B", status: "aprovada", createdAt: agora, updatedAt: agora },
+      { id: "observador-excluido", campaignId, membershipId: "mem-http-jogador", name: "Excluído", status: "aprovada", createdAt: agora, updatedAt: agora },
       { id: "observador-fora", campaignId: outroCid, membershipId: "outro-mem", name: "Fora", status: "aprovada", createdAt: agora, updatedAt: agora },
     ]);
     const admin = `/api/campaigns/${campaignId}/mapa/marcadores`;
@@ -309,6 +310,32 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const idPista = (await rPista.json()).id;
     assert.equal((await req("PATCH", `/api/campaigns/${outroCid}/mapa/marcadores/${idPista}`, publica)).status, 404);
     assert.equal((await req("PATCH", `${admin}/${idPista}`, { visibilidade: "publica" }, jogador)).status, 403);
+
+    // Descoberta é um vínculo histórico: excluir o personagem não deve
+    // impedir adicionar outro descobridor, nem permitir novas referências inválidas.
+    const rHistorico = await req("POST", admin, {
+      tipo: "pista", titulo: "Pista histórica", visibilidade: "mestre",
+      descobertoPor: ["observador-excluido"],
+    });
+    assert.equal(rHistorico.status, 201);
+    const idHistorico = (await rHistorico.json()).id;
+    const { eq } = await import("drizzle-orm");
+    await db.delete(schema.characters).where(eq(schema.characters.id, "observador-excluido"));
+    const acrescentarDescobridor = await req("PATCH", `${admin}/${idHistorico}`, {
+      descobertoPor: ["observador-excluido", "observador-b"],
+    });
+    assert.equal(acrescentarDescobridor.status, 200, await acrescentarDescobridor.text());
+    const historicoSalvo = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idHistorico)).get();
+    assert.ok(historicoSalvo);
+    assert.deepEqual([...historicoSalvo.descobertoPor].sort(), ["observador-b", "observador-excluido"]);
+    const concessaoInvalida = await req("PATCH", `${admin}/${idHistorico}`, {
+      descobertoPor: ["observador-excluido", "observador-b", "personagem-inexistente"],
+    });
+    assert.equal(concessaoInvalida.status, 400);
+    const aposConcessaoInvalida = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idHistorico)).get();
+    assert.deepEqual([...aposConcessaoInvalida!.descobertoPor].sort(), ["observador-b", "observador-excluido"]);
 
     const mapa = (personagem: string, query = "") =>
       req("GET", `/api/campaigns/${campaignId}/mapa?personagem=${personagem}${query}`, undefined, jogador);
