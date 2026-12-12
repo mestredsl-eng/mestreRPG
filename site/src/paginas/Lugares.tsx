@@ -147,17 +147,24 @@ export default function Lugares({ campaignId, souMestre }: Props) {
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  const geracaoMarcadoresNarrativos = useRef(0);
   const carregarMarcadoresNarrativos = useCallback(async (cursor?: string, acumular = false) => {
+    const geracao = ++geracaoMarcadoresNarrativos.current;
     setCarregandoMarcadoresNarrativos(true);
     setErroMarcadoresNarrativos(null);
     try {
       const pagina = await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+      // Uma recarga mais recente (por exemplo, após salvar ou restaurar)
+      // invalida respostas lentas que poderiam sobrescrever a lista atual.
+      if (geracao !== geracaoMarcadoresNarrativos.current) return;
       setMarcadoresNarrativos((anteriores) => acumular ? [...anteriores, ...pagina.marcadores] : pagina.marcadores);
       setCursorMarcadoresNarrativos(pagina.proximoCursorMarcadores);
     } catch (e) {
-      setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível carregar as pistas do mapa.");
+      if (geracao === geracaoMarcadoresNarrativos.current) {
+        setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível carregar as pistas do mapa.");
+      }
     } finally {
-      setCarregandoMarcadoresNarrativos(false);
+      if (geracao === geracaoMarcadoresNarrativos.current) setCarregandoMarcadoresNarrativos(false);
     }
   }, [campaignId]);
 
@@ -169,11 +176,11 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       try {
         const acumulados: PersonagemResumo[] = [];
         let cursor: string | undefined;
-        for (let pagina = 0; pagina < 10; pagina++) {
+        while (ativo) {
           const resposta = await api.listarPersonagens(campaignId, false, { limite: 100, cursor });
           if (!ativo) return;
           acumulados.push(...resposta.personagens);
-          if (!resposta.nextCursor) break;
+          if (!resposta.nextCursor || resposta.nextCursor === cursor) break;
           cursor = resposta.nextCursor;
         }
         if (ativo) setPersonagensMarcadores(acumulados.filter((personagem) => personagem.status !== "arquivado"));
@@ -345,8 +352,6 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       posY: y,
       visibilidade: formMarcador.visibilidade,
       descobertoPor: formMarcador.descobertoPor,
-      // Editar um marcador arquivado não equivale a restaurá-lo.
-      arquivado: formMarcador.alvo?.arquivado ?? false,
     };
     if (!dados.titulo) {
       setErroFormMarcador("Informe um título para o marcador.");
@@ -356,7 +361,25 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setErroFormMarcador(null);
     try {
       if (formMarcador.alvo) {
-        await api.atualizarMarcadorMapa(campaignId, formMarcador.alvo.id, dados);
+        const original = formMarcador.alvo;
+        const patch: Partial<MarcadorMapaInput> = {};
+        // PATCH contém somente campos efetivamente alterados no formulário.
+        // Isso preserva arquivamento, permissões e vínculos que possam ter
+        // mudado em outra aba ou durante uma restauração da campanha.
+        if (dados.tipo !== original.tipo) patch.tipo = dados.tipo;
+        if (dados.titulo !== original.titulo) patch.titulo = dados.titulo;
+        if (dados.descricao !== original.descricao) patch.descricao = dados.descricao;
+        if (dados.placeId !== original.placeId) patch.placeId = dados.placeId;
+        if (dados.deathOccurrenceId !== original.deathOccurrenceId) patch.deathOccurrenceId = dados.deathOccurrenceId;
+        if (dados.posX !== original.posX) patch.posX = dados.posX;
+        if (dados.posY !== original.posY) patch.posY = dados.posY;
+        if (dados.visibilidade !== original.visibilidade) patch.visibilidade = dados.visibilidade;
+        const descobridoresOriginais = [...original.descobertoPor].sort().join("\\0");
+        const descobridoresNovos = [...dados.descobertoPor ?? []].sort().join("\\0");
+        if (descobridoresNovos !== descobridoresOriginais) patch.descobertoPor = dados.descobertoPor;
+        if (Object.keys(patch).length) {
+          await api.atualizarMarcadorMapa(campaignId, original.id, patch);
+        }
         setEditorStatus({ tipo: "ok", mensagem: "Marcador atualizado." });
       } else {
         await api.criarMarcadorMapa(campaignId, dados);
@@ -589,7 +612,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           })}
           {marcadoresNarrativosNoMapa.filter((marcador) => {
             if (marcador.tipo === "cadaver" || marcador.tipo === "ocorrencia") return camadaOcorrenciasAtiva;
-            if (marcador.tipo === "objeto") return camadaObjetosAtiva;
+            if (marcador.tipo === "objeto" || marcador.tipo === "testemunha") return camadaObjetosAtiva;
             return camadaPistasAtiva;
           }).map((marcador) => (
             <div key={marcador.id} className={`marcador marcador-camada-narrativa marcador-camada-${marcador.tipo}`}
@@ -706,8 +729,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Associe o marcador ao lugar e clique no mapa para escolher a posição, ou informe coordenadas normalizadas de 0 a 1.</p>
               <div className="grade-2">
-                <label>X<input type="number" min="0" max="1" step="0.001" value={formMarcador.posX} onChange={(e) => setFormMarcador({ ...formMarcador, posX: e.target.value })} /></label>
-                <label>Y<input type="number" min="0" max="1" step="0.001" value={formMarcador.posY} onChange={(e) => setFormMarcador({ ...formMarcador, posY: e.target.value })} /></label>
+                <label>X<input type="number" min="0" max="1" step="any" value={formMarcador.posX} onChange={(e) => setFormMarcador({ ...formMarcador, posX: e.target.value })} /></label>
+                <label>Y<input type="number" min="0" max="1" step="any" value={formMarcador.posY} onChange={(e) => setFormMarcador({ ...formMarcador, posY: e.target.value })} /></label>
               </div>
             </fieldset>
             <label>Visibilidade
