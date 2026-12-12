@@ -232,7 +232,7 @@ try {
     necessidades,
     necessidades_mundo_ultimo: mundoInicial,
   });
-  const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }) });
+  const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: { ...dadosHumano({ fome: 95, hidratacao: 0, sanitario: 0 }), necessidades_colapso: true } });
   const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 75.5, sanitario: 0 }) });
   const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
   const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
@@ -327,7 +327,8 @@ try {
   const dadosSanitario = lerDados(npcSanitario), dadosSemRecurso = lerDados(npcSemRecurso);
   const dadosVampiro = lerDados(npcVampiro);
   t("J-3 NPC humano consome uma unidade de comida e reduz fome por NEC-F1",
-    dadosComer.__simulacao?.acao === "comer" && dadosComer.necessidades?.fome === 55
+    dadosComer.__simulacao?.acao === "comer" && dadosComer.necessidades?.fome === 65
+      && dadosComer.necessidades_colapso === false
       && !q1("select id from inventory_entries where id=?", itemComidaId),
     JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
