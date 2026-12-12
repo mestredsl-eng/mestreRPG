@@ -283,6 +283,24 @@ try {
 
   let pacoteExportado = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
   assert.equal(pacoteExportado.status, 200, JSON.stringify(pacoteExportado.json).slice(0, 500));
+
+  // Uma ficha não pode usar templateVersionId que exista apenas no banco
+  // local, fora do pacote importado. O restore não pode contornar o gate
+  // semântico por omitir a coleção de versões.
+  const pacoteSemVersaoReferenciada = structuredClone(pacoteExportado.json);
+  pacoteSemVersaoReferenciada.estado.sheetVersions = [];
+  const importacaoSemVersao = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteSemVersaoReferenciada, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoSemVersao.status, 422, JSON.stringify(importacaoSemVersao.json));
+  assert.equal(importacaoSemVersao.json.codigo, "template_versao_invalida");
+  assert.ok(importacaoSemVersao.json.personagens.some((p) =>
+    p.personagemId === vampiroLegadoId && p.campos.includes("templateVersionId")),
+    "pacote sem a versão referenciada deve identificar o personagem sem restaurar");
+  const vampiroAposPacoteSemVersao = JSON.parse(dbRead("select data from characters where id=?", vampiroLegadoId).data);
+  assert.equal(vampiroAposPacoteSemVersao.nat, "Vampiro", "pacote inválido não pode alterar a ficha atual");
+
   const restoreSemMudanca = await req(base, "POST", "/campaigns/importar", {
     cookie: cookieMestre,
     body: { pacote: pacoteExportado.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
