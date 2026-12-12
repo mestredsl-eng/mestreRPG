@@ -322,8 +322,19 @@ try {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" } } });
   t("E-1 jogador fora da vez -> 403", r.status === 403, `${r.status}`);
   await R("POST", `/encontros/${encE.id}/turno`, { cookie: M, body: { acao: "definir", indice: idxJ1 } });
+  const estadoE2 = await R("GET", `/encontros/${encE.id}`, { cookie: M });
+  const rodadaE2 = estadoE2.json?.encontro?.rodada;
+  const cenaE2Obsoleta = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
+    rodadaEsperada: rodadaE2 + 1,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena obsoleta" },
+    requestId: "scene-e2-stale",
+  } });
+  t("E-2a declaração com rodada desatualizada é rejeitada", cenaE2Obsoleta.status === 409
+    && cenaE2Obsoleta.json?.erro === "rodada_alterada");
   const cenaE2 = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
+    rodadaEsperada: rodadaE2,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena livre declarada pelo Mestre" },
     requestId: "scene-e2-1",
   } });
@@ -371,9 +382,25 @@ try {
       && revisaoC4.json.resolucao?.cena?.motivo === declaracao.motivo);
   const leituraC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: J1 });
   await definirVez(encC4.id, jogadores.j1.membershipId);
+  const estadoCenaJogadorC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: M });
+  const rodadaCenaJogadorC4 = estadoCenaJogadorC4.json?.encontro?.rodada;
+  const dadosLegadosForjados = JSON.parse(q1(
+    "select data from combat_encounters where id=?", encC4.id)?.data ?? "{}");
+  dadosLegadosForjados.cenasC4 = [{
+    ...declaracao, atacanteAtorId: jogadores.j1.membershipId,
+    alvoAtorId: `npc:${alvoHumC4}`, rodada: rodadaCenaJogadorC4,
+    atorId: cenario.adminId, origem: "mestre",
+  }];
+  exec("update combat_encounters set data=? where id=?", JSON.stringify(dadosLegadosForjados), encC4.id);
+  const ataqueComCenaForjada = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-forged-legacy-scene",
+  } });
+  t("C4-5a JSON legado forjado não autoriza ataque sem auditoria do Mestre",
+    ataqueComCenaForjada.status === 409 && ataqueComCenaForjada.json?.erro === "cena_nao_declarada");
   const declaracaoJogadorC4 = await R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId,
     alvoAtorId: `npc:${alvoHumC4}`,
+    rodadaEsperada: rodadaCenaJogadorC4,
     cena: declaracao,
     requestId: "c4-cena-jogador-1",
   } });

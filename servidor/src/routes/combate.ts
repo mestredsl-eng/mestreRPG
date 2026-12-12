@@ -10,7 +10,7 @@ import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
+  auditLogs, characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -20,6 +20,7 @@ import {
   hashRequest, resolverParticipantesNaTx, rolarOrdemIniciativa,
   type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
+import { atualizarCenasAtivas, atualizarLogRequestsCena } from "../lib/combate-cenas.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
@@ -87,6 +88,7 @@ const cenaAtaqueSchema = z.object({
 const declararCenaSchema = z.object({
   atacanteAtorId: z.string().trim().min(1).max(300),
   alvoAtorId: z.string().trim().min(1).max(300),
+  rodadaEsperada: z.number().int().min(1),
   cena: cenaAtaqueSchema,
   requestId: requestIdCampo,
 }).strict();
@@ -229,6 +231,62 @@ function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
   return Array.isArray(data.resolucoes) ? data.resolucoes as ResolucaoGravada[] : [];
 }
 
+function detalheAuditoriaComoObjeto(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+/** A autorização vem da trilha gravada atomicamente pelo endpoint do Mestre,
+ * nunca de cenasC4, que é JSON legado e pode ter sido enviado pelo criador. */
+function cenaAuditadaNaTx(
+  tx: Tx, campaignId: string, encounterId: string,
+  atacanteAtorId: string, alvoAtorId: string, rodada: number,
+): { cena: z.infer<typeof cenaAtaqueSchema>; atorId: string } | null {
+  const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
+    .from(auditLogs).where(and(
+      eq(auditLogs.campaignId, campaignId),
+      eq(auditLogs.action, "combate.cena_declarada"),
+    )).orderBy(desc(auditLogs.createdAt)).all();
+  for (const log of logs) {
+    if (!log.actorId) continue;
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    if (!detail
+      || detail.encontroId !== encounterId
+      || detail.rodada !== rodada
+      || detail.atacanteAtorId !== atacanteAtorId
+      || detail.alvoAtorId !== alvoAtorId) continue;
+    const cena = cenaAtaqueSchema.safeParse(detail.cena);
+    if (cena.success) return { cena: cena.data, atorId: log.actorId };
+  }
+  return null;
+}
+
+function auditoriaRequestCenaNaTx(
+  tx: Tx, campaignId: string, encounterId: string, actorId: string,
+  requestId: string, hash: string | null,
+): boolean {
+  const logs = tx.select({ detail: auditLogs.detail }).from(auditLogs).where(and(
+    eq(auditLogs.campaignId, campaignId),
+    eq(auditLogs.actorId, actorId),
+    eq(auditLogs.action, "combate.cena_declarada"),
+  )).orderBy(desc(auditLogs.createdAt)).all();
+  return logs.some((log) => {
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    return detail?.encontroId === encounterId
+      && detail.requestId === requestId
+      && detail.hash === hash;
+  });
+}
+
 /** Resposta de mutação não pode expor declaração espacial privada do Mestre. */
 function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
   if (ehMestre || !resolucao || typeof resolucao !== "object" || Array.isArray(resolucao)) {
@@ -324,7 +382,8 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
   const {
-    economia: _economia, resolucoes: _resolucoes, cenasC4: _cenasC4, ...data
+    economia: _economia, resolucoes: _resolucoes,
+    cenasC4: _cenasC4, cenasC4Requests: _cenasC4Requests, ...data
   } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
@@ -542,17 +601,23 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
       const alvo = participantes.find((p) => p.atorId === d.alvoAtorId);
       if (!atacante || !alvo) fail(422, "participante_invalido");
       if (d.atacanteAtorId === d.alvoAtorId) fail(422, "alvo_invalido");
+      // Replay só é confiável quando há uma auditoria persistida da mesma
+      // identidade/payload. JSON legado de encontro criado por jogador não
+      // pode fabricar uma repetição nem uma declaração de Mestre.
       const dados = (e.data ?? {}) as Record<string, unknown>;
-      const anteriores = Array.isArray(dados.cenasC4)
-        ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+      const pedidosAnteriores = Array.isArray(dados.cenasC4Requests)
+        ? dados.cenasC4Requests.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
         : [];
       if (d.requestId) {
-        const anterior = anteriores.find((x) => x.requestId === d.requestId);
-        if (anterior) {
-          if (hash && anterior.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
+        const anterior = pedidosAnteriores.find((x) => x.requestId === d.requestId);
+        if (anterior && auditoriaRequestCenaNaTx(
+          tx, campaignId, e.id, req.usuario!.id, d.requestId, hash,
+        )) {
+          if (anterior.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
           return { encontro: e, replay: true };
         }
       }
+      if (d.rodadaEsperada !== e.rodada) fail(409, "rodada_alterada");
       const agora = new Date();
       const declaracao = {
         ...d.cena,
@@ -565,14 +630,26 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         em: agora.toISOString(),
         origem: "mestre" as const,
       };
-      const cenasC4 = [...anteriores, declaracao].slice(-200);
+      const cenasAnteriores = Array.isArray(dados.cenasC4)
+        ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      const cenasC4 = atualizarCenasAtivas(cenasAnteriores, declaracao);
+      const cenasC4Requests = d.requestId
+        ? atualizarLogRequestsCena(pedidosAnteriores, {
+            requestId: d.requestId, hash, rodada: e.rodada,
+            atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
+            em: agora.toISOString(),
+          })
+        : pedidosAnteriores;
       const [row] = tx.update(combatEncounters).set({
-        data: { ...dados, cenasC4 },
+        data: { ...dados, cenasC4, cenasC4Requests },
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.cena_declarada", {
         encontroId: e.id, rodada: e.rodada,
         atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
+        requestId: d.requestId ?? null, hash,
+        cena: d.cena,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
       return { encontro: row, replay: false };
@@ -626,28 +703,17 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       if (!atacanteP || !alvoP) fail(422, "participante_invalido");
       if (atacanteP.atorId === alvoP.atorId) fail(422, "alvo_invalido");
 
-      const dadosEncontro = (e.data ?? {}) as Record<string, unknown>;
-      const cenasC4 = Array.isArray(dadosEncontro.cenasC4)
-        ? dadosEncontro.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
-        : [];
-      const cenaRegistrada = [...cenasC4].reverse().find((x) =>
-        x.atacanteAtorId === atorId
-        && x.alvoAtorId === d.alvoAtorId
-        && x.rodada === e.rodada
-        && x.origem === "mestre"
-        && typeof x.atorId === "string");
-      if (!ehMestre && !cenaRegistrada) fail(409, "cena_nao_declarada");
-      const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena
-        ?? (cenaRegistrada ? {
-          linhaDeVisao: cenaRegistrada.linhaDeVisao === true,
-          cobertura: cenaRegistrada.cobertura === "parcial" || cenaRegistrada.cobertura === "total"
-            ? cenaRegistrada.cobertura : "nenhuma",
-          ...(typeof cenaRegistrada.ajusteDados === "number" ? { ajusteDados: cenaRegistrada.ajusteDados } : {}),
-          motivo: typeof cenaRegistrada.motivo === "string" ? cenaRegistrada.motivo : "Declaração do Mestre",
-        } : undefined);
+      // Nunca autorize pelo JSON cenasC4: ele pode ter vindo de um encontro
+      // antigo criado por jogador. A fonte confiável é a auditoria gravada
+      // atomicamente com a declaração do Mestre, incluindo os dados da cena.
+      const cenaAuditada = !ehMestre
+        ? cenaAuditadaNaTx(tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada)
+        : null;
+      if (!ehMestre && !cenaAuditada) fail(409, "cena_nao_declarada");
+      const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena ?? cenaAuditada?.cena;
       const cenaParaRegistro = cenaEfetiva ? {
         ...cenaEfetiva,
-        atorId: d.cena ? req.usuario!.id : String(cenaRegistrada!.atorId),
+        atorId: d.cena ? req.usuario!.id : String(cenaAuditada!.atorId),
         origem: "mestre" as const,
         atacanteAtorId: atorId,
         alvoAtorId: d.alvoAtorId,
