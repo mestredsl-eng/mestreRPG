@@ -240,8 +240,8 @@ try {
     propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
   exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
 
-  const itemComidaId = "00000000-0000-4000-8000-000000000001";
-  const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001a";
+  const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001";
+  const itemComidaId = "00000000-0000-4000-8000-000000000004";
   const itemBebidaId = "00000000-0000-4000-8000-000000000002";
   const itemVampiroId = "00000000-0000-4000-8000-000000000003";
   const itemComida = (id, characterId, category, name) => exec(
