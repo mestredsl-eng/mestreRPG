@@ -6,7 +6,7 @@
 
 import Database from "better-sqlite3";
 import { resolverVinculosDoLote } from "./auditar-lote-npc-vinculos.mjs";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 const args = process.argv.slice(2);
@@ -116,6 +116,16 @@ function validarTipoColuna(coluna, valor) {
 const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
 db.pragma("query_only = ON");
 
+function pausaTesteAposMoradias() {
+  if (process.env.NODE_ENV !== "test") return;
+  const flag = process.env.NPC_AUDITOR_TEST_PAUSA_APOS_MORADIAS;
+  if (!flag || !existsSync(flag)) return;
+  writeFileSync(`${flag}.pausado`, String(Date.now()), "utf8");
+  const espera = new Int32Array(new SharedArrayBuffer(4));
+  const limite = Date.now() + 10000;
+  while (existsSync(flag) && Date.now() < limite) Atomics.wait(espera, 0, 0, 25);
+}
+
 function vinculosDoLote(ids) {
   const chaves = JSON.stringify(ids);
   const moradias = db.prepare(`
@@ -130,6 +140,9 @@ function vinculosDoLote(ids) {
     LEFT JOIN companies pe ON pe.id = p.company_id AND p.campaign_id = c.campaign_id
     WHERE c.id IN (SELECT value FROM json_each(?))
   `).all(chaves);
+  // Janela de regressão controlada apenas em NODE_ENV=test: a exclusão
+  // concorrente precisa ficar fora do snapshot de leitura do relatório.
+  pausaTesteAposMoradias();
   const empregos = db.prepare(`
     SELECT e.id, e.character_id, e.campaign_id,
       co.campaign_id AS campanha_empresa, co.status AS status_empresa,
@@ -192,6 +205,7 @@ function examinarVinculos(vinculos, achados) {
 }
 
 try {
+  db.exec("BEGIN"); // todas as leituras do relatório compartilham o mesmo snapshot SQLite
   const prefixo = `${LOTE_PREFIX}%`;
   const rows = db.prepare(`
     SELECT
@@ -405,6 +419,10 @@ try {
       console.error(`Relatório gravado em: ${destino}`);
     }
   }
+  db.exec("COMMIT");
+} catch (erro) {
+  try { db.exec("ROLLBACK"); } catch { /* transação pode não ter sido iniciada */ }
+  throw erro;
 } finally {
   db.close();
 }
