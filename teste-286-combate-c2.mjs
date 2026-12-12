@@ -444,6 +444,50 @@ try {
     r.status === 201 && r.json?.resolucao?.resultado?.testes?.[0]?.pool === 0
       && r.json?.resolucao?.resultado?.abortouEm === "forca");
 
+  sec("C4-7 — restauração recupera a decisão ativa exata");
+  const atacanteSnapshot = novoChar("Atacante Snapshot", { for: 5 });
+  const alvoSnapshot = novoChar("Alvo Snapshot", { for: 5 });
+  const encSnapshot = await criaEncontro([
+    { tipo: "npc", characterId: atacanteSnapshot },
+    { tipo: "npc", characterId: alvoSnapshot },
+  ], "Restauração da cena");
+  await definirVez(encSnapshot.id, `npc:${atacanteSnapshot}`);
+  const estadoSnapshot = await R("GET", `/encontros/${encSnapshot.id}`, { cookie: M });
+  const rodadaSnapshot = estadoSnapshot.json?.encontro?.rodada;
+  const cenaBloqueadaSnapshot = {
+    linhaDeVisao: false, cobertura: "total", motivo: "Bloqueio restaurado",
+  };
+  const declaracaoBloqueadaSnapshot = await R("POST", `/encontros/${encSnapshot.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: `npc:${atacanteSnapshot}`,
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    rodadaEsperada: rodadaSnapshot,
+    cena: cenaBloqueadaSnapshot,
+    requestId: "c4-snapshot-bloqueada",
+  } });
+  const dadosSnapshotBloqueado = JSON.parse(q1(
+    "select data from combat_encounters where id=?", encSnapshot.id)?.data ?? "{}");
+  const declaracaoLivrePosterior = await R("POST", `/encontros/${encSnapshot.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: `npc:${atacanteSnapshot}`,
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    rodadaEsperada: rodadaSnapshot,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Alteração posterior" },
+    requestId: "c4-snapshot-livre-posterior",
+  } });
+  t("C4-7a duas decisões do Mestre foram gravadas", declaracaoBloqueadaSnapshot.status === 201
+    && declaracaoLivrePosterior.status === 201);
+  exec("update combat_encounters set data=? where id=?",
+    JSON.stringify(dadosSnapshotBloqueado), encSnapshot.id);
+  const ataqueAposRestore = await R("POST", `/encontros/${encSnapshot.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    arma: { tipo: "desarmado" },
+    requestId: "c4-snapshot-ataque",
+  } });
+  t("C4-7b Mestre sem override respeita a decisão bloqueada do snapshot",
+    ataqueAposRestore.status === 201
+      && ataqueAposRestore.json?.resolucao?.resultado?.motivo === "sem_linha_de_visao"
+      && ataqueAposRestore.json?.resolucao?.resultado?.testes?.length === 0,
+    JSON.stringify(ataqueAposRestore.json?.resolucao?.resultado).slice(0, 240));
+
   await proximaRodada(encC4Cobertura.id, 2);
   await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
   r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
