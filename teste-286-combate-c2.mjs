@@ -258,9 +258,12 @@ try {
   const espada = equipArma(melee, "Espada", { combate: { tipo: "arma_branca", danoMaximo: 30, danoDado: 20, material: "aco" } });
   const armaMelee = { tipo: "arma_branca", equipmentId: espada };
 
+  // O mínimo D10=2 faz a esquiva genérica de um dado passar em 90% dos casos.
+  // Suprima a reação neste cenário para testar imunidade/dano zero sem flakiness de defesa.
   const loopC1 = await atacarLoop(encD.id, 4, `npc:${alvoVam}`,
     { __ator: `npc:${melee}`, arma: armaMelee },
-    (res) => res.imunidade === true && res.dano?.final === 0);
+    (res) => res.imunidade === true && res.dano?.final === 0,
+    M, 40, true);
   t("C-1 vs Vampiro -> imunidade, dano 0", !!loopC1.res, JSON.stringify(loopC1.res?.imunidade));
   t("C-2 HP do vampiro intacto", hpDe(alvoVam) === null || hpDe(alvoVam) === 100, `hp=${hpDe(alvoVam)}`);
 
