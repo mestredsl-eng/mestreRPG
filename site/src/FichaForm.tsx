@@ -27,6 +27,8 @@ interface Props {
   pontosInicial?: ResultadoPontos;
   /** Config Poderes×Defeitos da campanha — UX de limite/aviso (backend valida). */
   poderesCfg?: ConfigPoderes | null;
+  /** Permissões efetivas da natureza calculadas no servidor sem expor o campo privado. */
+  permissoesNatureza?: { podeSelecionarPoder: boolean; podeSelecionarDefeito: boolean };
   /** Resumos de carteira calculados no servidor (saldo inicial/entradas/saídas/saldo). */
   carteiras?: Record<string, { saldoInicial: number; entradas: number; saidas: number; saldo: number }>;
   /** Papel do usuário — controla se o saldo inicial da carteira é editável. */
@@ -60,7 +62,7 @@ interface ContextoPontos {
   poolDe: (poolId: string) => PoolPontos | undefined;
 }
 
-export default function FichaForm({ estrutura, valores, calculados = {}, somenteLeitura = false, aoMudar, biblioteca, metadadosPoderes = [], personagemId, pontosInicial, poderesCfg, carteiras, ehMestre, podeLerSangue = false, podeAtivarPoder = false, aoAtualizarPersonagem, aoMudarAtivacaoPoder, campaignId, simulacao, camposComErro }: Props) {
+export default function FichaForm({ estrutura, valores, calculados = {}, somenteLeitura = false, aoMudar, biblioteca, metadadosPoderes = [], personagemId, pontosInicial, poderesCfg, permissoesNatureza, carteiras, ehMestre, podeLerSangue = false, podeAtivarPoder = false, aoAtualizarPersonagem, aoMudarAtivacaoPoder, campaignId, simulacao, camposComErro }: Props) {
   const [pontos, setPontos] = useState<ResultadoPontos | null>(pontosInicial ?? null);
   const [avisoPoder, setAvisoPoder] = useState<string | null>(null);
   // Vínculo de Sangue (Issue #186 .9): campo da ficha que fornece a
@@ -195,13 +197,27 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
     return extrairRotulo(naturezaBruta) ?? "";
   })();
   const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
-  const permitePoderPelaNatureza = naturezaConfigCarregada
-    && (!sangueNaturezaHabilitado
-      || (naturezaFicha?.categoriaContador === "MH" && naturezaFicha.metaHumanoComPoder === true));
-  const permiteDefeitoPelaNatureza = naturezaConfigCarregada
-    && (!sangueNaturezaHabilitado
-      || naturezaFicha?.categoriaContador === "H"
-      || naturezaFicha?.categoriaContador === "MH");
+  // Se o servidor filtrou o campo de natureza por visibilidade, a ficha
+  // usa gates booleanos derivados do estado persistido. Quando o campo é
+  // visível, a escolha em edição continua sendo reavaliada localmente.
+  const campoNaturezaVisivel = !!campoNaturezaFichaId
+    && todosOsCampos.some((campo) => campo.id === campoNaturezaFichaId);
+  const permissaoServidor = personagemId && !simulacao && !campoNaturezaVisivel
+    ? permissoesNatureza
+    : undefined;
+  const permitePoderPelaNatureza = naturezaConfigCarregada && (
+    permissaoServidor
+      ? permissaoServidor.podeSelecionarPoder === true
+      : (!sangueNaturezaHabilitado
+        || (naturezaFicha?.categoriaContador === "MH" && naturezaFicha.metaHumanoComPoder === true))
+  );
+  const permiteDefeitoPelaNatureza = naturezaConfigCarregada && (
+    permissaoServidor
+      ? permissaoServidor.podeSelecionarDefeito === true
+      : (!sangueNaturezaHabilitado
+        || naturezaFicha?.categoriaContador === "H"
+        || naturezaFicha?.categoriaContador === "MH")
+  );
   const bloquearNovasSelecoesDe = (campo: CampoDef) =>
     (ehPoder(campo) && !permitePoderPelaNatureza)
     || (ehDefeito(campo) && !permiteDefeitoPelaNatureza);
