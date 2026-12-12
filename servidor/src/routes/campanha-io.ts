@@ -11,7 +11,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
-import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
+import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, retomarBarreiraPendenteRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
 import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
@@ -280,6 +280,20 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     const [m] = await db.select().from(memberships)
       .where(and(eq(memberships.campaignId, cid), eq(memberships.userId, req.usuario!.id), eq(memberships.role, "mestre"), eq(memberships.status, "ativo"))).limit(1);
     if (!m) { res.status(403).json({ erro: "Somente o mestre da campanha pode substituí-la" }); return; }
+    // Recuperação pendente vem antes da validação semântica do pacote:
+    // até repetir o mesmo pacote rejeitado precisa conseguir liberar a campanha.
+    const recuperacaoPendente = await retomarBarreiraPendenteRestauracao(cid);
+    if (recuperacaoPendente === "ativa") {
+      res.status(409).json({ erro: "Já existe uma restauração em andamento nesta campanha" });
+      return;
+    }
+    if (recuperacaoPendente === "falha") {
+      res.status(503).json({
+        erro: "A campanha permanece protegida enquanto a recuperação das salas não conclui. Repita a operação para retomar a liberação.",
+        codigo: "restauracao_recuperacao_pendente",
+      });
+      return;
+    }
     if (pacote.campanhaId !== cid || !coerenteComCampanha(estado, cid)) {
       res.status(400).json({ erro: "O pacote não pertence a esta campanha" }); return;
     }
@@ -332,7 +346,14 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
       const dadosAntesPosBarreira = await capturarContextoFichasAntes(cid);
       const errosNaturezaPosBarreira = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPosBarreira);
       if (errosNaturezaPosBarreira.length) {
-        await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
+        const liberouBarreira = await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
+        if (!liberouBarreira) {
+          res.status(503).json({
+            erro: "O pacote foi rejeitado, mas a recuperação das salas continua pendente. Repita a operação para retomar a liberação da campanha.",
+            codigo: "restauracao_recuperacao_pendente",
+          });
+          return;
+        }
         res.status(422).json({
           erro: "Pacote viola as regras de Poder por natureza",
           codigo: "poder_natureza_incompativel",
