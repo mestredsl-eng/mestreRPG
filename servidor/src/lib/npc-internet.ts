@@ -161,10 +161,18 @@ export function lerNoticiasPublicasNpcNaTx(
         // notícia mais antiga da janela atual; com âncora, retoma de onde
         // a última página histórica parou. Assim, chegadas contínuas não
         // monopolizam o orçamento de leitura.
-        const ancora = cursorValido ?? (candidatas[0]?.atualizadoEm
-          ? { ordenadoEmMs: candidatas[0].atualizadoEm.getTime(), id: candidatas[0].id, ordem: "updated_at_v1" as const }
-          : null);
-        cursor = ancora ? { ...ancora, modo: "historico" } : null;
+        if (candidatas.length < NPC_INTERNET_CANDIDATAS_MAX) {
+          // Página curta: todas as publicações mais recentes cabem nela.
+          // Repetimos o feed para consumir itens posteriores ainda não lidos;
+          // não há página histórica abaixo da primeira linha a varrer.
+          cursor = cursorValido ? { ...cursorValido, modo: "recentes" } : null;
+        } else {
+          // Página cheia: pode haver história mais antiga fora do limite.
+          const ancora = cursorValido ?? (candidatas[0]?.atualizadoEm
+            ? { ordenadoEmMs: candidatas[0].atualizadoEm.getTime(), id: candidatas[0].id, ordem: "updated_at_v1" as const }
+            : null);
+          cursor = ancora ? { ...ancora, modo: "historico" } : null;
+        }
       }
       break;
     }

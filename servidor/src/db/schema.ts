@@ -1321,6 +1321,7 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   updatedAt: updatedAt(),
 }, (t) => [
   index("internet_publicacoes_feed_idx").on(t.campaignId, t.tipo, t.status, t.publicadoEm),
+  index("internet_publicacoes_npc_updated_feed_idx").on(t.campaignId, t.tipo, t.status, t.updatedAt, t.id),
   index("internet_publicacoes_autor_idx").on(t.autorContaId, t.status),
   index("internet_publicacoes_personagem_idx").on(t.personagemId),
   index("internet_publicacoes_orgao_idx").on(t.orgaoEmissorId),
