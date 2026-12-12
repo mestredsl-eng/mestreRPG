@@ -114,7 +114,7 @@ textarea:focus-visible {
 
 /* Campos: o mesmo tratamento em formulários, filtros, modais e busca.
    Checkboxes/rádios preservam os componentes acessíveis já desenhados. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="image"]):not([type="color"]),
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="image"]):not([type="color"])),
 select,
 textarea {
   min-height: 2.55rem;
@@ -135,12 +135,20 @@ textarea::placeholder {
   opacity: .78;
 }
 
-input:focus,
-select:focus,
-textarea:focus {
+/* Foco de teclado sempre visível; clique de mouse não recebe anel duplicado. */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   border-color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
-  outline: none;
+  outline: 2px solid var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+  outline-offset: 2px;
   box-shadow: var(--ui-contorno-foco);
+}
+
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* Abas e navegação contextual deixam de herdar o azul legado. */
@@ -291,9 +299,16 @@ textarea:focus {
 }
 
 @media (max-width: 390px) {
-  /* Mantém a última aba inteira na faixa entre os controles de rolagem. */
+  /* Mais área útil para a navegação extensa da campanha em celulares compactos. */
   .topo .topo-nav-campanha button {
-    padding-inline: .4rem;
+    gap: .25rem;
+    padding-inline: .3rem;
+    font-size: .78rem;
+  }
+
+  .topo .topo-nav-campanha button .icone-interface {
+    width: 13px;
+    height: 13px;
   }
 }
 
