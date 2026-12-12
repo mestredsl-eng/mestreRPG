@@ -895,7 +895,7 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   // territórios da campanha que já foram reinseridos.
   const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
   let placesTypeOrfaos = 0;
-  inserir(tx, worldPlaces, [...porId.values()].map((p) => {
+  const registrosLugares = [...porId.values()].map((p) => {
     const tipoOrfao = p.placeTypeId != null && !placeTypeIds.has(p.placeTypeId);
     if (tipoOrfao) placesTypeOrfaos++;
     return {
@@ -903,7 +903,14 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
       territoryId: p.territoryId && territorioIds.has(p.territoryId) ? p.territoryId : null,
       placeTypeId: tipoOrfao ? null : p.placeTypeId,
     };
-  }));
+  });
+  // SQLite limita os parâmetros de uma instrução preparada. Lotes de até
+  // 1.000 lugares ficam abaixo do teto mesmo com todas as colunas opcionais;
+  // continuam dentro da transação externa, preservando rollback integral.
+  const TAMANHO_LOTE_LUGARES_RESTORE = 1_000;
+  for (let inicio = 0; inicio < registrosLugares.length; inicio += TAMANHO_LOTE_LUGARES_RESTORE) {
+    inserir(tx, worldPlaces, registrosLugares.slice(inicio, inicio + TAMANHO_LOTE_LUGARES_RESTORE));
+  }
   if (placesTypeOrfaos) {
     console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
   }
