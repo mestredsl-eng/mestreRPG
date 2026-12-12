@@ -51,7 +51,7 @@ try {
         { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
         { id: "cap", label: "Capacidade", tipo: "inteiro" },
         { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
-        { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", regra: { kind: "poder", key: "escala" } },
+        { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", maximo: 5, regra: { kind: "poder", key: "escala" } },
         { id: "poderCheckbox", label: "Poder Checkbox", tipo: "checkbox", semantico: "poder" },
         { id: "defeito", label: "Defeito", tipo: "selecao_nivel", regraKind: "defeito" },
       ],
@@ -114,6 +114,7 @@ try {
   const cfgSemVinculo = { ...cfgOriginal, sangue: { ...cfgOriginal.sangue, campoNaturezaId: undefined } };
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgSemVinculo), cfgId);
   verificarBloqueio(await criar("Sem vínculo de natureza", { nat: "Meta humano", poder }), "poder");
+  verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Meta humano" }, cookieMestre, true), "poder");
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
   verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Humano" }), "poder");
 
@@ -193,6 +194,28 @@ try {
   const metaPersistido = dbRead("select data from characters where id=?", meta.json.personagem.id);
   const metaPersistidoData = typeof metaPersistido.data === "string" ? JSON.parse(metaPersistido.data) : metaPersistido.data;
   assert.equal(metaPersistidoData.nat, "Meta humano", "pacote rejeitado não pode alterar a ficha persistida");
+
+  // Um valor inválido no campo de Poder é removido da cópia de validarFicha.
+  // A importação não pode ignorar esse erro e persistir o valor bruto (6).
+  const pacotePoderInvalido = structuredClone(pacoteExportado.json);
+  const metaComPoderInvalido = pacotePoderInvalido.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(metaComPoderInvalido, "personagem Meta humano deve estar no pacote exportado");
+  const dataPoderInvalido = typeof metaComPoderInvalido.data === "string"
+    ? JSON.parse(metaComPoderInvalido.data) : { ...metaComPoderInvalido.data };
+  dataPoderInvalido.poderEscalar = 6;
+  metaComPoderInvalido.data = dataPoderInvalido;
+  const importacaoPoderInvalido = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacotePoderInvalido, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoPoderInvalido.status, 422, JSON.stringify(importacaoPoderInvalido.json));
+  assert.equal(importacaoPoderInvalido.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoPoderInvalido.json.personagens.some((p) => p.personagemId === meta.json.personagem.id
+    && p.campos.includes("poderEscalar")));
+  const metaAposPoderInvalido = dbRead("select data from characters where id=?", meta.json.personagem.id);
+  const metaAposPoderInvalidoData = typeof metaAposPoderInvalido.data === "string"
+    ? JSON.parse(metaAposPoderInvalido.data) : metaAposPoderInvalido.data;
+  assert.notEqual(metaAposPoderInvalidoData.poderEscalar, 6, "pacote inválido não pode gravar Poder fora do limite");
 
   console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
 } finally {

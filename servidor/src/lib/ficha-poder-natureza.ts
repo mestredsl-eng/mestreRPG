@@ -66,6 +66,15 @@ export function poderesIncompativeisComNatureza(
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
   if (camposPoder.length === 0 || config?.habilitado !== true) return [];
 
+  // Sem vínculo válido não há como distinguir Humano de outra natureza:
+  // não autorize nem preserve Poder ativo por suposição. Modelos sem escolhas
+  // de Poder continuam válidos e não precisam ganhar um seletor duplicado.
+  const campoNaturezaConfigurado = typeof config.campoNaturezaId === "string"
+    && todosCampos(estrutura).some((campo) => campo.id === config.campoNaturezaId);
+  if (!campoNaturezaConfigurado) {
+    return camposPoder.filter((campo) => temEscolhaAtiva(dados[campo.id], campo));
+  }
+
   // Só a natureza explicitamente marcada como Meta humano com Poder mantém
   // o catálogo de Poder existente. Campo ausente, vazio ou natureza sem fonte
   // oficial (Humano, Vampiro, Lobisomem ou desconhecida) falha fechado.

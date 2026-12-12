@@ -17,9 +17,9 @@ import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldP
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
-import { estruturaFichaSchema, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
+import { estruturaFichaSchema, todosCampos, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
 import type { ConfigSangue } from "../lib/sangue.js";
-import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 const db = getDb();
 export const campanhaIORouter = Router({ mergeParams: true });
@@ -142,8 +142,22 @@ function validarPoderesPorNaturezaNoPacote(
     if (!estrutura.success) continue;
     const dadosBrutos = objetoJsonPacote(personagem.data);
     // Igual ao POST/PATCH: aplica padrões do template somente aos campos ausentes
-    // e preserva valores explícitos, inclusive false.
-    const dados = validarFicha(estrutura.data, dadosBrutos, { estrito: false }).dados;
+    // e preserva valores explícitos, inclusive false. Erros em campos que
+    // participam do gate não podem ser descartados junto com a cópia inválida.
+    const validacaoFicha = validarFicha(estrutura.data, dadosBrutos, { estrito: false });
+    const dados = validacaoFicha.dados;
+    const camposProtegidos = new Set([
+      ...todosCampos(estrutura.data)
+        .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
+        .map((campo) => campo.id),
+      ...(typeof config?.campoNaturezaId === "string" ? [config.campoNaturezaId] : []),
+    ]);
+    const errosCamposProtegidos = Object.keys(validacaoFicha.erros)
+      .filter((campoId) => camposProtegidos.has(campoId));
+    if (errosCamposProtegidos.length) {
+      erros.push({ personagemId: personagem.id, campos: errosCamposProtegidos });
+      continue;
+    }
     const dadosAntes = dadosAntesPorId.get(personagem.id);
     const contextoAntes = dadosAntes?.estrutura
       ? { estrutura: dadosAntes.estrutura, config: dadosAntes.configSangue }
