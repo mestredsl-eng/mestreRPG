@@ -374,9 +374,12 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         if (dados.posX !== original.posX) patch.posX = dados.posX;
         if (dados.posY !== original.posY) patch.posY = dados.posY;
         if (dados.visibilidade !== original.visibilidade) patch.visibilidade = dados.visibilidade;
-        const descobridoresOriginais = [...original.descobertoPor].sort().join("\\0");
-        const descobridoresNovos = [...dados.descobertoPor ?? []].sort().join("\\0");
-        if (descobridoresNovos !== descobridoresOriginais) patch.descobertoPor = dados.descobertoPor;
+        const descobridoresOriginais = [...original.descobertoPor].sort();
+        const descobridoresNovos = [...(dados.descobertoPor ?? [])].sort();
+        if (descobridoresNovos.length !== descobridoresOriginais.length
+          || descobridoresNovos.some((id, indice) => id !== descobridoresOriginais[indice])) {
+          patch.descobertoPor = dados.descobertoPor;
+        }
         if (Object.keys(patch).length) {
           await api.atualizarMarcadorMapa(campaignId, original.id, patch);
         }
