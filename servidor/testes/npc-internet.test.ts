@@ -120,6 +120,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
 
     // Regressão CodeRabbit: 50 notícias recentes e 120 históricas já
     // conhecidas não podem ocultar uma notícia ainda desconhecida depois delas.
+    // Entre páginas históricas, o feed recente continua sendo atualizado.
     const janelaConhecida = Array.from({ length: 50 }, (_, indice) =>
       noticia(`janela-${String(indice).padStart(2, "0")}`, indice + 1));
     const historicoConhecido = Array.from({ length: 120 }, (_, indice) =>
@@ -143,14 +144,24 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     const historicoPrimeiraPagina = ler(janelaLida.cursor);
     assert.equal(historicoPrimeiraPagina.lidas, 0);
     assert.equal(historicoPrimeiraPagina.examinadas, 50);
-    assert.equal(historicoPrimeiraPagina.cursor?.modo, "historico");
+    assert.equal(historicoPrimeiraPagina.cursor?.modo, "recentes");
 
-    const historicoSegundaPagina = ler(historicoPrimeiraPagina.cursor);
+    const feedAtualizadoAposPrimeiraPagina = ler(historicoPrimeiraPagina.cursor);
+    assert.equal(feedAtualizadoAposPrimeiraPagina.lidas, 0);
+    assert.equal(feedAtualizadoAposPrimeiraPagina.examinadas, 50);
+    assert.equal(feedAtualizadoAposPrimeiraPagina.cursor?.modo, "historico");
+
+    const historicoSegundaPagina = ler(feedAtualizadoAposPrimeiraPagina.cursor);
     assert.equal(historicoSegundaPagina.lidas, 0);
     assert.equal(historicoSegundaPagina.examinadas, 50);
-    assert.equal(historicoSegundaPagina.cursor?.modo, "historico");
+    assert.equal(historicoSegundaPagina.cursor?.modo, "recentes");
 
-    const historicoTerceiraPagina = ler(historicoSegundaPagina.cursor);
+    const feedAtualizadoAposSegundaPagina = ler(historicoSegundaPagina.cursor);
+    assert.equal(feedAtualizadoAposSegundaPagina.lidas, 0);
+    assert.equal(feedAtualizadoAposSegundaPagina.examinadas, 50);
+    assert.equal(feedAtualizadoAposSegundaPagina.cursor?.modo, "historico");
+
+    const historicoTerceiraPagina = ler(feedAtualizadoAposSegundaPagina.cursor);
     assert.equal(historicoTerceiraPagina.lidas, 1);
     assert.ok(historicoTerceiraPagina.examinadas <= 50);
     assert.ok(novasMemorias().some((m) => m.fonteId === "antiga-desconhecida"));

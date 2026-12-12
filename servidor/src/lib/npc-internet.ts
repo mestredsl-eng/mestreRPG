@@ -167,11 +167,11 @@ export function lerNoticiasPublicasNpcNaTx(
       cursor = { ...cursorAnterior, modo: "recentes" };
     }
   } else if (examinadas === candidatas.length && lidas < teto) {
-    // Continue pelo histórico em páginas limitadas até esgotá-lo. Alternar
-    // para recentes aqui reiniciaria sempre a mesma página antiga e deixaria
-    // notícias ainda mais antigas sem leitura.
+    // Intercala o feed recente entre páginas históricas. O cursor conserva
+    // a última posição histórica examinada; o refresh do feed não reinicia
+    // a varredura e mantém as notícias novas responsivas.
     cursor = candidatas.length === NPC_INTERNET_CANDIDATAS_MAX && cursor
-      ? { ...cursor, modo: "historico" }
+      ? { ...cursor, modo: "recentes" }
       : null;
   }
 
