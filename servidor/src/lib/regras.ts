@@ -1162,6 +1162,8 @@ export function avaliarPrerequisitosAquisicao(
 
 export interface ErroRegra {
   campoId?: string;
+  /** Todos os campos que contribuíram para uma mensagem agregada. */
+  campoIds?: string[];
   codigo: string;
   mensagem: string;
 }
@@ -1562,6 +1564,7 @@ export function validarRegras(
     const unicos = new Map(lista.map((x) => [x.el.key, x]));
     if (unicos.size > 1) {
       erros.push({
+        campoIds: [...new Set([...unicos.values()].map((x) => x.campoId))],
         codigo: "exclusividade",
         mensagem: `Grupo "${lista[0].grupo}": apenas um pode ser escolhido (${[...unicos.values()].map((x) => x.el.name).join(", ")})`,
       });
@@ -1602,19 +1605,21 @@ export function validarRegras(
     const defeitos = porKindSel.get("defeito") ?? [];
     if (cfgPoderes.exigirDefeito && poderes.length > 0 && defeitos.length === 0) {
       erros.push({
-        campoId: poderes[0]?.campoId,
+        campoIds: [...new Set(poderes.map((p) => p.campoId))],
         codigo: "poder_sem_defeito",
         mensagem: "Poderes exigem ao menos 1 defeito como contrapartida — escolha um defeito para liberar o poder",
       });
     }
     if (cfgPoderes.limitePoderes != null && poderes.length > cfgPoderes.limitePoderes) {
       erros.push({
+        campoIds: [...new Set(poderes.map((p) => p.campoId))],
         codigo: "limite_poderes",
         mensagem: `Limite de poderes excedido: máximo de ${cfgPoderes.limitePoderes} (escolhidos: ${poderes.length})`,
       });
     }
     if (cfgPoderes.limiteDefeitos != null && defeitos.length > cfgPoderes.limiteDefeitos) {
       erros.push({
+        campoIds: [...new Set(defeitos.map((p) => p.campoId))],
         codigo: "limite_defeitos",
         mensagem: `Limite de defeitos excedido: máximo de ${cfgPoderes.limiteDefeitos} (escolhidos: ${defeitos.length})`,
       });
@@ -1634,7 +1639,12 @@ export function validarRegras(
     regras
   );
   if (pontos.habilitado) {
-    for (const erro of pontos.erros) erros.push({ codigo: "pontos", mensagem: erro });
+    const camposSelecionados = [...new Set(escolhas
+      .filter((escolha) => escolha.selecionado && escolha.elemento)
+      .map((escolha) => escolha.campoId))];
+    for (const erro of pontos.erros) {
+      erros.push({ campoIds: camposSelecionados, codigo: "pontos", mensagem: erro });
+    }
   }
 
   // Dedup por mensagem

@@ -233,11 +233,18 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
-  let validacao: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
+  let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : r.erros.filter((e) => !e.campoId || visiveis.has(e.campoId));
+    const erros = ehMestre ? r.erros : r.erros.filter((e) => {
+      const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
+      // Mensagem agregada é privada se qualquer campo que a compõe estiver
+      // oculto; não basta testar apenas o primeiro campo do grupo.
+      return camposRelacionados
+        ? camposRelacionados.every((id) => visiveis.has(id))
+        : true;
+    });
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
 

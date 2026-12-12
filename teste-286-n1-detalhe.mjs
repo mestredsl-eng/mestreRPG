@@ -165,6 +165,11 @@ try {
     regraKind: "natureza",
     visibilidade: "todos", opcoes: ["Humano", "Vampiro"],
   });
+  versao.secoes[0].campos.push({
+    id: "naturezaOculta", label: "Natureza interna", tipo: "selecao_unica", semantico: "livre",
+    regraKind: "natureza",
+    visibilidade: "mestre", opcoes: ["Lobisomem"],
+  });
   exec("update sheet_versions set structure=? where id=?", JSON.stringify(versao), tplVer);
   const ruleSet = q1("select id, config from rule_sets where campaign_id=? and is_active=1", campId);
   const config = JSON.parse(ruleSet.config);
@@ -175,11 +180,18 @@ try {
   exec(
     "insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
     crypto.randomUUID(), ruleSet.id, "natureza", "Vampiro", "Vampiro",
-    null, null, JSON.stringify({ obrigatorios: ["defeito:sede"] }), agora, agora,
+    null, null, JSON.stringify({ obrigatorios: ["defeito:sede"], gruposExclusividade: ["naturezas-secretas"] }), agora, agora,
+  );
+  exec(
+    "insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+    crypto.randomUUID(), ruleSet.id, "natureza", "Lobisomem", "Lobisomem",
+    null, null, JSON.stringify({ gruposExclusividade: ["naturezas-secretas"] }), agora, agora,
   );
   for (const natureza of ["Humano", "Vampiro"]) {
     const id = inserirNpc("NPC Sigilo " + natureza, {
-      ...FICHA_DADOS, nivel_detalhe: "atuante", [campoNatureza]: natureza,
+      ...FICHA_DADOS, nivel_detalhe: "atuante",
+      [campoNatureza]: natureza,
+      naturezaOculta: "Lobisomem",
     });
     const detalhe = await R("GET", `/npc/${id}`, { cookie: j1.cookie });
     const ficha = await req(BASE, "GET", `/characters/${id}`, { cookie: j2.cookie });
@@ -193,6 +205,14 @@ try {
     t(`Mestre vê a natureza de ${natureza} nos dois caminhos`,
       mestreDetalhe.status === 200 && mestreDetalhe.json?.data?.[campoNatureza] === natureza
         && mestreFicha.status === 200 && mestreFicha.json?.ficha?.campos?.[campoNatureza] === natureza);
+    if (natureza === "Vampiro") {
+      const errosJogador = ficha.json?.ficha?.validacao?.erros ?? [];
+      const errosMestre = mestreFicha.json?.ficha?.validacao?.erros ?? [];
+      t("diagnóstico agregado de naturezas ocultas não vaza para jogador",
+        !errosJogador.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("naturezas-secretas")));
+      t("Mestre conserva diagnóstico agregado das naturezas",
+        errosMestre.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("naturezas-secretas")));
+    }
     if (natureza === "Vampiro") {
       const errosJogador = ficha.json?.ficha?.validacao?.erros ?? [];
       const errosMestre = mestreFicha.json?.ficha?.validacao?.erros ?? [];
