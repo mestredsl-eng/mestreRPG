@@ -236,8 +236,18 @@ function montarFicha(
   let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
+    // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
+    // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
+    // pela ausência do aviso no payload público.
+    const rVisivel = ehMestre ? null : validarRegras(
+      estruturaFiltrada, campos as Record<string, unknown>, regras, { bonusPontos: bonus },
+    );
+    const errosBase = ehMestre ? r.erros : [
+      ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito"),
+      ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito") ?? []),
+    ];
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : r.erros.flatMap((e) => {
+    const erros = ehMestre ? r.erros : errosBase.flatMap((e) => {
       if (e.codigo === "poder_sem_defeito" && e.campoIds) {
         // O diagnóstico é público quando ao menos um poder visível o exige.
         // Remova do metadado os campos ocultos para não revelar a existência
