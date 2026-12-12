@@ -157,26 +157,37 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
       return;
     }
     let vivo = true;
-    setNaturezaConfigCarregada(false);
-    void api.obterRegras(campanhaRegrasId).then((regras) => {
-      if (!vivo) return;
-      const sangue = regras?.config?.sangue;
-      setCampoNaturezaFichaId(typeof sangue?.campoNaturezaId === "string" ? sangue.campoNaturezaId : null);
-      setNaturezasFicha((sangue?.naturezas ?? {}) as Record<string, {
-        metaHumanoComPoder?: boolean;
-        categoriaContador?: "H" | "MH" | "V" | "L";
-      }>);
-      setSangueNaturezaHabilitado(sangue?.habilitado === true);
-      setNaturezaConfigCarregada(true);
-    }).catch(() => {
-      if (!vivo) return;
-      setCampoNaturezaFichaId(null);
-      setNaturezasFicha({});
-      // Falha na leitura não é prova de que o módulo está desabilitado.
-      setSangueNaturezaHabilitado(true);
-      setNaturezaConfigCarregada(true);
-    });
-    return () => { vivo = false; };
+    let requisicao = 0;
+    const carregarRegrasNatureza = () => {
+      const atual = ++requisicao;
+      setNaturezaConfigCarregada(false);
+      void api.obterRegras(campanhaRegrasId).then((regras) => {
+        if (!vivo || atual !== requisicao) return;
+        const sangue = regras?.config?.sangue;
+        setCampoNaturezaFichaId(typeof sangue?.campoNaturezaId === "string" ? sangue.campoNaturezaId : null);
+        setNaturezasFicha((sangue?.naturezas ?? {}) as Record<string, {
+          metaHumanoComPoder?: boolean;
+          categoriaContador?: "H" | "MH" | "V" | "L";
+        }>);
+        setSangueNaturezaHabilitado(sangue?.habilitado === true);
+        setNaturezaConfigCarregada(true);
+      }).catch(() => {
+        if (!vivo || atual !== requisicao) return;
+        setCampoNaturezaFichaId(null);
+        setNaturezasFicha({});
+        // Falha na leitura não é prova de que o módulo está desabilitado.
+        setSangueNaturezaHabilitado(true);
+        setNaturezaConfigCarregada(true);
+      });
+    };
+    carregarRegrasNatureza();
+    const socket = getSocket();
+    socket.on("regras:atualizadas", carregarRegrasNatureza);
+    return () => {
+      vivo = false;
+      requisicao += 1;
+      socket.off("regras:atualizadas", carregarRegrasNatureza);
+    };
   }, [campanhaRegrasId]);
 
   const naturezaBruta = campoNaturezaFichaId ? valores[campoNaturezaFichaId] : null;
