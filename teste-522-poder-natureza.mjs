@@ -118,13 +118,12 @@ try {
   assert.equal(legadoSemVinculo.status, 200, "Poder legado sem aumento deve ser preservado");
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
 
-  // Sem qualquer configuração de Sangue, a natureza não pode ser presumida
-  // nem liberar novas concessões de Poder.
+  // Campanhas que não ativam o módulo de natureza mantêm o catálogo genérico;
+  // sem regra de espécie configurada, o backend não infere natureza pelo texto.
   const cfgSemSangue = { ...cfgOriginal, sangue: undefined };
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgSemSangue), cfgId);
-  verificarBloqueio(await criar("Sem configuração de Sangue", { nat: "Meta humano", poder }), "poder");
-  const legadoSemConfig = await editar(meta.json.personagem.id, { nat: "Meta humano" }, cookieMestre, true);
-  assert.equal(legadoSemConfig.status, 200, "Poder legado continua editável sem aumento");
+  const semModulo = await criar("Sem módulo de Sangue", { nat: "Meta humano", poder });
+  assert.equal(semModulo.status, 201, JSON.stringify(semModulo.json));
   dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
   verificarBloqueio(await editar(meta.json.personagem.id, { nat: "Humano" }), "poder");
 

@@ -64,12 +64,13 @@ export function poderesIncompativeisComNatureza(
   antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
-  if (camposPoder.length === 0) return [];
+  // Fichas/campanhas sem o módulo de natureza continuam usando as regras
+  // genéricas de Poder. O gate por espécie só vale quando o ruleset o ativa.
+  if (camposPoder.length === 0 || config?.habilitado !== true) return [];
 
-  // Sem configuração ativa/vínculo válido não há prova de que o catálogo
+  // Com o módulo ativo, sem vínculo válido não há prova de que o catálogo
   // pertence a Meta humano. Bloqueia novas concessões, mas preserva escolhas
-  // legadas sem aumento (e permite reduzi-las/removê-las) para não tornar
-  // toda edição de fichas antigas impossível. Modelos sem Poder seguem livres.
+  // legadas sem aumento (e permite reduzi-las/removê-las).
   const campoNaturezaConfigurado = config?.habilitado === true
     && typeof config.campoNaturezaId === "string"
     && todosCampos(estrutura).some((campo) => campo.id === config.campoNaturezaId);
