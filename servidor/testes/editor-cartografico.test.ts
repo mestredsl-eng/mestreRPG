@@ -269,18 +269,55 @@ describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
     assert.equal((await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, "lugar-incidente"))).length, 1);
   });
 
-  it("rejeita ciclos, profundidade excessiva e regras de acesso incompatíveis", () => {
+  it("rejeita ciclos e profundidades incompatíveis, preservando pacotes cartográficos legados", () => {
     const lugar = { id: "lugar", campaignId: IDS.campaignA, nome: "Lugar", tipo: "poi", acesso: "livre" };
     const validar = (rows: unknown) => restaurar.validarWorldPlacesPacote(rows, IDS.campaignA);
     assert.match(validar([{ ...lugar, parentId: lugar.id }]) ?? "", /ciclo/);
     const cadeia = Array.from({ length: 10 }, (_, n) => ({
       ...lugar, id: String(n), parentId: n > 0 ? String(n - 1) : null,
     }));
-    assert.equal(validar(cadeia.slice(0, 9)), null);
-    assert.match(validar(cadeia) ?? "", /profundidade/);
+    assert.equal(validar(cadeia.slice(0, 9)), null, "oito ancestrais continuam válidos");
+    assert.equal(validar(cadeia), null, "nove ancestrais históricos também precisam importar");
+    const excessiva = [...cadeia, { ...lugar, id: "10", parentId: "9" }];
+    assert.match(validar(excessiva) ?? "", /profundidade/);
+    assert.equal(validar([{ ...lugar, tipo: " " }]), null, "aceita tipo vazio histórico que a API antiga persistia");
     assert.equal(validar([{ ...lugar, parentId: "ausente" }]), null);
     assert.match(validar([{ ...lugar, acessoRegra: "chave" }]) ?? "", /incompatível/);
     assert.equal(validar([{ ...lugar, acesso: "condicionado", acessoRegra: "chave" }]), null);
+  });
+
+  it("valida a união dos lugares preservados com novos filhos sem quebrar hierarquia legada", async () => {
+    const modelo = await db.select().from(schema.worldPlaces).where(eq(schema.worldPlaces.id, IDS.placeA)).get();
+    assert.ok(modelo);
+    const cadeiaLegada = Array.from({ length: 10 }, (_, n) => ({
+      ...modelo,
+      id: `legacy-depth-${n}`,
+      nome: `Legado ${n}`,
+      parentId: n > 0 ? `legacy-depth-${n - 1}` : null,
+    }));
+    assert.doesNotThrow(() => db.transaction((tx) =>
+      restaurar.inserirLugares(tx, IDS.campaignA, [], cadeiaLegada, new Set(), new Set()),
+    ), "restauração deve preservar nove ancestrais já existentes");
+
+    const cadeiaLimite = Array.from({ length: 9 }, (_, n) => ({
+      ...modelo,
+      id: `limit-depth-${n}`,
+      nome: `Limite ${n}`,
+      parentId: n > 0 ? `limit-depth-${n - 1}` : null,
+    }));
+    const novoFilho = {
+      ...modelo,
+      id: "novo-filho-depth",
+      nome: "Novo filho",
+      parentId: "limit-depth-8",
+    };
+    assert.throws(
+      () => db.transaction((tx) => restaurar.inserirLugares(
+        tx, IDS.campaignA, [novoFilho], cadeiaLimite, new Set(), new Set(),
+      )),
+      /profundidade/,
+      "um novo filho não pode transformar oito ancestrais preservados em nove",
+    );
   });
 
   it("valida coordenadas do pacote cartográfico em runtime", async () => {
