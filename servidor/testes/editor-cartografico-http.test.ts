@@ -332,8 +332,9 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const pistaSemExposicao = await db.select().from(schema.mapMarkers)
       .where(eq(schema.mapMarkers.id, idPista)).get();
     assert.equal(pistaSemExposicao?.visibilidade, "descoberta");
-    assert.equal((await req("PATCH", `/api/campaigns/${outroCid}/mapa/marcadores/${idPista}`, publica)).status, 404);
-    assert.equal((await req("PATCH", `${admin}/${idPista}`, { visibilidade: "publica" }, jogador)).status, 403);
+    const publicarPista = { visibilidade: "publica", expectedUpdatedAt: await versaoMarcador(idPista) };
+    assert.equal((await req("PATCH", `/api/campaigns/${outroCid}/mapa/marcadores/${idPista}`, publicarPista)).status, 404);
+    assert.equal((await req("PATCH", `${admin}/${idPista}`, publicarPista, jogador)).status, 403);
 
     // Descoberta é um vínculo histórico: excluir o personagem não deve
     // impedir adicionar outro descobridor, nem permitir novas referências inválidas.
