@@ -7,7 +7,8 @@ import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
-import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
+import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1826,7 +1827,25 @@ personagensRouter.post("/:characterId/arquivar", requireLeasePersonagem(), async
     const memb = membroAutorizadoTx(tx, acesso.membership.id, req.usuario!.id, p.campaignId);
     if (!memb || memb.role !== "mestre") return "sem_permissao";
     if (atual.status === "arquivado") return "ja_arquivado";
-    const dados = { ...((atual.data ?? {}) as Record<string, unknown>) };
+    let dados = { ...((atual.data ?? {}) as Record<string, unknown>) };
+    // Um NPC sai da fila de simulação ao ser arquivado. Antes de excluí-lo
+    // da fila, materialize o decaimento pendente na mesma transação; assim,
+    // uma entrada em colapso ocorrida no intervalo sem fatia não se perde
+    // definitivamente da trilha civil.
+    if (atual.isNpc === true && (atual.status === "aprovada" || atual.status === "reaberta")) {
+      const necessidades = materializarNecessidadesPersonagemNaTx(
+        tx,
+        atual.campaignId,
+        {
+          id: atual.id,
+          templateVersionId: atual.templateVersionId,
+          data: dados,
+          currentPlaceId: atual.currentPlaceId,
+        },
+        mundoAgoraNaTx(tx, atual.campaignId),
+      );
+      if (necessidades) dados = necessidades.dados;
+    }
     dados[CHAVE_ARQUIVAMENTO] = {
       statusAnterior: atual.status,
       arquivadoEm: agora.toISOString(),
