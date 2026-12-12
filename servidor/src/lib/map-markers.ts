@@ -27,9 +27,9 @@ export const criarMarcadorSchema = campos.partial({
   visibilidade: true, descobertoPor: true, arquivado: true,
 });
 export const editarMarcadorSchema = campos.partial().refine((v) => Object.keys(v).length > 0);
-export const editarMarcadorComVersaoSchema = z.object({
+export const editarMarcadorComVersaoSchema = campos.partial().extend({
   expectedUpdatedAt: z.iso.datetime(),
-}).and(editarMarcadorSchema);
+}).refine((v) => Object.keys(v).some((k) => k !== "expectedUpdatedAt"));
 export const paginaMarcadoresSchema = z.object({
   cursorMarcadores: referencia.optional(),
   limiteMarcadores: z.coerce.number().int().min(1).max(100).default(50),
