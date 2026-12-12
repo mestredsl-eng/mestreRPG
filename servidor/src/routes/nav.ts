@@ -560,6 +560,13 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   if (cursorValido === null) return erro(res, 400, "cursor_invalido");
   const cursor = cursorValido || undefined;
   const limite = 500;
+  // Para jogadores, cursor é offset numérico: nunca exponha o ID bruto de
+  // uma rota que pode ter sido removida da página pelo ACL do mapa.
+  const offsetJogador = !mestre && cursor !== undefined ? Number(cursor) : 0;
+  if (!mestre && cursor !== undefined
+    && (!/^\d{1,9}$/.test(cursor) || !Number.isSafeInteger(offsetJogador) || offsetJogador < 0)) {
+    return erro(res, 400, "cursor_invalido");
+  }
 
   if (mestre) {
     const pagina = await db.select().from(worldRoutes).where(and(
@@ -595,9 +602,9 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   const alcance = [...new Set(projecao.alcance)];
   if (alcance.length === 0) return res.json({ caminhos: [], visao: "habitante", nextCursor: null });
 
-  // O cursor avança sobre as linhas consultadas, antes do filtro de ACL do mapa,
-  // para que uma página composta por arquivos não destinatários não bloqueie
-  // o acesso às páginas seguintes.
+  // O offset avança sobre as linhas consultadas, antes do filtro de ACL do
+  // mapa. Isso permite atravessar páginas inteiramente invisíveis sem
+  // devolver o ID de uma rota que o jogador não tem permissão para conhecer.
   const pagina = await db.select().from(worldRoutes).where(and(
     eq(worldRoutes.campaignId, cid),
     eq(worldRoutes.arquivado, false),
@@ -605,8 +612,7 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
     eq(worldRoutes.visibilidade, "publica"),
     inArray(worldRoutes.origemPlaceId, alcance),
     inArray(worldRoutes.destinoPlaceId, alcance),
-    ...(cursor ? [gt(worldRoutes.id, cursor)] : []),
-  )).orderBy(asc(worldRoutes.id)).limit(limite + 1).all();
+  )).orderBy(asc(worldRoutes.id)).limit(limite + 1).offset(offsetJogador).all();
   const temMais = pagina.length > limite;
   const rows = pagina.slice(0, limite);
   const arquivos = await arquivosPorId(rows.map((r) => r.mapaFileId));
@@ -615,7 +621,7 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   res.json({
     caminhos: visiveis.map((r) => caminhoPublico(r, !!r.mapaFileId && mapaVisivel(arquivos.get(r.mapaFileId), false, membershipIdsMapa))),
     visao: "habitante",
-    nextCursor: temMais ? rows[rows.length - 1]?.id ?? null : null,
+    nextCursor: temMais ? String(offsetJogador + rows.length) : null,
   });
 });
 

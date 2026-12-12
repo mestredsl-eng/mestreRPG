@@ -165,6 +165,58 @@ try {
   dbLimparPaginacao.prepare("update world_routes set arquivado=1 where campaign_id=? and tipo='fixture_paginacao'").run(cid);
   dbLimparPaginacao.close();
 
+  // Cursor de jogador não pode devolver o ID de uma linha filtrada pelo ACL
+  // do mapa. A primeira página abaixo contém só rotas públicas com mapa
+  // mestre-only; a próxima página deve avançar sem revelar seus IDs.
+  const idsOcultosCursor = Array.from({ length: 500 }, (_, i) =>
+    `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
+  const idsVisiveisCursor = Array.from({ length: 500 }, (_, i) =>
+    `ffffffff-ffff-4fff-8fff-${String(i + 1).padStart(12, "0")}`);
+  const dbCursorPrivado = abrirDb(BANCO);
+  const inserirCursorPrivado = dbCursorPrivado.prepare(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,acesso_regra,visibilidade,mapa_file_id,geometria,arquivado,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  const inserirCursorPrivadoLote = dbCursorPrivado.transaction(() => {
+    for (const id of idsOcultosCursor) inserirCursorPrivado.run(
+      id, cid, A, B, "fixture_acl_oculto", "bidirecional", "livre", null, "publica",
+      mapaPatchId, "[]", 0, null, null, agora, agora,
+    );
+    for (const id of idsVisiveisCursor) inserirCursorPrivado.run(
+      id, cid, A, B, "fixture_acl_visivel", "bidirecional", "livre", null, "publica",
+      null, "[]", 0, null, null, agora, agora,
+    );
+  });
+  inserirCursorPrivadoLote();
+  dbCursorPrivado.close();
+
+  r = await R(j1.cookie, "GET", `/caminhos?personagem=${p1}`);
+  const primeiraPaginaAcl = r.json?.caminhos ?? [];
+  const cursorAcl = r.json?.nextCursor;
+  const idsAclRecebidos = new Set(primeiraPaginaAcl.map((c) => c.id));
+  const cursoresAcl = [];
+  let cursorAclAtual = cursorAcl;
+  let paginasAcl = 1;
+  while (cursorAclAtual && paginasAcl < 6) {
+    cursoresAcl.push(cursorAclAtual);
+    r = await R(j1.cookie, "GET",
+      `/caminhos?personagem=${p1}&cursor=${encodeURIComponent(cursorAclAtual)}`);
+    for (const caminho of (r.json?.caminhos ?? [])) idsAclRecebidos.add(caminho.id);
+    cursorAclAtual = r.json?.nextCursor ?? null;
+    paginasAcl++;
+  }
+  t("A-3c cursor do jogador não revela IDs de rotas filtradas e atravessa página oculta",
+    primeiraPaginaAcl.length === 0
+      && cursorAcl === "500"
+      && cursoresAcl.every((c) => /^\\d+$/.test(c))
+      && idsOcultosCursor.every((id) => !idsAclRecebidos.has(id))
+      && idsVisiveisCursor.every((id) => idsAclRecebidos.has(id)),
+    `primeira=${primeiraPaginaAcl.length},cursor=${cursorAcl},paginas=${paginasAcl},visiveis=${idsVisiveisCursor.filter((id) => idsAclRecebidos.has(id)).length}`);
+  const dbLimparCursorPrivado = abrirDb(BANCO);
+  dbLimparCursorPrivado.prepare(
+    "update world_routes set arquivado=1 where campaign_id=? and tipo in ('fixture_acl_oculto','fixture_acl_visivel')",
+  ).run(cid);
+  dbLimparCursorPrivado.close();
+
   r = await R(M, "POST", "/caminhos", {
     origemPlaceId: A, destinoPlaceId: C, tipo: "passagem",
     sentido: "bidirecional", acesso: "livre", visibilidade: "mestre", geometria: [],
