@@ -103,15 +103,18 @@ export function validarMarcadoresPacote(
 
 type Mutacao = z.infer<typeof editarMarcadorSchema>;
 type Pagina = z.infer<typeof paginaMarcadoresSchema>;
-type Salvamento = { marcador: typeof mapMarkers.$inferSelect } | { erro: string; status: 400 | 404 };
+type Salvamento = { marcador: typeof mapMarkers.$inferSelect } | { erro: string; status: 400 | 404 | 409 };
 
 export function salvarMarcadorNaTx(
-  tx: Tx, campaignId: string, actorId: string, dados: Mutacao, id?: string,
+  tx: Tx, campaignId: string, actorId: string, dados: Mutacao, id?: string, expectedUpdatedAt?: string,
 ): Salvamento {
   const atual = id ? tx.select().from(mapMarkers).where(and(
     eq(mapMarkers.campaignId, campaignId), eq(mapMarkers.id, id),
   )).get() : undefined;
   if (id && !atual) return { erro: "marcador_nao_encontrado", status: 404 } as const;
+  if (id && (!expectedUpdatedAt || new Date(expectedUpdatedAt).getTime() !== atual!.updatedAt.getTime())) {
+    return { erro: "marcador_desatualizado", status: 409 } as const;
+  }
   const { id: _id, campaignId: _campanha, createdAt: _criacao, updatedAt: _atualizacao, ...anteriores } = atual ?? {};
   const novos = campos.parse({
     descricao: "", placeId: null, deathOccurrenceId: null, posX: null, posY: null,
@@ -151,7 +154,9 @@ export function salvarMarcadorNaTx(
     }
   }
 
-  const instante = new Date();
+  // Monotonicidade por marcador: duas gravações no mesmo milissegundo ainda
+  // precisam produzir versões distintas para o controle otimista de PATCH.
+  const instante = new Date(Math.max(Date.now(), (atual?.updatedAt.getTime() ?? 0) + 1));
   const marcador = {
     id: atual?.id ?? crypto.randomUUID(), campaignId, ...novos,
     createdAt: atual?.createdAt ?? instante, updatedAt: instante,
