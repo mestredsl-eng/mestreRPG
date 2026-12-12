@@ -8,6 +8,7 @@ import { characters, sheetTemplates, sheetVersions, memberships, users, tests, m
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -130,6 +131,23 @@ function mesmoValorCampo(a: unknown, b: unknown): boolean {
   return String(na) === String(nb);
 }
 
+function errosPoderesNatureza(
+  estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
+) {
+  return [
+    ...poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
+      campoId: campo.id,
+      codigo: "poder_natureza_incompativel",
+      mensagem: "Poder incompatível com a natureza da ficha ou sem catálogo oficial habilitado",
+    })),
+    ...defeitosIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
+      campoId: campo.id,
+      codigo: "defeito_natureza_catalogo_pendente",
+      mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
+    })),
+  ];
+}
+
 /**
  * Monta a ficha para resposta:
  * - ehMestre: tudo + calculados
@@ -183,7 +201,10 @@ function montarFicha(
         campos[c.id] = Array.isArray(dados[c.id]) ? dados[c.id] : [];
         continue;
       }
-      campos[c.id] = dados[c.id] ?? c.padrao ?? null;
+      const ausenciaExplicita = dados[c.id] === null
+        && Object.prototype.hasOwnProperty.call(dados, c.id)
+        && (campoEhPoder(c) || campoEhDefeito(c));
+      campos[c.id] = ausenciaExplicita ? null : (dados[c.id] ?? c.padrao ?? null);
     }
   }
 
@@ -235,7 +256,8 @@ function montarFicha(
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : r.erros.filter((e) => !e.campoId || visiveis.has(e.campoId));
+    const errosValidacao = [...r.erros, ...errosPoderesNatureza(estrutura, dados, regras, (personagem.data ?? {}) as Record<string, unknown>)];
+    const erros = ehMestre ? errosValidacao : errosValidacao.filter((e) => !e.campoId || visiveis.has(e.campoId));
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
 
@@ -620,6 +642,18 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   // preencher — regras dependentes do preenchimento final só são
   // exigidas na transição para aprovada (PATCH), nunca no INSERT.
   const regras = await carregarRegras(req.params.campaignId);
+  const campoNatureza = todosCampos(carregada.estrutura).find((campo) => campo.id === regras.config.sangue?.campoNaturezaId);
+  if (campoNatureza && !campoEditavelPor(campoNatureza, undefined, ehMestreCriacao, "rascunho")
+    && campoNatureza.id in (body.data.data ?? {})
+    && !mesmoValorCampo(validacao.dados[campoNatureza.id], campoNatureza.padrao)) {
+    res.status(400).json({ erro: `Sem permissão para alterar o campo "${campoNatureza.label}"` });
+    return;
+  }
+  const errosNatureza = errosPoderesNatureza(carregada.estrutura, validacao.dados, regras);
+  if (errosNatureza.length) {
+    res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: errosNatureza } });
+    return;
+  }
   if (!isNpc) {
     const validacaoRegras = validarRegras(carregada.estrutura, validacao.dados, regras);
     if (!validacaoRegras.ok) {
@@ -1101,6 +1135,11 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
   // mestre também, salvo ajuste administrativo explícito (ignorarPontos).
   // O bônus individual (__pontos.bonus) entra no pool principal.
   const regras = await carregarRegras(p.campaignId);
+  const errosNatureza = errosPoderesNatureza(estrutura, dadosFinais, regras, (p.data ?? {}) as Record<string, unknown>);
+  if (errosNatureza.length) {
+    res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: errosNatureza } });
+    return;
+  }
   const bonusAtual = bonusPontos((p.data ?? {}) as Record<string, unknown>);
   let validacaoRegras = validarRegras(estrutura, dadosFinais, regras, { bonusPontos: bonusAtual });
   if (!(ehMestre && body.data.ignorarPontos) && !validacaoRegras.ok) {

@@ -5,18 +5,21 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
-  campaigns, memberships, users, snapshots, sessions, guilds,
+  campaigns, characters, memberships, users, snapshots, sessions, guilds, sheetVersions, ruleSets,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
-import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
+import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, retomarBarreiraPendenteRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
 import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
+import { estruturaFichaSchema, todosCampos, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
+import type { ConfigSangue } from "../lib/sangue.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 const db = getDb();
 export const campanhaIORouter = Router({ mergeParams: true });
@@ -99,6 +102,202 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   return colecoesCoerentes && lugaresCoerentes;
 }
 
+function objetoJsonPacote(valor: unknown): Record<string, unknown> {
+  if (valor && typeof valor === "object" && !Array.isArray(valor)) return valor as Record<string, unknown>;
+  if (typeof valor === "string") {
+    try {
+      const parseado: unknown = JSON.parse(valor);
+      if (parseado && typeof parseado === "object" && !Array.isArray(parseado)) return parseado as Record<string, unknown>;
+    } catch { /* dados malformados não se tornam regra permissiva */ }
+  }
+  return {};
+}
+
+/** validarFicha aplica o padrão também a null e string vazia. No gate de
+ * natureza, esses valores explícitos significam ausência e precisam refletir
+ * o que será persistido pelo importador (que grava os dados brutos). */
+function preservarNaturezaExplicita(
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+  config?: ConfigSangue,
+): Record<string, unknown> {
+  const campo = config?.campoNaturezaId;
+  if (typeof campo !== "string" || !Object.prototype.hasOwnProperty.call(dadosBrutos, campo)) {
+    return dadosValidados;
+  }
+  const valor = dadosBrutos[campo];
+  if (valor !== null && valor !== "") return dadosValidados;
+  return { ...dadosValidados, [campo]: valor };
+}
+
+/** Padrões de Poder/Defeito não provam que uma escolha existia no estado
+ * persistido. Ao comparar legado, use apenas valores realmente gravados;
+ * os demais campos continuam normalizados pela ficha canônica. */
+function preservarEscolhasLegadasPersistidas(
+  estrutura: EstruturaFicha,
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+): Record<string, unknown> {
+  const dados = { ...dadosValidados };
+  for (const campo of todosCampos(estrutura).filter((item) => campoEhPoder(item) || campoEhDefeito(item))) {
+    if (Object.prototype.hasOwnProperty.call(dadosBrutos, campo.id)) {
+      dados[campo.id] = dadosBrutos[campo.id];
+    } else {
+      delete dados[campo.id];
+    }
+  }
+  return dados;
+}
+
+/** Null/vazio em Poder/Defeito também é ausência explícita no estado novo.
+ *  Não aplique o padrão do template sobre esses valores, pois o importador
+ *  persiste o payload bruto. Chaves omitidas continuam normalizadas: isso
+ *  mantém o gate contra concessão de Poder por default. */
+function preservarAusenciaExplicitaEscolhas(
+  estrutura: EstruturaFicha,
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+): Record<string, unknown> {
+  const dados = { ...dadosValidados };
+  for (const campo of todosCampos(estrutura).filter((item) => campoEhPoder(item) || campoEhDefeito(item))) {
+    if (!Object.prototype.hasOwnProperty.call(dadosBrutos, campo.id)) continue;
+    const valor = dadosBrutos[campo.id];
+    if (valor === null || valor === "") dados[campo.id] = valor;
+  }
+  return dados;
+}
+
+/** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
+ *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
+interface ContextoFichaAntesImportacao {
+  dados: Record<string, unknown>;
+  estrutura?: EstruturaFicha;
+  configSangue?: ConfigSangue;
+}
+
+function validarPoderesPorNaturezaNoPacote(
+  estado: EstadoCampanha,
+  dadosAntesPorId: Map<string, ContextoFichaAntesImportacao> = new Map(),
+): { personagemId: string; campos: string[] }[] {
+  // Pacotes v1 mínimos podem omitir coleções vazias.
+  const versoes = new Map((estado.sheetVersions ?? []).map((v) => [v.id, v]));
+  const regraAtiva = (estado.ruleSets ?? []).find((r) => r.isActive);
+  const config = objetoJsonPacote(regraAtiva?.config).sangue as import("../lib/sangue.js").ConfigSangue | undefined;
+  const erros: { personagemId: string; campos: string[] }[] = [];
+  for (const personagem of estado.characters) {
+    if (!personagem.templateVersionId) continue;
+    const versao = versoes.get(personagem.templateVersionId);
+    if (!versao) continue;
+    const estruturaRaw = versao.structure;
+    const estruturaValor = typeof estruturaRaw === "string"
+      ? (() => { try { return JSON.parse(estruturaRaw); } catch { return null; } })()
+      : estruturaRaw;
+    const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
+    if (!estrutura.success) continue;
+    const dadosBrutos = objetoJsonPacote(personagem.data);
+    // Igual ao POST/PATCH: aplica padrões do template somente aos campos ausentes
+    // e preserva valores explícitos, inclusive false. Erros em campos que
+    // participam do gate não podem ser descartados junto com a cópia inválida.
+    const validacaoFicha = validarFicha(estrutura.data, dadosBrutos, { estrito: false });
+    const dados = preservarNaturezaExplicita(
+      preservarAusenciaExplicitaEscolhas(estrutura.data, validacaoFicha.dados, dadosBrutos),
+      dadosBrutos,
+      config,
+    );
+    const camposProtegidos = new Set([
+      ...todosCampos(estrutura.data)
+        .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
+        .map((campo) => campo.id),
+      ...(typeof config?.campoNaturezaId === "string" ? [config.campoNaturezaId] : []),
+    ]);
+    const errosCamposProtegidos = Object.keys(validacaoFicha.erros)
+      .filter((campoId) => camposProtegidos.has(campoId));
+    if (errosCamposProtegidos.length) {
+      erros.push({ personagemId: personagem.id, campos: errosCamposProtegidos });
+      continue;
+    }
+    // validarFicha aplica o padrão do template ao campo ausente, mas o
+    // importador persiste personagem.data. Materialize a natureza efetiva
+    // no pacote antes do restore; caso contrário, a ficha exibida pode ser
+    // Meta humano enquanto a progressão lê natureza ausente e bloqueia XP.
+    // null/vazio explícitos permanecem ausências explícitas.
+    const campoNaturezaId = config?.campoNaturezaId;
+    if (typeof campoNaturezaId === "string"
+      && !Object.prototype.hasOwnProperty.call(dadosBrutos, campoNaturezaId)
+      && Object.prototype.hasOwnProperty.call(dados, campoNaturezaId)) {
+      const dadosMaterializados = { ...dadosBrutos, [campoNaturezaId]: dados[campoNaturezaId] };
+      personagem.data = typeof personagem.data === "string"
+        ? JSON.stringify(dadosMaterializados)
+        : dadosMaterializados;
+    }
+    const dadosAntes = dadosAntesPorId.get(personagem.id);
+    // A presença do contexto diferencia importação sem estrutura anterior
+    // de PATCH comum (que usa a estrutura atual como identidade do campo).
+    const contextoAntes = dadosAntes
+      ? { estrutura: dadosAntes.estrutura, config: dadosAntes.configSangue }
+      : undefined;
+    const camposPoder = poderesIncompativeisComNatureza(
+      estrutura.data, dados, config, dadosAntes?.dados, contextoAntes,
+    ).map((campo) => campo.id);
+    const camposDefeito = defeitosIncompativeisComNatureza(
+      estrutura.data, dados, config, dadosAntes?.dados, contextoAntes,
+    ).map((campo) => campo.id);
+    if (camposPoder.length || camposDefeito.length) {
+      erros.push({ personagemId: personagem.id, campos: [...camposPoder, ...camposDefeito] });
+    }
+  }
+  return erros;
+}
+
+/** Captura o estado anterior das fichas para validar preservação de escolhas legadas.
+ *  Deve ser executado novamente depois da barreira de restauração, pois o
+ *  estado pode mudar entre a validação otimista e a drenagem das operações. */
+async function capturarContextoFichasAntes(cid: string): Promise<Map<string, ContextoFichaAntesImportacao>> {
+  const personagensAtuais = await db.select({
+    id: characters.id,
+    data: characters.data,
+    templateVersionId: characters.templateVersionId,
+  }).from(characters).where(eq(characters.campaignId, cid)).all();
+  const idsVersoesAntes = [...new Set(
+    personagensAtuais.map((personagem) => personagem.templateVersionId).filter((id): id is string => !!id),
+  )];
+  const versoesAntes = idsVersoesAntes.length
+    ? await db.select().from(sheetVersions).where(inArray(sheetVersions.id, idsVersoesAntes)).all()
+    : [];
+  const versoesAntesPorId = new Map(versoesAntes.map((versao) => [versao.id, versao]));
+  const [regrasAntes] = await db.select().from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, cid), eq(ruleSets.isActive, true))).limit(1);
+  const configSangueAntes = objetoJsonPacote(regrasAntes?.config).sangue as ConfigSangue | undefined;
+  const dadosAntesPorId = new Map<string, ContextoFichaAntesImportacao>();
+  for (const personagem of personagensAtuais) {
+    const dadosBrutos = objetoJsonPacote(personagem.data);
+    const versao = personagem.templateVersionId
+      ? versoesAntesPorId.get(personagem.templateVersionId)
+      : undefined;
+    const estruturaAntes = versao
+      ? estruturaFichaSchema.safeParse(versao.structure)
+      : null;
+    if (estruturaAntes?.success) {
+      dadosAntesPorId.set(personagem.id, {
+        dados: preservarNaturezaExplicita(
+          preservarEscolhasLegadasPersistidas(
+            estruturaAntes.data,
+            validarFicha(estruturaAntes.data, dadosBrutos, { estrito: false }).dados,
+            dadosBrutos,
+          ),
+          dadosBrutos,
+          configSangueAntes,
+        ),
+        estrutura: estruturaAntes.data,
+        configSangue: configSangueAntes,
+      });
+    } else {
+      dadosAntesPorId.set(personagem.id, { dados: dadosBrutos, configSangue: configSangueAntes });
+    }
+  }
+  return dadosAntesPorId;
+}
+
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
 campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
   const body = importarSchema.safeParse(req.body ?? {});
@@ -117,14 +316,40 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     const [m] = await db.select().from(memberships)
       .where(and(eq(memberships.campaignId, cid), eq(memberships.userId, req.usuario!.id), eq(memberships.role, "mestre"), eq(memberships.status, "ativo"))).limit(1);
     if (!m) { res.status(403).json({ erro: "Somente o mestre da campanha pode substituí-la" }); return; }
+    // Recuperação pendente vem antes da validação semântica do pacote:
+    // até repetir o mesmo pacote rejeitado precisa conseguir liberar a campanha.
+    const recuperacaoPendente = await retomarBarreiraPendenteRestauracao(cid);
+    if (recuperacaoPendente === "ativa") {
+      res.status(409).json({ erro: "Já existe uma restauração em andamento nesta campanha" });
+      return;
+    }
+    if (recuperacaoPendente === "falha") {
+      res.status(503).json({
+        erro: "A campanha permanece protegida enquanto a recuperação das salas não conclui. Repita a operação para retomar a liberação.",
+        codigo: "restauracao_recuperacao_pendente",
+      });
+      return;
+    }
     if (pacote.campanhaId !== cid || !coerenteComCampanha(estado, cid)) {
       res.status(400).json({ erro: "O pacote não pertence a esta campanha" }); return;
+    }
+    const dadosAntesPorId = await capturarContextoFichasAntes(cid);
+    const errosNatureza = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPorId);
+    if (errosNatureza.length) {
+      res.status(422).json({
+        erro: "Pacote viola as regras de Poder por natureza",
+        codigo: "poder_natureza_incompativel",
+        personagens: errosNatureza,
+      });
+      return;
     }
 
     // mesma barreira exclusiva do snapshot: drena leases, evacua
     // sockets e bloqueia entradas/operações ANTES de capturar o
     // estado; uma segunda substituição recebe 409 e NUNCA cria
     // snapshot prévio próprio
+    // Janela determinística para provar que a validação será repetida após a drenagem.
+    await pausaTesteEmit("importar:pre-barreira");
     const restoreId = await iniciarBarreiraRestauracao(cid);
     if (restoreId === "timeout") {
       res.status(503).json({ erro: "Substituição abortada: operações em andamento não terminaram a tempo — tente novamente" });
@@ -151,6 +376,27 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     }
     let commitado = false;
     try {
+      // A primeira validação é otimista. Depois da barreira, todas as operações
+      // anteriores terminaram; releia as fichas para que um PATCH concluído na
+      // janela pré-barreira não autorize restaurar uma escolha que já foi removida.
+      const dadosAntesPosBarreira = await capturarContextoFichasAntes(cid);
+      const errosNaturezaPosBarreira = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPosBarreira);
+      if (errosNaturezaPosBarreira.length) {
+        const liberouBarreira = await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
+        if (!liberouBarreira) {
+          res.status(503).json({
+            erro: "O pacote foi rejeitado, mas a recuperação das salas continua pendente. Repita a operação para retomar a liberação da campanha.",
+            codigo: "restauracao_recuperacao_pendente",
+          });
+          return;
+        }
+        res.status(422).json({
+          erro: "Pacote viola as regras de Poder por natureza",
+          codigo: "poder_natureza_incompativel",
+          personagens: errosNaturezaPosBarreira,
+        });
+        return;
+      }
       const delayBarreira = Number(process.env.MESTRE_RESTORE_DELAY_MS ?? 0);
       if (process.env.NODE_ENV === "test" && delayBarreira > 0) {
         await new Promise((r) => setTimeout(r, delayBarreira));
@@ -216,6 +462,15 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
   if (typeof cid !== "string" || !/^[\w-]{8,64}$/.test(cid)) { res.status(400).json({ erro: "Identificador de campanha inválido no pacote" }); return; }
   if (!coerenteComCampanha(estado, cid)) {
     res.status(400).json({ erro: "Pacote inconsistente: entidades de outra campanha" }); return;
+  }
+  const errosNatureza = validarPoderesPorNaturezaNoPacote(estado);
+  if (errosNatureza.length) {
+    res.status(422).json({
+      erro: "Pacote viola as regras de Poder por natureza",
+      codigo: "poder_natureza_incompativel",
+      personagens: errosNatureza,
+    });
+    return;
   }
   const [existente] = await db.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.id, cid)).limit(1);
   if (existente) {

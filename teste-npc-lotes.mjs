@@ -360,10 +360,10 @@ try {
       const cfg = JSON.parse(rs.config || "{}");
       cfg.sangue = {
         habilitado: true, campoNaturezaId: "natureza", naturezas: {
-          "Humano": { recuperacao: "descansar" },
-          "Meta-humano": { metaHumanoComPoder: true, recuperacao: "descansar" },
-          "Vampiro": { recuperacao: "alimentar" },
-          "Lobisomem": { recuperacao: "descansar" },
+          "Humano": { categoriaContador: "H", recuperacao: "descansar" },
+          "Meta-humano": { categoriaContador: "MH", metaHumanoComPoder: true, recuperacao: "descansar" },
+          "Vampiro": { categoriaContador: "V", recuperacao: "alimentar" },
+          "Lobisomem": { categoriaContador: "L", recuperacao: "descansar" },
         },
       };
       dbw.prepare("update rule_sets set config=? where id=?").run(JSON.stringify(cfg), rs.id);

@@ -68,6 +68,13 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
   // O widget de saldo/recuperação é montado junto a ESSE campo, não
   // como painel separado. null = não montar (sem permissão/config).
   const [sangueCampoId, setSangueCampoId] = useState<string | null>(null);
+  const [campoNaturezaFichaId, setCampoNaturezaFichaId] = useState<string | null>(null);
+  const [naturezasFicha, setNaturezasFicha] = useState<Record<string, {
+    metaHumanoComPoder?: boolean;
+    categoriaContador?: "H" | "MH" | "V" | "L";
+  }>>({});
+  const [naturezaConfigCarregada, setNaturezaConfigCarregada] = useState(false);
+  const [sangueNaturezaHabilitado, setSangueNaturezaHabilitado] = useState(false);
   // Leitura autoritativa do saldo (GET /sangue) — só buscada quando o
   // usuário pode ativar Poder; null = desconhecido (UI não bloqueia,
   // o servidor rejeita fail-closed).
@@ -129,10 +136,75 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
 
   // ---- Poderes × Defeitos (UX; a validação real é do backend) ----
   const todosOsCampos = useMemo(() => estrutura.secoes.flatMap((s) => s.campos), [estrutura]);
-  const ehPoder = (c: CampoDef) => c.regraKind === "poder" || c.regra?.kind === "poder";
-  const ehDefeito = (c: CampoDef) => c.regraKind === "defeito" || c.regra?.kind === "defeito";
+  const ehPoder = (c: CampoDef) => c.semantico === "poder" || c.regraKind === "poder" || c.regra?.kind === "poder";
+  const ehDefeito = (c: CampoDef) => c.semantico === "defeito" || c.regraKind === "defeito" || c.regra?.kind === "defeito";
   const camposPoder = useMemo(() => todosOsCampos.filter(ehPoder), [todosOsCampos]); // eslint-disable-line react-hooks/exhaustive-deps
   const camposDefeito = useMemo(() => todosOsCampos.filter(ehDefeito), [todosOsCampos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // O servidor é autoritativo; esta leitura espelha o mesmo vínculo do ruleset
+  // para não oferecer opções que POST/PATCH/progressão vão rejeitar.
+  const campanhaRegrasId = campaignId ?? simulacao?.campaignId;
+  useEffect(() => {
+    if (!campanhaRegrasId) {
+      setCampoNaturezaFichaId(null);
+      setNaturezasFicha({});
+      // Sem contexto para consultar o ruleset, não presumir que a regra
+      // esteja desativada; mantém o editor fail-closed até haver campanha.
+      setSangueNaturezaHabilitado(true);
+      setNaturezaConfigCarregada(true);
+      return;
+    }
+    let vivo = true;
+    setNaturezaConfigCarregada(false);
+    void api.obterRegras(campanhaRegrasId).then((regras) => {
+      if (!vivo) return;
+      const sangue = regras?.config?.sangue;
+      setCampoNaturezaFichaId(typeof sangue?.campoNaturezaId === "string" ? sangue.campoNaturezaId : null);
+      setNaturezasFicha((sangue?.naturezas ?? {}) as Record<string, {
+        metaHumanoComPoder?: boolean;
+        categoriaContador?: "H" | "MH" | "V" | "L";
+      }>);
+      setSangueNaturezaHabilitado(sangue?.habilitado === true);
+      setNaturezaConfigCarregada(true);
+    }).catch(() => {
+      if (!vivo) return;
+      setCampoNaturezaFichaId(null);
+      setNaturezasFicha({});
+      // Falha na leitura não é prova de que o módulo está desabilitado.
+      setSangueNaturezaHabilitado(true);
+      setNaturezaConfigCarregada(true);
+    });
+    return () => { vivo = false; };
+  }, [campanhaRegrasId]);
+
+  const naturezaBruta = campoNaturezaFichaId ? valores[campoNaturezaFichaId] : null;
+  const rotuloNaturezaFicha = (() => {
+    const extrairRotulo = (valor: unknown): string | null => {
+      if (typeof valor === "string" && valor.trim()) return valor.trim();
+      if (valor && typeof valor === "object") {
+        const item = valor as Record<string, unknown>;
+        const chave = typeof item.key === "string" ? item.key : null;
+        const nome = typeof item.name === "string" ? item.name : null;
+        return (chave ?? nome)?.trim() || null;
+      }
+      return null;
+    };
+    if (Array.isArray(naturezaBruta)) {
+      return naturezaBruta.map(extrairRotulo).find((rotulo): rotulo is string => !!rotulo) ?? "";
+    }
+    return extrairRotulo(naturezaBruta) ?? "";
+  })();
+  const naturezaFicha = naturezasFicha[rotuloNaturezaFicha];
+  const permitePoderPelaNatureza = naturezaConfigCarregada
+    && (!sangueNaturezaHabilitado
+      || (naturezaFicha?.categoriaContador === "MH" && naturezaFicha.metaHumanoComPoder === true));
+  const permiteDefeitoPelaNatureza = naturezaConfigCarregada
+    && (!sangueNaturezaHabilitado
+      || naturezaFicha?.categoriaContador === "H"
+      || naturezaFicha?.categoriaContador === "MH");
+  const bloquearNovasSelecoesDe = (campo: CampoDef) =>
+    (ehPoder(campo) && !permitePoderPelaNatureza)
+    || (ehDefeito(campo) && !permiteDefeitoPelaNatureza);
 
   // Resolve o campo de capacidade de Sangue uma vez por ficha: a
   // configuração mora no ruleset da campanha (GET /regras é legível
@@ -356,7 +428,7 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
               {secao.descricao && <p className="meta">{secao.descricao}</p>}
               {secao.campos.map((campo, ci) => (
                 <Fragment key={campo.id}>
-                  <CampoInput campo={campo} valor={valores[campo.id]} calculado={calculados[campo.id]} somenteLeitura={somenteLeitura || campo.editavel === false} aoMudar={aoMudar} biblioteca={biblioteca} ctxPontos={ctxPontos} aoAlternarPoder={ehPoder(campo) ? alternarPoder : undefined} carteiraResumo={carteiras?.[campo.id]} saldoEnviado={valores[`${campo.id}::saldo`]} ehMestre={ehMestre} destaque={indice === 0 && ci === 0} comErro={camposComErro?.has(campo.id)} />
+                  <CampoInput campo={campo} valor={valores[campo.id]} calculado={calculados[campo.id]} somenteLeitura={somenteLeitura || campo.editavel === false} aoMudar={aoMudar} biblioteca={biblioteca} ctxPontos={ctxPontos} aoAlternarPoder={ehPoder(campo) ? alternarPoder : undefined} bloquearNovasSelecoes={bloquearNovasSelecoesDe(campo)} carteiraResumo={carteiras?.[campo.id]} saldoEnviado={valores[`${campo.id}::saldo`]} ehMestre={ehMestre} destaque={indice === 0 && ci === 0} comErro={camposComErro?.has(campo.id)} />
                   {acoesPoderCampo(campo)}
                   {campo.id === sangueCampoId && personagemId && !simulacao && podeLerSangue && (
                     <PainelSangue characterId={personagemId} ehMestre={!!ehMestre} />
@@ -370,7 +442,7 @@ export default function FichaForm({ estrutura, valores, calculados = {}, somente
                       <h4>{sub.titulo}</h4>
                       {sub.campos.map((campo) => (
                         <Fragment key={campo.id}>
-                          <CampoInput campo={campo} valor={valores[campo.id]} calculado={calculados[campo.id]} somenteLeitura={somenteLeitura || campo.editavel === false} aoMudar={aoMudar} biblioteca={biblioteca} ctxPontos={ctxPontos} aoAlternarPoder={ehPoder(campo) ? alternarPoder : undefined} carteiraResumo={carteiras?.[campo.id]} saldoEnviado={valores[`${campo.id}::saldo`]} ehMestre={ehMestre} comErro={camposComErro?.has(campo.id)} />
+                          <CampoInput campo={campo} valor={valores[campo.id]} calculado={calculados[campo.id]} somenteLeitura={somenteLeitura || campo.editavel === false} aoMudar={aoMudar} biblioteca={biblioteca} ctxPontos={ctxPontos} aoAlternarPoder={ehPoder(campo) ? alternarPoder : undefined} bloquearNovasSelecoes={bloquearNovasSelecoesDe(campo)} carteiraResumo={carteiras?.[campo.id]} saldoEnviado={valores[`${campo.id}::saldo`]} ehMestre={ehMestre} comErro={camposComErro?.has(campo.id)} />
                           {acoesPoderCampo(campo)}
                           {campo.id === sangueCampoId && personagemId && !simulacao && podeLerSangue && (
                             <PainelSangue characterId={personagemId} ehMestre={!!ehMestre} />
@@ -592,7 +664,7 @@ const TIPOS_LARGOS = new Set(["texto_longo", "tabela", "selecao_nivel", "selecao
 /** Tipos de campo que listam elementos da biblioteca/opções — indicam seção densa. */
 const TIPOS_SELECAO = new Set(["selecao_nivel", "selecao_multipla", "lista"]);
 
-function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, biblioteca, ctxPontos, aoAlternarPoder, carteiraResumo, saldoEnviado, ehMestre, comErro, destaque }: {
+function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, biblioteca, ctxPontos, aoAlternarPoder, bloquearNovasSelecoes = false, carteiraResumo, saldoEnviado, ehMestre, comErro, destaque }: {
   campo: CampoDef;
   valor: unknown;
   calculado?: number | string;
@@ -601,6 +673,7 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
   biblioteca?: Record<string, ElementoVinculavel[]>;
   ctxPontos?: ContextoPontos | null;
   aoAlternarPoder?: (campo: CampoDef, op: string) => void;
+  bloquearNovasSelecoes?: boolean;
   carteiraResumo?: { saldoInicial: number; entradas: number; saidas: number; saldo: number };
   saldoEnviado?: unknown;
   ehMestre?: boolean;
@@ -629,6 +702,7 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
       {campo.obrigatorio && <em className="obrigatorio">*</em>}
       {campo.descricao && <small className="meta">{campo.descricao}</small>}
       {campo.editavel === false && <small className="meta">somente o mestre altera</small>}
+      {bloquearNovasSelecoes && <small className="meta">Catálogo desta natureza ainda não habilitado; escolhas existentes podem ser reduzidas ou removidas.</small>}
     </span>
   );
 
@@ -645,7 +719,7 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
   // inteiro de faixa curta (habilidades, talentos etc.) usam bolinhas —
   // o valor continua salvo como número. Faixas longas (ex.: idade) caem
   // no input numérico porque faixaAtributo retorna null.
-  if (campo.tipo === "inteiro" && faixaAtributo(campo) && (campo.semantico === "atributo" || !!ctxPontos)) {
+  if (!bloquearNovasSelecoes && campo.tipo === "inteiro" && faixaAtributo(campo) && (campo.semantico === "atributo" || !!ctxPontos)) {
     // Verifica se o campo tem um elemento vinculado na biblioteca com descrição
     let descricaoElemento: string | undefined = undefined;
     if (campo.regra?.key) {
@@ -741,7 +815,10 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
   }
 
   const editavel = (conteudo: ReactNode) => <div id={`ficha-campo-${campo.id}`} className={cls}>{rotulo}{conteudo}</div>;
-  const atual = valor ?? campo.padrao;
+  const campoProtegidoNatureza = campo.semantico === "poder" || campo.semantico === "defeito"
+    || campo.regraKind === "poder" || campo.regraKind === "defeito"
+    || campo.regra?.kind === "poder" || campo.regra?.kind === "defeito";
+  const atual = campoProtegidoNatureza && valor === null ? null : (valor ?? campo.padrao);
 
   switch (campo.tipo) {
     case "texto":
@@ -779,7 +856,10 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
             const v = e.target.value;
             if (v === "") { mudar(""); return; }
             const n = campo.tipo === "inteiro" ? parseInt(v, 10) : parseFloat(v);
-            mudar(Number.isNaN(n) ? v : n);
+            if (Number.isNaN(n)) { if (!bloquearNovasSelecoes) mudar(v); return; }
+            const atualNumero = typeof atual === "number" ? atual : Number(atual ?? 0);
+            if (bloquearNovasSelecoes && n > (Number.isFinite(atualNumero) ? atualNumero : 0)) return;
+            mudar(n);
           }}
         />
       );
@@ -790,20 +870,31 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
     case "checkbox":
       return editavel(
         <label className="checkbox-inline">
-          <input type="checkbox" checked={!!atual} onChange={(e) => mudar(e.target.checked)} />
+          <input type="checkbox" checked={!!atual} disabled={bloquearNovasSelecoes && !atual} onChange={(e) => {
+            if (bloquearNovasSelecoes && e.target.checked) return;
+            mudar(e.target.checked);
+          }} />
           Sim
         </label>
       );
     case "selecao_unica": {
-      const opcoes = campo.regraKind && opcoesBiblioteca.length
+      const opcoesTodas = campo.regraKind && opcoesBiblioteca.length
         ? opcoesBiblioteca.map((o) => ({ v: o.key, l: o.name, d: o.descricao }))
         : (campo.opcoes ?? []).map((o) => ({ v: o, l: o, d: undefined }));
+      const valorAtual = String(atual ?? "");
+      const opcoesBase = valorAtual && !opcoesTodas.some((o) => o.v === valorAtual)
+        ? [...opcoesTodas, { v: valorAtual, l: valorAtual, d: undefined }]
+        : opcoesTodas;
+      const opcoes = bloquearNovasSelecoes
+        ? opcoesBase.filter((o) => o.v === valorAtual)
+        : opcoesBase;
       return editavel(
         <SeletorUnico
           rotulo={campo.label}
           opcoes={opcoes}
-          valor={String(atual ?? "")}
+          valor={valorAtual}
           aoMudar={(v) => {
+            if (bloquearNovasSelecoes && v !== "" && v !== valorAtual) return;
             if (aoAlternarPoder && v) aoAlternarPoder(campo, v);
             else mudar(v);
           }}
@@ -815,10 +906,16 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
       // Valor: [{ key, nivel }] — só entram itens com nivel >= 1.
       const itens = Array.isArray(atual) ? (atual as { key: string; nivel: number }[]) : [];
       const porKey = new Map(itens.map((i) => [i.key, i.nivel]));
-      const opcoes: ElementoVinculavel[] = campo.regraKind && opcoesBiblioteca.length
+      const opcoesTodas: ElementoVinculavel[] = campo.regraKind && opcoesBiblioteca.length
         ? opcoesBiblioteca
         : (campo.opcoes ?? []).map((o) => ({ key: o, name: o, category: null }));
+      const opcoes: ElementoVinculavel[] = bloquearNovasSelecoes
+        ? itens.map((item) => opcoesTodas.find((o) => o.key === item.key)
+          ?? { key: item.key, name: item.key, category: null })
+        : opcoesTodas;
       const alternarNivel = (key: string, nivel: number) => {
+        const nivelAtual = porKey.get(key) ?? 0;
+        if (bloquearNovasSelecoes && nivel > nivelAtual) return;
         const novas = itens.filter((i) => i.key !== key);
         if (nivel > 0) novas.push({ key, nivel });
         mudar(novas);
@@ -827,7 +924,9 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
         <div className="selecao-nivel">
           {opcoes.map((el) => {
             const nivel = porKey.get(el.key) ?? 0;
-            const maxN = Math.max(1, Math.min(5, el.niveis?.length || el.maximo || 5));
+            const maxN = bloquearNovasSelecoes
+              ? Math.max(1, nivel)
+              : Math.max(1, Math.min(5, el.niveis?.length || el.maximo || 5));
             const desc = nivel > 0 ? el.niveis?.[nivel - 1]?.descricao : undefined;
             const custo = nivel > 0 ? custoNivelEl(el, nivel) : 0;
             return (
@@ -855,10 +954,19 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
     case "selecao_multipla":
     case "lista": {
       const lista: string[] = Array.isArray(atual) ? (atual as string[]) : [];
-      const opcoes = campo.regraKind && opcoesBiblioteca.length
+      const opcoesTodas = campo.regraKind && opcoesBiblioteca.length
         ? opcoesBiblioteca.map((o) => ({ v: o.key, l: o.name, d: o.descricao }))
         : (campo.opcoes ?? []).map((o) => ({ v: o, l: o, d: undefined }));
+      const opcoesBase = bloquearNovasSelecoes
+        ? [
+            ...opcoesTodas.filter((o) => lista.includes(o.v)),
+            ...lista.filter((key) => !opcoesTodas.some((o) => o.v === key))
+              .map((key) => ({ v: key, l: key, d: undefined })),
+          ]
+        : opcoesTodas;
+      const opcoes = opcoesBase;
       const alternar = (op: string) => {
+        if (bloquearNovasSelecoes && !lista.includes(op)) return;
         if (aoAlternarPoder) { aoAlternarPoder(campo, op); return; }
         mudar(lista.includes(op) ? lista.filter((x) => x !== op) : [...lista, op]);
       };

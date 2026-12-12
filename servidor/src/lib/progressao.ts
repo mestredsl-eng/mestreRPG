@@ -42,6 +42,7 @@ import {
   type CampoDef,
   type EstruturaFicha,
 } from "./ficha.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
 import {
   extrairEscolhas,
   estruturaComCustosDeElementos,
@@ -731,6 +732,14 @@ export function resumoProgressao(
       motivo = "Elemento desativado nesta campanha";
     } else if (!vinculo) {
       motivo = "Elemento sem campo de nível disponível na ficha";
+    } else if (el.kind === "poder" && poderesIncompativeisComNatureza(
+      estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
+    ).length > 0) {
+      motivo = "Poder incompatível com a natureza da ficha";
+    } else if (el.kind === "defeito" && defeitosIncompativeisComNatureza(
+      estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
+    ).length > 0) {
+      motivo = "Defeito incompatível com a natureza da ficha";
     } else if (el.kind !== KIND_AQUISICAO_ZERO_XP && !excecao && nivelAtual === 0) {
       // Issue #152 M1: espelha simularCompraNivel — fora de "poder",
       // o elemento precisa de nível atual; o motivo vem antes do
@@ -893,6 +902,20 @@ export function simularCompraNivel(
   // Aplica o nível e debita o XP na mesma estrutura de dados — a
   // gravação é atômica porque tudo acontece dentro da transação.
   let dadosNovos = aplicarNivelDados(dados, vinculo, key, nivelAlvo);
+  if (poderesIncompativeisComNatureza(estrutura, dadosNovos, regras.config.sangue, dados).length) {
+    return {
+      ok: false,
+      erro: "Poder incompatível com a natureza da ficha",
+      codigo: "regras",
+    };
+  }
+  if (defeitosIncompativeisComNatureza(estrutura, dadosNovos, regras.config.sangue, dados).length) {
+    return {
+      ok: false,
+      erro: "Defeito incompatível com a natureza da ficha",
+      codigo: "regras",
+    };
+  }
 
   // Validação completa do motor de regras sobre o resultado:
   // pré-requisitos, dependências, exclusividades, obrigações,
