@@ -474,8 +474,11 @@ export function satisfazerNecessidadeNaTx(
     ? `npc:${pedido.requestId}`
     : `manual:${pedido.requestId}`;
   const legado = reqs[pedido.requestId];
+  const podeConsultarChaveLegada = pedido.origemPrivadaNpc
+    || (!pedido.requestId.startsWith("manual:") && !pedido.requestId.startsWith("npc:"));
   const anterior = reqs[chavePedido] ?? (
-    legado && typeof legado.requestId !== "string" ? legado : undefined
+    podeConsultarChaveLegada && legado && typeof legado.requestId !== "string"
+      ? legado : undefined
   );
   if (anterior) {
     return {
