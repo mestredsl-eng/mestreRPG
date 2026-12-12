@@ -309,6 +309,9 @@ try {
   });
   assert.equal(importacaoAdulterada.status, 422, JSON.stringify(importacaoAdulterada.json));
   assert.equal(importacaoAdulterada.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoAdulterada.json.personagens.some((p) =>
+    p.personagemId === meta.json.personagem.id && p.campos.includes("poder")),
+    "reclassificação deve apontar a ficha Meta e o campo Poder");
   const metaPersistido = dbRead("select data from characters where id=?", meta.json.personagem.id);
   const metaPersistidoData = typeof metaPersistido.data === "string" ? JSON.parse(metaPersistido.data) : metaPersistido.data;
   assert.equal(metaPersistidoData.nat, "Meta humano", "pacote rejeitado não pode alterar a ficha persistida");
@@ -332,6 +335,9 @@ try {
   });
   assert.equal(importacaoNaturezaNula.status, 422, JSON.stringify(importacaoNaturezaNula.json));
   assert.equal(importacaoNaturezaNula.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoNaturezaNula.json.personagens.some((p) =>
+    p.personagemId === personagemNaturezaNula.id && p.campos.includes("poder")),
+    "natureza nula deve apontar o personagem injetado e seu campo Poder");
   assert.equal(dbRead("select id from characters where id=?", personagemNaturezaNula.id), undefined,
     "personagem com natureza null e Poder não pode ser inserido");
 
@@ -403,6 +409,9 @@ try {
   });
   assert.equal(importacaoNaturezaVazia.status, 422, JSON.stringify(importacaoNaturezaVazia.json));
   assert.equal(importacaoNaturezaVazia.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoNaturezaVazia.json.personagens.some((p) =>
+    p.personagemId === personagemNaturezaVazia.id && p.campos.includes("poder")),
+    "natureza vazia deve apontar o personagem injetado e seu campo Poder");
   assert.equal(dbRead("select id from characters where id=?", personagemNaturezaVazia.id), undefined,
     "personagem com concessão incompatível não pode ser inserido");
 
