@@ -481,7 +481,10 @@ export function satisfazerNecessidadeNaTx(
   const anteriorLegado = legado && (
     typeof legado.requestId !== "string" || legado.requestId === pedido.requestId
   ) ? legado : undefined;
-  const anterior = reqs[chavePedido] ?? anteriorLegado;
+  const entradaNamespace = reqs[chavePedido];
+  const anteriorNamespace = entradaNamespace?.requestId === pedido.requestId
+    ? entradaNamespace : undefined;
+  const anterior = anteriorNamespace ?? anteriorLegado;
   if (anterior) {
     return {
       replay: true,
@@ -530,9 +533,18 @@ export function satisfazerNecessidadeNaTx(
     consumido = { itemId: item.id, nome: item.name, quantidade: 1 };
   }
 
-  // Persiste medidores + pedido (mapa FIFO limitado).
-  const chaves = Object.keys(reqs);
-  if (chaves.length >= LIMITE_PEDIDOS) delete reqs[chaves[0]];
+  // Persiste medidores + pedido. O FIFO é independente por origem: a
+  // rotina autônoma não pode expulsar confirmações manuais pendentes.
+  const ehChaveAutonoma = ([chave, valor]: [string, unknown]) => {
+    const registro = valor && typeof valor === "object" && !Array.isArray(valor)
+      ? valor as { requestId?: unknown } : null;
+    return chave.startsWith("npc:")
+      && registro?.requestId === chave.slice("npc:".length);
+  };
+  const chavesMesmaOrigem = Object.entries(reqs)
+    .filter((par) => ehChaveAutonoma(par) === (pedido.origemPrivadaNpc === true))
+    .map(([chave]) => chave);
+  if (chavesMesmaOrigem.length >= LIMITE_PEDIDOS) delete reqs[chavesMesmaOrigem[0]];
   reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo, requestId: pedido.requestId };
   dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };
   tx.update(characters).set({ data: dados, updatedAt: agora })
