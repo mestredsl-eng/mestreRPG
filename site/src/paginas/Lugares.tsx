@@ -344,7 +344,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
       posY: y,
       visibilidade: formMarcador.visibilidade,
       descobertoPor: formMarcador.descobertoPor,
-      arquivado: false,
+      // Editar um marcador arquivado não equivale a restaurá-lo.
+      arquivado: formMarcador.alvo?.arquivado ?? false,
     };
     if (!dados.titulo) {
       setErroFormMarcador("Informe um título para o marcador.");

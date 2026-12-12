@@ -369,8 +369,12 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
     tipo: "evidencia", placeId: lugarId, posX: 0.42, posY: 0.38, visibilidade: "publica", arquivado: false,
   });
 
-  await page.getByRole("button", { name: `Editar Evidência: ${titulo}` }).click();
+  // Use a ação da lista: o botão sobreposto ao mapa pode ficar sob o cabeçalho fixo.
+  const editarMarcador = item.getByRole("button", { name: "Editar" });
+  await editarMarcador.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarMarcador.click();
   const edicao = page.locator(".editor-marcador-form");
+  await expect(edicao).toBeVisible();
   await edicao.getByLabel("Descrição", { exact: true }).fill("Fragmento catalogado e fotografado.");
   await edicao.getByRole("button", { name: "Salvar marcador" }).click();
   await expect(item).toContainText("Evidência");
@@ -387,6 +391,19 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   const respostaArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
   const listaArquivada = await respostaArquivada.json();
   expect(listaArquivada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(true);
+
+  // Editar o conteúdo de um item arquivado deve preservar o estado arquivado.
+  const editarArquivado = item.getByRole("button", { name: "Editar" });
+  await editarArquivado.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarArquivado.click();
+  const edicaoArquivada = page.locator(".editor-marcador-form");
+  await expect(edicaoArquivada).toBeVisible();
+  await edicaoArquivada.getByLabel("Descrição", { exact: true }).fill("Evidência arquivada editada.");
+  await edicaoArquivada.getByRole("button", { name: "Salvar marcador" }).click();
+  const respostaEdicaoArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEdicaoArquivada = await respostaEdicaoArquivada.json();
+  expect(listaEdicaoArquivada.marcadores.find((registro: any) => registro.id === marcador.id))
+    .toMatchObject({ descricao: "Evidência arquivada editada.", arquivado: true });
 
   await item.getByRole("button", { name: "Restaurar" }).click();
   await expect(item).toBeVisible();
