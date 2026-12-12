@@ -4,9 +4,9 @@
 // Infra de processamento incremental no avanço do relógio: a cada
 // `avancarTempoNaTx` não-replay, uma FATIA ORÇAMENTADA de NPCs ativos
 // é processada (budget fixo, round-robin por cursor persistido em
-// campaigns.settings). Nesta fatia a única ação é `ocioso(motivo)` —
-// os vocabulários canônicos (deslocar/trabalhar/consumir/...) chegam
-// em N-VIVO-2/3/4.
+// campaigns.settings). N-SOCIAL-1 permite consultar notícias públicas
+// de campanha em intervalos do relógio de mundo, usando o gate real de
+// Internet e memória individual; sem conta/sessão e sem leitura de contatos.
 //
 // Invariantes do contrato:
 //  - nunca "todos a cada tick", nunca timer/setInterval — só dentro da
@@ -24,11 +24,13 @@ import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { campaigns, characters } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
+import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
 import type { Tx } from "./titularidade.js";
 
 export const NPC_SIM_BUDGET_PADRAO = 32;
 export const NPC_SIM_BUDGET_MIN = 1;
 export const NPC_SIM_BUDGET_MAX = 256;
+export const NPC_INTERNET_INTERVALO_MUNDO_MS = 6 * 60 * 60 * 1000;
 
 const CHAVE_BUDGET = "npcSimBudget";
 const CHAVE_CURSOR = "npcSimulacao";
@@ -99,6 +101,8 @@ function dadosPersonagem(data: unknown): Record<string, unknown> {
 interface SimulacaoGravada {
   mundoMs?: unknown;
   motivo?: unknown;
+  ultimaLeituraInternetMundoMs?: unknown;
+  cursorNoticiasInternet?: unknown;
 }
 
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
@@ -178,34 +182,65 @@ export function materializarSimulacaoNpcNaTx(
       apos = p.id;
       cursorFinal = p.id;
       try {
-        const dados = dadosPersonagem(p.data);
-        if (morteVigente(dados)) continue; // morto: leitura sim, ação não
-        const simBruta = dados.__simulacao;
-        const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
-          ? simBruta as SimulacaoGravada : null;
-        // Idempotência por instante de mundo: já processado neste
-        // mundoMs ⇒ conta como pulado, não reprocessa.
-        if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
+        // Memória e cursor pertencem à mesma unidade lógica. O savepoint
+        // garante que uma falha ao persistir __simulacao também desfaça
+        // qualquer memória de notícia criada durante esta leitura, sem
+        // abortar o avanço do relógio nem confirmar estado parcial do NPC.
+        const resultado = tx.transaction((txNpc) => {
+          const dados = dadosPersonagem(p.data);
+          if (morteVigente(dados)) return "morto" as const; // leitura sim, ação não
+          const simBruta = dados.__simulacao;
+          const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
+            ? simBruta as SimulacaoGravada : null;
+          // Idempotência por instante de mundo: já processado neste
+          // mundoMs ⇒ conta como pulado, não reprocessa.
+          if (sim?.mundoMs === mundoMs) return "pulado" as const;
 
-        const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
-        const novosDados = {
-          ...dados,
-          __simulacao: {
-            mundoMs,
-            ultimoAvancoEm: agoraIso,
-            motivo,
-            sequencia,
-            acao: "ocioso",
-          },
-        };
-        tx.update(characters)
-          .set({ data: novosDados, updatedAt: new Date() })
-          .where(eq(characters.id, p.id)).run();
-        if (p.currentPlaceId) {
-          telemetria.processados++;
-        } else {
-          telemetria.pulados++;
-        }
+          const ultimaLeituraAnterior = typeof sim?.ultimaLeituraInternetMundoMs === "number"
+            ? sim.ultimaLeituraInternetMundoMs
+            : null;
+          let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
+          let cursorNoticiasInternet: CursorNoticiasNpc | null =
+            sim?.cursorNoticiasInternet
+            && typeof sim.cursorNoticiasInternet === "object"
+            && (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordem === "updated_at_v1"
+            && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordenadoEmMs === "number"
+            && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
+              ? sim.cursorNoticiasInternet as CursorNoticiasNpc
+              : null;
+          let acao = "ocioso";
+          let motivo = p.currentPlaceId ? "intervalo_internet_ainda_nao_vencido" : "sem_localizacao";
+
+          if (p.currentPlaceId && (
+            ultimaLeituraAnterior === null
+            || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
+          )) {
+            const leitura = lerNoticiasPublicasNpcNaTx(txNpc, campaignId, p.id, new Date(), 2, cursorNoticiasInternet);
+            ultimaLeituraInternetMundoMs = mundoMs;
+            cursorNoticiasInternet = leitura.cursor;
+            motivo = leitura.motivo;
+            if (leitura.lidas > 0) acao = "consultar_internet";
+          }
+
+          const novosDados = {
+            ...dados,
+            __simulacao: {
+              mundoMs,
+              ultimoAvancoEm: agoraIso,
+              motivo,
+              sequencia,
+              acao,
+              ultimaLeituraInternetMundoMs,
+              cursorNoticiasInternet,
+            },
+          };
+          txNpc.update(characters)
+            .set({ data: novosDados, updatedAt: new Date() })
+            .where(eq(characters.id, p.id)).run();
+          return p.currentPlaceId ? "processado" as const : "pulado" as const;
+        });
+        if (resultado === "processado") telemetria.processados++;
+        else if (resultado === "pulado") telemetria.pulados++;
       } catch (e) {
         telemetria.erros++;
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);

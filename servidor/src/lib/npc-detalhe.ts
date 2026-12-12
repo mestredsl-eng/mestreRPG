@@ -79,6 +79,10 @@ export function projetarDataNpcPorNivel(
   camposIds: Set<string> | null,
 ): Record<string, unknown> {
   const d = { ...(data ?? {}) };
+  // Atividade autônoma é administrativa/privada em qualquer nível.
+  // A rota do Mestre devolve p.data diretamente; esta projeção é usada
+  // apenas para membros não-Mestres, inclusive quando o NPC é atuante.
+  delete d.__simulacao;
   if (nivel === "atuante") return d;
   for (const k of Object.keys(d)) {
     if (k.startsWith("__")) continue;

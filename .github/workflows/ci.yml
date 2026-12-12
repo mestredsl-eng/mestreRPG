@@ -145,6 +145,8 @@ jobs:
         run: node teste-schema-reconhecedor-eol-380.mjs
       - name: Testes do pacote digital de NPC (#527)
         run: npm run test:npc-pacote-digital
+      - name: Teste de leitura de notícias por NPC (#553)
+        run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Regressão semântica dos índices do reconhecedor (#530)
         run: npm run test:schema-525
       - name: Homologação Linux de componentes Boot Lock/Recovery (#271)
