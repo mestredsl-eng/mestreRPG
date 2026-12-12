@@ -302,6 +302,10 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // 4. O mestre vê o botão de abrir o editor cartográfico
   await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
   await page.click('button:has-text("Editor do mapa")');
+  // O teste posiciona um lugar sem mapaFileId; em campanhas compartilhadas
+  // outro teste paralelo pode deixar selecionada uma imagem diferente.
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption("");
   const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
   await expect(pendente).toHaveCount(1);
   await pendente.click();
