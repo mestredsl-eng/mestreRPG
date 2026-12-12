@@ -20,7 +20,7 @@ import {
   hashRequest, resolverParticipantesNaTx, rolarOrdemIniciativa,
   type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
-import { atualizarCenasAtivas, atualizarLogRequestsCena } from "../lib/combate-cenas.js";
+import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
@@ -500,7 +500,11 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
       const participantes = (e.participantes as { atorId: string; nome: string }[]);
       const iniciativa = rolarOrdemIniciativa(participantes, d.dados ?? 1);
       const ordem = iniciativa.map((r) => r.atorId);
-      const dataNovo = { ...(e.data as Record<string, unknown>), __iniciativaRequestId: d.requestId ?? null, __iniciativaHash: hash };
+      const dataNovo = limparCenasAtivasNaRerolagem({
+        ...(e.data as Record<string, unknown>),
+        __iniciativaRequestId: d.requestId ?? null,
+        __iniciativaHash: hash,
+      });
       const [row] = tx.update(combatEncounters).set({
         iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
         data: dataNovo, updatedAt: new Date(),

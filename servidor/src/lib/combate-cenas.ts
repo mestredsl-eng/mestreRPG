@@ -24,3 +24,13 @@ export function atualizarLogRequestsCena<T extends Record<string, unknown>>(
     novo,
   ].slice(-limite);
 }
+
+
+/** Uma nova iniciativa inaugura outra linha temporal do encontro:
+ *  decisões de cobertura/linha de visão da rodada anterior deixam de valer.
+ *  O log de requestId permanece para idempotência e auditoria de retries. */
+export function limparCenasAtivasNaRerolagem(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  return { ...data, cenasC4Ativas: [] };
+}

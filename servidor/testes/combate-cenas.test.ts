@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { atualizarCenasAtivas, atualizarLogRequestsCena } from "../src/lib/combate-cenas.js";
+import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../src/lib/combate-cenas.js";
 
 test("decisões de cena ativas não são truncadas pelo limite do log de requests", () => {
   const iniciais = Array.from({ length: 240 }, (_, i) => ({
@@ -39,4 +39,20 @@ test("log de requestId é limitado e mantém a declaração mais recente", () =>
   assert.equal(atualizado.length, 200);
   assert.equal(atualizado[0].requestId, "req-1");
   assert.equal(atualizado.at(-1)?.requestId, "req-final");
+});
+
+
+test("rerolagem invalida cenas ativas sem apagar o log de idempotência", () => {
+  const requests = [{ requestId: "request-cena-1", hash: "hash-cena-1" }];
+  const estado = {
+    cenasC4Ativas: [{ declaracaoId: "cena-antiga", rodada: 1, atacanteAtorId: "a", alvoAtorId: "b" }],
+    cenasC4Requests: requests,
+    outroEstado: "preservado",
+  };
+
+  const reiniciado = limparCenasAtivasNaRerolagem(estado);
+
+  assert.deepEqual(reiniciado.cenasC4Ativas, []);
+  assert.deepEqual(reiniciado.cenasC4Requests, requests);
+  assert.equal(reiniciado.outroEstado, "preservado");
 });
