@@ -466,7 +466,7 @@ try {
       && !dadosAntesArquivarNpc.__simulacao
       && dadosAntesArquivarNpc.necessidades?.fome === 90,
     JSON.stringify({ status: r.status, npcSim: r.json?.npcSim, blocker: simBloqueadorArquivo, target: dadosAntesArquivarNpc }));
-  const arquivamentoNpcPendente = await req(BASE, "POST", `/api/characters/${npcArquivarPendente}/arquivar`, { cookie: M });
+  const arquivamentoNpcPendente = await req(BASE, "POST", `/characters/${npcArquivarPendente}/arquivar`, { cookie: M });
   const dadosDepoisArquivarNpc = lerDados(npcArquivarPendente);
   const eventosColapsoArquivar = q1(
     "select count(*) n from civil_registry_events where campaign_id=? and character_id=? and acao='personagem.colapso'",
