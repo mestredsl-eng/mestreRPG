@@ -599,9 +599,9 @@ try {
   t("K-1 Mestre recebe a auditoria do consumo autônomo",
     historicoMestre.status === 200 && consumos(historicoMestre).some((a) => a.detalhe?.characterId === npcBeber));
   const consumosVisiveisJogador = consumos(historicoJogador);
-  t("K-2 jogador recebe apenas os quatro consumos manuais, com autores corretos",
+  t("K-2 jogador recebe apenas os cinco consumos manuais, com autores corretos",
     consumoJogador.status === 200 && historicoJogador.status === 200
-      && consumosVisiveisJogador.length === 4
+      && consumosVisiveisJogador.length === 5
       && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.jogadores.j1.id)
       && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.adminId)
       && consumosVisiveisJogador.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id))
@@ -613,7 +613,7 @@ try {
   const consumosAposRemoverNpc = consumos(historicoAposRemoverNpc);
   t("K-3 consumo autônomo continua oculto após NPC sair do roster",
     historicoAposRemoverNpc.status === 200
-      && consumosAposRemoverNpc.length === 4
+      && consumosAposRemoverNpc.length === 5
       && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.jogadores.j1.id)
       && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.adminId)
       && consumosAposRemoverNpc.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id)));
