@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +69,7 @@ test("auditoria de vínculos do lote distingue dados válidos de referências en
             ('item-2', 'lote', 2, 'chave-2', 'npc-fora', 1),
             ('item-3', 'lote', 3, 'chave-3', 'npc-invalido', 1);
       `);
+      db.pragma("journal_mode = WAL"); // permite testar escrita concorrente com leitor em snapshot
     } finally {
       db.close();
     }
@@ -91,6 +92,56 @@ test("auditoria de vínculos do lote distingue dados válidos de referências en
       ["moradia_imovel_fora_da_campanha_ou_inexistente", "emprego_empresa_fora_da_campanha_ou_inexistente"],
     );
     assert.deepEqual(readFileSync(caminhoBanco), bancoAntes);
+
+    // O auditor lê moradia e emprego em consultas separadas. A exclusão
+    // concorrente entre elas precisa ficar fora do snapshot e não produzir
+    // um relatório híbrido com moradia antiga e lista de empregos vazia.
+    const pausa = join(pasta, "pausa-auditoria");
+    const marcadorPausa = `${pausa}.pausado`;
+    const processo = spawn(process.execPath, [
+      script, `--db=${caminhoBanco}`, "--campaign=campanha", "--lote-prefix=lote", "--vinculos",
+    ], {
+      env: {
+        ...process.env,
+        NODE_ENV: "test",
+        NPC_AUDITOR_TEST_PAUSA_APOS_MORADIAS: pausa,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    processo.stdout.on("data", (d) => { stdout += d; });
+    processo.stderr.on("data", (d) => { stderr += d; });
+    const encerramento = new Promise((resolve) => {
+      processo.once("close", (code, signal) => resolve({ code, signal }));
+    });
+    writeFileSync(pausa, "pausar após moradias");
+    const limite = Date.now() + 8000;
+    while (!existsSync(marcadorPausa) && Date.now() < limite) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const pausouEntreConsultas = existsSync(marcadorPausa);
+    if (pausouEntreConsultas) {
+      const concorrente = new Database(caminhoBanco);
+      try { concorrente.prepare("DELETE FROM employments WHERE id=?").run("emprego"); }
+      finally { concorrente.close(); }
+    }
+    if (existsSync(pausa)) unlinkSync(pausa);
+    const statusAuditoria = await encerramento;
+    if (existsSync(marcadorPausa)) unlinkSync(marcadorPausa);
+    assert.ok(pausouEntreConsultas, "auditor deve alcançar a pausa entre a leitura de moradias e empregos");
+    assert.equal(statusAuditoria.code, 0, stderr);
+    const relatorioConcorrente = JSON.parse(stdout);
+    assert.deepEqual(
+      relatorioConcorrente.registros.find((r) => r.id === "npc-valido").vinculos.empregosAtivos,
+      [{ id: "emprego", locaisAtivosDaEmpresa: 1, presenteEmLocalDaEmpresa: true }],
+      "o relatório precisa refletir o mesmo snapshot anterior à exclusão concorrente",
+    );
+    const dbDepoisDaConcorrencia = new Database(caminhoBanco, { readonly: true });
+    try {
+      assert.equal(dbDepoisDaConcorrencia.prepare("SELECT id FROM employments WHERE id=?").get("emprego"), undefined,
+        "a exclusão concorrente deve ter sido confirmada no banco depois da leitura");
+    } finally { dbDepoisDaConcorrencia.close(); }
   } finally {
     rmSync(pasta, { recursive: true, force: true });
   }
