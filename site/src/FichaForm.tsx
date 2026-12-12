@@ -815,7 +815,10 @@ function CampoInput({ campo, valor, calculado, somenteLeitura, aoMudar, bibliote
   }
 
   const editavel = (conteudo: ReactNode) => <div id={`ficha-campo-${campo.id}`} className={cls}>{rotulo}{conteudo}</div>;
-  const atual = valor ?? campo.padrao;
+  const campoProtegidoNatureza = campo.semantico === "poder" || campo.semantico === "defeito"
+    || campo.regraKind === "poder" || campo.regraKind === "defeito"
+    || campo.regra?.kind === "poder" || campo.regra?.kind === "defeito";
+  const atual = campoProtegidoNatureza && valor === null ? null : (valor ?? campo.padrao);
 
   switch (campo.tipo) {
     case "texto":
