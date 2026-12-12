@@ -381,7 +381,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           patch.descobertoPor = dados.descobertoPor;
         }
         if (Object.keys(patch).length) {
-          await api.atualizarMarcadorMapa(campaignId, original.id, patch);
+          await api.atualizarMarcadorMapa(campaignId, original.id, {
+            ...patch,
+            expectedUpdatedAt: original.updatedAt,
+          });
         }
         setEditorStatus({ tipo: "ok", mensagem: "Marcador atualizado." });
       } else {
