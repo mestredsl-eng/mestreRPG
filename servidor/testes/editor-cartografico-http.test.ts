@@ -147,6 +147,21 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     return req("POST", `/api/campaigns/${campaignId}/lugares`, body);
   }
 
+  async function versaoMarcador(id: string): Promise<string> {
+    const { eq } = await import("drizzle-orm");
+    const row = await db.select({ updatedAt: schema.mapMarkers.updatedAt }).from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, id)).get();
+    assert.ok(row, `marcador ${id} precisa existir`);
+    return row.updatedAt.toISOString();
+  }
+
+  async function patchMarcador(id: string, dados: Record<string, unknown>, expectedUpdatedAt?: string) {
+    const versao = expectedUpdatedAt ?? await versaoMarcador(id);
+    return req("PATCH", `/api/campaigns/${campaignId}/mapa/marcadores/${id}`, {
+      ...dados, expectedUpdatedAt: versao,
+    });
+  }
+
   it("POST /lugares cria lugar com placeTypeId válido", async () => {
     const r = await criarLugar({
       nome: "Taverna do Porto",
@@ -308,6 +323,15 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     });
     assert.equal(rPista.status, 201);
     const idPista = (await rPista.json()).id;
+    const versaoPistaOriginal = await versaoMarcador(idPista);
+    const tituloAtualizado = await patchMarcador(idPista, { titulo: "Pista privada revisada" }, versaoPistaOriginal);
+    assert.equal(tituloAtualizado.status, 200);
+    const patchObsoleto = await patchMarcador(idPista, { visibilidade: "publica" }, versaoPistaOriginal);
+    assert.equal(patchObsoleto.status, 409, "formulário antigo não pode sobrescrever a versão atual");
+    const { eq } = await import("drizzle-orm");
+    const pistaSemExposicao = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idPista)).get();
+    assert.equal(pistaSemExposicao?.visibilidade, "descoberta");
     assert.equal((await req("PATCH", `/api/campaigns/${outroCid}/mapa/marcadores/${idPista}`, publica)).status, 404);
     assert.equal((await req("PATCH", `${admin}/${idPista}`, { visibilidade: "publica" }, jogador)).status, 403);
 
@@ -319,9 +343,8 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     });
     assert.equal(rHistorico.status, 201);
     const idHistorico = (await rHistorico.json()).id;
-    const { eq } = await import("drizzle-orm");
     await db.delete(schema.characters).where(eq(schema.characters.id, "observador-excluido"));
-    const acrescentarDescobridor = await req("PATCH", `${admin}/${idHistorico}`, {
+    const acrescentarDescobridor = await patchMarcador(idHistorico, {
       descobertoPor: ["observador-excluido", "observador-b"],
     });
     assert.equal(acrescentarDescobridor.status, 200, await acrescentarDescobridor.text());
@@ -329,7 +352,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       .where(eq(schema.mapMarkers.id, idHistorico)).get();
     assert.ok(historicoSalvo);
     assert.deepEqual([...historicoSalvo.descobertoPor].sort(), ["observador-b", "observador-excluido"]);
-    const concessaoInvalida = await req("PATCH", `${admin}/${idHistorico}`, {
+    const concessaoInvalida = await patchMarcador(idHistorico, {
       descobertoPor: ["observador-excluido", "observador-b", "personagem-inexistente"],
     });
     assert.equal(concessaoInvalida.status, 400);
@@ -375,7 +398,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     }
     assert.deepEqual(idsPaginados.sort(), idsEsperados.sort());
 
-    const oculta = await req("PATCH", `${admin}/${idPista}`, { posX: 0.75, arquivado: true });
+    const oculta = await patchMarcador(idPista, { posX: 0.75, arquivado: true });
     assert.equal(oculta.status, 200);
     const pacote = await (await req("GET", `/api/campaigns/${campaignId}/exportar`)).json();
     const salva = pacote.estado.mapMarkers.find((m: { id: string }) => m.id === idPista);
@@ -383,7 +406,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(salva.arquivado, true);
     assert.deepEqual(salva.descobertoPor, ["observador-a"]);
 
-    const editar = await req("PATCH", `${admin}/${idPista}`, { arquivado: false });
+    const editar = await patchMarcador(idPista, { arquivado: false });
     assert.equal(editar.status, 200);
     const restaurado = await req("POST", "/api/campaigns/importar", {
       modo: "substituir", campaignId, confirmacao: "SUBSTITUIR", pacote,
@@ -422,9 +445,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     };
 
     assert.equal(await snapshotContem(false), true, "criação deve entrar no próximo snapshot automático");
-    const arquivado = await req("PATCH", `/api/campaigns/${campaignId}/mapa/marcadores/${marcador.id}`, {
-      arquivado: true,
-    });
+    const arquivado = await patchMarcador(marcador.id, { arquivado: true });
     assert.equal(arquivado.status, 200);
     assert.equal(await snapshotContem(true), true, "arquivamento deve entrar no próximo snapshot automático");
   }, { timeout: 10_000 });
