@@ -13,6 +13,7 @@ import { populacaoInicialNpcSchema, lerPopulacaoInicialNpc, salvarPopulacaoInici
 import { requirePapel } from "../lib/permissoes.js";
 import { eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
+import { carregarRegrasSincrono } from "../lib/regras.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import {
   DetalheErro, NIVEIS_DETALHE, estruturaDoPersonagemNaTx, nivelDetalheDe,
@@ -199,7 +200,10 @@ npcLotesRouter.get("/:npcId", requirePapel("mestre", "jogador", "espectador"), a
     res.json({ ...npcDetalheJson(p, ficha?.camposIds ?? null), nivelDetalhe: nivel, data: p.data });
     return;
   }
-  res.json(npcDetalheJson(p, ficha?.camposIds ?? null));
+  const projecao = npcDetalheJson(p, ficha?.camposIds ?? null);
+  const campoNatureza = carregarRegrasSincrono(db, p.campaignId)?.config.sangue?.campoNaturezaId;
+  if (campoNatureza) delete projecao.data[campoNatureza];
+  res.json(projecao);
 });
 
 npcLotesRouter.post("/:npcId/detalhe", requirePapel("mestre"), async (req, res) => {

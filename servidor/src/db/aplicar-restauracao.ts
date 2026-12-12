@@ -15,6 +15,9 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { dirname, join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// Reutiliza o mesmo carregador e a mesma precedência de caminhos do servidor
+// antes de fixar DB_VIVA/DIR_ARQUIVOS/DIR_BACKUPS neste processo auxiliar.
+import "../config.js";
 import { adquirirTravaRestauracao, aguardarGateTrava, TravaIndisponivel } from "./trava-instancia.js";
 import { validarBackup } from "../lib/validar-backup.js";
 

@@ -36,7 +36,7 @@ type Pedido = typeof travelRequests.$inferSelect;
 
 // ---------- schemas ----------
 const lugarCreateSchema = z.object({
-  tipo: z.string().min(1).max(60),
+  tipo: z.string().trim().min(1).max(60),
   nome: z.string().min(1).max(200),
   organId: z.string().min(1).nullish(),
   shopId: z.string().min(1).nullish(),
@@ -164,7 +164,12 @@ async function validarPlaceType(placeTypeId: number | null | undefined): Promise
   return t ? null : "placeTypeId_invalido";
 }
 
-async function validarParent(cid: string, parentId: string | null | undefined, selfId?: string): Promise<string | null> {
+async function validarParent(
+  cid: string,
+  parentId: string | null | undefined,
+  selfId?: string,
+  validarSubarvore = true,
+): Promise<string | null> {
   if (!parentId) return null;
   if (selfId && parentId === selfId) return "parentId_ciclo";
   let cursor: string | null = parentId;
@@ -178,8 +183,38 @@ async function validarParent(cid: string, parentId: string | null | undefined, s
       .from(worldPlaces).where(eq(worldPlaces.id, cursor)).get();
     if (!row || row.campaignId !== cid) return "parentId_inexistente";
     prof++;
-    if (prof > PROFUNDIDADE_MAX) return "parentId_profundidade";
+    if (validarSubarvore && prof > PROFUNDIDADE_MAX) return "parentId_profundidade";
     cursor = row.parentId;
+  }
+
+  // Ao mover um nó que já tem descendentes, o limite precisa considerar
+  // também a maior profundidade abaixo dele. Validar só os ancestrais do
+  // novo pai permite transformar uma raiz A0 (com A1..A8) em filho de B,
+  // criando nove ancestrais para A8.
+  if (selfId && validarSubarvore) {
+    const lugares = await db.select({ id: worldPlaces.id, parentId: worldPlaces.parentId })
+      .from(worldPlaces).where(eq(worldPlaces.campaignId, cid)).all();
+    const filhos = new Map<string, string[]>();
+    for (const lugar of lugares) {
+      if (!lugar.parentId) continue;
+      const lista = filhos.get(lugar.parentId) ?? [];
+      lista.push(lugar.id);
+      filhos.set(lugar.parentId, lista);
+    }
+    const pilha: { id: string; distancia: number; caminho: Set<string> }[] = [
+      { id: selfId, distancia: 0, caminho: new Set([selfId]) },
+    ];
+    let maiorDescendencia = 0;
+    while (pilha.length) {
+      const atual = pilha.pop()!;
+      for (const filho of filhos.get(atual.id) ?? []) {
+        if (atual.caminho.has(filho)) return "parentId_ciclo";
+        const distancia = atual.distancia + 1;
+        maiorDescendencia = Math.max(maiorDescendencia, distancia);
+        if (prof + maiorDescendencia > PROFUNDIDADE_MAX) return "parentId_profundidade";
+        pilha.push({ id: filho, distancia, caminho: new Set([...atual.caminho, filho]) });
+      }
+    }
   }
   return null;
 }
@@ -388,7 +423,7 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
   }
   const novoParent = b.parentId !== undefined ? b.parentId : atual.parentId;
-  const invP = await validarParent(cid, novoParent, atual.id); if (invP) return erro(res, 400, invP);
+  const invP = await validarParent(cid, novoParent, atual.id, novoParent !== atual.parentId); if (invP) return erro(res, 400, invP);
   const agora = new Date();
   db.transaction((tx) => {
     tx.update(worldPlaces).set({

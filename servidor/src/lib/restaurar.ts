@@ -878,6 +878,8 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   preservados: readonly WorldPlaceRow[] = [], territorioIds = new Set<string>(), orgaoIds = new Set<string>()) {
   const porId = new Map(preservados.map((p) => [p.id, p]));
   if (!pacote.length && !porId.size) return new Set<string>();
+  const idsPreservados = new Set(preservados.map((p) => p.id));
+  const idsNovos = pacote.filter((p) => !idsPreservados.has(p.id)).map((p) => p.id);
   const ids = new Set([...porId.keys(), ...pacote.map((p) => p.id)]);
   const idsArquivos = new Set(tx.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId)).all().map((f) => f.id));
   const idsLojas = new Set(tx.select({ id: shops.id }).from(shops).where(eq(shops.campaignId, campaignId)).all().map((l) => l.id));
@@ -895,7 +897,7 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   // territórios da campanha que já foram reinseridos.
   const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
   let placesTypeOrfaos = 0;
-  inserir(tx, worldPlaces, [...porId.values()].map((p) => {
+  const registrosLugares = [...porId.values()].map((p) => {
     const tipoOrfao = p.placeTypeId != null && !placeTypeIds.has(p.placeTypeId);
     if (tipoOrfao) placesTypeOrfaos++;
     return {
@@ -903,7 +905,33 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
       territoryId: p.territoryId && territorioIds.has(p.territoryId) ? p.territoryId : null,
       placeTypeId: tipoOrfao ? null : p.placeTypeId,
     };
-  }));
+  });
+  // A campanha pode já conter uma hierarquia preservada. Valide a união
+  // (não apenas os pais que vieram no pacote) para impedir que um novo filho
+  // ultrapasse oito ancestrais. Profundidades históricas já existentes não
+  // são reescritas nem bloqueiam o restauro; somente nós realmente novos
+  // precisam respeitar o limite atualizado.
+  const paisPorId = new Map(registrosLugares.map((p) => [p.id, p.parentId]));
+  for (const id of idsNovos) {
+    let pai = paisPorId.get(id) ?? null;
+    let profundidade = 0;
+    const vistos = new Set([id]);
+    while (pai && paisPorId.has(pai)) {
+      if (vistos.has(pai)) throw new Error("restore: pacote cria ciclo na hierarquia de lugares");
+      vistos.add(pai);
+      if (++profundidade > 8) {
+        throw new Error("restore: novo lugar excede a profundidade da hierarquia preservada");
+      }
+      pai = paisPorId.get(pai) ?? null;
+    }
+  }
+  // SQLite limita os parâmetros de uma instrução preparada. Lotes de até
+  // 1.000 lugares ficam abaixo do teto mesmo com todas as colunas opcionais;
+  // continuam dentro da transação externa, preservando rollback integral.
+  const TAMANHO_LOTE_LUGARES_RESTORE = 1_000;
+  for (let inicio = 0; inicio < registrosLugares.length; inicio += TAMANHO_LOTE_LUGARES_RESTORE) {
+    inserir(tx, worldPlaces, registrosLugares.slice(inicio, inicio + TAMANHO_LOTE_LUGARES_RESTORE));
+  }
   if (placesTypeOrfaos) {
     console.warn(`restore: ${placesTypeOrfaos} lugar(es) com place_type_id órfão anulado (campanha ${campaignId})`);
   }
@@ -1460,7 +1488,11 @@ export function validarWorldPlacesPacote(rows: unknown, campaignId: string): str
     }
     pais.set(p.id, typeof p.parentId === "string" ? p.parentId : null);
     if (p.campaignId !== campaignId) return "Pacote cartográfico contém lugar de outra campanha";
-    if (typeof p.nome !== "string" || !p.nome.trim() || typeof p.tipo !== "string" || !p.tipo.trim()) {
+    // "tipo" sem espaços é exigido nas novas escritas, mas pacotes
+    // históricos podem conter um valor formado só por espaços porque a API
+    // antiga aceitava esse payload. Preserve a importação sem normalizar dado.
+    if (typeof p.nome !== "string" || !p.nome.trim()
+      || typeof p.tipo !== "string" || p.tipo.length === 0 || p.tipo.length > 60) {
       return "Pacote cartográfico contém lugar sem nome ou tipo";
     }
     const x = p.posX ?? null;
@@ -1480,7 +1512,9 @@ export function validarWorldPlacesPacote(rows: unknown, campaignId: string): str
       return "Lugar tem regra incompatível com o tipo de acesso";
     }
   }
-  // O limite de oito ancestrais é o mesmo da criação/edição de lugares.
+  // Compatibilidade com o antigo PATCH, que podia criar nove ancestrais
+  // ao mover um nó raiz com descendentes. Novas relações são limitadas a oito
+  // pela validação de subárvore em nav.ts e pela checagem da união abaixo.
   for (const id of pais.keys()) {
     let pai = pais.get(id);
     let profundidade = 0;
@@ -1488,7 +1522,7 @@ export function validarWorldPlacesPacote(rows: unknown, campaignId: string): str
     while (pai && pais.has(pai)) {
       if (vistos.has(pai)) return "Pacote cartográfico contém ciclo na hierarquia de lugares";
       vistos.add(pai);
-      if (++profundidade > 8) return "Pacote cartográfico excede a profundidade da hierarquia de lugares";
+      if (++profundidade > 9) return "Pacote cartográfico excede a profundidade de compatibilidade da hierarquia";
       pai = pais.get(pai);
     }
   }

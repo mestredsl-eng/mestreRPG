@@ -147,6 +147,8 @@ function montarFicha(
   dadosOverride?: Record<string, unknown>
 ) {
   const overrides = overridesDe(personagem);
+  // A exposição da ficha não comprova que o observador conhece a natureza.
+  const campoNaturezaPrivado = !ehMestre && !ehDono ? regras?.config.sangue?.campoNaturezaId : undefined;
   const dados = (dadosOverride ?? personagem.data ?? {}) as Record<string, unknown>;
   const campos: Record<string, unknown> = {};
   const estruturaFiltrada: EstruturaFicha = { ...estrutura, secoes: [] };
@@ -156,7 +158,7 @@ function montarFicha(
   const visMap = new Map<string, typeof estrutura.secoes[number]["campos"]>();
   for (const secao of estrutura.secoes) {
     visMap.set(secao.id, secao.campos.filter((c) =>
-      campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
+      c.id !== campoNaturezaPrivado && campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
     ));
   }
   const temFilhoVisivel = (id: string) =>
@@ -231,11 +233,25 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
-  let validacao: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
+  let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : r.erros.filter((e) => !e.campoId || visiveis.has(e.campoId));
+    const erros = ehMestre ? r.erros : r.erros.flatMap((e) => {
+      if (e.codigo === "poder_sem_defeito" && e.campoIds) {
+        // O diagnóstico é público quando ao menos um poder visível o exige.
+        // Remova do metadado os campos ocultos para não revelar a existência
+        // nem a identidade de uma escolha privada que também contribuiu.
+        const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
+        return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
+      }
+      const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
+      // Mensagem agregada é privada se qualquer campo que a compõe estiver
+      // oculto; não basta testar apenas o primeiro campo do grupo.
+      return camposRelacionados
+        ? (camposRelacionados.every((id) => visiveis.has(id)) ? [e] : [])
+        : [e];
+    });
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
 

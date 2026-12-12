@@ -142,6 +142,89 @@ try {
   t("D-3 projeção 'atuante' = ficha integral p/ jogador", r.status === 200
     && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json?.data).slice(0, 200));
 
+  sec("Configuração — vínculo de natureza também precisa servir aos NPCs");
+  // Isole a validação de NPC: uma ficha de jogador com o mesmo template não
+  // pode reprovar a configuração antes de errosVinculoNaturezaNpcCampanha.
+  exec("update characters set status='arquivado' where campaign_id=? and is_npc=0", campId);
+  // Mesmo com Sangue desligado, campoNaturezaId ainda controla a projeção e
+  // não pode apontar para um atributo civil (inteiro) da ficha dos NPCs.
+  const configNaturezaCivil = await R("PUT", "/regras/config", {
+    cookie: mestre,
+    body: { sangue: { habilitado: false, campoNaturezaId: "for" } },
+  });
+  t("configuração rejeita campo civil de NPC como campoNaturezaId",
+    configNaturezaCivil.status === 400
+      && /campoNaturezaId/.test(JSON.stringify(configNaturezaCivil.json)),
+    JSON.stringify(configNaturezaCivil.json).slice(0, 260));
+
+  sec("Sigilo — a exposição da ficha não revela a natureza");
+  const campoNatureza = "classificacao";
+  const versao = JSON.parse(q1("select structure from sheet_versions where id=?", tplVer).structure);
+  versao.secoes[0].campos.push({
+    id: campoNatureza, label: "Natureza", tipo: "selecao_unica", semantico: "livre",
+    regraKind: "natureza",
+    visibilidade: "todos", opcoes: ["Humano", "Vampiro"],
+  });
+  versao.secoes[0].campos.push({
+    id: "naturezaOculta", label: "Natureza interna", tipo: "selecao_unica", semantico: "livre",
+    regraKind: "natureza",
+    visibilidade: "mestre", opcoes: ["Lobisomem"],
+  });
+  exec("update sheet_versions set structure=? where id=?", JSON.stringify(versao), tplVer);
+  const ruleSet = q1("select id, config from rule_sets where campaign_id=? and is_active=1", campId);
+  const config = JSON.parse(ruleSet.config);
+  config.sangue = { habilitado: true, campoNaturezaId: campoNatureza };
+  exec("update rule_sets set config=? where id=?", JSON.stringify(config), ruleSet.id);
+  // O elemento Vampiro exige um defeito ausente. O campo de origem é privado,
+  // então esse diagnóstico deve aparecer para o Mestre, nunca para outro membro.
+  exec(
+    "insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+    crypto.randomUUID(), ruleSet.id, "natureza", "Vampiro", "Vampiro",
+    null, null, JSON.stringify({ obrigatorios: ["defeito:sede"], gruposExclusividade: ["naturezas-secretas"] }), agora, agora,
+  );
+  exec(
+    "insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+    crypto.randomUUID(), ruleSet.id, "natureza", "Lobisomem", "Lobisomem",
+    null, null, JSON.stringify({ gruposExclusividade: ["naturezas-secretas"] }), agora, agora,
+  );
+  for (const natureza of ["Humano", "Vampiro"]) {
+    const id = inserirNpc("NPC Sigilo " + natureza, {
+      ...FICHA_DADOS, nivel_detalhe: "atuante",
+      [campoNatureza]: natureza,
+      naturezaOculta: "Lobisomem",
+    });
+    const detalhe = await R("GET", `/npc/${id}`, { cookie: j1.cookie });
+    const ficha = await req(BASE, "GET", `/characters/${id}`, { cookie: j2.cookie });
+    const mestreDetalhe = await R("GET", `/npc/${id}`, { cookie: mestre });
+    const mestreFicha = await req(BASE, "GET", `/characters/${id}`, { cookie: mestre });
+    t(`jogadores não veem a natureza de ${natureza} nos dois caminhos`,
+      detalhe.status === 200 && detalhe.json?.data?.for === 5 && !(campoNatureza in detalhe.json.data)
+        && ficha.status === 200 && ficha.json?.ficha?.campos?.for === 5
+        && !(campoNatureza in ficha.json.ficha.campos)
+        && !ficha.json.ficha.estrutura.secoes.some((secao) => secao.campos.some((campo) => campo.id === campoNatureza)));
+    t(`Mestre vê a natureza de ${natureza} nos dois caminhos`,
+      mestreDetalhe.status === 200 && mestreDetalhe.json?.data?.[campoNatureza] === natureza
+        && mestreFicha.status === 200 && mestreFicha.json?.ficha?.campos?.[campoNatureza] === natureza);
+    if (natureza === "Vampiro") {
+      const errosJogador = ficha.json?.ficha?.validacao?.erros ?? [];
+      const errosMestre = mestreFicha.json?.ficha?.validacao?.erros ?? [];
+      t("diagnóstico agregado de naturezas ocultas não vaza para jogador",
+        !errosJogador.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("naturezas-secretas")));
+      t("Mestre conserva diagnóstico agregado das naturezas",
+        errosMestre.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("naturezas-secretas")));
+    }
+    if (natureza === "Vampiro") {
+      const errosJogador = ficha.json?.ficha?.validacao?.erros ?? [];
+      const errosMestre = mestreFicha.json?.ficha?.validacao?.erros ?? [];
+      t("jogador não recebe obrigação derivada da natureza privada",
+        !errosJogador.some((e) => e.codigo === "obrigatorio_pendente"
+          || /Vampiro|defeito:sede/.test(e.mensagem ?? "")), JSON.stringify(errosJogador));
+      t("Mestre recebe a validação integral da obrigação de Vampiro",
+        errosMestre.some((e) => e.codigo === "obrigatorio_pendente"
+          && /Vampiro/.test(e.mensagem ?? "")), JSON.stringify(errosMestre));
+    }
+  }
+
   // NPC de lote-style com ficha incompleta: forçar campo obrigatório
   // criando template com campo obrigatório via estrutura extra? — o
   // template padrão tem 'for' opcional; validamos o gate negativo via

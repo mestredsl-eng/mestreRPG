@@ -372,6 +372,65 @@ async function errosVinculosSangueCampanha(
   return errosVinculosSangueConfig(config, estruturas);
 }
 
+/** Valida campoNaturezaId também nas fichas de NPC usadas pela projeção.
+ *  O restante da configuração de sangue continua sendo validado no escopo
+ *  dos personagens de jogadores; NPCs só precisam de um vínculo de natureza
+ *  selecionável, pois o ID também controla o sigilo da projeção deles. */
+async function errosVinculoNaturezaNpcCampanha(
+  config: ConfigRegras,
+  campaignId: string,
+): Promise<string[]> {
+  // O vínculo continua controlando o sigilo da projeção dos NPCs mesmo
+  // quando o módulo Sangue está desligado; valide-o sempre que configurado.
+  const campoNaturezaId = config.sangue?.campoNaturezaId;
+  if (typeof campoNaturezaId !== "string" || !campoNaturezaId.trim()) return [];
+
+  const vinculosNpc = await db.select({ templateVersionId: characters.templateVersionId })
+    .from(characters)
+    .where(and(
+      eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+      ne(characters.status, "arquivado"),
+      isNotNull(characters.templateVersionId),
+    ));
+  const ids = [...new Set(vinculosNpc.map((p) => p.templateVersionId).filter((id): id is string => !!id))];
+  const estruturas = new Map<string, EstruturaFicha>();
+  const erros: string[] = [];
+
+  for (const versaoId of ids) {
+    const [versao] = await db.select({
+      structure: sheetVersions.structure,
+      publishedAt: sheetVersions.publishedAt,
+      templateCampaignId: sheetTemplates.campaignId,
+    })
+      .from(sheetVersions)
+      .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+      .where(eq(sheetVersions.id, versaoId))
+      .limit(1);
+
+    if (!versao?.publishedAt
+      || (versao.templateCampaignId !== null && versao.templateCampaignId !== campaignId)) continue;
+
+    const parsed = estruturaFichaSchema.safeParse(versao.structure);
+    if (!parsed.success) {
+      erros.push(`config.sangue: estrutura da ficha de NPC ${versaoId} inválida — campoNaturezaId não pode ser verificado`);
+      continue;
+    }
+
+    // Se a chave não existe nessa ficha, ela não pode ocultar outro campo.
+    // Se existe, valide seu tipo selecionável antes de torná-la autoridade
+    // para a projeção pública de NPCs.
+    if (todosCampos(parsed.data).some((campo) => campo.id === campoNaturezaId)) {
+      estruturas.set(versaoId, parsed.data);
+    }
+  }
+
+  if (erros.length) return erros;
+  return errosVinculosSangueConfig({
+    sangue: { habilitado: false, campoNaturezaId },
+  } as ConfigRegras, estruturas);
+}
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
@@ -391,7 +450,10 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
     res.status(400).json({ erro: errosConv.join(" ") });
     return;
   }
-  const errosSangue = await errosVinculosSangueCampanha(novo, req.params.campaignId);
+  const errosSangue = [
+    ...await errosVinculosSangueCampanha(novo, req.params.campaignId),
+    ...await errosVinculoNaturezaNpcCampanha(novo, req.params.campaignId),
+  ];
   if (errosSangue.length) {
     res.status(400).json({ erro: errosSangue.join(" ") });
     return;
