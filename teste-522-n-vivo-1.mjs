@@ -438,6 +438,7 @@ try {
     nivel_detalhe: "atuante",
     __npcVisivel: { visivel: true },
     necessidades: { fome: 81.5, hidratacao: 76, sanitario: 12 },
+    necessidades_colapso: true,
     necessidades_mundo_ultimo: 123456789,
     taxa_necessidades_lobisomem: 1.5,
   };
@@ -447,12 +448,14 @@ try {
   t("K-4 jogador não recebe medidores, âncora ou taxa NEC-F1 de NPC atuante",
     detalheNpcJogador.status === 200
       && !("necessidades" in (detalheNpcJogador.json?.data ?? {}))
+      && !("necessidades_colapso" in (detalheNpcJogador.json?.data ?? {}))
       && !("necessidades_mundo_ultimo" in (detalheNpcJogador.json?.data ?? {}))
       && !("taxa_necessidades_lobisomem" in (detalheNpcJogador.json?.data ?? {})),
     JSON.stringify(detalheNpcJogador.json?.data));
   t("K-5 Mestre continua vendo telemetria NEC-F1 integral",
     detalheNpcMestre.status === 200
       && detalheNpcMestre.json?.data?.necessidades?.hidratacao === 76
+      && detalheNpcMestre.json?.data?.necessidades_colapso === true
       && detalheNpcMestre.json?.data?.necessidades_mundo_ultimo === 123456789
       && detalheNpcMestre.json?.data?.taxa_necessidades_lobisomem === 1.5,
     JSON.stringify(detalheNpcMestre.json?.data));
