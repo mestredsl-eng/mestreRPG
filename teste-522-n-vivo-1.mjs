@@ -331,6 +331,27 @@ try {
       && dadosComer.necessidades_colapso === false
       && !q1("select id from inventory_entries where id=?", itemComidaId),
     JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
+
+  // O requestId interno do consumo autônomo não pode sequestrar uma
+  // satisfação manual que use o mesmo texto de chave.
+  const chaveAutonoma = Object.keys(lerDados(npcComer).necessidades_requests ?? {})
+    .find((chave) => chave.startsWith(`npc:npc:${npcComer}:`) && chave.endsWith(":comer"));
+  t("J-3a rotina NPC grava idempotência em namespace próprio", !!chaveAutonoma);
+  if (chaveAutonoma) {
+    const requestIdColidente = chaveAutonoma.slice("npc:".length);
+    const itemManualColidente = crypto.randomUUID();
+    itemComida(itemManualColidente, npcComer, "comida", "Pão manual");
+    const satisfacaoManual = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M,
+      body: { tipo: "comer", itemId: itemManualColidente, requestId: requestIdColidente },
+    });
+    const dadosAposManual = lerDados(npcComer);
+    t("J-3b requestId manual igual ao autônomo executa e consome item próprio",
+      satisfacaoManual.status === 200
+        && !q1("select id from inventory_entries where id=?", itemManualColidente)
+        && dadosAposManual.necessidades?.fome === 35,
+      JSON.stringify({ status: satisfacaoManual.status, necessidades: dadosAposManual.necessidades }));
+  }
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
       && !q1("select id from inventory_entries where id=?", itemBebidaId)
