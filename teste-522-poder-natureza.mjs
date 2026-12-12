@@ -62,6 +62,8 @@ try {
         { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
         { id: "cap", label: "Capacidade", tipo: "inteiro" },
         { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
+        { id: "poderTexto", label: "Poder curto", tipo: "texto", regraKind: "poder" },
+        { id: "poderTextoLongo", label: "Poder longo", tipo: "texto_longo", regraKind: "poder" },
         { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", maximo: 5, regra: { kind: "poder", key: "escala" } },
         { id: "poderSemanticoAtributo", label: "Poder legado numérico", tipo: "inteiro", semantico: "poder", regra: { kind: "atributo", key: "forca" } },
         { id: "poderCheckbox", label: "Poder Checkbox", tipo: "checkbox", semantico: "poder" },
@@ -101,6 +103,10 @@ try {
   }
   const poder = [{ key: "teste", nivel: 1 }];
   verificarBloqueio(await criar("Humano com poder", { nat: "Humano", poder }), "poder");
+  const poderesTexto = ["poderTexto", "poderTextoLongo"];
+  for (const campo of poderesTexto) {
+    verificarBloqueio(await criar(`Humano com ${campo}`, { nat: "Humano", [campo]: "teste" }), campo);
+  }
   verificarBloqueio(await criar("Sem natureza", { poder }), "poder");
   verificarBloqueio(await criar("NPC humano", { nat: "Humano", poder }, cookieMestre, true), "poder");
   const humano = await criar("Humano", { nat: "Humano", poder: [] });
@@ -808,43 +814,65 @@ try {
   // A fábrica de NPC precisa resolver a natureza antes de gerar Defeitos.
   // Com um template Vampiro e catálogo compartilhado ainda não autorizado,
   // o lote deve materializar ficha válida sem escolher o Defeito comum.
-  const estruturaNpcVampiro = structuredClone(estrutura);
-  const campoNatNpc = estruturaNpcVampiro.secoes.flatMap((s) => s.campos).find((c) => c.id === "nat");
-  assert.ok(campoNatNpc, "campo Natureza precisa existir para a fábrica NPC");
-  campoNatNpc.padrao = "Vampiro";
-  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaNpcVampiro), versionId);
   // criarCenario já tem um modelo padrão; a API substitui o padrão anterior.
   const modeloNpcPadrao = await req(base, "PATCH", `${rota}/sheet-templates/${tid}`, {
     cookie: cookieMestre,
     body: { isActive: true, isDefault: true },
   });
   assert.equal(modeloNpcPadrao.status, 200, JSON.stringify(modeloNpcPadrao.json));
-  const loteNpcVampiro = await req(base, "POST", `${rota}/npc/lotes`, {
-    cookie: cookieMestre,
-    body: { quantidade: 1, perfil: "cidadao", requestId: "teste-npc-vampiro-sem-catalogo-defeito", seed: "teste-npc-vampiro-sem-catalogo-defeito" },
-  });
-  assert.equal(loteNpcVampiro.status, 201, JSON.stringify(loteNpcVampiro.json));
-  const loteNpcId = loteNpcVampiro.json.lote.id;
-  const commitNpcVampiro = await req(base, "POST", `${rota}/npc/lotes/${loteNpcId}/commit`, {
-    cookie: cookieMestre,
-    body: { limiteBlocos: 1 },
-  });
-  assert.equal(commitNpcVampiro.status, 200, JSON.stringify(commitNpcVampiro.json));
-  const itemLoteNpc = dbRead(
-    "select character_id,status_item from npc_lote_itens where lote_id=? and indice=0", loteNpcId,
-  );
-  assert.equal(itemLoteNpc?.status_item, "materializado", JSON.stringify(itemLoteNpc));
-  assert.ok(itemLoteNpc?.character_id, "o lote precisa ter materializado o NPC");
-  const fichaNpcVampiro = dbRead(
-    "select data,template_version_id from characters where id=?", itemLoteNpc.character_id,
-  );
-  assert.equal(fichaNpcVampiro.template_version_id, versionId, "o NPC deve usar a versão do modelo Vampiro");
-  const dadosNpcVampiro = JSON.parse(fichaNpcVampiro.data);
-  assert.equal(dadosNpcVampiro.nat, "Vampiro");
+  async function gerarNpc(natureza, requestId) {
+    const modelo = structuredClone(estrutura);
+    modelo.secoes[0].campos.find((campo) => campo.id === "nat").padrao = natureza;
+    dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(modelo), versionId);
+    const lote = await req(base, "POST", `${rota}/npc/lotes`, {
+      cookie: cookieMestre, body: { quantidade: 1, perfil: "cidadao", requestId, seed: requestId },
+    });
+    assert.equal(lote.status, 201, JSON.stringify(lote.json));
+    const loteId = lote.json.lote.id;
+    const commit = await req(base, "POST", `${rota}/npc/lotes/${loteId}/commit`, {
+      cookie: cookieMestre, body: { limiteBlocos: 1 },
+    });
+    assert.equal(commit.status, 200, JSON.stringify(commit.json));
+    const item = dbRead("select character_id,status_item from npc_lote_itens where lote_id=? and indice=0", loteId);
+    assert.equal(item?.status_item, "materializado", JSON.stringify(item));
+    const ficha = dbRead("select data,template_version_id from characters where id=?", item.character_id);
+    assert.equal(ficha.template_version_id, versionId);
+    const dados = JSON.parse(ficha.data);
+    assert.equal(dados.nat, natureza);
+    return { id: item.character_id, dados };
+  }
+  const { dados: dadosNpcVampiro } = await gerarNpc("Vampiro", "teste-npc-vampiro-sem-catalogo-defeito");
   assert.equal(Object.hasOwn(dadosNpcVampiro, "poder"), false,
     "Vampiro não pode receber Poder do catálogo Meta-humano mesmo com metaHumanoComPoder ativo");
   assert.equal(Object.prototype.hasOwnProperty.call(dadosNpcVampiro, "defeito"), false,
     "Vampiro não pode receber Defeito do catálogo compartilhado sem catálogo oficial da espécie");
+
+  const npc = await gerarNpc("Humano", "teste-npc-humano-poder-texto");
+  for (const campo of poderesTexto) {
+    assert.equal(Object.hasOwn(npc.dados, campo), false, `NPC Humano não deve receber ${campo}`);
+  }
+  const exportacaoNpc = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(exportacaoNpc.status, 200);
+  const pacoteNpc = exportacaoNpc.json;
+  const personagemNpc = pacoteNpc.estado.characters.find((personagem) => personagem.id === npc.id);
+  const importarNpc = () => req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre, body: { pacote: pacoteNpc, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  personagemNpc.data = { ...npc.dados, poderTexto: "teste", poderTextoLongo: "teste" };
+  const bloqueioTexto = await importarNpc();
+  assert.equal(bloqueioTexto.status, 422, JSON.stringify(bloqueioTexto.json));
+  assert.equal(bloqueioTexto.json.codigo, "poder_natureza_incompativel");
+  const erroNpc = bloqueioTexto.json.personagens.find((personagem) => personagem.personagemId === npc.id);
+  assert.deepEqual(erroNpc?.campos, poderesTexto);
+  const modeloLegado = structuredClone(estrutura);
+  modeloLegado.secoes[0].campos.push(estruturaInteiroRepetivel.secoes[0].campos[1]);
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(modeloLegado), versionId);
+  dbRun("update characters set data=? where id=?", JSON.stringify({ ...npc.dados, poderesNumericos: [5, 2] }), npc.id);
+  pacoteNpc.estado.sheetVersions.find((versao) => versao.id === versionId).structure = modeloLegado;
+  personagemNpc.data = { ...npc.dados, poderesNumericos: [2, 4] };
+  const reducao = await importarNpc();
+  assert.equal(reducao.status, 200, JSON.stringify(reducao.json));
+  assert.deepEqual(JSON.parse(dbRead("select data from characters where id=?", npc.id).data).poderesNumericos, [2, 4]);
 
   console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência, padrões e geração de NPC verificados.");
 } finally {

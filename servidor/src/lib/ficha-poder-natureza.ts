@@ -77,7 +77,7 @@ function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef
   // maior; só aumento ou ocorrência nova constitui concessão.
   if (campo.tipo === "inteiro" && campo.repetivel === true && itensAtuais) {
     const niveisAnteriores = itensAnteriores.filter((item): item is number =>
-      typeof item === "number" && Number.isFinite(item));
+      typeof item === "number" && Number.isFinite(item)).sort((esquerda, direita) => esquerda - direita);
     const outrosAnteriores = itensAnteriores.filter((item) =>
       typeof item !== "number" || !Number.isFinite(item));
     for (const item of itensAtuais) {
