@@ -461,7 +461,6 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         return;
       }
       await audit(req, "campanha.importada_substituida", { campaignId: cid, preSnapshotId: preSnapId, ...resultado });
-      emitirCampanha(cid, "campanha:restaurada", { campaignId: cid });
       res.json({ ok: true, campaignId: cid, modo, ...resultado });
       return;
     } catch (e) {
