@@ -251,6 +251,15 @@ try {
   itemComida(itemVampiroId, npcVampiro, "comida", "Carne para teste");
   const dinheiroAntes = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
 
+  // Estes fixtures serão usados nos testes de consumo/sono abaixo.
+  // Suspenda-os só durante a prova do orçamento para que um avanço de 1h
+  // nunca consuma seus itens antes dos testes J-3…J-7.
+  const fixturesNecessidades = [
+    npcComer, npcBeber, npcSanitario, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
+  ];
+  exec(`update characters set status='pendente' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
+    ...fixturesNecessidades);
+
   const settingsAntesRotina = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsRotina = typeof settingsAntesRotina === "string" ? JSON.parse(settingsAntesRotina) : (settingsAntesRotina ?? {});
 
@@ -290,6 +299,11 @@ try {
   t("J-budget-3 NPC inativo não recebe decaimento nem nova âncora",
     isDeepStrictEqual(dadosInativosDepoisBudget, dadosInativosAntesBudget),
     JSON.stringify({ antes: dadosInativosAntesBudget, depois: dadosInativosDepoisBudget }));
+
+  // Reativa os fixtures agora que o orçamento foi medido; os itens e
+  // medidores continuam intactos para os cenários de consumo seguintes.
+  exec(`update characters set status='aprovada' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
+    ...fixturesNecessidades);
 
   exec("update campaigns set settings=? where id=?", JSON.stringify({
     ...settingsRotina, npcSimBudget: 256,
