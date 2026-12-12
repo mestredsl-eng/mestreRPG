@@ -169,6 +169,34 @@ try {
   const progressao = await req(base, "GET", `/characters/${id}/progressao`, { cookie });
   assert.equal(progressao.json.xp.saldo, 10);
 
+  // Compras por XP usam os mesmos gates de espécie da criação/edição:
+  // sem catálogos oficiais, Vampiros e Lobisomens não compram Poder nem
+  // Defeito do catálogo compartilhado.
+  for (const natureza of ["Vampiro", "Lobisomem"]) {
+    const fichaSobrenatural = await criar(`${natureza} sem catálogo por XP`, {
+      nat: natureza, poder: [], defeito: [],
+    });
+    assert.equal(fichaSobrenatural.status, 201, JSON.stringify(fichaSobrenatural.json));
+    const idSobrenatural = fichaSobrenatural.json.personagem.id;
+    const xpSobrenatural = await req(base, "POST", `/characters/${idSobrenatural}/xp`, {
+      cookie: cookieMestre,
+      body: { acao: "conceder", quantidade: 10, motivo: "Teste de gate sobrenatural" },
+    });
+    assert.equal(xpSobrenatural.status, 200, JSON.stringify(xpSobrenatural.json));
+    const compraPoderSobrenatural = await req(base, "POST", `/characters/${idSobrenatural}/comprar-ponto`, {
+      cookie, body: { kind: "poder", key: "teste", nivelAlvo: 1 },
+    });
+    assert.equal(compraPoderSobrenatural.status, 400, JSON.stringify(compraPoderSobrenatural.json));
+    assert.equal(compraPoderSobrenatural.json.erro, "Poder incompatível com a natureza da ficha");
+    const compraDefeitoSobrenatural = await req(base, "POST", `/characters/${idSobrenatural}/comprar-ponto`, {
+      cookie, body: { kind: "defeito", key: "sede", nivelAlvo: 1 },
+    });
+    assert.equal(compraDefeitoSobrenatural.status, 400, JSON.stringify(compraDefeitoSobrenatural.json));
+    assert.equal(compraDefeitoSobrenatural.json.erro, "Defeito incompatível com a natureza da ficha");
+    const saldoSobrenatural = await req(base, "GET", `/characters/${idSobrenatural}/progressao`, { cookie });
+    assert.equal(saldoSobrenatural.json.xp.saldo, 10, "compras bloqueadas não debitam XP");
+  }
+
   // Simula uma ficha legada: Poder compartilhado já persistido em Vampiro.
   // Importar a campanha sem alterar esse personagem deve preservar a escolha.
   const vampiroLegadoId = humano.json.personagem.id;
@@ -226,6 +254,36 @@ try {
     ? JSON.parse(metaAposPoderInvalido.data) : metaAposPoderInvalido.data;
   assert.notEqual(metaAposPoderInvalidoData.poderEscalar, 6, "pacote inválido não pode gravar Poder fora do limite");
 
+  // Importação não pode autorizar Poder pelo padrão quando o pacote
+  // persiste explicitamente a natureza vazia (estado diferente do normalizado).
+  const pacoteNaturezaVazia = structuredClone(pacoteExportado.json);
+  const versaoNaturezaVazia = pacoteNaturezaVazia.estado.sheetVersions.find((v) => v.id === versionId);
+  assert.ok(versaoNaturezaVazia, "versão da ficha deve estar no pacote");
+  const estruturaNaturezaVazia = typeof versaoNaturezaVazia.structure === "string"
+    ? JSON.parse(versaoNaturezaVazia.structure) : structuredClone(versaoNaturezaVazia.structure);
+  const campoNaturezaVazia = estruturaNaturezaVazia.secoes.flatMap((s) => s.campos).find((c) => c.id === "nat");
+  assert.ok(campoNaturezaVazia, "campo de natureza deve estar na versão exportada");
+  campoNaturezaVazia.padrao = "Meta humano";
+  versaoNaturezaVazia.structure = estruturaNaturezaVazia;
+  const baseNaturezaVazia = pacoteNaturezaVazia.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(baseNaturezaVazia, "personagem Meta deve estar no pacote");
+  const personagemNaturezaVazia = structuredClone(baseNaturezaVazia);
+  personagemNaturezaVazia.id = "77777777-7777-4777-8777-777777777777";
+  personagemNaturezaVazia.name = "Concessão com natureza explicitamente vazia";
+  const dadosNaturezaVazia = typeof personagemNaturezaVazia.data === "string"
+    ? JSON.parse(personagemNaturezaVazia.data) : { ...personagemNaturezaVazia.data };
+  dadosNaturezaVazia.nat = "";
+  personagemNaturezaVazia.data = dadosNaturezaVazia;
+  pacoteNaturezaVazia.estado.characters.push(personagemNaturezaVazia);
+  const importacaoNaturezaVazia = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteNaturezaVazia, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoNaturezaVazia.status, 422, JSON.stringify(importacaoNaturezaVazia.json));
+  assert.equal(importacaoNaturezaVazia.json.codigo, "poder_natureza_incompativel");
+  assert.equal(dbRead("select id from characters where id=?", personagemNaturezaVazia.id), undefined,
+    "personagem com concessão incompatível não pode ser inserido");
+
   // Um template novo não pode herdar a exceção de legado apenas porque
   // reutilizou o ID de um campo comum da ficha anterior.
   const { poderesIncompativeisComNatureza, defeitosIncompativeisComNatureza } =
@@ -239,8 +297,10 @@ try {
       { id: "defeito", label: "Observação", tipo: "texto", semantico: "livre" },
     ] }],
   };
-  const dadosAntesComIdsReciclados = { nat: "Humano", poder: "texto antigo", defeito: "texto antigo" };
-  const dadosNovosComCatalogo = { nat: "Humano", poder, defeito: defeitoCompartilhado };
+  const dadosAntesPoderReciclado = { nat: "Humano", poder: "texto antigo", defeito: "texto antigo" };
+  const dadosNovosPoderReciclado = { nat: "Humano", poder, defeito: defeitoCompartilhado };
+  const dadosAntesDefeitoReciclado = { nat: "Vampiro", poder: "texto antigo", defeito: "texto antigo" };
+  const dadosNovosDefeitoReciclado = { nat: "Vampiro", poder, defeito: defeitoCompartilhado };
   const configNatureza = {
     habilitado: true, campoCapacidadeId: "cap", campoNaturezaId: "nat",
     naturezas: {
@@ -251,15 +311,36 @@ try {
     },
   };
   const poderesReciclados = poderesIncompativeisComNatureza(
-    estrutura, dadosNovosComCatalogo, configNatureza, dadosAntesComIdsReciclados,
+    estrutura, dadosNovosPoderReciclado, configNatureza, dadosAntesPoderReciclado,
     { estrutura: estruturaAnteriorComIdComum, config: configNatureza },
   );
   const defeitosReciclados = defeitosIncompativeisComNatureza(
-    estrutura, dadosNovosComCatalogo, configNatureza, dadosAntesComIdsReciclados,
+    estrutura, dadosNovosDefeitoReciclado, configNatureza, dadosAntesDefeitoReciclado,
     { estrutura: estruturaAnteriorComIdComum, config: configNatureza },
   );
   assert.ok(poderesReciclados.some((campo) => campo.id === "poder"));
   assert.ok(defeitosReciclados.some((campo) => campo.id === "defeito"));
+
+  // Sem campoNaturezaId, o mesmo número em um campo reciclado de outra
+  // semântica não pode ser tratado como Poder legado.
+  const estruturaAtualSemVinculo = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "x", label: "Poder", tipo: "inteiro", semantico: "poder" },
+    ] }],
+  };
+  const estruturaAnteriorSemVinculo = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "x", label: "Capacidade", tipo: "inteiro", semantico: "livre" },
+    ] }],
+  };
+  const semVinculo = { habilitado: true };
+  const poderReutilizadoSemVinculo = poderesIncompativeisComNatureza(
+    estruturaAtualSemVinculo, { x: 1 }, semVinculo, { x: 1 },
+    { estrutura: estruturaAnteriorSemVinculo, config: semVinculo },
+  );
+  assert.ok(poderReutilizadoSemVinculo.some((campo) => campo.id === "x"));
 
   console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
 } finally {

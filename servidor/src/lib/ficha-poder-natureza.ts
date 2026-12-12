@@ -96,8 +96,16 @@ export function poderesIncompativeisComNatureza(
     && typeof config.campoNaturezaId === "string"
     && todosCampos(estrutura).some((campo) => campo.id === config.campoNaturezaId);
   if (!campoNaturezaConfigurado) {
-    return camposPoder.filter((campo) =>
-      poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+    // Sem vínculo de natureza, ainda é necessário verificar se o campo
+    // atual representa a mesma escolha de Poder da versão anterior. Um ID
+    // reaproveitado (por exemplo, capacidade inteira → Poder) não pode
+    // herdar uma exceção de legado só porque seu valor numérico não mudou.
+    const estruturaAnterior = antesContexto ? antesContexto.estrutura : estrutura;
+    return camposPoder.filter((campo) => {
+      const campoAnterior = campoAnteriorEhMesmaEscolha(campo, estruturaAnterior, "poder");
+      const valorAnterior = campoAnterior ? antes?.[campo.id] : undefined;
+      return poderFoiAcrescentado(dados[campo.id], valorAnterior, campo);
+    });
   }
 
   // Só a natureza explicitamente marcada como Meta humano com Poder mantém

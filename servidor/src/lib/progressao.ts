@@ -42,7 +42,7 @@ import {
   type CampoDef,
   type EstruturaFicha,
 } from "./ficha.js";
-import { poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
 import {
   extrairEscolhas,
   estruturaComCustosDeElementos,
@@ -898,6 +898,13 @@ export function simularCompraNivel(
     return {
       ok: false,
       erro: "Poder incompatível com a natureza da ficha",
+      codigo: "regras",
+    };
+  }
+  if (defeitosIncompativeisComNatureza(estrutura, dadosNovos, regras.config.sangue, dados).length) {
+    return {
+      ok: false,
+      erro: "Defeito incompatível com a natureza da ficha",
       codigo: "regras",
     };
   }

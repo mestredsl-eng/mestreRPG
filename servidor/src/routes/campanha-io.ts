@@ -145,7 +145,16 @@ function validarPoderesPorNaturezaNoPacote(
     // e preserva valores explícitos, inclusive false. Erros em campos que
     // participam do gate não podem ser descartados junto com a cópia inválida.
     const validacaoFicha = validarFicha(estrutura.data, dadosBrutos, { estrito: false });
-    const dados = validacaoFicha.dados;
+    const dados = { ...validacaoFicha.dados };
+    // validarFicha aplica o padrão também a "". Para o gate de natureza,
+    // string vazia enviada explicitamente significa "sem natureza"; não
+    // pode herdar a categoria autorizadora de Poder do padrão do template,
+    // pois o importador persiste os dados brutos do pacote.
+    if (typeof config?.campoNaturezaId === "string"
+      && Object.prototype.hasOwnProperty.call(dadosBrutos, config.campoNaturezaId)
+      && dadosBrutos[config.campoNaturezaId] === "") {
+      dados[config.campoNaturezaId] = "";
+    }
     const camposProtegidos = new Set([
       ...todosCampos(estrutura.data)
         .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
