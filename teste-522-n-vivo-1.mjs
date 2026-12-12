@@ -370,6 +370,29 @@ try {
         && !q1("select id from inventory_entries where id=?", itemRequestCurto)
         && !q1("select id from inventory_entries where id=?", itemRequestPrefixado),
       JSON.stringify({ curto: pedidoCurto.json, prefixado: pedidoPrefixado.json }));
+
+    // Pedido antigo armazenava o requestId como chave crua, sem a
+    // propriedade requestId no registro. Prefixos reservados continuam
+    // precisando reconhecer o retry após atualizar a versão.
+    const itemRequestLegado = crypto.randomUUID();
+    itemComida(itemRequestLegado, npcComer, "comida", "Pão retry legado");
+    const dadosAntesLegado = lerDados(npcComer);
+    const reqsLegados = { ...(dadosAntesLegado.necessidades_requests ?? {}) };
+    reqsLegados["manual:legado"] = {
+      tipo: "comer",
+      medidores: { ...(dadosAntesLegado.necessidades ?? {}), fome: 20 },
+      em: mundoInicial,
+    };
+    exec("update characters set data=? where id=?",
+      JSON.stringify({ ...dadosAntesLegado, necessidades_requests: reqsLegados }), npcComer);
+    const retryLegado = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M,
+      body: { tipo: "comer", itemId: itemRequestLegado, requestId: "manual:legado" },
+    });
+    t("J-3d retry legado com prefixo reservado não consome outra unidade",
+      retryLegado.status === 200 && retryLegado.json?.replay === true
+        && !!q1("select id from inventory_entries where id=?", itemRequestLegado),
+      JSON.stringify({ status: retryLegado.status, replay: retryLegado.json?.replay }));
   }
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
