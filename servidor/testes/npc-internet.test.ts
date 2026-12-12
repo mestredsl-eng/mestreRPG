@@ -74,11 +74,14 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       if (nivel === "atuante") assert.equal(projetada.for, 5, "a ficha atuante continua integral");
     }
 
-    const noticia = (id: string, segundosAtras: number) => ({
-      id, campaignId, tipo: "noticia", status: "publicado", visibilidade: "campanha",
-      titulo: id, corpo: "Conteúdo de teste", publicadoEm: new Date(+agora - segundosAtras * 1000),
-      createdAt: agora, updatedAt: agora,
-    });
+    const noticia = (id: string, segundosAtras: number) => {
+      const publicadoEm = new Date(+agora - segundosAtras * 1000);
+      return {
+        id, campaignId, tipo: "noticia", status: "publicado", visibilidade: "campanha",
+        titulo: id, corpo: "Conteúdo de teste", publicadoEm,
+        createdAt: agora, updatedAt: publicadoEm,
+      };
+    };
     const vistas = Array.from({ length: 12 }, (_, indice) => noticia(`vista-${indice}`, 10 + indice));
     db.insert(schema.internetPublicacoes).values([
       ...vistas,
@@ -188,6 +191,48 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     const novoFeedSobPressao = ler(historicoSobPressao.cursor);
     assert.equal(novoFeedSobPressao.lidas, 2);
     assert.equal(novoFeedSobPressao.cursor?.modo, "historico");
+
+    // Restauração administrativa preserva publicadoEm, mas altera updatedAt.
+    // Cursor legado é invalidado e a notícia restaurada retorna à janela recente.
+    const restaurada = noticia("noticia-restaurada", 180);
+    db.insert(schema.internetPublicacoes).values({
+      ...restaurada, status: "removido", retiradoEm: agora, retiradoMotivo: "moderacao",
+    }).run();
+    const fontesConhecidas = new Set(db.select({ fonteId: schema.npcMemoria.fonteId })
+      .from(schema.npcMemoria)
+      .where(and(
+        eq(schema.npcMemoria.campaignId, campaignId),
+        eq(schema.npcMemoria.characterId, characterId),
+        eq(schema.npcMemoria.fonteTipo, "internet_publicacao"),
+      )).all().map((m) => m.fonteId));
+    const publicacoesRestantes = db.select({ id: schema.internetPublicacoes.id })
+      .from(schema.internetPublicacoes)
+      .where(and(
+        eq(schema.internetPublicacoes.campaignId, campaignId),
+        eq(schema.internetPublicacoes.status, "publicado"),
+      )).all().filter((p) => !fontesConhecidas.has(p.id));
+    if (publicacoesRestantes.length) {
+      db.insert(schema.npcMemoria).values(publicacoesRestantes.map((p) => ({
+        id: `memoria-final-${p.id}`, campaignId, characterId,
+        fonteTipo: "internet_publicacao", fonteId: p.id,
+        canal: "informado", adquiridoEm: agora, createdAt: agora,
+      }))).run();
+    }
+    db.update(schema.internetPublicacoes).set({
+      status: "publicado", retiradoEm: null, retiradoMotivo: null,
+      updatedAt: new Date(+agora + 1000),
+    }).where(eq(schema.internetPublicacoes.id, "noticia-restaurada")).run();
+    const cursorLegado = {
+      publicadoEmMs: +agora - 1000, id: "cursor-legado", modo: "historico",
+    } as unknown as import("../src/lib/npc-internet.js").CursorNoticiasNpc;
+    const leituraRestaurada = ler(cursorLegado);
+    assert.equal(leituraRestaurada.lidas, 1);
+    assert.ok(db.select().from(schema.npcMemoria)
+      .where(and(
+        eq(schema.npcMemoria.characterId, characterId),
+        eq(schema.npcMemoria.fonteId, "noticia-restaurada"),
+      )).get());
+    assert.equal(leituraRestaurada.cursor?.ordem, "updated_at_v1");
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
