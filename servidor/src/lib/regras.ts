@@ -1446,15 +1446,15 @@ export function validarRegras(
   // (nível vem de nivelPorElemento, alimentado por extrairEscolhas).
   // Múltiplos limitadores sobre o mesmo alvo: fica o MENOR teto e o
   // nome do limitador que o impõe (para a mensagem de erro).
-  const tetoLimitacao = new Map<string, { maximo: number; limitador: string }>();
-  for (const chave of nivelPorElemento.keys()) {
+  const tetoLimitacao = new Map<string, { maximo: number; limitador: string; campoId: string }>();
+  for (const [chave, info] of nivelPorElemento) {
     const el = regras.elementos.get(chave)!;
     for (const lim of el.definition.limitacoes ?? []) {
       if (typeof lim.maximo !== "number" || !Number.isFinite(lim.maximo)) continue;
       const alvo = CHAVE(lim.kind, lim.key);
       const atual = tetoLimitacao.get(alvo);
       if (!atual || lim.maximo < atual.maximo) {
-        tetoLimitacao.set(alvo, { maximo: lim.maximo, limitador: el.name });
+        tetoLimitacao.set(alvo, { maximo: lim.maximo, limitador: el.name, campoId: info.campoId });
       }
     }
   }
@@ -1493,7 +1493,7 @@ export function validarRegras(
       // limitador — ex.: "Manipulação" está limitada a nível 2 por "Sorte".
       if (limCond && limCond.maximo <= (maximoBase ?? Infinity)) {
         erros.push({
-          campoId: e.campoId,
+          campoIds: [...new Set([e.campoId, limCond.campoId])],
           codigo: "limitacao",
           mensagem: `"${e.elemento.name}" está limitada a nível ${limCond.maximo} por "${limCond.limitador}"`,
         });
