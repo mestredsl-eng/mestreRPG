@@ -496,19 +496,23 @@ try {
   const consumos = (r) => r.json?.alteracoes?.filter((a) => a.action === "necessidade.satisfazer") ?? [];
   t("K-1 Mestre recebe a auditoria do consumo autônomo",
     historicoMestre.status === 200 && consumos(historicoMestre).some((a) => a.detalhe?.characterId === npcBeber));
-  t("K-2 jogador recebe o consumo manual sem expor ações autônomas",
+  const consumosVisiveisJogador = consumos(historicoJogador);
+  t("K-2 jogador recebe os dois consumos manuais sem expor ações autônomas",
     consumoJogador.status === 200 && historicoJogador.status === 200
-      && consumos(historicoJogador).length === 1
-      && consumos(historicoJogador)[0]?.autor?.id === cenario.jogadores.j1.id
+      && consumosVisiveisJogador.length === 2
+      && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.jogadores.j1.id)
+      && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.adminId)
       && !historicoJogador.json.alteracoes.some((a) => a.action === "npc.atividade"));
   // Simula o caso em que o NPC sai do roster ou é removido: a marca de
   // origem precisa manter o evento privado sem depender da tabela characters.
   exec("update characters set is_npc=0 where id=?", npcBeber);
   const historicoAposRemoverNpc = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: cookieJogador });
+  const consumosAposRemoverNpc = consumos(historicoAposRemoverNpc);
   t("K-3 consumo autônomo continua oculto após NPC sair do roster",
     historicoAposRemoverNpc.status === 200
-      && consumos(historicoAposRemoverNpc).length === 1
-      && consumos(historicoAposRemoverNpc)[0]?.autor?.id === cenario.jogadores.j1.id);
+      && consumosAposRemoverNpc.length === 2
+      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.jogadores.j1.id)
+      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.adminId));
 
   // A ficha 'atuante' pública não inclui telemetria fisiológica/temporal
   // de NEC-F1; a visão administrativa do Mestre preserva todos os valores.
