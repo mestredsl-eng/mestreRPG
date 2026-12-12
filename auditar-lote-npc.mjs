@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// Auditoria SOMENTE-LEITURA de lote NPC — inventário, veículos e Poder.
+// Auditoria SOMENTE-LEITURA de lote NPC — inventário, veículos, Poder e vínculos.
 // Uso:
-//   node auditar-lote-npc.mjs --db=banco/mestre-rpg.db --campaign=<uuid> --lote-prefix=03a62394 [--out=relatorios/npcs.json]
+//   node auditar-lote-npc.mjs --db=banco/mestre-rpg.db --campaign=<uuid> --lote-prefix=03a62394 [--vinculos] [--out=relatorios/npcs.json]
 // O banco é aberto read-only e query_only=ON. Este script NUNCA corrige fichas.
 
 import Database from "better-sqlite3";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { resolverVinculosDoLote } from "./auditar-lote-npc-vinculos.mjs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const arg = (name, fallback) => args.find((item) => item.startsWith(`${name}=`))?.slice(name.length + 1) ?? fallback;
 const help = args.includes("--help") || args.includes("-h");
+const auditarVinculos = args.includes("--vinculos");
 
 const DB_PATH = resolve(arg("--db", process.env.NPC_AUDIT_DB_PATH ?? "banco/mestre-rpg.db"));
 const CAMPAIGN_ID = arg("--campaign", process.env.NPC_AUDIT_CAMPAIGN_ID ?? "7a1c9c2e-3c7a-4805-9145-d8622d755a36");
@@ -19,7 +21,7 @@ const OUT_PATH = arg("--out", process.env.NPC_AUDIT_OUT ?? "");
 
 if (help) {
   console.log("Auditoria read-only de NPCs.");
-  console.log("Parâmetros: --db=ARQUIVO --campaign=UUID --lote-prefix=PREFIXO [--out=JSON]");
+  console.log("Parâmetros: --db=ARQUIVO --campaign=UUID --lote-prefix=PREFIXO [--vinculos] [--out=JSON]");
   process.exit(0);
 }
 if (!CAMPAIGN_ID || !LOTE_PREFIX) {
@@ -114,7 +116,98 @@ function validarTipoColuna(coluna, valor) {
 const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
 db.pragma("query_only = ON");
 
+function pausaTesteAposMoradias() {
+  if (process.env.NODE_ENV !== "test") return;
+  const flag = process.env.NPC_AUDITOR_TEST_PAUSA_APOS_MORADIAS;
+  if (!flag || !existsSync(flag)) return;
+  writeFileSync(`${flag}.pausado`, String(Date.now()), "utf8");
+  const espera = new Int32Array(new SharedArrayBuffer(4));
+  const limite = Date.now() + 10000;
+  while (existsSync(flag) && Date.now() < limite) Atomics.wait(espera, 0, 0, 25);
+}
+
+function vinculosDoLote(ids) {
+  const chaves = JSON.stringify(ids);
+  const moradias = db.prepare(`
+    SELECT c.id, c.residence_property_id AS imovel,
+      p.campaign_id AS campanha_imovel, p.world_place_id AS lugar_imovel,
+      l.campaign_id AS campanha_lugar, l.arquivado AS lugar_arquivado,
+      COALESCE(pc.campaign_id, pe.campaign_id) AS campanha_titular
+    FROM characters c
+    LEFT JOIN properties p ON p.id = c.residence_property_id
+    LEFT JOIN world_places l ON l.id = p.world_place_id AND p.campaign_id = c.campaign_id
+    LEFT JOIN characters pc ON pc.id = p.character_id AND p.campaign_id = c.campaign_id
+    LEFT JOIN companies pe ON pe.id = p.company_id AND p.campaign_id = c.campaign_id
+    WHERE c.id IN (SELECT value FROM json_each(?))
+  `).all(chaves);
+  // Janela de regressão controlada apenas em NODE_ENV=test: a exclusão
+  // concorrente precisa ficar fora do snapshot de leitura do relatório.
+  pausaTesteAposMoradias();
+  const empregos = db.prepare(`
+    SELECT e.id, e.character_id, e.campaign_id,
+      co.campaign_id AS campanha_empresa, co.status AS status_empresa,
+      (
+        SELECT COUNT(*) FROM world_places l
+        JOIN shops s ON s.id = l.shop_id AND s.campaign_id = l.campaign_id
+        WHERE l.campaign_id = c.campaign_id AND l.arquivado = 0 AND s.company_id = co.id
+      ) AS locais_ativos,
+      EXISTS(
+        SELECT 1 FROM world_places l
+        JOIN shops s ON s.id = l.shop_id AND s.campaign_id = l.campaign_id
+        WHERE l.id = c.current_place_id AND l.campaign_id = c.campaign_id
+          AND l.arquivado = 0 AND s.company_id = co.id
+      ) AS presente_em_local
+    FROM employments e
+    JOIN characters c ON c.id = e.character_id
+    LEFT JOIN companies co ON co.id = e.company_id AND e.campaign_id = c.campaign_id
+      AND co.campaign_id = c.campaign_id
+    WHERE e.character_id IN (SELECT value FROM json_each(?)) AND e.status = 'ativo'
+    ORDER BY e.id
+  `).all(chaves);
+  const porPersonagem = new Map(moradias.map((moradia) => [moradia.id, { moradia, empregos: [] }]));
+  for (const emprego of empregos) porPersonagem.get(emprego.character_id).empregos.push(emprego);
+  return porPersonagem;
+}
+
+function examinarVinculos(vinculos, achados) {
+  const { moradia, empregos } = vinculos;
+  function registrar(categoria, id) {
+    achados.push({ categoria, severidade: "alta", evidencia: id });
+  }
+
+  if (moradia.imovel) {
+    if (moradia.campanha_imovel !== CAMPAIGN_ID) {
+      registrar("moradia_imovel_fora_da_campanha_ou_inexistente", moradia.imovel);
+    } else {
+      if (moradia.campanha_titular !== CAMPAIGN_ID) {
+        registrar("moradia_titular_fora_da_campanha_ou_inexistente", moradia.imovel);
+      }
+      if (moradia.lugar_imovel && (moradia.campanha_lugar !== CAMPAIGN_ID || moradia.lugar_arquivado === 1)) {
+        registrar("moradia_lugar_invalido", moradia.imovel);
+      }
+    }
+  }
+  for (const emprego of empregos) {
+    if (emprego.campaign_id !== CAMPAIGN_ID || emprego.campanha_empresa !== CAMPAIGN_ID) {
+      registrar("emprego_empresa_fora_da_campanha_ou_inexistente", emprego.id);
+    } else if (emprego.status_empresa !== "ativo") {
+      registrar("emprego_empresa_inativa", emprego.id);
+    }
+  }
+  return {
+    imovelId: moradia.imovel,
+    empregosAtivos: empregos.map((emprego) => ({
+      id: emprego.id,
+      locaisAtivosDaEmpresa: emprego.locais_ativos,
+      presenteEmLocalDaEmpresa: emprego.presente_em_local === 1,
+    })),
+  };
+}
+
+let transacaoAtiva = false;
 try {
+  db.exec("BEGIN"); // todas as leituras do relatório compartilham o mesmo snapshot SQLite
+  transacaoAtiva = true;
   const prefixo = `${LOTE_PREFIX}%`;
   const rows = db.prepare(`
     SELECT
@@ -126,7 +219,7 @@ try {
     INNER JOIN npc_lote_itens i ON i.character_id = c.id
     INNER JOIN npc_lotes l ON l.id = i.lote_id
     LEFT JOIN sheet_versions sv ON sv.id = c.template_version_id
-    WHERE c.campaign_id = ?
+    WHERE c.campaign_id = ? AND l.campaign_id = c.campaign_id
       AND c.is_npc = 1
       AND (COALESCE(l.id, '') LIKE ? OR COALESCE(l.request_id, '') LIKE ?)
     ORDER BY c.name COLLATE NOCASE, c.id
@@ -137,6 +230,7 @@ try {
     console.error("A auditoria foi interrompida: confira o banco, o campaignId e se o prefixo identifica loteId ou requestId.");
     process.exitCode = 2;
   } else {
+    const vinculos = auditarVinculos ? vinculosDoLote(rows.map((row) => row.id)) : null;
     const [rulesRow] = db.prepare("select config from rule_sets where campaign_id=? and is_active=1 order by version desc limit 1").all(CAMPAIGN_ID);
     let config = {};
     try { config = rulesRow?.config ? JSON.parse(rulesRow.config) : {}; } catch {}
@@ -163,10 +257,28 @@ try {
       achadosPoder: 0,
       estruturaAusente: 0,
       naturezaAusenteOuDesconhecida: 0,
+      ...(vinculos ? {
+        achadosMoradia: 0,
+        achadosEmprego: 0,
+        npcsExcluidosDuranteAuditoria: 0,
+      } : {}),
     };
 
     for (const row of rows) {
       const achados = [];
+      const leituraVinculos = vinculos ? resolverVinculosDoLote(vinculos, row.id) : null;
+      const dadosVinculos = !leituraVinculos
+        ? null
+        : leituraVinculos.estado === "encontrado"
+          ? examinarVinculos(leituraVinculos.vinculos, achados)
+          : {
+              estado: "npc_excluido_durante_auditoria",
+              imovelId: null,
+              empregosAtivos: [],
+            };
+      if (leituraVinculos?.estado === "excluido_durante_auditoria") {
+        contagem.npcsExcluidosDuranteAuditoria++;
+      }
       let dados = {};
       let estrutura = null;
       try { dados = row.data ? JSON.parse(row.data) : {}; }
@@ -269,6 +381,8 @@ try {
         if (achado.categoria.startsWith("inventario_")) contagem.achadosInventario++;
         if (achado.categoria.startsWith("veiculos_") || achado.categoria.startsWith("veiculo_")) contagem.achadosVeiculos++;
         if (achado.categoria.startsWith("poder_")) contagem.achadosPoder++;
+        if (achado.categoria.startsWith("moradia_")) contagem.achadosMoradia++;
+        if (achado.categoria.startsWith("emprego_")) contagem.achadosEmprego++;
       }
       registros.push({
         id: row.id,
@@ -279,6 +393,7 @@ try {
         requestId: row.request_id,
         natureza: naturezaRotulo,
         poderes,
+        ...(dadosVinculos ? { vinculos: dadosVinculos } : {}),
         achados,
       });
     }
@@ -298,6 +413,10 @@ try {
       observacao: "Nenhuma ficha foi alterada. Naturezas/poderes de espécies com regras próprias exigem validação humana antes de qualquer reparo.",
     };
 
+    // Materializa todas as leituras no objeto antes de liberar o snapshot.
+    // A escrita do relatório pode ser lenta; não mantenha o WAL preso durante I/O.
+    db.exec("COMMIT");
+    transacaoAtiva = false;
     console.log(JSON.stringify(relatorio, null, 2));
     if (OUT_PATH) {
       const destino = resolve(OUT_PATH);
@@ -306,6 +425,15 @@ try {
       console.error(`Relatório gravado em: ${destino}`);
     }
   }
+  if (transacaoAtiva) {
+    db.exec("COMMIT");
+    transacaoAtiva = false;
+  }
+} catch (erro) {
+  if (transacaoAtiva) {
+    try { db.exec("ROLLBACK"); } catch { /* transação pode não estar mais ativa */ }
+  }
+  throw erro;
 } finally {
   db.close();
 }
