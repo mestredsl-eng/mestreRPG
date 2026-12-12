@@ -42,7 +42,7 @@ import {
   type CampoDef,
   type EstruturaFicha,
 } from "./ficha.js";
-import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
 import {
   extrairEscolhas,
   estruturaComCustosDeElementos,
@@ -732,11 +732,11 @@ export function resumoProgressao(
       motivo = "Elemento desativado nesta campanha";
     } else if (!vinculo) {
       motivo = "Elemento sem campo de nível disponível na ficha";
-    } else if (el.kind === "poder" && poderesIncompativeisComNatureza(
+    } else if (campoEhPoder(vinculo.campo) && poderesIncompativeisComNatureza(
       estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
     ).length > 0) {
       motivo = "Poder incompatível com a natureza da ficha";
-    } else if (el.kind === "defeito" && defeitosIncompativeisComNatureza(
+    } else if (campoEhDefeito(vinculo.campo) && defeitosIncompativeisComNatureza(
       estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
     ).length > 0) {
       motivo = "Defeito incompatível com a natureza da ficha";
