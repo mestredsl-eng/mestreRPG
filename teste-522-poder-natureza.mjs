@@ -593,6 +593,32 @@ try {
   assert.equal(Object.prototype.hasOwnProperty.call(vampiroPadraoAposImportacao, "poder"), false,
     "a importação rejeitada não pode materializar o Poder padrão no banco");
 
+  // Um campo de natureza omitido usa o padrão do template. Esse valor precisa
+  // ser persistido no pacote importado, pois a progressão consome data bruto.
+  const estruturaComNaturezaPadrao = structuredClone(estrutura);
+  const campoNaturezaComPadrao = estruturaComNaturezaPadrao.secoes.flatMap((s) => s.campos).find((c) => c.id === "nat");
+  assert.ok(campoNaturezaComPadrao, "campo Natureza precisa existir no template");
+  campoNaturezaComPadrao.padrao = "Meta humano";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComNaturezaPadrao), versionId);
+  const pacoteNaturezaPadrao = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteNaturezaPadrao.status, 200, JSON.stringify(pacoteNaturezaPadrao.json).slice(0, 500));
+  const metaNoPacoteNatureza = pacoteNaturezaPadrao.json.estado.characters.find((p) => p.id === meta.json.personagem.id);
+  assert.ok(metaNoPacoteNatureza, "Meta precisa constar no pacote");
+  const dadosMetaPacoteNatureza = typeof metaNoPacoteNatureza.data === "string"
+    ? JSON.parse(metaNoPacoteNatureza.data) : { ...metaNoPacoteNatureza.data };
+  delete dadosMetaPacoteNatureza.nat;
+  metaNoPacoteNatureza.data = dadosMetaPacoteNatureza;
+  const importacaoNaturezaPadrao = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteNaturezaPadrao.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoNaturezaPadrao.status, 200, JSON.stringify(importacaoNaturezaPadrao.json).slice(0, 500));
+  const metaDepoisNaturezaPadrao = JSON.parse(dbRead(
+    "select data from characters where id=?", meta.json.personagem.id,
+  ).data);
+  assert.equal(metaDepoisNaturezaPadrao.nat, "Meta humano",
+    "importação precisa materializar no banco a natureza padrão usada pela validação e pela progressão");
+
   console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência e padrões de ficha verificados.");
 } finally {
   if (servidor) await encerrarServidor(servidor);
