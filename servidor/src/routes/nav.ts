@@ -859,11 +859,22 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
   // Transporte público permanece no domínio transitRoutes/bookings (C-T2).
   let caminhoFisico: { placeIds: string[]; routeIds: string[]; visaoMestre: boolean } | null = null;
   if (modo === "caminhada" || modo === "veiculo_proprio") {
+    const mestreSolicitante = isMestre(req);
+    const membershipIdsMapa = mestreSolicitante
+      ? []
+      : [req.usuario!.id, req.membership!.id];
     const caminho = db.transaction((tx) => buscarCaminhoNaTx(tx, cid, origem, destino.id, {
-      visaoMestre: isMestre(req),
+      visaoMestre: mestreSolicitante,
+      membershipIds: membershipIdsMapa,
     }));
     if (!caminho.ok) return erro(res, 409, caminho.codigo);
-    caminhoFisico = { placeIds: caminho.placeIds, routeIds: caminho.routeIds, visaoMestre: isMestre(req) };
+    caminhoFisico = {
+      placeIds: caminho.placeIds,
+      routeIds: caminho.routeIds,
+      visaoMestre: mestreSolicitante,
+      solicitanteUserId: mestreSolicitante ? null : req.usuario!.id,
+      solicitanteMembershipId: mestreSolicitante ? null : req.membership!.id,
+    };
   }
 
   const id = randomUUID();
@@ -1027,14 +1038,27 @@ const acoesDeslocamento = {
           placeIds?: unknown;
           routeIds?: unknown;
           visaoMestre?: unknown;
+          solicitanteUserId?: unknown;
+          solicitanteMembershipId?: unknown;
         };
-        // A conclusão pelo Mestre mantém a visibilidade do solicitante.
+        // A conclusão pelo Mestre mantém o escopo de mapa do solicitante
+        // original; remover o destinatário do arquivo revoga o caminho.
         const visaoMestre = snapshot.visaoMestre === true;
-        if (!caminhoAprovadoValidoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, snapshot, visaoMestre)) {
+        const membershipIdsMapa = [
+          snapshot.solicitanteUserId,
+          snapshot.solicitanteMembershipId,
+        ].filter((id): id is string => typeof id === "string");
+        if (!visaoMestre && membershipIdsMapa.length !== 2) {
+          return { status: 409, erro: "caminho_alterado" };
+        }
+        if (!caminhoAprovadoValidoNaTx(
+          tx, p.campaignId, p.fromPlaceId, p.toPlaceId, snapshot, visaoMestre, membershipIdsMapa,
+        )) {
           // A busca só distingue a ausência de caminho de uma alternativa
           // que exigiria outra autorização. Nunca substitui o trajeto.
           const alternativa = buscarCaminhoNaTx(tx, p.campaignId, p.fromPlaceId, p.toPlaceId, {
             visaoMestre,
+            membershipIds: membershipIdsMapa,
             permitirDestinoArquivado: true,
           });
           return { status: 409, erro: alternativa.ok ? "caminho_alterado" : alternativa.codigo };
