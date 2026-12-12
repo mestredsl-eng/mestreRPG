@@ -321,6 +321,32 @@ try {
   assert.ok(poderesReciclados.some((campo) => campo.id === "poder"));
   assert.ok(defeitosReciclados.some((campo) => campo.id === "defeito"));
 
+  // PATCH legado: o banco pode guardar checkbox como 1, enquanto
+  // validarFicha normaliza o mesmo valor para true. Isso não é novo Poder.
+  const estruturaCheckboxLegado = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+      { id: "poderCheckbox", label: "Poder", tipo: "checkbox", semantico: "poder" },
+    ] }],
+  };
+  const checkboxSemNovoPoder = poderesIncompativeisComNatureza(
+    estruturaCheckboxLegado,
+    { nat: "Humano", poderCheckbox: true },
+    configNatureza,
+    { nat: "Humano", poderCheckbox: 1 },
+  );
+  assert.equal(checkboxSemNovoPoder.length, 0,
+    "valor legado 1 normalizado para true não pode ser bloqueado como concessão nova");
+  const checkboxNovoPoder = poderesIncompativeisComNatureza(
+    estruturaCheckboxLegado,
+    { nat: "Humano", poderCheckbox: true },
+    configNatureza,
+    { nat: "Humano", poderCheckbox: 0 },
+  );
+  assert.ok(checkboxNovoPoder.some((campo) => campo.id === "poderCheckbox"),
+    "marcar o checkbox agora deve continuar bloqueado para Humano");
+
   // Sem campoNaturezaId, o mesmo número em um campo reciclado de outra
   // semântica não pode ser tratado como Poder legado.
   const estruturaAtualSemVinculo = {
