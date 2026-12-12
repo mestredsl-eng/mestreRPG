@@ -380,11 +380,11 @@ try {
   const atacanteC4 = novoChar("Atacante C4", { for: 5 });
   const encC4Cobertura = await criaEncontro([
     { tipo: "npc", characterId: atacanteC4 },
-    { tipo: "npc", characterId: alvoHum },
+    { tipo: "npc", characterId: alvoHumC4 },
   ], "Cobertura parcial");
   await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
   r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" },
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" },
     cena: { linhaDeVisao: true, cobertura: "parcial", ajusteDados: -5, motivo: "Cobertura parcial declarada" },
   } });
   t("C4-6 ajuste do Mestre reduz o pool existente",
@@ -394,7 +394,7 @@ try {
   await proximaRodada(encC4Cobertura.id, 2);
   await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
   r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" },
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" },
     cena: { linhaDeVisao: true, cobertura: "total", motivo: "Cobertura total declarada" },
   } });
   t("C4-7 cobertura total bloqueia mesmo com linha de visão",
