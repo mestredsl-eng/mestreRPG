@@ -323,7 +323,7 @@ try {
   // expulsar a confirmação mais antiga, ainda dentro de sua janela.
   const itemManualRetencao = "ffffffff-ffff-4fff-8fff-fffffffffff1";
   itemComida(itemManualRetencao, npcComer, "comida", "Pão retry manual retido");
-  const dadosAntesRetencao = lerDados(npcComer);
+  const dadosAntesRetencao = JSON.parse(q1("select data from characters where id=?", npcComer)?.data ?? "{}");
   const pedidosManuaisRetencao = Object.fromEntries(Array.from({ length: 100 }, (_, indice) => {
     const requestId = `retencao-${String(indice).padStart(3, "0")}`;
     return [`manual:${requestId}`, {
