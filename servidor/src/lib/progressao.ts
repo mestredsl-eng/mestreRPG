@@ -732,6 +732,14 @@ export function resumoProgressao(
       motivo = "Elemento desativado nesta campanha";
     } else if (!vinculo) {
       motivo = "Elemento sem campo de nível disponível na ficha";
+    } else if (el.kind === "poder" && poderesIncompativeisComNatureza(
+      estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
+    ).length > 0) {
+      motivo = "Poder incompatível com a natureza da ficha";
+    } else if (el.kind === "defeito" && defeitosIncompativeisComNatureza(
+      estrutura, aplicarNivelDados(dados, vinculo, el.key, nivelAlvo), regras.config.sangue, dados,
+    ).length > 0) {
+      motivo = "Defeito incompatível com a natureza da ficha";
     } else if (el.kind !== KIND_AQUISICAO_ZERO_XP && !excecao && nivelAtual === 0) {
       // Issue #152 M1: espelha simularCompraNivel — fora de "poder",
       // o elemento precisa de nível atual; o motivo vem antes do
