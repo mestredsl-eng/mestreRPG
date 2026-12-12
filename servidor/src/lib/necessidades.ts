@@ -452,13 +452,35 @@ export function satisfazerNecessidadeNaTx(
   // migration; padrão property_requests adaptado ao blob).
   const reqs = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
     ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, { tipo?: string; medidores?: MedidoresNecessidade; em?: number }>;
-  const anterior = reqs[pedido.requestId];
+  // Rotina autônoma e cliente manual têm namespaces distintos. A rotina
+  // antiga gravava o requestId cru; só a própria rotina pode reconhecer
+  // essa chave legada. Uma chamada manual nunca pode virar replay de NPC.
+  const chavePedido = pedido.origemPrivadaNpc
+    ? `npc:${pedido.requestId}`
+    : `manual:${pedido.requestId}`;
+  const anterior = reqs[chavePedido] ?? (
+    pedido.origemPrivadaNpc || !pedido.requestId.startsWith("npc:")
+      ? reqs[pedido.requestId] as { tipo?: string; medidores?: MedidoresNecessidade; em?: number } | undefined
+      : undefined
+  );
   if (anterior) {
     return {
       replay: true,
       medidores: anterior.medidores ?? medidores,
       consumido: null,
     };
+  }
+
+  // O decaimento pendente também pode fazer o NPC entrar em colapso antes
+  // da satisfação manual. Registre a transição na mesma transação; a
+  // satisfação seguinte poderá aliviar outro medidor sem apagar o evento.
+  if (decaido.colapsoEntrou) {
+    registrarEventoCivil(tx, {
+      campaignId, atorId: pedido.actorId ?? null, characterId: p.id,
+      acao: "personagem.colapso", entidade: "character", entidadeId: p.id,
+      antes: null,
+      depois: { necessidade_colapso: true, medidores: decaido.medidores },
+    });
   }
 
   const agora = new Date();
@@ -503,7 +525,7 @@ export function satisfazerNecessidadeNaTx(
   // Persiste medidores + pedido (mapa FIFO limitado).
   const chaves = Object.keys(reqs);
   if (chaves.length >= LIMITE_PEDIDOS) delete reqs[chaves[0]];
-  reqs[pedido.requestId] = { tipo: pedido.tipo, medidores, em: mundo };
+  reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo };
   dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };
   tx.update(characters).set({ data: dados, updatedAt: agora })
     .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
