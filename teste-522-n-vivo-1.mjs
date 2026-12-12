@@ -18,7 +18,8 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
-import { faixaDeNecessidade } from "./servidor/dist/lib/necessidades.js";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { faixaDeNecessidade, satisfazerNecessidadeNaTx } from "./servidor/dist/lib/necessidades.js";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -433,6 +434,27 @@ try {
         && !q1("select id from inventory_entries where id=?", itemColisaoLegada),
       JSON.stringify({ status: pedidoColisaoLegada.status, replay: pedidoColisaoLegada.json?.replay }));
 
+    const retryColisao = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemColisaoLegada, requestId: "manual:colisao" },
+    });
+    t("J-3f pedido novo preserva o replay da chave crua anterior", retryColisao.json?.replay === true);
+
+    const bancoPedidos = abrirDb(BANCO);
+    try {
+      const requestId = `npc:${npcComer}:${mundoInicial}:comer`;
+      const legado = { tipo: "comer", medidores: dadosAntesColisao.necessidades, em: mundoInicial };
+      const data = { ...dadosAntesColisao, necessidades_requests: { [requestId]: legado, [`npc:${requestId}`]: legado } };
+      const resultado = drizzle(bancoPedidos).transaction((tx) => {
+        const resposta = satisfazerNecessidadeNaTx(tx, cid, { id: npcComer, templateVersionId: verId, data, currentPlaceId: placeA },
+          { tipo: "comer", itemId: itemRequestLegado, requestId, origemPrivadaNpc: true }, mundoInicial);
+        const registros = JSON.parse(bancoPedidos.prepare("select data from characters where id=?").get(npcComer).data).necessidades_requests;
+        return !resposta.replay && registros[`manual:${requestId}`] && registros[`manual:npc:${requestId}`] && registros[`npc:${requestId}`];
+      });
+      t("J-3g chaves cruas não bloqueiam o consumo autônomo nem perdem replay", !!resultado);
+    } finally {
+      bancoPedidos.close();
+    }
+
   }
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
@@ -581,6 +603,17 @@ try {
     exclusaoNpcPendente.status === 200 && !fichaExcluida && eventosColapsoExclusao === 1,
     JSON.stringify({ status: exclusaoNpcPendente.status, fichaExcluida: !!fichaExcluida, eventosColapsoExclusao }));
 
+  const npcHpInicial = novoChar("NPC HP legado", { place: placeA, dataExtra: {
+    ...dadosHumano({ fome: 90, hidratacao: 0, sanitario: 0 }), necessidades_mundo_ultimo: mundoAntesArquivar,
+  } });
+  exec("update rule_sets set config=?,updated_at=? where id=?",
+    JSON.stringify({ ...config, hp: { habilitado: true, base: 0, porNivel: 0 } }), Date.now(), ruleset.id);
+  const inicializacao = await req(BASE, "PATCH", `/characters/${npcHpInicial}`, { cookie: M, body: { data: { for: 4 } } });
+  const aposInit = lerDados(npcHpInicial);
+  t("J-19 morte na inicialização do HP materializa o colapso pendente",
+    inicializacao.status === 200 && aposInit.__morte?.length === 1 && aposInit.necessidades_colapso === true
+      && q1("select count(*) n from civil_registry_events where character_id=? and acao='personagem.colapso'", npcHpInicial)?.n === 1,
+    JSON.stringify({ status: inicializacao.status, erro: inicializacao.json?.erro, morte: aposInit.__morte, colapso: aposInit.necessidades_colapso }));
   config.necessidades.taxaPorHoraMundo = { fome: 0, hidratacao: 0, sanitario: 0 };
   exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
   exec("update campaigns set settings=? where id=?", JSON.stringify(settingsAntesArquivar), cid);

@@ -462,29 +462,24 @@ export function satisfazerNecessidadeNaTx(
 
   // Idempotência por requestId (mapa limitado em data — zero
   // migration; padrão property_requests adaptado ao blob).
-  const reqs = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
+  const armazenados = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
     ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, {
       tipo?: string; medidores?: MedidoresNecessidade; em?: number; requestId?: string;
     }>;
-  // Rotina autônoma e cliente manual têm namespaces distintos. Entradas
-  // novas guardam o requestId original; a leitura da chave crua é permitida
-  // somente para registros legados (anteriores ao namespace), evitando que
-  // requestId "x" colida com outro pedido literal "manual:x".
+  const reqs: typeof armazenados = {};
+  for (const [chave, registro] of Object.entries(armazenados)) {
+    if (!registro || typeof registro !== "object") continue;
+    const id = registro.requestId;
+    if (typeof id === "string" && (chave === `manual:${id}` || chave === `npc:${id}`)) {
+      reqs[chave] = registro;
+    } else {
+      reqs[`manual:${chave}`] ??= { ...registro, requestId: chave };
+    }
+  }
   const chavePedido = pedido.origemPrivadaNpc
     ? `npc:${pedido.requestId}`
     : `manual:${pedido.requestId}`;
-  const legado = reqs[pedido.requestId];
-  // Compatibilidade com o formato antigo (chave crua), inclusive IDs que
-  // começam com "manual:" ou "npc:". Uma chave namespaced nova só vale
-  // como legado quando seu requestId gravado corresponde exatamente ao
-  // pedido atual; assim "manual:x" nunca sequestra o retry de "x".
-  const anteriorLegado = legado && (
-    typeof legado.requestId !== "string" || legado.requestId === pedido.requestId
-  ) ? legado : undefined;
-  const entradaNamespace = reqs[chavePedido];
-  const anteriorNamespace = entradaNamespace?.requestId === pedido.requestId
-    ? entradaNamespace : undefined;
-  const anterior = anteriorNamespace ?? anteriorLegado;
+  const anterior = reqs[chavePedido];
   if (anterior) {
     return {
       replay: true,
@@ -535,15 +530,8 @@ export function satisfazerNecessidadeNaTx(
 
   // Persiste medidores + pedido. O FIFO é independente por origem: a
   // rotina autônoma não pode expulsar confirmações manuais pendentes.
-  const ehChaveAutonoma = ([chave, valor]: [string, unknown]) => {
-    const registro = valor && typeof valor === "object" && !Array.isArray(valor)
-      ? valor as { requestId?: unknown } : null;
-    return chave.startsWith("npc:")
-      && registro?.requestId === chave.slice("npc:".length);
-  };
-  const chavesMesmaOrigem = Object.entries(reqs)
-    .filter((par) => ehChaveAutonoma(par) === (pedido.origemPrivadaNpc === true))
-    .map(([chave]) => chave);
+  const chavesMesmaOrigem = Object.keys(reqs)
+    .filter((chave) => chave.startsWith("npc:") === (pedido.origemPrivadaNpc === true));
   if (chavesMesmaOrigem.length >= LIMITE_PEDIDOS) delete reqs[chavesMesmaOrigem[0]];
   reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo, requestId: pedido.requestId };
   dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };

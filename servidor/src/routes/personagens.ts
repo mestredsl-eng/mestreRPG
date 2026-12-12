@@ -1250,6 +1250,12 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
       });
       if (m.morteNova) {
         dadosFinaisTx = m.dados;
+        if (atual.isNpc && !morteVigente((atual.data ?? {}) as Record<string, unknown>)) {
+          const necessidades = materializarNecessidadesPersonagemNaTx(
+            tx, p.campaignId, { ...atual, data: dadosFinaisTx }, mundoAgoraNaTx(tx, p.campaignId),
+          );
+          if (necessidades) dadosFinaisTx = necessidades.dados;
+        }
         registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, m.morteNova, req.usuario?.id ?? null);
         // Contadores de mortes (v1.1.4): ocorrência canônica na mesma
         // tx do epoch — init de HP ≤ 0 também é morte confirmada.
