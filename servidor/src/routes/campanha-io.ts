@@ -118,8 +118,9 @@ function validarPoderesPorNaturezaNoPacote(
   estado: EstadoCampanha,
   dadosAntesPorId: Map<string, Record<string, unknown>> = new Map(),
 ): { personagemId: string; campos: string[] }[] {
-  const versoes = new Map(estado.sheetVersions.map((v) => [v.id, v]));
-  const regraAtiva = estado.ruleSets.find((r) => r.isActive);
+  // Pacotes v1 mínimos podem omitir coleções vazias.
+  const versoes = new Map((estado.sheetVersions ?? []).map((v) => [v.id, v]));
+  const regraAtiva = (estado.ruleSets ?? []).find((r) => r.isActive);
   const config = objetoJsonPacote(regraAtiva?.config).sangue as import("../lib/sangue.js").ConfigSangue | undefined;
   const erros: { personagemId: string; campos: string[] }[] = [];
   for (const personagem of estado.characters) {
