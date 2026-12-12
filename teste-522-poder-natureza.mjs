@@ -510,6 +510,13 @@ try {
   const campoEscalaComPadrao = estruturaComPadraoEscala.secoes.flatMap((s) => s.campos).find((c) => c.id === "poderEscalar");
   assert.ok(campoEscalaComPadrao, "campo Poder Escalar precisa existir");
   campoEscalaComPadrao.padrao = 1;
+  // O padrão pertence à versão compartilhada. Neutralize apenas as chaves
+  // ausentes dos demais fixtures para que este cenário teste exclusivamente
+  // a preservação do vazio explícito no Meta humano alvo.
+  dbRun(`update characters
+    set data=json_set(coalesce(data,'{}'), '$.poderEscalar', '')
+    where campaign_id=? and id<>? and json_type(coalesce(data,'{}'), '$.poderEscalar') is null`,
+    campId, meta.json.personagem.id);
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadraoEscala), versionId);
   const pacoteEscalaVazia = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
   assert.equal(pacoteEscalaVazia.status, 200, JSON.stringify(pacoteEscalaVazia.json).slice(0, 500));
@@ -539,6 +546,9 @@ try {
   assert.ok(importacaoEscalaConcedida.json.personagens.some((p) =>
     p.personagemId === meta.json.personagem.id && p.campos.includes("poderEscalar")),
     "concessão real do valor padrão deve continuar bloqueada");
+  // Restaura a estrutura sem padrão antes de criar o próximo Vampiro; ele
+  // precisa começar sem a chave para que o cenário seguinte prove a injeção.
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
   // Um padrão de Poder do template não é uma escolha legada persistida.
   // Se o banco não contém a chave, um pacote que a envia explicitamente
@@ -555,6 +565,13 @@ try {
   const campoPoderComPadrao = estruturaComPadraoPoder.secoes.flatMap((s) => s.campos).find((c) => c.id === "poder");
   assert.ok(campoPoderComPadrao, "campo Poder precisa existir no template");
   campoPoderComPadrao.padrao = poder;
+  // O pacote contém toda a campanha: marque como vazio explícito nos outros
+  // fixtures apenas as escolhas ausentes, isolando a injeção que está sendo
+  // testada no Vampiro sem escolha persistida.
+  dbRun(`update characters
+    set data=json_set(coalesce(data,'{}'), '$.poder', json('[]'))
+    where campaign_id=? and id<>? and json_type(coalesce(data,'{}'), '$.poder') is null`,
+    campId, vampiroPadraoId);
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadraoPoder), versionId);
   const pacoteComPadraoPoder = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
   assert.equal(pacoteComPadraoPoder.status, 200, JSON.stringify(pacoteComPadraoPoder.json).slice(0, 500));
