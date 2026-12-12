@@ -108,11 +108,33 @@ try {
     req(BASE, "POST", `/characters/${id}/hp`, { cookie, body: { acao: "dano", quantidade: 999, motivo: "golpe fatal", ...extra } });
   const contadores = async (id) => (await ficha(id))?.contadoresMortes;
 
+  async function prepararCaixao(id) {
+    const itemId = crypto.randomUUID();
+    const db = abrirDb(BANCO);
+    db.prepare("INSERT INTO inventory_entries (id, character_id, name, quantity, data, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)")
+      .run(itemId, id, "Caixão pessoal", JSON.stringify({ regra: { kind: "item", key: "caixao_pessoal" } }), Date.now(), Date.now());
+    db.close();
+    const acao = (acao) => req(BASE, "POST", `/characters/${id}/vampiro`, { cookie: M, body: { acao, itemId } });
+    t("vínculo do caixão canônico", (await acao("vincular-caixao")).status === 200);
+    return () => acao("destruir-caixao");
+  }
+
   sec("Morte confirmada gera ocorrência + contadores derivados");
   {
     t("contador inicial zerado", JSON.stringify(await contadores(algoz)) === JSON.stringify({ H: 0, MH: 0, V: 0, L: 0 }), JSON.stringify(await contadores(algoz)));
+    t("jogador não administra ciclo vampírico", (await req(BASE, "POST", `/characters/${vitV}/vampiro`, {
+      cookie: J, body: { acao: "linhagem", progenitorId: null },
+    })).status === 403);
+    const destruir = await prepararCaixao(vitV);
     const r = await matar(vitV, { atribuicao: [{ characterId: algoz, papel: "responsavel" }, { characterId: suspeito }] });
     t("dano letal -> 200", r.status === 200, `status=${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+    t("HP zero com caixão intacto não gera ocorrência", (await req(BASE, "GET", `/campaigns/${cid}/mortes`, { cookie: M })).json.ocorrencias.length === 0);
+    t("destruir caixão confirma morte", (await destruir()).status === 200);
+    t("retry da destruição aceito", (await destruir()).status === 200);
+    const recuperar = await req(BASE, "POST", `/characters/${vitV}/hp`, { cookie: M, body: { acao: "recuperar", quantidade: 5 } });
+    t("HP comum não reverte morte definitiva", recuperar.status === 409);
+    const ressuscitar = await req(BASE, "POST", `/characters/${vitV}/ressuscitar`, { cookie: M, body: {} });
+    t("ressurreição comum não reverte morte definitiva", ressuscitar.status === 409);
     t("vitima não se atribui (contador próprio 0)", JSON.stringify(await contadores(vitV)) === JSON.stringify({ H: 0, MH: 0, V: 0, L: 0 }));
     t("algoz +1 Vampiro", (await contadores(algoz))?.V === 1, JSON.stringify(await contadores(algoz)));
     t("suspeito +1 Vampiro (crédito integral)", (await contadores(suspeito))?.V === 1, JSON.stringify(await contadores(suspeito)));
@@ -140,6 +162,8 @@ try {
 
   sec("Override categoriaContador + auto-atribuição + NPC");
   {
+    const destruir = await prepararCaixao(vitC);
+    t("caixão pode ser destruído antes do HP", (await destruir()).status === 200);
     await matar(vitC, { atribuicao: [{ characterId: vitC }, { characterId: algoz }] });
     t("criatura mapeada p/ V via categoriaContador", (await contadores(algoz))?.V === 2, JSON.stringify(await contadores(algoz)));
     const lista = await req(BASE, "GET", `/campaigns/${cid}/mortes`, { cookie: M });
