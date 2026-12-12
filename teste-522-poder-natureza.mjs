@@ -785,13 +785,13 @@ try {
 
   // null é ausência explícita: não pode reaparecer como padrão no GET da
   // ficha nem no valor entregue ao formulário.
-  const estruturaComPadroesExplicitos = structuredClone(estrutura);
-  const campoPoderComPadraoNulo = estruturaComPadroesExplicitos.secoes.flatMap((s) => s.campos).find((c) => c.id === "poder");
-  const campoDefeitoComPadraoNulo = estruturaComPadroesExplicitos.secoes.flatMap((s) => s.campos).find((c) => c.id === "defeito");
+  const estruturaComPadroesParaProjecao = structuredClone(estrutura);
+  const campoPoderComPadraoNulo = estruturaComPadroesParaProjecao.secoes.flatMap((s) => s.campos).find((c) => c.id === "poder");
+  const campoDefeitoComPadraoNulo = estruturaComPadroesParaProjecao.secoes.flatMap((s) => s.campos).find((c) => c.id === "defeito");
   assert.ok(campoPoderComPadraoNulo && campoDefeitoComPadraoNulo);
   campoPoderComPadraoNulo.padrao = poder;
   campoDefeitoComPadraoNulo.padrao = defeitoCompartilhado;
-  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadroesExplicitos), versionId);
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadroesParaProjecao), versionId);
   const metaComNullExplicito = {
     ...JSON.parse(dbRead("select data from characters where id=?", meta.json.personagem.id).data),
     poder: null,
