@@ -319,6 +319,20 @@ try {
 
   const horaAtual = Math.floor((((mundoInicial % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
   const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
+  // Enche o FIFO manual antes do tick: a entrada autônoma não deve
+  // expulsar a confirmação mais antiga, ainda dentro de sua janela.
+  const itemManualRetencao = "ffffffff-ffff-4fff-8fff-fffffffffff1";
+  itemComida(itemManualRetencao, npcComer, "comida", "Pão retry manual retido");
+  const dadosAntesRetencao = lerDados(npcComer);
+  const pedidosManuaisRetencao = Object.fromEntries(Array.from({ length: 100 }, (_, indice) => {
+    const requestId = `retencao-${String(indice).padStart(3, "0")}`;
+    return [`manual:${requestId}`, {
+      tipo: "comer", medidores: { ...(dadosAntesRetencao.necessidades ?? {}), fome: 20 },
+      em: mundoInicial, requestId,
+    }];
+  }));
+  exec("update characters set data=? where id=?",
+    JSON.stringify({ ...dadosAntesRetencao, necessidades_requests: pedidosManuaisRetencao }), npcComer);
   r = await avanca("nv2-necessidades-noite", horasAteNoite);
   t("J-2 tick de necessidades e sono → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
   const lerDados = (id) => JSON.parse(q1("select data from characters where id=?", id)?.data ?? "{}");
@@ -331,6 +345,14 @@ try {
       && dadosComer.necessidades_colapso === false
       && !q1("select id from inventory_entries where id=?", itemComidaId),
     JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
+  const retryManualRetencao = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+    cookie: M,
+    body: { tipo: "comer", itemId: itemManualRetencao, requestId: "retencao-000" },
+  });
+  t("J-3aa rotina NPC não expulsa a confirmação manual mais antiga",
+    retryManualRetencao.status === 200 && retryManualRetencao.json?.replay === true
+      && !!q1("select id from inventory_entries where id=?", itemManualRetencao),
+    JSON.stringify({ status: retryManualRetencao.status, replay: retryManualRetencao.json?.replay }));
 
   // O requestId interno do consumo autônomo não pode sequestrar uma
   // satisfação manual que use o mesmo texto de chave.
@@ -393,6 +415,24 @@ try {
       retryLegado.status === 200 && retryLegado.json?.replay === true
         && !!q1("select id from inventory_entries where id=?", itemRequestLegado),
       JSON.stringify({ status: retryLegado.status, replay: retryLegado.json?.replay }));
+
+    // Uma chave legada manual literal "manual:x" não pode sequestrar
+    // o pedido novo "x", pois requestId não corresponde ao namespace.
+    const itemColisaoLegada = crypto.randomUUID();
+    itemComida(itemColisaoLegada, npcComer, "comida", "Pão colisão legado");
+    const dadosAntesColisao = lerDados(npcComer);
+    const reqsAntesColisao = { ...(dadosAntesColisao.necessidades_requests ?? {}) };
+    reqsAntesColisao["manual:colisao"] = { tipo: "comer", medidores: dadosAntesColisao.necessidades, em: mundoInicial };
+    exec("update characters set data=? where id=?",
+      JSON.stringify({ ...dadosAntesColisao, necessidades_requests: reqsAntesColisao }), npcComer);
+    const pedidoColisaoLegada = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemColisaoLegada, requestId: "colisao" },
+    });
+    t("J-3e chave legada manual:x não sequestra novo requestId x",
+      pedidoColisaoLegada.status === 200 && pedidoColisaoLegada.json?.replay === false
+        && !q1("select id from inventory_entries where id=?", itemColisaoLegada),
+      JSON.stringify({ status: pedidoColisaoLegada.status, replay: pedidoColisaoLegada.json?.replay }));
+
   }
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
