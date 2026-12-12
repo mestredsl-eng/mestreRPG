@@ -114,7 +114,7 @@ textarea:focus-visible {
 
 /* Campos: o mesmo tratamento em formulários, filtros, modais e busca.
    Checkboxes/rádios preservam os componentes acessíveis já desenhados. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="image"]):not([type="color"]),
 select,
 textarea {
   min-height: 2.55rem;
