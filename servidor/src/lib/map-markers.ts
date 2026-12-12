@@ -43,6 +43,19 @@ export interface ReferenciasMarcadoresPacote {
   personagemIds: ReadonlySet<string>;
 }
 
+/** Remove concessões de descoberta cujo personagem já não existe no pacote.
+ * O marcador permanece íntegro; sem o personagem, não há mais identidade a
+ * quem atribuir a descoberta. */
+export function reconciliarDescobridoresAusentes<T extends { descobertoPor: string[] }>(
+  rows: readonly T[],
+  personagemIds: ReadonlySet<string>,
+): T[] {
+  return rows.map((row) => ({
+    ...row,
+    descobertoPor: row.descobertoPor.filter((id) => personagemIds.has(id)),
+  }));
+}
+
 export function validarMarcadoresPacote(
   rows: unknown,
   campaignId: string,
@@ -56,7 +69,9 @@ export function validarMarcadoresPacote(
     // No pacote, vínculos fracos precisam continuar resolvíveis no estado
     // final que será restaurado; do contrário a pista fica invisível.
     if (referencias && row.placeId !== null && !referencias.lugarIds.has(row.placeId)) return false;
-    if (referencias && row.descobertoPor.some((id) => !referencias.personagemIds.has(id))) return false;
+    // descobertoPor é vínculo histórico fraco: personagens podem ter sido
+    // excluídos depois da descoberta. A restauração remove apenas esses IDs
+    // órfãos, sem rejeitar um pacote exportado pelo próprio servidor.
     ids.add(row.id);
   }
   return true;

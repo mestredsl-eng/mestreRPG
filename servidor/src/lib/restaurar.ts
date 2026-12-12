@@ -28,6 +28,7 @@ import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { comBypassTrilha } from "./trilha.js";
+import { reconciliarDescobridoresAusentes } from "./map-markers.js";
 import {
   montarContextoSaneamento, relatorioSaneamentoVazio, sanearPersonagemImportado,
   type OrigemEstado, type RelatorioSaneamento, type SaneamentoPersonagem, type TotaisSaneamento,
@@ -1610,7 +1611,13 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
   inserir(tx, deathOccurrences, mortesOk);
-  inserir(tx, mapMarkers, dados.mapMarkers);
+  const personagensDoPacote = new Set(chars
+    .map((row) => typeof row.id === "string" ? row.id : null)
+    .filter((id): id is string => id !== null));
+  const marcadoresReconciliados = reconciliarDescobridoresAusentes(
+    dados.mapMarkers ?? [], personagensDoPacote,
+  );
+  inserir(tx, mapMarkers, marcadoresReconciliados);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
