@@ -203,7 +203,7 @@ export function materializarSimulacaoNpcNaTx(
           let cursorNoticiasInternet: CursorNoticiasNpc | null =
             sim?.cursorNoticiasInternet
             && typeof sim.cursorNoticiasInternet === "object"
-            && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordem === "updated_at_v1"
+            && (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordem === "updated_at_v1"
             && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordenadoEmMs === "number"
             && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
               ? sim.cursorNoticiasInternet as CursorNoticiasNpc
