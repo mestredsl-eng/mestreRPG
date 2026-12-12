@@ -375,9 +375,11 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   await editarMarcador.click();
   const edicao = page.locator(".editor-marcador-form");
   await expect(edicao).toBeVisible();
-  await edicao.getByLabel("Descrição", { exact: true }).fill("Fragmento catalogado e fotografado.");
+  const descricao = edicao.getByLabel("Descrição", { exact: true });
+  await expect(descricao).toHaveValue("Fragmento encontrado junto à entrada.");
+  await descricao.fill("Fragmento catalogado e fotografado.");
   await edicao.getByRole("button", { name: "Salvar marcador" }).click();
-  await expect(item).toContainText("Evidência");
+  await expect(edicao).toHaveCount(0);
   const respostaEditada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
   const listaEditada = await respostaEditada.json();
   expect(listaEditada.marcadores.find((registro: any) => registro.id === marcador.id)?.descricao)
@@ -386,7 +388,8 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   page.once("dialog", (dialog) => dialog.accept());
   await item.getByRole("button", { name: "Arquivar" }).click();
   await expect(item).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Mostrar arquivados" }).check();
+  await page.getByRole("region", { name: "Camadas e marcadores narrativos" })
+    .getByRole("checkbox", { name: "Mostrar arquivados", exact: true }).check();
   await expect(item).toBeVisible();
   const respostaArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
   const listaArquivada = await respostaArquivada.json();
@@ -400,13 +403,14 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   await expect(edicaoArquivada).toBeVisible();
   await edicaoArquivada.getByLabel("Descrição", { exact: true }).fill("Evidência arquivada editada.");
   await edicaoArquivada.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(edicaoArquivada).toHaveCount(0);
   const respostaEdicaoArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
   const listaEdicaoArquivada = await respostaEdicaoArquivada.json();
   expect(listaEdicaoArquivada.marcadores.find((registro: any) => registro.id === marcador.id))
     .toMatchObject({ descricao: "Evidência arquivada editada.", arquivado: true });
 
   await item.getByRole("button", { name: "Restaurar" }).click();
-  await expect(item).toBeVisible();
+  await expect(item.getByRole("button", { name: "Arquivar", exact: true })).toBeVisible();
   const respostaRestaurada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
   const listaRestaurada = await respostaRestaurada.json();
   expect(listaRestaurada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(false);

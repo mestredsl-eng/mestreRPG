@@ -3,7 +3,7 @@
 // casa, igreja, comércio, estabelecimento ou ponto físico visitável.
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -89,6 +89,7 @@ const VISIBILIDADES_MARCADOR: Record<MarcadorMapa["visibilidade"], string> = {
 };
 
 export default function Lugares({ campaignId, souMestre }: Props) {
+  const rotuloDescricaoMarcadorId = useId();
   const [lugares, setLugares] = useState<LugarCampanha[] | null>(null);
   const [tipos, setTipos] = useState<TipoLugar[]>([]);
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
@@ -683,7 +684,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               </select>
             </label>
             <label>Título<input value={formMarcador.titulo} maxLength={160} required onChange={(e) => setFormMarcador({ ...formMarcador, titulo: e.target.value })} /></label>
-            <label>Descrição<textarea value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} /></label>
+            <label>
+              <span id={rotuloDescricaoMarcadorId}>Descrição</span>
+              <textarea aria-labelledby={rotuloDescricaoMarcadorId} value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} />
+            </label>
             <label>Lugar associado
               <select value={formMarcador.placeId} onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
                 <option value="">Sem lugar</option>
