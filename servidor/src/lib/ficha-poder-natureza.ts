@@ -60,12 +60,17 @@ function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef
   // formulário/validador atual a normaliza para array. Compare as escolhas,
   // não a forma de serialização.
   const selecaoMultipla = campo.tipo === "selecao_multipla";
-  const itensAtuais = Array.isArray(valor) ? valor : selecaoMultipla ? [valor] : null;
+  const tabelaLegadaEscalar = campo.tipo === "tabela" && !campo.carteira;
+  const itensAtuais = Array.isArray(valor)
+    ? valor
+    : selecaoMultipla ? [valor] : tabelaLegadaEscalar ? [{ valor }] : null;
   const itensAnteriores = Array.isArray(anterior)
     ? [...anterior]
     : selecaoMultipla && anterior != null && anterior !== ""
       ? [anterior]
-      : [];
+      : tabelaLegadaEscalar && anterior != null && anterior !== ""
+        ? [{ valor: anterior }]
+        : [];
 
   // Em campos inteiros repetíveis, cada ocorrência numérica é um nível
   // independente. Uma ocorrência atual pode consumir uma anterior igual ou
