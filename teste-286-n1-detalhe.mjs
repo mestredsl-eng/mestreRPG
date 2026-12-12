@@ -142,6 +142,19 @@ try {
   t("D-3 projeção 'atuante' = ficha integral p/ jogador", r.status === 200
     && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json?.data).slice(0, 200));
 
+  sec("Configuração — vínculo de natureza também precisa servir aos NPCs");
+  // Não há personagem de jogador elegível neste ponto; o NPC acima usa uma
+  // ficha publicada com "for" (inteiro). Não permita que essa chave civil
+  // seja aceita como campo de natureza e esconda atributos do NPC.
+  const configNaturezaCivil = await R("PUT", "/regras/config", {
+    cookie: mestre,
+    body: { sangue: { habilitado: true, campoCapacidadeId: "for", campoNaturezaId: "for" } },
+  });
+  t("configuração rejeita campo civil de NPC como campoNaturezaId",
+    configNaturezaCivil.status === 400
+      && /campoNaturezaId/.test(JSON.stringify(configNaturezaCivil.json)),
+    JSON.stringify(configNaturezaCivil.json).slice(0, 260));
+
   sec("Sigilo — a exposição da ficha não revela a natureza");
   const campoNatureza = "classificacao";
   const versao = JSON.parse(q1("select structure from sheet_versions where id=?", tplVer).structure);
