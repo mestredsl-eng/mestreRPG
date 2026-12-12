@@ -178,7 +178,7 @@ interface ContextoFichaAntesImportacao {
 function validarPoderesPorNaturezaNoPacote(
   estado: EstadoCampanha,
   dadosAntesPorId: Map<string, ContextoFichaAntesImportacao> = new Map(),
-): { personagemId: string; campos: string[] }[] {
+): { personagemId: string; campos: string[]; codigo?: "template_versao_ausente" | "template_estrutura_invalida" }[] {
   // Pacotes v1 mínimos podem omitir coleções vazias.
   const versoes = new Map((estado.sheetVersions ?? []).map((v) => [v.id, v]));
   const regraAtiva = (estado.ruleSets ?? []).find((r) => r.isActive);
@@ -187,13 +187,22 @@ function validarPoderesPorNaturezaNoPacote(
   for (const personagem of estado.characters) {
     if (!personagem.templateVersionId) continue;
     const versao = versoes.get(personagem.templateVersionId);
-    if (!versao) continue;
+    if (!versao) {
+      // Uma referência não resolvida no próprio pacote não pode cair no
+      // banco local durante o restore: ela poderia apontar para uma ficha
+      // pertencente a outra campanha e escapar da validação semântica.
+      erros.push({ personagemId: personagem.id, campos: ["templateVersionId"], codigo: "template_versao_ausente" });
+      continue;
+    }
     const estruturaRaw = versao.structure;
     const estruturaValor = typeof estruturaRaw === "string"
       ? (() => { try { return JSON.parse(estruturaRaw); } catch { return null; } })()
       : estruturaRaw;
     const estrutura = estruturaFichaSchema.safeParse(estruturaValor);
-    if (!estrutura.success) continue;
+    if (!estrutura.success) {
+      erros.push({ personagemId: personagem.id, campos: ["templateVersionId"], codigo: "template_estrutura_invalida" });
+      continue;
+    }
     const dadosBrutos = objetoJsonPacote(personagem.data);
     // Igual ao POST/PATCH: aplica padrões do template somente aos campos ausentes
     // e preserva valores explícitos, inclusive false. Erros em campos que
@@ -337,8 +346,12 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
     const errosNatureza = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPorId);
     if (errosNatureza.length) {
       res.status(422).json({
-        erro: "Pacote viola as regras de Poder por natureza",
-        codigo: "poder_natureza_incompativel",
+        erro: errosNatureza.some((item) => item.codigo)
+          ? "Pacote referencia uma versão de ficha ausente ou inválida"
+          : "Pacote viola as regras de Poder por natureza",
+        codigo: errosNatureza.some((item) => item.codigo)
+          ? "template_versao_invalida"
+          : "poder_natureza_incompativel",
         personagens: errosNatureza,
       });
       return;
@@ -391,8 +404,12 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
           return;
         }
         res.status(422).json({
-          erro: "Pacote viola as regras de Poder por natureza",
-          codigo: "poder_natureza_incompativel",
+          erro: errosNaturezaPosBarreira.some((item) => item.codigo)
+            ? "Pacote referencia uma versão de ficha ausente ou inválida"
+            : "Pacote viola as regras de Poder por natureza",
+          codigo: errosNaturezaPosBarreira.some((item) => item.codigo)
+            ? "template_versao_invalida"
+            : "poder_natureza_incompativel",
           personagens: errosNaturezaPosBarreira,
         });
         return;
