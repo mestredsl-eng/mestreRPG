@@ -28,7 +28,7 @@ import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { comBypassTrilha } from "./trilha.js";
-import { reconciliarDescobridoresAusentes } from "./map-markers.js";
+import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
   montarContextoSaneamento, relatorioSaneamentoVazio, sanearPersonagemImportado,
   type OrigemEstado, type RelatorioSaneamento, type SaneamentoPersonagem, type TotaisSaneamento,
@@ -1614,8 +1614,22 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   const personagensDoPacote = new Set(chars
     .map((row) => typeof row.id === "string" ? row.id : null)
     .filter((id): id is string => id !== null));
-  const marcadoresReconciliados = reconciliarDescobridoresAusentes(
+  const marcadoresSemDescobridoresOrfaos = reconciliarDescobridoresAusentes(
     dados.mapMarkers ?? [], personagensDoPacote,
+  );
+  // IDs são PK globais, embora os marcadores pertençam a campanhas isoladas.
+  // Um snapshot antigo pode precisar restaurar um ID que outra campanha já
+  // ocupou; remapeie somente os IDs em conflito dentro da mesma transação.
+  const idsMarcadoresOcupados = new Set<string>();
+  const idsMarcadoresPacote = marcadoresSemDescobridoresOrfaos.map((m) => m.id);
+  for (let inicio = 0; inicio < idsMarcadoresPacote.length; inicio += 900) {
+    const lote = idsMarcadoresPacote.slice(inicio, inicio + 900);
+    const existentes = tx.select({ id: mapMarkers.id }).from(mapMarkers)
+      .where(inArray(mapMarkers.id, lote)).all();
+    for (const existente of existentes) idsMarcadoresOcupados.add(existente.id);
+  }
+  const marcadoresReconciliados = reconciliarIdsMarcadoresEmConflito(
+    marcadoresSemDescobridoresOrfaos, idsMarcadoresOcupados,
   );
   inserir(tx, mapMarkers, marcadoresReconciliados);
   inserir(tx, characterFields, dados.characterFields);

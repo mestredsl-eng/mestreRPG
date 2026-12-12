@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
@@ -54,6 +55,26 @@ export function reconciliarDescobridoresAusentes<T extends { descobertoPor: stri
     ...row,
     descobertoPor: row.descobertoPor.filter((id) => personagemIds.has(id)),
   }));
+}
+
+/** Evita colisões da PK global ao restaurar pacotes de campanhas distintas.
+ * IDs de marcador não são referências relacionais: em conflito, remapeia só
+ * o marcador restaurado, preservando todos os demais vínculos do registro. */
+export function reconciliarIdsMarcadoresEmConflito<T extends { id: string }>(
+  rows: readonly T[],
+  idsOcupados: ReadonlySet<string>,
+): T[] {
+  const usados = new Set(idsOcupados);
+  return rows.map((row) => {
+    if (!usados.has(row.id)) {
+      usados.add(row.id);
+      return row;
+    }
+    let id = randomUUID();
+    while (usados.has(id)) id = randomUUID();
+    usados.add(id);
+    return { ...row, id };
+  });
 }
 
 export function validarMarcadoresPacote(

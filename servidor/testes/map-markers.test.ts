@@ -34,3 +34,17 @@ test("marcador importado continua válido após excluir personagem descobridor",
     ["personagem-presente"],
   );
 });
+
+test("restauração remapeia IDs de marcador já ocupados em outra campanha", async () => {
+  const { reconciliarIdsMarcadoresEmConflito } = await import("../src/lib/map-markers.js");
+  const marcadores = [
+    { id: "id-ocupado", titulo: "Pista A" },
+    { id: "id-livre", titulo: "Pista B" },
+  ];
+  const reconciliados = reconciliarIdsMarcadoresEmConflito(marcadores, new Set(["id-ocupado"]));
+
+  assert.notEqual(reconciliados[0].id, "id-ocupado");
+  assert.match(reconciliados[0].id, /^[0-9a-f-]{36}$/i);
+  assert.equal(reconciliados[1].id, "id-livre");
+  assert.equal(reconciliados[0].titulo, "Pista A");
+});
