@@ -99,26 +99,34 @@ try {
   const idBC = r.json?.caminho?.id;
   t("A-3 cria segunda aresta B↔C", r.status === 201 && !!idBC, JSON.stringify(r.json));
 
-  const caminhoRestrito = {
+  const mapaPatchId = crypto.randomUUID();
+  const dbMapaPatch = abrirDb(BANCO);
+  dbMapaPatch.prepare(
+    "insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
+  ).run(mapaPatchId, cid, "mapa-patch.png", c.adminId, "aprovado", "mestre", agora, agora);
+  dbMapaPatch.close();
+  const caminhoPatch = {
     origemPlaceId: D, destinoPlaceId: B, tipo: "passagem",
-    sentido: "origem_para_destino", acesso: "restrito", acessoRegra: "chave azul",
-    visibilidade: "mestre", geometria: [{ x: 0.3, y: 0.4 }, { x: 0.7, y: 0.8 }],
+    sentido: "origem_para_destino", acesso: "condicionado", acessoRegra: "chave azul",
+    visibilidade: "mestre", mapaFileId: mapaPatchId, geometria: [{ x: 0.3, y: 0.4 }, { x: 0.7, y: 0.8 }],
   };
-  r = await R(M, "POST", "/caminhos", caminhoRestrito);
-  const idRestrito = r.json?.caminho?.id;
-  t("A-3a cria caminho restrito para regressão de PATCH", r.status === 201 && !!idRestrito, JSON.stringify(r.json));
-  r = await R(M, "PATCH", `/caminhos/${idRestrito}`, { tipo: "passagem editada" });
+  r = await R(M, "POST", "/caminhos", caminhoPatch);
+  const idCaminhoPatch = r.json?.caminho?.id;
+  t("A-3a cria caminho condicionado para regressão de PATCH", r.status === 201 && !!idCaminhoPatch, JSON.stringify(r.json));
+  r = await R(M, "PATCH", `/caminhos/${idCaminhoPatch}`, { tipo: "passagem editada" });
   const dbPatch = abrirDb(BANCO);
   const caminhoDepoisPatch = dbPatch.prepare(
-    "select sentido,acesso,acesso_regra,visibilidade,geometria from world_routes where id=?",
-  ).get(idRestrito);
+    "select tipo,sentido,acesso,acesso_regra,visibilidade,mapa_file_id,geometria from world_routes where id=?",
+  ).get(idCaminhoPatch);
   dbPatch.close();
-  t("A-3b PATCH parcial preserva acesso, sentido, visibilidade e geometria",
-    r.status === 200 && caminhoDepoisPatch?.sentido === "origem_para_destino"
-      && caminhoDepoisPatch?.acesso === "restrito"
-      && caminhoDepoisPatch?.acesso_regra === "chave azul"
-      && caminhoDepoisPatch?.visibilidade === "mestre"
-      && JSON.stringify(JSON.parse(caminhoDepoisPatch?.geometria ?? "[]")) === JSON.stringify(caminhoRestrito.geometria),
+  t("A-3b PATCH altera o tipo e preserva acesso, sentido, visibilidade, mapa e geometria",
+    r.status === 200 && caminhoDepoisPatch?.tipo === "passagem editada"
+      && caminhoDepoisPatch?.sentido === caminhoPatch.sentido
+      && caminhoDepoisPatch?.acesso === caminhoPatch.acesso
+      && caminhoDepoisPatch?.acesso_regra === caminhoPatch.acessoRegra
+      && caminhoDepoisPatch?.visibilidade === caminhoPatch.visibilidade
+      && caminhoDepoisPatch?.mapa_file_id === mapaPatchId
+      && JSON.stringify(JSON.parse(caminhoDepoisPatch?.geometria ?? "[]")) === JSON.stringify(caminhoPatch.geometria),
     JSON.stringify({ status: r.status, caminho: caminhoDepoisPatch, body: r.json }));
 
   // Mais de 500 arestas ativas não podem desaparecer do editor nem da projeção.
@@ -504,12 +512,16 @@ try {
   const cidLote = crypto.randomUUID();
   const pacoteLote = structuredClone(pacoteNovaCampanha);
   pacoteLote.campanhaId = cidLote;
-  pacoteLote.estado.worldPlaces = pacoteLote.estado.worldPlaces.map(x => ({ ...x, campaignId: cidLote }));
+  pacoteLote.estado.worldPlaces = pacoteLote.estado.worldPlaces.map(x => ({
+    ...x, id: crypto.randomUUID(), campaignId: cidLote,
+  }));
   const rotaBaseLote = pacoteNovaCampanha.estado.worldRoutes[0];
   pacoteLote.estado.worldRoutes = Array.from({ length: 3_000 }, () => ({
     ...rotaBaseLote,
     id: crypto.randomUUID(),
     campaignId: cidLote,
+    origemPlaceId: pacoteLote.estado.worldPlaces[0].id,
+    destinoPlaceId: pacoteLote.estado.worldPlaces[1].id,
     requestId: null,
     payloadHash: null,
   }));

@@ -254,12 +254,13 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const destino = await criarLugar({ nome: "Destino mapa", tipo: "poi", acesso: "livre" });
     const origemId = (await origem.json() as { lugar: { id: string } }).lugar.id;
     const destinoId = (await destino.json() as { lugar: { id: string } }).lugar.id;
+    const agora = new Date();
     await db.insert(schema.worldRoutes).values({
       id: "rota-mapa-referenciado", campaignId,
       origemPlaceId: origemId, destinoPlaceId: destinoId,
       tipo: "rua", sentido: "bidirecional", acesso: "livre",
       visibilidade: "publica", mapaFileId: fileId, geometria: [],
-      arquivado: true, createdAt: new Date(),
+      arquivado: true, createdAt: agora, updatedAt: agora,
     });
     const removido = await req("DELETE", `/api/campaigns/${campaignId}/arquivos/${fileId}`);
     assert.equal(removido.status, 409);
