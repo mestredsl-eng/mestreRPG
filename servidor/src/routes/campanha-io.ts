@@ -301,22 +301,22 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
       res.status(403).json({ erro: "Autorização revogada antes da substituição" });
       return;
     }
-    // A primeira validação é otimista. Depois da barreira, todas as operações
-    // anteriores terminaram; releia as fichas para que um PATCH concluído na
-    // janela pré-barreira não autorize restaurar uma escolha que já foi removida.
-    const dadosAntesPosBarreira = await capturarContextoFichasAntes(cid);
-    const errosNaturezaPosBarreira = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPosBarreira);
-    if (errosNaturezaPosBarreira.length) {
-      await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
-      res.status(422).json({
-        erro: "Pacote viola as regras de Poder por natureza",
-        codigo: "poder_natureza_incompativel",
-        personagens: errosNaturezaPosBarreira,
-      });
-      return;
-    }
     let commitado = false;
     try {
+      // A primeira validação é otimista. Depois da barreira, todas as operações
+      // anteriores terminaram; releia as fichas para que um PATCH concluído na
+      // janela pré-barreira não autorize restaurar uma escolha que já foi removida.
+      const dadosAntesPosBarreira = await capturarContextoFichasAntes(cid);
+      const errosNaturezaPosBarreira = validarPoderesPorNaturezaNoPacote(estado, dadosAntesPosBarreira);
+      if (errosNaturezaPosBarreira.length) {
+        await liberarBarreiraRestauracao(cid, restoreId, "falha").catch(() => false);
+        res.status(422).json({
+          erro: "Pacote viola as regras de Poder por natureza",
+          codigo: "poder_natureza_incompativel",
+          personagens: errosNaturezaPosBarreira,
+        });
+        return;
+      }
       const delayBarreira = Number(process.env.MESTRE_RESTORE_DELAY_MS ?? 0);
       if (process.env.NODE_ENV === "test" && delayBarreira > 0) {
         await new Promise((r) => setTimeout(r, delayBarreira));
