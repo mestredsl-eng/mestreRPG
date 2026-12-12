@@ -316,7 +316,8 @@ function cenaAtivaAuditadaNaTx(
     )).orderBy(desc(auditLogs.createdAt)).all();
   for (const log of logs) {
     const detail = detalheAuditoriaComoObjeto(log.detail);
-    if (!log.actorId || detail?.declaracaoId !== ativa.declaracaoId
+    if (!log.actorId || !detail
+      || detail.declaracaoId !== ativa.declaracaoId
       || detail.encontroId !== encounterId
       || detail.rodada !== rodada
       || detail.atacanteAtorId !== atacanteAtorId
