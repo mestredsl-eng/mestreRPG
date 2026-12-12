@@ -10,7 +10,7 @@ import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
+  auditLogs, characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -20,13 +20,14 @@ import {
   hashRequest, resolverParticipantesNaTx, rolarOrdemIniciativa,
   type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
+import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
   nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
-  type ArmaCombate, type FichaCombatente, type TipoArmaCombate,
+  type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
 
@@ -77,9 +78,27 @@ const armaSchema = z.object({
   municaoInventarioId: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
+const cenaAtaqueSchema = z.object({
+  linhaDeVisao: z.boolean(),
+  cobertura: z.enum(["nenhuma", "parcial", "total"]),
+  ajusteDados: z.number().int().min(-20).max(20).optional(),
+  motivo: z.string().trim().min(1).max(300),
+}).strict();
+
+const declararCenaSchema = z.object({
+  atacanteAtorId: z.string().trim().min(1).max(300),
+  alvoAtorId: z.string().trim().min(1).max(300),
+  rodadaEsperada: z.number().int().min(1),
+  cena: cenaAtaqueSchema,
+  requestId: requestIdCampo,
+}).strict();
+
 const ataqueSchema = z.object({
   alvoAtorId: z.string().trim().min(1).max(300),
   arma: armaSchema,
+  // Campo usado apenas em ataques executados pelo Mestre. Jogadores recebem
+  // a declaração do servidor, nunca enviam a própria geometria.
+  cena: cenaAtaqueSchema.optional(),
   requestId: requestIdCampo,
 }).strict();
 
@@ -198,12 +217,137 @@ interface ResolucaoGravada {
   alvo: { atorId: string; nome: string; characterId: string };
   arma: { tipo: string; rotulo: string | null; entryId: string | null };
   resultado: unknown;
+  cena?: DeclaracaoCenaCombate & {
+    atorId: string;
+    origem: "mestre";
+    atacanteAtorId: string;
+    alvoAtorId: string;
+  };
   danoHp: { antes: number | null; depois: number | null; morte: boolean } | null;
 }
 
 function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
   const data = (e.data ?? {}) as Record<string, unknown>;
   return Array.isArray(data.resolucoes) ? data.resolucoes as ResolucaoGravada[] : [];
+}
+
+function detalheAuditoriaComoObjeto(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+/** A autorização vem da trilha gravada atomicamente pelo endpoint do Mestre,
+ * nunca de cenasC4, que é JSON legado e pode ter sido enviado pelo criador. */
+function cenaAuditadaNaTx(
+  tx: Tx, campaignId: string, encounterId: string,
+  atacanteAtorId: string, alvoAtorId: string, rodada: number,
+): { cena: z.infer<typeof cenaAtaqueSchema>; atorId: string } | null {
+  const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
+    .from(auditLogs).where(and(
+      eq(auditLogs.campaignId, campaignId),
+      eq(auditLogs.action, "combate.cena_declarada"),
+    )).orderBy(desc(auditLogs.createdAt)).all();
+  for (const log of logs) {
+    if (!log.actorId) continue;
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    if (!detail
+      || detail.encontroId !== encounterId
+      || detail.rodada !== rodada
+      || detail.atacanteAtorId !== atacanteAtorId
+      || detail.alvoAtorId !== alvoAtorId) continue;
+    const cena = cenaAtaqueSchema.safeParse(detail.cena);
+    if (cena.success) return { cena: cena.data, atorId: log.actorId };
+  }
+  return null;
+}
+
+function auditoriaRequestCenaNaTx(
+  tx: Tx, campaignId: string, encounterId: string, actorId: string,
+  requestId: string,
+): { hash: string | null } | null {
+  const logs = tx.select({ detail: auditLogs.detail }).from(auditLogs).where(and(
+    eq(auditLogs.campaignId, campaignId),
+    eq(auditLogs.actorId, actorId),
+    eq(auditLogs.action, "combate.cena_declarada"),
+  )).orderBy(desc(auditLogs.createdAt)).all();
+  for (const log of logs) {
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    if (detail?.encontroId === encounterId && detail.requestId === requestId) {
+      return { hash: typeof detail.hash === "string" ? detail.hash : null };
+    }
+  }
+  return null;
+}
+
+function cenaAtivaAuditadaNaTx(
+  tx: Tx, campaignId: string, encounterId: string,
+  atacanteAtorId: string, alvoAtorId: string, rodada: number,
+): { cena: z.infer<typeof cenaAtaqueSchema>; atorId: string } | null {
+  const encontro = tx.select({ data: combatEncounters.data }).from(combatEncounters)
+    .where(and(eq(combatEncounters.id, encounterId), eq(combatEncounters.campaignId, campaignId)))
+    .limit(1).get();
+  const data = (encontro?.data ?? {}) as Record<string, unknown>;
+  const ativas = Array.isArray(data.cenasC4Ativas)
+    ? data.cenasC4Ativas.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+    : [];
+  const ativa = [...ativas].reverse().find((x) =>
+    x.atacanteAtorId === atacanteAtorId
+    && x.alvoAtorId === alvoAtorId
+    && x.rodada === rodada
+    && typeof x.declaracaoId === "string");
+  if (!ativa) return null;
+
+  // O snapshot restaura o ponteiro da decisão ativa. A auditoria é a fonte
+  // confiável do conteúdo, de modo que logs posteriores à captura não
+  // substituem a decisão que o snapshot efetivamente restaurou.
+  const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
+    .from(auditLogs).where(and(
+      eq(auditLogs.campaignId, campaignId),
+      eq(auditLogs.action, "combate.cena_declarada"),
+    )).orderBy(desc(auditLogs.createdAt)).all();
+  for (const log of logs) {
+    const detail = detalheAuditoriaComoObjeto(log.detail);
+    if (!log.actorId || !detail
+      || detail.declaracaoId !== ativa.declaracaoId
+      || detail.encontroId !== encounterId
+      || detail.rodada !== rodada
+      || detail.atacanteAtorId !== atacanteAtorId
+      || detail.alvoAtorId !== alvoAtorId) continue;
+    const cena = cenaAtaqueSchema.safeParse(detail.cena);
+    if (cena.success) return { cena: cena.data, atorId: log.actorId };
+  }
+  return null;
+}
+
+/** Resposta de mutação não pode expor declaração espacial privada do Mestre. */
+function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
+  if (ehMestre || !resolucao || typeof resolucao !== "object" || Array.isArray(resolucao)) {
+    return resolucao;
+  }
+  const copia = { ...(resolucao as Record<string, unknown>) };
+  delete copia.cena;
+  const resultado = copia.resultado;
+  if (resultado && typeof resultado === "object" && !Array.isArray(resultado)) {
+    const resultadoCopia = { ...(resultado as Record<string, unknown>) };
+    if (resultadoCopia.abortouEm === "cena") {
+      delete resultadoCopia.abortouEm;
+      resultadoCopia.motivo = "ataque_bloqueado";
+    }
+    copia.resultado = resultadoCopia;
+  } else if (copia.abortouEm === "cena") {
+    delete copia.abortouEm;
+    copia.motivo = "ataque_bloqueado";
+  }
+  return copia;
 }
 
 /** Ator da vez = ordem[atual]. Jogador só age quando a vez é dele. */
@@ -240,7 +384,7 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
   return resto;
 }
 
-function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento", e: CombatEncounterRow) {
+function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento" | "combate.cena", e: CombatEncounterRow) {
   registrarEventoCivil(tx, {
     campaignId,
     acao,
@@ -278,6 +422,11 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
+  const {
+    economia: _economia, resolucoes: _resolucoes,
+    cenasC4: _cenasC4, cenasC4Ativas: _cenasC4Ativas,
+    cenasC4Requests: _cenasC4Requests, ...data
+  } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
       if (d.requestId) {
@@ -302,7 +451,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
-        createdBy: req.usuario!.id, data: d.data ?? {},
+        createdBy: req.usuario!.id, data,
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
@@ -311,7 +460,9 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.encontro", row);
       return { encontro: row, replay: false };
     });
-    res.status(out.replay ? 200 : 201).json(out);
+    res.status(out.replay ? 200 : 201).json({
+      ...out, encontro: encontroPublico(out.encontro, req.membership!.role === "mestre"),
+    });
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e as Error).message);
@@ -349,7 +500,11 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
       const participantes = (e.participantes as { atorId: string; nome: string }[]);
       const iniciativa = rolarOrdemIniciativa(participantes, d.dados ?? 1);
       const ordem = iniciativa.map((r) => r.atorId);
-      const dataNovo = { ...(e.data as Record<string, unknown>), __iniciativaRequestId: d.requestId ?? null, __iniciativaHash: hash };
+      const dataNovo = limparCenasAtivasNaRerolagem({
+        ...(e.data as Record<string, unknown>),
+        __iniciativaRequestId: d.requestId ?? null,
+        __iniciativaHash: hash,
+      });
       const [row] = tx.update(combatEncounters).set({
         iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
         data: dataNovo, updatedAt: new Date(),
@@ -464,11 +619,103 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
       return { encontro: row };
     });
-    res.json(out);
+    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre") });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
     throw e2;
+  }
+});
+
+// Declaração espacial — somente o Mestre define cobertura/linha de visão.
+// Uma declaração é vinculada a atacante, alvo e rodada; o dado fica no
+ // espaço privado do encontro e será consumido pela rota de ataque do jogador.
+combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = declararCenaSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const hash = d.requestId
+    ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d })
+    : null;
+  try {
+    const out = db.transaction((tx) => {
+      const e = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const participantes = e.participantes as ParticipanteResolvido[];
+      const atacante = participantes.find((p) => p.atorId === d.atacanteAtorId);
+      const alvo = participantes.find((p) => p.atorId === d.alvoAtorId);
+      if (!atacante || !alvo) fail(422, "participante_invalido");
+      if (d.atacanteAtorId === d.alvoAtorId) fail(422, "alvo_invalido");
+      // Replay só é confiável quando há uma auditoria persistida da mesma
+      // identidade/payload. JSON legado de encontro criado por jogador não
+      // pode fabricar uma repetição nem uma declaração de Mestre.
+      const dados = (e.data ?? {}) as Record<string, unknown>;
+      const pedidosAnteriores = Array.isArray(dados.cenasC4Requests)
+        ? dados.cenasC4Requests.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      if (d.requestId) {
+        const auditoriaAnterior = auditoriaRequestCenaNaTx(
+          tx, campaignId, e.id, req.usuario!.id, d.requestId,
+        );
+        if (auditoriaAnterior) {
+          if (auditoriaAnterior.hash !== hash) {
+            fail(409, "requestId já utilizado com payload diferente");
+          }
+          return { encontro: e, replay: true };
+        }
+      }
+      if (d.rodadaEsperada !== e.rodada) fail(409, "rodada_alterada");
+      const agora = new Date();
+      const declaracaoId = crypto.randomUUID();
+      const declaracao = {
+        declaracaoId,
+        ...d.cena,
+        atacanteAtorId: d.atacanteAtorId,
+        alvoAtorId: d.alvoAtorId,
+        rodada: e.rodada,
+        atorId: req.usuario!.id,
+        requestId: d.requestId ?? null,
+        hash,
+        em: agora.toISOString(),
+        origem: "mestre" as const,
+      };
+      const cenasAnteriores = Array.isArray(dados.cenasC4)
+        ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      const cenasAtivasAnteriores = Array.isArray(dados.cenasC4Ativas)
+        ? dados.cenasC4Ativas.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
+      const cenasC4 = atualizarCenasAtivas(cenasAnteriores, declaracao);
+      const cenasC4Ativas = atualizarCenasAtivas(cenasAtivasAnteriores, declaracao);
+      const cenasC4Requests = d.requestId
+        ? atualizarLogRequestsCena(pedidosAnteriores, {
+            requestId: d.requestId, hash, rodada: e.rodada,
+            atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
+            em: agora.toISOString(),
+          })
+        : pedidosAnteriores;
+      const [row] = tx.update(combatEncounters).set({
+        data: { ...dados, cenasC4, cenasC4Ativas, cenasC4Requests },
+        updatedAt: agora,
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.cena_declarada", {
+        encontroId: e.id, rodada: e.rodada,
+        atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
+        requestId: d.requestId ?? null, hash, declaracaoId,
+        cena: d.cena,
+      });
+      eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
+      return { encontro: row, replay: false };
+    });
+    res.status(out.replay ? 200 : 201).json({
+      ok: true, replay: out.replay,
+      encontro: encontroPublico(out.encontro, true),
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
   }
 });
 
@@ -483,6 +730,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
   const b = ataqueSchema.safeParse(req.body ?? {});
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
+  const ehMestre = req.membership!.role === "mestre";
+  if (d.cena && !ehMestre) return erro(res, 403, "cena_exclusiva_do_mestre");
   const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
   try {
     const out = db.transaction((tx) => {
@@ -499,7 +748,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         const prev = resolucoes.find((r) => r.requestId === d.requestId);
         if (prev) {
           if (hash && prev.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
-          return { resolucao: prev.resultado, encontro: e, replay: true };
+          return { resolucao: prev.cena ? prev : prev.resultado, encontro: e, replay: true };
         }
       }
       const participantes = e.participantes as ParticipanteResolvido[];
@@ -507,6 +756,24 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const alvoP = participantes.find((p) => p.atorId === d.alvoAtorId);
       if (!atacanteP || !alvoP) fail(422, "participante_invalido");
       if (atacanteP.atorId === alvoP.atorId) fail(422, "alvo_invalido");
+
+      // Nunca autorize pelo JSON cenasC4: ele pode ter vindo de um encontro
+      // antigo criado por jogador. A fonte confiável é a auditoria gravada
+      // atomicamente com a declaração do Mestre, incluindo os dados da cena.
+      const cenaAuditada = cenaAtivaAuditadaNaTx(
+        tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada,
+      );
+      if (!ehMestre && !cenaAuditada) fail(409, "cena_nao_declarada");
+      // A declaração ativa restaurada aplica-se aos dois papéis. O Mestre
+      // ainda pode fazer override explícito no próprio ataque.
+      const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena ?? cenaAuditada?.cena;
+      const cenaParaRegistro = cenaEfetiva ? {
+        ...cenaEfetiva,
+        atorId: d.cena ? req.usuario!.id : String(cenaAuditada?.atorId ?? req.usuario!.id),
+        origem: "mestre" as const,
+        atacanteAtorId: atorId,
+        alvoAtorId: d.alvoAtorId,
+      } : undefined;
 
       const econ = economiaNaTx(e);
       const usoAtacante = econ.porAtor[atorId] ?? {};
@@ -589,7 +856,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
-        especieAlvo, arma, protecaoAlvo, defesaPermitida,
+        especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: cenaEfetiva,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
@@ -626,6 +893,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
         arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
         resultado,
+        ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,
       };
       const resolucoesNovas = [...resolucoes, resolucao].slice(-500);
@@ -640,11 +908,16 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         encontroId: e.id, requestId: d.requestId ?? null,
         atacante: atorId, alvo: alvoP.atorId,
         danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
+        ...(resolucao.cena ? { cena: resolucao.cena, motivoResolucao: resultado.motivo } : {}),
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.ataque", row);
       return { resolucao, encontro: row, replay: false };
     });
-    res.status(out.replay ? 200 : 201).json(out);
+    res.status(out.replay ? 200 : 201).json({
+      ...out,
+      resolucao: resolucaoPublica(out.resolucao, ehMestre),
+      encontro: encontroPublico(out.encontro, ehMestre),
+    });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
