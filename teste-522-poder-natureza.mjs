@@ -132,6 +132,40 @@ try {
   assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarDefeito, true);
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
+  // Padrões de Natureza/Poder/Defeito só valem para campos omitidos.
+  // null e string vazia enviados explicitamente continuam sendo ausência.
+  const estruturaComPadroesExplicitos = structuredClone(estrutura);
+  const camposComPadroes = estruturaComPadroesExplicitos.secoes[0].campos;
+  camposComPadroes.find((campo) => campo.id === "nat").padrao = "Meta humano";
+  camposComPadroes.find((campo) => campo.id === "poder").padrao = poder;
+  camposComPadroes.find((campo) => campo.id === "defeito").padrao = [{ key: "sede", nivel: 1 }];
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadroesExplicitos), versionId);
+  const fichaComAusenciasExplicitas = await criar("Vampiro com valores vazios explícitos", {
+    nat: "Vampiro", poder: null, defeito: "",
+  });
+  assert.equal(fichaComAusenciasExplicitas.status, 201, JSON.stringify(fichaComAusenciasExplicitas.json));
+  const dadosAusenciasExplicitas = JSON.parse(dbRead(
+    "select data from characters where id=?", fichaComAusenciasExplicitas.json.personagem.id,
+  ).data);
+  assert.equal(dadosAusenciasExplicitas.nat, "Vampiro");
+  assert.equal(dadosAusenciasExplicitas.poder, null, "Poder null não pode receber o padrão do template");
+  assert.equal(dadosAusenciasExplicitas.defeito, "", "Defeito vazio não pode receber o padrão do template");
+  verificarBloqueio(await criar("Natureza null não autoriza Poder pelo padrão", {
+    nat: null, poder,
+  }), "poder");
+  const fichaNaturezaNula = await criar("Natureza null sem Poder", {
+    nat: null, poder: null, defeito: "",
+  });
+  assert.equal(fichaNaturezaNula.status, 201, JSON.stringify(fichaNaturezaNula.json));
+  const dadosNaturezaNula = JSON.parse(dbRead(
+    "select data from characters where id=?", fichaNaturezaNula.json.personagem.id,
+  ).data);
+  assert.equal(dadosNaturezaNula.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
+  assert.equal(dadosNaturezaNula.poder, null);
+
+  // Restaura o template sem padrões para os cenários subsequentes.
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
+
   verificarBloqueio(await criar("Vampiro sem catálogo oficial", { nat: "Vampiro", poder }), "poder");
   verificarBloqueio(await criar("Lobisomem sem catálogo oficial", { nat: "Lobisomem", poder }), "poder");
   const defeitoCompartilhado = [{ key: "sede", nivel: 1 }];
@@ -585,6 +619,28 @@ try {
   );
   assert.ok(ocorrenciaNumericaNova.some((campo) => campo.id === "poderesNumericos"),
     "adicionar outra ocorrência numérica continua bloqueado");
+
+  // Tabela legada sem carteira: validarFicha converte escalar em [{valor}].
+  // A conversão de representação não pode ser confundida com Poder novo.
+  const estruturaTabelaLegada = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+      { id: "poderTabela", label: "Poder em tabela", tipo: "tabela", semantico: "poder", colunas: [{ key: "valor", label: "Valor", tipo: "inteiro" }] },
+    ] }],
+  };
+  const mesmaTabelaLegada = poderesIncompativeisComNatureza(
+    estruturaTabelaLegada, { nat: "Humano", poderTabela: [{ valor: 1 }] }, configNatureza,
+    { nat: "Humano", poderTabela: 1 },
+  );
+  assert.equal(mesmaTabelaLegada.length, 0,
+    "tabela escalar legada e array normalizado não são concessão nova");
+  const tabelaComPoderNovo = poderesIncompativeisComNatureza(
+    estruturaTabelaLegada, { nat: "Humano", poderTabela: [{ valor: 2 }] }, configNatureza,
+    { nat: "Humano", poderTabela: 1 },
+  );
+  assert.ok(tabelaComPoderNovo.some((campo) => campo.id === "poderTabela"),
+    "valor alterado na tabela continua bloqueado como nova concessão");
 
   // Sem campoNaturezaId, o mesmo número em um campo reciclado de outra
   // semântica não pode ser tratado como Poder legado.
