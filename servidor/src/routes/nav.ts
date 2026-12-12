@@ -715,10 +715,37 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     eq(worldRoutes.campaignId, cid),
   )).get();
   if (!atual) return erro(res, 404, "caminho_inexistente");
-  if (atual.arquivado) return erro(res, 409, "caminho_arquivado");
   const parsed = caminhoPatchSchema.safeParse(req.body ?? {});
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
   const b = parsed.data;
+  if (atual.arquivado) {
+    // Caminho arquivado não pode ser reconfigurado, mas o Mestre precisa
+    // poder remover a última referência de um mapa antes de excluir o arquivo.
+    // Exigimos o par explícito mapa=null + geometria=[] e nenhum outro campo.
+    const campos = Object.keys(b);
+    const desvinculoSeguro = b.mapaFileId === null
+      && Array.isArray(b.geometria) && b.geometria.length === 0
+      && campos.every((campo) => campo === "mapaFileId" || campo === "geometria");
+    if (!desvinculoSeguro) return erro(res, 409, "caminho_arquivado");
+    db.transaction((tx) => {
+      tx.update(worldRoutes).set({
+        mapaFileId: null,
+        geometria: [],
+        updatedAt: new Date(),
+      }).where(and(
+        eq(worldRoutes.id, atual.id),
+        eq(worldRoutes.campaignId, cid),
+        eq(worldRoutes.arquivado, true),
+      )).run();
+    });
+    await audit(req, "nav.caminho_mapa_desvincular", {
+      id: atual.id,
+      mapaFileId: atual.mapaFileId,
+      arquivado: true,
+    }, { campaignId: cid });
+    const atualizado = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
+    return res.json({ caminho: caminhoMestre(atualizado!) });
+  }
   const dadosNovo = {
     origemPlaceId: b.origemPlaceId ?? atual.origemPlaceId,
     destinoPlaceId: b.destinoPlaceId ?? atual.destinoPlaceId,
@@ -857,7 +884,13 @@ navRouter.post("/personagens/:characterId/deslocamento", requirePapel("mestre", 
 
   // Caminhada e veículo próprio exigem conectividade física explícita.
   // Transporte público permanece no domínio transitRoutes/bookings (C-T2).
-  let caminhoFisico: { placeIds: string[]; routeIds: string[]; visaoMestre: boolean } | null = null;
+  let caminhoFisico: {
+    placeIds: string[];
+    routeIds: string[];
+    visaoMestre: boolean;
+    solicitanteUserId: string | null;
+    solicitanteMembershipId: string | null;
+  } | null = null;
   if (modo === "caminhada" || modo === "veiculo_proprio") {
     const mestreSolicitante = isMestre(req);
     const membershipIdsMapa = mestreSolicitante
