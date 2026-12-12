@@ -63,6 +63,7 @@ try {
         { id: "cap", label: "Capacidade", tipo: "inteiro" },
         { id: "poder", label: "Poder", tipo: "selecao_nivel", regraKind: "poder" },
         { id: "poderEscalar", label: "Poder Escalar", tipo: "inteiro", maximo: 5, regra: { kind: "poder", key: "escala" } },
+        { id: "poderSemanticoAtributo", label: "Poder legado numérico", tipo: "inteiro", semantico: "poder", regra: { kind: "atributo", key: "forca" } },
         { id: "poderCheckbox", label: "Poder Checkbox", tipo: "checkbox", semantico: "poder" },
         { id: "defeito", label: "Defeito", tipo: "selecao_nivel", regraKind: "defeito" },
       ],
@@ -78,6 +79,10 @@ try {
     });
     assert.equal(elemento.status, 201, JSON.stringify(elemento.json));
   }
+  const atributoPoder = await req(base, "POST", `${rota}/regras/elementos`, {
+    cookie: cookieMestre, body: { kind: "atributo", key: "forca", name: "Força", definition: { disponivel: true, custoPontos: 1 } },
+  });
+  assert.equal(atributoPoder.status, 201, JSON.stringify(atributoPoder.json));
   const defeitoBase = await req(base, "POST", `${rota}/regras/elementos`, {
     cookie: cookieMestre, body: { kind: "defeito", key: "sede", name: "Sede", definition: { disponivel: true, custoPontos: 1 } },
   });
@@ -199,8 +204,23 @@ try {
   });
   assert.equal(compra.status, 400, JSON.stringify(compra.json));
   assert.equal(compra.json.erro, "Poder incompatível com a natureza da ficha");
+  // Um campo semantico="poder" permanece sob o gate mesmo quando o kind
+  // econômico vinculado é atributo. O POST já barrava a compra; o resumo
+  // precisa refletir a mesma indisponibilidade.
+  const dadosComPoderSemantico = JSON.parse(dbRead("select data from characters where id=?", id).data);
+  dadosComPoderSemantico.poderSemanticoAtributo = 1;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosComPoderSemantico), id);
   const progressao = await req(base, "GET", `/characters/${id}/progressao`, { cookie });
   assert.equal(progressao.json.xp.saldo, 10);
+  const forcaNoResumo = progressao.json.disponiveis.find((item) => item.kind === "atributo" && item.key === "forca");
+  assert.ok(forcaNoResumo, "campo semântico de Poder deve aparecer no resumo de evolução");
+  assert.equal(forcaNoResumo.compravel, false, "o resumo não pode oferecer atributo vinculado a campo semântico de Poder para Humano");
+  assert.equal(forcaNoResumo.motivo, "Poder incompatível com a natureza da ficha");
+  const compraForcaSemantica = await req(base, "POST", `/characters/${id}/comprar-ponto`, {
+    cookie, body: { kind: "atributo", key: "forca", nivelAlvo: 2 },
+  });
+  assert.equal(compraForcaSemantica.status, 400, JSON.stringify(compraForcaSemantica.json));
+  assert.equal(compraForcaSemantica.json.erro, "Poder incompatível com a natureza da ficha");
 
   // Compras por XP usam os mesmos gates de espécie da criação/edição:
   // sem catálogos oficiais, Vampiros e Lobisomens não compram Poder nem
