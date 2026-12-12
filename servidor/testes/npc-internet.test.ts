@@ -233,6 +233,25 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
         eq(schema.npcMemoria.fonteId, "noticia-restaurada"),
       )).get());
     assert.equal(leituraRestaurada.cursor?.ordem, "updated_at_v1");
+
+    // O gate humano não pode herdar o teto defensivo do tick NPC:
+    // patrimônios grandes continuam válidos quando competência e dispositivo
+    // estão presentes, inclusive depois de uma operação elevar a contagem a 501.
+    const { gateInternetDoPersonagem } = await import("../src/lib/gate-internet.js");
+    const personagemGate = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, characterId)).get();
+    assert.ok(personagemGate);
+    db.insert(schema.inventoryEntries).values(Array.from({ length: 500 }, (_, indice) => ({
+      id: `item-extra-${indice}`,
+      characterId,
+      name: `Registro ${indice}`,
+      data: {},
+      createdAt: agora,
+      updatedAt: agora,
+    }))).run();
+    const gateHumano = await gateInternetDoPersonagem(personagemGate);
+    assert.equal(gateHumano.elegivel, true,
+      "mais de 500 registros não podem bloquear competência + dispositivo existentes");
   } finally {
     fecharBanco();
     rmSync(pasta, { recursive: true, force: true });
