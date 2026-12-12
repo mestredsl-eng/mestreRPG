@@ -425,6 +425,32 @@ try {
       && consumos(historicoAposRemoverNpc).length === 1
       && consumos(historicoAposRemoverNpc)[0]?.autor?.id === cenario.jogadores.j1.id);
 
+  // A ficha 'atuante' pública não inclui telemetria fisiológica/temporal
+  // de NEC-F1; a visão administrativa do Mestre preserva todos os valores.
+  const dadosNpcPublico = {
+    ...lerDados(npcComer),
+    nivel_detalhe: "atuante",
+    __npcVisivel: { visivel: true },
+    necessidades: { fome: 81.5, hidratacao: 76, sanitario: 12 },
+    necessidades_mundo_ultimo: 123456789,
+    taxa_necessidades_lobisomem: 1.5,
+  };
+  exec("update characters set data=? where id=?", JSON.stringify(dadosNpcPublico), npcComer);
+  const detalheNpcJogador = await R("GET", `/npc/${npcComer}`, { cookie: cookieJogador });
+  const detalheNpcMestre = await R("GET", `/npc/${npcComer}`, { cookie: M });
+  t("K-4 jogador não recebe medidores, âncora ou taxa NEC-F1 de NPC atuante",
+    detalheNpcJogador.status === 200
+      && !("necessidades" in (detalheNpcJogador.json?.data ?? {}))
+      && !("necessidades_mundo_ultimo" in (detalheNpcJogador.json?.data ?? {}))
+      && !("taxa_necessidades_lobisomem" in (detalheNpcJogador.json?.data ?? {})),
+    JSON.stringify(detalheNpcJogador.json?.data));
+  t("K-5 Mestre continua vendo telemetria NEC-F1 integral",
+    detalheNpcMestre.status === 200
+      && detalheNpcMestre.json?.data?.necessidades?.hidratacao === 76
+      && detalheNpcMestre.json?.data?.necessidades_mundo_ultimo === 123456789
+      && detalheNpcMestre.json?.data?.taxa_necessidades_lobisomem === 1.5,
+    JSON.stringify(detalheNpcMestre.json?.data));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
