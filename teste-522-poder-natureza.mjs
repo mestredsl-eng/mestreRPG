@@ -157,11 +157,11 @@ try {
     nat: null, poder: null, defeito: "",
   });
   assert.equal(fichaNaturezaNula.status, 201, JSON.stringify(fichaNaturezaNula.json));
-  const dadosNaturezaNula = JSON.parse(dbRead(
+  const dadosNaturezaNulaCriacao = JSON.parse(dbRead(
     "select data from characters where id=?", fichaNaturezaNula.json.personagem.id,
   ).data);
-  assert.equal(dadosNaturezaNula.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
-  assert.equal(dadosNaturezaNula.poder, null);
+  assert.equal(dadosNaturezaNulaCriacao.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
+  assert.equal(dadosNaturezaNulaCriacao.poder, null);
 
   // Restaura o template sem padrões para os cenários subsequentes.
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
