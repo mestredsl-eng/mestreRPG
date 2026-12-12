@@ -15,7 +15,7 @@ import {
 } from "./regras.js";
 import { comSeloPontos } from "./pontos.js";
 import { resolverNaturezaSangue } from "./sangue.js";
-import { campoEhPoder, naturezaHumana } from "./ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, naturezaHumana } from "./ficha-poder-natureza.js";
 import type { PerfilNpc } from "./npc-perfis.js";
 import crypto from "node:crypto";
 
@@ -305,15 +305,24 @@ export function gerarFichaNpc(
     if (v !== undefined) dados[campo.id] = v;
   };
 
-  // A natureza é preenchida junto aos demais campos antes de qualquer
-  // Poder, sem depender da ordem das seções escolhida pelo Mestre.
+  // A natureza é resolvida antes dos catálogos por espécie, sem depender
+  // da ordem das seções escolhida pelo Mestre. Defeitos e Poderes de Vampiros
+  // e Lobisomens ficam omitidos enquanto não houver catálogo autorizado.
   for (const campo of campos) {
-    if (!campoEhPoder(campo)) preencherCampo(campo, false);
+    if (!campoEhPoder(campo) && !campoEhDefeito(campo)) preencherCampo(campo, false);
   }
   const natureza = resolverNaturezaSangue(estrutura, dados, regras?.config.sangue);
   const permitirPoder = natureza.metaHumanoComPoder && !naturezaHumana(estrutura, dados, regras?.config.sangue);
   for (const campo of campos) {
     if (campoEhPoder(campo)) preencherCampo(campo, permitirPoder);
+  }
+  const naturezaConfigurada = regras?.config.sangue?.habilitado === true;
+  const categoriaNatureza = natureza.natureza?.categoriaContador;
+  const permitirDefeito = !naturezaConfigurada || categoriaNatureza === "H" || categoriaNatureza === "MH";
+  if (permitirDefeito) {
+    for (const campo of campos) {
+      if (campoEhDefeito(campo)) preencherCampo(campo, false);
+    }
   }
   // TG 7507633422 (opção b): ficha que não comporta o pacote digital
   // (sem campo conhecimento onde registrar a competência) não derruba
