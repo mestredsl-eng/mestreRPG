@@ -91,6 +91,7 @@ export function projetarDataNpcPorNivel(
   // e atuante. Não exponha valores, âncora de mundo ou multiplicador de
   // decaimento em projeções de jogador/espectador.
   delete d.necessidades;
+  delete d.necessidades_colapso;
   delete d.necessidades_mundo_ultimo;
   delete d.taxa_necessidades_lobisomem;
   if (nivel === "atuante") return d;
