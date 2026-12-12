@@ -619,6 +619,28 @@ try {
   assert.equal(metaDepoisNaturezaPadrao.nat, "Meta humano",
     "importação precisa materializar no banco a natureza padrão usada pela validação e pela progressão");
 
+  // null é ausência explícita: não pode reaparecer como padrão no GET da
+  // ficha nem no valor entregue ao formulário.
+  const estruturaComPadroesExplicitos = structuredClone(estrutura);
+  const campoPoderComPadraoNulo = estruturaComPadroesExplicitos.secoes.flatMap((s) => s.campos).find((c) => c.id === "poder");
+  const campoDefeitoComPadraoNulo = estruturaComPadroesExplicitos.secoes.flatMap((s) => s.campos).find((c) => c.id === "defeito");
+  assert.ok(campoPoderComPadraoNulo && campoDefeitoComPadraoNulo);
+  campoPoderComPadraoNulo.padrao = poder;
+  campoDefeitoComPadraoNulo.padrao = defeitoCompartilhado;
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadroesExplicitos), versionId);
+  const metaComNullExplicito = {
+    ...JSON.parse(dbRead("select data from characters where id=?", meta.json.personagem.id).data),
+    poder: null,
+    defeito: null,
+  };
+  dbRun("update characters set data=? where id=?", JSON.stringify(metaComNullExplicito), meta.json.personagem.id);
+  const fichaComNullExplicito = await req(base, "GET", `/characters/${meta.json.personagem.id}`, { cookie: cookieMestre });
+  assert.equal(fichaComNullExplicito.status, 200, JSON.stringify(fichaComNullExplicito.json));
+  assert.equal(fichaComNullExplicito.json.ficha.campos.poder, null,
+    "GET da ficha não deve substituir Poder null pelo padrão");
+  assert.equal(fichaComNullExplicito.json.ficha.campos.defeito, null,
+    "GET da ficha não deve substituir Defeito null pelo padrão");
+
   // A fábrica de NPC precisa resolver a natureza antes de gerar Defeitos.
   // Com um template Vampiro e catálogo compartilhado ainda não autorizado,
   // o lote deve materializar ficha válida sem escolher o Defeito comum.
