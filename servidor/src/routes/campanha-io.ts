@@ -149,6 +149,24 @@ function preservarEscolhasLegadasPersistidas(
   return dados;
 }
 
+/** Null/vazio em Poder/Defeito também é ausência explícita no estado novo.
+ *  Não aplique o padrão do template sobre esses valores, pois o importador
+ *  persiste o payload bruto. Chaves omitidas continuam normalizadas: isso
+ *  mantém o gate contra concessão de Poder por default. */
+function preservarAusenciaExplicitaEscolhas(
+  estrutura: EstruturaFicha,
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+): Record<string, unknown> {
+  const dados = { ...dadosValidados };
+  for (const campo of todosCampos(estrutura).filter((item) => campoEhPoder(item) || campoEhDefeito(item))) {
+    if (!Object.prototype.hasOwnProperty.call(dadosBrutos, campo.id)) continue;
+    const valor = dadosBrutos[campo.id];
+    if (valor === null || valor === "") dados[campo.id] = valor;
+  }
+  return dados;
+}
+
 /** Não aceite pacote que injete Poder incompatível com a natureza da ficha.
  *  Usa os mesmos templates, rulesets e validação do POST/PATCH/compras por XP. */
 interface ContextoFichaAntesImportacao {
@@ -181,7 +199,11 @@ function validarPoderesPorNaturezaNoPacote(
     // e preserva valores explícitos, inclusive false. Erros em campos que
     // participam do gate não podem ser descartados junto com a cópia inválida.
     const validacaoFicha = validarFicha(estrutura.data, dadosBrutos, { estrito: false });
-    const dados = preservarNaturezaExplicita(validacaoFicha.dados, dadosBrutos, config);
+    const dados = preservarNaturezaExplicita(
+      preservarAusenciaExplicitaEscolhas(estrutura.data, validacaoFicha.dados, dadosBrutos),
+      dadosBrutos,
+      config,
+    );
     const camposProtegidos = new Set([
       ...todosCampos(estrutura.data)
         .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
