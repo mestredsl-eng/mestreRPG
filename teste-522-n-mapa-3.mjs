@@ -277,7 +277,7 @@ try {
     JSON.stringify([j2.id]), agora, agora);
   dbMapa.close();
   r = await R(M, "POST", "/caminhos", {
-    origemPlaceId: A, destinoPlaceId: B, tipo: "rua",
+    origemPlaceId: A, destinoPlaceId: D, tipo: "rua",
     sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
     mapaFileId: mapaSelecionadoId,
     geometria: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.5 }],
@@ -298,6 +298,49 @@ try {
     r.status === 200 && caminhoJ2Selecionado?.mapaFileId === mapaSelecionadoId
       && caminhoJ2Selecionado?.geometria?.length === 2,
     JSON.stringify(caminhoJ2Selecionado));
+
+  // A listagem filtrada não basta: a criação HTTP direta também precisa
+  // aplicar a ACL do mapa. A mesma ACL é revalidada na conclusão pelo Mestre.
+  const pedidoMapaOculto = await R(j1.cookie, "POST", `/personagens/${p1}/deslocamento`, {
+    toPlaceId: D, modo: "caminhada",
+  });
+  t("B-8a não destinatário não solicita deslocamento por mapa selecionado",
+    pedidoMapaOculto.status === 409 && pedidoMapaOculto.json?.erro === "caminho_inexistente",
+    JSON.stringify(pedidoMapaOculto.json));
+
+  const dbSolicitanteMapa = abrirDb(BANCO);
+  dbSolicitanteMapa.prepare("update characters set current_place_id=? where id=?").run(A, p2);
+  dbSolicitanteMapa.close();
+  const pedidoDestinatarioMapa = await R(j2.cookie, "POST", `/personagens/${p2}/deslocamento`, {
+    toPlaceId: D, modo: "caminhada",
+  });
+  const idPedidoDestinatarioMapa = pedidoDestinatarioMapa.json?.deslocamento?.id;
+  t("B-8b destinatário cria deslocamento e grava identidade do solicitante",
+    pedidoDestinatarioMapa.status === 201 && !!idPedidoDestinatarioMapa,
+    JSON.stringify(pedidoDestinatarioMapa.json));
+  if (idPedidoDestinatarioMapa) {
+    const dbRevogarMapa = abrirDb(BANCO);
+    dbRevogarMapa.prepare("update files set recipients=? where id=?")
+      .run(JSON.stringify([]), mapaSelecionadoId);
+    dbRevogarMapa.close();
+    const autorizarMapa = await R(M, "POST", `/deslocamentos/${idPedidoDestinatarioMapa}/decidir`, { acao: "autorizar" });
+    const concluirMapaRevogado = await R(M, "POST", `/deslocamentos/${idPedidoDestinatarioMapa}/concluir`, {});
+    const dbPosicaoMapa = abrirDb(BANCO);
+    const localPosRevogacao = dbPosicaoMapa.prepare("select current_place_id from characters where id=?").get(p2)?.current_place_id;
+    dbPosicaoMapa.prepare("update files set recipients=? where id=?")
+      .run(JSON.stringify([j2.id]), mapaSelecionadoId);
+    dbPosicaoMapa.close();
+    t("B-8c revogar destinatário antes da conclusão bloqueia o trajeto e não move o personagem",
+      autorizarMapa.status === 200
+        && concluirMapaRevogado.status === 409
+        && ["caminho_inexistente", "caminho_alterado"].includes(concluirMapaRevogado.json?.erro)
+        && localPosRevogacao === A,
+      JSON.stringify({ autorizar: autorizarMapa.json, concluir: concluirMapaRevogado.json, localPosRevogacao }));
+    await R(M, "POST", `/deslocamentos/${idPedidoDestinatarioMapa}/interromper`, { motivo: "Teste de revogação de ACL" });
+  }
+  const dbRestaurarPosicaoMapa = abrirDb(BANCO);
+  dbRestaurarPosicaoMapa.prepare("update characters set current_place_id=? where id=?").run(C, p2);
+  dbRestaurarPosicaoMapa.close();
 
   const dbLugarMapa = abrirDb(BANCO);
   dbLugarMapa.prepare("update world_places set mapa_file_id=? where id=?").run(mapaSelecionadoId, A);
