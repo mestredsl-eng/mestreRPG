@@ -258,10 +258,13 @@ try {
   const espada = equipArma(melee, "Espada", { combate: { tipo: "arma_branca", danoMaximo: 30, danoDado: 20, material: "aco" } });
   const armaMelee = { tipo: "arma_branca", equipmentId: espada };
 
+  // Com a reação já usada, o acerto chega à etapa de dano sem rolar Esquiva.
   const loopC1 = await atacarLoop(encD.id, 4, `npc:${alvoVam}`,
     { __ator: `npc:${melee}`, arma: armaMelee },
-    (res) => res.imunidade === true && res.dano?.final === 0);
-  t("C-1 vs Vampiro -> imunidade, dano 0", !!loopC1.res, JSON.stringify(loopC1.res?.imunidade));
+    (res) => res.sucesso === true, M, 40, true);
+  t("C-1 vs Vampiro -> imunidade, dano 0",
+    loopC1.res?.motivo === "imunidade_especie" && loopC1.res.imunidade === true && loopC1.res.dano?.final === 0,
+    `${loopC1.r?.status} ${JSON.stringify(loopC1.r?.json?.resolucao?.resultado ?? loopC1.r?.json)} (${loopC1.tentativas} tent.)`);
   t("C-2 HP do vampiro intacto", hpDe(alvoVam) === null || hpDe(alvoVam) === 100, `hp=${hpDe(alvoVam)}`);
 
   const loopC3 = await atacarLoop(encD.id, 4, `npc:${alvoLob}`,
