@@ -18,7 +18,7 @@
 // desconhecida não alimenta contador até a espécie ser confirmada.
 
 import { and, eq, sql } from "drizzle-orm";
-import { getDb } from "../db/index.js";
+import type { getDb } from "../db/index.js";
 import { auditLogs, deathOccurrences, sheetVersions } from "../db/schema.js";
 import type { Tx } from "./folha.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
@@ -40,7 +40,6 @@ export type AtribuicaoMorte = {
 
 export type OcorrenciaMorte = typeof deathOccurrences.$inferSelect;
 
-const db = getDb();
 
 // ---------- Espécie da vítima → categoria ----------
 
@@ -168,7 +167,7 @@ function somaOcorrencias(rows: OcorrenciaMorte[], characterId: string): Contador
 
 /** Contadores de UM personagem (ficha). */
 export function contadoresMortesDoPersonagem(
-  dbLike: Tx | typeof db,
+  dbLike: Tx | ReturnType<typeof getDb>,
   campaignId: string,
   characterId: string,
 ): ContadoresMorte {
@@ -182,7 +181,7 @@ export function contadoresMortesDoPersonagem(
 
 /** Contadores de VÁRIOS personagens de uma vez (listagens). */
 export function contadoresMortesLote(
-  dbLike: Tx | typeof db,
+  dbLike: Tx | ReturnType<typeof getDb>,
   campaignId: string,
   characterIds: string[],
 ): Map<string, ContadoresMorte> {
@@ -197,7 +196,7 @@ export function contadoresMortesLote(
 // ---------- Ocorrências (leitura e correções, mestre-only nas rotas) ----------
 
 export function listarOcorrenciasMorte(
-  dbLike: Tx | typeof db,
+  dbLike: Tx | ReturnType<typeof getDb>,
   campaignId: string,
   opts: { vitimaId?: string; limite?: number } = {},
 ): OcorrenciaMorte[] {
@@ -212,7 +211,7 @@ export function listarOcorrenciasMorte(
   return rows;
 }
 
-export function ocorrenciaMortePorId(dbLike: Tx | typeof db, campaignId: string, id: string): OcorrenciaMorte | null {
+export function ocorrenciaMortePorId(dbLike: Tx | ReturnType<typeof getDb>, campaignId: string, id: string): OcorrenciaMorte | null {
   const [row] = dbLike.select().from(deathOccurrences)
     .where(and(eq(deathOccurrences.id, id), eq(deathOccurrences.campaignId, campaignId)))
     .limit(1).all();

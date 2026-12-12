@@ -7,7 +7,8 @@ import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
-import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
+import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1452,6 +1453,23 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     });
     if (morte.morteNova) {
       novosDados = morte.dados;
+      // A morte retira o NPC das próximas fatias. Materialize a janela
+      // pendente ANTES de tornar a morte definitiva para não perder um
+      // colapso que ocorreu entre o último tick e este dano letal.
+      if (atual.isNpc === true && !morteVigente((atual.data ?? {}) as Record<string, unknown>)) {
+        const necessidades = materializarNecessidadesPersonagemNaTx(
+          tx,
+          p.campaignId,
+          {
+            id: atual.id,
+            templateVersionId: atual.templateVersionId,
+            data: novosDados,
+            currentPlaceId: atual.currentPlaceId,
+          },
+          mundoAgoraNaTx(tx, p.campaignId),
+        );
+        if (necessidades) novosDados = necessidades.dados;
+      }
       registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, morte.morteNova, req.usuario?.id ?? null);
       // Contadores de mortes (v1.1.4): ocorrência canônica + vínculos
       // declarados pelo mestre — mesma tx do epoch e da notícia.
@@ -1768,6 +1786,25 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
         .limit(1).all().length > 0;
       if (refExterna) return "conta_referenciada";
     }
+    // Um NPC elegível deixa de existir após esta exclusão. Materialize
+    // seu decaimento até o relógio atual na MESMA tx antes de apagar a ficha:
+    // o evento civil de colapso não pode depender de uma fatia futura.
+    const dadosNpc = (atual.data ?? {}) as Record<string, unknown>;
+    if (atual.isNpc === true
+      && (atual.status === "aprovada" || atual.status === "reaberta")
+      && !morteVigente(dadosNpc)) {
+      materializarNecessidadesPersonagemNaTx(
+        tx,
+        atual.campaignId,
+        {
+          id: atual.id,
+          templateVersionId: atual.templateVersionId,
+          data: dadosNpc,
+          currentPlaceId: atual.currentPlaceId,
+        },
+        mundoAgoraNaTx(tx, atual.campaignId),
+      );
+    }
     // Contraparte em movimentações de terceiros: preserva a transação,
     // apenas desfaz o vínculo com o personagem excluído.
     tx.update(moneyTransactions).set({ counterpartyCharacterId: null })
@@ -1826,7 +1863,27 @@ personagensRouter.post("/:characterId/arquivar", requireLeasePersonagem(), async
     const memb = membroAutorizadoTx(tx, acesso.membership.id, req.usuario!.id, p.campaignId);
     if (!memb || memb.role !== "mestre") return "sem_permissao";
     if (atual.status === "arquivado") return "ja_arquivado";
-    const dados = { ...((atual.data ?? {}) as Record<string, unknown>) };
+    let dados = { ...((atual.data ?? {}) as Record<string, unknown>) };
+    // Um NPC sai da fila de simulação ao ser arquivado. Antes de excluí-lo
+    // da fila, materialize o decaimento pendente na mesma transação; assim,
+    // uma entrada em colapso ocorrida no intervalo sem fatia não se perde
+    // definitivamente da trilha civil.
+    if (atual.isNpc === true
+      && (atual.status === "aprovada" || atual.status === "reaberta")
+      && !morteVigente(dados)) {
+      const necessidades = materializarNecessidadesPersonagemNaTx(
+        tx,
+        atual.campaignId,
+        {
+          id: atual.id,
+          templateVersionId: atual.templateVersionId,
+          data: dados,
+          currentPlaceId: atual.currentPlaceId,
+        },
+        mundoAgoraNaTx(tx, atual.campaignId),
+      );
+      if (necessidades) dados = necessidades.dados;
+    }
     dados[CHAVE_ARQUIVAMENTO] = {
       statusAnterior: atual.status,
       arquivadoEm: agora.toISOString(),

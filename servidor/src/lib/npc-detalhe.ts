@@ -71,14 +71,29 @@ export function estruturaDoPersonagemNaTx(
  *  - relevante: sem chaves de ficha (bloco Caçadores oculto);
  *  - atuante: integral.
  *  Chaves `__*` de infraestrutura (npcVisivel/diretorio/hp/morte)
- *  são preservadas em todos os níveis — são metadados do sistema,
- *  não conteúdo de nível. */
+ *  são preservadas, mas `__simulacao` é sempre removida desta projeção:
+ *  o estado interno de rotina só pode ser lido pelo endpoint administrativo
+ *  do Mestre. */
 export function projetarDataNpcPorNivel(
   data: Record<string, unknown> | null | undefined,
   nivel: NivelDetalhe,
   camposIds: Set<string> | null,
 ): Record<string, unknown> {
   const d = { ...(data ?? {}) };
+  // Estado do simulador é privado ao motor/Mestre e nunca integra a ficha
+  // projetada a jogadores, mesmo no nível 'atuante'. O GET mestre usa
+  // a projeção administrativa própria e pode inspecioná-lo.
+  delete d.__simulacao;
+  // Chave interna de idempotência registra tipo, horário e medidores de
+  // consumo. Nunca deve atravessar a fronteira da ficha projetada a jogadores.
+  delete d.necessidades_requests;
+  // NEC-F1 é estado operacional privado, mesmo quando o NPC está revelado
+  // e atuante. Não exponha valores, âncora de mundo ou multiplicador de
+  // decaimento em projeções de jogador/espectador.
+  delete d.necessidades;
+  delete d.necessidades_colapso;
+  delete d.necessidades_mundo_ultimo;
+  delete d.taxa_necessidades_lobisomem;
   if (nivel === "atuante") return d;
   for (const k of Object.keys(d)) {
     if (k.startsWith("__")) continue;

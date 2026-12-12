@@ -279,9 +279,16 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const auditorias = await db.select().from(auditLogs)
     .where(and(eq(auditLogs.campaignId, req.params.campaignId)))
     .orderBy(auditLogs.createdAt);
+  // A origem privada é persistida no evento; não dependa de characters
+  // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
   const alteracoes = auditorias.filter((a) => {
     const t = new Date(a.createdAt).getTime();
-    return t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
+    const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
+    const detalhe = a.detail && typeof a.detail === "object" && !Array.isArray(a.detail)
+      ? a.detail as Record<string, unknown> : {};
+    const atividadePrivada = a.action === "npc.atividade"
+      || (a.action === "necessidade.satisfazer" && detalhe.origemPrivadaNpc === true);
+    return noPeriodo && (ehMestre || !atividadePrivada);
   });
   const atorIds = [...new Set(alteracoes.map((a) => a.actorId).filter(Boolean) as string[])];
   const atores = atorIds.length

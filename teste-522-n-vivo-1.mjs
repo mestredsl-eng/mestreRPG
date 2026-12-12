@@ -13,10 +13,12 @@
 //  E) freeze — campanha pausada ⇒ 409 mundo_inativo, zero processamento;
 //  F) budget configurável — settings.npcSimBudget=3 respeitado.
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { faixaDeNecessidade } from "./servidor/dist/lib/necessidades.js";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -46,7 +48,7 @@ try {
   const agora = Date.now();
 
   sec("Setup — template + mundo ativo + lugares + NPCs");
-  await ativarMundoVivo(BASE, M, cid);
+  const sessaoId = await ativarMundoVivo(BASE, M, cid);
 
   let verId;
   {
@@ -56,6 +58,7 @@ try {
       versao: 1,
       secoes: [{ id: "s1", titulo: "A", ordem: 0, campos: [
         { id: "for", label: "FOR", tipo: "inteiro", semantico: "livre", minimo: 0, maximo: 10 },
+        { id: "nat", label: "Natureza", tipo: "selecao_unica", semantico: "livre", opcoes: ["Humano", "Meta-humano", "Vampiro", "Lobisomem"] },
       ] }],
       pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
     };
@@ -73,8 +76,8 @@ try {
   exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
     placeB, cid, "Mercado", "comercio", "livre", "{}", 0, agora, agora);
 
-  const novoChar = (nome, { isNpc = 1, status = "aprovada", place = null, dataExtra = {}, membershipId = cenario.membMestre } = {}) => {
-    const id = crypto.randomUUID();
+  const novoChar = (nome, { id: idInformado, isNpc = 1, status = "aprovada", place = null, dataExtra = {}, membershipId = cenario.membMestre } = {}) => {
+    const id = idInformado ?? crypto.randomUUID();
     exec(`insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, cid, membershipId, verId, nome, JSON.stringify({ for: 5, ...dataExtra }), "{}", status, isNpc, place, agora, agora);
     return id;
@@ -114,7 +117,7 @@ try {
   t("B-1 exatamente fatia1 personagens com __simulacao deste mundo", comSim.length === fatia1, `esperado ${fatia1}, veio ${comSim.length}`);
   const proc1 = comSim.filter((c) => {
     const d = JSON.parse(c.data);
-    return d.__simulacao?.acao === "ocioso" && d.__simulacao?.motivo === "aguardando_fatia"
+    return d.__simulacao?.acao === "ocioso" && d.__simulacao?.motivo === "sem_rotina_local_elegivel"
       && typeof d.__simulacao?.sequencia === "string" && d.__simulacao.sequencia.length === 16
       && typeof d.__simulacao?.ultimoAvancoEm === "string";
   });
@@ -161,6 +164,8 @@ try {
   t("G-1 avanço com budget=3 → 200", r.status === 200, `${r.status}`);
   const fatia3 = (r.json?.npcSim?.processados ?? 0) + (r.json?.npcSim?.pulados ?? 0) + (r.json?.npcSim?.erros ?? 0);
   t("G-2 fatia respeita budget=3", fatia3 === 3, `fatia=${fatia3} npcSim=${JSON.stringify(r.json?.npcSim)}`);
+  t("G-3 candidatosLidos conta toda a página SQL (budget 3 × fator 4)",
+    r.json?.npcSim?.candidatosLidos === 12, `lidos=${r.json?.npcSim?.candidatosLidos}`);
 
   sec("H — cursor persistido em campaigns.settings");
   const st = q1(`select settings from campaigns where id=?`, cid)?.settings;
@@ -186,6 +191,421 @@ try {
     typeof simVol?.candidatosLidos === "number" && simVol.candidatosLidos <= 40,
     `lidos=${simVol?.candidatosLidos} totalElegiveis=${totalElegiveis}`);
   t("I-4 leitura << população (prova anti-O(N))", (simVol?.candidatosLidos ?? 999) < totalElegiveis / 2, `lidos=${simVol?.candidatosLidos} vs ${totalElegiveis}`);
+
+  sec("J — NEC-F1: consumo autônomo, espécie e sono local");
+  t("J-0 classificação canônica mantém 75 moderado e inclui 75.5/76 como críticos",
+    faixaDeNecessidade(75) === "moderado"
+      && faixaDeNecessidade(75.5) === "critico"
+      && faixaDeNecessidade(76) === "critico");
+  const regrasCarregadas = await R("GET", "/regras", { cookie: M });
+  t("J-1 ruleset canônico disponível", regrasCarregadas.status === 200, `${regrasCarregadas.status}`);
+  const ruleset = q1("select id, config from rule_sets where campaign_id=? and is_active=1", cid);
+  const configRaw = ruleset?.config;
+  const config = typeof configRaw === "string" ? JSON.parse(configRaw) : (configRaw ?? {});
+  config.sangue = {
+    habilitado: true, campoNaturezaId: "nat",
+    naturezas: {
+      Humano: { categoriaContador: "H" },
+      "Meta-humano": { categoriaContador: "MH" },
+      Vampiro: { categoriaContador: "V" },
+      Lobisomem: { categoriaContador: "L" },
+    },
+  };
+  config.necessidades = {
+    habilitado: true,
+    taxaPorHoraMundo: { fome: 0, hidratacao: 0, sanitario: 0 },
+    pontosPorUnidade: { comer: 30, beber: 30 },
+  };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), agora, ruleset.id);
+
+  const localCasaId = crypto.randomUUID(), propriedadeId = crypto.randomUUID();
+  const localSanitarioId = crypto.randomUUID();
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    localCasaId, cid, "Residência N-VIVO-2", "residencia", "livre", "{}", 0, agora, agora);
+  exec(`insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)`,
+    localSanitarioId, cid, "Banheiro N-VIVO-2", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  const relogio = q1("select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid);
+  const mundoInicial = (relogio?.acumulado_ms ?? 0)
+    + (relogio?.vivo && relogio?.segmento_inicio_ms != null ? Math.max(0, Date.now() - relogio.segmento_inicio_ms) : 0);
+  const dadosHumano = (necessidades) => ({
+    nat: "Humano",
+    necessidades,
+    necessidades_mundo_ultimo: mundoInicial,
+  });
+  const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: { ...dadosHumano({ fome: 95, hidratacao: 0, sanitario: 0 }), necessidades_colapso: true } });
+  const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 75.5, sanitario: 0 }) });
+  const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
+  const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
+  const npcVampiro = novoChar("NPC Vampiro Sem Fome Fisiológica", { place: placeA, dataExtra: {
+    nat: "Vampiro", necessidades: { fome: 95, hidratacao: 95, sanitario: 95 }, necessidades_mundo_ultimo: mundoInicial,
+  } });
+  const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
+    propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
+  exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
+
+  const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001";
+  const itemComidaId = "00000000-0000-4000-8000-000000000004";
+  const itemBebidaId = "00000000-0000-4000-8000-000000000002";
+  const itemVampiroId = "00000000-0000-4000-8000-000000000003";
+  const itemComida = (id, characterId, category, name) => exec(
+    "insert into inventory_entries (id,character_id,name,quantity,category,data,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
+    id, characterId, name, 1, category, "{}", agora, agora);
+  itemComida(itemComidaId, npcComer, "comida", "Pão");
+  itemComida(itemMistoBebidaId, npcBeber, "comida e bebida", "Refeição líquida");
+  itemComida(itemBebidaId, npcBeber, "agua", "Água");
+  itemComida(itemVampiroId, npcVampiro, "comida", "Carne para teste");
+  const dinheiroAntes = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
+
+  // Estes fixtures serão usados nos testes de consumo/sono abaixo.
+  // Suspenda-os só durante a prova do orçamento para que um avanço de 1h
+  // nunca consuma seus itens antes dos testes J-3…J-7.
+  const fixturesNecessidades = [
+    npcComer, npcBeber, npcSanitario, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
+  ];
+  exec(`update characters set status='pendente' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
+    ...fixturesNecessidades);
+
+  const settingsAntesRotina = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsRotina = typeof settingsAntesRotina === "string" ? JSON.parse(settingsAntesRotina) : (settingsAntesRotina ?? {});
+
+  // Prova do orçamento: os medidores de NPCs fora da fatia, mortos ou
+  // inativos não podem ser materializados pelo hook global do relógio.
+  const npcForaBudget = "ffffffff-ffff-4fff-8fff-fffffffffff0";
+  const necessidadesBase = { fome: 70, hidratacao: 60, sanitario: 50 };
+  const dadosComNecessidades = (extra = {}) => ({
+    for: 5, nat: "Humano", ...extra, necessidades: necessidadesBase,
+    necessidades_mundo_ultimo: mundoInicial,
+  });
+  exec("update characters set data=? where id=?", JSON.stringify(dadosComNecessidades(JSON.parse(q1("select data from characters where id=?", npcMorto)?.data ?? "{}"))), npcMorto);
+  exec("update characters set data=? where id=?", JSON.stringify(dadosComNecessidades(JSON.parse(q1("select data from characters where id=?", npcBloqueado)?.data ?? "{}"))), npcBloqueado);
+  exec(
+    "insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    npcForaBudget, cid, cenario.membMestre, verId, "NPC fora do orçamento",
+    JSON.stringify(dadosComNecessidades()), "{}", "aprovada", 1, placeA, agora, agora,
+  );
+  const dadosMortosAntesBudget = JSON.parse(q1("select data from characters where id=?", npcMorto).data);
+  const dadosInativosAntesBudget = JSON.parse(q1("select data from characters where id=?", npcBloqueado).data);
+  const dadosForaAntesBudget = JSON.parse(q1("select data from characters where id=?", npcForaBudget).data);
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRotina, npcSimBudget: 3,
+    npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv2-budget-necessidades", 1);
+  const dadosMortosDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcMorto).data);
+  const dadosInativosDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcBloqueado).data);
+  const dadosForaDepoisBudget = JSON.parse(q1("select data from characters where id=?", npcForaBudget).data);
+  t("J-budget-1 NPC fora da fatia mantém medidores e âncora intactos",
+    r.status === 200 && (r.json?.npcSim?.processados ?? 99) <= 3
+      && isDeepStrictEqual(dadosForaDepoisBudget, dadosForaAntesBudget),
+    JSON.stringify({ npcSim: r.json?.npcSim, antes: dadosForaAntesBudget, depois: dadosForaDepoisBudget }));
+  t("J-budget-2 NPC morto não recebe decaimento nem nova âncora",
+    isDeepStrictEqual(dadosMortosDepoisBudget, dadosMortosAntesBudget),
+    JSON.stringify({ antes: dadosMortosAntesBudget, depois: dadosMortosDepoisBudget }));
+  t("J-budget-3 NPC inativo não recebe decaimento nem nova âncora",
+    isDeepStrictEqual(dadosInativosDepoisBudget, dadosInativosAntesBudget),
+    JSON.stringify({ antes: dadosInativosAntesBudget, depois: dadosInativosDepoisBudget }));
+
+  // Reativa os fixtures agora que o orçamento foi medido; os itens e
+  // medidores continuam intactos para os cenários de consumo seguintes.
+  exec(`update characters set status='aprovada' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
+    ...fixturesNecessidades);
+
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRotina, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsRotina.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  const horaAtual = Math.floor((((mundoInicial % (24 * 60 * 60 * 1000)) + (24 * 60 * 60 * 1000)) % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const horasAteNoite = ((22 - horaAtual + 24) % 24) || 24;
+  r = await avanca("nv2-necessidades-noite", horasAteNoite);
+  t("J-2 tick de necessidades e sono → 200", r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0,180)}`);
+  const lerDados = (id) => JSON.parse(q1("select data from characters where id=?", id)?.data ?? "{}");
+  const lerSimulacao = (id) => lerDados(id).__simulacao;
+  const dadosComer = lerDados(npcComer), dadosBeber = lerDados(npcBeber);
+  const dadosSanitario = lerDados(npcSanitario), dadosSemRecurso = lerDados(npcSemRecurso);
+  const dadosVampiro = lerDados(npcVampiro);
+  t("J-3 NPC humano consome uma unidade de comida e reduz fome por NEC-F1",
+    dadosComer.__simulacao?.acao === "comer" && dadosComer.necessidades?.fome === 65
+      && dadosComer.necessidades_colapso === false
+      && !q1("select id from inventory_entries where id=?", itemComidaId),
+    JSON.stringify({ sim: dadosComer.__simulacao, needs: dadosComer.necessidades }));
+
+  // O requestId interno do consumo autônomo não pode sequestrar uma
+  // satisfação manual que use o mesmo texto de chave.
+  const chaveAutonoma = Object.keys(lerDados(npcComer).necessidades_requests ?? {})
+    .find((chave) => chave.startsWith(`npc:npc:${npcComer}:`) && chave.endsWith(":comer"));
+  t("J-3a rotina NPC grava idempotência em namespace próprio", !!chaveAutonoma);
+  if (chaveAutonoma) {
+    const requestIdColidente = chaveAutonoma.slice("npc:".length);
+    const itemManualColidente = crypto.randomUUID();
+    itemComida(itemManualColidente, npcComer, "comida", "Pão manual");
+    const satisfacaoManual = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M,
+      body: { tipo: "comer", itemId: itemManualColidente, requestId: requestIdColidente },
+    });
+    const dadosAposManual = lerDados(npcComer);
+    t("J-3b requestId manual igual ao autônomo executa e consome item próprio",
+      satisfacaoManual.status === 200
+        && !q1("select id from inventory_entries where id=?", itemManualColidente)
+        && dadosAposManual.necessidades?.fome === 35,
+      JSON.stringify({ status: satisfacaoManual.status, necessidades: dadosAposManual.necessidades }));
+
+    // Prefixos que o armazenamento adiciona não podem colidir com um
+    // requestId manual literal. Ambos os pedidos precisam executar uma vez.
+    const itemRequestCurto = crypto.randomUUID();
+    const itemRequestPrefixado = crypto.randomUUID();
+    itemComida(itemRequestCurto, npcComer, "comida", "Pão request x");
+    itemComida(itemRequestPrefixado, npcComer, "comida", "Pão request manual:x");
+    const pedidoCurto = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemRequestCurto, requestId: "x" },
+    });
+    const pedidoPrefixado = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemRequestPrefixado, requestId: "manual:x" },
+    });
+    t("J-3c requestIds x e manual:x não colidem entre si",
+      pedidoCurto.status === 200 && pedidoCurto.json?.replay === false
+        && pedidoPrefixado.status === 200 && pedidoPrefixado.json?.replay === false
+        && !q1("select id from inventory_entries where id=?", itemRequestCurto)
+        && !q1("select id from inventory_entries where id=?", itemRequestPrefixado),
+      JSON.stringify({ curto: pedidoCurto.json, prefixado: pedidoPrefixado.json }));
+
+    // Pedido antigo armazenava o requestId como chave crua, sem a
+    // propriedade requestId no registro. Prefixos reservados continuam
+    // precisando reconhecer o retry após atualizar a versão.
+    const itemRequestLegado = crypto.randomUUID();
+    itemComida(itemRequestLegado, npcComer, "comida", "Pão retry legado");
+    const dadosAntesLegado = lerDados(npcComer);
+    const reqsLegados = { ...(dadosAntesLegado.necessidades_requests ?? {}) };
+    reqsLegados["manual:legado"] = {
+      tipo: "comer",
+      medidores: { ...(dadosAntesLegado.necessidades ?? {}), fome: 20 },
+      em: mundoInicial,
+    };
+    exec("update characters set data=? where id=?",
+      JSON.stringify({ ...dadosAntesLegado, necessidades_requests: reqsLegados }), npcComer);
+    const retryLegado = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M,
+      body: { tipo: "comer", itemId: itemRequestLegado, requestId: "manual:legado" },
+    });
+    t("J-3d retry legado com prefixo reservado não consome outra unidade",
+      retryLegado.status === 200 && retryLegado.json?.replay === true
+        && !!q1("select id from inventory_entries where id=?", itemRequestLegado),
+      JSON.stringify({ status: retryLegado.status, replay: retryLegado.json?.replay }));
+  }
+  t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
+    dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
+      && !q1("select id from inventory_entries where id=?", itemBebidaId)
+      && !!q1("select id from inventory_entries where id=?", itemMistoBebidaId),
+    JSON.stringify({ sim: dadosBeber.__simulacao, needs: dadosBeber.necessidades }));
+  t("J-5 sanitário respeita serviço elegível e zera o medidor",
+    dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
+    JSON.stringify({ sim: dadosSanitario.__simulacao, needs: dadosSanitario.necessidades }));
+  t("J-6 sem item não inventa consumo nem saldo",
+    dadosSemRecurso.__simulacao?.motivo === "necessidade_critica_sem_recurso" && dadosSemRecurso.necessidades?.fome === 88,
+    JSON.stringify({ sim: dadosSemRecurso.__simulacao, needs: dadosSemRecurso.necessidades }));
+  t("J-7 Vampiro permanece fora dos medidores fisiológicos e não consome comida",
+    dadosVampiro.__simulacao?.acao === "ocioso" && dadosVampiro.necessidades?.fome === 95
+      && !!q1("select id from inventory_entries where id=?", itemVampiroId),
+    JSON.stringify({ sim: dadosVampiro.__simulacao, needs: dadosVampiro.necessidades }));
+  const simCasaNoite = lerSimulacao(npcMorador);
+  t("J-8 morador dorme apenas no lugar residencial canônico",
+    simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId, JSON.stringify(simCasaNoite));
+  t("J-9 vínculo residencial não provoca sono fora da residência",
+    lerSimulacao(npcMoradorFora)?.acao === "ocioso", JSON.stringify(lerSimulacao(npcMoradorFora)));
+
+  r = await avanca("nv2-necessidades-dia", 8);
+  t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
+  const simCasaDia = lerSimulacao(npcMorador);
+  t("J-11 residente muda de dormir para em_casa ao amanhecer",
+    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
+  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=? order by created_at", cid, npcMorador)
+    .map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
+  t("J-12 sono e amanhecer geram duas transições privadas, sem duplicar permanência",
+    eventosMorador.length === 2 && eventosMorador[0]?.nova?.acao === "dormir"
+      && eventosMorador[1]?.anterior?.acao === "dormir" && eventosMorador[1]?.nova?.acao === "em_casa",
+    JSON.stringify(eventosMorador));
+  const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
+  t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
+
+  // Falha no evento de atividade deve reverter a ação e o consumo do NPC.
+  const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
+    place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }),
+  });
+  const itemFalhaAuditoria = crypto.randomUUID();
+  itemComida(itemFalhaAuditoria, npcFalhaAuditoria, "comida", "Pão");
+  const { necessidades_mundo_ultimo: ancoraAntesFalha, ...dadosAntesFalha } = lerDados(npcFalhaAuditoria);
+  const lerQtdItemFalha = () => q1("select quantity from inventory_entries where id=?", itemFalhaAuditoria)?.quantity ?? 0;
+  exec(`CREATE TRIGGER falha_auditoria_npc_atividade
+    BEFORE INSERT ON audit_logs
+    WHEN NEW.action=\u0027npc.atividade\u0027
+      AND json_extract(NEW.detail,\u0027$.npcId\u0027)=\u0027${npcFalhaAuditoria}\u0027
+    BEGIN SELECT RAISE(ABORT, 'falha controlada da auditoria'); END`);
+  r = await avanca("nv2-auditoria-falha", 1);
+  // A materialização do NPC acontece dentro do SAVEPOINT individual.
+  // Falha na auditoria deve restaurar também medidores e âncora.
+  const { necessidades_mundo_ultimo: ancoraAposFalha, ...dadosFalha } = lerDados(npcFalhaAuditoria);
+  const qtdAposFalha = lerQtdItemFalha();
+  const eventosFalha = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-14 falha de auditoria reverte atividade, consumo, medidores e âncora do NPC",
+    r.status === 200 && r.json?.npcSim?.erros === 1
+      && ancoraAposFalha === ancoraAntesFalha
+      && isDeepStrictEqual(dadosFalha, dadosAntesFalha)
+      && qtdAposFalha === 1 && eventosFalha === 0,
+    JSON.stringify({ status: r.status, erros: r.json?.npcSim?.erros, ancoraAntesFalha, ancoraAposFalha, antes: dadosAntesFalha, depois: dadosFalha, qtdAposFalha, eventos: eventosFalha }));
+  exec("DROP TRIGGER falha_auditoria_npc_atividade");
+  const settingsRetryRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsRetry = typeof settingsRetryRaw === "string" ? JSON.parse(settingsRetryRaw) : (settingsRetryRaw ?? {});
+  settingsRetry.npcSimulacao = { ...(settingsRetry.npcSimulacao ?? {}), cursorCharacterId: null };
+  exec("update campaigns set settings=? where id=?", JSON.stringify(settingsRetry), cid);
+  r = await avanca("nv2-auditoria-retry", 1);
+  const dadosRetry = lerDados(npcFalhaAuditoria);
+  const eventosRetry = q1("select count(*) n from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=?", cid, npcFalhaAuditoria)?.n ?? 0;
+  t("J-15 após corrigir a auditoria o NPC é reprocessado atomicamente",
+    r.status === 200 && dadosRetry.__simulacao?.acao === "comer" && eventosRetry === 1
+      && dadosRetry.necessidades?.fome === 55 && lerQtdItemFalha() === 0,
+    JSON.stringify({ status: r.status, sim: dadosRetry.__simulacao, needs: dadosRetry.necessidades, qtd: lerQtdItemFalha(), eventos: eventosRetry }));
+
+  // Arquivar remove NPCs da fila N-VIVO. Antes da transição de status,
+  // o endpoint precisa materializar o decaimento pendente em tempo de mundo.
+  const mundoAntesArquivarRaw = q1(
+    "select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid,
+  );
+  const mundoAntesArquivar = (mundoAntesArquivarRaw?.acumulado_ms ?? 0)
+    + (mundoAntesArquivarRaw?.vivo && mundoAntesArquivarRaw?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - mundoAntesArquivarRaw.segmento_inicio_ms) : 0);
+  config.necessidades.taxaPorHoraMundo = { fome: 5, hidratacao: 0, sanitario: 0 };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
+  const settingsAntesArquivarRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAntesArquivar = typeof settingsAntesArquivarRaw === "string"
+    ? JSON.parse(settingsAntesArquivarRaw) : (settingsAntesArquivarRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAntesArquivar,
+    npcSimBudget: 1,
+    npcSimulacao: { ...(settingsAntesArquivar.npcSimulacao ?? {}), cursorCharacterId: "00000000-0000-4000-8000-000000000001" },
+  }), cid);
+  const npcBloqueadorArquivo = novoChar("NPC bloqueador da fatia de arquivamento", {
+    id: "00000000-0000-4000-8000-000000000002",
+    place: placeA,
+    dataExtra: { ...dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }), necessidades_mundo_ultimo: mundoAntesArquivar },
+  });
+  const npcArquivarPendente = novoChar("NPC arquivado antes da próxima fatia", {
+    id: "00000000-0000-4000-8000-000000000003",
+    place: placeA,
+    dataExtra: {
+      ...dadosHumano({ fome: 90, hidratacao: 0, sanitario: 0 }),
+      necessidades_mundo_ultimo: mundoAntesArquivar,
+      necessidades_colapso: false,
+    },
+  });
+  r = await avanca("nv2-arquivamento-pendente", 1);
+  const dadosAntesArquivarNpc = lerDados(npcArquivarPendente);
+  const simBloqueadorArquivo = lerSimulacao(npcBloqueadorArquivo);
+  t("J-16 NPC pendente não recebe a fatia quando o budget 1 é gasto pelo anterior",
+    r.status === 200 && (r.json?.npcSim?.processados ?? 0) === 1
+      && simBloqueadorArquivo?.mundoMs === r.json?.mundoDepois
+      && !dadosAntesArquivarNpc.__simulacao
+      && dadosAntesArquivarNpc.necessidades?.fome === 90,
+    JSON.stringify({ status: r.status, npcSim: r.json?.npcSim, blocker: simBloqueadorArquivo, target: dadosAntesArquivarNpc }));
+  const arquivamentoNpcPendente = await req(BASE, "POST", `/characters/${npcArquivarPendente}/arquivar`, { cookie: M });
+  const dadosDepoisArquivarNpc = lerDados(npcArquivarPendente);
+  const eventosColapsoArquivar = q1(
+    "select count(*) n from civil_registry_events where campaign_id=? and character_id=? and acao='personagem.colapso'",
+    cid, npcArquivarPendente,
+  )?.n ?? 0;
+  t("J-17 arquivamento materializa o cruzamento de colapso antes de tirar NPC da fila",
+    arquivamentoNpcPendente.status === 200
+      && q1("select status from characters where id=?", npcArquivarPendente)?.status === "arquivado"
+      && dadosDepoisArquivarNpc.necessidades?.fome === 95
+      && dadosDepoisArquivarNpc.necessidades_colapso === true
+      && eventosColapsoArquivar === 1,
+    JSON.stringify({ status: arquivamentoNpcPendente.status, needs: dadosDepoisArquivarNpc.necessidades, colapso: dadosDepoisArquivarNpc.necessidades_colapso, eventosColapsoArquivar }));
+  // Exclusão física também precisa fechar a janela de necessidades antes
+  // de remover a âncora do NPC. O evento civil é histórico e sobrevive à ficha.
+  const npcExcluirPendente = novoChar("NPC excluído antes da próxima fatia", {
+    place: placeA,
+    dataExtra: {
+      ...dadosHumano({ fome: 90, hidratacao: 0, sanitario: 0 }),
+      necessidades_mundo_ultimo: mundoAntesArquivar,
+      necessidades_colapso: false,
+    },
+  });
+  const exclusaoNpcPendente = await req(BASE, "DELETE", `/characters/${npcExcluirPendente}`, { cookie: M });
+  const eventosColapsoExclusao = q1(
+    "select count(*) n from civil_registry_events where campaign_id=? and character_id=? and acao='personagem.colapso'",
+    cid, npcExcluirPendente,
+  )?.n ?? 0;
+  const fichaExcluida = q1("select id from characters where id=?", npcExcluirPendente);
+  t("J-18 exclusão física materializa colapso e preserva evento civil",
+    exclusaoNpcPendente.status === 200 && !fichaExcluida && eventosColapsoExclusao === 1,
+    JSON.stringify({ status: exclusaoNpcPendente.status, fichaExcluida: !!fichaExcluida, eventosColapsoExclusao }));
+
+  config.necessidades.taxaPorHoraMundo = { fome: 0, hidratacao: 0, sanitario: 0 };
+  exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
+  exec("update campaigns set settings=? where id=?", JSON.stringify(settingsAntesArquivar), cid);
+  sec("K — histórico da sessão preserva a privacidade da simulação");
+  const itemJogador = crypto.randomUUID();
+  exec("update characters set data=? where id=?", JSON.stringify(dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 })), jogador);
+  itemComida(itemJogador, jogador, "comida", "Pão");
+  const cookieJogador = cenario.jogadores.j1.cookie;
+  const consumoJogador = await req(BASE, "POST", `/characters/${jogador}/necessidades/satisfazer`, {
+    cookie: cookieJogador,
+    body: { tipo: "comer", itemId: itemJogador, requestId: "nv2-consumo-jogador" },
+  });
+  const historicoMestre = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: M });
+  const historicoJogador = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: cookieJogador });
+  const consumos = (r) => r.json?.alteracoes?.filter((a) => a.action === "necessidade.satisfazer") ?? [];
+  t("K-1 Mestre recebe a auditoria do consumo autônomo",
+    historicoMestre.status === 200 && consumos(historicoMestre).some((a) => a.detalhe?.characterId === npcBeber));
+  const consumosVisiveisJogador = consumos(historicoJogador);
+  t("K-2 jogador recebe apenas os quatro consumos manuais, com autores corretos",
+    consumoJogador.status === 200 && historicoJogador.status === 200
+      && consumosVisiveisJogador.length === 4
+      && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.jogadores.j1.id)
+      && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.adminId)
+      && consumosVisiveisJogador.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id))
+      && !historicoJogador.json.alteracoes.some((a) => a.action === "npc.atividade"));
+  // Simula o caso em que o NPC sai do roster ou é removido: a marca de
+  // origem precisa manter o evento privado sem depender da tabela characters.
+  exec("update characters set is_npc=0 where id=?", npcBeber);
+  const historicoAposRemoverNpc = await R("GET", `/sessoes/${sessaoId}/historico`, { cookie: cookieJogador });
+  const consumosAposRemoverNpc = consumos(historicoAposRemoverNpc);
+  t("K-3 consumo autônomo continua oculto após NPC sair do roster",
+    historicoAposRemoverNpc.status === 200
+      && consumosAposRemoverNpc.length === 4
+      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.jogadores.j1.id)
+      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.adminId)
+      && consumosAposRemoverNpc.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id)));
+
+  // A ficha 'atuante' pública não inclui telemetria fisiológica/temporal
+  // de NEC-F1; a visão administrativa do Mestre preserva todos os valores.
+  const dadosNpcPublico = {
+    ...lerDados(npcComer),
+    nivel_detalhe: "atuante",
+    __npcVisivel: { visivel: true },
+    necessidades: { fome: 81.5, hidratacao: 76, sanitario: 12 },
+    necessidades_colapso: true,
+    necessidades_mundo_ultimo: 123456789,
+    taxa_necessidades_lobisomem: 1.5,
+  };
+  exec("update characters set data=? where id=?", JSON.stringify(dadosNpcPublico), npcComer);
+  const detalheNpcJogador = await R("GET", `/npc/${npcComer}`, { cookie: cookieJogador });
+  const detalheNpcMestre = await R("GET", `/npc/${npcComer}`, { cookie: M });
+  t("K-4 jogador não recebe medidores, âncora ou taxa NEC-F1 de NPC atuante",
+    detalheNpcJogador.status === 200
+      && !("necessidades" in (detalheNpcJogador.json?.data ?? {}))
+      && !("necessidades_colapso" in (detalheNpcJogador.json?.data ?? {}))
+      && !("necessidades_mundo_ultimo" in (detalheNpcJogador.json?.data ?? {}))
+      && !("taxa_necessidades_lobisomem" in (detalheNpcJogador.json?.data ?? {})),
+    JSON.stringify(detalheNpcJogador.json?.data));
+  t("K-5 Mestre continua vendo telemetria NEC-F1 integral",
+    detalheNpcMestre.status === 200
+      && detalheNpcMestre.json?.data?.necessidades?.hidratacao === 76
+      && detalheNpcMestre.json?.data?.necessidades_colapso === true
+      && detalheNpcMestre.json?.data?.necessidades_mundo_ultimo === 123456789
+      && detalheNpcMestre.json?.data?.taxa_necessidades_lobisomem === 1.5,
+    JSON.stringify(detalheNpcMestre.json?.data));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;

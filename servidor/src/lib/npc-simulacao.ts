@@ -1,12 +1,9 @@
-// Motor de simulação orçamentada de NPCs — N-VIVO-1 (#522, contrato
-// TG `7506791566`, barra de qualidade Dono `7506656230`).
+// Motor de simulação orçamentada de NPCs — N-VIVO-1/N-VIVO-2 (#522).
 //
-// Infra de processamento incremental no avanço do relógio: a cada
-// `avancarTempoNaTx` não-replay, uma FATIA ORÇAMENTADA de NPCs ativos
-// é processada (budget fixo, round-robin por cursor persistido em
-// campaigns.settings). Nesta fatia a única ação é `ocioso(motivo)` —
-// os vocabulários canônicos (deslocar/trabalhar/consumir/...) chegam
-// em N-VIVO-2/3/4.
+// Cada avanço processa uma fatia keyset. N-VIVO-2 reutiliza NEC-F1 para
+// consumir necessidades reais do inventário e registra sono na residência.
+// Emprego/folha pertencem à #552; deslocamento depende do grafo explícito
+// e de um serviço NAV interno autorizado após #554.
 //
 // Invariantes do contrato:
 //  - nunca "todos a cada tick", nunca timer/setInterval — só dentro da
@@ -14,16 +11,25 @@
 //    desligado não processa, sem catch-up);
 //  - falha de um NPC grava `ultimoErroSimulacao` no cursor e segue —
 //    nunca rollback do relógio;
-//  - NPC sem `currentPlaceId` não entra na fila de ação: skip com
-//    motivo `sem_localizacao` registrado em `__simulacao`;
+//  - NPC sem `currentPlaceId` pode consumir comida/bebida do próprio
+//    inventário, mas nunca usa saneamento, dorme ou se desloca sem local;
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
-import { campaigns, characters } from "../db/schema.js";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { auditLogs, campaigns, characters, properties, worldPlaces } from "../db/schema.js";
+import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
+import {
+  faixaDeNecessidade,
+  materializarNecessidadesPersonagemNaTx,
+  primeiroItemCompativelComNecessidadeNaTx,
+  NecessidadeErro,
+  satisfazerNecessidadeNaTx,
+  type MedidoresNecessidade,
+} from "./necessidades.js";
 import type { Tx } from "./titularidade.js";
 
 export const NPC_SIM_BUDGET_PADRAO = 32;
@@ -99,8 +105,51 @@ function dadosPersonagem(data: unknown): Record<string, unknown> {
 interface SimulacaoGravada {
   mundoMs?: unknown;
   motivo?: unknown;
+  acao?: unknown;
+  localId?: unknown;
+  desdeMundoMs?: unknown;
 }
 
+/** NEC-F1: ações reais de sobrevivência e estados de repouso. */
+export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso";
+export type TipoNecessidadeNpc = "comer" | "beber" | "sanitario";
+
+export interface ContextoAtividadeNpc {
+  horaMundo: number;
+  naResidencia: boolean;
+}
+
+export interface ResultadoAtividadeNpc {
+  acao: AcaoNpcSimulada;
+  motivo: string;
+}
+
+/** Decisão determinística: não inventa jornada, rota ou expediente. */
+export function escolherAtividadeNpc(contexto: ContextoAtividadeNpc): ResultadoAtividadeNpc {
+  if (contexto.naResidencia) {
+    const noite = contexto.horaMundo >= 20 || contexto.horaMundo < 6;
+    return noite
+      ? { acao: "dormir", motivo: "residencia_no_periodo_noturno" }
+      : { acao: "em_casa", motivo: "na_residencia_no_periodo_diurno" };
+  }
+  return { acao: "ocioso", motivo: "sem_rotina_local_elegivel" };
+}
+
+/** Ordena somente necessidades em faixa crítica/colapso.
+ *  Maior urgência primeiro; empate determinístico: fome, hidratação, sanitário. */
+export function ordenarNecessidadesCriticasNpc(medidores: MedidoresNecessidade): TipoNecessidadeNpc[] {
+  return [
+    { tipo: "comer" as const, valor: medidores.fome, ordem: 0 },
+    { tipo: "beber" as const, valor: medidores.hidratacao, ordem: 1 },
+    { tipo: "sanitario" as const, valor: medidores.sanitario, ordem: 2 },
+  ].filter(({ valor }) => {
+    if (!Number.isFinite(valor)) return false;
+    const faixa = faixaDeNecessidade(valor);
+    return faixa === "critico" || faixa === "colapso";
+  })
+    .sort((a, b) => b.valor - a.valor || a.ordem - b.ordem)
+    .map((n) => n.tipo);
+}
 /** Fator de página keyset: cada SELECT lê até budget×FATOR candidatos
  *  (ou TETO absoluto). O budget limita AÇÕES gravadas; este teto
  *  limita LEITURAS — auditoria Dono 7507189136: sem varredura O(N)
@@ -111,7 +160,45 @@ const TETO_CANDIDATOS_AVANCO = 512;
 interface CandidatoNpc {
   id: string;
   data: unknown;
+  templateVersionId: string | null;
   currentPlaceId: string | null;
+  residencePropertyId: string | null;
+}
+
+interface ContextosAtividadeNpcNaTx {
+  residenciaPersonagens: Set<string>;
+}
+
+/** Resolve somente o vínculo residencial no mesmo território/campanha.
+ *  Emprego, estabelecimento, folha e rotina de expediente pertencem à #552. */
+function contextosAtividadeNpcNaTx(
+  tx: Tx,
+  campaignId: string,
+  candidatos: CandidatoNpc[],
+): ContextosAtividadeNpcNaTx {
+  const idsResidencias = [...new Set(candidatos.flatMap((p) => p.residencePropertyId ? [p.residencePropertyId] : []))];
+  const propriedades = idsResidencias.length
+    ? tx.select({ id: properties.id, worldPlaceId: properties.worldPlaceId })
+        .from(properties)
+        .innerJoin(worldPlaces, and(
+          eq(properties.worldPlaceId, worldPlaces.id),
+          eq(worldPlaces.campaignId, campaignId),
+          eq(worldPlaces.arquivado, false),
+        ))
+        .where(and(
+          eq(properties.campaignId, campaignId),
+          inArray(properties.id, idsResidencias),
+        )).all()
+    : [];
+  const propriedadePorId = new Map(propriedades.map((p) => [p.id, p]));
+  const residenciaPersonagens = new Set<string>();
+  for (const p of candidatos) {
+    if (!p.residencePropertyId || !p.currentPlaceId) continue;
+    if (propriedadePorId.get(p.residencePropertyId)?.worldPlaceId === p.currentPlaceId) {
+      residenciaPersonagens.add(p.id);
+    }
+  }
+  return { residenciaPersonagens };
 }
 
 /** Processa uma fatia orçamentada de NPCs ativos no avanço de mundo.
@@ -153,7 +240,11 @@ export function materializarSimulacaoNpcNaTx(
   while (acoesRestantes() > 0 && telemetria.candidatosLidos < TETO_CANDIDATOS_AVANCO) {
     const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
     const pagina = tx.select({
-      id: characters.id, data: characters.data, currentPlaceId: characters.currentPlaceId,
+      id: characters.id,
+      data: characters.data,
+      currentPlaceId: characters.currentPlaceId,
+      residencePropertyId: characters.residencePropertyId,
+      templateVersionId: characters.templateVersionId,
     }).from(characters).where(and(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
@@ -161,7 +252,6 @@ export function materializarSimulacaoNpcNaTx(
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
     )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
-
     if (pagina.length === 0) {
       // Fim do espaço: se ainda há cursor e não demos a volta, recomeça
       // do início até o cursor (cada linha lida no máx. 1×/avanço).
@@ -169,44 +259,127 @@ export function materializarSimulacaoNpcNaTx(
       break;
     }
 
+    // Conta todas as linhas materializadas pelo SELECT, inclusive as que
+    // não cabem no orçamento de ações e serão examinadas no próximo avanço.
+    telemetria.candidatosLidos += pagina.length;
+    const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina);
+    const horaAtualMundo = horaMundo(mundoMs);
+
     for (const p of pagina) {
       // Budget cheio ⇒ para ANTES de marcar o candidato como examinado:
       // senão o cursor avançaria sobre uma linha nunca avaliada e ela
       // ficaria permanentemente atrás da fila (furo de cobertura).
       if (acoesRestantes() <= 0) break;
-      telemetria.candidatosLidos++;
       apos = p.id;
       cursorFinal = p.id;
+      let savepoint: string | null = null;
       try {
-        const dados = dadosPersonagem(p.data);
-        if (morteVigente(dados)) continue; // morto: leitura sim, ação não
-        const simBruta = dados.__simulacao;
+        const dadosOriginais = dadosPersonagem(p.data);
+        if (morteVigente(dadosOriginais)) continue;
+        const simBruta = dadosOriginais.__simulacao;
         const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
           ? simBruta as SimulacaoGravada : null;
-        // Idempotência por instante de mundo: já processado neste
-        // mundoMs ⇒ conta como pulado, não reprocessa.
         if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
 
-        const motivo = p.currentPlaceId ? "aguardando_fatia" : "sem_localizacao";
-        const novosDados = {
-          ...dados,
-          __simulacao: {
-            mundoMs,
-            ultimoAvancoEm: agoraIso,
-            motivo,
-            sequencia,
-            acao: "ocioso",
-          },
-        };
-        tx.update(characters)
-          .set({ data: novosDados, updatedAt: new Date() })
-          .where(eq(characters.id, p.id)).run();
-        if (p.currentPlaceId) {
-          telemetria.processados++;
-        } else {
-          telemetria.pulados++;
+        // Savepoint cobre decaimento, consumo do inventário, estado e
+        // trilha. Falha em qualquer etapa desfaz tudo para este NPC.
+        savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
+        tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
+        let dadosBase = dadosOriginais;
+        let acaoNecessidade: TipoNecessidadeNpc | null = null;
+        let necessidadeSemRecurso = false;
+
+        const necessidades = materializarNecessidadesPersonagemNaTx(
+          tx, campaignId,
+          { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
+          mundoMs,
+        );
+        if (necessidades) {
+          dadosBase = necessidades.dados;
+          for (const tipo of ordenarNecessidadesCriticasNpc(necessidades.medidores)) {
+            const itemId = tipo === "sanitario" ? undefined
+              : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
+            if (tipo !== "sanitario" && !itemId) {
+              necessidadeSemRecurso = true;
+              continue;
+            }
+            if (tipo === "sanitario" && !p.currentPlaceId) {
+              necessidadeSemRecurso = true;
+              continue;
+            }
+            try {
+              satisfazerNecessidadeNaTx(
+                tx, campaignId,
+                { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
+                {
+                  tipo,
+                  ...(itemId ? { itemId } : {}),
+                  requestId: "npc:" + p.id + ":" + mundoMs + ":" + tipo,
+                  actorId: null,
+                  origemPrivadaNpc: true,
+                },
+                mundoMs,
+              );
+              const atual = tx.select({ data: characters.data }).from(characters)
+                .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId)))
+                .limit(1).all()[0];
+              dadosBase = dadosPersonagem(atual?.data ?? dadosBase);
+              acaoNecessidade = tipo;
+              break; // no máximo uma ação de consumo por NPC/tick
+            } catch (erro) {
+              if (!(erro instanceof NecessidadeErro)) throw erro;
+              necessidadeSemRecurso = true;
+            }
+          }
         }
+
+        const escolha = acaoNecessidade
+          ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
+          : necessidadeSemRecurso
+            ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
+            : p.currentPlaceId
+              ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPersonagens.has(p.id) })
+              : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+        const mesmaAtividade = sim?.acao === escolha.acao
+          && sim?.motivo === escolha.motivo
+          && sim?.localId === p.currentPlaceId;
+        const desdeMundoMs = mesmaAtividade && typeof sim?.desdeMundoMs === "number"
+          ? sim.desdeMundoMs
+          : mundoMs;
+        const novosDados = {
+          ...dadosBase,
+          __simulacao: { mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
+            sequencia, acao: escolha.acao, localId: p.currentPlaceId, desdeMundoMs },
+        };
+        tx.update(characters).set({ data: novosDados, updatedAt: new Date() })
+          .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
+
+        if (!mesmaAtividade) {
+          tx.insert(auditLogs).values({
+            id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+            action: "npc.atividade",
+            detail: {
+              npcId: p.id, mundoMs, sequencia,
+              anterior: typeof sim?.acao === "string"
+                ? { acao: sim.acao, motivo: sim.motivo ?? null, localId: sim.localId ?? null }
+                : null,
+              nova: { acao: escolha.acao, motivo: escolha.motivo, localId: p.currentPlaceId },
+              desdeMundoMs,
+            },
+            createdAt: new Date(),
+          }).run();
+        }
+        tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+        savepoint = null;
+        if (p.currentPlaceId || acaoNecessidade) telemetria.processados++;
+        else telemetria.pulados++;
       } catch (e) {
+        // Se uma gravação individual falhou, nenhum dos seus efeitos
+        // (estado atual, medidores, inventário ou auditoria) pode ficar parcial.
+        if (savepoint) {
+          tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
+          tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+        }
         telemetria.erros++;
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }

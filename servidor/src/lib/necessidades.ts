@@ -25,8 +25,8 @@
 //  - Efeitos proporcionais por faixa: expostos na projeção
 //    (`faixa`/`efeito`); penalidades de perícia aguardam a regra de
 //    fadiga/desvantagem (contrato deixa "a definir" — não inventado).
-import { and, eq } from "drizzle-orm";
-import { getDb } from "../db/index.js";
+import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import type { getDb } from "../db/index.js";
 import {
   auditLogs, characters, inventoryEntries, placeTypes, sheetVersions, worldPlaces,
 } from "../db/schema.js";
@@ -34,11 +34,10 @@ import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { carregarRegrasSincrono, type RegrasCampanha } from "./regras.js";
 import { categoriaEspecieMorte } from "./mortes.js";
 import type { ConfigSangue } from "./sangue.js";
-import { mundoAgoraNaTx } from "./relogio-mundo.js";
+import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import type { Tx } from "./titularidade.js";
 
-const db = getDb();
 const HORA_MUNDO_MS = 60 * 60 * 1000;
 const LIMITE_PEDIDOS = 100;
 
@@ -70,6 +69,8 @@ export const EFEITO_FAIXA: Record<FaixaNecessidade, string> = {
 };
 
 type PersonagemRow = typeof characters.$inferSelect;
+type PersonagemNecessidade = Pick<PersonagemRow, "id" | "templateVersionId" | "data" | "currentPlaceId">;
+type PersonagemDecaimento = Pick<PersonagemRow, "id" | "data">;
 
 function dadosDe(p: { data: unknown }): Record<string, unknown> {
   return p.data && typeof p.data === "object" && !Array.isArray(p.data)
@@ -111,13 +112,13 @@ function configNecessidades(regras: RegrasCampanha | null) {
   };
 }
 
-function configSangueNaTx(tx: Pick<typeof db, "select">, campaignId: string): ConfigSangue | null {
+function configSangueNaTx(tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string): ConfigSangue | null {
   const regras = carregarRegrasSincrono(tx, campaignId);
   return (regras?.config?.sangue ?? null) as ConfigSangue | null;
 }
 
 function estruturaNaTx(
-  tx: Pick<typeof db, "select">, templateVersionId: string | null | undefined,
+  tx: Pick<ReturnType<typeof getDb>, "select">, templateVersionId: string | null | undefined,
 ): EstruturaFicha | null {
   if (!templateVersionId) return null;
   const [ver] = tx.select({ structure: sheetVersions.structure })
@@ -130,7 +131,7 @@ function estruturaNaTx(
 /** Categoria de espécie do personagem para necessidades:
  *  H/MH/L elegíveis; V excluído; null = não resolvida → inelegível. */
 export function categoriaNecessidadesNaTx(
-  tx: Pick<typeof db, "select">, campaignId: string, p: PersonagemRow,
+  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: Pick<PersonagemNecessidade, "templateVersionId" | "data">,
 ): "H" | "MH" | "L" | "V" | null {
   const estrutura = estruturaNaTx(tx, p.templateVersionId);
   if (!estrutura) return null;
@@ -160,6 +161,46 @@ function algumColapso(med: MedidoresNecessidade): boolean {
   return med.fome >= 91 || med.hidratacao >= 91 || med.sanitario >= 91;
 }
 
+/** Materializa necessidades de um único personagem dentro do tick.
+ *  Evita a varredura global de NEC-F1 para manter o orçamento keyset
+ *  do simulador. A classificação de espécie e o colapso são os mesmos
+ *  do serviço canônico; Vampiro/desconhecida continuam fail-closed. */
+export interface ResultadoNecessidadesPersonagem {
+  categoria: "H" | "MH" | "L";
+  medidores: MedidoresNecessidade;
+  dados: Record<string, unknown>;
+  colapsoEntrou: boolean;
+}
+
+export function materializarNecessidadesPersonagemNaTx(
+  tx: Tx,
+  campaignId: string,
+  p: PersonagemNecessidade,
+  mundo: number,
+  emitirEvento?: (e: Parameters<typeof registrarEventoCivil>[1]) => void,
+): ResultadoNecessidadesPersonagem | null {
+  const regras = carregarRegrasSincrono(tx, campaignId);
+  const cfg = configNecessidades(regras);
+  if (!cfg) return null;
+  const estrutura = estruturaNaTx(tx, p.templateVersionId);
+  if (!estrutura) return null;
+  const sangue = (regras?.config?.sangue ?? null) as ConfigSangue | null;
+  const categoria = categoriaEspecieMorte(estrutura, dadosDe(p), sangue).categoria;
+  if (!elegivelNecessidades(categoria)) return null;
+  const resultado = decairPersonagemNaTx(tx, campaignId, p, mundo, cfg, categoria);
+  if (!resultado) return null;
+  if (resultado.colapsoEntrou) {
+    const evento = {
+      campaignId, characterId: p.id, acao: "personagem.colapso" as const,
+      entidade: "character" as const, entidadeId: p.id, antes: null,
+      depois: { necessidade_colapso: true, medidores: resultado.medidores },
+    };
+    if (emitirEvento) emitirEvento(evento);
+    else registrarEventoCivil(tx, evento);
+  }
+  return { categoria, ...resultado };
+}
+
 export interface NecessidadesProjetadas {
   elegivel: boolean;
   medidores: MedidoresNecessidade | null;
@@ -169,7 +210,7 @@ export interface NecessidadesProjetadas {
 /** Projeção de leitura (GET): aplica o decaimento pendente EM MEMÓRIA
  *  sobre o relógio atual — nunca escreve. Serve para ficha e rotas. */
 export function necessidadesProjetadasNaTx(
-  tx: Pick<typeof db, "select">, campaignId: string, p: PersonagemRow,
+  tx: Pick<ReturnType<typeof getDb>, "select">, campaignId: string, p: PersonagemRow,
 ): NecessidadesProjetadas {
   const categoria = categoriaNecessidadesNaTx(tx, campaignId, p);
   if (!elegivelNecessidades(categoria)) return { elegivel: false, medidores: null, faixas: null };
@@ -196,7 +237,7 @@ export function necessidadesProjetadasNaTx(
  *  Retorna os medidores atualizados (null = inelegível/desabilitado).
  *  Emite `personagem.colapso` UMA vez por entrada em colapso. */
 function decairPersonagemNaTx(
-  tx: Tx, campaignId: string, p: PersonagemRow, mundo: number,
+  tx: Tx, campaignId: string, p: PersonagemDecaimento, mundo: number,
   cfg: { taxa: { fome: number; hidratacao: number; sanitario: number }; pontos: { comer: number; beber: number } },
   categoria: "H" | "MH" | "L",
 ): { medidores: MedidoresNecessidade; dados: Record<string, unknown>; colapsoEntrou: boolean } | null {
@@ -221,10 +262,10 @@ function decairPersonagemNaTx(
 }
 
 /** Hook do relógio de mundo (mesmo ponto de folha/fiscal/produção):
- *  materializa o decaimento de TODOS os personagens elegíveis da
- *  campanha até `mundo` (já avançado pelo caller). Colapso emite
- *  evento civil sanitizado; nunca mata. Idempotente: âncora avança
- *  junto — reexecução no mesmo mundo é no-op. */
+ *  materializa fichas de jogadores até `mundo` (já avançado pelo caller).
+ *  NPCs ficam fora desta varredura e entram apenas na fatia orçamentada
+ *  do simulador, com SAVEPOINT por personagem para rollback de decaimento,
+ *  consumo, estado e auditoria. Colapso emite evento civil; nunca mata. */
 export function materializarNecessidadesNaTx(
   tx: Tx, campaignId: string, mundo: number,
   emitirEvento?: (e: Parameters<typeof registrarEventoCivil>[1]) => void,
@@ -232,10 +273,16 @@ export function materializarNecessidadesNaTx(
   const regras = carregarRegrasSincrono(tx, campaignId);
   const cfg = configNecessidades(regras);
   if (!cfg) return { processados: 0, colapsos: 0 };
+  // Fichas de jogadores continuam no hook global NEC-F1. NPCs são
+  // materializados exclusivamente pela fatia orçamentada N-VIVO-1/2,
+  // dentro do SAVEPOINT individual que também cobre atividade e auditoria.
   const personagens = tx.select({
     id: characters.id, campaignId: characters.campaignId,
     templateVersionId: characters.templateVersionId, data: characters.data,
-  }).from(characters).where(eq(characters.campaignId, campaignId)).all() as unknown as PersonagemRow[];
+  }).from(characters).where(and(
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, false),
+  )).all() as unknown as PersonagemRow[];
   // Cache de estruturas por templateVersion (lotes compartilham).
   const estruturas = new Map<string, EstruturaFicha | null>();
   const estruturaDe = (tvid: string | null) => {
@@ -309,6 +356,43 @@ function classificarItemNecessidade(
   return null;
 }
 
+/** Resolve deterministicamente o primeiro item compatível e disponível
+ *  no inventário canônico. A regra de classificação é a mesma que o
+ *  serviço de satisfação usa; a consulta é por personagem e limitada a
+ *  uma linha, sem varrer inventário alheio ou criar catálogo paralelo. */
+export function primeiroItemCompativelComNecessidadeNaTx(
+  tx: Tx, characterId: string, tipo: "comer" | "beber",
+): string | null {
+  const padroes = tipo === "comer"
+    ? ["%comida%", "%alimento%", "%comest%", "%racao%", "%lanche%", "%refeicao%", "%merenda%"]
+    : ["%bebida%", "%drink%", "%agua%", "%refrigerante%", "%suco%", "%cerveja%", "%vinho%", "%cafe%", "%whisky%", "%gin%", "%vodka%", "%destilado%"];
+  const tipoDeclarado = sql`json_extract(${inventoryEntries.data}, '$.necessidade.tipo')`;
+  const categoriaMatch = or(...padroes.map((p) => sql`lower(coalesce(${inventoryEntries.category}, '')) LIKE ${p}`));
+  const categoriaComestivel = or(
+    ...["%comida%", "%alimento%", "%comest%", "%racao%", "%lanche%", "%refeicao%", "%merenda%"]
+      .map((p) => sql`lower(coalesce(${inventoryEntries.category}, '')) LIKE ${p}`),
+  );
+  // classificarItemNecessidade prioriza COMESTIVEIS sobre BEBIVEIS.
+  // A SQL precisa excluir categorias mistas dessa busca por bebida para
+  // que um primeiro falso positivo não esconda uma bebida válida seguinte.
+  const categoriaPorPrioridade = tipo === "beber"
+    ? and(categoriaMatch!, sql`NOT (${categoriaComestivel!})`)
+    : categoriaMatch!;
+  const compativel = or(
+    sql`${tipoDeclarado} = ${tipo}`,
+    and(sql`(${tipoDeclarado} IS NULL OR ${tipoDeclarado} NOT IN ('comer','beber'))`, categoriaPorPrioridade!),
+  )!;
+  const [item] = tx.select({
+    id: inventoryEntries.id, category: inventoryEntries.category, data: inventoryEntries.data,
+  }).from(inventoryEntries).where(and(
+    eq(inventoryEntries.characterId, characterId),
+    sql`${inventoryEntries.quantity} >= 1`,
+    compativel,
+  )).orderBy(asc(inventoryEntries.id)).limit(1).all();
+  if (!item || classificarItemNecessidade(item, { comer: 0, beber: 0 })?.tipo !== tipo) return null;
+  return item.id;
+}
+
 /** Lugar atual permite ação sanitária: place_type da categoria
  *  'saneamento' (catálogo da campanha) ou slug canônico 'esgoto', OU
  *  data.sanitario=true no world_place (contrato §7). */
@@ -331,6 +415,8 @@ export interface PedidoSatisfazer {
   placeId?: string;
   requestId: string;
   actorId?: string | null;
+  /** Marca durável para ocultar ações autônomas mesmo após excluir o NPC. */
+  origemPrivadaNpc?: boolean;
 }
 
 export interface ResultadoSatisfazer {
@@ -343,7 +429,8 @@ export interface ResultadoSatisfazer {
  *  decai → idempotência → valida → consome/satisfaz → grava →
  *  audit + evento civil sanitizado. */
 export function satisfazerNecessidadeNaTx(
-  tx: Tx, campaignId: string, p: PersonagemRow, pedido: PedidoSatisfazer,
+  tx: Tx, campaignId: string, p: PersonagemNecessidade, pedido: PedidoSatisfazer,
+  mundoOverride?: number,
 ): ResultadoSatisfazer {
   const regras = carregarRegrasSincrono(tx, campaignId);
   const cfg = configNecessidades(regras);
@@ -351,7 +438,9 @@ export function satisfazerNecessidadeNaTx(
   const categoria = categoriaNecessidadesNaTx(tx, campaignId, p);
   if (!elegivelNecessidades(categoria)) throw new NecessidadeErro(422, "personagem_sem_necessidades");
 
-  const mundo = mundoAgoraNaTx(tx, campaignId);
+  const mundo = typeof mundoOverride === "number" && Number.isFinite(mundoOverride)
+    ? mundoOverride
+    : mundoAgoraNaTx(tx, campaignId);
   // Decaimento pendente ANTES de qualquer mutação — satisfazer age
   // sobre o estado real do relógio.
   const decaido = decairPersonagemNaTx(tx, campaignId, p, mundo, cfg, categoria);
@@ -359,11 +448,40 @@ export function satisfazerNecessidadeNaTx(
   let dados = decaido.dados;
   const medidores = { ...decaido.medidores };
 
+  // O decaimento pendente também pode fazer o NPC entrar em colapso antes
+  // da satisfação manual. Registre a transição antes do retorno de replay:
+  // o pedido pode estar duplicado, mas o relógio pode ter cruzado o limiar.
+  if (decaido.colapsoEntrou) {
+    registrarEventoCivil(tx, {
+      campaignId, atorId: pedido.actorId ?? null, characterId: p.id,
+      acao: "personagem.colapso", entidade: "character", entidadeId: p.id,
+      antes: null,
+      depois: { necessidade_colapso: true, medidores: decaido.medidores },
+    });
+  }
+
   // Idempotência por requestId (mapa limitado em data — zero
   // migration; padrão property_requests adaptado ao blob).
   const reqs = (dados.necessidades_requests && typeof dados.necessidades_requests === "object" && !Array.isArray(dados.necessidades_requests)
-    ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, { tipo?: string; medidores?: MedidoresNecessidade; em?: number }>;
-  const anterior = reqs[pedido.requestId];
+    ? { ...(dados.necessidades_requests as Record<string, unknown>) } : {}) as Record<string, {
+      tipo?: string; medidores?: MedidoresNecessidade; em?: number; requestId?: string;
+    }>;
+  // Rotina autônoma e cliente manual têm namespaces distintos. Entradas
+  // novas guardam o requestId original; a leitura da chave crua é permitida
+  // somente para registros legados (anteriores ao namespace), evitando que
+  // requestId "x" colida com outro pedido literal "manual:x".
+  const chavePedido = pedido.origemPrivadaNpc
+    ? `npc:${pedido.requestId}`
+    : `manual:${pedido.requestId}`;
+  const legado = reqs[pedido.requestId];
+  // Compatibilidade com o formato antigo (chave crua), inclusive IDs que
+  // começam com "manual:" ou "npc:". Uma chave namespaced nova só vale
+  // como legado quando seu requestId gravado corresponde exatamente ao
+  // pedido atual; assim "manual:x" nunca sequestra o retry de "x".
+  const anteriorLegado = legado && (
+    typeof legado.requestId !== "string" || legado.requestId === pedido.requestId
+  ) ? legado : undefined;
+  const anterior = reqs[chavePedido] ?? anteriorLegado;
   if (anterior) {
     return {
       replay: true,
@@ -371,6 +489,7 @@ export function satisfazerNecessidadeNaTx(
       consumido: null,
     };
   }
+
 
   const agora = new Date();
   let consumido: ResultadoSatisfazer["consumido"] = null;
@@ -414,8 +533,8 @@ export function satisfazerNecessidadeNaTx(
   // Persiste medidores + pedido (mapa FIFO limitado).
   const chaves = Object.keys(reqs);
   if (chaves.length >= LIMITE_PEDIDOS) delete reqs[chaves[0]];
-  reqs[pedido.requestId] = { tipo: pedido.tipo, medidores, em: mundo };
-  dados = { ...dados, necessidades: medidores, necessidades_requests: reqs };
+  reqs[chavePedido] = { tipo: pedido.tipo, medidores, em: mundo, requestId: pedido.requestId };
+  dados = { ...dados, necessidades: medidores, necessidades_colapso: algumColapso(medidores), necessidades_requests: reqs };
   tx.update(characters).set({ data: dados, updatedAt: agora })
     .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();
 
@@ -426,6 +545,7 @@ export function satisfazerNecessidadeNaTx(
     guildId: null, action: "necessidade.satisfazer",
     detail: {
       characterId: p.id, tipo: pedido.tipo, requestId: pedido.requestId,
+      ...(pedido.origemPrivadaNpc ? { origemPrivadaNpc: true } : {}),
       medidor: pedido.tipo === "sanitario" ? "sanitario" : (pedido.tipo === "comer" ? "fome" : "hidratacao"),
       itemId: consumido?.itemId ?? null, placeId: p.currentPlaceId ?? null,
       medidores,
