@@ -175,6 +175,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
@@ -191,6 +192,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
