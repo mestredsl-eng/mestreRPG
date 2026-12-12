@@ -14,6 +14,10 @@ import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 
 const db = getDb();
 
+// Limite defensivo do gate síncrono no tick dos NPCs. Exceder o limite
+// falha fechado: nunca concedemos acesso com base em uma amostra parcial.
+const LIMITE_ITENS_GATE_INTERNET = 500;
+
 const ESTRUTURA_VAZIA = { versao: 1, secoes: [], pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} } } as EstruturaFicha;
 
 async function estruturaDoPersonagem(p: typeof characters.$inferSelect): Promise<EstruturaFicha> {
@@ -47,9 +51,14 @@ export function gateInternetDoNpcNaTx(
 
   const dados = (p.data ?? {}) as Record<string, unknown>;
   const itens = tx.select({ data: inventoryEntries.data }).from(inventoryEntries)
-    .where(eq(inventoryEntries.characterId, p.id)).all();
+    .where(eq(inventoryEntries.characterId, p.id))
+    .limit(LIMITE_ITENS_GATE_INTERNET + 1).all();
   const equip = tx.select({ data: equipmentEntries.data }).from(equipmentEntries)
-    .where(eq(equipmentEntries.characterId, p.id)).all();
+    .where(eq(equipmentEntries.characterId, p.id))
+    .limit(LIMITE_ITENS_GATE_INTERNET + 1).all();
+  if (itens.length + equip.length > LIMITE_ITENS_GATE_INTERNET) {
+    return { elegivel: false, motivos: ["inventario_acima_do_limite"] };
+  }
   const todos = [...itens, ...equip];
   const templateIds = [...new Set(
     todos.map((i) => chaveItemDe(i.data).templateId).filter((x): x is string => !!x),
@@ -69,8 +78,13 @@ export function gateInternetDoNpcNaTx(
 export async function gateInternetDoPersonagem(p: typeof characters.$inferSelect) {
   const [estrutura, regras] = await Promise.all([estruturaDoPersonagem(p), carregarRegras(p.campaignId)]);
   const dados = (p.data ?? {}) as Record<string, unknown>;
-  const itens = await db.select({ data: inventoryEntries.data }).from(inventoryEntries).where(eq(inventoryEntries.characterId, p.id));
-  const equip = await db.select({ data: equipmentEntries.data }).from(equipmentEntries).where(eq(equipmentEntries.characterId, p.id));
+  const itens = await db.select({ data: inventoryEntries.data }).from(inventoryEntries)
+    .where(eq(inventoryEntries.characterId, p.id)).limit(LIMITE_ITENS_GATE_INTERNET + 1);
+  const equip = await db.select({ data: equipmentEntries.data }).from(equipmentEntries)
+    .where(eq(equipmentEntries.characterId, p.id)).limit(LIMITE_ITENS_GATE_INTERNET + 1);
+  if (itens.length + equip.length > LIMITE_ITENS_GATE_INTERNET) {
+    return { elegivel: false, motivos: ["inventario_acima_do_limite"] };
+  }
   const todos = [...itens, ...equip];
   // coleta templateIds referenciados e resolve a chave canônica de cada um
   const templateIds = [...new Set(todos.map((i) => chaveItemDe(i.data).templateId).filter((x): x is string => !!x))];
