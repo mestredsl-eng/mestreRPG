@@ -1397,10 +1397,25 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
       ? tr.data as Record<string, unknown> : {};
     const snapshot = dados.caminhoFisico;
     if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return tr;
-    const visaoMestre = (snapshot as { visaoMestre?: unknown }).visaoMestre === true;
-    const caminhoValido = !!tr.fromPlaceId && caminhoAprovadoValidoNaTx(
+    const identidade = snapshot as {
+      visaoMestre?: unknown;
+      solicitanteUserId?: unknown;
+      solicitanteMembershipId?: unknown;
+      placeIds?: unknown;
+      routeIds?: unknown;
+    };
+    const visaoMestre = identidade.visaoMestre === true;
+    const membershipIdsMapa = [
+      identidade.solicitanteUserId,
+      identidade.solicitanteMembershipId,
+    ].filter((id): id is string => typeof id === "string");
+    // A restauração deve aplicar exatamente a ACL do solicitante original.
+    // Sem os dois IDs em viagem de jogador, falha fechado; não trate o mapa
+    // selecionado como público só porque a revalidação ocorreu sem sessão.
+    const identidadeValida = visaoMestre || membershipIdsMapa.length === 2;
+    const caminhoValido = identidadeValida && !!tr.fromPlaceId && caminhoAprovadoValidoNaTx(
       tx, campaignId, tr.fromPlaceId, tr.toPlaceId,
-      snapshot as { placeIds?: unknown; routeIds?: unknown }, visaoMestre,
+      identidade, visaoMestre, membershipIdsMapa,
     );
     if (caminhoValido) return tr;
     const motivo = "Trajeto físico interrompido porque as conexões mudaram durante a restauração";
