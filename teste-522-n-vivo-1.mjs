@@ -18,6 +18,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { faixaDeNecessidade } from "./servidor/dist/lib/necessidades.js";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -192,6 +193,10 @@ try {
   t("I-4 leitura << população (prova anti-O(N))", (simVol?.candidatosLidos ?? 999) < totalElegiveis / 2, `lidos=${simVol?.candidatosLidos} vs ${totalElegiveis}`);
 
   sec("J — NEC-F1: consumo autônomo, espécie e sono local");
+  t("J-0 classificação canônica mantém 75 moderado e inclui 75.5/76 como críticos",
+    faixaDeNecessidade(75) === "moderado"
+      && faixaDeNecessidade(75.5) === "critico"
+      && faixaDeNecessidade(76) === "critico");
   const regrasCarregadas = await R("GET", "/regras", { cookie: M });
   t("J-1 ruleset canônico disponível", regrasCarregadas.status === 200, `${regrasCarregadas.status}`);
   const ruleset = q1("select id, config from rule_sets where campaign_id=? and is_active=1", cid);
