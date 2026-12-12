@@ -471,7 +471,43 @@ try {
   );
   assert.ok(poderReutilizadoSemVinculo.some((campo) => campo.id === "x"));
 
-  console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
+  // Um padrão de Poder do template não é uma escolha legada persistida.
+  // Se o banco não contém a chave, um pacote que a envia explicitamente
+  // deve ser rejeitado para Vampiro, mesmo quando o valor coincide com o padrão.
+  const vampiroSemPoderPersistido = await criar("Vampiro sem Poder persistido", {
+    nat: "Vampiro", poder: [],
+  });
+  assert.equal(vampiroSemPoderPersistido.status, 201, JSON.stringify(vampiroSemPoderPersistido.json));
+  const vampiroPadraoId = vampiroSemPoderPersistido.json.personagem.id;
+  const dadosVampiroPadrao = { ...JSON.parse(dbRead("select data from characters where id=?", vampiroPadraoId).data) };
+  delete dadosVampiroPadrao.poder;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosVampiroPadrao), vampiroPadraoId);
+  const estruturaComPadraoPoder = structuredClone(estrutura);
+  const campoPoderComPadrao = estruturaComPadraoPoder.secoes.flatMap((s) => s.campos).find((c) => c.id === "poder");
+  assert.ok(campoPoderComPadrao, "campo Poder precisa existir no template");
+  campoPoderComPadrao.padrao = poder;
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComPadraoPoder), versionId);
+  const pacoteComPadraoPoder = await req(base, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  assert.equal(pacoteComPadraoPoder.status, 200, JSON.stringify(pacoteComPadraoPoder.json).slice(0, 500));
+  const personagemComPoderInjetado = pacoteComPadraoPoder.json.estado.characters.find((p) => p.id === vampiroPadraoId);
+  assert.ok(personagemComPoderInjetado, "Vampiro deve estar no pacote exportado");
+  const dadosPacoteVampiro = typeof personagemComPoderInjetado.data === "string"
+    ? JSON.parse(personagemComPoderInjetado.data) : { ...personagemComPoderInjetado.data };
+  dadosPacoteVampiro.poder = poder;
+  personagemComPoderInjetado.data = dadosPacoteVampiro;
+  const importacaoPoderDoPadrao = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteComPadraoPoder.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  assert.equal(importacaoPoderDoPadrao.status, 422, JSON.stringify(importacaoPoderDoPadrao.json));
+  assert.equal(importacaoPoderDoPadrao.json.codigo, "poder_natureza_incompativel");
+  assert.ok(importacaoPoderDoPadrao.json.personagens.some((p) =>
+    p.personagemId === vampiroPadraoId && p.campos.includes("poder")));
+  const vampiroPadraoAposImportacao = JSON.parse(dbRead("select data from characters where id=?", vampiroPadraoId).data);
+  assert.equal(Object.prototype.hasOwnProperty.call(vampiroPadraoAposImportacao, "poder"), false,
+    "a importação rejeitada não pode materializar o Poder padrão no banco");
+
+  console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência e padrões de ficha verificados.");
 } finally {
   if (servidor) await encerrarServidor(servidor);
   limparDir(dir);
