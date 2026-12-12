@@ -1453,6 +1453,23 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     });
     if (morte.morteNova) {
       novosDados = morte.dados;
+      // A morte retira o NPC das próximas fatias. Materialize a janela
+      // pendente ANTES de tornar a morte definitiva para não perder um
+      // colapso que ocorreu entre o último tick e este dano letal.
+      if (atual.isNpc === true && !morteVigente((atual.data ?? {}) as Record<string, unknown>)) {
+        const necessidades = materializarNecessidadesPersonagemNaTx(
+          tx,
+          p.campaignId,
+          {
+            id: atual.id,
+            templateVersionId: atual.templateVersionId,
+            data: novosDados,
+            currentPlaceId: atual.currentPlaceId,
+          },
+          mundoAgoraNaTx(tx, p.campaignId),
+        );
+        if (necessidades) novosDados = necessidades.dados;
+      }
       registrarNoticiaMorteTx(tx, p.campaignId, p.id, atual.name, morte.morteNova, req.usuario?.id ?? null);
       // Contadores de mortes (v1.1.4): ocorrência canônica + vínculos
       // declarados pelo mestre — mesma tx do epoch e da notícia.
@@ -1768,6 +1785,25 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
         .where(and(eq(moneyTransactions.campaignId, p.campaignId), inArray(moneyTransactions.accountId, contaIds)))
         .limit(1).all().length > 0;
       if (refExterna) return "conta_referenciada";
+    }
+    // Um NPC elegível deixa de existir após esta exclusão. Materialize
+    // seu decaimento até o relógio atual na MESMA tx antes de apagar a ficha:
+    // o evento civil de colapso não pode depender de uma fatia futura.
+    const dadosNpc = (atual.data ?? {}) as Record<string, unknown>;
+    if (atual.isNpc === true
+      && (atual.status === "aprovada" || atual.status === "reaberta")
+      && !morteVigente(dadosNpc)) {
+      materializarNecessidadesPersonagemNaTx(
+        tx,
+        atual.campaignId,
+        {
+          id: atual.id,
+          templateVersionId: atual.templateVersionId,
+          data: dadosNpc,
+          currentPlaceId: atual.currentPlaceId,
+        },
+        mundoAgoraNaTx(tx, atual.campaignId),
+      );
     }
     // Contraparte em movimentações de terceiros: preserva a transação,
     // apenas desfaz o vínculo com o personagem excluído.
