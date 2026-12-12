@@ -110,8 +110,8 @@ const CFG = {
   campoNaturezaId: "nat",
   capacidade: { modo: "valor" },
   naturezas: {
-    "Meta humano": { recuperacao: "descansar", metaHumanoComPoder: true },
-    Vampiro: { recuperacao: "alimentar" },
+    "Meta humano": { categoriaContador: "MH", recuperacao: "descansar", metaHumanoComPoder: true },
+    Vampiro: { categoriaContador: "V", recuperacao: "alimentar" },
   },
   recuperacaoSangue: {
     habilitado: true,
