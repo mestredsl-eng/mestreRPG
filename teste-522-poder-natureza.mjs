@@ -171,13 +171,20 @@ try {
 
   // Compras por XP usam os mesmos gates de espécie da criação/edição:
   // sem catálogos oficiais, Vampiros e Lobisomens não compram Poder nem
-  // Defeito do catálogo compartilhado.
+  // aumentam um Defeito legado do catálogo compartilhado.
   for (const natureza of ["Vampiro", "Lobisomem"]) {
     const fichaSobrenatural = await criar(`${natureza} sem catálogo por XP`, {
       nat: natureza, poder: [], defeito: [],
     });
     assert.equal(fichaSobrenatural.status, 201, JSON.stringify(fichaSobrenatural.json));
     const idSobrenatural = fichaSobrenatural.json.personagem.id;
+    // A aprovação sela os pontos; reabrir mantém o selo e libera o jogador para comprar.
+    for (const status of ["aprovada", "reaberta"]) {
+      const transicao = await req(base, "PATCH", `/characters/${idSobrenatural}`, {
+        cookie: cookieMestre, body: { status },
+      });
+      assert.equal(transicao.status, 200, JSON.stringify(transicao.json));
+    }
     const xpSobrenatural = await req(base, "POST", `/characters/${idSobrenatural}/xp`, {
       cookie: cookieMestre,
       body: { acao: "conceder", quantidade: 10, motivo: "Teste de gate sobrenatural" },
@@ -188,8 +195,12 @@ try {
     });
     assert.equal(compraPoderSobrenatural.status, 400, JSON.stringify(compraPoderSobrenatural.json));
     assert.equal(compraPoderSobrenatural.json.erro, "Poder incompatível com a natureza da ficha");
+    // Defeitos só evoluem por XP a partir de um nível existente.
+    const { data } = dbRead("select data from characters where id=?", idSobrenatural);
+    dbRun("update characters set data=? where id=?",
+      JSON.stringify({ ...JSON.parse(data), defeito: defeitoCompartilhado }), idSobrenatural);
     const compraDefeitoSobrenatural = await req(base, "POST", `/characters/${idSobrenatural}/comprar-ponto`, {
-      cookie, body: { kind: "defeito", key: "sede", nivelAlvo: 1 },
+      cookie, body: { kind: "defeito", key: "sede", nivelAlvo: 2 },
     });
     assert.equal(compraDefeitoSobrenatural.status, 400, JSON.stringify(compraDefeitoSobrenatural.json));
     assert.equal(compraDefeitoSobrenatural.json.erro, "Defeito incompatível com a natureza da ficha");
