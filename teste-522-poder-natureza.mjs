@@ -520,6 +520,54 @@ try {
   assert.ok(checkboxNovoPoder.some((campo) => campo.id === "poderCheckbox"),
     "marcar o checkbox agora deve continuar bloqueado para Humano");
 
+  // Seleção múltipla escalar/array representa a mesma escolha persistida.
+  const estruturaSelecaoMultipla = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+      { id: "poderMulti", label: "Poder múltiplo", tipo: "selecao_multipla", semantico: "poder", opcoes: ["a", "b"] },
+    ] }],
+  };
+  const mesmaSelecaoLegada = poderesIncompativeisComNatureza(
+    estruturaSelecaoMultipla, { nat: "Humano", poderMulti: ["a"] }, configNatureza,
+    { nat: "Humano", poderMulti: "a" },
+  );
+  assert.equal(mesmaSelecaoLegada.length, 0,
+    "escalar legado e array atual com a mesma seleção não criam novo Poder");
+  const selecaoComAcrescimo = poderesIncompativeisComNatureza(
+    estruturaSelecaoMultipla, { nat: "Humano", poderMulti: ["a", "b"] }, configNatureza,
+    { nat: "Humano", poderMulti: "a" },
+  );
+  assert.ok(selecaoComAcrescimo.some((campo) => campo.id === "poderMulti"),
+    "uma nova opção na seleção múltipla continua bloqueada para Humano");
+
+  // Campos inteiros repetíveis representam vários níveis. Reduzir 3 para 2
+  // é permitido; elevar 3 para 4 ou acrescentar outra ocorrência é bloqueado.
+  const estruturaInteiroRepetivel = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+      { id: "poderesNumericos", label: "Poderes numéricos", tipo: "inteiro", semantico: "poder", repetivel: true },
+    ] }],
+  };
+  const reducaoNumerica = poderesIncompativeisComNatureza(
+    estruturaInteiroRepetivel, { nat: "Humano", poderesNumericos: [2] }, configNatureza,
+    { nat: "Humano", poderesNumericos: [3] },
+  );
+  assert.equal(reducaoNumerica.length, 0, "reduzir um nível numérico repetível não é concessão");
+  const aumentoNumerico = poderesIncompativeisComNatureza(
+    estruturaInteiroRepetivel, { nat: "Humano", poderesNumericos: [4] }, configNatureza,
+    { nat: "Humano", poderesNumericos: [3] },
+  );
+  assert.ok(aumentoNumerico.some((campo) => campo.id === "poderesNumericos"),
+    "aumentar um nível numérico repetível continua bloqueado");
+  const ocorrenciaNumericaNova = poderesIncompativeisComNatureza(
+    estruturaInteiroRepetivel, { nat: "Humano", poderesNumericos: [3, 1] }, configNatureza,
+    { nat: "Humano", poderesNumericos: [3] },
+  );
+  assert.ok(ocorrenciaNumericaNova.some((campo) => campo.id === "poderesNumericos"),
+    "adicionar outra ocorrência numérica continua bloqueado");
+
   // Sem campoNaturezaId, o mesmo número em um campo reciclado de outra
   // semântica não pode ser tratado como Poder legado.
   const estruturaAtualSemVinculo = {
