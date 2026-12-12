@@ -206,6 +206,14 @@ try {
     assert.equal(compraDefeitoSobrenatural.json.erro, "Defeito incompatível com a natureza da ficha");
     const saldoSobrenatural = await req(base, "GET", `/characters/${idSobrenatural}/progressao`, { cookie });
     assert.equal(saldoSobrenatural.json.xp.saldo, 10, "compras bloqueadas não debitam XP");
+    const defeitoSedeResumo = saldoSobrenatural.json.disponiveis.find((e) => e.kind === "defeito" && e.key === "sede");
+    assert.ok(defeitoSedeResumo, "Defeito Sede deve continuar listado para explicar o bloqueio");
+    assert.equal(defeitoSedeResumo.compravel, false, "resumo não pode oferecer evolução de Defeito incompatível");
+    assert.equal(defeitoSedeResumo.motivo, "Defeito incompatível com a natureza da ficha");
+    const poderTesteResumo = saldoSobrenatural.json.disponiveis.find((e) => e.kind === "poder" && e.key === "teste");
+    assert.ok(poderTesteResumo, "Poder deve continuar listado para explicar o bloqueio");
+    assert.equal(poderTesteResumo.compravel, false, "resumo não pode oferecer Poder incompatível");
+    assert.equal(poderTesteResumo.motivo, "Poder incompatível com a natureza da ficha");
   }
 
   // Simula uma ficha legada: Poder compartilhado já persistido em Vampiro.
