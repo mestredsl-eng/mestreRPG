@@ -81,12 +81,24 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const carregar = useCallback(async () => {
     setErro(null);
     try {
-      const [l, t, terr] = await Promise.all([
-        api.lugares(campaignId, { busca: busca.trim() || undefined, incluirArquivados, limite: 200 }),
+      const [t, terr] = await Promise.all([
         tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
         api.territorios(campaignId),
       ]);
-      setLugares(l.lugares);
+      const todos: LugarCampanha[] = [];
+      let cursor: string | undefined;
+      do {
+        const pagina = await api.lugares(campaignId, {
+          busca: busca.trim() || undefined, incluirArquivados, limite: 200, cursor,
+        });
+        todos.push(...pagina.lugares);
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && proximo === cursor) {
+          throw new Error("Paginação de lugares não avançou o cursor.");
+        }
+        cursor = proximo;
+      } while (cursor);
+      setLugares(todos);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
     } catch (e) {
@@ -128,6 +140,15 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      // Se o formulário geral já estava aberto, sincronize a versão-base e
+      // as coordenadas exibidas para um salvar posterior não ressuscitar
+      // valores anteriores do mapa.
+      setForm((atual) => atual?.alvo?.id === id ? {
+        ...atual,
+        alvo: lugar,
+        posX: String(x),
+        posY: String(y),
+      } : atual);
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
@@ -144,6 +165,12 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setForm((atual) => atual?.alvo?.id === id ? {
+        ...atual,
+        alvo: lugar,
+        posX: "",
+        posY: "",
+      } : atual);
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
@@ -519,8 +546,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Use valores normalizados de 0 a 1. A posição é usada para estimar distâncias do Uber. Deixe os dois campos vazios se o local ainda não tiver posição.</p>
               <div className="grade-2">
-                <label>Coordenada X<input type="number" step="0.001" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
-                <label>Coordenada Y<input type="number" step="0.001" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
+                <label>Coordenada X<input type="number" step="any" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
+                <label>Coordenada Y<input type="number" step="any" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
               </div>
             </fieldset>
             {erroForm && <p className="erro" role="alert">{erroForm}</p>}
