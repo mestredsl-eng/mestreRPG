@@ -132,6 +132,27 @@ function mesmoValorCampo(a: unknown, b: unknown): boolean {
   return String(na) === String(nb);
 }
 
+function preservarAusenciaExplicitaNatureza(
+  estrutura: EstruturaFicha,
+  dadosValidados: Record<string, unknown>,
+  dadosBrutos: Record<string, unknown>,
+  campoNaturezaId?: string,
+): Record<string, unknown> {
+  const dados = { ...dadosValidados };
+  const camposProtegidos = new Set([
+    ...todosCampos(estrutura)
+      .filter((campo) => campoEhPoder(campo) || campoEhDefeito(campo))
+      .map((campo) => campo.id),
+    ...(typeof campoNaturezaId === "string" ? [campoNaturezaId] : []),
+  ]);
+  for (const campoId of camposProtegidos) {
+    if (!Object.prototype.hasOwnProperty.call(dadosBrutos, campoId)) continue;
+    const valor = dadosBrutos[campoId];
+    if (valor === null || valor === "") dados[campoId] = valor;
+  }
+  return dados;
+}
+
 function errosPoderesNatureza(
   estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
 ) {
@@ -661,20 +682,26 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   // preencher — regras dependentes do preenchimento final só são
   // exigidas na transição para aprovada (PATCH), nunca no INSERT.
   const regras = await carregarRegras(req.params.campaignId);
+  const dadosValidados = preservarAusenciaExplicitaNatureza(
+    carregada.estrutura,
+    validacao.dados,
+    body.data.data ?? {},
+    regras.config.sangue?.campoNaturezaId,
+  );
   const campoNatureza = todosCampos(carregada.estrutura).find((campo) => campo.id === regras.config.sangue?.campoNaturezaId);
   if (campoNatureza && !campoEditavelPor(campoNatureza, undefined, ehMestreCriacao, "rascunho")
     && campoNatureza.id in (body.data.data ?? {})
-    && !mesmoValorCampo(validacao.dados[campoNatureza.id], campoNatureza.padrao)) {
+    && !mesmoValorCampo(dadosValidados[campoNatureza.id], campoNatureza.padrao)) {
     res.status(400).json({ erro: `Sem permissão para alterar o campo "${campoNatureza.label}"` });
     return;
   }
-  const errosNatureza = errosPoderesNatureza(carregada.estrutura, validacao.dados, regras);
+  const errosNatureza = errosPoderesNatureza(carregada.estrutura, dadosValidados, regras);
   if (errosNatureza.length) {
     res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: errosNatureza } });
     return;
   }
   if (!isNpc) {
-    const validacaoRegras = validarRegras(carregada.estrutura, validacao.dados, regras);
+    const validacaoRegras = validarRegras(carregada.estrutura, dadosValidados, regras);
     if (!validacaoRegras.ok) {
       res.status(400).json({ erro: "Ficha viola as regras da campanha", detalhes: { erros: validacaoRegras.erros } });
       return;
@@ -682,7 +709,7 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
   }
 
   // HP começa cheio na criação quando a campanha habilita Pontos de Vida.
-  let dadosCriacao = { ...validacao.dados } as Record<string, unknown>;
+  let dadosCriacao = { ...dadosValidados } as Record<string, unknown>;
   const hpMax = hpMaximo(regras.config.hp, carregada.estrutura, dadosCriacao);
   let morteCriacao: { em: string; causa?: string | null } | null = null;
   if (hpMax !== null) {
