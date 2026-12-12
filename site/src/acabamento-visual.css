@@ -290,6 +290,13 @@ textarea:focus {
   }
 }
 
+@media (max-width: 390px) {
+  /* Mantém a última aba inteira na faixa entre os controles de rolagem. */
+  .topo .topo-nav-campanha button {
+    padding-inline: .4rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   button,
   a,
