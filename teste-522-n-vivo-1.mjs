@@ -498,6 +498,26 @@ try {
       && dadosDepoisArquivarNpc.necessidades_colapso === true
       && eventosColapsoArquivar === 1,
     JSON.stringify({ status: arquivamentoNpcPendente.status, needs: dadosDepoisArquivarNpc.necessidades, colapso: dadosDepoisArquivarNpc.necessidades_colapso, eventosColapsoArquivar }));
+  // Exclusão física também precisa fechar a janela de necessidades antes
+  // de remover a âncora do NPC. O evento civil é histórico e sobrevive à ficha.
+  const npcExcluirPendente = novoChar("NPC excluído antes da próxima fatia", {
+    place: placeA,
+    dataExtra: {
+      ...dadosHumano({ fome: 90, hidratacao: 0, sanitario: 0 }),
+      necessidades_mundo_ultimo: mundoAntesArquivar,
+      necessidades_colapso: false,
+    },
+  });
+  const exclusaoNpcPendente = await req(BASE, "DELETE", `/characters/${npcExcluirPendente}`, { cookie: M });
+  const eventosColapsoExclusao = q1(
+    "select count(*) n from civil_registry_events where campaign_id=? and character_id=? and acao='personagem.colapso'",
+    cid, npcExcluirPendente,
+  )?.n ?? 0;
+  const fichaExcluida = q1("select id from characters where id=?", npcExcluirPendente);
+  t("J-18 exclusão física materializa colapso e preserva evento civil",
+    exclusaoNpcPendente.status === 200 && !fichaExcluida && eventosColapsoExclusao === 1,
+    JSON.stringify({ status: exclusaoNpcPendente.status, fichaExcluida: !!fichaExcluida, eventosColapsoExclusao }));
+
   config.necessidades.taxaPorHoraMundo = { fome: 0, hidratacao: 0, sanitario: 0 };
   exec("update rule_sets set config=?,updated_at=? where id=?", JSON.stringify(config), Date.now(), ruleset.id);
   exec("update campaigns set settings=? where id=?", JSON.stringify(settingsAntesArquivar), cid);
