@@ -460,6 +460,10 @@ export async function liberarBarreiraRestauracao(campaignId: string, restoreId: 
     const atual = barreiras.get(campaignId);
     if (!atual || atual.restoreId !== restoreId) return false;
     barreiras.delete(campaignId);
+    // A emissão pertence à finalização compartilhada, não à rota HTTP:
+    // também precisa ocorrer quando a próxima requisição apenas retoma uma
+    // restauração já commitada cuja primeira liberação falhou.
+    if (modo === "sucesso") emitirCampanha(campaignId, "campanha:restaurada", { campaignId });
     return true;
   } catch (e) {
     b.pendente = modo; // fail-closed: barreira permanece, recuperação retomável
