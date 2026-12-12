@@ -34,7 +34,7 @@ import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import {
-  criarMarcadorSchema, editarMarcadorSchema, listarMarcadoresMestreNaTx,
+  criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
   paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
 } from "../lib/map-markers.js";
 
@@ -308,10 +308,11 @@ campanhasRouter.post("/:campaignId/mapa/marcadores", requirePapel("mestre"), (re
 });
 
 campanhasRouter.patch("/:campaignId/mapa/marcadores/:marcadorId", requirePapel("mestre"), (req, res) => {
-  const body = editarMarcadorSchema.safeParse(req.body);
+  const body = editarMarcadorComVersaoSchema.safeParse(req.body);
   if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
+  const { expectedUpdatedAt, ...dados } = body.data;
   const resposta = db.transaction((tx) => salvarMarcadorNaTx(
-    tx, req.params.campaignId, req.usuario!.id, body.data, req.params.marcadorId,
+    tx, req.params.campaignId, req.usuario!.id, dados, req.params.marcadorId, expectedUpdatedAt,
   ));
   if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
   agendarAutosave(req.params.campaignId);
