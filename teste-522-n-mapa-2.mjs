@@ -59,8 +59,8 @@ try {
     validarMarcadoresPacote([marcadorValido], campId, refsValidas));
   t("importação rejeita pista com lugar ausente da coleção worldPlaces",
     !validarMarcadoresPacote([{ ...marcadorValido, placeId: "lugar-ausente" }], campId, refsValidas));
-  t("importação rejeita destinatário ausente da coleção characters",
-    !validarMarcadoresPacote([{ ...marcadorValido, descobertoPor: ["personagem-ausente"] }], campId, refsValidas));
+  t("importação aceita descobridor órfão para reconciliar sem perder a pista",
+    validarMarcadoresPacote([{ ...marcadorValido, descobertoPor: ["personagem-ausente"] }], campId, refsValidas));
 
   const R = (cookie, qs) => req(BASE, "GET", `/campaigns/${campId}/mapa${qs}`, { cookie });
   sec("A. gates de acesso");
