@@ -329,6 +329,7 @@ try {
   const cenaE2Obsoleta = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
     rodadaEsperada: rodadaE2,
+    cicloIniciativaId: estadoE2.json.encontro.data.cicloIniciativaId,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena obsoleta" },
     requestId: "scene-e2-stale",
   } });
@@ -339,6 +340,7 @@ try {
   const cenaE2 = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
     rodadaEsperada: rodadaE2Atual,
+    cicloIniciativaId: estadoE2Atualizado.json.encontro.data.cicloIniciativaId,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena livre declarada pelo Mestre" },
     requestId: "scene-e2-1",
   } });
@@ -401,23 +403,22 @@ try {
   } });
   t("C4-5a JSON legado forjado não autoriza ataque sem auditoria do Mestre",
     ataqueComCenaForjada.status === 409 && ataqueComCenaForjada.json?.erro === "cena_nao_declarada");
-  const declaracaoJogadorC4 = await R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
+  const cicloAnterior = estadoCenaJogadorC4.json.encontro.data.cicloIniciativaId;
+  const declararCenaJogadorC4 = (alteracoes = {}) => R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
     atacanteAtorId: jogadores.j1.membershipId,
     alvoAtorId: `npc:${alvoHumC4}`,
     rodadaEsperada: rodadaCenaJogadorC4,
+    cicloIniciativaId: cicloAnterior,
     cena: declaracao,
     requestId: "c4-cena-jogador-1",
+    ...alteracoes,
   } });
-  t("C4-5a Mestre declara cena do ataque do jogador", declaracaoJogadorC4.status === 201);
-  const replayCenaJogadorC4 = await R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
-    atacanteAtorId: jogadores.j1.membershipId,
-    alvoAtorId: `npc:${alvoHumC4}`,
-    rodadaEsperada: rodadaCenaJogadorC4,
-    cena: declaracao,
-    requestId: "c4-cena-jogador-1",
-  } });
-  t("C4-5b replay da declaração mantém idempotência", replayCenaJogadorC4.status === 200
-    && replayCenaJogadorC4.json?.replay === true);
+  const semCiclo = await declararCenaJogadorC4({ cicloIniciativaId: undefined });
+  t("C4-5 declaração exige o ciclo observado pelo Mestre", semCiclo.status === 400);
+  const respostasCena = await Promise.all([declararCenaJogadorC4(), declararCenaJogadorC4()]);
+  t("C4-5b declarações concorrentes geram uma decisão e um replay",
+    respostasCena.some((resposta) => resposta.status === 201 && resposta.json?.replay === false)
+      && respostasCena.some((resposta) => resposta.status === 200 && resposta.json?.replay === true));
   const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
     alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
   } });
@@ -429,6 +430,33 @@ try {
       && !JSON.stringify(ataqueJogadorC4.json?.resolucao).includes("Motivo privado da cena")
       && ataqueJogadorC4.json?.resolucao?.resultado?.motivo === "ataque_bloqueado"
       && movimentoJogadorC4.status === 200 && !("data" in movimentoJogadorC4.json.encontro));
+
+  const pedidoAtrasado = { requestId: "c4-cena-atrasada", cicloIniciativaId: cicloAnterior };
+  const rerolarC4 = () => R("POST", `/encontros/${encC4.id}/iniciativa`, {
+    cookie: M, body: { requestId: "c4-rerolar-1" },
+  });
+  const rerolagemC4 = await rerolarC4();
+  const cicloNovo = rerolagemC4.json.encontro.data.cicloIniciativaId;
+  const replayIniciativa = await rerolarC4();
+  t("C4-5c iniciativa renova o ciclo uma única vez",
+    cicloAnterior === encC4.data.cicloIniciativaId && cicloNovo !== cicloAnterior
+      && replayIniciativa.json?.replay === true && replayIniciativa.json.encontro.data.cicloIniciativaId === cicloNovo);
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const replayAposRerolagem = await declararCenaJogadorC4();
+  const atrasada = await declararCenaJogadorC4(pedidoAtrasado);
+  t("C4-5d requestId inédito do ciclo anterior é rejeitado na mesma rodada 1",
+    rodadaCenaJogadorC4 === 1 && rerolagemC4.json.encontro.rodada === 1
+      && atrasada.status === 409 && atrasada.json?.erro === "ciclo_iniciativa_alterado");
+  const ataqueAposRerolagem = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-apos-rerolagem",
+  } });
+  t("C4-5e replay e pedido atrasado não reativam a cena após rerolagem",
+    rerolagemC4.status === 200 && rerolagemC4.json?.encontro?.rodada === rodadaCenaJogadorC4
+      && replayAposRerolagem.status === 200 && replayAposRerolagem.json?.replay === true
+      && ataqueAposRerolagem.status === 409 && ataqueAposRerolagem.json?.erro === "cena_nao_declarada");
+  const atualizada = await declararCenaJogadorC4({ ...pedidoAtrasado, cicloIniciativaId: cicloNovo });
+  t("C4-5f pedido rejeitado não reserva requestId e aceita o ciclo atual",
+    atualizada.status === 201 && atualizada.json?.replay === false);
 
   const atacanteC4 = novoChar("Atacante C4", { for: 5 });
   const encC4Cobertura = await criaEncontro([
@@ -461,6 +489,7 @@ try {
     atacanteAtorId: `npc:${atacanteSnapshot}`,
     alvoAtorId: `npc:${alvoSnapshot}`,
     rodadaEsperada: rodadaSnapshot,
+    cicloIniciativaId: estadoSnapshot.json.encontro.data.cicloIniciativaId,
     cena: cenaBloqueadaSnapshot,
     requestId: "c4-snapshot-bloqueada",
   } });
@@ -470,6 +499,7 @@ try {
     atacanteAtorId: `npc:${atacanteSnapshot}`,
     alvoAtorId: `npc:${alvoSnapshot}`,
     rodadaEsperada: rodadaSnapshot,
+    cicloIniciativaId: estadoSnapshot.json.encontro.data.cicloIniciativaId,
     cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Alteração posterior" },
     requestId: "c4-snapshot-livre-posterior",
   } });

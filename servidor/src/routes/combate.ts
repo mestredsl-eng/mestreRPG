@@ -89,6 +89,7 @@ const declararCenaSchema = z.object({
   atacanteAtorId: z.string().trim().min(1).max(300),
   alvoAtorId: z.string().trim().min(1).max(300),
   rodadaEsperada: z.number().int().min(1),
+  cicloIniciativaId: z.string().uuid(),
   cena: cenaAtaqueSchema,
   requestId: requestIdCampo,
 }).strict();
@@ -376,10 +377,17 @@ function depoisEncontro(e: CombatEncounterRow) {
   };
 }
 
+function cicloIniciativaId(encontro: CombatEncounterRow): string {
+  const ciclo = (encontro.data as Record<string, unknown>)?.cicloIniciativaId;
+  return typeof ciclo === "string" ? ciclo : encontro.id;
+}
+
 /** Projeção de leitura: `data` é espaço do mestre (declarações de
  *  cobertura/LoS e notas internas) — jogador nunca recebe. */
 function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
-  if (ehMestre) return e;
+  if (ehMestre) return {
+    ...e, data: { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) },
+  };
   const { data: _omit, ...resto } = e;
   return resto;
 }
@@ -451,7 +459,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
-        createdBy: req.usuario!.id, data,
+        createdBy: req.usuario!.id, data: { ...data, cicloIniciativaId: crypto.randomUUID() },
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
@@ -504,6 +512,7 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
         ...(e.data as Record<string, unknown>),
         __iniciativaRequestId: d.requestId ?? null,
         __iniciativaHash: hash,
+        cicloIniciativaId: crypto.randomUUID(),
       });
       const [row] = tx.update(combatEncounters).set({
         iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
@@ -665,11 +674,13 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
           return { encontro: e, replay: true };
         }
       }
+      if (d.cicloIniciativaId !== cicloIniciativaId(e)) fail(409, "ciclo_iniciativa_alterado");
       if (d.rodadaEsperada !== e.rodada) fail(409, "rodada_alterada");
       const agora = new Date();
       const declaracaoId = crypto.randomUUID();
       const declaracao = {
         declaracaoId,
+        cicloIniciativaId: d.cicloIniciativaId,
         ...d.cena,
         atacanteAtorId: d.atacanteAtorId,
         alvoAtorId: d.alvoAtorId,
@@ -696,13 +707,13 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
           })
         : pedidosAnteriores;
       const [row] = tx.update(combatEncounters).set({
-        data: { ...dados, cenasC4, cenasC4Ativas, cenasC4Requests },
+        data: { ...dados, cicloIniciativaId: d.cicloIniciativaId, cenasC4, cenasC4Ativas, cenasC4Requests },
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.cena_declarada", {
         encontroId: e.id, rodada: e.rodada,
         atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
-        requestId: d.requestId ?? null, hash, declaracaoId,
+        requestId: d.requestId ?? null, hash, declaracaoId, cicloIniciativaId: d.cicloIniciativaId,
         cena: d.cena,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
