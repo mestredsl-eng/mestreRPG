@@ -132,7 +132,7 @@ export function defeitosIncompativeisComNatureza(
   dados: Record<string, unknown>,
   config?: ConfigSangue | null,
   antes?: Record<string, unknown>,
-  antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
+  antesContexto?: { estrutura?: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposDefeito = todosCampos(estrutura).filter(campoEhDefeito);
   if (camposDefeito.length === 0 || config?.habilitado !== true) return [];
