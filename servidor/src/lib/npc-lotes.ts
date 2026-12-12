@@ -30,6 +30,7 @@ import {
 } from "../db/schema.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "./ficha.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "./ficha-poder-natureza.js";
 import { carregarRegrasSincrono, impressaoDigitalRegras, type ElementoRegra, type RegrasCampanha } from "./regras.js";
 import { dadosCelularCanonicoNpc, gerarFichaNpc, pacoteDigitalNpcIndices } from "./npc-ficha.js";
 import { perfilConhecido, type PerfilNpc } from "./npc-perfis.js";
@@ -150,7 +151,16 @@ function gerarFichaNpcComRetry(
   for (let tent = 0; tent < FICHA_TENTATIVAS; tent++) {
     const rng = tent === 0 ? rngDe(seed, indice) : rngDe(`${seed}:f${tent}`, indice);
     const dados = gerarFichaNpc(estrutura, regras, rng, seloAutor, perfil, ctx);
-    if (dados) return dados;
+    if (!dados) continue;
+    // A fábrica em lote precisa aplicar os mesmos gates de criação direta.
+    // Sem catálogo oficial V/L, nunca aprove um Defeito compartilhado nem
+    // um Poder fora do catálogo MH; falhe/retry em vez de gravar a ficha.
+    const configSangue = regras?.config.sangue;
+    if (configSangue?.habilitado === true) {
+      if (poderesIncompativeisComNatureza(estrutura, dados, configSangue).length
+        || defeitosIncompativeisComNatureza(estrutura, dados, configSangue).length) continue;
+    }
+    return dados;
   }
   return null;
 }

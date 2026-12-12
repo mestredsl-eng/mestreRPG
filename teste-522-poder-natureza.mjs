@@ -226,6 +226,41 @@ try {
     ? JSON.parse(metaAposPoderInvalido.data) : metaAposPoderInvalido.data;
   assert.notEqual(metaAposPoderInvalidoData.poderEscalar, 6, "pacote inválido não pode gravar Poder fora do limite");
 
+  // Um template novo não pode herdar a exceção de legado apenas porque
+  // reutilizou o ID de um campo comum da ficha anterior.
+  const { poderesIncompativeisComNatureza, defeitosIncompativeisComNatureza } =
+    await import("./servidor/dist/lib/ficha-poder-natureza.js");
+  const estruturaAnteriorComIdComum = {
+    versao: 1,
+    secoes: [{ id: "ficha", titulo: "Ficha", campos: [
+      { id: "nat", label: "Natureza", tipo: "selecao_unica", opcoes: ["Humano", "Meta humano", "Vampiro", "Lobisomem"] },
+      { id: "cap", label: "Capacidade", tipo: "inteiro" },
+      { id: "poder", label: "Anotações", tipo: "texto", semantico: "livre" },
+      { id: "defeito", label: "Observação", tipo: "texto", semantico: "livre" },
+    ] }],
+  };
+  const dadosAntesComIdsReciclados = { nat: "Humano", poder: "texto antigo", defeito: "texto antigo" };
+  const dadosNovosComCatalogo = { nat: "Humano", poder, defeito: defeitoCompartilhado };
+  const configNatureza = {
+    habilitado: true, campoCapacidadeId: "cap", campoNaturezaId: "nat",
+    naturezas: {
+      Humano: { categoriaContador: "H" },
+      "Meta humano": { categoriaContador: "MH", metaHumanoComPoder: true },
+      Vampiro: { categoriaContador: "V" },
+      Lobisomem: { categoriaContador: "L" },
+    },
+  };
+  const poderesReciclados = poderesIncompativeisComNatureza(
+    estrutura, dadosNovosComCatalogo, configNatureza, dadosAntesComIdsReciclados,
+    { estrutura: estruturaAnteriorComIdComum, config: configNatureza },
+  );
+  const defeitosReciclados = defeitosIncompativeisComNatureza(
+    estrutura, dadosNovosComCatalogo, configNatureza, dadosAntesComIdsReciclados,
+    { estrutura: estruturaAnteriorComIdComum, config: configNatureza },
+  );
+  assert.ok(poderesReciclados.some((campo) => campo.id === "poder"));
+  assert.ok(defeitosReciclados.some((campo) => campo.id === "defeito"));
+
   console.log("Poder por natureza: criação, edição, compra XP, importação e fichas legadas verificadas.");
 } finally {
   if (servidor) await encerrarServidor(servidor);

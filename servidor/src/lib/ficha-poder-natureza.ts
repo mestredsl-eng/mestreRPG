@@ -28,6 +28,27 @@ function temEscolhaAtiva(valor: unknown, campo: CampoDef): boolean {
   return valor !== null && valor !== undefined && valor !== false;
 }
 
+function campoAnteriorEhMesmaEscolha(
+  campo: CampoDef,
+  estruturaAnterior: EstruturaFicha | undefined,
+  tipo: "poder" | "defeito",
+): CampoDef | undefined {
+  if (!estruturaAnterior) return undefined;
+  const anterior = todosCampos(estruturaAnterior).find((item) => item.id === campo.id);
+  if (!anterior || anterior.tipo !== campo.tipo) return undefined;
+  const ehCatalogo = tipo === "poder" ? campoEhPoder : campoEhDefeito;
+  if (!ehCatalogo(anterior)) return undefined;
+
+  // O mesmo ID pode ser reciclado entre versões. Só trate a escolha como
+  // legado quando a identidade semântica/regra também for a mesma.
+  const identidade = (item: CampoDef) => {
+    if (item.regra?.kind) return `regra:${item.regra.kind}:${item.regra.key ?? ""}`;
+    if (item.regraKind) return `regraKind:${item.regraKind}`;
+    return `semantico:${item.semantico}`;
+  };
+  return identidade(campo) === identidade(anterior) ? anterior : undefined;
+}
+
 function poderFoiAcrescentado(valor: unknown, anterior: unknown, campo: CampoDef): boolean {
   // Checkbox histórico pode estar persistido como 0/1, enquanto validarFicha
   // devolve boolean. Normalize ambos os lados antes de comparar.
@@ -61,7 +82,7 @@ export function poderesIncompativeisComNatureza(
   dados: Record<string, unknown>,
   config?: ConfigSangue | null,
   antes?: Record<string, unknown>,
-  antesContexto?: { estrutura: EstruturaFicha; config?: ConfigSangue | null },
+  antesContexto?: { estrutura?: EstruturaFicha; config?: ConfigSangue | null },
 ): CampoDef[] {
   const camposPoder = todosCampos(estrutura).filter(campoEhPoder);
   // Fichas/campanhas sem o módulo de natureza continuam usando as regras
@@ -89,14 +110,18 @@ export function poderesIncompativeisComNatureza(
 
   // Em edição/substituição, não permita reclassificar para natureza restrita
   // mantendo um Poder que antes estava legitimamente associado a Meta humano.
-  const naturezaAntes = antes
-    ? resolverNaturezaSangue(antesContexto?.estrutura ?? estrutura, antes, antesContexto ? antesContexto.config : config).natureza
+  const estruturaAnterior = antesContexto ? antesContexto.estrutura : estrutura;
+  const naturezaAntes = antes && estruturaAnterior
+    ? resolverNaturezaSangue(estruturaAnterior, antes, antesContexto ? antesContexto.config : config).natureza
     : null;
   const reclassificacaoRestrita = naturezaAntes?.categoriaContador === "MH"
     && naturezaAntes.metaHumanoComPoder === true;
-  return camposPoder.filter((campo) =>
-    (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
-    || poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+  return camposPoder.filter((campo) => {
+    const campoAnterior = campoAnteriorEhMesmaEscolha(campo, estruturaAnterior, "poder");
+    const valorAnterior = campoAnterior ? antes?.[campo.id] : undefined;
+    return (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
+      || poderFoiAcrescentado(dados[campo.id], valorAnterior, campo);
+  });
 }
 
 /** Enquanto não houver fonte oficial do catálogo de cada espécie, Vampiros
@@ -114,12 +139,16 @@ export function defeitosIncompativeisComNatureza(
   const resolucao = resolverNaturezaSangue(estrutura, dados, config);
   const categoria = resolucao.natureza?.categoriaContador;
   if (categoria === "H" || categoria === "MH") return [];
-  const naturezaAntes = antes
-    ? resolverNaturezaSangue(antesContexto?.estrutura ?? estrutura, antes, antesContexto ? antesContexto.config : config).natureza
+  const estruturaAnterior = antesContexto ? antesContexto.estrutura : estrutura;
+  const naturezaAntes = antes && estruturaAnterior
+    ? resolverNaturezaSangue(estruturaAnterior, antes, antesContexto ? antesContexto.config : config).natureza
     : null;
   const categoriaAntes = naturezaAntes?.categoriaContador;
   const reclassificacaoRestrita = categoriaAntes === "H" || categoriaAntes === "MH";
-  return camposDefeito.filter((campo) =>
-    (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
-    || poderFoiAcrescentado(dados[campo.id], antes?.[campo.id], campo));
+  return camposDefeito.filter((campo) => {
+    const campoAnterior = campoAnteriorEhMesmaEscolha(campo, estruturaAnterior, "defeito");
+    const valorAnterior = campoAnterior ? antes?.[campo.id] : undefined;
+    return (reclassificacaoRestrita && temEscolhaAtiva(dados[campo.id], campo))
+      || poderFoiAcrescentado(dados[campo.id], valorAnterior, campo);
+  });
 }

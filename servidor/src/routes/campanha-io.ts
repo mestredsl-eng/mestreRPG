@@ -159,7 +159,9 @@ function validarPoderesPorNaturezaNoPacote(
       continue;
     }
     const dadosAntes = dadosAntesPorId.get(personagem.id);
-    const contextoAntes = dadosAntes?.estrutura
+    // A presença do contexto diferencia importação sem estrutura anterior
+    // de PATCH comum (que usa a estrutura atual como identidade do campo).
+    const contextoAntes = dadosAntes
       ? { estrutura: dadosAntes.estrutura, config: dadosAntes.configSangue }
       : undefined;
     const camposPoder = poderesIncompativeisComNatureza(
