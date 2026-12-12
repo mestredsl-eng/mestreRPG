@@ -6,9 +6,7 @@ if ($LASTEXITCODE -ne 0 -or -not $base) {
     Write-Host '[ERRO] Nao foi possivel determinar o endereco local. Use Ctrl+C ou o painel administrativo.'
     exit 1
 }
-$uriBase = [uri]$base
-$porta = $uriBase.Port
-$enderecoBase = $uriBase.Host.Trim('[', ']')
+$porta = ([uri]$base).Port
 
 # Segredo local (somente este computador consegue le-lo)
 $segredo = $null
@@ -38,26 +36,10 @@ Write-Host ''
 Write-Host '[AVISO] O servidor nao encerrou no tempo esperado (possiveis conexoes em andamento).'
 Write-Host '         Aguardando mais 5 segundos antes do encerramento forcado...'
 Start-Sleep -Seconds 5
-$ouvintes = @(Get-NetTCPConnection -LocalPort $porta -State Listen)
-# Primeiro procure o endereço exato usado pelo health check. Só recorra ao
-# wildcard da MESMA família quando não houver listener exato; nunca selecione
-# um listener IPv6 ::1 só porque a instalação escolhida usa 127.0.0.1 (ou vice-versa).
-$conn = @($ouvintes | Where-Object { $_.LocalAddress -eq $enderecoBase })
-if (-not $conn) {
-    $wildcards = switch -Exact ($enderecoBase) {
-        '127.0.0.1' { @('0.0.0.0') }
-        '::1' { @('::') }
-        '::ffff:127.0.0.1' { @('::') }
-        default { @() }
-    }
-    if ($wildcards.Count -gt 0) {
-        $conn = @($ouvintes | Where-Object { $wildcards -contains $_.LocalAddress })
-    }
-}
+$conn = Get-NetTCPConnection -LocalPort $porta -State Listen
 if ($conn) {
-    $pids = @($conn | Select-Object -ExpandProperty OwningProcess -Unique)
-    Stop-Process -Id $pids -Force
-    Write-Host '[OK] Processo da instalação selecionada encerrado (modo forcado).'
+    Stop-Process -Id $conn.OwningProcess -Force
+    Write-Host '[OK] Processo encerrado (modo forcado).'
 } else {
-    Write-Host ("[OK] Nenhum processo da instalação selecionada ouvindo em " + $enderecoBase + ":" + $porta + ".")
+    Write-Host "[OK] Nenhum processo ouvindo na porta $porta."
 }

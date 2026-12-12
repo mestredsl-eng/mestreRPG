@@ -1549,11 +1549,13 @@ export function validarRegras(
       porGrupo.set(gk, lista);
     }
     for (const outro of el.definition.exclusivos) {
-      const [okind, okey] = outro.includes(":") ? outro.split(/:(.*)/s) : [el.kind, outro];
-      if (nivelDe(okind, okey) > 0) {
-        const alvo = regras.elementos.get(outro.includes(":") ? outro : CHAVE(el.kind, outro));
+      const chaveAlvo = outro.includes(":") ? outro : CHAVE(el.kind, outro);
+      const selecaoAlvo = nivelPorElemento.get(chaveAlvo);
+      if (selecaoAlvo && selecaoAlvo.level > 0) {
+        const alvo = regras.elementos.get(chaveAlvo);
         erros.push({
           campoId: info.campoId,
+          campoIds: [...new Set([info.campoId, selecaoAlvo.campoId])],
           codigo: "exclusividade",
           mensagem: `"${el.name}" é incompatível com "${alvo?.name ?? outro}"`,
         });
