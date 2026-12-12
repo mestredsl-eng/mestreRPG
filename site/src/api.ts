@@ -801,7 +801,7 @@ export const api = {
   },
   criarMarcadorMapa: (cid: string, dados: MarcadorMapaInput) =>
     requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores`, { method: "POST", body: JSON.stringify(dados) }),
-  atualizarMarcadorMapa: (cid: string, id: string, dados: Partial<MarcadorMapaInput>) =>
+  atualizarMarcadorMapa: (cid: string, id: string, dados: Partial<MarcadorMapaInput> & { expectedUpdatedAt: string }) =>
     requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
 
   // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
