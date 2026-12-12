@@ -237,13 +237,20 @@ function montarFicha(
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : r.erros.filter((e) => {
+    const erros = ehMestre ? r.erros : r.erros.flatMap((e) => {
+      if (e.codigo === "poder_sem_defeito" && e.campoIds) {
+        // O diagnóstico é público quando ao menos um poder visível o exige.
+        // Remova do metadado os campos ocultos para não revelar a existência
+        // nem a identidade de uma escolha privada que também contribuiu.
+        const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
+        return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
+      }
       const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
       // Mensagem agregada é privada se qualquer campo que a compõe estiver
       // oculto; não basta testar apenas o primeiro campo do grupo.
       return camposRelacionados
-        ? camposRelacionados.every((id) => visiveis.has(id))
-        : true;
+        ? (camposRelacionados.every((id) => visiveis.has(id)) ? [e] : [])
+        : [e];
     });
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
