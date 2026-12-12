@@ -10,9 +10,8 @@
 //     permissões de jogador (só na própria vez);
 //  E) dano via caminho canônico — HP reduz, HP0→morte só via
 //     avaliarMorte + ocorrência + notícia.
-// NOTA: o motor D10 é probabilístico (~50/50 por teste) — asserts de
-// "cadeia completa" usam loop de ataques entre rodadas (economia
-// renova a cada rodada) até a condição desejada, limitado a 40.
+// O D10 é probabilístico. A fixture usa dificuldade reduzida e os
+// cenários de cadeia completa renovam a rodada entre tentativas.
 import crypto from "node:crypto";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -45,6 +44,7 @@ try {
     const r = await req(BASE, "PUT", `/campaigns/${cid}/regras/config`, {
       cookie: M,
       body: {
+        dados: { d10SucessoMinimo: 2 },
         hp: { habilitado: true, base: 100, porNivel: 0, edicaoPor: "ambos" },
         conversaoFerimento: { habilitada: false, limiares: [] },
         sangue: {
@@ -54,7 +54,8 @@ try {
         },
       },
     });
-    t("PUT config -> 200", r.status === 200, JSON.stringify(r.json?.detalhes ?? r.json).slice(0, 300));
+    t("PUT config -> 200 com mínimo D10 da fixture", r.status === 200 && r.json?.config?.dados?.d10SucessoMinimo === 2,
+      JSON.stringify(r.json?.detalhes ?? r.json).slice(0, 300));
   }
 
   sec("Template: campos de combate por rótulo");
@@ -93,7 +94,8 @@ try {
     db.close();
     return id;
   };
-  const atirador = novoChar("Atirador", {});
+  // Pools altos estabilizam a cadeia; o atirador ruim ainda testa pool zero.
+  const atirador = novoChar("Atirador", { af: 30, des: 30, hum: 30 });
   const atiradorRuim = novoChar("Atirador Ruim", { af: 0, ab: 0, luta: 0, for: 0, des: 0, hum: 0 });
   const melee = novoChar("Lutador", { af: 0 });
   const alvoHum = novoChar("Alvo Humano", { esq: 0 });
@@ -179,9 +181,10 @@ try {
   };
 
   sec("A — ataque à distância + munição");
+  const alvoTiro = novoChar("Alvo de Tiro", { esq: 0 });
   const encA = await criaEncontro([
     { tipo: "npc", characterId: atirador },
-    { tipo: "npc", characterId: alvoHum },
+    { tipo: "npc", characterId: alvoTiro },
   ], "Tiro à distância");
   t("A-0 encontro criado", !!encA?.id);
   const armaFogo = equipArma(atirador, "Pistola 9mm", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
@@ -190,18 +193,18 @@ try {
 
   await definirVez(encA.id, `npc:${atirador}`);
   let r = await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1",
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1",
   } });
   t("A-2 ataque fogo -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 250)}`);
   t("A-6 ação consumida -> 2º ataque 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
   t("A-7 requestId replay -> 200 replay", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1" } })).json?.replay === true);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1" } })).json?.replay === true);
   t("A-8 requestId divergente -> 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "atk-fogo-1" } })).status === 409);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "desarmado" }, requestId: "atk-fogo-1" } })).status === 409);
 
   // Loop até uma cadeia completa (3 etapas + defesa + dano).
-  const loopA = await atacarLoop(encA.id, 2, `npc:${alvoHum}`,
+  const loopA = await atacarLoop(encA.id, 2, `npc:${alvoTiro}`,
     { __ator: `npc:${atirador}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } },
     (res) => res.sucesso === true && res.testes.length === 3 && !!res.defesa?.teste);
   const resA = loopA.res;
@@ -238,12 +241,6 @@ try {
   t("B-2 ação NÃO consumida (retry permitido)", (await R("GET", `/encontros/${encC.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atirador}`]?.acao !== true);
 
   sec("C — corpo a corpo + imunidade V/L");
-  // Os cenários C2 exercitam cadeia/imunidade, não o equilíbrio de
-  // dificuldade. Dificuldade reduzida + pools altos deixam a cadeia
-  // praticamente estável sem alterar o motor nem os testes de falha
-  // (atiradorRuim permanece com pool zero).
-  r = await R("PUT", "/regras/config", { cookie: M, body: { dados: { d10SucessoMinimo: 2 } } });
-  t("C-config mínimo D10 de fixture -> 200", r.status === 200, JSON.stringify(r.json).slice(0, 200));
   const dadosMelee = q1("select data from characters where id=?", melee);
   exec("update characters set data=? where id=?", JSON.stringify({
     ...JSON.parse(dadosMelee?.data ?? "{}"),
@@ -542,7 +539,7 @@ sec("I — munição explicitamente escolhida + prata canônica C3");
       "Munição", null, JSON.stringify({ descricao: "Munição especial de prata", subcategoria: "Munição", ordem: 12 }),
       Date.now(), Date.now());
   }
-  const atiradorPrata = novoChar("Atirador Prata", { af: 5, des: 5, hum: 5 });
+  const atiradorPrata = novoChar("Atirador Prata", { af: 30, des: 30, hum: 30 });
   const alvoPrata = novoChar("Alvo vampiro prata", { nat: "Vampiro", esq: 0 });
   const armaAtiradorPrata = equipArma(atiradorPrata, "Pistola 9mm", {
     combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" },
@@ -569,24 +566,24 @@ sec("I — munição explicitamente escolhida + prata canônica C3");
 
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano);
+    (res) => res.sucesso === true && res.testes.length === 3 && !!res.dano, M, 40, true);
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
     && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
   t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
     && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
 
-  const hpVampAntesPrata = hpDe(alvoPrata);
+  const hpVampAntesPrata = hpDe(alvoPrata) ?? 100;
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
     (res) => res.sucesso === true && res.testes.length === 3
-      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0);
+      && res.imunidade === false && (res.dano?.final ?? 0) > 0, M, 40, true);
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
     JSON.stringify(loopPrata.res));
   t("I-6 só a pilha prata foi debitada", q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity < 40
     && q1("select quantity from inventory_entries where id=?", muniComum)?.quantity === qtdComumAposComum);
-  t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < 100,
+  t("I-7 HP do Vampiro caiu após prata", (hpDe(alvoPrata) ?? 100) < hpVampAntesPrata,
     `antes=${hpVampAntesPrata} depois=${hpDe(alvoPrata)}`);
 } finally {
   encerrarServidor(proc);
