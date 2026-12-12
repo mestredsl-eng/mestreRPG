@@ -7,6 +7,7 @@ import { campaigns, memberships, invitations, users, guilds, internetPatrocinios
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
+import { agendarAutosave } from "../lib/autosave.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, faseTemporalMundo, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
@@ -302,6 +303,7 @@ campanhasRouter.post("/:campaignId/mapa/marcadores", requirePapel("mestre"), (re
   if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
   const resposta = db.transaction((tx) => salvarMarcadorNaTx(tx, req.params.campaignId, req.usuario!.id, body.data));
   if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  agendarAutosave(req.params.campaignId);
   res.status(201).json(resposta.marcador);
 });
 
@@ -312,6 +314,7 @@ campanhasRouter.patch("/:campaignId/mapa/marcadores/:marcadorId", requirePapel("
     tx, req.params.campaignId, req.usuario!.id, body.data, req.params.marcadorId,
   ));
   if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  agendarAutosave(req.params.campaignId);
   res.json(resposta.marcador);
 });
 
