@@ -302,6 +302,10 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // 4. O mestre vê o botão de abrir o editor cartográfico
   await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
   await page.click('button:has-text("Editor do mapa")');
+  // O teste posiciona um lugar sem mapaFileId; em campanhas compartilhadas
+  // outro teste paralelo pode deixar selecionada uma imagem diferente.
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption("");
   const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
   await expect(pendente).toHaveCount(1);
   await pendente.click();
@@ -331,4 +335,87 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
     const lugar = (Array.isArray(dados) ? dados : dados.lugares ?? []).find((l: any) => l.id === lugarId);
     return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
+});
+
+
+test("editor cartográfico permite criar, editar e arquivar pistas com visibilidade controlada", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const nomeLugar = `Lugar da pista ${sufixo}`;
+  const titulo = `Evidência encontrada ${sufixo}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await expect(page.getByRole("heading", { name: "Pistas, evidências e ocorrências" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Novo marcador" }).click();
+  const formulario = page.locator(".editor-marcador-form");
+  await formulario.getByLabel("Tipo").selectOption("evidencia");
+  await formulario.getByLabel("Título", { exact: true }).fill(titulo);
+  await formulario.getByLabel("Descrição", { exact: true }).fill("Fragmento encontrado junto à entrada.");
+  await formulario.getByLabel("Lugar associado").selectOption(lugarId);
+  await formulario.getByLabel("X", { exact: true }).fill("0.42");
+  await formulario.getByLabel("Y", { exact: true }).fill("0.38");
+  await formulario.getByLabel("Visibilidade").selectOption("publica");
+  await formulario.getByRole("button", { name: "Salvar marcador" }).click();
+
+  const item = page.locator(".editor-marcador-item").filter({ hasText: titulo });
+  await expect(item).toBeVisible();
+  await expect(page.getByRole("button", { name: `Editar Evidência: ${titulo}` })).toBeVisible();
+  const respostaInicial = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  expect(respostaInicial.ok()).toBe(true);
+  const listaInicial = await respostaInicial.json();
+  const marcador = listaInicial.marcadores.find((registro: any) => registro.titulo === titulo);
+  expect(marcador).toMatchObject({
+    tipo: "evidencia", placeId: lugarId, posX: 0.42, posY: 0.38, visibilidade: "publica", arquivado: false,
+  });
+
+  // Use a ação da lista: o botão sobreposto ao mapa pode ficar sob o cabeçalho fixo.
+  const editarMarcador = item.getByRole("button", { name: "Editar" });
+  await editarMarcador.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarMarcador.click();
+  const edicao = page.locator(".editor-marcador-form");
+  await expect(edicao).toBeVisible();
+  const descricao = edicao.getByLabel("Descrição", { exact: true });
+  await expect(descricao).toHaveValue("Fragmento encontrado junto à entrada.");
+  await descricao.fill("Fragmento catalogado e fotografado.");
+  await edicao.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(edicao).toHaveCount(0);
+  const respostaEditada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEditada = await respostaEditada.json();
+  expect(listaEditada.marcadores.find((registro: any) => registro.id === marcador.id)?.descricao)
+    .toBe("Fragmento catalogado e fotografado.");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await item.getByRole("button", { name: "Arquivar" }).click();
+  await expect(item).toHaveCount(0);
+  await page.getByRole("region", { name: "Camadas e marcadores narrativos" })
+    .getByRole("checkbox", { name: "Mostrar arquivados", exact: true }).check();
+  await expect(item).toBeVisible();
+  const respostaArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaArquivada = await respostaArquivada.json();
+  expect(listaArquivada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(true);
+
+  // Editar o conteúdo de um item arquivado deve preservar o estado arquivado.
+  const editarArquivado = item.getByRole("button", { name: "Editar" });
+  await editarArquivado.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarArquivado.click();
+  const edicaoArquivada = page.locator(".editor-marcador-form");
+  await expect(edicaoArquivada).toBeVisible();
+  await edicaoArquivada.getByLabel("Descrição", { exact: true }).fill("Evidência arquivada editada.");
+  await edicaoArquivada.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(edicaoArquivada).toHaveCount(0);
+  const respostaEdicaoArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEdicaoArquivada = await respostaEdicaoArquivada.json();
+  expect(listaEdicaoArquivada.marcadores.find((registro: any) => registro.id === marcador.id))
+    .toMatchObject({ descricao: "Evidência arquivada editada.", arquivado: true });
+
+  await item.getByRole("button", { name: "Restaurar" }).click();
+  await expect(item.getByRole("button", { name: "Arquivar", exact: true })).toBeVisible();
+  const respostaRestaurada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaRestaurada = await respostaRestaurada.json();
+  expect(listaRestaurada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(false);
 });

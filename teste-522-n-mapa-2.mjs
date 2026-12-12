@@ -9,6 +9,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { validarMarcadoresPacote } from "./servidor/dist/lib/map-markers.js";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -44,6 +45,22 @@ try {
   db.prepare("update characters set current_place_id=? where id=?").run(D, p2);
   db.close();
   t("fixture: 2 jogadores em places não-adjacentes", !!p1 && !!p2);
+
+  sec("A0. integridade de marcadores ao importar pacote");
+  const instanteMarcador = new Date(agora).toISOString();
+  const marcadorValido = {
+    id: crypto.randomUUID(), campaignId: campId, tipo: "pista", titulo: "Pista teste",
+    descricao: "", placeId: A, deathOccurrenceId: null, posX: null, posY: null,
+    visibilidade: "descoberta", descobertoPor: [p1], arquivado: false,
+    createdAt: instanteMarcador, updatedAt: instanteMarcador,
+  };
+  const refsValidas = { lugarIds: new Set([A, B, C, D]), personagemIds: new Set([p1, p2]) };
+  t("marcador com lugar e destinatário do pacote é válido",
+    validarMarcadoresPacote([marcadorValido], campId, refsValidas));
+  t("importação rejeita pista com lugar ausente da coleção worldPlaces",
+    !validarMarcadoresPacote([{ ...marcadorValido, placeId: "lugar-ausente" }], campId, refsValidas));
+  t("importação aceita descobridor órfão para reconciliar sem perder a pista",
+    validarMarcadoresPacote([{ ...marcadorValido, descobertoPor: ["personagem-ausente"] }], campId, refsValidas));
 
   const R = (cookie, qs) => req(BASE, "GET", `/campaigns/${campId}/mapa${qs}`, { cookie });
   sec("A. gates de acesso");

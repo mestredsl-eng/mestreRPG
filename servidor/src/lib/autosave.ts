@@ -6,7 +6,10 @@ import { exportarCampanha } from "./estado.js";
 const db = getDb();
 
 /** Janela de debounce: mudanças em sequência geram um único snapshot automático. */
-const DEBOUNCE_MS = 15_000;
+const debounceConfigurado = Number(process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS);
+const DEBOUNCE_MS = Number.isSafeInteger(debounceConfigurado)
+  && debounceConfigurado >= 0 && debounceConfigurado <= 60_000
+  ? debounceConfigurado : 15_000;
 /** Quantos snapshots automáticos manter por campanha (os mais antigos são removidos). */
 const MAX_AUTOMATICOS = 20;
 

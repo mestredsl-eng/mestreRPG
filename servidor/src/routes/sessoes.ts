@@ -280,6 +280,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     .where(and(eq(auditLogs.campaignId, req.params.campaignId)))
     .orderBy(auditLogs.createdAt);
   const alteracoes = auditorias.filter((a) => {
+    if (!ehMestre && a.action.startsWith("mapa.marcador.")) return false;
     const t = new Date(a.createdAt).getTime();
     return t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
   });

@@ -20,13 +20,15 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences,
+  combatEncounters, deathOccurrences, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { comBypassTrilha } from "./trilha.js";
+import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
   montarContextoSaneamento, relatorioSaneamentoVazio, sanearPersonagemImportado,
   type OrigemEstado, type RelatorioSaneamento, type SaneamentoPersonagem, type TotaisSaneamento,
@@ -53,7 +55,17 @@ function reviverDatas(row: Record<string, unknown>, cols: Record<string, { dataT
 function inserir(tx: Tx, tabela: Parameters<typeof tx.insert>[0], rows: readonly unknown[] | undefined) {
   if (!rows?.length) return;
   const cols = getTableColumns(tabela as never) as Record<string, { dataType: string }>;
-  tx.insert(tabela).values((rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols)) as never).run();
+  const normalizados = (rows as Record<string, unknown>[]).map((r) => reviverDatas(r, cols));
+  // SQLite tem limite de parâmetros por instrução. Mantém uma margem abaixo
+  // do limite padrão (32.766) e executa todos os blocos na mesma transação de
+  // restauração, preservando atomicidade e a ordem dos registros.
+  const parametrosPorLinha = Math.max(1, Object.keys(cols).length);
+  const maxParametros = 30_000;
+  const linhasPorLote = Math.max(1, Math.floor(maxParametros / parametrosPorLinha));
+  for (let inicio = 0; inicio < normalizados.length; inicio += linhasPorLote) {
+    const lote = normalizados.slice(inicio, inicio + linhasPorLote);
+    tx.insert(tabela).values(lote as never).run();
+  }
 }
 
 // `data.__arquivamento` é metadado reservado, autoridade exclusiva do
@@ -475,7 +487,9 @@ function restaurarPublicacoesInternet(tx: Tx, campaignId: string, d: DominioInte
   const vazio = !d.publicacoes.length && !d.denuncias.length &&
     !d.fontes.length && !d.pautas.length;
   if (vazio) return;
-  inserir(tx, internetPublicacoes, d.publicacoes);
+  // Retificações têm self-FK: a publicação corrigida precisa existir antes
+  // da correção, inclusive quando o INSERT é dividido em lotes SQLite.
+  inserir(tx, internetPublicacoes, ordenarPublicacoesPorDependencia(d.publicacoes));
   inserir(tx, internetPublicacaoFontes, d.fontes);
   inserir(tx, npcPautas, d.pautas);
   inserir(tx, internetDenuncias, d.denuncias);
@@ -1597,6 +1611,27 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
   inserir(tx, deathOccurrences, mortesOk);
+  const personagensDoPacote = new Set(chars
+    .map((row) => typeof row.id === "string" ? row.id : null)
+    .filter((id): id is string => id !== null));
+  const marcadoresSemDescobridoresOrfaos = reconciliarDescobridoresAusentes(
+    dados.mapMarkers ?? [], personagensDoPacote,
+  );
+  // IDs são PK globais, embora os marcadores pertençam a campanhas isoladas.
+  // Um snapshot antigo pode precisar restaurar um ID que outra campanha já
+  // ocupou; remapeie somente os IDs em conflito dentro da mesma transação.
+  const idsMarcadoresOcupados = new Set<string>();
+  const idsMarcadoresPacote = marcadoresSemDescobridoresOrfaos.map((m) => m.id);
+  for (let inicio = 0; inicio < idsMarcadoresPacote.length; inicio += 900) {
+    const lote = idsMarcadoresPacote.slice(inicio, inicio + 900);
+    const existentes = tx.select({ id: mapMarkers.id }).from(mapMarkers)
+      .where(inArray(mapMarkers.id, lote)).all();
+    for (const existente of existentes) idsMarcadoresOcupados.add(existente.id);
+  }
+  const marcadoresReconciliados = reconciliarIdsMarcadoresEmConflito(
+    marcadoresSemDescobridoresOrfaos, idsMarcadoresOcupados,
+  );
+  inserir(tx, mapMarkers, marcadoresReconciliados);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
@@ -1826,6 +1861,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
     // aqui e recriadas por inserirEstado (não são domínio preservado).
     limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
+    limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
     // commit); linhas capturadas no início da tx são recriadas ao final.

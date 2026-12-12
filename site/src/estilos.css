@@ -2875,3 +2875,45 @@ textarea:focus-visible,
 .editor-posicao-teclado input {
   width: 100%;
 }
+
+
+/* ---- Camadas narrativas do Editor Cartográfico (#555) ---- */
+.editor-marcadores {
+  display: grid;
+  gap: .8rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #3b424d;
+}
+.editor-camadas { flex-wrap: wrap; gap: .8rem 1.2rem; }
+.editor-marcadores-lista { display: grid; gap: .5rem; }
+.editor-marcador-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .65rem .75rem;
+  border: 1px solid #3b424d;
+  border-radius: 8px;
+}
+.editor-marcador-form { margin-top: .75rem; }
+.editor-marcador-form .formulario { max-width: 720px; }
+.marcador-camada-narrativa { z-index: 4; }
+.marcador-camada-botao { cursor: pointer; }
+.marcador-camada-narrativa .marcador-ponto-narrativo {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  color: #111318;
+  font-size: .75rem;
+  font-weight: 800;
+  background: #f5c451;
+  border: 2px solid #14161a;
+}
+.marcador-camada-cadaver .marcador-ponto-narrativo,
+.marcador-camada-ocorrencia .marcador-ponto-narrativo { background: #d98b8b; }
+.marcador-camada-evidencia .marcador-ponto-narrativo { background: #8db9e8; }
+@media (max-width: 640px) {
+  .editor-marcador-item { align-items: flex-start; flex-direction: column; }
+}
