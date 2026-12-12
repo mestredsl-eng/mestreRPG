@@ -8,7 +8,7 @@ import { characters, sheetTemplates, sheetVersions, memberships, users, tests, m
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { necessidadesProjetadasNaTx } from "../lib/necessidades.js";
-import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
+import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -201,7 +201,10 @@ function montarFicha(
         campos[c.id] = Array.isArray(dados[c.id]) ? dados[c.id] : [];
         continue;
       }
-      campos[c.id] = dados[c.id] ?? c.padrao ?? null;
+      const ausenciaExplicita = dados[c.id] === null
+        && Object.prototype.hasOwnProperty.call(dados, c.id)
+        && (campoEhPoder(c) || campoEhDefeito(c));
+      campos[c.id] = ausenciaExplicita ? null : (dados[c.id] ?? c.padrao ?? null);
     }
   }
 
