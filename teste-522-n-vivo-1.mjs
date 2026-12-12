@@ -516,11 +516,12 @@ try {
   t("K-1 Mestre recebe a auditoria do consumo autônomo",
     historicoMestre.status === 200 && consumos(historicoMestre).some((a) => a.detalhe?.characterId === npcBeber));
   const consumosVisiveisJogador = consumos(historicoJogador);
-  t("K-2 jogador recebe os dois consumos manuais sem expor ações autônomas",
+  t("K-2 jogador recebe apenas os quatro consumos manuais, com autores corretos",
     consumoJogador.status === 200 && historicoJogador.status === 200
-      && consumosVisiveisJogador.length === 2
+      && consumosVisiveisJogador.length === 4
       && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.jogadores.j1.id)
       && consumosVisiveisJogador.some((a) => a.autor?.id === cenario.adminId)
+      && consumosVisiveisJogador.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id))
       && !historicoJogador.json.alteracoes.some((a) => a.action === "npc.atividade"));
   // Simula o caso em que o NPC sai do roster ou é removido: a marca de
   // origem precisa manter o evento privado sem depender da tabela characters.
@@ -529,9 +530,10 @@ try {
   const consumosAposRemoverNpc = consumos(historicoAposRemoverNpc);
   t("K-3 consumo autônomo continua oculto após NPC sair do roster",
     historicoAposRemoverNpc.status === 200
-      && consumosAposRemoverNpc.length === 2
+      && consumosAposRemoverNpc.length === 4
       && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.jogadores.j1.id)
-      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.adminId));
+      && consumosAposRemoverNpc.some((a) => a.autor?.id === cenario.adminId)
+      && consumosAposRemoverNpc.every((a) => [cenario.jogadores.j1.id, cenario.adminId].includes(a.autor?.id)));
 
   // A ficha 'atuante' pública não inclui telemetria fisiológica/temporal
   // de NEC-F1; a visão administrativa do Mestre preserva todos os valores.
