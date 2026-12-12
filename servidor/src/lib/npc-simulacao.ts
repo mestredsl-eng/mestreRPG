@@ -182,60 +182,64 @@ export function materializarSimulacaoNpcNaTx(
       apos = p.id;
       cursorFinal = p.id;
       try {
-        const dados = dadosPersonagem(p.data);
-        if (morteVigente(dados)) continue; // morto: leitura sim, ação não
-        const simBruta = dados.__simulacao;
-        const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
-          ? simBruta as SimulacaoGravada : null;
-        // Idempotência por instante de mundo: já processado neste
-        // mundoMs ⇒ conta como pulado, não reprocessa.
-        if (sim?.mundoMs === mundoMs) { telemetria.pulados++; continue; }
+        // Memória e cursor pertencem à mesma unidade lógica. O savepoint
+        // garante que uma falha ao persistir __simulacao também desfaça
+        // qualquer memória de notícia criada durante esta leitura, sem
+        // abortar o avanço do relógio nem confirmar estado parcial do NPC.
+        const resultado = tx.transaction((txNpc) => {
+          const dados = dadosPersonagem(p.data);
+          if (morteVigente(dados)) return "morto" as const; // leitura sim, ação não
+          const simBruta = dados.__simulacao;
+          const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
+            ? simBruta as SimulacaoGravada : null;
+          // Idempotência por instante de mundo: já processado neste
+          // mundoMs ⇒ conta como pulado, não reprocessa.
+          if (sim?.mundoMs === mundoMs) return "pulado" as const;
 
-        const ultimaLeituraAnterior = typeof sim?.ultimaLeituraInternetMundoMs === "number"
-          ? sim.ultimaLeituraInternetMundoMs
-          : null;
-        let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
-        let cursorNoticiasInternet: CursorNoticiasNpc | null =
-          sim?.cursorNoticiasInternet
-          && typeof sim.cursorNoticiasInternet === "object"
-          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).publicadoEmMs === "number"
-          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
-            ? sim.cursorNoticiasInternet as CursorNoticiasNpc
+          const ultimaLeituraAnterior = typeof sim?.ultimaLeituraInternetMundoMs === "number"
+            ? sim.ultimaLeituraInternetMundoMs
             : null;
-        let acao = "ocioso";
-        let motivo = p.currentPlaceId ? "intervalo_internet_ainda_nao_vencido" : "sem_localizacao";
+          let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
+          let cursorNoticiasInternet: CursorNoticiasNpc | null =
+            sim?.cursorNoticiasInternet
+            && typeof sim.cursorNoticiasInternet === "object"
+            && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).publicadoEmMs === "number"
+            && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
+              ? sim.cursorNoticiasInternet as CursorNoticiasNpc
+              : null;
+          let acao = "ocioso";
+          let motivo = p.currentPlaceId ? "intervalo_internet_ainda_nao_vencido" : "sem_localizacao";
 
-        if (p.currentPlaceId && (
-          ultimaLeituraAnterior === null
-          || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
-        )) {
-          const leitura = lerNoticiasPublicasNpcNaTx(tx, campaignId, p.id, new Date(), 2, cursorNoticiasInternet);
-          ultimaLeituraInternetMundoMs = mundoMs;
-          cursorNoticiasInternet = leitura.cursor;
-          motivo = leitura.motivo;
-          if (leitura.lidas > 0) acao = "consultar_internet";
-        }
+          if (p.currentPlaceId && (
+            ultimaLeituraAnterior === null
+            || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
+          )) {
+            const leitura = lerNoticiasPublicasNpcNaTx(txNpc, campaignId, p.id, new Date(), 2, cursorNoticiasInternet);
+            ultimaLeituraInternetMundoMs = mundoMs;
+            cursorNoticiasInternet = leitura.cursor;
+            motivo = leitura.motivo;
+            if (leitura.lidas > 0) acao = "consultar_internet";
+          }
 
-        const novosDados = {
-          ...dados,
-          __simulacao: {
-            mundoMs,
-            ultimoAvancoEm: agoraIso,
-            motivo,
-            sequencia,
-            acao,
-            ultimaLeituraInternetMundoMs,
-            cursorNoticiasInternet,
-          },
-        };
-        tx.update(characters)
-          .set({ data: novosDados, updatedAt: new Date() })
-          .where(eq(characters.id, p.id)).run();
-        if (p.currentPlaceId) {
-          telemetria.processados++;
-        } else {
-          telemetria.pulados++;
-        }
+          const novosDados = {
+            ...dados,
+            __simulacao: {
+              mundoMs,
+              ultimoAvancoEm: agoraIso,
+              motivo,
+              sequencia,
+              acao,
+              ultimaLeituraInternetMundoMs,
+              cursorNoticiasInternet,
+            },
+          };
+          txNpc.update(characters)
+            .set({ data: novosDados, updatedAt: new Date() })
+            .where(eq(characters.id, p.id)).run();
+          return p.currentPlaceId ? "processado" as const : "pulado" as const;
+        });
+        if (resultado === "processado") telemetria.processados++;
+        else if (resultado === "pulado") telemetria.pulados++;
       } catch (e) {
         telemetria.erros++;
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
