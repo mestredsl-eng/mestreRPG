@@ -323,7 +323,9 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
-  const { economia: _economia, resolucoes: _resolucoes, ...data } = d.data ?? {};
+  const {
+    economia: _economia, resolucoes: _resolucoes, cenasC4: _cenasC4, ...data
+  } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
       if (d.requestId) {
@@ -521,7 +523,7 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
 });
 
 // Declaração espacial — somente o Mestre define cobertura/linha de visão.
- // Uma declaração é vinculada a atacante, alvo e rodada; o dado fica no
+// Uma declaração é vinculada a atacante, alvo e rodada; o dado fica no
  // espaço privado do encontro e será consumido pela rota de ataque do jogador.
 combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res) => {
   const campaignId = cid(req);
@@ -561,6 +563,7 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         requestId: d.requestId ?? null,
         hash,
         em: agora.toISOString(),
+        origem: "mestre" as const,
       };
       const cenasC4 = [...anteriores, declaracao].slice(-200);
       const [row] = tx.update(combatEncounters).set({
@@ -631,6 +634,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         x.atacanteAtorId === atorId
         && x.alvoAtorId === d.alvoAtorId
         && x.rodada === e.rodada
+        && x.origem === "mestre"
         && typeof x.atorId === "string");
       if (!ehMestre && !cenaRegistrada) fail(409, "cena_nao_declarada");
       const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena
