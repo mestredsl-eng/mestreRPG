@@ -23,7 +23,7 @@ test("auditoria sinaliza NPC removido entre seleção e leitura de vínculos", a
   });
 });
 
-test("auditoria de vínculos do lote distingue dados válidos de referências entre campanhas", () => {
+test("auditoria de vínculos do lote distingue dados válidos de referências entre campanhas", async () => {
   const pasta = mkdtempSync(join(tmpdir(), "mestre-auditoria-vinculos-"));
   const caminhoBanco = join(pasta, "teste.db");
   try {
