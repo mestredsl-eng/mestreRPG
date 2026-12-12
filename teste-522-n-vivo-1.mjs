@@ -351,6 +351,25 @@ try {
         && !q1("select id from inventory_entries where id=?", itemManualColidente)
         && dadosAposManual.necessidades?.fome === 35,
       JSON.stringify({ status: satisfacaoManual.status, necessidades: dadosAposManual.necessidades }));
+
+    // Prefixos que o armazenamento adiciona não podem colidir com um
+    // requestId manual literal. Ambos os pedidos precisam executar uma vez.
+    const itemRequestCurto = crypto.randomUUID();
+    const itemRequestPrefixado = crypto.randomUUID();
+    itemComida(itemRequestCurto, npcComer, "comida", "Pão request x");
+    itemComida(itemRequestPrefixado, npcComer, "comida", "Pão request manual:x");
+    const pedidoCurto = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemRequestCurto, requestId: "x" },
+    });
+    const pedidoPrefixado = await req(BASE, "POST", `/characters/${npcComer}/necessidades/satisfazer`, {
+      cookie: M, body: { tipo: "comer", itemId: itemRequestPrefixado, requestId: "manual:x" },
+    });
+    t("J-3c requestIds x e manual:x não colidem entre si",
+      pedidoCurto.status === 200 && pedidoCurto.json?.replay === false
+        && pedidoPrefixado.status === 200 && pedidoPrefixado.json?.replay === false
+        && !q1("select id from inventory_entries where id=?", itemRequestCurto)
+        && !q1("select id from inventory_entries where id=?", itemRequestPrefixado),
+      JSON.stringify({ curto: pedidoCurto.json, prefixado: pedidoPrefixado.json }));
   }
   t("J-4 NPC escolhe água após rejeitar categoria mista com prioridade de comida",
     dadosBeber.__simulacao?.acao === "beber" && dadosBeber.necessidades?.hidratacao === 45.5
