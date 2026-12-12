@@ -80,6 +80,9 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
   const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
+  // Overrides de posição feitos enquanto a paginação ainda está carregando.
+  // A resposta tardia das páginas não pode sobrescrever um PATCH confirmado.
+  const lugaresEndpointsAlterados = useRef(new Map<string, LugarCampanha>());
   const [caminhoFormAberto, setCaminhoFormAberto] = useState(false);
   const [caminhoEditandoId, setCaminhoEditandoId] = useState<string | null>(null);
   const [caminhoOrigemId, setCaminhoOrigemId] = useState("");
@@ -174,6 +177,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setPrevia({ id, x, y });
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
+      lugaresEndpointsAlterados.current.set(id, lugar);
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
       setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
@@ -191,6 +195,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setSalvandoEditor(true);
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
+      lugaresEndpointsAlterados.current.set(id, lugar);
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
       setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
@@ -358,6 +363,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
+    lugaresEndpointsAlterados.current.clear();
     setEstadoArquivosMapa("carregando");
     void api.listarArquivos(campaignId).then(({ arquivos }) => {
       if (!ativo) return;
@@ -383,7 +389,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
         cursor = proximo;
       } while (cursor);
-      if (ativo) setLugaresEndpoints(todos);
+      if (ativo) {
+        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
+        setLugaresEndpoints(todos.map((lugar) => alteradosDuranteCarga.get(lugar.id) ?? lugar));
+      }
     })().catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
     });
