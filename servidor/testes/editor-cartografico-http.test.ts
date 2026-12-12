@@ -148,6 +148,61 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     return req("POST", `/api/campaigns/${campaignId}/lugares`, body);
   }
 
+  it("retry do mesmo POST após restauração real preserva a rota e não duplica", async () => {
+    const { and, eq, sql } = await import("drizzle-orm");
+    const lugar = async (nome: string) => {
+      const resposta = await criarLugar({ nome, tipo: "poi", acesso: "livre" });
+      assert.equal(resposta.status, 201);
+      return (await resposta.json() as { lugar: { id: string } }).lugar.id;
+    };
+    const base = `/api/campaigns/${campaignId}`;
+    const pedido = {
+      origemPlaceId: await lugar("Origem replay"), destinoPlaceId: await lugar("Destino replay"),
+      tipo: "rua", requestId: "replay-restauracao",
+    };
+    const rotas = () => db.select().from(schema.worldRoutes).where(and(
+      eq(schema.worldRoutes.campaignId, campaignId), eq(schema.worldRoutes.origemPlaceId, pedido.origemPlaceId),
+    )).all();
+    const origem = eq(schema.worldPlaces.id, pedido.origemPlaceId);
+    const posicao = () => db.select({ posX: schema.worldPlaces.posX, posY: schema.worldPlaces.posY })
+      .from(schema.worldPlaces).where(origem).get();
+    const criar = () => req("POST", `${base}/caminhos`, pedido);
+    const criada = await criar();
+    assert.equal(criada.status, 201);
+    const { caminho } = await criada.json() as { caminho: { id: string } };
+    const original = rotas();
+    assert.equal(original.length, 1);
+    assert.equal(original[0].requestId, pedido.requestId);
+    assert.ok(original[0].payloadHash);
+    const exportado = await req("GET", `${base}/exportar`);
+    assert.equal(exportado.status, 200);
+    const pacote = await exportado.json();
+    const restaurar = () => req("POST", "/api/campaigns/importar", {
+      pacote, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
+    });
+    const alterada = await req("PATCH", `${base}/caminhos/${caminho.id}`, { tipo: "trilha" });
+    assert.equal(alterada.status, 200);
+    const posterior = rotas();
+    assert.equal(posterior[0].tipo, "trilha");
+    db.update(schema.worldPlaces).set({ posX: 0.4, posY: 0.6 }).where(origem).run();
+    db.run(sql`CREATE TEMP TRIGGER falha_rota BEFORE INSERT ON world_routes
+      WHEN NEW.request_id = 'replay-restauracao' BEGIN SELECT RAISE(ABORT, 'falha_rota'); END`);
+    const falha = await restaurar().finally(() => db.run(sql`DROP TRIGGER falha_rota`));
+    assert.equal(falha.status, 500);
+    assert.deepEqual(posicao(), { posX: 0.4, posY: 0.6 });
+    assert.deepEqual(rotas(), posterior);
+    const restaurada = await restaurar();
+    assert.equal(restaurada.status, 200, await restaurada.text());
+    assert.deepEqual(posicao(), { posX: null, posY: null });
+    assert.deepEqual(rotas(), original);
+    const repetida = await criar();
+    assert.equal(repetida.status, 200);
+    const replay = await repetida.json() as { replay: boolean; caminho: { id: string } };
+    assert.equal(replay.replay, true);
+    assert.equal(replay.caminho.id, caminho.id);
+    assert.deepEqual(rotas(), original);
+  });
+
   it("POST /lugares cria lugar com placeTypeId válido", async () => {
     const r = await criarLugar({
       nome: "Taverna do Porto",

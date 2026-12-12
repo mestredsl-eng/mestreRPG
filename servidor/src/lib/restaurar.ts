@@ -1595,6 +1595,7 @@ export function validarWorldRoutesPacote(
     .map((f) => [f.id as string, f]));
 
   const ids = new Set<string>();
+  const requestIds = new Set<string>();
   const dataValida = (v: unknown) =>
     v instanceof Date ? Number.isFinite(v.getTime())
       : typeof v === "number" ? Number.isFinite(v)
@@ -1624,6 +1625,9 @@ export function validarWorldRoutesPacote(
     if (!["livre", "condicionado", "restrito"].includes(String(r.acesso))) {
       return "Pacote cartográfico contém acesso de caminho inválido";
     }
+    if (r.acessoRegra != null && (typeof r.acessoRegra !== "string" || r.acessoRegra.trim().length > 500)) {
+      return "Pacote cartográfico contém regra de acesso inválida";
+    }
     const regra = typeof r.acessoRegra === "string" ? r.acessoRegra.trim() : "";
     if ((r.acesso === "condicionado" && !regra) || (r.acesso !== "condicionado" && regra)) {
       return "Pacote cartográfico contém regra de acesso incompatível";
@@ -1635,8 +1639,11 @@ export function validarWorldRoutesPacote(
     if (!dataValida(r.createdAt) || !dataValida(r.updatedAt)) {
       return "Pacote cartográfico contém datas de caminho inválidas";
     }
-    if (r.requestId != null && (typeof r.requestId !== "string" || r.requestId.length > 120)) {
-      return "Pacote cartográfico contém requestId inválido";
+    if (r.requestId != null) {
+      if (typeof r.requestId !== "string" || !r.requestId || r.requestId.length > 120 || requestIds.has(r.requestId)) {
+        return "Pacote cartográfico contém requestId inválido ou duplicado";
+      }
+      requestIds.add(r.requestId);
     }
     if (r.payloadHash != null && typeof r.payloadHash !== "string") {
       return "Pacote cartográfico contém hash de caminho inválido";
