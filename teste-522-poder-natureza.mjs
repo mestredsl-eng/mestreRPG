@@ -619,7 +619,39 @@ try {
   assert.equal(metaDepoisNaturezaPadrao.nat, "Meta humano",
     "importação precisa materializar no banco a natureza padrão usada pela validação e pela progressão");
 
-  console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência e padrões de ficha verificados.");
+  // A fábrica de NPC precisa resolver a natureza antes de gerar Defeitos.
+  // Com um template Vampiro e catálogo compartilhado ainda não autorizado,
+  // o lote deve materializar ficha válida sem escolher o Defeito comum.
+  const estruturaNpcVampiro = structuredClone(estrutura);
+  const campoNatNpc = estruturaNpcVampiro.secoes.flatMap((s) => s.campos).find((c) => c.id === "nat");
+  assert.ok(campoNatNpc, "campo Natureza precisa existir para a fábrica NPC");
+  campoNatNpc.padrao = "Vampiro";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaNpcVampiro), versionId);
+  dbRun("update sheet_templates set is_active=1,is_default=1,current_version_id=? where id=?", versionId, tid);
+  const loteNpcVampiro = await req(base, "POST", `${rota}/npc/lotes`, {
+    cookie: cookieMestre,
+    body: { quantidade: 1, perfil: "cidadao", requestId: "teste-npc-vampiro-sem-catalogo-defeito", seed: "teste-npc-vampiro-sem-catalogo-defeito" },
+  });
+  assert.equal(loteNpcVampiro.status, 201, JSON.stringify(loteNpcVampiro.json));
+  const loteNpcId = loteNpcVampiro.json.lote.id;
+  const commitNpcVampiro = await req(base, "POST", `${rota}/npc/lotes/${loteNpcId}/commit`, {
+    cookie: cookieMestre,
+    body: { limiteBlocos: 1 },
+  });
+  assert.equal(commitNpcVampiro.status, 200, JSON.stringify(commitNpcVampiro.json));
+  const itemLoteNpc = dbRead(
+    "select character_id,status_item from npc_lote_itens where lote_id=? and indice=0", loteNpcId,
+  );
+  assert.equal(itemLoteNpc?.status_item, "materializado", JSON.stringify(itemLoteNpc));
+  assert.ok(itemLoteNpc?.character_id, "o lote precisa ter materializado o NPC");
+  const dadosNpcVampiro = JSON.parse(dbRead(
+    "select data from characters where id=?", itemLoteNpc.character_id,
+  ).data);
+  assert.equal(dadosNpcVampiro.nat, "Vampiro");
+  assert.equal(Object.prototype.hasOwnProperty.call(dadosNpcVampiro, "defeito"), false,
+    "Vampiro não pode receber Defeito do catálogo compartilhado sem catálogo oficial da espécie");
+
+  console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência, padrões e geração de NPC verificados.");
 } finally {
   if (servidor) await encerrarServidor(servidor);
   limparDir(dir);
