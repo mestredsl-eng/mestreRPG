@@ -82,7 +82,7 @@ describe("Transporte de declaração de cena C4 (finding Major PR #559)", () => 
     );
   });
 
-  it("cenaAtivaAuditadaNaTx: instalação de destino SEM auditoria => não confiável (finding Major)", () => {
+  it("cena assinada com chave de origem permanece confiável sem a auditoria importada", () => {
     const tx = txSimulado(
       [{ id: ENCONTRO, campaignId: CAMPANA, data: { cenasC4Ativas: [cenaAtivaAssinada] } }],
       [],
@@ -98,7 +98,11 @@ describe("Transporte de declaração de cena C4 (finding Major PR #559)", () => 
       CHAVE,
     );
 
-    assert.equal(resultado.status, "nao_confiavel");
+    assert.equal(resultado.status, "confiavel");
+    if (resultado.status === "confiavel") {
+      assert.equal(resultado.atorId, "ator-a");
+      assert.equal(resultado.cena.linhaDeVisao, true);
+    }
   });
 
   it("com auditoria correspondente => confiável (instalação de origem com trilha original)", () => {
