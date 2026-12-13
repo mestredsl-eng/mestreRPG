@@ -38,6 +38,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 5"],
         launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
           args: ["--headless", "--disable-gpu", "--no-sandbox", "--disable-setuid-sandbox"],
         },
       },
