@@ -872,6 +872,24 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   }
 }
 
+// Valida a hierarquia final após unir o pacote aos lugares preservados.
+// A validação prévia do pacote não enxerga os ancestrais locais.
+function erroHierarquiaWorldPlacesUnida(rows: readonly WorldPlaceRow[]): string | null {
+  const pais = new Map(rows.map((p) => [p.id, p.parentId]));
+  for (const id of pais.keys()) {
+    let pai = pais.get(id) ?? null;
+    let profundidade = 0;
+    const vistos = new Set([id]);
+    while (pai && pais.has(pai)) {
+      if (vistos.has(pai)) return "Restauração cartográfica contém ciclo na hierarquia de lugares";
+      vistos.add(pai);
+      if (++profundidade > 8) return "Restauração cartográfica excede a profundidade da hierarquia de lugares";
+      pai = pais.get(pai) ?? null;
+    }
+  }
+  return null;
+}
+
 // O estado existente preserva as arestas civis; o pacote só substitui
 // os dados cartográficos dos lugares já existentes.
 export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly WorldPlaceRow[] = [],
@@ -893,9 +911,13 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   }
   // Campanhas novas não incluem territórios; no restauro, só usamos
   // territórios da campanha que já foram reinseridos.
+  const lugaresFinais = [...porId.values()];
+  const erroHierarquia = erroHierarquiaWorldPlacesUnida(lugaresFinais);
+  if (erroHierarquia) throw new Error(erroHierarquia);
+
   const placeTypeIds = new Set(tx.select({ id: placeTypes.id }).from(placeTypes).all().map((r) => r.id));
   let placesTypeOrfaos = 0;
-  inserir(tx, worldPlaces, [...porId.values()].map((p) => {
+  inserir(tx, worldPlaces, lugaresFinais.map((p) => {
     const tipoOrfao = p.placeTypeId != null && !placeTypeIds.has(p.placeTypeId);
     if (tipoOrfao) placesTypeOrfaos++;
     return {
