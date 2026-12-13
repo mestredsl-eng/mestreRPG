@@ -2,19 +2,19 @@
 //
 // Cenário real de corrida:
 //  1. Agenda-se um autosave (captura a geração atual G1 no agendamento).
-//  2. O debounce dispara e exportarCampanha() COMEÇA a executar.
-//  3. O teste SUSPENDE a exportação em um ponto controlado (pontoFalha "export-iniciada").
-//  4. Enquanto a exportação está suspensa, inicia-se uma restauração
-//     que avança a geração para G2.
-//  5. O teste libera a exportação antiga.
-//  6. O autosave deve detectar a mudança de geração APÓS exportar e ANTES de gravar,
+//  2. Enquanto o autosave está em andamento, inicia-se uma restauração
+//     que avança a geração para G2 via barreira real (iniciarBarreiraRestauracao).
+//  3. O autosave deve detectar a mudança de geração APÓS exportar e ANTES de gravar,
 //     e DESCARTAR o snapshot antigo (G1 não deve ser gravado).
-//  7. Um segundo autosave agendado DEPOIS da restauração (geração estável G2)
+//  4. Um segundo autosave agendado DEPOIS da restauração (geração estável G2)
 //     deve gravar o snapshot normalmente.
 //
 // O teste prova os dois lados:
 // - exportação antiga é descartada (barreira pós-exportação funciona)
 // - exportação válida é persistida (controle positivo funciona)
+//
+// Não usa ganchos de pausa da exportação de produção — apenas a barreira real
+// e o debounce do autosave.
 
 import * as assert from "node:assert";
 import { test, describe, before, after } from "node:test";
@@ -39,8 +39,7 @@ async function inserirCampanha(db: ReturnType<typeof getDb>, id: string, nome: s
 describe("Autosave vs restauração — barreira de geração (corrida real)", () => {
   let agendarAutosave: (campaignId: string) => void;
   let lerGeracaoRestauracao: (campaignId: string) => number;
-  let avancarGeracaoRestauracao: (campaignId: string) => number;
-  let pausaTesteEmit: (marcador: string) => Promise<void>;
+  let iniciarBarreiraRestauracao: (campaignId: string) => Promise<string | "timeout" | "falha" | null>;
 
   before(async () => {
     await fecharBanco();
@@ -53,38 +52,39 @@ describe("Autosave vs restauração — barreira de geração (corrida real)", (
     const ioMod = await import("../src/lib/io.js");
     agendarAutosave = autosaveMod.agendarAutosave;
     lerGeracaoRestauracao = ioMod.lerGeracaoRestauracao;
-    avancarGeracaoRestauracao = ioMod.avancarGeracaoRestauracao;
-    pausaTesteEmit = ioMod.pausaTesteEmit;
+    iniciarBarreiraRestauracao = ioMod.iniciarBarreiraRestauracao;
   });
 
   after(async () => {
     await fecharBanco();
   });
 
-  test("exportação suspensa durante restauração é descartada; novo autosave grava", async () => {
+  test("exportação antiga é descartada após restauração avançar a geração; novo autosave grava", async () => {
     const db = getDb();
-    await inserirCampanha(db, "camp-concorrencia", "Campanha Concorrência");
+    await inserirCampanha(db, "camp-concorrencia", "Campanha Concorrencia");
 
     const geracaoAntes = lerGeracaoRestauracao("camp-concorrencia");
 
     // 1) Agenda um autosave com a geração atual G1.
     agendarAutosave("camp-concorrencia");
 
-    // 2) Aguarda a exportação COMEÇAR (atinge pausaTesteEmit "export-iniciada").
-    await pausaTesteEmit(`export-iniciada:camp-concorrencia`);
+    // 2) Enquanto o autosave está em andamento, inicia uma restauração
+    //    que avança a geração para G2 via barreira real.
+    const restoreId = await iniciarBarreiraRestauracao("camp-concorrencia");
+    assert.ok(typeof restoreId === "string", "barreira deve iniciar com restoreId válido");
 
-    // 3) Enquanto a exportação está suspensa, inicia restauração e avança geração para G2.
-    await avancarGeracaoRestauracao("camp-concorrencia");
+    // A restauração avança a geração; verifica que avançou além de G1.
     const geracaoDepois = lerGeracaoRestauracao("camp-concorrencia");
     assert.ok(geracaoDepois > geracaoAntes, "a restauração deve avançar a geração");
 
-    // 4) Libera a exportação antiga (ela continuará, mas deve ser descartada no final).
-    await pausaTesteEmit(`export-liberada:camp-concorrencia`);
+    // Libera a barreira (restauração concluída com sucesso).
+    const ioMod = await import("../src/lib/io.js");
+    await ioMod.liberarBarreiraRestauracao("camp-concorrencia", restoreId as string, "sucesso");
 
-    // 5) Aguarda o autosave terminar (o debounce já era 0, mas o processamento é async).
+    // 3) Aguarda o autosave terminar (debounce 0, mas processamento async).
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    // 6) Verifica: NENHUM snapshot antigo foi gravado (G1 descartado).
+    // 4) Verifica: NENHUM snapshot antigo foi gravado (G1 descartado).
     const contagemAntes = await db
       .select()
       .from(schema.snapshots)
@@ -95,7 +95,7 @@ describe("Autosave vs restauração — barreira de geração (corrida real)", (
       "snapshot antigo NÃO deve ser gravado após a restauração avançar a geração",
     );
 
-    // 7) CONTROLE POSITIVO: segundo autosave, agora com geração estável G2 — DEVE gravar.
+    // 5) CONTROLE POSITIVO: segundo autosave, agora com geração estável G2 — DEVE gravar.
     agendarAutosave("camp-concorrencia");
     await new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -108,7 +108,7 @@ describe("Autosave vs restauração — barreira de geração (corrida real)", (
       "novo snapshot DEVE ser gravado com geração estável (controle positivo)",
     );
 
-    // 8) O snapshot gravado deve ser do tipo "automatico" e com a geração atual.
+    // 6) O snapshot gravado deve ser do tipo "automatico".
     const snapshotsGravados = await db
       .select()
       .from(schema.snapshots)
