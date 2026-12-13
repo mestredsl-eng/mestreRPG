@@ -830,6 +830,14 @@ export const api = {
     return requisicao<{ marcadores: MarcadorMapa[]; proximoCursorMarcadores: string | null }>(
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
+  // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
+  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+    const params = new URLSearchParams({ personagem: characterId });
+    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    return requisicao<{ marcadores: MarcadorMapaPersonagem[]; proximoCursorMarcadores: string | null }>(
+      `/campaigns/${cid}/mapa?${params.toString()}`);
+  },
   criarMarcadorMapa: (cid: string, dados: MarcadorMapaInput) =>
     requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarMarcadorMapa: (cid: string, id: string, dados: Partial<MarcadorMapaInput> & { expectedUpdatedAt: string }) =>
@@ -2292,6 +2300,22 @@ export interface MarcadorMapa {
   posY: number | null;
   visibilidade: VisibilidadeMarcadorMapa;
   descobertoPor: string[];
+  arquivado: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Marcador projetado para um personagem — sem campos administrativos (visibilidade, descobertoPor). */
+export interface MarcadorMapaPersonagem {
+  id: string;
+  campaignId: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  deathOccurrenceId: string | null;
+  posX: number | null;
+  posY: number | null;
   arquivado: boolean;
   createdAt: string;
   updatedAt: string;

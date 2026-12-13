@@ -689,9 +689,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && formMarcador.alvo) {
         setMarcadorConflitoId(formMarcador.alvo.id);
-        setMarcadorVersaoAtual(null);
-        setErroVersaoMarcador(null);
         setErroFormMarcador("Este marcador mudou em outra aba ou após uma restauração. Seu rascunho foi preservado; consulte a versão atual antes de decidir como continuar.");
+        await buscarVersaoAtualMarcador(formMarcador.alvo.id);
       } else {
         setErroFormMarcador(e instanceof Error ? e.message : "Não foi possível salvar o marcador.");
       }
@@ -715,9 +714,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setMarcadorConflitoId(marcador.id);
-        setMarcadorVersaoAtual(null);
-        setErroVersaoMarcador(null);
         setErroMarcadoresNarrativos("O marcador mudou em outra aba ou após uma restauração. O arquivamento não foi repetido; consulte a versão atual antes de agir novamente.");
+        await buscarVersaoAtualMarcador(marcador.id);
       } else {
         setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível alterar o arquivamento do marcador.");
       }

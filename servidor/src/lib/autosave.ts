@@ -4,10 +4,28 @@ import { campaigns, snapshots } from "../db/schema.js";
 import { exportarCampanha } from "./estado.js";
 import { lerGeracaoRestauracao } from "./io.js";
 
-const debounceConfigurado = Number(process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS);
-const DEBOUNCE_MS = Number.isSafeInteger(debounceConfigurado)
-  && debounceConfigurado >= 0 && debounceConfigurado <= 60_000
-  ? debounceConfigurado : 15_000;
+/**
+ * Lê a variável de ambiente MESTRE_AUTOSAVE_DEBOUNCE_MS com as regras:
+ * - Ausente, vazia ou apenas espaços: 15000 ms (padrão).
+ * - Valor explícito "0": mantém 0 ms (configuração intencional válida).
+ * - Valores numéricos válidos entre 0 e 60000: respeita o valor.
+ * - Valor inválido ou fora do intervalo: 15000 ms.
+ */
+function lerDebounceAutosave(): number {
+  const raw = process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS;
+  // Ausente, vazia ou apenas espaços → padrão
+  if (raw === undefined || raw.trim() === "") return 15_000;
+  // Tenta converter para número
+  const valor = Number(raw);
+  // NaN ou não inteiro seguro → padrão
+  if (!Number.isSafeInteger(valor)) return 15_000;
+  // Fora do intervalo permitido → padrão
+  if (valor < 0 || valor > 60_000) return 15_000;
+  // Valor válido (inclui 0 explícito)
+  return valor;
+}
+
+const DEBOUNCE_MS = lerDebounceAutosave();
 /** Quantos snapshots automáticos manter por campanha (os mais antigos são removidos). */
 const MAX_AUTOMATICOS = 20;
 
