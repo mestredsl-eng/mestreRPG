@@ -115,6 +115,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
+  // Invalida respostas atrasadas quando busca, filtro ou recarga mudam.
+  const geracaoCarregamento = useRef(0);
 
   // ---------- Editor cartográfico ----------
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
@@ -144,6 +146,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [camadaOcorrenciasAtiva, setCamadaOcorrenciasAtiva] = useState(true);
 
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoCarregamento.current;
     setErro(null);
     try {
       const [l, t, terr] = await Promise.all([
@@ -151,11 +154,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
         api.territorios(campaignId),
       ]);
+      // Uma busca/recarga mais nova sempre vence, mesmo quando a anterior
+      // termina depois e traz uma lista válida, porém obsoleta.
+      if (geracao !== geracaoCarregamento.current) return;
       setLugares(l.lugares);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+      if (geracao === geracaoCarregamento.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+      }
     }
   }, [campaignId, busca, incluirArquivados, tipos]);
 
