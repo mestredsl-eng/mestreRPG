@@ -272,7 +272,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       placeTypeId: null, organId: null, shopId: null, territoryId: null,
       acesso: "livre", acessoRegra: null, parentId,
       posX: null, posY: null, mapaFileId: null, data: {},
-      arquivado: false, createdAt: agora, updatedAt: agora,
+      arquivado: false, createdAt: agora.toISOString(), updatedAt: agora.toISOString(),
     };
     // exportarPacote() é o núcleo interno e não acrescenta campanhaId ao
     // envelope HTTP; a rota de exportação normalmente faz essa composição.
