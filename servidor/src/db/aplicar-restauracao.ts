@@ -1,4 +1,6 @@
 // Aplica restauração pendente de backup — executar com o servidor PARADO.
+// O subprocesso precisa carregar servidor/.env antes de resolver os caminhos, assim como db/index.ts.
+import "../config.js";
 // Uso: node dist/db/aplicar-restauracao.js
 // MESTRE_HOME pode apontar para uma raiz alternativa (testes/sandbox).
 //
