@@ -1054,7 +1054,7 @@ function campoDaEstrutura(estrutura: EstruturaFicha, campoId: string | undefined
 }
 
 /** Extrai rótulo textual de um valor de campo de seleção. */
-function rotuloDeSelecao(valor: unknown): string | null {
+export function rotuloDeSelecao(valor: unknown): string | null {
   if (typeof valor === "string" && valor.trim()) return valor.trim();
   if (Array.isArray(valor)) {
     for (const item of valor) {
