@@ -94,6 +94,29 @@ try {
   const territorios = await req(BASE, "GET", `/campaigns/${campId}/territorios`, { cookie: cookieMestre });
   t("cadastro de lugares não alterou a hierarquia territorial", territorios.json?.territorios?.length === 1
     && territorios.json.territorios[0].id === territoryId);
+  const rota = `/campaigns/${campId}`;
+  const marcadores = `${rota}/mapa/marcadores`;
+  const criado = await req(BASE, "POST", marcadores, {
+    cookie: cookieMestre, body: { tipo: "pista", titulo: "Pista restaurada" },
+  });
+  const pacote = await req(BASE, "GET", `${rota}/exportar`, { cookie: cookieMestre });
+  const alterado = await req(BASE, "PATCH", `${marcadores}/${criado.json.id}`, {
+    cookie: cookieMestre, body: { titulo: "Pista anterior", expectedUpdatedAt: criado.json.updatedAt },
+  });
+  t("marcador alterado após exportação", alterado.status === 200);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const item = page.locator(".editor-marcador-item");
+  await item.filter({ hasText: "Pista anterior" }).getByRole("button", { name: "Editar" }).click();
+  const form = page.locator(".editor-marcador-form");
+  await form.getByLabel("Título").fill("Rascunho antigo");
+  const restauracao = await req(BASE, "POST", "/campaigns/importar", {
+    cookie: cookieMestre, body: { pacote: pacote.json, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  t("substituição aplicada com editor aberto", restauracao.status === 200, JSON.stringify(restauracao.json));
+  await form.waitFor({ state: "detached", timeout: 5000 });
+  await item.filter({ hasText: "Pista restaurada" }).getByRole("button", { name: "Editar" }).click({ timeout: 5000 });
+  t("restauração descarta rascunho e recarrega marcadores", await form.getByLabel("Título").inputValue() === "Pista restaurada"
+    && await item.filter({ hasText: "Pista anterior" }).count() === 0);
   t("sem erros de página", errors.length === 0, errors.join(" | "));
 } finally {
   if (browser) await browser.close().catch(() => {});
