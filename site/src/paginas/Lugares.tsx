@@ -998,8 +998,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             setPosicaoTeclado(null);
           }}>
             <strong>Posicionar pelo teclado</strong>
-            <label>Coordenada X (0–1)<input aria-label="Coordenada X" type="number" min="0" max="1" step="0.01" required value={posicaoTeclado.x} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, x: e.target.value })} /></label>
-            <label>Coordenada Y (0–1)<input aria-label="Coordenada Y" type="number" min="0" max="1" step="0.01" required value={posicaoTeclado.y} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, y: e.target.value })} /></label>
+            <label>Coordenada X (0–1)<input aria-label="Coordenada X" type="number" min="0" max="1" step="any" required value={posicaoTeclado.x} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, x: e.target.value })} /></label>
+            <label>Coordenada Y (0–1)<input aria-label="Coordenada Y" type="number" min="0" max="1" step="any" required value={posicaoTeclado.y} onChange={(e) => setPosicaoTeclado({ ...posicaoTeclado, y: e.target.value })} /></label>
             <button type="submit" disabled={salvandoEditor}>Salvar posição</button>
             <button type="button" className="secundario" onClick={() => setPosicaoTeclado(null)}>Cancelar</button>
           </form>}
