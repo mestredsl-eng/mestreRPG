@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
-  campaigns, memberships, users, snapshots, sessions, guilds,
+  campaigns, memberships, users, snapshots, sessions, guilds, characters,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -13,7 +13,7 @@ import { ehGM } from "../lib/guildas.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
-import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote } from "../lib/restaurar.js";
+import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote, inserirWorldRoutesPacote, validarWorldRoutesPacote } from "../lib/restaurar.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -96,7 +96,10 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
-  return colecoesCoerentes && lugaresCoerentes;
+  // Rotas são opcionais em pacotes antigos; quando presentes, endpoints e mapas
+  // precisam pertencer às coleções importadas da mesma campanha.
+  const rotasCoerentes = validarWorldRoutesPacote(estado.worldRoutes, cid, estado.worldPlaces, estado.files) === null;
+  return colecoesCoerentes && lugaresCoerentes && rotasCoerentes;
 }
 
 /** POST /api/campaigns/importar — importa pacote exportado (Etapa 12) */
@@ -286,7 +289,35 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         chaveAssinatura,
         campanhaIdOrigem: pacote.campanhaId,
       });
+      if (modo === "nova") {
+        // A campanha recém-importada começa no relógio local (normalmente 0).
+        // Não carregue a trava temporal do NPC do relógio da origem, senão
+        // ele pode aguardar vários ticks antes da primeira leitura.
+        const npcs = tx.select({ id: characters.id, data: characters.data })
+          .from(characters).where(and(
+            eq(characters.campaignId, cid), eq(characters.isNpc, true),
+          )).all();
+        for (const npc of npcs) {
+          const dados = npc.data && typeof npc.data === "object" && !Array.isArray(npc.data)
+            ? npc.data as Record<string, unknown> : {};
+          const simulacao = dados.__simulacao && typeof dados.__simulacao === "object"
+            && !Array.isArray(dados.__simulacao)
+              ? dados.__simulacao as Record<string, unknown> : null;
+          if (!simulacao) continue;
+          tx.update(characters).set({
+            data: {
+              ...dados,
+              __simulacao: {
+                ...simulacao,
+                mundoMs: null,
+                ultimaLeituraInternetMundoMs: null,
+              },
+            },
+          }).where(eq(characters.id, npc.id)).run();
+        }
+      }
       inserirWorldPlacesPacote(tx, cid, estado.worldPlaces);
+      inserirWorldRoutesPacote(tx, cid, estado.worldRoutes, estado.worldPlaces, estado.files);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
         tx.insert(memberships).values({

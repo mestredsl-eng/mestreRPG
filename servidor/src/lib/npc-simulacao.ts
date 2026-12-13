@@ -22,6 +22,7 @@ import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
+import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
 import {
   faixaDeNecessidade,
   materializarNecessidadesPersonagemNaTx,
@@ -35,6 +36,7 @@ import type { Tx } from "./titularidade.js";
 export const NPC_SIM_BUDGET_PADRAO = 32;
 export const NPC_SIM_BUDGET_MIN = 1;
 export const NPC_SIM_BUDGET_MAX = 256;
+export const NPC_INTERNET_INTERVALO_MUNDO_MS = 6 * 60 * 60 * 1000;
 
 const CHAVE_BUDGET = "npcSimBudget";
 const CHAVE_CURSOR = "npcSimulacao";
@@ -108,6 +110,8 @@ interface SimulacaoGravada {
   acao?: unknown;
   localId?: unknown;
   desdeMundoMs?: unknown;
+  ultimaLeituraInternetMundoMs?: unknown;
+  cursorNoticiasInternet?: unknown;
 }
 
 /** NEC-F1: ações reais de sobrevivência e estados de repouso. */
@@ -346,10 +350,39 @@ export function materializarSimulacaoNpcNaTx(
         const desdeMundoMs = mesmaAtividade && typeof sim?.desdeMundoMs === "number"
           ? sim.desdeMundoMs
           : mundoMs;
+        // A leitura social usa o mesmo savepoint do tick: memória e cursor
+        // nunca avançam parcialmente em relação à atividade/necessidades do NPC.
+        const ultimaLeituraAnterior = typeof sim?.ultimaLeituraInternetMundoMs === "number"
+          ? sim.ultimaLeituraInternetMundoMs
+          : null;
+        let ultimaLeituraInternetMundoMs = ultimaLeituraAnterior;
+        let cursorNoticiasInternet: CursorNoticiasNpc | null =
+          sim?.cursorNoticiasInternet
+          && typeof sim.cursorNoticiasInternet === "object"
+          && (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordem === "updated_at_v1"
+          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).ordenadoEmMs === "number"
+          && typeof (sim.cursorNoticiasInternet as CursorNoticiasNpc).id === "string"
+            ? sim.cursorNoticiasInternet as CursorNoticiasNpc
+            : null;
+
+        if (p.currentPlaceId && (
+          ultimaLeituraAnterior === null
+          || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
+        )) {
+          const leitura = lerNoticiasPublicasNpcNaTx(
+            tx, campaignId, p.id, new Date(), 2, cursorNoticiasInternet,
+          );
+          ultimaLeituraInternetMundoMs = mundoMs;
+          cursorNoticiasInternet = leitura.cursor;
+        }
+
         const novosDados = {
           ...dadosBase,
-          __simulacao: { mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
-            sequencia, acao: escolha.acao, localId: p.currentPlaceId, desdeMundoMs },
+          __simulacao: {
+            mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
+            sequencia, acao: escolha.acao, localId: p.currentPlaceId, desdeMundoMs,
+            ultimaLeituraInternetMundoMs, cursorNoticiasInternet,
+          },
         };
         tx.update(characters).set({ data: novosDados, updatedAt: new Date() })
           .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).run();

@@ -231,12 +231,18 @@ jobs:
         run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
+      - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
+        run: npx tsx --test servidor/testes/caminhos.test.ts
+      - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
+        run: node teste-522-n-mapa-3.mjs
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
         run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
         run: node teste-522-n-vivo-1.mjs
+      - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
+        run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
