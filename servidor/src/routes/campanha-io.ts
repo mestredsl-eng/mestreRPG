@@ -303,15 +303,23 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
           const simulacao = dados.__simulacao && typeof dados.__simulacao === "object"
             && !Array.isArray(dados.__simulacao)
               ? dados.__simulacao as Record<string, unknown> : null;
-          if (!simulacao) continue;
+          // N-VIVO-4: viagem/jornada referenciam placeIds/rotas da
+          // campanha de ORIGEM — nunca podem atravessar o import
+          // (contrato: zero progresso herdado, zero rota entre campanhas).
+          const dadosLimpos = { ...dados };
+          delete dadosLimpos.__viagem;
+          delete dadosLimpos.__jornada;
+          if (!simulacao && dados.__viagem === undefined && dados.__jornada === undefined) continue;
           tx.update(characters).set({
             data: {
-              ...dados,
-              __simulacao: {
-                ...simulacao,
-                mundoMs: null,
-                ultimaLeituraInternetMundoMs: null,
-              },
+              ...dadosLimpos,
+              ...(simulacao ? {
+                __simulacao: {
+                  ...simulacao,
+                  mundoMs: null,
+                  ultimaLeituraInternetMundoMs: null,
+                },
+              } : {}),
             },
           }).where(eq(characters.id, npc.id)).run();
         }
