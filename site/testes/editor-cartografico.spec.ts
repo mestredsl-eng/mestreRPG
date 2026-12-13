@@ -446,6 +446,9 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   await abrirLugares(page);
   await page.getByRole("button", { name: "Editor do mapa" }).click();
   await expect(page.getByRole("heading", { name: "Pistas, evidências e ocorrências" })).toBeVisible();
+  // Aguarda o catálogo de arquivos terminar antes de selecionar o mapa; caso
+  // contrário, a seleção automática posterior ainda poderia mudar o canvas.
+  await expect(page.getByRole("status").filter({ hasText: "Carregando imagens do mapa" })).toHaveCount(0);
   // O lugar desta pista não tem mapa associado; não dependa da seleção
   // automática de uma imagem deixada por outros testes paralelos.
   const seletorMapa = page.getByLabel("Arquivo de mapa");
