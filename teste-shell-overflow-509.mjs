@@ -126,13 +126,14 @@ async function rolarAteItem(page, item) {
     if (!(await seguir.isVisible().catch(() => false)) || await seguir.isDisabled()) break;
     const bounds = await seguir.boundingBox();
     if (!bounds) break;
+    const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
     await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-    await page.waitForFunction(() => {
+    await page.waitForFunction((left) => {
       const nav = document.querySelector("nav.topo-nav");
       const next = nav?.querySelector(".topo-nav-scroll-proximo");
       return !next || (next instanceof HTMLButtonElement && next.disabled) ||
-        (nav?.scrollLeft ?? 0) > 0;
-    });
+        (nav?.scrollLeft ?? 0) > left;
+    }, anterior);
   }
 }
 
