@@ -115,6 +115,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
+  // Personagem do usuário logado nesta campanha (só relevante para jogador).
+  const [personagemId, setPersonagemId] = useState<string | null>(null);
+
   // Invalida respostas atrasadas quando busca, filtro ou recarga mudam.
   const geracaoCarregamento = useRef(0);
 
@@ -203,17 +206,53 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // Jogador: descobre o personagem do usuário logado nesta campanha (ehEu) para
+  // pedir os marcadores já projetados pelo servidor ao seu personagem.
+  useEffect(() => {
+    if (souMestre) {
+      setPersonagemId(null);
+      return;
+    }
+    let ativo = true;
+    api.listarPersonagens(campaignId, false, { tipo: "jogador", limite: 50 }).then(({ personagens }) => {
+      if (!ativo) return;
+      const eu = personagens.find((p) => p.ehEu);
+      setPersonagemId(eu ? eu.id : null);
+    }).catch(() => {
+      if (!ativo) return;
+      // Sem personagem ativo: a lista de marcadores do jogador fica vazia.
+    });
+    return () => { ativo = false; };
+  }, [campaignId, souMestre]);
+
   const geracaoMarcadoresNarrativos = useRef(0);
+  // Carrega uma página de marcadores já projetada ao personagem do jogador
+  // (ou a lista completa de administrador do mestre).
+  const carregarPaginaMarcadores = useCallback(async (cursor?: string) => {
+    if (souMestre) {
+      return api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+    }
+    if (!personagemId) throw new Error("Personagem não encontrado.");
+    return api.listarMarcadoresMapaPersonagem(campaignId, personagemId, { cursor, limite: 100 });
+  }, [campaignId, souMestre, personagemId]);
+
   const carregarMarcadoresNarrativos = useCallback(async (cursor?: string, acumular = false) => {
     const geracao = ++geracaoMarcadoresNarrativos.current;
     setCarregandoMarcadoresNarrativos(true);
     setErroMarcadoresNarrativos(null);
     try {
-      const pagina = await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+      const pagina = await carregarPaginaMarcadores(cursor);
       // Uma recarga mais recente (por exemplo, após salvar ou restaurar)
       // invalida respostas lentas que poderiam sobrescrever a lista atual.
       if (geracao !== geracaoMarcadoresNarrativos.current) return;
-      setMarcadoresNarrativos((anteriores) => acumular ? [...anteriores, ...pagina.marcadores] : pagina.marcadores);
+      // O servidor projeta ao personagem (sem visibilidade/descobertoPor); o UI
+      // reanota com os valores seguros para que o render continue idêntico.
+      const recebidos: MarcadorMapa[] = pagina.marcadores.map((m) => ({
+        ...m,
+        visibilidade: "publica" as MarcadorMapa["visibilidade"],
+        descobertoPor: [],
+      }));
+      setMarcadoresNarrativos((anteriores) => acumular ? [...anteriores, ...recebidos] : recebidos);
       setCursorMarcadoresNarrativos(pagina.proximoCursorMarcadores);
     } catch (e) {
       if (geracao === geracaoMarcadoresNarrativos.current) {
@@ -222,7 +261,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     } finally {
       if (geracao === geracaoMarcadoresNarrativos.current) setCarregandoMarcadoresNarrativos(false);
     }
-  }, [campaignId]);
+  }, [carregarPaginaMarcadores]);
 
   // Recuperação manual de conflito 409: busca a versão atual em todas as
   // páginas, preserva o rascunho e nunca repete uma escrita automaticamente.
@@ -234,13 +273,20 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       let cursor: string | undefined;
       const cursoresVisitados = new Set<string>();
       while (true) {
-        const pagina = await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+        const pagina = personagemId && !souMestre
+        ? await api.listarMarcadoresMapaPersonagem(campaignId, personagemId, { cursor, limite: 100 })
+        : await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
         const atual = pagina.marcadores.find((marcador) => marcador.id === id);
         if (atual) {
-          setMarcadorVersaoAtual(atual);
+          const anotado: MarcadorMapa = {
+            ...atual,
+            visibilidade: "publica" as MarcadorMapa["visibilidade"],
+            descobertoPor: [],
+          };
+          setMarcadorVersaoAtual(anotado);
           setMarcadoresNarrativos((anteriores) => anteriores.some((m) => m.id === id)
-            ? anteriores.map((m) => m.id === id ? atual : m)
-            : [...anteriores, atual]);
+            ? anteriores.map((m) => m.id === id ? anotado : m)
+            : [...anteriores, anotado]);
           return;
         }
         const proximo = pagina.proximoCursorMarcadores;
