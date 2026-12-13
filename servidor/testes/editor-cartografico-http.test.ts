@@ -269,7 +269,9 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const novoId = "place-hierarquia-importado-profundo";
     const novoLugar = {
       id: novoId, campaignId, nome: "Novo filho profundo", tipo: "poi",
-      acesso: "livre", parentId, posX: null, posY: null, data: {},
+      placeTypeId: null, organId: null, shopId: null, territoryId: null,
+      acesso: "livre", acessoRegra: null, parentId,
+      posX: null, posY: null, mapaFileId: null, data: {},
       arquivado: false, createdAt: agora, updatedAt: agora,
     };
     // exportarPacote() é o núcleo interno e não acrescenta campanhaId ao
