@@ -30,6 +30,10 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
+import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
+import {
+  assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
+} from "../lib/assinatura-cena-combate.js";
 
 const db = getDb();
 export const combateRouter = Router({ mergeParams: true });
@@ -289,10 +293,15 @@ function auditoriaRequestCenaNaTx(
   return null;
 }
 
+type ResultadoCenaAtiva =
+  | { status: "ausente" }
+  | { status: "nao_confiavel" }
+  | { status: "confiavel"; cena: z.infer<typeof cenaAtaqueSchema>; atorId: string };
+
 function cenaAtivaAuditadaNaTx(
   tx: Tx, campaignId: string, encounterId: string,
-  atacanteAtorId: string, alvoAtorId: string, rodada: number,
-): { cena: z.infer<typeof cenaAtaqueSchema>; atorId: string } | null {
+  atacanteAtorId: string, alvoAtorId: string, rodada: number, chaveProveniencia: Buffer,
+): ResultadoCenaAtiva {
   const encontro = tx.select({ data: combatEncounters.data }).from(combatEncounters)
     .where(and(eq(combatEncounters.id, encounterId), eq(combatEncounters.campaignId, campaignId)))
     .limit(1).get();
@@ -305,11 +314,21 @@ function cenaAtivaAuditadaNaTx(
     && x.alvoAtorId === alvoAtorId
     && x.rodada === rodada
     && typeof x.declaracaoId === "string");
-  if (!ativa) return null;
+  if (!ativa) return { status: "ausente" };
 
-  // O snapshot restaura o ponteiro da decisão ativa. A auditoria é a fonte
-  // confiável do conteúdo, de modo que logs posteriores à captura não
-  // substituem a decisão que o snapshot efetivamente restaurou.
+  // A declaração assinada acompanha o próprio encontro no export/import.
+  // A chave nunca viaja no pacote; sem a chave de origem, o estado falha fechado.
+  if (verificarDeclaracaoCenaCombate(
+    chaveProveniencia, campaignId, encounterId, ativa, ativa.assinaturaProveniencia,
+  )) {
+    const cena = cenaAtaqueSchema.safeParse(ativa);
+    const atorId = typeof ativa.atorId === "string" ? ativa.atorId : null;
+    if (cena.success && atorId) return { status: "confiavel", cena: cena.data, atorId };
+  }
+
+  // Compatibilidade com declarações anteriores à assinatura: na instalação
+  // de origem a trilha continua sendo autoridade. Logs ausentes ou não
+  // correspondentes nunca elevam JSON importado a uma decisão confiável.
   const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
     .from(auditLogs).where(and(
       eq(auditLogs.campaignId, campaignId),
@@ -324,9 +343,9 @@ function cenaAtivaAuditadaNaTx(
       || detail.atacanteAtorId !== atacanteAtorId
       || detail.alvoAtorId !== alvoAtorId) continue;
     const cena = cenaAtaqueSchema.safeParse(detail.cena);
-    if (cena.success) return { cena: cena.data, atorId: log.actorId };
+    if (cena.success) return { status: "confiavel", cena: cena.data, atorId: log.actorId };
   }
-  return null;
+  return { status: "nao_confiavel" };
 }
 
 /** Resposta de mutação não pode expor declaração espacial privada do Mestre. */
@@ -492,6 +511,7 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
   try {
+    const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado === "encerrado") fail(409, "encontro_encerrado");
@@ -678,7 +698,7 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
       if (d.rodadaEsperada !== e.rodada) fail(409, "rodada_alterada");
       const agora = new Date();
       const declaracaoId = crypto.randomUUID();
-      const declaracao = {
+      const declaracaoBase = {
         declaracaoId,
         cicloIniciativaId: d.cicloIniciativaId,
         ...d.cena,
@@ -690,6 +710,12 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         hash,
         em: agora.toISOString(),
         origem: "mestre" as const,
+      };
+      const declaracao = {
+        ...declaracaoBase,
+        assinaturaProveniencia: assinarDeclaracaoCenaCombate(
+          chaveProveniencia, campaignId, e.id, declaracaoBase,
+        ),
       };
       const cenasAnteriores = Array.isArray(dados.cenasC4)
         ? dados.cenasC4.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
@@ -714,6 +740,7 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
         encontroId: e.id, rodada: e.rodada,
         atacanteAtorId: d.atacanteAtorId, alvoAtorId: d.alvoAtorId,
         requestId: d.requestId ?? null, hash, declaracaoId, cicloIniciativaId: d.cicloIniciativaId,
+        assinaturaProveniencia: declaracao.assinaturaProveniencia,
         cena: d.cena,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.cena", row);
@@ -771,10 +798,16 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       // Nunca autorize pelo JSON cenasC4: ele pode ter vindo de um encontro
       // antigo criado por jogador. A fonte confiável é a auditoria gravada
       // atomicamente com a declaração do Mestre, incluindo os dados da cena.
-      const cenaAuditada = cenaAtivaAuditadaNaTx(
-        tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada,
+      const estadoCena = cenaAtivaAuditadaNaTx(
+        tx, campaignId, e.id, atorId, d.alvoAtorId, e.rodada, chaveProveniencia,
       );
+      const cenaAuditada = estadoCena.status === "confiavel" ? estadoCena : null;
       if (!ehMestre && !cenaAuditada) fail(409, "cena_nao_declarada");
+      // Um ponteiro restaurado sem prova de origem não pode deixar o Mestre
+      // contornar uma declaração bloqueada atacando sem override explícito.
+      if (ehMestre && estadoCena.status === "nao_confiavel" && !d.cena) {
+        fail(409, "cena_declaracao_nao_confiavel");
+      }
       // A declaração ativa restaurada aplica-se aos dois papéis. O Mestre
       // ainda pode fazer override explícito no próprio ataque.
       const cenaEfetiva: DeclaracaoCenaCombate | undefined = d.cena ?? cenaAuditada?.cena;
