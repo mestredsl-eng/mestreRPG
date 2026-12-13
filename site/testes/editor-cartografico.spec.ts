@@ -522,3 +522,76 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   const listaRestaurada = await respostaRestaurada.json();
   expect(listaRestaurada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(false);
 });
+
+
+test("editor sincroniza a posição salva com formulário aberto e aceita precisão completa", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") test.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const nome = `Lugar com edição simultânea ${sufixo}`;
+  const nomeAtualizado = `${nome} atualizado`;
+  const lugarId = await criarLugarViaAPI(page, CAMPANHA_ID, nome);
+  const rota = `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`;
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption("");
+
+  // Mantém o formulário de edição aberto enquanto a posição é salva no mapa.
+  const cartao = page.locator(".registro-cartao").filter({ hasText: nome });
+  await cartao.getByRole("button", { name: "Editar", exact: true }).click();
+  const formulario = page.locator("form.formulario");
+  await expect(formulario).toBeVisible();
+  await formulario.getByLabel("Descrição").fill("Descrição alterada enquanto o mapa é posicionado.");
+
+  const pendente = page.locator(".pendente-item").filter({ hasText: nome });
+  await expect(pendente).toBeVisible();
+  await pendente.scrollIntoViewIfNeeded();
+  const origem = (await pendente.boundingBox())!;
+  const mapa = page.getByRole("region", { name: "Mapa da campanha" });
+  const destino = (await mapa.boundingBox())!;
+  const inicio = { x: origem.x + origem.width / 2, y: origem.y + origem.height / 2 };
+  const fim = { x: destino.x + destino.width * 0.3123, y: destino.y + destino.height * 0.7123 };
+
+  await page.mouse.move(inicio.x, inicio.y);
+  await page.mouse.down();
+  await page.mouse.move(fim.x, fim.y, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByRole("status").filter({ hasText: "Posição salva no mapa." })).toBeVisible();
+
+  const posicionado = (await (await apiGet(page, rota)).json()).lugar;
+  expect(posicionado.posX).toBeGreaterThan(0);
+  expect(posicionado.posY).toBeGreaterThan(0);
+  await expect(formulario.getByLabel("Coordenada X")).toHaveValue(String(posicionado.posX));
+  await expect(formulario.getByLabel("Coordenada Y")).toHaveValue(String(posicionado.posY));
+
+  await formulario.getByLabel("Nome").fill(nomeAtualizado);
+  await formulario.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(formulario).toHaveCount(0);
+  const salvo = (await (await apiGet(page, rota)).json()).lugar;
+  expect(salvo).toMatchObject({
+    nome: nomeAtualizado,
+    posX: posicionado.posX,
+    posY: posicionado.posY,
+    data: { descricao: "Descrição alterada enquanto o mapa é posicionado." },
+  });
+
+  // Coordenadas normalizadas podem ter mais de três casas decimais.
+  const cartaoAtualizado = page.locator(".registro-cartao").filter({ hasText: nomeAtualizado });
+  await cartaoAtualizado.getByRole("button", { name: "Editar", exact: true }).click();
+  const formularioAtualizado = page.locator("form.formulario");
+  const coordenadaX = formularioAtualizado.getByLabel("Coordenada X");
+  const coordenadaY = formularioAtualizado.getByLabel("Coordenada Y");
+  await expect(coordenadaX).toHaveAttribute("step", "any");
+  await expect(coordenadaY).toHaveAttribute("step", "any");
+  await coordenadaX.fill("0.3123");
+  await coordenadaY.fill("0.7123");
+  await formularioAtualizado.getByRole("button", { name: "Salvar alterações" }).click();
+
+  await expect.poll(async () => {
+    const atual = (await (await apiGet(page, rota)).json()).lugar;
+    return [atual.posX, atual.posY];
+  }).toEqual([0.3123, 0.7123]);
+});
