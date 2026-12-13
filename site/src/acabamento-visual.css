@@ -44,6 +44,7 @@ button {
 
 button:not([class]),
 button.primario,
+#secao-modulos button.ativo,
 button.pv-botao:not(.secundario) {
   border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 72%, #fff 28%);
   border-radius: var(--ui-raio-controle);
@@ -62,6 +63,7 @@ button.primario:hover:not(:disabled) {
   transform: translateY(-1px);
 }
 
+#secao-modulos button.ativo:hover:not(:disabled),
 button.pv-botao:not(.secundario):hover:not(:disabled) {
   filter: brightness(1.09);
 }
@@ -82,6 +84,14 @@ button.chat-ler:hover:not(:disabled),
 a.secundario:hover {
   border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
   background: color-mix(in srgb, var(--horror-superficie-elevada, #211b26) 78%, var(--horror-destaque, #8d3d4b) 22%);
+}
+
+/* Mantém cargo, empresa e estado legíveis mesmo em telas estreitas. */
+.vaga-cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .5rem;
 }
 
 button.mini {
@@ -291,6 +301,11 @@ textarea:focus:not(:focus-visible) {
 }
 
 @media (max-width: 640px) {
+  /* O contêiner móvel usa 12px; o índice não deve ultrapassar a tela. */
+  .ficha-indice {
+    margin-inline: -12px;
+  }
+
   button:not(.mini):not(.link) {
     min-height: 2.65rem;
   }
@@ -306,6 +321,10 @@ textarea:focus:not(:focus-visible) {
 }
 
 @media (max-width: 390px) {
+  .vida-paineis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* Mais área útil para a navegação extensa da campanha em celulares compactos. */
   .topo .topo-nav-campanha button {
     gap: .25rem;
