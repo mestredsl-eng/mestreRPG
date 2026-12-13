@@ -214,7 +214,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       placeTypeId: null, organId: null, shopId: null, territoryId: null,
       acesso: "livre", acessoRegra: null, parentId,
       posX: null, posY: null, mapaFileId: null, data: {},
-      arquivado: false, createdAt: agora, updatedAt: agora,
+      arquivado: false, createdAt: agora.toISOString(), updatedAt: agora.toISOString(),
     };
     // exportarPacote() não inclui campanhaId no envelope HTTP; a rota de
     // exportação completa esse campo. Reproduzimos esse contrato aqui.
