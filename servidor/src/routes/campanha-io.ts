@@ -14,6 +14,7 @@ import { audit } from "../lib/audit.js";
 import { emitirCampanha, iniciarBarreiraRestauracao, liberarBarreiraRestauracao, retomarBarreiraPendenteRestauracao, notificarPermissaoAtualizada, reconciliarMembrosAposRestauracao, pausaTesteEmit } from "../lib/io.js";
 import { exportarCampanha, exportarPacote, type EstadoCampanha, type PacoteExportacao } from "../lib/estado.js";
 import { restaurarEstado, inserirEstado, inserirWorldPlacesPacote, validarWorldPlacesPacote, inserirWorldRoutesPacote, validarWorldRoutesPacote } from "../lib/restaurar.js";
+import { validarMarcadoresPacote } from "../lib/map-markers.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import type { RelatorioSaneamento } from "../lib/saneamento-importacao.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
@@ -99,10 +100,15 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
-  // Rotas são opcionais em pacotes antigos; quando presentes, endpoints e mapas
-  // precisam pertencer às coleções importadas da mesma campanha.
+  // Rotas e marcadores são opcionais em pacotes antigos; toda referência deve
+  // permanecer dentro das entidades incluídas no pacote da mesma campanha.
   const rotasCoerentes = validarWorldRoutesPacote(estado.worldRoutes, cid, estado.worldPlaces, estado.files) === null;
-  return colecoesCoerentes && lugaresCoerentes && rotasCoerentes;
+  const referenciasMarcadores = {
+    lugarIds: new Set((estado.worldPlaces ?? []).map((l) => l.id)),
+    personagemIds: new Set(estado.characters.map((p) => p.id)),
+  };
+  return colecoesCoerentes && lugaresCoerentes && rotasCoerentes
+    && validarMarcadoresPacote(estado.mapMarkers, cid, referenciasMarcadores);
 }
 
 function objetoJsonPacote(valor: unknown): Record<string, unknown> {

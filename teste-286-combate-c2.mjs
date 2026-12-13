@@ -255,6 +255,8 @@ try {
   const espada = equipArma(melee, "Espada", { combate: { tipo: "arma_branca", danoMaximo: 30, danoDado: 20, material: "aco" } });
   const armaMelee = { tipo: "arma_branca", equipmentId: espada };
 
+  // O mínimo D10=2 faz a esquiva genérica de um dado passar em 90% dos casos.
+  // Suprima a reação neste cenário para testar imunidade/dano zero sem flakiness de defesa.
   const loopC1 = await atacarLoop(encD.id, 4, `npc:${alvoVam}`,
     { __ator: `npc:${melee}`, arma: armaMelee },
     (res) => res.imunidade === true && res.dano?.final === 0, { pularDefesa: true });
@@ -706,7 +708,9 @@ try {
       "Munição", null, JSON.stringify({ descricao: "Munição especial de prata", subcategoria: "Munição", ordem: 12 }),
       Date.now(), Date.now());
   }
-  const atiradorPrata = novoChar("Atirador Prata", { af: 30, des: 30, hum: 30 });
+  // Contra Vampiro, a terceira etapa usa Coragem. Pools altos com o
+  // mínimo D10 da seção C favorecem chegar à etapa de dano.
+  const atiradorPrata = novoChar("Atirador Prata", { af: 30, des: 30, cor: 30 });
   const alvoPrata = novoChar("Alvo vampiro prata", { nat: "Vampiro", esq: 0 });
   const armaAtiradorPrata = equipArma(atiradorPrata, "Pistola 9mm", {
     combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" },
@@ -733,12 +737,14 @@ try {
 
   // Munição comum e prata enfrentam o mesmo alvo sem uma nova reação.
   // O bloco H cobre a rolagem e a renovação da Esquiva.
+  // Esquiva zero ainda rola um dado genérico. A reação já usada deixa
+  // este cenário medir a munição; H-5/H-6/H-7 cobrem a defesa.
+  const chegouAoDano = (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true;
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano,
-    { pularDefesa: true });
+    chegouAoDano, { pularDefesa: true });
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
-    && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
+    && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.r?.json));
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
   t("I-4 só a pilha comum foi debitada", qtdComumAposComum < 40
     && q1("select quantity from inventory_entries where id=?", muniPrata)?.quantity === 40);
@@ -746,9 +752,7 @@ try {
   const hpVampAntesPrata = hpDe(alvoPrata) ?? 100;
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
-    (res) => res.sucesso === true && res.testes.length === 3
-      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0,
-    { pularDefesa: true });
+    chegouAoDano, { pularDefesa: true });
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
     `${loopPrata.tentativas} tent., HTTP ${loopPrata.r?.status}: ${JSON.stringify(loopPrata.r?.json?.resolucao?.resultado ?? loopPrata.r?.json)}`);

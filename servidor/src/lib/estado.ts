@@ -13,10 +13,8 @@ import {
   employments, companyManagers, jobOpenings, jobApplications,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  combatEncounters, deathOccurrences, worldPlaces, worldRoutes,
+  combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
 } from "../db/schema.js";
-
-const db = getDb();
 
 export interface EstadoCampanha {
   campanha: Record<string, unknown>;
@@ -66,10 +64,12 @@ export interface EstadoCampanha {
   worldPlaces?: (typeof worldPlaces.$inferSelect)[];
   // N-MAPA-3: grafo físico explícito; opcional para compatibilidade com pacotes antigos.
   worldRoutes?: (typeof worldRoutes.$inferSelect)[];
+  mapMarkers?: (typeof mapMarkers.$inferSelect)[];
 }
 
 /** Exporta o estado completo da campanha (spec §4/§5). */
 export async function exportarCampanha(campaignId: string): Promise<EstadoCampanha> {
+  const db = getDb();
   const campanha = (await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1))[0];
   const tplIds = (await db.select({ id: sheetTemplates.id }).from(sheetTemplates).where(eq(sheetTemplates.campaignId, campaignId))).map((r) => r.id);
   const charIds = (await db.select({ id: characters.id }).from(characters).where(eq(characters.campaignId, campaignId))).map((r) => r.id);
@@ -138,6 +138,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     // Cartografia #546: lugares do mundo com posição no mapa.
     worldPlaces: await db.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)),
     worldRoutes: await db.select().from(worldRoutes).where(eq(worldRoutes.campaignId, campaignId)),
+    mapMarkers: await db.select().from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)),
   };
 }
 
@@ -153,6 +154,7 @@ export interface PacoteExportacao {
 /** Monta o pacote de exportação da campanha incluindo os binários dos arquivos. */
 export async function exportarPacote(campaignId: string): Promise<PacoteExportacao> {
   const estado = await exportarCampanha(campaignId);
+  const db = getDb();
   const baseDir = resolve(CAMINHOS.arquivos, campaignId);
   const arquivos: PacoteExportacao["arquivos"] = {};
   for (const f of estado.files) {

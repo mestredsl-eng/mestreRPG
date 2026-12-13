@@ -282,6 +282,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   // A origem privada é persistida no evento; não dependa de characters
   // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
   const alteracoes = auditorias.filter((a) => {
+    if (!ehMestre && a.action.startsWith("mapa.marcador.")) return false;
     const t = new Date(a.createdAt).getTime();
     const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
     const detalhe = a.detail && typeof a.detail === "object" && !Array.isArray(a.detail)

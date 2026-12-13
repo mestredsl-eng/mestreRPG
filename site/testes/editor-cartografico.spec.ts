@@ -302,6 +302,10 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
   // 4. O mestre vê o botão de abrir o editor cartográfico
   await expect(page.locator('button:has-text("Editor do mapa")')).toHaveCount(1);
   await page.click('button:has-text("Editor do mapa")');
+  // O teste posiciona um lugar sem mapaFileId; em campanhas compartilhadas
+  // outro teste paralelo pode deixar selecionada uma imagem diferente.
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption("");
   const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
   await expect(pendente).toHaveCount(1);
   await pendente.click();
@@ -505,4 +509,263 @@ test("editor cartográfico desenha geometria sem confundir traçado com endpoint
   expect(caminho.geometria[0]).toEqual({ x: 0.15, y: 0.2 });
   expect(caminho.geometria[2]).toEqual({ x: 0.85, y: 0.8 });
   await expect(mapa.locator(".caminhos-overlay polyline")).toHaveCount(1);
+});
+
+
+test("diretório de lugares percorre todas as páginas além do limite de 200", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const nomePrimeiraPagina = "Lugar página inicial " + sufixo;
+  const nomeSegundaPagina = "Lugar além de 200 " + sufixo;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomePrimeiraPagina);
+  let lugarSegundaPagina: any;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+
+  await page.route(rotaLugares, async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("limite") !== "200") {
+      await route.continue();
+      return;
+    }
+    if (url.searchParams.get("cursor") === "cursor-pagina-2") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ lugares: [lugarSegundaPagina], nextCursor: null }),
+      });
+      return;
+    }
+    const resposta = await route.fetch();
+    const dados = await resposta.json();
+    const base = (dados.lugares ?? []).find((lugar: any) => lugar.id === lugarId) ?? dados.lugares?.[0];
+    if (!base) throw new Error("A primeira página não trouxe um lugar de referência.");
+    lugarSegundaPagina = { ...base, id: lugarId + "-pagina-2", nome: nomeSegundaPagina };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ lugares: [{ ...base, nome: nomePrimeiraPagina }], nextCursor: "cursor-pagina-2" }),
+    });
+  });
+
+  await abrirLugares(page);
+  const lista = page.locator(".lista-lugares");
+  await expect(lista).toContainText(nomePrimeiraPagina);
+  await expect(lista).toContainText(nomeSegundaPagina);
+});
+
+test("diretório de lugares descarta respostas antigas após uma busca mais recente", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const nomeFiltrado = "Lugar filtrado " + sufixo;
+  const nomeAntigo = "Lugar que não deve reaparecer " + sufixo;
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeFiltrado);
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeAntigo);
+
+  let liberarPrimeira!: () => void;
+  let confirmarPrimeira!: () => void;
+  let concluirPrimeira!: () => void;
+  const primeiraEmEspera = new Promise<void>((resolve) => { liberarPrimeira = resolve; });
+  const primeiraCapturada = new Promise<void>((resolve) => { confirmarPrimeira = resolve; });
+  const primeiraConcluida = new Promise<void>((resolve) => { concluirPrimeira = resolve; });
+  let primeiraSegurada = false;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+  await page.route(rotaLugares, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "GET" && !url.searchParams.has("busca") && !primeiraSegurada) {
+      primeiraSegurada = true;
+      const resposta = await route.fetch();
+      confirmarPrimeira();
+      await primeiraEmEspera;
+      await route.fulfill({ response: resposta });
+      concluirPrimeira();
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await abrirLugares(page);
+    await primeiraCapturada;
+    await page.getByLabel("Buscar lugar").fill(nomeFiltrado);
+    const lista = page.locator(".lista-lugares");
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+
+    // A resposta inicial (sem filtro) chega por último e não pode sobrescrever
+    // a pesquisa mais recente.
+    liberarPrimeira();
+    await primeiraConcluida;
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+  } finally {
+    liberarPrimeira();
+    await page.unroute(rotaLugares);
+  }
+});
+
+test("editor cartográfico permite criar, editar e arquivar pistas com visibilidade controlada", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const nomeLugar = `Lugar da pista ${sufixo}`;
+  const titulo = `Evidência encontrada ${sufixo}`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomeLugar);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await expect(page.getByRole("heading", { name: "Pistas, evidências e ocorrências" })).toBeVisible();
+  // Aguarda o catálogo de arquivos terminar antes de selecionar o mapa; caso
+  // contrário, a seleção automática posterior ainda poderia mudar o canvas.
+  await expect(page.getByRole("status").filter({ hasText: "Carregando imagens do mapa" })).toHaveCount(0);
+  // O lugar desta pista não tem mapa associado; não dependa da seleção
+  // automática de uma imagem deixada por outros testes paralelos.
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption({ label: "Sem imagem" });
+
+  await page.getByRole("button", { name: "Novo marcador" }).click();
+  const formulario = page.locator(".editor-marcador-form");
+  await formulario.getByLabel("Tipo").selectOption("evidencia");
+  await formulario.getByLabel("Título", { exact: true }).fill(titulo);
+  await formulario.getByLabel("Descrição", { exact: true }).fill("Fragmento encontrado junto à entrada.");
+  await formulario.getByLabel("Lugar associado").selectOption(lugarId);
+  await formulario.getByLabel("X", { exact: true }).fill("0.42");
+  await formulario.getByLabel("Y", { exact: true }).fill("0.38");
+  await formulario.getByLabel("Visibilidade").selectOption("publica");
+  await formulario.getByRole("button", { name: "Salvar marcador" }).click();
+
+  const item = page.locator(".editor-marcador-item").filter({ hasText: titulo });
+  await expect(item).toBeVisible();
+  await expect(page.getByRole("button", { name: `Editar Evidência: ${titulo}` })).toBeVisible();
+  const respostaInicial = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  expect(respostaInicial.ok()).toBe(true);
+  const listaInicial = await respostaInicial.json();
+  const marcador = listaInicial.marcadores.find((registro: any) => registro.titulo === titulo);
+  expect(marcador).toMatchObject({
+    tipo: "evidencia", placeId: lugarId, posX: 0.42, posY: 0.38, visibilidade: "publica", arquivado: false,
+  });
+
+  // Use a ação da lista: o botão sobreposto ao mapa pode ficar sob o cabeçalho fixo.
+  const editarMarcador = item.getByRole("button", { name: "Editar" });
+  await editarMarcador.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarMarcador.click();
+  const edicao = page.locator(".editor-marcador-form");
+  await expect(edicao).toBeVisible();
+  const descricao = edicao.getByLabel("Descrição", { exact: true });
+  await expect(descricao).toHaveValue("Fragmento encontrado junto à entrada.");
+  await descricao.fill("Fragmento catalogado e fotografado.");
+  await edicao.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(edicao).toHaveCount(0);
+  const respostaEditada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEditada = await respostaEditada.json();
+  expect(listaEditada.marcadores.find((registro: any) => registro.id === marcador.id)?.descricao)
+    .toBe("Fragmento catalogado e fotografado.");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await item.getByRole("button", { name: "Arquivar" }).click();
+  await expect(item).toHaveCount(0);
+  await page.getByRole("region", { name: "Camadas e marcadores narrativos" })
+    .getByRole("checkbox", { name: "Mostrar arquivados", exact: true }).check();
+  await expect(item).toBeVisible();
+  const respostaArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaArquivada = await respostaArquivada.json();
+  expect(listaArquivada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(true);
+
+  // Editar o conteúdo de um item arquivado deve preservar o estado arquivado.
+  const editarArquivado = item.getByRole("button", { name: "Editar" });
+  await editarArquivado.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await editarArquivado.click();
+  const edicaoArquivada = page.locator(".editor-marcador-form");
+  await expect(edicaoArquivada).toBeVisible();
+  await edicaoArquivada.getByLabel("Descrição", { exact: true }).fill("Evidência arquivada editada.");
+  await edicaoArquivada.getByRole("button", { name: "Salvar marcador" }).click();
+  await expect(edicaoArquivada).toHaveCount(0);
+  const respostaEdicaoArquivada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaEdicaoArquivada = await respostaEdicaoArquivada.json();
+  expect(listaEdicaoArquivada.marcadores.find((registro: any) => registro.id === marcador.id))
+    .toMatchObject({ descricao: "Evidência arquivada editada.", arquivado: true });
+
+  await item.getByRole("button", { name: "Restaurar" }).click();
+  await expect(item.getByRole("button", { name: "Arquivar", exact: true })).toBeVisible();
+  const respostaRestaurada = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/mapa/marcadores`);
+  const listaRestaurada = await respostaRestaurada.json();
+  expect(listaRestaurada.marcadores.find((registro: any) => registro.id === marcador.id)?.arquivado).toBe(false);
+});
+
+
+test("editor sincroniza a posição salva com formulário aberto e aceita precisão completa", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") test.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
+  const nome = `Lugar com edição simultânea ${sufixo}`;
+  const nomeAtualizado = `${nome} atualizado`;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nome);
+  const rota = `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`;
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption("");
+
+  // Mantém o formulário de edição aberto enquanto a posição é salva no mapa.
+  const cartao = page.locator(".registro-cartao").filter({ hasText: nome });
+  await cartao.getByRole("button", { name: "Editar", exact: true }).click();
+  const formulario = page.locator("form.formulario");
+  await expect(formulario).toBeVisible();
+  await formulario.getByLabel("Descrição").fill("Descrição alterada enquanto o mapa é posicionado.");
+
+  const pendente = page.locator(".pendente-item").filter({ hasText: nome });
+  await expect(pendente).toBeVisible();
+  await pendente.scrollIntoViewIfNeeded();
+  const origem = (await pendente.boundingBox())!;
+  const mapa = page.getByRole("region", { name: "Mapa da campanha" });
+  const destino = (await mapa.boundingBox())!;
+  const inicio = { x: origem.x + origem.width / 2, y: origem.y + origem.height / 2 };
+  const fim = { x: destino.x + destino.width * 0.3123, y: destino.y + destino.height * 0.7123 };
+
+  await page.mouse.move(inicio.x, inicio.y);
+  await page.mouse.down();
+  await page.mouse.move(fim.x, fim.y, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByRole("status").filter({ hasText: "Posição salva no mapa." })).toBeVisible();
+
+  const posicionado = (await (await apiGet(page, rota)).json()).lugar;
+  expect(posicionado.posX).toBeGreaterThan(0);
+  expect(posicionado.posY).toBeGreaterThan(0);
+  await expect(formulario.getByLabel("Coordenada X")).toHaveValue(String(posicionado.posX));
+  await expect(formulario.getByLabel("Coordenada Y")).toHaveValue(String(posicionado.posY));
+
+  await formulario.getByLabel("Nome").fill(nomeAtualizado);
+  await formulario.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(formulario).toHaveCount(0);
+  const salvo = (await (await apiGet(page, rota)).json()).lugar;
+  expect(salvo).toMatchObject({
+    nome: nomeAtualizado,
+    posX: posicionado.posX,
+    posY: posicionado.posY,
+    data: { descricao: "Descrição alterada enquanto o mapa é posicionado." },
+  });
+
+  // Coordenadas normalizadas podem ter mais de três casas decimais.
+  const cartaoAtualizado = page.locator(".registro-cartao").filter({ hasText: nomeAtualizado });
+  await cartaoAtualizado.getByRole("button", { name: "Editar", exact: true }).click();
+  const formularioAtualizado = page.locator("form.formulario");
+  const coordenadaX = formularioAtualizado.getByLabel("Coordenada X");
+  const coordenadaY = formularioAtualizado.getByLabel("Coordenada Y");
+  await expect(coordenadaX).toHaveAttribute("step", "any");
+  await expect(coordenadaY).toHaveAttribute("step", "any");
+  await coordenadaX.fill("0.3123");
+  await coordenadaY.fill("0.7123");
+  await formularioAtualizado.getByRole("button", { name: "Salvar alterações" }).click();
+
+  await expect.poll(async () => {
+    const atual = (await (await apiGet(page, rota)).json()).lugar;
+    return [atual.posX, atual.posY];
+  }).toEqual([0.3123, 0.7123]);
 });
