@@ -10,9 +10,8 @@
 //     permissões de jogador (só na própria vez);
 //  E) dano via caminho canônico — HP reduz, HP0→morte só via
 //     avaliarMorte + ocorrência + notícia.
-// NOTA: o motor D10 é probabilístico (~50/50 por teste) — asserts de
-// "cadeia completa" usam loop de ataques entre rodadas (economia
-// renova a cada rodada) até a condição desejada, limitado a 40.
+// O D10 é probabilístico. A fixture usa dificuldade reduzida e os
+// cenários de cadeia completa renovam a rodada entre tentativas.
 import crypto from "node:crypto";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -45,6 +44,7 @@ try {
     const r = await req(BASE, "PUT", `/campaigns/${cid}/regras/config`, {
       cookie: M,
       body: {
+        dados: { d10SucessoMinimo: 2 },
         hp: { habilitado: true, base: 100, porNivel: 0, edicaoPor: "ambos" },
         conversaoFerimento: { habilitada: false, limiares: [] },
         sangue: {
@@ -54,7 +54,8 @@ try {
         },
       },
     });
-    t("PUT config -> 200", r.status === 200, JSON.stringify(r.json?.detalhes ?? r.json).slice(0, 300));
+    t("PUT config -> 200 com mínimo D10 da fixture", r.status === 200 && r.json?.config?.dados?.d10SucessoMinimo === 2,
+      JSON.stringify(r.json?.detalhes ?? r.json).slice(0, 300));
   }
 
   sec("Template: campos de combate por rótulo");
@@ -93,7 +94,8 @@ try {
     db.close();
     return id;
   };
-  const atirador = novoChar("Atirador", {});
+  // Pools altos estabilizam a cadeia; o atirador ruim ainda testa pool zero.
+  const atirador = novoChar("Atirador", { af: 30, des: 30, hum: 30 });
   const atiradorRuim = novoChar("Atirador Ruim", { af: 0, ab: 0, luta: 0, for: 0, des: 0, hum: 0 });
   const melee = novoChar("Lutador", { af: 0 });
   const alvoHum = novoChar("Alvo Humano", { esq: 0 });
@@ -179,9 +181,10 @@ try {
   };
 
   sec("A — ataque à distância + munição");
+  const alvoTiro = novoChar("Alvo de Tiro", { esq: 0 });
   const encA = await criaEncontro([
     { tipo: "npc", characterId: atirador },
-    { tipo: "npc", characterId: alvoHum },
+    { tipo: "npc", characterId: alvoTiro },
   ], "Tiro à distância");
   t("A-0 encontro criado", !!encA?.id);
   const armaFogo = equipArma(atirador, "Pistola 9mm", { combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" } });
@@ -190,18 +193,18 @@ try {
 
   await definirVez(encA.id, `npc:${atirador}`);
   let r = await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1",
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1",
   } });
   t("A-2 ataque fogo -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 250)}`);
   t("A-6 ação consumida -> 2º ataque 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
   t("A-7 requestId replay -> 200 replay", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1" } })).json?.replay === true);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1" } })).json?.replay === true);
   t("A-8 requestId divergente -> 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
-    alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "atk-fogo-1" } })).status === 409);
+    alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "desarmado" }, requestId: "atk-fogo-1" } })).status === 409);
 
   // Loop até uma cadeia completa (3 etapas + defesa + dano).
-  const loopA = await atacarLoop(encA.id, 2, `npc:${alvoHum}`,
+  const loopA = await atacarLoop(encA.id, 2, `npc:${alvoTiro}`,
     { __ator: `npc:${atirador}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } },
     (res) => res.sucesso === true && res.testes.length === 3 && !!res.defesa?.teste);
   const resA = loopA.res;
@@ -238,12 +241,6 @@ try {
   t("B-2 ação NÃO consumida (retry permitido)", (await R("GET", `/encontros/${encC.id}`, { cookie: M })).json.encontro.data?.economia?.porAtor?.[`npc:${atirador}`]?.acao !== true);
 
   sec("C — corpo a corpo + imunidade V/L");
-  // Os cenários C2 exercitam cadeia/imunidade, não o equilíbrio de
-  // dificuldade. Dificuldade reduzida + pools altos deixam a cadeia
-  // praticamente estável sem alterar o motor nem os testes de falha
-  // (atiradorRuim permanece com pool zero).
-  r = await R("PUT", "/regras/config", { cookie: M, body: { dados: { d10SucessoMinimo: 2 } } });
-  t("C-config mínimo D10 de fixture -> 200", r.status === 200, JSON.stringify(r.json).slice(0, 200));
   const dadosMelee = q1("select data from characters where id=?", melee);
   exec("update characters set data=? where id=?", JSON.stringify({
     ...JSON.parse(dadosMelee?.data ?? "{}"),
@@ -327,9 +324,248 @@ try {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" } } });
   t("E-1 jogador fora da vez -> 403", r.status === 403, `${r.status}`);
   await R("POST", `/encontros/${encE.id}/turno`, { cookie: M, body: { acao: "definir", indice: idxJ1 } });
+  const estadoE2 = await R("GET", `/encontros/${encE.id}`, { cookie: M });
+  const rodadaE2 = estadoE2.json?.encontro?.rodada;
+  // Simula avanço concorrente do turno entre a inspeção da cena e sua gravação.
+  exec("update combat_encounters set rodada=rodada+1 where id=?", encE.id);
+  const cenaE2Obsoleta = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
+    rodadaEsperada: rodadaE2,
+    cicloIniciativaId: estadoE2.json.encontro.data.cicloIniciativaId,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena obsoleta" },
+    requestId: "scene-e2-stale",
+  } });
+  t("E-2a turno avançado invalida declaração preparada na rodada anterior", cenaE2Obsoleta.status === 409
+    && cenaE2Obsoleta.json?.erro === "rodada_alterada");
+  const estadoE2Atualizado = await R("GET", `/encontros/${encE.id}`, { cookie: M });
+  const rodadaE2Atual = estadoE2Atualizado.json?.encontro?.rodada;
+  const cenaE2 = await R("POST", `/encontros/${encE.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId, alvoAtorId: `npc:${alvoHum}`,
+    rodadaEsperada: rodadaE2Atual,
+    cicloIniciativaId: estadoE2Atualizado.json.encontro.data.cicloIniciativaId,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Cena livre declarada pelo Mestre" },
+    requestId: "scene-e2-1",
+  } });
+  t("E-2a Mestre declara cena para o atacante jogador", cenaE2.status === 201, JSON.stringify(cenaE2.json).slice(0, 180));
   r = await R("POST", `/encontros/${encE.id}/ataque`, { cookie: J1, body: {
     alvoAtorId: `npc:${alvoHum}`, arma: { tipo: "desarmado" }, requestId: "atk-j1-1" } });
   t("E-2 jogador na própria vez -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+
+  sec("C4 — declaração de cena do Mestre e replay");
+  const alvoHumC4 = novoChar("Alvo C4", { for: 5 });
+  const encC4 = await criaEncontro([
+    { tipo: "jogador", membershipId: jogadores.j1.membershipId },
+    { tipo: "npc", characterId: atirador },
+    { tipo: "npc", characterId: alvoHumC4 },
+  ], "Cobertura declarada");
+  const rotaC4 = `/encontros/${encC4.id}/ataque`;
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const declaracao = { linhaDeVisao: false, cobertura: "total", motivo: "Motivo privado da cena" };
+  r = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, cena: declaracao,
+  } });
+  t("C4-1 jogador não declara a cena", r.status === 403 && r.json?.erro === "cena_exclusiva_do_mestre");
+
+  await definirVez(encC4.id, `npc:${atirador}`);
+  const ataqueBloqueado = {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo },
+    cena: declaracao, requestId: "c4-declaracao-cena-1",
+  };
+  const lerMunicaoC4 = () => q1("select sum(quantity) as total from inventory_entries where character_id=? and json_extract(data, '$.combate.municaoTipo')='9mm'", atirador)?.total;
+  const muniAntesC4 = lerMunicaoC4();
+  const hpAntesC4 = hpDe(alvoHumC4);
+  r = await R("POST", rotaC4, { cookie: M, body: ataqueBloqueado });
+  t("C4-2 sem linha de visão: nenhum teste, dano ou disparo",
+    r.status === 201 && r.json?.resolucao?.resultado?.motivo === "sem_linha_de_visao"
+      && r.json?.resolucao?.resultado?.testes?.length === 0
+      && hpDe(alvoHumC4) === hpAntesC4 && lerMunicaoC4() === muniAntesC4);
+  const auditC4 = JSON.parse(q1(
+    "select detail from audit_logs where action='combate.ataque' and json_extract(detail, '$.requestId')=?",
+    ataqueBloqueado.requestId)?.detail ?? "{}");
+  t("C4-3 motivo e Mestre persistidos no encontro e na auditoria",
+    r.json?.resolucao?.cena?.atorId === cenario.adminId && auditC4.cena?.motivo === declaracao.motivo);
+  const revisaoC4 = await R("POST", rotaC4, { cookie: M, body: ataqueBloqueado });
+  t("C4-4 replay devolve a declaração já gravada",
+    revisaoC4.status === 200 && revisaoC4.json?.replay === true
+      && revisaoC4.json.resolucao?.cena?.motivo === declaracao.motivo);
+  const leituraC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: J1 });
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const estadoCenaJogadorC4 = await R("GET", `/encontros/${encC4.id}`, { cookie: M });
+  const rodadaCenaJogadorC4 = estadoCenaJogadorC4.json?.encontro?.rodada;
+  const dadosLegadosForjados = JSON.parse(q1(
+    "select data from combat_encounters where id=?", encC4.id)?.data ?? "{}");
+  dadosLegadosForjados.cenasC4 = [{
+    ...declaracao, atacanteAtorId: jogadores.j1.membershipId,
+    alvoAtorId: `npc:${alvoHumC4}`, rodada: rodadaCenaJogadorC4,
+    atorId: cenario.adminId, origem: "mestre",
+  }];
+  exec("update combat_encounters set data=? where id=?", JSON.stringify(dadosLegadosForjados), encC4.id);
+  const ataqueComCenaForjada = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-forged-legacy-scene",
+  } });
+  t("C4-5a JSON legado forjado não autoriza ataque sem auditoria do Mestre",
+    ataqueComCenaForjada.status === 409 && ataqueComCenaForjada.json?.erro === "cena_nao_declarada");
+  const cicloAnterior = estadoCenaJogadorC4.json.encontro.data.cicloIniciativaId;
+  const declararCenaJogadorC4 = (alteracoes = {}) => R("POST", `/encontros/${encC4.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: jogadores.j1.membershipId,
+    alvoAtorId: `npc:${alvoHumC4}`,
+    rodadaEsperada: rodadaCenaJogadorC4,
+    cicloIniciativaId: cicloAnterior,
+    cena: declaracao,
+    requestId: "c4-cena-jogador-1",
+    ...alteracoes,
+  } });
+  const semCiclo = await declararCenaJogadorC4({ cicloIniciativaId: undefined });
+  t("C4-5 declaração exige o ciclo observado pelo Mestre", semCiclo.status === 400);
+  const respostasCena = await Promise.all([declararCenaJogadorC4(), declararCenaJogadorC4()]);
+  t("C4-5b declarações concorrentes geram uma decisão e um replay",
+    respostasCena.some((resposta) => resposta.status === 201 && resposta.json?.replay === false)
+      && respostasCena.some((resposta) => resposta.status === 200 && resposta.json?.replay === true));
+  const ataqueJogadorC4 = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-jogador-proprio",
+  } });
+  const movimentoJogadorC4 = await R("POST", `/encontros/${encC4.id}/movimento`, { cookie: J1, body: {} });
+  t("C4-5 jogador não recebe declaração nem motivo privado na leitura ou nas ações",
+    leituraC4.status === 200 && !("data" in leituraC4.json.encontro)
+      && ataqueJogadorC4.status === 201 && !("data" in ataqueJogadorC4.json.encontro)
+      && !("cena" in (ataqueJogadorC4.json?.resolucao ?? {}))
+      && !JSON.stringify(ataqueJogadorC4.json?.resolucao).includes("Motivo privado da cena")
+      && ataqueJogadorC4.json?.resolucao?.resultado?.motivo === "ataque_bloqueado"
+      && movimentoJogadorC4.status === 200 && !("data" in movimentoJogadorC4.json.encontro));
+
+  const pedidoAtrasado = { requestId: "c4-cena-atrasada", cicloIniciativaId: cicloAnterior };
+  const rerolarC4 = () => R("POST", `/encontros/${encC4.id}/iniciativa`, {
+    cookie: M, body: { requestId: "c4-rerolar-1" },
+  });
+  const rerolagemC4 = await rerolarC4();
+  const cicloNovo = rerolagemC4.json.encontro.data.cicloIniciativaId;
+  const replayIniciativa = await rerolarC4();
+  t("C4-5c iniciativa renova o ciclo uma única vez",
+    cicloAnterior === encC4.data.cicloIniciativaId && cicloNovo !== cicloAnterior
+      && replayIniciativa.json?.replay === true && replayIniciativa.json.encontro.data.cicloIniciativaId === cicloNovo);
+  await definirVez(encC4.id, jogadores.j1.membershipId);
+  const replayAposRerolagem = await declararCenaJogadorC4();
+  const atrasada = await declararCenaJogadorC4(pedidoAtrasado);
+  t("C4-5d requestId inédito do ciclo anterior é rejeitado na mesma rodada 1",
+    rodadaCenaJogadorC4 === 1 && rerolagemC4.json.encontro.rodada === 1
+      && atrasada.status === 409 && atrasada.json?.erro === "ciclo_iniciativa_alterado");
+  const ataqueAposRerolagem = await R("POST", rotaC4, { cookie: J1, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" }, requestId: "c4-apos-rerolagem",
+  } });
+  t("C4-5e replay e pedido atrasado não reativam a cena após rerolagem",
+    rerolagemC4.status === 200 && rerolagemC4.json?.encontro?.rodada === rodadaCenaJogadorC4
+      && replayAposRerolagem.status === 200 && replayAposRerolagem.json?.replay === true
+      && ataqueAposRerolagem.status === 409 && ataqueAposRerolagem.json?.erro === "cena_nao_declarada");
+  const atualizada = await declararCenaJogadorC4({ ...pedidoAtrasado, cicloIniciativaId: cicloNovo });
+  t("C4-5f pedido rejeitado não reserva requestId e aceita o ciclo atual",
+    atualizada.status === 201 && atualizada.json?.replay === false);
+
+  const atacanteC4 = novoChar("Atacante C4", { for: 5 });
+  const encC4Cobertura = await criaEncontro([
+    { tipo: "npc", characterId: atacanteC4 },
+    { tipo: "npc", characterId: alvoHumC4 },
+  ], "Cobertura parcial");
+  await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
+  r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" },
+    cena: { linhaDeVisao: true, cobertura: "parcial", ajusteDados: -5, motivo: "Cobertura parcial declarada" },
+  } });
+  t("C4-6 ajuste do Mestre reduz o pool existente",
+    r.status === 201 && r.json?.resolucao?.resultado?.testes?.[0]?.pool === 0
+      && r.json?.resolucao?.resultado?.abortouEm === "forca");
+
+  sec("C4-7 — restauração recupera a decisão ativa exata");
+  const atacanteSnapshot = novoChar("Atacante Snapshot", { for: 5 });
+  const alvoSnapshot = novoChar("Alvo Snapshot", { for: 5 });
+  const encSnapshot = await criaEncontro([
+    { tipo: "npc", characterId: atacanteSnapshot },
+    { tipo: "npc", characterId: alvoSnapshot },
+  ], "Restauração da cena");
+  await definirVez(encSnapshot.id, `npc:${atacanteSnapshot}`);
+  const estadoSnapshot = await R("GET", `/encontros/${encSnapshot.id}`, { cookie: M });
+  const rodadaSnapshot = estadoSnapshot.json?.encontro?.rodada;
+  const cenaBloqueadaSnapshot = {
+    linhaDeVisao: false, cobertura: "total", motivo: "Bloqueio restaurado",
+  };
+  const declaracaoBloqueadaSnapshot = await R("POST", `/encontros/${encSnapshot.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: `npc:${atacanteSnapshot}`,
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    rodadaEsperada: rodadaSnapshot,
+    cicloIniciativaId: estadoSnapshot.json.encontro.data.cicloIniciativaId,
+    cena: cenaBloqueadaSnapshot,
+    requestId: "c4-snapshot-bloqueada",
+  } });
+  const dadosSnapshotBloqueado = JSON.parse(q1(
+    "select data from combat_encounters where id=?", encSnapshot.id)?.data ?? "{}");
+  const declaracaoLivrePosterior = await R("POST", `/encontros/${encSnapshot.id}/cena`, { cookie: M, body: {
+    atacanteAtorId: `npc:${atacanteSnapshot}`,
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    rodadaEsperada: rodadaSnapshot,
+    cicloIniciativaId: estadoSnapshot.json.encontro.data.cicloIniciativaId,
+    cena: { linhaDeVisao: true, cobertura: "nenhuma", motivo: "Alteração posterior" },
+    requestId: "c4-snapshot-livre-posterior",
+  } });
+  t("C4-7a duas decisões do Mestre foram gravadas", declaracaoBloqueadaSnapshot.status === 201
+    && declaracaoLivrePosterior.status === 201);
+  exec("update combat_encounters set data=? where id=?",
+    JSON.stringify(dadosSnapshotBloqueado), encSnapshot.id);
+  const ataqueAposRestore = await R("POST", `/encontros/${encSnapshot.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoSnapshot}`,
+    arma: { tipo: "desarmado" },
+    requestId: "c4-snapshot-ataque",
+  } });
+  t("C4-7b Mestre sem override respeita a decisão bloqueada do snapshot",
+    ataqueAposRestore.status === 201
+      && ataqueAposRestore.json?.resolucao?.resultado?.motivo === "sem_linha_de_visao"
+      && ataqueAposRestore.json?.resolucao?.resultado?.testes?.length === 0,
+    JSON.stringify(ataqueAposRestore.json?.resolucao?.resultado).slice(0, 240));
+
+  // Simula a mesma campanha importada em uma instalação sem a chave
+  // nem a trilha de auditoria de origem. O ponteiro é transportável, mas
+  // não pode autorizar o Mestre sem prova verificável.
+  {
+    const chaveOrigem = q1(
+      "select value from server_settings where key=?",
+      "exportacao.chave.xp",
+    )?.value;
+    const registrosAntes = q1(
+      "select count(*) total from audit_logs where campaign_id=? and action=? and detail like ?",
+      cid, "combate.cena_declarada", `%${encSnapshot.id}%`,
+    )?.total ?? 0;
+    const chaveDestino = Buffer.alloc(32, 0x72).toString("hex");
+    let ataqueSemProva;
+    try {
+      exec("delete from audit_logs where campaign_id=? and action=? and detail like ?",
+        cid, "combate.cena_declarada", `%${encSnapshot.id}%`);
+      exec("update server_settings set value=? where key=?",
+        chaveDestino, "exportacao.chave.xp");
+      ataqueSemProva = await R("POST", `/encontros/${encSnapshot.id}/ataque`, {
+        cookie: M, body: {
+          alvoAtorId: `npc:${alvoSnapshot}`, arma: { tipo: "desarmado" },
+          requestId: "c4-cena-chave-destino-diferente",
+        },
+      });
+    } finally {
+      if (typeof chaveOrigem === "string") {
+        exec("update server_settings set value=? where key=?",
+          chaveOrigem, "exportacao.chave.xp");
+      }
+    }
+    t("C4-7c pacote sem chave/auditoria de origem não autoriza ataque do Mestre",
+      registrosAntes > 0 && ataqueSemProva?.status === 409
+        && ataqueSemProva.json?.erro === "cena_declaracao_nao_confiavel",
+      JSON.stringify(ataqueSemProva?.json).slice(0, 240));
+  }
+
+  await proximaRodada(encC4Cobertura.id, 2);
+  await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
+  r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
+    alvoAtorId: `npc:${alvoHumC4}`, arma: { tipo: "desarmado" },
+    cena: { linhaDeVisao: true, cobertura: "total", motivo: "Cobertura total declarada" },
+  } });
+  t("C4-7 cobertura total bloqueia mesmo com linha de visão",
+    r.status === 201 && r.json?.resolucao?.resultado?.motivo === "cobertura_total"
+      && r.json?.resolucao?.resultado?.testes?.length === 0);
 
   sec("F — dano letal via caminho canônico (avaliarMorte)");
   exec(`update characters set data=? where id=?`,
