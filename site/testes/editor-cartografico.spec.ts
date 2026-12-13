@@ -338,6 +338,55 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
 });
 
 
+test("diretório de lugares descarta respostas antigas após uma busca mais recente", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const nomeFiltrado = "Lugar filtrado " + sufixo;
+  const nomeAntigo = "Lugar que não deve reaparecer " + sufixo;
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeFiltrado);
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeAntigo);
+
+  let liberarPrimeira!: () => void;
+  let confirmarPrimeira!: () => void;
+  const primeiraEmEspera = new Promise<void>((resolve) => { liberarPrimeira = resolve; });
+  const primeiraCapturada = new Promise<void>((resolve) => { confirmarPrimeira = resolve; });
+  let primeiraSegurada = false;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+  await page.route(rotaLugares, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "GET" && !url.searchParams.has("busca") && !primeiraSegurada) {
+      primeiraSegurada = true;
+      const resposta = await route.fetch();
+      confirmarPrimeira();
+      await primeiraEmEspera;
+      await route.fulfill({ response: resposta });
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await abrirLugares(page);
+    await primeiraCapturada;
+    await page.getByLabel("Buscar lugar").fill(nomeFiltrado);
+    const lista = page.locator(".lista-lugares");
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+
+    // A resposta inicial (sem filtro) chega por último e não pode sobrescrever
+    // a pesquisa mais recente.
+    liberarPrimeira();
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+  } finally {
+    liberarPrimeira();
+    await page.unroute(rotaLugares);
+  }
+});
+
 test("editor cartográfico permite criar, editar e arquivar pistas com visibilidade controlada", async ({ page }, testInfo) => {
   if (testInfo.project.name !== "chromium") testInfo.skip();
   await login(page, MESTRE_USERNAME);
@@ -350,6 +399,10 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   await abrirLugares(page);
   await page.getByRole("button", { name: "Editor do mapa" }).click();
   await expect(page.getByRole("heading", { name: "Pistas, evidências e ocorrências" })).toBeVisible();
+  // O lugar desta pista não tem mapa associado; não dependa da seleção
+  // automática de uma imagem deixada por outros testes paralelos.
+  const seletorMapa = page.getByLabel("Arquivo de mapa");
+  if (await seletorMapa.count()) await seletorMapa.selectOption({ label: "Sem imagem" });
 
   await page.getByRole("button", { name: "Novo marcador" }).click();
   const formulario = page.locator(".editor-marcador-form");
