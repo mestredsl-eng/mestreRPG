@@ -1042,6 +1042,8 @@ export interface FichaRenderizada {
   estrutura: EstruturaFicha;
   validacao?: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> };
   poderes?: ConfigPoderes | null;
+  /** Gates calculados pelo servidor quando a natureza salva não é visível ao dono. */
+  permissoesNatureza?: { podeSelecionarPoder: boolean; podeSelecionarDefeito: boolean };
   carteiras?: Record<string, { saldoInicial: number; entradas: number; saidas: number; saldo: number }>;
   vida?: {
     hp: { maximo: number; atual: number; historico: { em: string; tipo: string; quantidade: number; motivo: string | null; autorNome: string | null }[] } | null;
