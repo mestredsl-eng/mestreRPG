@@ -518,6 +518,43 @@ try {
       && ataqueAposRestore.json?.resolucao?.resultado?.testes?.length === 0,
     JSON.stringify(ataqueAposRestore.json?.resolucao?.resultado).slice(0, 240));
 
+  // Simula a mesma campanha importada em uma instalação sem a chave
+  // nem a trilha de auditoria de origem. O ponteiro é transportável, mas
+  // não pode autorizar o Mestre sem prova verificável.
+  {
+    const chaveOrigem = q1(
+      "select value from server_settings where key=?",
+      "exportacao.chave.xp",
+    )?.value;
+    const registrosAntes = q1(
+      "select count(*) total from audit_logs where campaign_id=? and action=? and detail like ?",
+      CID, "combate.cena_declarada", `%${encSnapshot.id}%`,
+    )?.total ?? 0;
+    const chaveDestino = Buffer.alloc(32, 0x72).toString("hex");
+    let ataqueSemProva;
+    try {
+      exec("delete from audit_logs where campaign_id=? and action=? and detail like ?",
+        CID, "combate.cena_declarada", `%${encSnapshot.id}%`);
+      exec("update server_settings set value=? where key=?",
+        chaveDestino, "exportacao.chave.xp");
+      ataqueSemProva = await R("POST", `/encontros/${encSnapshot.id}/ataque`, {
+        cookie: M, body: {
+          alvoAtorId: `npc:${alvoSnapshot}`, arma: { tipo: "desarmado" },
+          requestId: "c4-cena-chave-destino-diferente",
+        },
+      });
+    } finally {
+      if (typeof chaveOrigem === "string") {
+        exec("update server_settings set value=? where key=?",
+          chaveOrigem, "exportacao.chave.xp");
+      }
+    }
+    t("C4-7c pacote sem chave/auditoria de origem não autoriza ataque do Mestre",
+      registrosAntes > 0 && ataqueSemProva?.status === 409
+        && ataqueSemProva.json?.erro === "cena_declaracao_nao_confiavel",
+      JSON.stringify(ataqueSemProva?.json).slice(0, 240));
+  }
+
   await proximaRodada(encC4Cobertura.id, 2);
   await definirVez(encC4Cobertura.id, `npc:${atacanteC4}`);
   r = await R("POST", `/encontros/${encC4Cobertura.id}/ataque`, { cookie: M, body: {
