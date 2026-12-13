@@ -5,8 +5,8 @@ export function atualizarCenasAtivas<T extends Record<string, unknown>>(
 ): T[] {
   return [
     ...anteriores.filter((item) =>
-      item.rodada === nova.rodada
-      && !(item.atacanteAtorId === nova.atacanteAtorId
+      !(item.rodada === nova.rodada
+        && item.atacanteAtorId === nova.atacanteAtorId
         && item.alvoAtorId === nova.alvoAtorId)),
     nova,
   ];
