@@ -272,13 +272,17 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       acesso: "livre", parentId, posX: null, posY: null, data: {},
       arquivado: false, createdAt: agora, updatedAt: agora,
     };
-    // Isola a importação de rotas: o teste valida somente a união do grafo
-    // de lugares recebido com a cadeia local que deve ser preservada.
-    exportado.estado.worldPlaces = [novoLugar as never];
-    exportado.estado.worldRoutes = [];
+    // exportarPacote() é o núcleo interno e não acrescenta campanhaId ao
+    // envelope HTTP; a rota de exportação normalmente faz essa composição.
+    // Reproduzimos o envelope de produção sem alterar a validação real.
+    const pacoteRestore = {
+      ...exportado,
+      campanhaId: campaignId,
+      estado: { ...exportado.estado, worldPlaces: [novoLugar as never], worldRoutes: [] },
+    };
 
     const restaurado = await req("POST", "/api/campaigns/importar", {
-      pacote: exportado, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
+      pacote: pacoteRestore, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
     });
     assert.equal(restaurado.status, 500, await restaurado.text());
 
