@@ -292,13 +292,27 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   }, [lugares, mapaArquivoId, marcadoresNarrativos]);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
+  const sincronizarLugarAtualizado = (lugar: LugarCampanha) => {
+    setLugares((prev) => prev?.map((l) => l.id === lugar.id ? lugar : l) ?? null);
+    // Um formulário já aberto mantém os campos editados pelo Mestre, mas recebe
+    // as coordenadas confirmadas pelo servidor para não desfazer o arraste.
+    setForm((atual) => atual?.alvo?.id === lugar.id
+      ? {
+          ...atual,
+          alvo: lugar,
+          posX: lugar.posX == null ? "" : String(lugar.posX),
+          posY: lugar.posY == null ? "" : String(lugar.posY),
+        }
+      : atual);
+  };
+
   const salvarMarcador = async (id: string, x: number, y: number) => {
     if (salvandoEditor) return;
     setSalvandoEditor(true);
     setPrevia({ id, x, y });
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
-      setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      sincronizarLugarAtualizado(lugar);
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
@@ -314,7 +328,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setSalvandoEditor(true);
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
-      setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      sincronizarLugarAtualizado(lugar);
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
@@ -1024,8 +1038,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Use valores normalizados de 0 a 1. A posição é usada para estimar distâncias do Uber. Deixe os dois campos vazios se o local ainda não tiver posição.</p>
               <div className="grade-2">
-                <label>Coordenada X<input type="number" step="0.001" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
-                <label>Coordenada Y<input type="number" step="0.001" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
+                <label>Coordenada X<input type="number" step="any" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
+                <label>Coordenada Y<input type="number" step="any" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
               </div>
             </fieldset>
             {erroForm && <p className="erro" role="alert">{erroForm}</p>}
