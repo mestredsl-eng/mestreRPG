@@ -78,13 +78,13 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
     origem: "mestre",
   };
   const assinatura = assinarDeclaracaoCenaCombate(
-    chaveOrigem, "campanha-1", "encontro-1", declaracao,
+    chaveOrigem, String(declaracao.campanhaIdOrigem), "encontro-1", declaracao,
   );
   const declaracaoTransportada = { ...declaracao, assinaturaProveniencia: assinatura };
 
   assert.equal(
     verificarDeclaracaoCenaCombate(
-      chaveOrigem, "campanha-1", "encontro-1", declaracaoTransportada, assinatura,
+      chaveOrigem, String(declaracao.campanhaIdOrigem), "encontro-1", declaracaoTransportada, assinatura,
     ),
     true,
   );
@@ -121,12 +121,12 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
     false,
   );
   assert.equal(
-    verificarDeclaracaoCenaCombate(chaveOrigem, "campanha-1", "outro-encontro", declaracao, assinatura),
+    verificarDeclaracaoCenaCombate(chaveOrigem, String(declaracao.campanhaIdOrigem), "outro-encontro", declaracao, assinatura),
     false,
   );
   assert.equal(
     verificarDeclaracaoCenaCombate(
-      chaveOrigem, "campanha-1", "encontro-1",
+      chaveOrigem, String(declaracao.campanhaIdOrigem), "encontro-1",
       { ...declaracaoTransportada, linhaDeVisao: true }, assinatura,
     ),
     false,
