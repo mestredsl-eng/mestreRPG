@@ -207,17 +207,20 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       parentId = id;
     }
 
-    const pacote = await exportarPacote(campaignId);
+    const exportado = await exportarPacote(campaignId);
     const idNovo = "place-importado-depth-9";
     const filhoImportado = {
       id: idNovo, campaignId, nome: "Filho importado", tipo: "poi", acesso: "livre",
       parentId, posX: null, posY: null, data: {}, arquivado: false,
       createdAt: agora, updatedAt: agora,
     };
-    // O pacote isolado só contém o novo filho; os ancestrais vêm do estado
-    // local que o restore deve preservar e incluir na validação final.
-    pacote.estado.worldPlaces = [filhoImportado as never];
-    pacote.estado.worldRoutes = [];
+    // exportarPacote() não inclui campanhaId no envelope HTTP; a rota de
+    // exportação completa esse campo. Reproduzimos esse contrato aqui.
+    const pacote = {
+      ...exportado,
+      campanhaId: campaignId,
+      estado: { ...exportado.estado, worldPlaces: [filhoImportado as never], worldRoutes: [] },
+    };
 
     const resposta = await req("POST", "/api/campaigns/importar", {
       pacote, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
