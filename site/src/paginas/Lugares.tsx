@@ -139,6 +139,10 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [personagensMarcadores, setPersonagensMarcadores] = useState<PersonagemResumo[]>([]);
   const [formMarcador, setFormMarcador] = useState<FormMarcadorMapa | null>(null);
   const [erroFormMarcador, setErroFormMarcador] = useState<string | null>(null);
+  const [marcadorConflitoId, setMarcadorConflitoId] = useState<string | null>(null);
+  const [marcadorVersaoAtual, setMarcadorVersaoAtual] = useState<MarcadorMapa | null>(null);
+  const [buscandoVersaoMarcador, setBuscandoVersaoMarcador] = useState(false);
+  const [erroVersaoMarcador, setErroVersaoMarcador] = useState<string | null>(null);
   const [salvandoMarcadorNarrativo, setSalvandoMarcadorNarrativo] = useState(false);
   const [mostrarArquivadosNarrativos, setMostrarArquivadosNarrativos] = useState(false);
   const [camadaPistasAtiva, setCamadaPistasAtiva] = useState(true);
@@ -198,6 +202,38 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       }
     } finally {
       if (geracao === geracaoMarcadoresNarrativos.current) setCarregandoMarcadoresNarrativos(false);
+    }
+  }, [campaignId]);
+
+  // Recuperação manual de conflito 409: busca a versão atual em todas as
+  // páginas, preserva o rascunho e nunca repete uma escrita automaticamente.
+  const buscarVersaoAtualMarcador = useCallback(async (id: string) => {
+    setBuscandoVersaoMarcador(true);
+    setErroVersaoMarcador(null);
+    setMarcadorVersaoAtual(null);
+    try {
+      let cursor: string | undefined;
+      const cursoresVisitados = new Set<string>();
+      while (true) {
+        const pagina = await api.listarMarcadoresMapa(campaignId, { cursor, limite: 100 });
+        const atual = pagina.marcadores.find((marcador) => marcador.id === id);
+        if (atual) {
+          setMarcadorVersaoAtual(atual);
+          setMarcadoresNarrativos((anteriores) => anteriores.some((m) => m.id === id)
+            ? anteriores.map((m) => m.id === id ? atual : m)
+            : [...anteriores, atual]);
+          return;
+        }
+        const proximo = pagina.proximoCursorMarcadores;
+        if (!proximo || cursoresVisitados.has(proximo)) break;
+        cursoresVisitados.add(proximo);
+        cursor = proximo;
+      }
+      setErroVersaoMarcador("O marcador não aparece mais na campanha. Ele pode ter sido removido ou pertencer a outro estado restaurado.");
+    } catch (e) {
+      setErroVersaoMarcador(e instanceof Error ? e.message : "Não foi possível consultar a versão atual do marcador.");
+    } finally {
+      setBuscandoVersaoMarcador(false);
     }
   }, [campaignId]);
 
@@ -338,11 +374,17 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const abrirNovoMarcadorNarrativo = () => {
     setErroFormMarcador(null);
+    setMarcadorConflitoId(null);
+    setMarcadorVersaoAtual(null);
+    setErroVersaoMarcador(null);
     setFormMarcador(formMarcadorVazio());
   };
 
   const abrirEditarMarcadorNarrativo = (marcador: MarcadorMapa) => {
     setErroFormMarcador(null);
+    setMarcadorConflitoId(null);
+    setMarcadorVersaoAtual(null);
+    setErroVersaoMarcador(null);
     setFormMarcador({
       alvo: marcador,
       tipo: marcador.tipo,
@@ -425,9 +467,19 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         setEditorStatus({ tipo: "ok", mensagem: "Marcador criado." });
       }
       setFormMarcador(null);
+      setMarcadorConflitoId(null);
+      setMarcadorVersaoAtual(null);
+      setErroVersaoMarcador(null);
       await carregarMarcadoresNarrativos();
     } catch (e) {
-      setErroFormMarcador(e instanceof Error ? e.message : "Não foi possível salvar o marcador.");
+      if (e instanceof ApiError && e.status === 409 && formMarcador.alvo) {
+        setMarcadorConflitoId(formMarcador.alvo.id);
+        setMarcadorVersaoAtual(null);
+        setErroVersaoMarcador(null);
+        setErroFormMarcador("Este marcador mudou em outra aba ou após uma restauração. Seu rascunho foi preservado; consulte a versão atual antes de decidir como continuar.");
+      } else {
+        setErroFormMarcador(e instanceof Error ? e.message : "Não foi possível salvar o marcador.");
+      }
     } finally {
       setSalvandoMarcadorNarrativo(false);
     }
@@ -446,7 +498,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       await carregarMarcadoresNarrativos();
       setEditorStatus({ tipo: "ok", mensagem: arquivar ? "Marcador arquivado." : "Marcador restaurado." });
     } catch (e) {
-      setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível alterar o arquivamento do marcador.");
+      if (e instanceof ApiError && e.status === 409) {
+        setMarcadorConflitoId(marcador.id);
+        setMarcadorVersaoAtual(null);
+        setErroVersaoMarcador(null);
+        setErroMarcadoresNarrativos("O marcador mudou em outra aba ou após uma restauração. O arquivamento não foi repetido; consulte a versão atual antes de agir novamente.");
+      } else {
+        setErroMarcadoresNarrativos(e instanceof Error ? e.message : "Não foi possível alterar o arquivamento do marcador.");
+      }
     } finally {
       setSalvandoMarcadorNarrativo(false);
     }
@@ -721,6 +780,39 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
           <label className="check"><input type="checkbox" checked={mostrarArquivadosNarrativos} onChange={(e) => setMostrarArquivadosNarrativos(e.target.checked)} /> Mostrar arquivados</label>
         </div>
         {erroMarcadoresNarrativos && <p className="erro" role="alert">{erroMarcadoresNarrativos}</p>}
+        {marcadorConflitoId && (
+          <div className="editor-status erro" role="status">
+            <p>Conflito de versão detectado. Nenhuma alteração foi repetida automaticamente.</p>
+            <button type="button" className="secundario" disabled={buscandoVersaoMarcador}
+              onClick={() => void buscarVersaoAtualMarcador(marcadorConflitoId)}>
+              {buscandoVersaoMarcador ? "Consultando versão atual…" : "Buscar versão atual"}
+            </button>
+            {erroVersaoMarcador && <p className="erro" role="alert">{erroVersaoMarcador}</p>}
+            {marcadorVersaoAtual?.id === marcadorConflitoId && (
+              <div>
+                <p><strong>Versão atual no servidor:</strong> {marcadorVersaoAtual.titulo} · {VISIBILIDADES_MARCADOR[marcadorVersaoAtual.visibilidade]} · {marcadorVersaoAtual.arquivado ? "Arquivado" : "Ativo"}.</p>
+                {formMarcador?.alvo?.id === marcadorConflitoId ? (
+                  <button type="button" className="secundario" disabled={salvandoMarcadorNarrativo}
+                    onClick={() => {
+                      setFormMarcador((anterior) => anterior ? { ...anterior, alvo: marcadorVersaoAtual } : anterior);
+                      setMarcadorConflitoId(null);
+                      setMarcadorVersaoAtual(null);
+                      setErroVersaoMarcador(null);
+                      setErroFormMarcador("Base atualizada. Seu rascunho foi preservado; revise os campos e salve novamente quando estiver pronto.");
+                    }}>
+                    Usar versão atual como base e manter meu rascunho
+                  </button>
+                ) : (
+                  <button type="button" className="secundario" onClick={() => {
+                    setMarcadorConflitoId(null);
+                    setMarcadorVersaoAtual(null);
+                    setErroVersaoMarcador(null);
+                  }}>Fechar aviso e revisar a lista</button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {carregandoMarcadoresNarrativos && <p className="meta" role="status">Carregando marcadores…</p>}
         {!carregandoMarcadoresNarrativos && marcadoresNarrativos.filter((m) => mostrarArquivadosNarrativos || !m.arquivado).length === 0
           && <p className="meta sutil">Nenhuma pista ou evidência cadastrada nesta campanha.</p>}
@@ -803,7 +895,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             {erroFormMarcador && <p className="erro" role="alert">{erroFormMarcador}</p>}
             <div className="linha">
               <button type="submit" disabled={salvandoMarcadorNarrativo}>{salvandoMarcadorNarrativo ? "Salvando…" : "Salvar marcador"}</button>
-              <button type="button" className="secundario" disabled={salvandoMarcadorNarrativo} onClick={() => setFormMarcador(null)}>Cancelar</button>
+              <button type="button" className="secundario" disabled={salvandoMarcadorNarrativo} onClick={() => { setFormMarcador(null); setMarcadorConflitoId(null); setMarcadorVersaoAtual(null); setErroVersaoMarcador(null); }}>Cancelar</button>
             </div>
           </form>
         </section>
