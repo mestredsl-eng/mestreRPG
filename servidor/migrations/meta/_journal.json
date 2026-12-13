@@ -701,6 +701,13 @@
       "when": 1797128000000,
       "tag": "0101_world_routes",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797128000001,
+      "tag": "0102_map_markers",
+      "breakpoints": true
     }
   ]
 }

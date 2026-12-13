@@ -776,6 +776,7 @@ function PersonagemDetalheView({ detalhe, souMestre, iniciarEmEdicao, biblioteca
             personagemId={personagem.id}
             pontosInicial={ficha?.pontos}
             poderesCfg={ficha?.poderes ?? null}
+            permissoesNatureza={ficha?.permissoesNatureza}
             carteiras={ficha?.carteiras}
             ehMestre={souMestre}
             podeLerSangue={souMestre || personagem.ehEu === true}

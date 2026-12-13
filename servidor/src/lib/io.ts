@@ -208,10 +208,25 @@ export async function reconciliarMembrosAposRestauracao(
 // identificada por restoreId: somente o proprietário pode liberá-la.
 // Operações normais podem adquirir um "lease" (contador por campanha);
 // a restauração drena os leases em voo antes de capturar o estado.
-type Barreira = { restoreId: string; evacuados: Map<string, string[]>; pendente?: "sucesso" | "falha"; recuperando?: Promise<boolean> };
+type Barreira = { restoreId: string; evacuados: Map<string, string[]>; pendente?: "sucesso" | "falha"; recuperando?: Promise<boolean>; geracao: number };
 const barreiras = new Map<string, Barreira>();
 const opsEmAndamento = new Map<string, number>();
+const geracoes = new Map<string, number>();
 const DRENAGEM_MS = 15000;
+
+/** Incrementa e devolve a geração de restauração da campanha — usada pelo
+ * autosave para descartar um snapshot exportado antes de uma restauração
+ * ter sido concluída (não grava um estado obsoleto por cima do restaurado). */
+export function avancarGeracaoRestauracao(campaignId: string): number {
+  const proximo = (geracoes.get(campaignId) ?? 0) + 1;
+  geracoes.set(campaignId, proximo);
+  return proximo;
+}
+
+/** Devolve a geração de restauração corrente da campanha (0 se nunca houve restauração). */
+export function lerGeracaoRestauracao(campaignId: string): number {
+  return geracoes.get(campaignId) ?? 0;
+}
 
 /**
  * Contexto de operação por chamada assíncrona (AsyncLocalStorage):
@@ -284,6 +299,26 @@ export function adquirirOperacaoCampanha(campaignId: string): (() => void) | nul
   };
 }
 
+/** Retoma uma liberação pendente sem iniciar uma nova restauração.
+ * Deve ser chamada por operações autorizadas antes de validar o payload,
+ * para que até uma repetição inválida consiga recuperar a campanha. */
+export async function retomarBarreiraPendenteRestauracao(
+  campaignId: string,
+): Promise<"livre" | "ativa" | "falha"> {
+  const existente = barreiras.get(campaignId);
+  if (!existente) return "livre";
+  if (!existente.pendente) return "ativa";
+  // Uma única recuperação por restoreId: chamadas concorrentes aguardam a
+  // mesma promise e nunca repetem joins em paralelo.
+  if (!existente.recuperando) {
+    existente.recuperando = liberarBarreiraRestauracao(campaignId, existente.restoreId, existente.pendente)
+      .finally(() => { existente.recuperando = undefined; });
+  }
+  const ok = await existente.recuperando;
+  if (!ok) return "falha";
+  return barreiras.has(campaignId) ? "ativa" : "livre";
+}
+
 /**
  * Inicia a restauração de forma EXCLUSIVA: a barreira é marcada
  * sincronamente (antes de qualquer await) e uma segunda chamada na
@@ -297,23 +332,15 @@ export function adquirirOperacaoCampanha(campaignId: string): (() => void) | nul
  * liberada em modo falha e a campanha volta a aceitar operações.
  */
 export async function iniciarBarreiraRestauracao(campaignId: string): Promise<string | "timeout" | "falha" | null> {
-  const existente = barreiras.get(campaignId);
-  if (existente) {
-    if (!existente.pendente) return null; // restauração realmente ativa → 409
-    // liberação pendente do restoreId anterior: UMA recuperação por vez.
-    // Chamadas concorrentes aguardam a MESMA promise — nunca executam
-    // calcularRejoins/joins em paralelo nem trocam o proprietário.
-    if (!existente.recuperando) {
-      existente.recuperando = liberarBarreiraRestauracao(campaignId, existente.restoreId, existente.pendente)
-        .finally(() => { existente.recuperando = undefined; });
-    }
-    const ok = await existente.recuperando;
-    if (!ok) return null; // recuperação falhou de novo → fail-closed (409)
-    // outra tentativa pode ter assumido a campanha durante a espera
-    if (barreiras.get(campaignId)) return null;
-  }
+  avancarGeracaoRestauracao(campaignId);
+  const retomada = await retomarBarreiraPendenteRestauracao(campaignId);
+  // Outra chamada pode concluir a mesma recuperação enquanto este await
+  // está suspenso. Revalide a posse depois do await e antes de instalar
+  // qualquer restoreId, sem outro ponto de suspensão entre os dois passos.
+  if (retomada !== "livre" || barreiras.has(campaignId)) return null;
   const restoreId = crypto.randomUUID();
-  const b: Barreira = { restoreId, evacuados: new Map() };
+  const geracao = avancarGeracaoRestauracao(campaignId);
+  const b: Barreira = { restoreId, evacuados: new Map(), geracao };
   barreiras.set(campaignId, b); // atômico: novas operações já falham aqui
   try {
     // drena operações normais em voo: cada lease cobre o ciclo inteiro
@@ -450,6 +477,10 @@ export async function liberarBarreiraRestauracao(campaignId: string, restoreId: 
     const atual = barreiras.get(campaignId);
     if (!atual || atual.restoreId !== restoreId) return false;
     barreiras.delete(campaignId);
+    // A emissão pertence à finalização compartilhada, não à rota HTTP:
+    // também precisa ocorrer quando a próxima requisição apenas retoma uma
+    // restauração já commitada cuja primeira liberação falhou.
+    if (modo === "sucesso") emitirCampanha(campaignId, "campanha:restaurada", { campaignId });
     return true;
   } catch (e) {
     b.pendente = modo; // fail-closed: barreira permanece, recuperação retomável

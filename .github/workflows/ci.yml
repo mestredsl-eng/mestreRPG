@@ -137,6 +137,8 @@ jobs:
         run: npm run build
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
+      - name: Testes da validação de Poder por natureza na ficha (#522)
+        run: node teste-522-poder-natureza.mjs
       - name: Testes da geração de patrimônio profissional NPC (#522)
         run: |
           npm run test:npc-profissao-equipamento
@@ -227,6 +229,8 @@ jobs:
           npm run test:editor-cartografico-http --workspace servidor
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
+      - name: Testes unitários das declarações portáteis de cena C4
+        run: npx tsx --test servidor/testes/combate-cenas.test.ts
       - name: Testes unitários da regeneração natural do Lobisomem (#522 ESP-R1)
         run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
