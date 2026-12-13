@@ -13,7 +13,9 @@ import {
   aplicarHp, hpMaximo, lerHp, lerVitalidade, nivelExigidoPorHp,
   resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE,
 } from "./vida.js";
-import { avaliarMorte, noticiaMorteTexto } from "./morte.js";
+import { avaliarMorte, morteVigente, noticiaMorteTexto } from "./morte.js";
+import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
+import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarOcorrenciaMorteNaTx } from "./mortes.js";
 
 const db = getDb();
@@ -150,6 +152,23 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
   if (morte.morteNova) {
     novosDados = morte.dados;
     morteNova = morte.morteNova;
+    // O NPC morto não voltará a entrar na fila orçamentada. Antes de
+    // registrar a morte, fecha sua janela de necessidades dentro desta tx
+    // para preservar um eventual evento de colapso ocorrido fora da fatia.
+    if (atual.isNpc === true && !morteVigente(dadosTx)) {
+      const necessidades = materializarNecessidadesPersonagemNaTx(
+        tx,
+        e.campaignId,
+        {
+          id: atual.id,
+          templateVersionId: atual.templateVersionId,
+          data: novosDados,
+          currentPlaceId: atual.currentPlaceId,
+        },
+        mundoAgoraNaTx(tx, e.campaignId),
+      );
+      if (necessidades) novosDados = necessidades.dados;
+    }
     registrarNoticiaMorteCombateTx(tx, e.campaignId, e.characterId, atual.name, morte.morteNova, e.autorId);
     registrarOcorrenciaMorteNaTx(tx, {
       campaignId: e.campaignId,

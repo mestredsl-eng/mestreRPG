@@ -55,6 +55,12 @@ try {
     personalidade: "desconfiado", // chave de nível 'relevante'
     rotina: "mestre de obras",    // chave livre (essencial — fica)
     __npcVisivel: { visivel: true },
+    __simulacao: { acao: "dormir", localId: "local-interno", desdeMundoMs: 123 },
+    necessidades_requests: {
+      "npc:teste-atividade-123:comer": {
+        tipo: "comer", em: 123, medidores: { fome: 55, hidratacao: 0, sanitario: 0 },
+      },
+    },
     nivel_detalhe: "comum",
   };
 
@@ -79,18 +85,38 @@ try {
   const npcOculto = inserirNpc("Habitante Oculto", { ...FICHA_DADOS, __npcVisivel: { visivel: false } });
   const npcRascunho = inserirNpc("Habitante Rascunho", { ...FICHA_DADOS }, "rascunho");
   const npcSemTpl = inserirNpc("Habitante Sem Modelo", { ...FICHA_DADOS }, "aprovada", null);
+  // Evento interno: o endpoint administrativo deve apresentá-lo ao Mestre,
+  // mas nunca incluí-lo na projeção individual do jogador.
+  const eventoAtividade = {
+    npcId: npcVis, mundoMs: 123, sequencia: "teste-atividade-123",
+    anterior: null,
+    nova: { acao: "dormir", motivo: "residencia_no_periodo_noturno", localId: "local-interno", empregoId: null },
+    desdeMundoMs: 123,
+  };
+  exec("insert into audit_logs (id,actor_id,campaign_id,guild_id,action,detail,created_at) values (?,?,?,?,?,?,?)",
+    crypto.randomUUID(), null, campId, null, "npc.atividade", JSON.stringify(eventoAtividade), agora);
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: mestre });
-  t("B-1 mestre vê nivelDetalhe + ficha integral", r.status === 200
+  t("B-1 mestre vê ficha integral, atividade atual e histórico", r.status === 200
     && r.json?.nivelDetalhe === "comum"
-    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json).slice(0, 200));
+    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
+    && r.json?.data?.__simulacao?.acao === "dormir"
+    && r.json?.data?.necessidades_requests?.["npc:teste-atividade-123:comer"]?.tipo === "comer"
+    && r.json?.atividadeAtual?.acao === "dormir"
+    && r.json?.historicoAtividades?.length === 1
+    && r.json?.historicoAtividades?.[0]?.detail?.nova?.acao === "dormir",
+    JSON.stringify(r.json).slice(0, 400));
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
   t("B-2 jogador vê projeção 'comum' (sem ficha, sem relevante)", r.status === 200
     && r.json?.nivelDetalhe === "comum"
     && !("for" in (r.json?.data ?? {}))
     && !("personalidade" in (r.json?.data ?? {}))
-    && r.json?.data?.rotina === "mestre de obras", JSON.stringify(r.json).slice(0, 200));
+    && r.json?.data?.rotina === "mestre de obras"
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {}))
+    && !("atividadeAtual" in (r.json ?? {}))
+    && !("historicoAtividades" in (r.json ?? {})), JSON.stringify(r.json).slice(0, 200));
 
   r = await R("GET", `/npc/${npcOculto}`, { cookie: j1.cookie });
   t("B-3 NPC não exposto → 404 p/ jogador", r.status === 404, `${r.status}`);
@@ -99,7 +125,12 @@ try {
   r = await R("GET", `/npc/${npcRascunho}`, { cookie: j1.cookie });
   t("B-5 NPC rascunho → 404 p/ jogador", r.status === 404, `${r.status}`);
   r = await R("GET", `/npc/${npcVis}`, { cookie: j2.cookie });
-  t("B-6 outro jogador também vê projeção", r.status === 200 && !("for" in (r.json?.data ?? {})));
+  t("B-6 outro jogador também vê projeção sem estado interno nem histórico", r.status === 200
+    && !("for" in (r.json?.data ?? {}))
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {}))
+    && !("atividadeAtual" in (r.json ?? {}))
+    && !("historicoAtividades" in (r.json ?? {})));
   r = await R("GET", `/npc/${crypto.randomUUID()}`, { cookie: mestre });
   t("B-7 id inexistente → 404", r.status === 404);
 
@@ -113,9 +144,11 @@ try {
   t("C-4 evento civil npc.detalhe restrito", !!q1("select id from civil_registry_events where acao='npc.detalhe' and entidade_id=?", npcVis));
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
-  t("C-5 projeção 'relevante' mostra personalidade, esconde ficha", r.status === 200
+  t("C-5 projeção 'relevante' mostra personalidade, esconde ficha e estado interno", r.status === 200
     && r.json?.data?.personalidade === "desconfiado"
-    && !("for" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
+    && !("for" in (r.json?.data ?? {}))
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // rebaixamento sem motivo → 422
   r = await R("POST", `/npc/${npcVis}/detalhe`, { cookie: mestre, body: { nivel: "comum" } });
@@ -140,7 +173,9 @@ try {
 
   r = await R("GET", `/npc/${npcVis}`, { cookie: j1.cookie });
   t("D-3 projeção 'atuante' = ficha integral p/ jogador", r.status === 200
-    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado", JSON.stringify(r.json?.data).slice(0, 200));
+    && r.json?.data?.for === 5 && r.json?.data?.personalidade === "desconfiado"
+    && !("__simulacao" in (r.json?.data ?? {}))
+    && !("necessidades_requests" in (r.json?.data ?? {})), JSON.stringify(r.json?.data).slice(0, 200));
 
   // NPC de lote-style com ficha incompleta: forçar campo obrigatório
   // criando template com campo obrigatório via estrutura extra? — o
