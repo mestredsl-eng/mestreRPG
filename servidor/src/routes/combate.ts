@@ -332,27 +332,14 @@ export function cenaAtivaAuditadaNaTx(
     const atorId = typeof ativa.atorId === "string" ? ativa.atorId : null;
     if (!cena.success || !atorId) return { status: "nao_confiavel" };
 
-    // Só é confiável se a declaração assinada for válida E a trilha de
-    // auditoria estiver presente (instalação de origem com trilha original).
+    // A assinatura HMAC autentica a declaração integral e seu autor. A trilha
+    // audit_logs pode não acompanhar export/import; exigir esse log aqui
+    // invalidaria uma prova válida mesmo quando a instalação compartilha a
+    // chave de origem. Sem chave/prova válida, continua fail-closed.
     if (!verificarDeclaracaoCenaCombate(
       chaveProveniencia, campanhaIdOrigem, encounterId, ativa, ativa.assinaturaProveniencia,
     )) return { status: "nao_confiavel" };
-    const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
-      .from(auditLogs).where(and(
-        eq(auditLogs.campaignId, campaignId),
-        eq(auditLogs.action, "combate.cena_declarada"),
-      )).orderBy(desc(auditLogs.createdAt)).all();
-    for (const log of logs) {
-      const detail = detalheAuditoriaComoObjeto(log.detail);
-      if (!log.actorId || !detail
-        || detail.declaracaoId !== ativa.declaracaoId
-        || detail.encontroId !== encounterId
-        || detail.rodada !== rodada
-        || detail.atacanteAtorId !== atacanteAtorId
-        || detail.alvoAtorId !== alvoAtorId) continue;
-      return { status: "confiavel", cena: cena.data, atorId: log.actorId };
-    }
-    return { status: "nao_confiavel" };
+    return { status: "confiavel", cena: cena.data, atorId };
   }
 
   // Compatibilidade com declarações anteriores à assinatura: na instalação
@@ -543,23 +530,36 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado === "encerrado") fail(409, "encontro_encerrado");
+      const dataAtual = (e.data ?? {}) as Record<string, unknown>;
+      const pedidosIniciativaAnteriores = Array.isArray(dataAtual.__iniciativaRequests)
+        ? dataAtual.__iniciativaRequests.filter((x): x is Record<string, unknown> =>
+            !!x && typeof x === "object" && !Array.isArray(x))
+        : [];
       if (d.requestId) {
-        // requestId de re-rolagem é por encontro — replay devolve o
-        // estado atual apenas se o hash bater com a ÚLTIMA rolagem;
-        // guardamos o hash da última iniciativa em data.__iniciativaHash.
-        const dataAtual = (e.data ?? {}) as Record<string, unknown>;
+        // O histórico é por encontro, não apenas a última requisição: retry
+        // atrasado de uma rerrolagem antiga nunca pode criar outro ciclo.
+        const pedidoAnterior = pedidosIniciativaAnteriores.find((x) => x.requestId === d.requestId);
+        if (pedidoAnterior) {
+          if (pedidoAnterior.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
+          return { encontro: e, replay: true };
+        }
+        // Compatibilidade com encontros criados antes do histórico completo.
         if (dataAtual.__iniciativaRequestId === d.requestId) {
-          if (hash && dataAtual.__iniciativaHash !== hash) fail(409, "requestId já utilizado com payload diferente");
+          if (dataAtual.__iniciativaHash !== hash) fail(409, "requestId já utilizado com payload diferente");
           return { encontro: e, replay: true };
         }
       }
       const participantes = (e.participantes as { atorId: string; nome: string }[]);
       const iniciativa = rolarOrdemIniciativa(participantes, d.dados ?? 1);
       const ordem = iniciativa.map((r) => r.atorId);
+      const requestsIniciativa = d.requestId
+        ? atualizarLogRequestsCena(pedidosIniciativaAnteriores, { requestId: d.requestId, hash })
+        : pedidosIniciativaAnteriores;
       const dataNovo = limparCenasAtivasNaRerolagem({
         ...(e.data as Record<string, unknown>),
         __iniciativaRequestId: d.requestId ?? null,
         __iniciativaHash: hash,
+        __iniciativaRequests: requestsIniciativa,
         cicloIniciativaId: crypto.randomUUID(),
       });
       const [row] = tx.update(combatEncounters).set({
