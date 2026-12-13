@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
-  campaigns, memberships, users, snapshots, sessions, guilds,
+  campaigns, memberships, users, snapshots, sessions, guilds, characters,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -286,6 +286,33 @@ campanhaIORouter.post("/importar", limiteImportar, async (req, res) => {
         chaveAssinatura,
         campanhaIdOrigem: pacote.campanhaId,
       });
+      if (modo === "nova") {
+        // A campanha recém-importada começa no relógio local (normalmente 0).
+        // Não carregue a trava temporal do NPC do relógio da origem, senão
+        // ele pode aguardar vários ticks antes da primeira leitura.
+        const npcs = tx.select({ id: characters.id, data: characters.data })
+          .from(characters).where(and(
+            eq(characters.campaignId, cid), eq(characters.isNpc, true),
+          )).all();
+        for (const npc of npcs) {
+          const dados = npc.data && typeof npc.data === "object" && !Array.isArray(npc.data)
+            ? npc.data as Record<string, unknown> : {};
+          const simulacao = dados.__simulacao && typeof dados.__simulacao === "object"
+            && !Array.isArray(dados.__simulacao)
+              ? dados.__simulacao as Record<string, unknown> : null;
+          if (!simulacao) continue;
+          tx.update(characters).set({
+            data: {
+              ...dados,
+              __simulacao: {
+                ...simulacao,
+                mundoMs: null,
+                ultimaLeituraInternetMundoMs: null,
+              },
+            },
+          }).where(eq(characters.id, npc.id)).run();
+        }
+      }
       inserirWorldPlacesPacote(tx, cid, estado.worldPlaces);
       // garante o importador como mestre mesmo que o pacote não o tenha
       if (precisaMembroExtra) {
