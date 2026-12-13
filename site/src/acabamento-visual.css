@@ -43,13 +43,14 @@ button {
 }
 
 button:not([class]),
-button.primario {
+button.primario,
+button.pv-botao:not(.secundario) {
   border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 72%, #fff 28%);
   border-radius: var(--ui-raio-controle);
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 82%, #fff 18%),
-    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 72%, #08070b 28%)
+    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 68%, #08070b 32%),
+    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 52%, #08070b 48%)
   );
   color: #fff;
   box-shadow: 0 5px 16px rgba(0, 0, 0, .22), 0 1px 0 rgba(255, 255, 255, .1) inset;
@@ -61,8 +62,13 @@ button.primario:hover:not(:disabled) {
   transform: translateY(-1px);
 }
 
+button.pv-botao:not(.secundario):hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
 button.secundario,
 button.mini,
+button.chat-ler,
 a.secundario {
   border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
   border-radius: var(--ui-raio-controle);
@@ -72,6 +78,7 @@ a.secundario {
 
 button.secundario:hover:not(:disabled),
 button.mini:hover:not(:disabled),
+button.chat-ler:hover:not(:disabled),
 a.secundario:hover {
   border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
   background: color-mix(in srgb, var(--horror-superficie-elevada, #211b26) 78%, var(--horror-destaque, #8d3d4b) 22%);
