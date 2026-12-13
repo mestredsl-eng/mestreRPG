@@ -2,7 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "bba916af-1148-48b6-84de-254ed827f91d",
-  "prevId": "b5f0b74b-75b0-4a99-9a99-009900000099",
+  "prevId": "b5f0b74b-75b0-4a9a-9a9a-010000000100",
   "tables": {
     "admin_principal": {
       "name": "admin_principal",
@@ -8155,6 +8155,17 @@
           ],
           "isUnique": true,
           "where": "origem = 'npc' AND fonte_ref IS NOT NULL"
+        },
+        "internet_publicacoes_npc_updated_feed_idx": {
+          "name": "internet_publicacoes_npc_updated_feed_idx",
+          "columns": [
+            "campaign_id",
+            "tipo",
+            "status",
+            "updated_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
