@@ -338,6 +338,49 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
 });
 
 
+test("diretório de lugares percorre todas as páginas além do limite de 200", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const nomePrimeiraPagina = "Lugar página inicial " + sufixo;
+  const nomeSegundaPagina = "Lugar além de 200 " + sufixo;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomePrimeiraPagina);
+  let lugarSegundaPagina: any;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+
+  await page.route(rotaLugares, async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("limite") !== "200") {
+      await route.continue();
+      return;
+    }
+    if (url.searchParams.get("cursor") === "cursor-pagina-2") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ lugares: [lugarSegundaPagina], nextCursor: null }),
+      });
+      return;
+    }
+    const resposta = await route.fetch();
+    const dados = await resposta.json();
+    const base = (dados.lugares ?? []).find((lugar: any) => lugar.id === lugarId) ?? dados.lugares?.[0];
+    if (!base) throw new Error("A primeira página não trouxe um lugar de referência.");
+    lugarSegundaPagina = { ...base, id: lugarId + "-pagina-2", nome: nomeSegundaPagina };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ lugares: [{ ...base, nome: nomePrimeiraPagina }], nextCursor: "cursor-pagina-2" }),
+    });
+  });
+
+  await abrirLugares(page);
+  const lista = page.locator(".lista-lugares");
+  await expect(lista).toContainText(nomePrimeiraPagina);
+  await expect(lista).toContainText(nomeSegundaPagina);
+});
+
 test("diretório de lugares descarta respostas antigas após uma busca mais recente", async ({ page }, testInfo) => {
   if (testInfo.project.name !== "chromium") testInfo.skip();
   await login(page, MESTRE_USERNAME);
@@ -350,8 +393,10 @@ test("diretório de lugares descarta respostas antigas após uma busca mais rece
 
   let liberarPrimeira!: () => void;
   let confirmarPrimeira!: () => void;
+  let concluirPrimeira!: () => void;
   const primeiraEmEspera = new Promise<void>((resolve) => { liberarPrimeira = resolve; });
   const primeiraCapturada = new Promise<void>((resolve) => { confirmarPrimeira = resolve; });
+  const primeiraConcluida = new Promise<void>((resolve) => { concluirPrimeira = resolve; });
   let primeiraSegurada = false;
   const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
   await page.route(rotaLugares, async (route) => {
@@ -363,6 +408,7 @@ test("diretório de lugares descarta respostas antigas após uma busca mais rece
       confirmarPrimeira();
       await primeiraEmEspera;
       await route.fulfill({ response: resposta });
+      concluirPrimeira();
       return;
     }
     await route.continue();
@@ -379,6 +425,7 @@ test("diretório de lugares descarta respostas antigas após uma busca mais rece
     // A resposta inicial (sem filtro) chega por último e não pode sobrescrever
     // a pesquisa mais recente.
     liberarPrimeira();
+    await primeiraConcluida;
     await expect(lista).toContainText(nomeFiltrado);
     await expect(lista).not.toContainText(nomeAntigo);
   } finally {
