@@ -301,6 +301,156 @@ textarea:focus:not(:focus-visible) {
   color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
 }
 
+/* Movimento ambiental e resposta visual às ações, sem afetar os controles. */
+@keyframes ritual-girar {
+  from { transform: translateY(-50%) rotate(0deg); }
+  to { transform: translateY(-50%) rotate(360deg); }
+}
+@keyframes ritual-girar-pequeno {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes ritual-nevoa {
+  0% { transform: translate3d(-3%, 4%, 0) scale(1.08); opacity: .45; }
+  50% { opacity: .9; }
+  100% { transform: translate3d(3%, -6%, 0) scale(1.16); opacity: .45; }
+}
+@keyframes ritual-cenario {
+  from { transform: scale(1.03) translateX(-1%); }
+  to { transform: scale(1.12) translateX(1%); }
+}
+@keyframes ritual-entrar {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ritual-rolando {
+  0%, 100% { box-shadow: 0 0 0 1px transparent; }
+  50% { box-shadow: 0 0 20px 2px var(--horror-destaque-suave, rgba(141, 61, 75, .24)); }
+}
+@keyframes ritual-resultado {
+  from { opacity: .45; transform: translateY(-8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ritual-revelar {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes ritual-ambiente {
+  from { transform: translate3d(-2%, 2%, 0) scale(1); }
+  to { transform: translate3d(2%, -2%, 0) scale(1.12); }
+}
+@keyframes ritual-selecao {
+  from { box-shadow: inset 0 -2px transparent, 0 0 22px var(--horror-destaque-suave, rgba(141, 61, 75, .24)); }
+  to { box-shadow: inset 0 -2px var(--horror-destaque, #8d3d4b), 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-intensidade="discreta"]) #root::after {
+    content: "";
+    position: fixed;
+    inset: -10%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at 18% 80%, color-mix(in srgb, var(--horror-destaque, #8d3d4b) 20%, transparent), transparent 35%),
+      radial-gradient(ellipse at 85% 24%, rgba(119, 58, 48, .16), transparent 32%);
+    animation: ritual-ambiente 16s ease-in-out infinite alternate;
+  }
+
+  :where(main .cartao:not(.cartao-campanha-imersivo):not(.login-formulario)) {
+    animation: ritual-revelar .55s ease-out;
+  }
+
+  .topo .topo-grupo button.ativo {
+    animation: ritual-selecao .5s ease-out;
+  }
+
+  .topo .icone-interface {
+    transition: transform .22s ease, filter .22s ease;
+  }
+
+  .topo button:hover .icone-interface,
+  .topo button:focus-visible .icone-interface {
+    transform: translateY(-2px) scale(1.12);
+    filter: drop-shadow(0 0 5px var(--horror-destaque-claro, #b85c69));
+  }
+
+  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+  }
+
+  :where(tbody tr) {
+    transition: background-color .2s ease;
+  }
+
+  :where(tbody tr:hover) {
+    background-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 12%, transparent);
+  }
+
+  .login-ambiente::before {
+    animation: ritual-cenario 24s ease-in-out infinite alternate;
+  }
+
+  .login-ambiente-painel::after {
+    animation: ritual-girar-pequeno 32s linear infinite;
+  }
+
+  :root:not([data-intensidade="discreta"]):has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::before {
+    inset: 0;
+    height: auto;
+    z-index: 0;
+    background:
+      radial-gradient(circle at 82% 70%, rgba(255, 163, 107, .9) 0 1px, transparent 2px),
+      radial-gradient(circle at 68% 48%, rgba(255, 193, 142, .75) 0 1px, transparent 2px),
+      radial-gradient(circle at 92% 32%, rgba(255, 170, 112, .8) 0 1.5px, transparent 2.5px),
+      radial-gradient(circle at 53% 78%, rgba(255, 163, 107, .75) 0 1px, transparent 2px),
+      radial-gradient(ellipse at 75% 85%, rgba(167, 49, 55, .27), transparent 52%);
+    animation: ritual-nevoa 8s ease-in-out infinite alternate;
+  }
+
+  :root:not([data-intensidade="discreta"]):has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+    animation: ritual-girar 32s linear infinite;
+  }
+
+  .pagina-cabecalho,
+  .grade-campanhas .cartao-campanha-imersivo {
+    animation: ritual-entrar .5s ease-out;
+  }
+
+  .cartao-campanha-fundo {
+    animation: ritual-cenario 18s ease-in-out infinite alternate;
+  }
+
+  .cartao-campanha-imersivo:hover .cartao-campanha-fundo,
+  .cartao-campanha-imersivo:focus-within .cartao-campanha-fundo {
+    animation-play-state: paused;
+    filter: brightness(1.2);
+  }
+
+  .rolagem-form:has(button[type="submit"]:disabled),
+  .d10-form:has(button[type="submit"]:disabled) {
+    animation: ritual-rolando 1.1s ease-in-out infinite;
+  }
+
+  .rolagem-resultado,
+  .d10-resultado {
+    animation: ritual-resultado .45s ease-out;
+  }
+
+  .rolagem-form:has(button[type="submit"]:disabled) + .rolagem-resultado,
+  .d10-form:has(button[type="submit"]:disabled) + .d10-resultado {
+    animation: ritual-rolando 1.1s ease-in-out infinite;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(.97);
+  }
+}
+
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .login-ambiente-painel::after { animation-name: ritual-girar; }
+}
+
 /* A entrada abre a experiência com um selo ocultista. */
 .login-ambiente-painel {
   border-radius: .55rem;
