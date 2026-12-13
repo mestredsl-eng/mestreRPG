@@ -619,6 +619,17 @@ textarea:focus:not(:focus-visible) {
   display: none;
 }
 
+@media (max-width: 900px) {
+  /* A coluna da mesa precisa poder encolher abaixo do conteúdo mínimo. */
+  .mesa-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mesa-grade > * {
+    min-width: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .grade-campanhas .cartao-campanha-imersivo {
     min-height: 230px;
