@@ -224,7 +224,8 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(criado.status, 201);
     const pacote = await exportarPacote(campaignId);
     const novoId = "cmp-editor-importado";
-    const base = { ...pacote, campanhaId: novoId, estado: { ...pacote.estado, memberships: [] } };
+    // O pacote leva apenas o lugar abaixo, sem as rotas da campanha de origem.
+    const base = { ...pacote, campanhaId: novoId, estado: { ...pacote.estado, memberships: [], worldRoutes: [] } };
     const exportado = pacote.estado.worldPlaces?.find((p) => p.nome === "Lugar para importar");
     assert.ok(exportado);
     const lugar = { ...exportado, campaignId: novoId, id: "lugar-importado", territoryId: "territorio-nao-exportado" };
