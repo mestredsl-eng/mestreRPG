@@ -318,8 +318,11 @@ function cenaAtivaAuditadaNaTx(
 
   // A declaração assinada acompanha o próprio encontro no export/import.
   // A chave nunca viaja no pacote; sem a chave de origem, o estado falha fechado.
-  if (verificarDeclaracaoCenaCombate(
-    chaveProveniencia, campaignId, encounterId, ativa, ativa.assinaturaProveniencia,
+  const campanhaIdOrigem = typeof ativa.campanhaIdOrigem === "string"
+    ? ativa.campanhaIdOrigem
+    : null;
+  if (campanhaIdOrigem && verificarDeclaracaoCenaCombate(
+    chaveProveniencia, campanhaIdOrigem, encounterId, ativa, ativa.assinaturaProveniencia,
   )) {
     const cena = cenaAtaqueSchema.safeParse(ativa);
     const atorId = typeof ativa.atorId === "string" ? ativa.atorId : null;
@@ -700,6 +703,9 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
       const declaracaoId = crypto.randomUUID();
       const declaracaoBase = {
         declaracaoId,
+        // ID do envelope de origem assinado: modo "nova" pode remapear a
+        // campanha destino, mas o ID global do encontro permanece estável.
+        campanhaIdOrigem: campaignId,
         cicloIniciativaId: d.cicloIniciativaId,
         ...d.cena,
         atacanteAtorId: d.atacanteAtorId,
