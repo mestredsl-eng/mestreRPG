@@ -324,7 +324,12 @@ function cenaAtivaAuditadaNaTx(
   if (campanhaIdOrigem && verificarDeclaracaoCenaCombate(
     chaveProveniencia, campanhaIdOrigem, encounterId, ativa, ativa.assinaturaProveniencia,
   )) {
-    const cena = cenaAtaqueSchema.safeParse(ativa);
+    const cena = cenaAtaqueSchema.safeParse({
+      linhaDeVisao: ativa.linhaDeVisao,
+      cobertura: ativa.cobertura,
+      ajusteDados: ativa.ajusteDados,
+      motivo: ativa.motivo,
+    });
     const atorId = typeof ativa.atorId === "string" ? ativa.atorId : null;
     if (cena.success && atorId) return { status: "confiavel", cena: cena.data, atorId };
   }
