@@ -531,7 +531,7 @@ test("editor sincroniza a posição salva com formulário aberto e aceita precis
   const sufixo = `${testInfo.workerIndex}-${testInfo.retry}-${Date.now()}`;
   const nome = `Lugar com edição simultânea ${sufixo}`;
   const nomeAtualizado = `${nome} atualizado`;
-  const lugarId = await criarLugarViaAPI(page, CAMPANHA_ID, nome);
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nome);
   const rota = `/api/campaigns/${CAMPAIGN_ID}/lugares/${lugarId}`;
 
   await abrirLugares(page);
