@@ -243,8 +243,11 @@ function montarFicha(
       estruturaFiltrada, campos as Record<string, unknown>, regras, { bonusPontos: bonus },
     );
     const errosBase = ehMestre ? r.erros : [
-      ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito"),
-      ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito") ?? []),
+      // Diagnósticos agregados são recalculados no recorte visível. Usar
+      // campoIds do resultado completo pode associar um déficit público a
+      // uma escolha privada de custo zero e ocultar um erro real do jogador.
+      ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito" && e.codigo !== "pontos"),
+      ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito" || e.codigo === "pontos") ?? []),
     ];
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
     const erros = ehMestre ? r.erros : errosBase.flatMap((e) => {
