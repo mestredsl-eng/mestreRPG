@@ -121,6 +121,10 @@ export type AcaoEventoCivil =
   // C-S1 (#411, contratos-iii): incidente de segurança é fato público
   // do mundo — DEPOIS sanitizado (sem descrição/custos/partes).
   | "seguranca.incidente" | "seguranca.resolucao"
+  // POL-1 (#522, contrato TG 7678118205): denúncia recebida — feed
+  // sanitizado (tipo+local+origem; relato e identidade de anônima
+  // jamais saem). Classificação 'restrita' via prefixo seguranca.*.
+  | "seguranca.denuncia"
   // C-DC1 (#411, contratos-iii): desastre/verba de emergência são
   // fatos públicos do mundo — DEPOIS sanitizado (sem custos).
   | "defesa.incidente" | "defesa.verba" | "defesa.resposta"
@@ -151,7 +155,7 @@ export function registrarEventoCivil(
       | "fiscal_tributo" | "fiscal_orcamento" | "fiscal_competencia" | "fiscal_despesa" | "property"
       | "booking" | "recipe" | "production_job" | "territory_utility" | "shop" | "shop_offer" | "shop_order"
       | "vehicle" | "vehicle_rental" | "ride_request" | "emergency_call" | "legal_case"
-      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter" | "npc_character" | "character";
+      | "law" | "gazette_issue" | "company_license" | "bank_loan" | "election" | "enrollment" | "security_incident" | "disaster" | "transit_route" | "freight_job" | "prison_record" | "combat_encounter" | "npc_character" | "character" | "denuncia";
     entidadeId: string;
     antes?: unknown;
     depois?: unknown;

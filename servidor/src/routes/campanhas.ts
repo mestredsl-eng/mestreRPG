@@ -4,6 +4,7 @@ import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
+import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
@@ -278,6 +279,62 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   });
   if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
   res.json(saida);
+});
+
+// POL-1 (#522, contrato TG 7678118205): denúncia → registro.
+// Jogador registra em nome do PRÓPRIO personagem ativo; NPC entra
+// depois via registrarDenunciaNaTx (POL-1b). Relato = afirmação,
+// status 'recebida', idempotente por requestId, anti-flood por janela
+// de mundo (settings.denuncias.intervaloHorasMundo, default 4h).
+// anonima omite identidade do evento civil — Mestre lê a tabela direto.
+const denunciaSchema = z.object({
+  personagemId: z.string().trim().min(1).max(80),
+  relato: z.string().trim().min(1).max(DENUNCIA_RELATO_MAX),
+  tipoOcorrencia: z.string().trim().min(1).max(80),
+  localPlaceId: z.string().trim().min(1).max(80).optional(),
+  ocorridoEmMundoMs: z.number().int().nonnegative().optional(),
+  anonima: z.boolean().optional(),
+  conhecimentos: z.unknown().optional(),
+  requestId: z.string().trim().min(1).max(120),
+}).strict();
+
+campanhasRouter.post("/:campaignId/denuncias", async (req, res) => {
+  const cid = req.params.campaignId;
+  const body = denunciaSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues }); return; }
+  const membership = await getMembership(cid, req.usuario!.id);
+  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
+  const [p] = await db.select().from(characters)
+    .where(and(eq(characters.id, body.data.personagemId), eq(characters.campaignId, cid))).limit(1);
+  if (!p || p.isNpc || p.status === "arquivado") { res.status(403).json({ erro: "Personagem sem acesso" }); return; }
+  const [membroDono] = await db.select().from(memberships)
+    .where(eq(memberships.id, p.membershipId)).limit(1);
+  if (membroDono?.userId !== req.usuario!.id) { res.status(403).json({ erro: "Personagem de outro jogador" }); return; }
+  try {
+    const r = await db.transaction((tx) => registrarDenunciaNaTx(tx, cid, {
+      characterId: p.id,
+      relato: body.data.relato,
+      tipoOcorrencia: body.data.tipoOcorrencia,
+      localPlaceId: body.data.localPlaceId ?? null,
+      ocorridoEmMundoMs: body.data.ocorridoEmMundoMs ?? null,
+      anonima: body.data.anonima ?? false,
+      conhecimentos: body.data.conhecimentos,
+      requestId: body.data.requestId,
+      actorId: req.usuario!.id,
+      origemTipo: "jogador",
+    }));
+    res.status(r.replay ? 200 : 201).json({
+      ok: true, replay: r.replay,
+      denuncia: {
+        id: r.denuncia.id, status: r.denuncia.status,
+        tipoOcorrencia: r.denuncia.tipoOcorrencia,
+        registradoEmMundoMs: r.denuncia.registradoEmMundoMs,
+      },
+    });
+  } catch (e) {
+    if (e instanceof DenunciaErro) { res.status(e.status).json({ erro: e.codigo }); return; }
+    throw e;
+  }
 });
 
 // Avanço manual do tempo de mundo (contrato §4): ação deliberada e
