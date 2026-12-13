@@ -776,11 +776,12 @@ export const api = {
 
   // ---- Lugares físicos da campanha (world_places) ----
   tiposLugar: () => requisicao<{ tipos: TipoLugar[] }>("/place-types"),
-  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number }) => {
+  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number; cursor?: string }) => {
     const qs = new URLSearchParams();
     if (filtro?.busca) qs.set("busca", filtro.busca);
     if (filtro?.incluirArquivados) qs.set("incluirArquivados", "true");
     if (filtro?.limite) qs.set("limite", String(filtro.limite));
+    if (filtro?.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares${sufixo}`);
   },
