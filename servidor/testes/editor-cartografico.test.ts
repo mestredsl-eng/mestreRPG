@@ -159,6 +159,30 @@ describe("Editor Cartográfico #546 — isolamento e autorização", () => {
   });
 });
 
+describe("N-MAPA-3 — restauração de caminhos", () => {
+  const campaignId = IDS.campaignA;
+  const lugares = [IDS.placeA, IDS.placeB].map((id) => ({ id, campaignId }));
+  const rota = {
+    id: "rota", campaignId, origemPlaceId: IDS.placeA, destinoPlaceId: IDS.placeB,
+    tipo: "rua", sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+    arquivado: false, geometria: [], createdAt: agora, updatedAt: agora,
+  };
+  const validar = (rows: unknown[]) => restaurar.validarWorldRoutesPacote(rows, campaignId, lugares, []);
+
+  it("aceita requestId nulo repetido mas não vazio ou duplicado", () => {
+    const par = (requestId: string | null) => ["um", "dois"].map((id) => ({ ...rota, id, requestId }));
+    assert.equal(validar(par(null)), null);
+    assert.match(validar(par("pedido")) ?? "", /requestId/);
+    assert.match(validar([{ ...rota, requestId: "" }]) ?? "", /requestId/);
+  });
+
+  it("aplica o limite de 500 caracteres do NAV à regra de acesso", () => {
+    const condicionada = { ...rota, acesso: "condicionado", acessoRegra: "a".repeat(500) };
+    assert.equal(validar([condicionada]), null);
+    assert.notEqual(validar([{ ...condicionada, acessoRegra: "a".repeat(501) }]), null);
+  });
+});
+
 describe("Editor Cartográfico #546 — exportar/importar/restaurar", () => {
   it("exportarCampanha inclui worldPlaces com coordenadas", async () => {
     const est = await estado.exportarCampanha(IDS.campaignA);

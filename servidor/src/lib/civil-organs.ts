@@ -12,7 +12,6 @@ import {
 import type { Tx } from "./titularidade.js";
 import { classificarEventoCivil, projetarTimeline, registrarMemoriaDoSujeitoNpc } from "./timeline.js";
 
-const db = getDb();
 
 // ---------- Eventos (trilha append-only) ----------
 
@@ -228,6 +227,7 @@ export function registrarEventoCivil(
 export function personagemDoUsuario(
   cid: string, characterId: string, userId: string,
 ): { character: typeof characters.$inferSelect; isMestre: boolean } | null {
+  const db = getDb();
   const [row] = db.select({
     character: characters,
     role: memberships.role,

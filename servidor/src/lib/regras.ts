@@ -15,7 +15,6 @@ import {
   pontosConfigSchema,
 } from "./ficha.js";
 
-const db = getDb();
 
 // ---------- Tipos ----------
 
@@ -944,7 +943,7 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
  * campanha não tem ruleset ativo (o caller decide o tratamento).
  */
 export function carregarRegrasSincrono(
-  fonte: Pick<typeof db, "select">,
+  fonte: Pick<ReturnType<typeof getDb>, "select">,
   campaignId: string,
 ): RegrasCampanha | null {
   const [rs] = fonte.select().from(ruleSets)
@@ -975,6 +974,7 @@ export function impressaoDigitalRegras(regras: RegrasCampanha): string {
 
 /** Garante que a campanha tenha um ruleset ativo e o retorna com seus elementos. */
 export async function carregarRegras(campaignId: string): Promise<RegrasCampanha> {
+  const db = getDb();
   let [rs] = await db.select().from(ruleSets).where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true))).limit(1);
   if (!rs) {
     const agora = new Date();

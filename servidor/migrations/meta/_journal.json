@@ -687,6 +687,20 @@
       "when": 1796580000000,
       "tag": "0099_paginacao_loja_trabalho",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797033600000,
+      "tag": "0100_npc_internet_updated_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797128000000,
+      "tag": "0101_world_routes",
+      "breakpoints": true
     }
   ]
 }

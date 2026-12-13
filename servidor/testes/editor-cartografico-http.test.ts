@@ -36,6 +36,7 @@ let getDb: () => import("../src/db/index.js").Db;
 let schema: typeof import("../src/db/schema.js");
 let db: import("../src/db/index.js").Db;
 let navRouter: typeof import("../src/routes/nav.js").navRouter;
+let arquivosRouter: typeof import("../src/routes/arquivos.js").arquivosRouter;
 
 async function bootstrap() {
   const auth = spawnSync("node", [join(RAIZ_REPO, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
@@ -53,6 +54,8 @@ async function bootstrap() {
   schema = await import("../src/db/schema.js");
   const nav = await import("../src/routes/nav.js");
   navRouter = nav.navRouter;
+  const arquivos = await import("../src/routes/arquivos.js");
+  arquivosRouter = arquivos.arquivosRouter;
 }
 
 async function setup() {
@@ -115,6 +118,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const { campanhaIORouter } = await import("../src/routes/campanha-io.js");
     app.use("/api/campaigns", campanhaIORouter);
     app.use("/api/campaigns/:campaignId", navRouter);
+    app.use("/api/campaigns/:campaignId/arquivos", arquivosRouter);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const addr = server.address() as AddressInfo;
@@ -144,6 +148,61 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     return req("POST", `/api/campaigns/${campaignId}/lugares`, body);
   }
 
+  it("retry do mesmo POST após restauração real preserva a rota e não duplica", async () => {
+    const { and, eq, sql } = await import("drizzle-orm");
+    const lugar = async (nome: string) => {
+      const resposta = await criarLugar({ nome, tipo: "poi", acesso: "livre" });
+      assert.equal(resposta.status, 201);
+      return (await resposta.json() as { lugar: { id: string } }).lugar.id;
+    };
+    const base = `/api/campaigns/${campaignId}`;
+    const pedido = {
+      origemPlaceId: await lugar("Origem replay"), destinoPlaceId: await lugar("Destino replay"),
+      tipo: "rua", requestId: "replay-restauracao",
+    };
+    const rotas = () => db.select().from(schema.worldRoutes).where(and(
+      eq(schema.worldRoutes.campaignId, campaignId), eq(schema.worldRoutes.origemPlaceId, pedido.origemPlaceId),
+    )).all();
+    const origem = eq(schema.worldPlaces.id, pedido.origemPlaceId);
+    const posicao = () => db.select({ posX: schema.worldPlaces.posX, posY: schema.worldPlaces.posY })
+      .from(schema.worldPlaces).where(origem).get();
+    const criar = () => req("POST", `${base}/caminhos`, pedido);
+    const criada = await criar();
+    assert.equal(criada.status, 201);
+    const { caminho } = await criada.json() as { caminho: { id: string } };
+    const original = rotas();
+    assert.equal(original.length, 1);
+    assert.equal(original[0].requestId, pedido.requestId);
+    assert.ok(original[0].payloadHash);
+    const exportado = await req("GET", `${base}/exportar`);
+    assert.equal(exportado.status, 200);
+    const pacote = await exportado.json();
+    const restaurar = () => req("POST", "/api/campaigns/importar", {
+      pacote, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
+    });
+    const alterada = await req("PATCH", `${base}/caminhos/${caminho.id}`, { tipo: "trilha" });
+    assert.equal(alterada.status, 200);
+    const posterior = rotas();
+    assert.equal(posterior[0].tipo, "trilha");
+    db.update(schema.worldPlaces).set({ posX: 0.4, posY: 0.6 }).where(origem).run();
+    db.run(sql`CREATE TEMP TRIGGER falha_rota BEFORE INSERT ON world_routes
+      WHEN NEW.request_id = 'replay-restauracao' BEGIN SELECT RAISE(ABORT, 'falha_rota'); END`);
+    const falha = await restaurar().finally(() => db.run(sql`DROP TRIGGER falha_rota`));
+    assert.equal(falha.status, 500);
+    assert.deepEqual(posicao(), { posX: 0.4, posY: 0.6 });
+    assert.deepEqual(rotas(), posterior);
+    const restaurada = await restaurar();
+    assert.equal(restaurada.status, 200, await restaurada.text());
+    assert.deepEqual(posicao(), { posX: null, posY: null });
+    assert.deepEqual(rotas(), original);
+    const repetida = await criar();
+    assert.equal(repetida.status, 200);
+    const replay = await repetida.json() as { replay: boolean; caminho: { id: string } };
+    assert.equal(replay.replay, true);
+    assert.equal(replay.caminho.id, caminho.id);
+    assert.deepEqual(rotas(), original);
+  });
+
   it("POST /lugares cria lugar com placeTypeId válido", async () => {
     const r = await criarLugar({
       nome: "Taverna do Porto",
@@ -165,7 +224,8 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(criado.status, 201);
     const pacote = await exportarPacote(campaignId);
     const novoId = "cmp-editor-importado";
-    const base = { ...pacote, campanhaId: novoId, estado: { ...pacote.estado, memberships: [] } };
+    // O pacote leva apenas o lugar abaixo, sem as rotas da campanha de origem.
+    const base = { ...pacote, campanhaId: novoId, estado: { ...pacote.estado, memberships: [], worldRoutes: [] } };
     const exportado = pacote.estado.worldPlaces?.find((p) => p.nome === "Lugar para importar");
     assert.ok(exportado);
     const lugar = { ...exportado, campaignId: novoId, id: "lugar-importado", territoryId: "territorio-nao-exportado" };
@@ -186,55 +246,64 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(salvo.territoryId, null);
   });
 
-  it("restore valida profundidade contra ancestrais que já existiam na campanha", async () => {
+  it("restauração valida profundidade usando lugares do pacote e ancestrais preservados", async () => {
     const { eq } = await import("drizzle-orm");
     const { exportarPacote } = await import("../src/lib/estado.js");
-    const antes = await db.select({ id: schema.worldPlaces.id }).from(schema.worldPlaces)
-      .where(eq(schema.worldPlaces.campaignId, campaignId));
-    const idsPreservados: string[] = [];
     const agora = new Date();
+    // A suíte compartilha a campanha entre subtestes; preserve também os
+    // lugares criados pelos cenários anteriores desta mesma fixture.
+    const idsExistentesAntes = await db.select({ id: schema.worldPlaces.id })
+      .from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, campaignId));
+    const idsPreservados: string[] = [];
     let parentId: string | null = null;
 
-    // A cadeia existente tem exatamente oito ancestrais no último nó.
+    // A cadeia existente chega ao limite permitido de oito ancestrais.
     for (let nivel = 0; nivel <= 8; nivel++) {
-      const id = `place-preservado-depth-${nivel}`;
+      const id = `place-hierarquia-preservada-${nivel}`;
       await db.insert(schema.worldPlaces).values({
-        id, campaignId, nome: `Preservado ${nivel}`, tipo: "poi", acesso: "livre",
-        parentId, posX: null, posY: null, data: {}, arquivado: false,
-        createdAt: agora, updatedAt: agora,
+        id, campaignId, nome: `Lugar preservado ${nivel}`, tipo: "poi",
+        acesso: "livre", parentId, posX: null, posY: null, data: {},
+        arquivado: false, createdAt: agora, updatedAt: agora,
       });
       idsPreservados.push(id);
       parentId = id;
     }
 
     const exportado = await exportarPacote(campaignId);
-    const idNovo = "place-importado-depth-9";
-    const filhoImportado = {
-      id: idNovo, campaignId, nome: "Filho importado", tipo: "poi",
+    const novoId = "place-hierarquia-importado-profundo";
+    const novoLugar = {
+      id: novoId, campaignId, nome: "Novo filho profundo", tipo: "poi",
       placeTypeId: null, organId: null, shopId: null, territoryId: null,
       acesso: "livre", acessoRegra: null, parentId,
       posX: null, posY: null, mapaFileId: null, data: {},
       arquivado: false, createdAt: agora.toISOString(), updatedAt: agora.toISOString(),
     };
-    // exportarPacote() não inclui campanhaId no envelope HTTP; a rota de
-    // exportação completa esse campo. Reproduzimos esse contrato aqui.
-    const pacote = {
+    // exportarPacote() é o núcleo interno e não acrescenta campanhaId ao
+    // envelope HTTP; a rota de exportação normalmente faz essa composição.
+    // Reproduzimos o envelope de produção sem alterar a validação real.
+    const pacoteRestore = {
       ...exportado,
       campanhaId: campaignId,
-      estado: { ...exportado.estado, worldPlaces: [filhoImportado as never], worldRoutes: [] },
+      estado: { ...exportado.estado, worldPlaces: [novoLugar as never], worldRoutes: [] },
     };
 
-    const resposta = await req("POST", "/api/campaigns/importar", {
-      pacote, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
+    const restaurado = await req("POST", "/api/campaigns/importar", {
+      pacote: pacoteRestore, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
     });
-    assert.equal(resposta.status, 500, await resposta.text());
+    assert.equal(restaurado.status, 500, await restaurado.text());
 
-    const depois = await db.select({ id: schema.worldPlaces.id, parentId: schema.worldPlaces.parentId })
+    // O restore é transacional: nem o filho inválido nem a cadeia antiga
+    // podem ser parcialmente gravados/removidos após a validação falhar.
+    const preservadosDepois = await db.select({ id: schema.worldPlaces.id, parentId: schema.worldPlaces.parentId })
       .from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, campaignId));
-    const esperado = [...antes.map((p) => p.id), ...idsPreservados].sort();
-    assert.deepEqual(depois.map((p) => p.id).sort(), esperado);
-    assert.equal(depois.some((p) => p.id === idNovo), false);
-    assert.equal(depois.find((p) => p.id === idsPreservados[8])?.parentId, idsPreservados[7]);
+    const idsEsperados = [...idsExistentesAntes.map((p) => p.id), ...idsPreservados].sort();
+    assert.equal(preservadosDepois.length, idsEsperados.length);
+    assert.deepEqual(
+      preservadosDepois.map((p) => p.id).sort(),
+      idsEsperados,
+    );
+    assert.equal(preservadosDepois.find((p) => p.id === idsPreservados[8])?.parentId, idsPreservados[7]);
+    assert.equal(preservadosDepois.some((p) => p.id === novoId), false);
   });
 
   it("POST /lugares rejeita placeTypeId inexistente", async () => {
@@ -290,6 +359,32 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.strictEqual(r.status, 200);
     const arquivado = await r.json() as { lugar: { arquivado: boolean } };
     assert.strictEqual(arquivado.lugar.arquivado, true);
+  });
+
+  it("DELETE de mapa referenciado por caminho retorna 409 e preserva o arquivo", async () => {
+    const fileId = "arquivo-mapa-referenciado";
+    await db.insert(schema.files).values({
+      id: fileId, campaignId, fileName: "mapa-referenciado.png", uploadedBy: userId, createdAt: new Date(),
+    });
+    const origem = await criarLugar({ nome: "Origem mapa", tipo: "poi", acesso: "livre" });
+    const destino = await criarLugar({ nome: "Destino mapa", tipo: "poi", acesso: "livre" });
+    const origemId = (await origem.json() as { lugar: { id: string } }).lugar.id;
+    const destinoId = (await destino.json() as { lugar: { id: string } }).lugar.id;
+    const agora = new Date();
+    await db.insert(schema.worldRoutes).values({
+      id: "rota-mapa-referenciado", campaignId,
+      origemPlaceId: origemId, destinoPlaceId: destinoId,
+      tipo: "rua", sentido: "bidirecional", acesso: "livre",
+      visibilidade: "publica", mapaFileId: fileId, geometria: [],
+      arquivado: true, createdAt: agora, updatedAt: agora,
+    });
+    const removido = await req("DELETE", `/api/campaigns/${campaignId}/arquivos/${fileId}`);
+    assert.equal(removido.status, 409);
+    const arquivoPersistido = await db.select().from(schema.files)
+      .where((await import("drizzle-orm")).eq(schema.files.id, fileId)).get();
+    assert.ok(arquivoPersistido);
+    assert.equal((await db.select().from(schema.worldRoutes)
+      .where((await import("drizzle-orm")).eq(schema.worldRoutes.id, "rota-mapa-referenciado")).get())?.mapaFileId, fileId);
   });
 
   it("DELETE /lugares/:id retorna 409 (exclusão física bloqueada)", async () => {

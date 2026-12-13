@@ -2781,6 +2781,65 @@ textarea:focus-visible,
   height: auto;
 }
 
+.caminhos-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.caminho-linha,
+.caminho-previa polyline {
+  fill: none;
+  stroke: #85b9d7;
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.caminho-linha { opacity: .88; }
+.caminho-mestre { stroke-dasharray: 2 1.5; opacity: .75; }
+.caminho-previa { z-index: 2; }
+.caminho-previa polyline { stroke: #f4c56a; stroke-width: 1.1; stroke-dasharray: 1.6 1.2; }
+
+.editor-caminhos {
+  display: grid;
+  gap: .8rem;
+  margin-top: 1rem;
+  padding: .9rem;
+  border: 1px solid #343b47;
+  border-radius: 9px;
+}
+.editor-form-caminho {
+  display: grid;
+  gap: .8rem;
+  padding: .8rem;
+  border: 1px solid #3b424d;
+  border-radius: 8px;
+  background: rgba(255,255,255,.025);
+}
+.editor-form-caminho label { display: grid; gap: .3rem; }
+.editor-form-caminho input,
+.editor-form-caminho select { width: 100%; }
+.editor-geometria-caminho {
+  display: grid;
+  gap: .5rem;
+  padding: .65rem;
+  border: 1px dashed #657080;
+  border-radius: 7px;
+}
+.lista-caminhos { display: grid; gap: .5rem; }
+.caminho-registro {
+  gap: .8rem;
+  padding: .65rem;
+  border: 1px solid #303743;
+  border-radius: 7px;
+}
+.caminho-registro > span { display: grid; gap: .15rem; }
+.caminho-registro small { color: #9aa4b2; font-size: .78rem; }
+
 .mapa-vazio {
   position: absolute;
   inset: 0;
