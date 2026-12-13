@@ -158,16 +158,16 @@ try {
   const proximaRodada = async (encId, n) => {
     for (let i = 0; i < n; i++) await R("POST", `/encontros/${encId}/turno`, { cookie: M, body: { acao: "avancar" } });
   };
-/** Loop de ataques entre rodadas até `okCond(resultado)` — o motor
+  /** Loop de ataques entre rodadas até `okCond(resultado)` — o motor
    *  D10 é probabilístico; cada tentativa consome a ação da rodada. */
-  const atacarLoop = async (encId, nParticipantes, alvoAtorId, armaBody, okCond, cookie = M, maxTent = 40, pularDefesa = false) => {
+  const atacarLoop = async (encId, nParticipantes, alvoAtorId, armaBody, okCond, { cookie = M, maxTent = 40, pularDefesa = false } = {}) => {
     let ultimo = null;
     for (let i = 0; i < maxTent; i++) {
       // nova rodada a cada tentativa — a ação da rodada corrente pode
       // já ter sido consumida por ataque anterior
       await proximaRodada(encId, nParticipantes);
-      if (pularDefesa) await marcarReacaoUsada(encId, alvoAtorId);
       await definirVez(encId, armaBody.__ator ?? null);
+      if (pularDefesa) await marcarReacaoUsada(encId, alvoAtorId);
       const body = { alvoAtorId, arma: armaBody.arma, requestId: `loop-${encId}-${i}-${crypto.randomUUID().slice(0, 8)}` };
       const r = await R("POST", `/encontros/${encId}/ataque`, { cookie, body });
       ultimo = r;
@@ -260,13 +260,13 @@ try {
 
   const loopC1 = await atacarLoop(encD.id, 4, `npc:${alvoVam}`,
     { __ator: `npc:${melee}`, arma: armaMelee },
-    (res) => res.imunidade === true && res.dano?.final === 0);
+    (res) => res.imunidade === true && res.dano?.final === 0, { pularDefesa: true });
   t("C-1 vs Vampiro -> imunidade, dano 0", !!loopC1.res, JSON.stringify(loopC1.res?.imunidade));
   t("C-2 HP do vampiro intacto", hpDe(alvoVam) === null || hpDe(alvoVam) === 100, `hp=${hpDe(alvoVam)}`);
 
   const loopC3 = await atacarLoop(encD.id, 4, `npc:${alvoLob}`,
     { __ator: `npc:${melee}`, arma: armaMelee },
-    (res) => res.imunidade === true);
+    (res) => res.imunidade === true && res.dano?.final === 0, { pularDefesa: true });
   t("C-3 vs Lobisomem -> imunidade", !!loopC3.res);
 
   const loopC4 = await atacarLoop(encD.id, 4, `npc:${alvoHum}`,
@@ -470,7 +470,7 @@ try {
       "Munição", null, JSON.stringify({ descricao: "Munição especial de prata", subcategoria: "Munição", ordem: 12 }),
       Date.now(), Date.now());
   }
-  const atiradorPrata = novoChar("Atirador Prata", { af: 5, des: 5, hum: 5 });
+  const atiradorPrata = novoChar("Atirador Prata", { af: 30, des: 30, hum: 30 });
   const alvoPrata = novoChar("Alvo vampiro prata", { nat: "Vampiro", esq: 0 });
   const armaAtiradorPrata = equipArma(atiradorPrata, "Pistola 9mm", {
     combate: { tipo: "arma_fogo", danoMaximo: 20, danoDado: 20, municaoTipo: "9mm" },
@@ -497,10 +497,10 @@ try {
 
   // Munição comum e prata enfrentam o mesmo alvo sem uma nova reação.
   // O bloco H cobre a rolagem e a renovação da Esquiva.
-  const chegouAoDano = (res) => res.sucesso === true && res.testes.length === 3 && !!res.dano;
   const loopComum = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniComum) },
-    chegouAoDano, M, 40, true);
+    (res) => res.sucesso === true && res.testes.length === 3 && res.defesa?.esquivou !== true && !!res.dano,
+    { pularDefesa: true });
   t("I-3 escolher munição comum mantém imunidade V/L", !!loopComum.res
     && loopComum.res.imunidade === true && loopComum.res.dano?.final === 0, JSON.stringify(loopComum.res));
   const qtdComumAposComum = q1("select quantity from inventory_entries where id=?", muniComum)?.quantity;
@@ -510,7 +510,9 @@ try {
   const hpVampAntesPrata = hpDe(alvoPrata) ?? 100;
   const loopPrata = await atacarLoop(encPrata.id, 2, `npc:${alvoPrata}`,
     { __ator: `npc:${atiradorPrata}`, arma: armaComEscolha(muniPrata) },
-    chegouAoDano, M, 40, true);
+    (res) => res.sucesso === true && res.testes.length === 3
+      && res.imunidade === false && res.defesa?.esquivou !== true && (res.dano?.final ?? 0) > 0,
+    { pularDefesa: true });
   t("I-5 escolher municao_prata fere Vampiro", !!loopPrata.res
     && loopPrata.res.imunidade === false && (loopPrata.res.dano?.final ?? 0) > 0,
     `${loopPrata.tentativas} tent., HTTP ${loopPrata.r?.status}: ${JSON.stringify(loopPrata.r?.json?.resolucao?.resultado ?? loopPrata.r?.json)}`);

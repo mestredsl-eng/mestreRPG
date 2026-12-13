@@ -11,7 +11,7 @@ import { getDb } from "../db/index.js";
 import { auditLogs, campaigns, characters, npcLoteItens } from "../db/schema.js";
 import { populacaoInicialNpcSchema, lerPopulacaoInicialNpc, salvarPopulacaoInicialNpc, totalPopulacaoInicialNpc } from "../lib/npc-populacao-inicial.js";
 import { requirePapel } from "../lib/permissoes.js";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import {
@@ -196,7 +196,27 @@ npcLotesRouter.get("/:npcId", requirePapel("mestre", "jogador", "espectador"), a
   const ficha = estruturaDoPersonagemNaTx(db, p.templateVersionId);
   const nivel = nivelDetalheDe(p.data);
   if (ehMestre) {
-    res.json({ ...npcDetalheJson(p, ficha?.camposIds ?? null), nivelDetalhe: nivel, data: p.data });
+    const dados = p.data && typeof p.data === "object" && !Array.isArray(p.data)
+      ? p.data as Record<string, unknown> : {};
+    // Histórico limitado e isolado por campanha + personagem. Somente
+    // o Mestre recebe os eventos internos; a projeção de jogador nunca
+    // contém atividade, vínculo empregatício ou local não percebido.
+    const historicoAtividades = await db.select({
+      detail: auditLogs.detail,
+      registradoEm: auditLogs.createdAt,
+    }).from(auditLogs).where(and(
+      eq(auditLogs.campaignId, campanhaId(req)),
+      eq(auditLogs.action, "npc.atividade"),
+      sql`json_extract(${auditLogs.detail}, '$.npcId') = ${p.id}`,
+    )).orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(30).all();
+
+    res.json({
+      ...npcDetalheJson(p, ficha?.camposIds ?? null),
+      nivelDetalhe: nivel,
+      data: p.data,
+      atividadeAtual: dados.__simulacao ?? null,
+      historicoAtividades,
+    });
     return;
   }
   res.json(npcDetalheJson(p, ficha?.camposIds ?? null));
