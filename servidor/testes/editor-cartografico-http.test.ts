@@ -250,6 +250,10 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const { eq } = await import("drizzle-orm");
     const { exportarPacote } = await import("../src/lib/estado.js");
     const agora = new Date();
+    // A suíte compartilha a campanha entre subtestes; preserve também os
+    // lugares criados pelos cenários anteriores desta mesma fixture.
+    const idsExistentesAntes = await db.select({ id: schema.worldPlaces.id })
+      .from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, campaignId));
     const idsPreservados: string[] = [];
     let parentId: string | null = null;
 
@@ -292,10 +296,11 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     // podem ser parcialmente gravados/removidos após a validação falhar.
     const preservadosDepois = await db.select({ id: schema.worldPlaces.id, parentId: schema.worldPlaces.parentId })
       .from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, campaignId));
-    assert.equal(preservadosDepois.length, idsPreservados.length);
+    const idsEsperados = [...idsExistentesAntes.map((p) => p.id), ...idsPreservados].sort();
+    assert.equal(preservadosDepois.length, idsEsperados.length);
     assert.deepEqual(
       preservadosDepois.map((p) => p.id).sort(),
-      [...idsPreservados].sort(),
+      idsEsperados,
     );
     assert.equal(preservadosDepois.find((p) => p.id === idsPreservados[8])?.parentId, idsPreservados[7]);
     assert.equal(preservadosDepois.some((p) => p.id === novoId), false);
