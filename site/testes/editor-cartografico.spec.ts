@@ -332,3 +332,98 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
     return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
+
+
+test("diretório de lugares percorre o cursor além da primeira página", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const primeiroNome = "Lugar página inicial " + sufixo;
+  const segundoNome = "Lugar após cursor " + sufixo;
+  const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, primeiroNome);
+  let segundoLugar: any;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+
+  await page.route(rotaLugares, async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("limite") !== "200") {
+      await route.continue();
+      return;
+    }
+    if (url.searchParams.get("cursor") === "cursor-pagina-2") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ lugares: [segundoLugar], nextCursor: null }),
+      });
+      return;
+    }
+    const resposta = await route.fetch();
+    const dados = await resposta.json();
+    const base = (dados.lugares ?? []).find((lugar: any) => lugar.id === lugarId) ?? dados.lugares?.[0];
+    if (!base) throw new Error("A primeira página não trouxe um lugar de referência.");
+    segundoLugar = { ...base, id: lugarId + "-pagina-2", nome: segundoNome };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ lugares: [{ ...base, nome: primeiroNome }], nextCursor: "cursor-pagina-2" }),
+    });
+  });
+
+  await abrirLugares(page);
+  const lista = page.locator(".lista-lugares");
+  await expect(lista).toContainText(primeiroNome);
+  await expect(lista).toContainText(segundoNome);
+});
+
+test("diretório de lugares descarta a resposta de uma busca antiga que termina por último", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
+  const nomeFiltrado = "Lugar filtrado " + sufixo;
+  const nomeAntigo = "Lugar que não deve reaparecer " + sufixo;
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeFiltrado);
+  await criarLugarViaAPI(page, CAMPAIGN_ID, nomeAntigo);
+
+  let liberarPrimeira!: () => void;
+  let confirmarPrimeira!: () => void;
+  let concluirPrimeira!: () => void;
+  const primeiraEmEspera = new Promise<void>((resolve) => { liberarPrimeira = resolve; });
+  const primeiraCapturada = new Promise<void>((resolve) => { confirmarPrimeira = resolve; });
+  const primeiraConcluida = new Promise<void>((resolve) => { concluirPrimeira = resolve; });
+  let primeiraSegurada = false;
+  const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
+  await page.route(rotaLugares, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "GET" && !url.searchParams.has("busca") && !primeiraSegurada) {
+      primeiraSegurada = true;
+      const resposta = await route.fetch();
+      confirmarPrimeira();
+      await primeiraEmEspera;
+      await route.fulfill({ response: resposta });
+      concluirPrimeira();
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await abrirLugares(page);
+    await primeiraCapturada;
+    await page.getByLabel("Buscar lugar").fill(nomeFiltrado);
+    const lista = page.locator(".lista-lugares");
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+
+    liberarPrimeira();
+    await primeiraConcluida;
+    await expect(lista).toContainText(nomeFiltrado);
+    await expect(lista).not.toContainText(nomeAntigo);
+  } finally {
+    liberarPrimeira();
+    await page.unroute(rotaLugares);
+  }
+});
