@@ -511,7 +511,6 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
   try {
-    const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado === "encerrado") fail(409, "encontro_encerrado");
@@ -668,6 +667,7 @@ combateRouter.post("/:encontroId/cena", requirePapel("mestre"), async (req, res)
     ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d })
     : null;
   try {
+    const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
@@ -772,6 +772,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
   if (d.cena && !ehMestre) return erro(res, 403, "cena_exclusiva_do_mestre");
   const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
   try {
+    const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
