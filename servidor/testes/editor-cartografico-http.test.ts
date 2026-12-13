@@ -246,6 +246,55 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(salvo.territoryId, null);
   });
 
+  it("restauração valida profundidade usando lugares do pacote e ancestrais preservados", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { exportarPacote } = await import("../src/lib/estado.js");
+    const agora = new Date();
+    const idsPreservados: string[] = [];
+    let parentId: string | null = null;
+
+    // A cadeia existente chega ao limite permitido de oito ancestrais.
+    for (let nivel = 0; nivel <= 8; nivel++) {
+      const id = `place-hierarquia-preservada-${nivel}`;
+      await db.insert(schema.worldPlaces).values({
+        id, campaignId, nome: `Lugar preservado ${nivel}`, tipo: "poi",
+        acesso: "livre", parentId, posX: null, posY: null, data: {},
+        arquivado: false, createdAt: agora, updatedAt: agora,
+      });
+      idsPreservados.push(id);
+      parentId = id;
+    }
+
+    const exportado = await exportarPacote(campaignId);
+    const novoId = "place-hierarquia-importado-profundo";
+    const novoLugar = {
+      id: novoId, campaignId, nome: "Novo filho profundo", tipo: "poi",
+      acesso: "livre", parentId, posX: null, posY: null, data: {},
+      arquivado: false, createdAt: agora, updatedAt: agora,
+    };
+    // Isola a importação de rotas: o teste valida somente a união do grafo
+    // de lugares recebido com a cadeia local que deve ser preservada.
+    exportado.estado.worldPlaces = [novoLugar as never];
+    exportado.estado.worldRoutes = [];
+
+    const restaurado = await req("POST", "/api/campaigns/importar", {
+      pacote: exportado, modo: "substituir", campaignId, confirmacao: "SUBSTITUIR",
+    });
+    assert.equal(restaurado.status, 500, await restaurado.text());
+
+    // O restore é transacional: nem o filho inválido nem a cadeia antiga
+    // podem ser parcialmente gravados/removidos após a validação falhar.
+    const preservadosDepois = await db.select({ id: schema.worldPlaces.id, parentId: schema.worldPlaces.parentId })
+      .from(schema.worldPlaces).where(eq(schema.worldPlaces.campaignId, campaignId));
+    assert.equal(preservadosDepois.length, idsPreservados.length);
+    assert.deepEqual(
+      preservadosDepois.map((p) => p.id).sort(),
+      [...idsPreservados].sort(),
+    );
+    assert.equal(preservadosDepois.find((p) => p.id === idsPreservados[8])?.parentId, idsPreservados[7]);
+    assert.equal(preservadosDepois.some((p) => p.id === novoId), false);
+  });
+
   it("POST /lugares rejeita placeTypeId inexistente", async () => {
     const r = await criarLugar({
       nome: "X", tipo: "comercio", acesso: "livre", placeTypeId: 99999,
