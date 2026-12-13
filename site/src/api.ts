@@ -776,11 +776,12 @@ export const api = {
 
   // ---- Lugares físicos da campanha (world_places) ----
   tiposLugar: () => requisicao<{ tipos: TipoLugar[] }>("/place-types"),
-  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number }) => {
+  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number; cursor?: string }) => {
     const qs = new URLSearchParams();
     if (filtro?.busca) qs.set("busca", filtro.busca);
     if (filtro?.incluirArquivados) qs.set("incluirArquivados", "true");
     if (filtro?.limite) qs.set("limite", String(filtro.limite));
+    if (filtro?.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares${sufixo}`);
   },
@@ -790,6 +791,36 @@ export const api = {
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
   lugarArquivar: (cid: string, id: string) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
+
+  // ---- Caminhos físicos explícitos (N-MAPA-3) ----
+  caminhos: async (cid: string, personagem?: string) => {
+    const caminhos: CaminhoCampanha[] = [];
+    let cursor: string | null = null;
+    let visao: "mestre" | "habitante" | null = null;
+    do {
+      const qs = new URLSearchParams();
+      if (personagem) qs.set("personagem", personagem);
+      if (cursor) qs.set("cursor", cursor);
+      const sufixo = qs.size ? `?${qs.toString()}` : "";
+      const pagina = await requisicao<{
+        caminhos: CaminhoCampanha[];
+        visao: "mestre" | "habitante";
+        nextCursor?: string | null;
+      }>(`/campaigns/${cid}/caminhos${sufixo}`);
+      caminhos.push(...pagina.caminhos);
+      visao = pagina.visao;
+      const proximo = pagina.nextCursor ?? null;
+      if (proximo && proximo === cursor) throw new Error("Paginação de caminhos não avançou o cursor.");
+      cursor = proximo;
+    } while (cursor);
+    return { caminhos, visao: visao ?? (personagem ? "habitante" : "mestre") };
+  },
+  caminhoCriar: (cid: string, dados: CaminhoInput) =>
+    requisicao<{ caminho: CaminhoCampanha; replay?: boolean }>(`/campaigns/${cid}/caminhos`, { method: "POST", body: JSON.stringify(dados) }),
+  caminhoAtualizar: (cid: string, id: string, dados: Partial<CaminhoInput>) =>
+    requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  caminhoArquivar: (cid: string, id: string) =>
+    requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
   // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
   orgaoMembroAvaliacoes: (cid: string, memberId: string) =>
@@ -2204,6 +2235,34 @@ export interface LugarInput {
   posY?: number | null;
   mapaFileId?: string | null;
   data?: Record<string, unknown>;
+}
+
+export type SentidoCaminho = "bidirecional" | "origem_para_destino" | "destino_para_origem";
+export interface PontoCaminho { x: number; y: number; }
+export interface CaminhoCampanha {
+  id: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  tipo: string;
+  sentido: SentidoCaminho;
+  acesso?: "livre" | "condicionado" | "restrito";
+  acessoRegra?: string | null;
+  visibilidade?: "publica" | "mestre";
+  mapaFileId?: string | null;
+  geometria: PontoCaminho[];
+  arquivado?: boolean;
+}
+export interface CaminhoInput {
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  tipo: string;
+  sentido?: SentidoCaminho;
+  acesso?: "livre" | "condicionado" | "restrito";
+  acessoRegra?: string | null;
+  visibilidade?: "publica" | "mestre";
+  mapaFileId?: string | null;
+  geometria?: PontoCaminho[];
+  requestId?: string;
 }
 
 export interface OrgaoResumo {

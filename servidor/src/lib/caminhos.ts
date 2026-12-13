@@ -1,0 +1,273 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { files, worldPlaces, worldRoutes } from "../db/schema.js";
+import type { Tx } from "./titularidade.js";
+
+export type SentidoCaminho = "bidirecional" | "origem_para_destino" | "destino_para_origem";
+
+export interface ArestaCaminho {
+  id: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+  // SQLite/Drizzle expõe text como string; valores válidos são impostos pelo Zod na escrita.
+  sentido: string;
+  acesso: string;
+  visibilidade: string;
+  arquivado: boolean;
+}
+
+export interface OpcoesBuscaCaminho {
+  /** Visão de Mestre: permite inspecionar arestas administrativas/restritas.
+   *  A decisão de viagem continua sendo o gate autoritativo do NAV. */
+  visaoMestre?: boolean;
+  maxProfundidade?: number;
+  maxNos?: number;
+  maxArestasPorNo?: number;
+  /** NAV N7: destino arquivado depois do início pode concluir; rotas seguem revalidadas. */
+  permitirDestinoArquivado?: boolean;
+  /** IDs do usuário e membership que solicitou o trajeto; usados na ACL do mapa. */
+  membershipIds?: string[];
+}
+
+export type ResultadoBuscaCaminho =
+  | { ok: true; placeIds: string[]; routeIds: string[] }
+  | { ok: false; codigo: "lugar_inexistente" | "caminho_inexistente" | "caminho_complexo" };
+
+const MAX_PROFUNDIDADE = 64;
+const MAX_NOS = 2048;
+const MAX_ARESTAS_POR_NO = 256;
+
+/** Retorna somente IDs de mapas que o solicitante ainda pode abrir.
+ *  Ausência de mapa é válida; mapa privado, pendente ou com destinatários
+ *  revogados falha fechado para jogadores. */
+function mapasVisiveisNaTx(
+  tx: Tx,
+  fileIds: string[],
+  membershipIds: string[] = [],
+): Set<string> {
+  const ids = [...new Set(fileIds.filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const destinatariosPermitidos = new Set(membershipIds);
+  const rows = tx.select({
+    id: files.id,
+    status: files.status,
+    visibility: files.visibility,
+    recipients: files.recipients,
+  }).from(files).where(inArray(files.id, ids)).all();
+  const visiveis = new Set<string>();
+  for (const arquivo of rows) {
+    if (arquivo.status !== "aprovado") continue;
+    if (arquivo.visibility === "publica") {
+      visiveis.add(arquivo.id);
+      continue;
+    }
+    if (arquivo.visibility !== "selecionada" || destinatariosPermitidos.size === 0) continue;
+    const recipients = Array.isArray(arquivo.recipients) ? arquivo.recipients : [];
+    if (recipients.some((id) => typeof id === "string" && destinatariosPermitidos.has(id))) {
+      visiveis.add(arquivo.id);
+    }
+  }
+  return visiveis;
+}
+
+/** Próximo endpoint de uma aresta dirigida; geometria não participa. */
+export function proximoLugarNaAresta(
+  aresta: ArestaCaminho,
+  lugarAtualId: string,
+  visaoMestre = false,
+): string | null {
+  if (aresta.arquivado) return null;
+  if (!visaoMestre && (aresta.acesso !== "livre" || aresta.visibilidade !== "publica")) return null;
+  if (aresta.origemPlaceId === lugarAtualId
+      && (aresta.sentido === "bidirecional" || aresta.sentido === "origem_para_destino")) {
+    return aresta.destinoPlaceId;
+  }
+  if (aresta.destinoPlaceId === lugarAtualId
+      && (aresta.sentido === "bidirecional" || aresta.sentido === "destino_para_origem")) {
+    return aresta.origemPlaceId;
+  }
+  return null;
+}
+
+/** Revalida exatamente o trajeto persistido, sem recalcular o menor caminho.
+ * O N7 permite arquivar o destino após a autorização, mas não as arestas
+ * nem os demais lugares do trajeto. */
+export function caminhoAprovadoValidoNaTx(
+  tx: Tx,
+  campaignId: string,
+  origemId: string,
+  destinoId: string,
+  snapshot: { placeIds?: unknown; routeIds?: unknown },
+  visaoMestre: boolean,
+  membershipIds: string[] = [],
+): boolean {
+  const { placeIds, routeIds } = snapshot;
+  const ehId = (id: unknown): id is string => typeof id === "string" && id.length > 0;
+  if (!Array.isArray(placeIds) || !Array.isArray(routeIds)
+      || routeIds.length > MAX_PROFUNDIDADE || placeIds.length !== routeIds.length + 1
+      || placeIds[0] !== origemId || placeIds.at(-1) !== destinoId
+      || !placeIds.every(ehId) || !routeIds.every(ehId)) return false;
+
+  const lugares = tx.select({
+    id: worldPlaces.id, arquivado: worldPlaces.arquivado, acesso: worldPlaces.acesso,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    inArray(worldPlaces.id, placeIds),
+  )).all();
+  const lugaresPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+  for (const [i, id] of placeIds.entries()) {
+    const lugar = lugaresPorId.get(id);
+    if (!lugar || (lugar.arquivado && (i === 0 || id !== destinoId))) return false;
+    if (!visaoMestre && i > 0 && lugar.acesso !== "livre") return false;
+  }
+  if (routeIds.length === 0) return true;
+
+  const arestas = tx.select().from(worldRoutes).where(and(
+    eq(worldRoutes.campaignId, campaignId),
+    inArray(worldRoutes.id, routeIds),
+  )).all();
+  const arestasPorId = new Map(arestas.map((aresta) => [aresta.id, aresta]));
+  if (!visaoMestre) {
+    const mapasVisiveis = mapasVisiveisNaTx(
+      tx,
+      arestas.map((aresta) => aresta.mapaFileId ?? ""),
+      membershipIds,
+    );
+    if (arestas.some((aresta) => aresta.mapaFileId && !mapasVisiveis.has(aresta.mapaFileId))) return false;
+  }
+  return routeIds.every((id, i) => {
+    const aresta = arestasPorId.get(id);
+    return !!aresta && proximoLugarNaAresta(aresta, placeIds[i], visaoMestre) === placeIds[i + 1];
+  });
+}
+
+/**
+ * Busca BFS limitada por índices de origem/destino. Não varre todos os lugares
+ * nem todas as arestas da campanha; cada expansão lê somente as ligações do
+ * nó atual, com teto defensivo por nó e por busca. PlaceId atual/destino e
+ * cada próximo nó são revalidados na mesma campanha.
+ */
+export function buscarCaminhoNaTx(
+  tx: Tx,
+  campaignId: string,
+  origemId: string,
+  destinoId: string,
+  opcoes: OpcoesBuscaCaminho = {},
+): ResultadoBuscaCaminho {
+  const maxProfundidade = Math.max(1, Math.min(opcoes.maxProfundidade ?? MAX_PROFUNDIDADE, MAX_PROFUNDIDADE));
+  const maxNos = Math.max(1, Math.min(opcoes.maxNos ?? MAX_NOS, MAX_NOS));
+  const maxArestasPorNo = Math.max(1, Math.min(opcoes.maxArestasPorNo ?? MAX_ARESTAS_POR_NO, MAX_ARESTAS_POR_NO));
+  const visaoMestre = opcoes.visaoMestre === true;
+  const membershipIds = opcoes.membershipIds ?? [];
+
+  const permitirDestinoArquivado = opcoes.permitirDestinoArquivado === true;
+  const endpoints = tx.select({
+    id: worldPlaces.id,
+    acesso: worldPlaces.acesso,
+    arquivado: worldPlaces.arquivado,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    inArray(worldPlaces.id, [...new Set([origemId, destinoId])]),
+  )).all();
+  const places = new Map(endpoints.map((p) => [p.id, p]));
+  const origem = places.get(origemId);
+  const destino = places.get(destinoId);
+  if (!origem || !destino || origem.arquivado || (destino.arquivado && !permitirDestinoArquivado)) {
+    return { ok: false, codigo: "lugar_inexistente" };
+  }
+  if (origemId === destinoId) {
+    return { ok: true, placeIds: [origemId], routeIds: [] };
+  }
+  if (!visaoMestre && places.get(destinoId)?.acesso !== "livre") {
+    return { ok: false, codigo: "caminho_inexistente" };
+  }
+
+  const fila = [origemId];
+  const visitados = new Set<string>([origemId]);
+  const anterior = new Map<string, { placeId: string; routeId: string; profundidade: number }>();
+
+  for (let cabeca = 0; cabeca < fila.length; cabeca++) {
+    const atual = fila[cabeca];
+    const profundidadeAtual = atual === origemId ? 0 : anterior.get(atual)!.profundidade;
+    if (profundidadeAtual >= maxProfundidade) continue;
+
+    const [saidas, entradas] = [
+      tx.select().from(worldRoutes).where(and(
+        eq(worldRoutes.campaignId, campaignId),
+        eq(worldRoutes.arquivado, false),
+        eq(worldRoutes.origemPlaceId, atual),
+        inArray(worldRoutes.sentido, ["bidirecional", "origem_para_destino"]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+      )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
+      tx.select().from(worldRoutes).where(and(
+        eq(worldRoutes.campaignId, campaignId),
+        eq(worldRoutes.arquivado, false),
+        eq(worldRoutes.destinoPlaceId, atual),
+        inArray(worldRoutes.sentido, ["bidirecional", "destino_para_origem"]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+      )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
+    ];
+    const arestasPorId = new Map([...saidas, ...entradas].map((a) => [a.id, a]));
+    if (arestasPorId.size > maxArestasPorNo) {
+      return { ok: false, codigo: "caminho_complexo" };
+    }
+    const arestas = [...arestasPorId.values()];
+    const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
+      tx,
+      arestas.map((aresta) => aresta.mapaFileId ?? ""),
+      membershipIds,
+    );
+
+    const candidatos: { aresta: typeof worldRoutes.$inferSelect; proximo: string }[] = [];
+    for (const aresta of arestas) {
+      if (!visaoMestre && aresta.mapaFileId && !mapasVisiveis.has(aresta.mapaFileId)) continue;
+      const proximo = proximoLugarNaAresta(aresta, atual, visaoMestre);
+      if (proximo) candidatos.push({ aresta, proximo });
+    }
+    candidatos.sort((a, b) =>
+      a.proximo.localeCompare(b.proximo) || a.aresta.id.localeCompare(b.aresta.id));
+
+    const idsProximos = [...new Set(candidatos.map((c) => c.proximo))];
+    const lugaresProximos = idsProximos.length
+      ? tx.select({
+          id: worldPlaces.id,
+          acesso: worldPlaces.acesso,
+          arquivado: worldPlaces.arquivado,
+        }).from(worldPlaces).where(and(
+          eq(worldPlaces.campaignId, campaignId),
+          inArray(worldPlaces.id, idsProximos),
+        )).all()
+      : [];
+    const porId = new Map(lugaresProximos.map((p) => [p.id, p]));
+
+    for (const candidato of candidatos) {
+      const proximo = candidato.proximo;
+      const lugar = porId.get(proximo);
+      if (!lugar || visitados.has(proximo)) continue;
+      if (lugar.arquivado && !(permitirDestinoArquivado && proximo === destinoId)) continue;
+      if (!visaoMestre && lugar.acesso !== "livre") continue;
+
+      visitados.add(proximo);
+      anterior.set(proximo, {
+        placeId: atual,
+        routeId: candidato.aresta.id,
+        profundidade: profundidadeAtual + 1,
+      });
+      if (visitados.size > maxNos) return { ok: false, codigo: "caminho_complexo" };
+
+      if (proximo === destinoId) {
+        const placeIds = [destinoId];
+        const routeIds: string[] = [];
+        let cursor = destinoId;
+        while (cursor !== origemId) {
+          const p = anterior.get(cursor)!;
+          routeIds.push(p.routeId);
+          cursor = p.placeId;
+          placeIds.push(cursor);
+        }
+        return { ok: true, placeIds: placeIds.reverse(), routeIds: routeIds.reverse() };
+      }
+      fila.push(proximo);
+    }
+  }
+  return { ok: false, codigo: "caminho_inexistente" };
+}
