@@ -262,6 +262,13 @@ export function dadosProtecaoNaturalEspecie(
   return categoria === "L" ? [{ quantidade: 1, lados: 20 }] : [];
 }
 
+export interface DeclaracaoCenaCombate {
+  linhaDeVisao: boolean;
+  cobertura: "nenhuma" | "parcial" | "total";
+  ajusteDados?: number;
+  motivo: string;
+}
+
 export interface OpcoesAtaque {
   atacante: FichaCombatente;
   defensor: FichaCombatente;
@@ -273,6 +280,7 @@ export interface OpcoesAtaque {
   protecaoAlvo?: readonly { quantidade: number; lados: number }[];
   /** Q3=B: defesa gratuita 1× por rodada por alvo; false pula Esquiva. */
   defesaPermitida?: boolean;
+  cena?: DeclaracaoCenaCombate;
   sortearPool?: SortearPoolD10;
   sortearDados?: SortearDados;
   /** fator do dano desarmado (config combate.danoDesarmadoFator) */
@@ -287,8 +295,23 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const minimo = minimoD10(o.atacante.regras);
   const testes: TesteCadeia[] = [];
 
+  if (o.cena && (!o.cena.linhaDeVisao || o.cena.cobertura === "total")) {
+    return {
+      sucesso: false, abortouEm: "cena",
+      motivo: o.cena.linhaDeVisao ? "cobertura_total" : "sem_linha_de_visao",
+      testes, defesa: { teste: null, esquivou: false, motivo: null },
+      imunidade: false, dano: null,
+    };
+  }
+
+  // O ajuste do Mestre recai sobre a execução do golpe. O uso da arma,
+  // os testes por espécie, a esquiva e a armadura mantêm seus pools.
+  const etapaAjustada = o.arma.tipo === "arma_fogo" ? "destreza"
+    : o.arma.tipo === "arma_branca" ? "luta" : "forca";
   const etapa = (rotulo: string, chave: string, ficha: FichaCombatente, rotuloCampo?: string) => {
-    const t = testeEtapa(rotulo, rotulo, chave, nivelOuZero(ficha, chave, rotuloCampo), minimo, sortearPool);
+    const poolBase = nivelOuZero(ficha, chave, rotuloCampo);
+    const ajuste = chave === etapaAjustada && poolBase > 0 ? o.cena?.ajusteDados ?? 0 : 0;
+    const t = testeEtapa(rotulo, rotulo, chave, poolBase + ajuste, minimo, sortearPool);
     testes.push(t);
     return t.passou;
   };
