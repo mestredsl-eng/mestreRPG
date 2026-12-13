@@ -115,11 +115,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
-// Personagem do usuário logado nesta campanha (só relevante para jogador).
-const [personagemId, setPersonagemId] = useState<string | null>(null);
+  // Personagem do usuário logado nesta campanha (só relevante para jogador).
+  const [personagemId, setPersonagemId] = useState<string | null>(null);
 
-// Invalida respostas atrasadas quando busca, filtro ou recarga mudam.
-const geracaoCarregamento = useRef(0);
+  // Invalida respostas atrasadas quando busca, filtro ou recarga mudam.
+  const geracaoCarregamento = useRef(0);
 
   // ---------- Editor cartográfico ----------
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
