@@ -4,6 +4,7 @@
    Carregada depois de estilos.css, identidade-visual.css e prototipo-132.css. */
 
 :root {
+  --ui-selo-oculto: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20400%20400%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22184%22%20stroke-width%3D%222%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22173%22%20stroke-width%3D%221%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22153%22%20stroke-width%3D%221.5%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22125%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20d%3D%22M200%20325%20273%2099%2081%20239%20319%20239%20127%2099Z%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22M200%2042v24m0%20268v24M42%20200h24m268%200h24M88%2088l17%2017m190%20190%2017%2017M312%2088l-17%2017M105%20295l-17%2017%22%20stroke-width%3D%223%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%227%22%20fill%3D%22black%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E');
   --ui-raio-controle: 0.7rem;
   --ui-raio-superficie: 0.9rem;
   --ui-contorno-foco: 0 0 0 3px color-mix(in srgb, var(--horror-destaque, var(--horror-vinho, #8d3d4b)) 24%, transparent);
@@ -298,6 +299,194 @@ textarea:focus:not(:focus-visible) {
 
 .sistema {
   color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+}
+
+/* A entrada abre a experiência com um selo ocultista. */
+.login-ambiente-painel {
+  border-radius: .55rem;
+  border-color: rgba(184, 92, 105, .5);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .65), inset 0 1px rgba(255, 235, 228, .05);
+}
+
+.login-ambiente-painel h1 {
+  font-size: clamp(2.4rem, 5vw, 3.4rem);
+  font-variant: small-caps;
+}
+
+.login-ambiente-painel::after {
+  content: "";
+  position: absolute;
+  width: 60px;
+  aspect-ratio: 1;
+  top: .85rem;
+  right: .85rem;
+  opacity: .3;
+  pointer-events: none;
+  background: #b95c68;
+  -webkit-mask: var(--ui-selo-oculto) center / contain no-repeat;
+  mask: var(--ui-selo-oculto) center / contain no-repeat;
+}
+
+@media (min-width: 960px) {
+  .login-ambiente {
+    justify-items: start;
+    padding-inline: clamp(3rem, 10vw, 9rem);
+  }
+
+  .login-ambiente-painel::after {
+    width: clamp(240px, 26vw, 370px);
+    top: 50%;
+    right: auto;
+    left: calc(100% + clamp(3rem, 9vw, 9rem));
+    transform: translateY(-50%);
+    opacity: .38;
+  }
+}
+
+.topo {
+  background: linear-gradient(180deg, #17121a, #0e0b11);
+  border-bottom-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 62%, #191218);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
+}
+
+.topo .marca {
+  color: #f6e9e6;
+  font-variant: small-caps;
+  letter-spacing: .07em;
+}
+
+.topo .topo-grupo button.ativo {
+  border-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 65%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--horror-destaque, #8d3d4b) 18%, #17131b), #151119);
+  box-shadow: inset 0 -2px var(--horror-destaque, #8d3d4b);
+}
+
+/* O painel inicial é uma capa, sem afetar as outras áreas da aplicação. */
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container:not(.container-app):not(.container-largo) {
+  max-width: 1200px;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 3.5rem);
+  border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 52%, #30212a);
+  border-radius: .55rem;
+  background:
+    linear-gradient(90deg, rgba(11, 8, 13, .98) 0%, rgba(15, 9, 14, .88) 46%, rgba(26, 9, 14, .42) 100%),
+    linear-gradient(0deg, rgba(10, 7, 11, .75), transparent 70%),
+    url('/ambientes/rua-chuvosa-noite.jpg') center 50% / cover;
+  box-shadow: var(--horror-sombra, 0 22px 60px rgba(0, 0, 0, .42));
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+  content: "";
+  position: absolute;
+  width: min(34vw, 320px);
+  aspect-ratio: 1;
+  top: 50%;
+  right: 4%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  opacity: .48;
+  background: var(--horror-destaque-claro, #b85c69);
+  -webkit-mask: var(--ui-selo-oculto) center / contain no-repeat;
+  mask: var(--ui-selo-oculto) center / contain no-repeat;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2 {
+  position: relative;
+  z-index: 1;
+  max-width: 65%;
+  margin: 0 0 .75rem;
+  color: #fff3ec;
+  font: 700 clamp(2rem, 4vw, 3.25rem)/1.08 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 3px 20px #000;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2::before {
+  content: 'TERROR & MISTÉRIO  /  MESTRE RPG';
+  display: block;
+  margin-bottom: 1.2rem;
+  color: #d6b58e;
+  font: 700 .68rem/1.4 system-ui, sans-serif;
+  letter-spacing: .18em;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child p {
+  position: relative;
+  z-index: 1;
+  max-width: 65%;
+  margin: 0;
+  color: #e7dedb;
+  font-size: .95rem;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:nth-child(2) {
+  border-radius: .55rem;
+  border-left: 3px solid var(--horror-destaque, #8d3d4b);
+  padding: 1.6rem clamp(1.5rem, 4vw, 3.5rem);
+}
+
+/* A biblioteca de campanhas mantém a arte existente como capa. */
+.pagina-cabecalho h1 {
+  font: 700 clamp(1.8rem, 3vw, 2.5rem)/1.1 Georgia, 'Times New Roman', serif;
+  color: #f5e9e4;
+}
+
+.cartao-campanha-imersivo {
+  border-radius: .55rem;
+  border-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 50%, #30212a);
+  box-shadow: var(--horror-sombra, 0 16px 40px rgba(0, 0, 0, .38));
+}
+
+.grade-campanhas .cartao-campanha-imersivo {
+  min-height: 280px;
+}
+
+.cartao-campanha-imersivo:focus-within {
+  border-color: var(--horror-destaque-claro, #b85c69);
+}
+
+.cartao-campanha-imersivo .cartao-campanha-link {
+  color: #fff3eb;
+  font: 700 1.3rem/1.2 Georgia, 'Times New Roman', serif;
+  text-shadow: 0 2px 12px #000;
+}
+
+:root[data-intensidade="discreta"]:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+  background: var(--horror-superficie, #1b1720);
+}
+
+:root[data-intensidade="discreta"]:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .grade-campanhas .cartao-campanha-imersivo {
+    min-height: 230px;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+    min-height: 260px;
+    background-position: center, center, 65% center;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+    width: 48vw;
+    right: -9%;
+    opacity: .25;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2,
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child p {
+    max-width: 90%;
+  }
 }
 
 @media (max-width: 640px) {
