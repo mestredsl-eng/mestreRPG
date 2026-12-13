@@ -84,6 +84,10 @@ export function projetarDataNpcPorNivel(
   // projetada a jogadores, mesmo no nível 'atuante'. O GET mestre usa
   // a projeção administrativa própria e pode inspecioná-lo.
   delete d.__simulacao;
+  // N-VIVO-4: viagem/jornada são estado operacional privado do motor —
+  // mesma fronteira de `__simulacao` (só Mestre lê via projeção admin).
+  delete d.__viagem;
+  delete d.__jornada;
   // Chave interna de idempotência registra tipo, horário e medidores de
   // consumo. Nunca deve atravessar a fronteira da ficha projetada a jogadores.
   delete d.necessidades_requests;
