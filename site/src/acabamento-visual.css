@@ -1,0 +1,691 @@
+/* Coesão visual global — evolução da identidade Terror & Mistério.
+   Esta camada não cria um design system paralelo: normaliza os controles
+   e superfícies já existentes usando os tokens de identidade/preferências.
+   Carregada depois de estilos.css, identidade-visual.css e prototipo-132.css. */
+
+:root {
+  --ui-selo-oculto: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20400%20400%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22184%22%20stroke-width%3D%222%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22173%22%20stroke-width%3D%221%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22153%22%20stroke-width%3D%221.5%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%22125%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20d%3D%22M200%20325%20273%2099%2081%20239%20319%20239%20127%2099Z%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22M200%2042v24m0%20268v24M42%20200h24m268%200h24M88%2088l17%2017m190%20190%2017%2017M312%2088l-17%2017M105%20295l-17%2017%22%20stroke-width%3D%223%22%2F%3E%3Ccircle%20cx%3D%22200%22%20cy%3D%22200%22%20r%3D%227%22%20fill%3D%22black%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E');
+  --ui-raio-controle: 0.7rem;
+  --ui-raio-superficie: 0.9rem;
+  --ui-contorno-foco: 0 0 0 3px color-mix(in srgb, var(--horror-destaque, var(--horror-vinho, #8d3d4b)) 24%, transparent);
+}
+
+body {
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+:where(h1, h2, h3, h4) {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  letter-spacing: -0.025em;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  min-height: 2.4rem;
+  border-radius: var(--ui-raio-controle);
+  font-weight: 600;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+
+button:not([class]),
+button.primario,
+#secao-modulos button.ativo,
+button.pv-botao:not(.secundario) {
+  border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 72%, #fff 28%);
+  border-radius: var(--ui-raio-controle);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 68%, #08070b 32%),
+    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 52%, #08070b 48%)
+  );
+  color: #fff;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, .22), 0 1px 0 rgba(255, 255, 255, .1) inset;
+}
+
+button:not([class]):hover:not(:disabled),
+button.primario:hover:not(:disabled) {
+  filter: brightness(1.09);
+  transform: translateY(-1px);
+}
+
+#secao-modulos button.ativo:hover:not(:disabled),
+button.pv-botao:not(.secundario):hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+button.secundario,
+button.mini,
+button.chat-ler,
+a.secundario {
+  border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: var(--ui-raio-controle);
+  background: linear-gradient(145deg, var(--horror-superficie-elevada, #211b26), var(--horror-superficie, #1b1720));
+  color: var(--horror-texto, #eee7e8);
+}
+
+button.secundario:hover:not(:disabled),
+button.mini:hover:not(:disabled),
+button.chat-ler:hover:not(:disabled),
+a.secundario:hover {
+  border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  background: color-mix(in srgb, var(--horror-superficie-elevada, #211b26) 78%, var(--horror-destaque, #8d3d4b) 22%);
+}
+
+/* Mantém cargo, empresa e estado legíveis mesmo em telas estreitas. */
+.vaga-cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .5rem;
+}
+
+button.mini {
+  min-height: 1.9rem;
+}
+
+button.perigo,
+button.mini.perigo {
+  border: 1px solid rgba(190, 91, 101, .48);
+  background: linear-gradient(145deg, #783744, #4d222d);
+  color: #fff0f1;
+}
+
+button.link {
+  min-height: 2rem;
+  border: 0;
+  border-radius: .35rem;
+  background: transparent;
+  box-shadow: none;
+  color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+}
+
+button:disabled {
+  transform: none;
+  filter: saturate(.55);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+  outline-offset: 2px;
+  box-shadow: var(--ui-contorno-foco);
+}
+
+/* Campos: o mesmo tratamento em formulários, filtros, modais e busca.
+   Checkboxes/rádios preservam os componentes acessíveis já desenhados. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="image"]):not([type="color"])),
+select,
+textarea {
+  min-height: 2.55rem;
+  border: 1px solid var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  border-radius: var(--ui-raio-controle);
+  background: linear-gradient(145deg, rgba(8, 8, 12, .82), rgba(24, 19, 28, .9));
+  color: var(--horror-texto, #eee7e8);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .025) inset;
+}
+
+textarea {
+  min-height: 6rem;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--horror-texto-suave, #b4a9b1);
+  opacity: .78;
+}
+
+/* Foco de teclado sempre visível; clique de mouse não recebe anel duplicado. */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+  outline: 2px solid var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+  outline-offset: 2px;
+  box-shadow: var(--ui-contorno-foco);
+}
+
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Abas e navegação contextual deixam de herdar o azul legado. */
+.abas button {
+  min-height: 2.35rem;
+  border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: 999px;
+  background: var(--horror-superficie-elevada, #211b26);
+  color: var(--horror-texto-suave, #b4a9b1);
+  padding-inline: 1rem;
+}
+
+.abas button:hover:not(:disabled) {
+  border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  background: color-mix(in srgb, var(--horror-superficie-elevada, #211b26) 82%, var(--horror-destaque, #8d3d4b) 18%);
+  color: var(--horror-texto, #eee7e8);
+}
+
+.abas button.ativo {
+  border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--horror-destaque, #8d3d4b) 42%, var(--horror-superficie-elevada, #211b26)),
+    var(--horror-superficie, #1b1720)
+  );
+  color: var(--horror-texto, #eee7e8);
+  box-shadow: 0 0 0 1px var(--horror-destaque-suave, rgba(141, 61, 75, .24)) inset;
+}
+
+/* Tabelas, listas e cartões de domínio usam a mesma hierarquia de planos. */
+.tabela {
+  border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: var(--ui-raio-superficie);
+  background: rgba(13, 11, 17, .48);
+}
+
+.tabela th,
+.tabela td {
+  border-bottom-color: var(--horror-borda, rgba(154, 111, 125, .24));
+}
+
+.tabela th {
+  background: rgba(33, 27, 38, .82);
+  color: var(--horror-ambar, #b99a62);
+  font-weight: 700;
+  letter-spacing: .035em;
+}
+
+.tabela tbody tr:hover td {
+  background: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 9%, transparent);
+}
+
+.cartao-item {
+  border-color: var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: var(--ui-raio-superficie);
+  background: linear-gradient(145deg, var(--horror-superficie, #1b1720), rgba(14, 12, 18, .98));
+}
+
+.cartao-item.selecionado {
+  border-color: var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  box-shadow: 0 0 0 1px var(--horror-destaque-suave, rgba(141, 61, 75, .24)) inset;
+}
+
+.painel-pontos,
+.painel-sangue-leitura {
+  border-color: var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: var(--ui-raio-controle);
+  background: var(--horror-superficie, #1b1720);
+}
+
+/* Estados semânticos continuam distinguíveis sem parecer botões antigos. */
+.badge {
+  border: 1px solid var(--horror-borda, rgba(154, 111, 125, .24));
+  border-radius: 999px;
+  background: var(--horror-superficie-elevada, #211b26);
+  color: var(--horror-texto-suave, #b4a9b1);
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+
+.badge-andamento,
+.badge-aprovada,
+.badge-sucesso,
+.badge-ativa {
+  border-color: rgba(83, 145, 105, .35);
+  background: rgba(35, 75, 51, .72);
+  color: #cce8d5;
+}
+
+.badge-preparacao,
+.badge-pausada,
+.badge-aguardando_aprovacao,
+.badge-devolvida,
+.badge-parcial,
+.badge-reaberta {
+  border-color: rgba(185, 154, 98, .34);
+  background: rgba(87, 65, 31, .55);
+  color: #ead7ae;
+}
+
+.badge-bloqueada,
+.badge-falha,
+.badge-falha_critica {
+  border-color: rgba(190, 91, 101, .42);
+  background: rgba(84, 35, 46, .68);
+  color: #f0c5ca;
+}
+
+.badge-concluida,
+.badge-arquivada,
+.badge-rascunho,
+.badge-arquivado {
+  border-color: var(--horror-borda, rgba(154, 111, 125, .24));
+  background: var(--horror-superficie-elevada, #211b26);
+  color: var(--horror-texto-suave, #b4a9b1);
+}
+
+.modal {
+  border: 1px solid var(--horror-borda-forte, rgba(177, 91, 105, .48));
+  border-radius: 1rem;
+  background: linear-gradient(145deg, var(--horror-superficie-elevada, #211b26), var(--horror-carvao, #131118));
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .58), 0 1px 0 rgba(255, 255, 255, .045) inset;
+}
+
+.modal-fundo {
+  background: rgba(5, 4, 8, .78);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.sistema {
+  color: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+}
+
+/* Movimento ambiental e resposta visual às ações, sem afetar os controles. */
+@keyframes ritual-girar {
+  from { transform: translateY(-50%) rotate(0deg); }
+  to { transform: translateY(-50%) rotate(360deg); }
+}
+@keyframes ritual-girar-pequeno {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes ritual-nevoa {
+  0% { transform: translate3d(-3%, 4%, 0) scale(1.08); opacity: .45; }
+  50% { opacity: .9; }
+  100% { transform: translate3d(3%, -6%, 0) scale(1.16); opacity: .45; }
+}
+@keyframes ritual-cenario {
+  from { transform: scale(1.03) translateX(-1%); }
+  to { transform: scale(1.12) translateX(1%); }
+}
+@keyframes ritual-entrar {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ritual-rolando {
+  0%, 100% { box-shadow: 0 0 0 1px transparent; }
+  50% { box-shadow: 0 0 20px 2px var(--horror-destaque-suave, rgba(141, 61, 75, .24)); }
+}
+@keyframes ritual-resultado {
+  from { opacity: .45; transform: translateY(-8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ritual-revelar {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes ritual-ambiente {
+  from { transform: translate3d(-2%, 2%, 0) scale(1); }
+  to { transform: translate3d(2%, -2%, 0) scale(1.12); }
+}
+@keyframes ritual-selecao {
+  from { box-shadow: inset 0 -2px transparent, 0 0 22px var(--horror-destaque-suave, rgba(141, 61, 75, .24)); }
+  to { box-shadow: inset 0 -2px var(--horror-destaque, #8d3d4b), 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-intensidade="discreta"]) #root::after {
+    content: "";
+    position: fixed;
+    inset: -10%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at 18% 80%, color-mix(in srgb, var(--horror-destaque, #8d3d4b) 20%, transparent), transparent 35%),
+      radial-gradient(ellipse at 85% 24%, rgba(119, 58, 48, .16), transparent 32%);
+    animation: ritual-ambiente 16s ease-in-out infinite alternate;
+  }
+
+  :where(main .cartao:not(.cartao-campanha-imersivo):not(.login-formulario)) {
+    animation: ritual-revelar .55s ease-out;
+  }
+
+  .topo .topo-grupo button.ativo {
+    animation: ritual-selecao .5s ease-out;
+  }
+
+  .topo .icone-interface {
+    transition: transform .22s ease, filter .22s ease;
+  }
+
+  .topo button:hover .icone-interface,
+  .topo button:focus-visible .icone-interface {
+    transform: translateY(-2px) scale(1.12);
+    filter: drop-shadow(0 0 5px var(--horror-destaque-claro, #b85c69));
+  }
+
+  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+  }
+
+  :where(tbody tr) {
+    transition: background-color .2s ease;
+  }
+
+  :where(tbody tr:hover) {
+    background-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 12%, transparent);
+  }
+
+  .login-ambiente::before {
+    animation: ritual-cenario 24s ease-in-out infinite alternate;
+  }
+
+  .login-ambiente-painel::after {
+    animation: ritual-girar-pequeno 32s linear infinite;
+  }
+
+  :root:not([data-intensidade="discreta"]):has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::before {
+    inset: 0;
+    height: auto;
+    z-index: 0;
+    background:
+      radial-gradient(circle at 82% 70%, rgba(255, 163, 107, .9) 0 1px, transparent 2px),
+      radial-gradient(circle at 68% 48%, rgba(255, 193, 142, .75) 0 1px, transparent 2px),
+      radial-gradient(circle at 92% 32%, rgba(255, 170, 112, .8) 0 1.5px, transparent 2.5px),
+      radial-gradient(circle at 53% 78%, rgba(255, 163, 107, .75) 0 1px, transparent 2px),
+      radial-gradient(ellipse at 75% 85%, rgba(167, 49, 55, .27), transparent 52%);
+    animation: ritual-nevoa 8s ease-in-out infinite alternate;
+  }
+
+  :root:not([data-intensidade="discreta"]):has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+    animation: ritual-girar 32s linear infinite;
+  }
+
+  .pagina-cabecalho,
+  .grade-campanhas .cartao-campanha-imersivo {
+    animation: ritual-entrar .5s ease-out;
+  }
+
+  .cartao-campanha-fundo {
+    animation: ritual-cenario 18s ease-in-out infinite alternate;
+  }
+
+  .cartao-campanha-imersivo:hover .cartao-campanha-fundo,
+  .cartao-campanha-imersivo:focus-within .cartao-campanha-fundo {
+    animation-play-state: paused;
+    filter: brightness(1.2);
+  }
+
+  .rolagem-form:has(button[type="submit"]:disabled),
+  .d10-form:has(button[type="submit"]:disabled) {
+    animation: ritual-rolando 1.1s ease-in-out infinite;
+  }
+
+  .rolagem-resultado,
+  .d10-resultado {
+    animation: ritual-resultado .45s ease-out;
+  }
+
+  .rolagem-form:has(button[type="submit"]:disabled) + .rolagem-resultado,
+  .d10-form:has(button[type="submit"]:disabled) + .d10-resultado {
+    animation: ritual-rolando 1.1s ease-in-out infinite;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(.97);
+  }
+}
+
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .login-ambiente-painel::after { animation-name: ritual-girar; }
+}
+
+/* A entrada abre a experiência com um selo ocultista. */
+.login-ambiente-painel {
+  border-radius: .55rem;
+  border-color: rgba(184, 92, 105, .5);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .65), inset 0 1px rgba(255, 235, 228, .05);
+}
+
+.login-ambiente-painel h1 {
+  font-size: clamp(2.4rem, 5vw, 3.4rem);
+  font-variant: small-caps;
+}
+
+.login-ambiente-painel::after {
+  content: "";
+  position: absolute;
+  width: 60px;
+  aspect-ratio: 1;
+  top: .85rem;
+  right: .85rem;
+  opacity: .3;
+  pointer-events: none;
+  background: #b95c68;
+  -webkit-mask: var(--ui-selo-oculto) center / contain no-repeat;
+  mask: var(--ui-selo-oculto) center / contain no-repeat;
+}
+
+@media (min-width: 960px) {
+  .login-ambiente {
+    justify-items: start;
+    padding-inline: clamp(3rem, 10vw, 9rem);
+  }
+
+  .login-ambiente-painel::after {
+    width: clamp(240px, 26vw, 370px);
+    top: 50%;
+    right: auto;
+    left: calc(100% + clamp(3rem, 9vw, 9rem));
+    transform: translateY(-50%);
+    opacity: .38;
+  }
+}
+
+.topo {
+  background: linear-gradient(180deg, #17121a, #0e0b11);
+  border-bottom-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 62%, #191218);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
+}
+
+.topo .marca {
+  color: #f6e9e6;
+  font-variant: small-caps;
+  letter-spacing: .07em;
+}
+
+.topo .topo-grupo button.ativo {
+  border-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 65%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--horror-destaque, #8d3d4b) 18%, #17131b), #151119);
+  box-shadow: inset 0 -2px var(--horror-destaque, #8d3d4b);
+}
+
+/* O painel inicial é uma capa, sem afetar as outras áreas da aplicação. */
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container:not(.container-app):not(.container-largo) {
+  max-width: 1200px;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 3.5rem);
+  border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 52%, #30212a);
+  border-radius: .55rem;
+  background:
+    linear-gradient(90deg, rgba(11, 8, 13, .98) 0%, rgba(15, 9, 14, .88) 46%, rgba(26, 9, 14, .42) 100%),
+    linear-gradient(0deg, rgba(10, 7, 11, .75), transparent 70%),
+    url('/ambientes/rua-chuvosa-noite.jpg') center 50% / cover;
+  box-shadow: var(--horror-sombra, 0 22px 60px rgba(0, 0, 0, .42));
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+  content: "";
+  position: absolute;
+  width: min(34vw, 320px);
+  aspect-ratio: 1;
+  top: 50%;
+  right: 4%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  opacity: .48;
+  background: var(--horror-destaque-claro, #b85c69);
+  -webkit-mask: var(--ui-selo-oculto) center / contain no-repeat;
+  mask: var(--ui-selo-oculto) center / contain no-repeat;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2 {
+  position: relative;
+  z-index: 1;
+  max-width: 65%;
+  margin: 0 0 .75rem;
+  color: #fff3ec;
+  font: 700 clamp(2rem, 4vw, 3.25rem)/1.08 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 3px 20px #000;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2::before {
+  content: 'TERROR & MISTÉRIO  /  MESTRE RPG';
+  display: block;
+  margin-bottom: 1.2rem;
+  color: #d6b58e;
+  font: 700 .68rem/1.4 system-ui, sans-serif;
+  letter-spacing: .18em;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child p {
+  position: relative;
+  z-index: 1;
+  max-width: 65%;
+  margin: 0;
+  color: #e7dedb;
+  font-size: .95rem;
+}
+
+:root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:nth-child(2) {
+  border-radius: .55rem;
+  border-left: 3px solid var(--horror-destaque, #8d3d4b);
+  padding: 1.6rem clamp(1.5rem, 4vw, 3.5rem);
+}
+
+/* A biblioteca de campanhas mantém a arte existente como capa. */
+.pagina-cabecalho h1 {
+  font: 700 clamp(1.8rem, 3vw, 2.5rem)/1.1 Georgia, 'Times New Roman', serif;
+  color: #f5e9e4;
+}
+
+.cartao-campanha-imersivo {
+  border-radius: .55rem;
+  border-color: color-mix(in srgb, var(--horror-destaque, #8d3d4b) 50%, #30212a);
+  box-shadow: var(--horror-sombra, 0 16px 40px rgba(0, 0, 0, .38));
+}
+
+.grade-campanhas .cartao-campanha-imersivo {
+  min-height: 280px;
+}
+
+.cartao-campanha-imersivo:focus-within {
+  border-color: var(--horror-destaque-claro, #b85c69);
+}
+
+.cartao-campanha-imersivo .cartao-campanha-link {
+  color: #fff3eb;
+  font: 700 1.3rem/1.2 Georgia, 'Times New Roman', serif;
+  text-shadow: 0 2px 12px #000;
+}
+
+:root[data-intensidade="discreta"]:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+  background: var(--horror-superficie, #1b1720);
+}
+
+:root[data-intensidade="discreta"]:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .grade-campanhas .cartao-campanha-imersivo {
+    min-height: 230px;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child {
+    min-height: 260px;
+    background-position: center, center, 65% center;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child::after {
+    width: 48vw;
+    right: -9%;
+    opacity: .25;
+  }
+
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child h2,
+  :root:has(.topo-nav-primaria:not(.topo-nav-campanha) > button:first-child.ativo) main.container > .cartao:first-child p {
+    max-width: 90%;
+  }
+}
+
+@media (max-width: 640px) {
+  /* O contêiner móvel usa 12px; o índice não deve ultrapassar a tela. */
+  .ficha-indice {
+    margin-inline: -12px;
+  }
+
+  button:not(.mini):not(.link) {
+    min-height: 2.65rem;
+  }
+
+  .abas {
+    gap: .4rem;
+  }
+
+  .abas button {
+    min-height: 2.5rem;
+    padding-inline: .85rem;
+  }
+}
+
+@media (max-width: 390px) {
+  .vida-paineis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Mais área útil para a navegação extensa da campanha em celulares compactos. */
+  .topo .topo-nav-campanha button {
+    gap: .25rem;
+    padding-inline: .3rem;
+    font-size: .78rem;
+  }
+
+  .topo .topo-nav-campanha button .icone-interface {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a,
+  .cartao-item {
+    transition: none !important;
+  }
+
+  button:not([class]):hover,
+  button.primario:hover {
+    transform: none;
+  }
+}
