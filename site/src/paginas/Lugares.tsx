@@ -149,15 +149,26 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     const geracao = ++geracaoCarregamento.current;
     setErro(null);
     try {
-      const [l, t, terr] = await Promise.all([
+      const [primeiraPagina, t, terr] = await Promise.all([
         api.lugares(campaignId, { busca: busca.trim() || undefined, incluirArquivados, limite: 200 }),
         tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
         api.territorios(campaignId),
       ]);
+      const todosLugares = [...primeiraPagina.lugares];
+      let cursor = primeiraPagina.nextCursor;
+      const cursoresVisitados = new Set<string>();
+      while (cursor && !cursoresVisitados.has(cursor)) {
+        cursoresVisitados.add(cursor);
+        const pagina = await api.lugares(campaignId, {
+          busca: busca.trim() || undefined, incluirArquivados, limite: 200, cursor,
+        });
+        todosLugares.push(...pagina.lugares);
+        cursor = pagina.nextCursor;
+      }
       // Uma busca/recarga mais nova sempre vence, mesmo quando a anterior
       // termina depois e traz uma lista válida, porém obsoleta.
       if (geracao !== geracaoCarregamento.current) return;
-      setLugares(l.lugares);
+      setLugares(todosLugares);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
     } catch (e) {
