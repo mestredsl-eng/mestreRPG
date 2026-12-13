@@ -528,13 +528,13 @@ try {
     )?.value;
     const registrosAntes = q1(
       "select count(*) total from audit_logs where campaign_id=? and action=? and detail like ?",
-      CID, "combate.cena_declarada", `%${encSnapshot.id}%`,
+      cid, "combate.cena_declarada", `%${encSnapshot.id}%`,
     )?.total ?? 0;
     const chaveDestino = Buffer.alloc(32, 0x72).toString("hex");
     let ataqueSemProva;
     try {
       exec("delete from audit_logs where campaign_id=? and action=? and detail like ?",
-        CID, "combate.cena_declarada", `%${encSnapshot.id}%`);
+        cid, "combate.cena_declarada", `%${encSnapshot.id}%`);
       exec("update server_settings set value=? where key=?",
         chaveDestino, "exportacao.chave.xp");
       ataqueSemProva = await R("POST", `/encontros/${encSnapshot.id}/ataque`, {

@@ -34,7 +34,6 @@ import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
 } from "../lib/assinatura-cena-combate.js";
-
 const db = getDb();
 export const combateRouter = Router({ mergeParams: true });
 combateRouter.use(requireAuth);
@@ -298,7 +297,7 @@ type ResultadoCenaAtiva =
   | { status: "nao_confiavel" }
   | { status: "confiavel"; cena: z.infer<typeof cenaAtaqueSchema>; atorId: string };
 
-function cenaAtivaAuditadaNaTx(
+export function cenaAtivaAuditadaNaTx(
   tx: Tx, campaignId: string, encounterId: string,
   atacanteAtorId: string, alvoAtorId: string, rodada: number, chaveProveniencia: Buffer,
 ): ResultadoCenaAtiva {
@@ -316,14 +315,14 @@ function cenaAtivaAuditadaNaTx(
     && typeof x.declaracaoId === "string");
   if (!ativa) return { status: "ausente" };
 
-  // A declaração assinada acompanha o próprio encontro no export/import.
-  // A chave nunca viaja no pacote; sem a chave de origem, o estado falha fechado.
+  // A declaração assinada acompanha o encontro no export/import, mas a trilha
+  // de auditoria não viaja no pacote (auditLogs não é exportado/restaurado).
+  // Por isso, na instalação de destino, a assinatura sozinha nunca eleva a
+  // decisão a confiável: a autoridade continua sendo o log de auditoria.
   const campanhaIdOrigem = typeof ativa.campanhaIdOrigem === "string"
     ? ativa.campanhaIdOrigem
     : null;
-  if (campanhaIdOrigem && verificarDeclaracaoCenaCombate(
-    chaveProveniencia, campanhaIdOrigem, encounterId, ativa, ativa.assinaturaProveniencia,
-  )) {
+  if (campanhaIdOrigem) {
     const cena = cenaAtaqueSchema.safeParse({
       linhaDeVisao: ativa.linhaDeVisao,
       cobertura: ativa.cobertura,
@@ -331,7 +330,29 @@ function cenaAtivaAuditadaNaTx(
       motivo: ativa.motivo,
     });
     const atorId = typeof ativa.atorId === "string" ? ativa.atorId : null;
-    if (cena.success && atorId) return { status: "confiavel", cena: cena.data, atorId };
+    if (!cena.success || !atorId) return { status: "nao_confiavel" };
+
+    // Só é confiável se a declaração assinada for válida E a trilha de
+    // auditoria estiver presente (instalação de origem com trilha original).
+    if (!verificarDeclaracaoCenaCombate(
+      chaveProveniencia, campanhaIdOrigem, encounterId, ativa, ativa.assinaturaProveniencia,
+    )) return { status: "nao_confiavel" };
+    const logs = tx.select({ actorId: auditLogs.actorId, detail: auditLogs.detail })
+      .from(auditLogs).where(and(
+        eq(auditLogs.campaignId, campaignId),
+        eq(auditLogs.action, "combate.cena_declarada"),
+      )).orderBy(desc(auditLogs.createdAt)).all();
+    for (const log of logs) {
+      const detail = detalheAuditoriaComoObjeto(log.detail);
+      if (!log.actorId || !detail
+        || detail.declaracaoId !== ativa.declaracaoId
+        || detail.encontroId !== encounterId
+        || detail.rodada !== rodada
+        || detail.atacanteAtorId !== atacanteAtorId
+        || detail.alvoAtorId !== alvoAtorId) continue;
+      return { status: "confiavel", cena: cena.data, atorId: log.actorId };
+    }
+    return { status: "nao_confiavel" };
   }
 
   // Compatibilidade com declarações anteriores à assinatura: na instalação
