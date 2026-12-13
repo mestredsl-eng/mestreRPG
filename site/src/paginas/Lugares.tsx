@@ -794,13 +794,41 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                 {formMarcador?.alvo?.id === marcadorConflitoId ? (
                   <button type="button" className="secundario" disabled={salvandoMarcadorNarrativo}
                     onClick={() => {
-                      setFormMarcador((anterior) => anterior ? { ...anterior, alvo: marcadorVersaoAtual } : anterior);
+                      setFormMarcador((anterior) => {
+                        if (!anterior || anterior.alvo?.id !== marcadorVersaoAtual.id) return anterior;
+                        const baseAntiga = anterior.alvo;
+                        const baseAtual = marcadorVersaoAtual;
+                        const descobridoresIguais = (a: string[], b: string[]) => {
+                          const esquerda = [...a].sort(), direita = [...b].sort();
+                          return esquerda.length === direita.length
+                            && esquerda.every((id, indice) => id === direita[indice]);
+                        };
+                        // Só mantém os campos que o Mestre realmente alterou no
+                        // rascunho. Campos intocados recebem o valor concorrente
+                        // atual, evitando sobrescrever mudanças de outra aba.
+                        return {
+                          ...anterior,
+                          alvo: baseAtual,
+                          tipo: anterior.tipo !== baseAntiga.tipo ? anterior.tipo : baseAtual.tipo,
+                          titulo: anterior.titulo !== baseAntiga.titulo ? anterior.titulo : baseAtual.titulo,
+                          descricao: anterior.descricao !== baseAntiga.descricao ? anterior.descricao : baseAtual.descricao,
+                          placeId: anterior.placeId !== (baseAntiga.placeId ?? "") ? anterior.placeId : (baseAtual.placeId ?? ""),
+                          deathOccurrenceId: anterior.deathOccurrenceId !== (baseAntiga.deathOccurrenceId ?? "") ? anterior.deathOccurrenceId : (baseAtual.deathOccurrenceId ?? ""),
+                          posX: anterior.posX !== (baseAntiga.posX === null ? "" : String(baseAntiga.posX))
+                            ? anterior.posX : (baseAtual.posX === null ? "" : String(baseAtual.posX)),
+                          posY: anterior.posY !== (baseAntiga.posY === null ? "" : String(baseAntiga.posY))
+                            ? anterior.posY : (baseAtual.posY === null ? "" : String(baseAtual.posY)),
+                          visibilidade: anterior.visibilidade !== baseAntiga.visibilidade ? anterior.visibilidade : baseAtual.visibilidade,
+                          descobertoPor: descobridoresIguais(anterior.descobertoPor, baseAntiga.descobertoPor)
+                            ? [...baseAtual.descobertoPor] : anterior.descobertoPor,
+                        };
+                      });
                       setMarcadorConflitoId(null);
                       setMarcadorVersaoAtual(null);
                       setErroVersaoMarcador(null);
-                      setErroFormMarcador("Base atualizada. Seu rascunho foi preservado; revise os campos e salve novamente quando estiver pronto.");
+                      setErroFormMarcador("Base atualizada. Os campos que você não alterou foram sincronizados com o servidor; suas alterações próprias continuam no rascunho.");
                     }}>
-                    Usar versão atual como base e manter meu rascunho
+                    Usar versão atual e mesclar apenas os campos do meu rascunho
                   </button>
                 ) : (
                   <button type="button" className="secundario" onClick={() => {
