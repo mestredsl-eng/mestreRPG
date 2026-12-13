@@ -18,7 +18,7 @@ test("decisões de cena ativas não são truncadas pelo limite do log de request
   assert.equal(atualizadas.at(-1)?.motivo, "nova");
 });
 
-test("nova declaração substitui só o mesmo par e descarta rodadas antigas", () => {
+test("nova declaração substitui só o mesmo par na rodada e preserva cenas de rodadas anteriores", () => {
   const resultado = atualizarCenasAtivas([
     { rodada: 2, atacanteAtorId: "a", alvoAtorId: "b", motivo: "antiga" },
     { rodada: 3, atacanteAtorId: "a", alvoAtorId: "b", motivo: "anterior" },
@@ -27,7 +27,7 @@ test("nova declaração substitui só o mesmo par e descarta rodadas antigas", (
     rodada: 3, atacanteAtorId: "a", alvoAtorId: "b", motivo: "substituta",
   });
 
-  assert.deepEqual(resultado.map((x) => x.motivo), ["outra decisão", "substituta"]);
+  assert.deepEqual(resultado.map((x) => x.motivo), ["antiga", "outra decisão", "substituta"]);
 });
 
 test("log de requestId é limitado e mantém a declaração mais recente", () => {
@@ -39,6 +39,17 @@ test("log de requestId é limitado e mantém a declaração mais recente", () =>
   assert.equal(atualizado.length, 200);
   assert.equal(atualizado[0].requestId, "req-1");
   assert.equal(atualizado.at(-1)?.requestId, "req-final");
+});
+
+
+test("log de rerrolagens reconhece requestId antigo depois de várias rerrolagens", () => {
+  const primeira = atualizarLogRequestsCena([], { requestId: "reroll-1", hash: "hash-1" });
+  const segunda = atualizarLogRequestsCena(primeira, { requestId: "reroll-2", hash: "hash-2" });
+  const terceira = atualizarLogRequestsCena(segunda, { requestId: "reroll-3", hash: "hash-3" });
+
+  assert.equal(terceira.find((item) => item.requestId === "reroll-1")?.hash, "hash-1");
+  assert.equal(terceira.find((item) => item.requestId === "reroll-2")?.hash, "hash-2");
+  assert.equal(terceira.find((item) => item.requestId === "reroll-3")?.hash, "hash-3");
 });
 
 
