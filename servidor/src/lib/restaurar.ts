@@ -2080,10 +2080,16 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
     // aqui e recriadas por inserirEstado (não são domínio preservado).
     limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
-    const ultimaVersao = tx.select({ ms: sql<number>`coalesce(max(${mapMarkers.updatedAt}), 0)` })
-      .from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)).get()!;
-    const versaoRestauro = Math.max(Date.now(), ultimaVersao.ms + 1);
-    limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
+    // P1-2 (#411) / #555: um pacote legado sem mapMarkers não pode apagar os
+    // marcadores que já estão na campanha — só limpa e recria quando o pacote
+    // traz os seus próprios marcadores.
+    let versaoRestauro = Date.now();
+    if (dados.mapMarkers) {
+      const ultimaVersao = tx.select({ ms: sql<number>`coalesce(max(${mapMarkers.updatedAt}), 0)` })
+        .from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)).get()!;
+      versaoRestauro = Math.max(Date.now(), ultimaVersao.ms + 1);
+      limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
+    }
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
     // commit); linhas capturadas no início da tx são recriadas ao final.
