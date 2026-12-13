@@ -332,3 +332,177 @@ test("editor cartográfico: mestre abre o editor e cria lugar sem coordenadas", 
     return lugar ? { posX: lugar.posX, posY: lugar.posY } : { ausente: true };
   }, { timeout: 15000 }).toEqual({ posX: null, posY: null });
 });
+
+
+test("editor cartográfico cria conexão lógica explícita entre dois lugares", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+  const origemNome = `Origem caminho ${Date.now()}`;
+  const destinoNome = `Destino caminho ${Date.now()}`;
+  const origemId = await criarLugarViaAPI(page, CAMPAIGN_ID, origemNome);
+  const destinoId = await criarLugarViaAPI(page, CAMPAIGN_ID, destinoNome);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const conexoes = page.getByRole("region", { name: "Conexões físicas do mapa" });
+  await expect(conexoes.getByRole("heading", { name: "Caminhos e conexões" })).toBeVisible();
+  await page.getByRole("button", { name: "Novo caminho" }).click();
+  await page.getByRole("combobox", { name: "Origem", exact: true }).selectOption(origemId);
+  await page.getByRole("combobox", { name: "Destino", exact: true }).selectOption(destinoId);
+  await page.getByRole("combobox", { name: "Tipo de caminho", exact: true }).selectOption("trilha");
+  await page.getByRole("combobox", { name: "Sentido", exact: true }).selectOption("origem_para_destino");
+  await page.getByRole("button", { name: "Criar conexão" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
+
+  const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/caminhos`);
+  expect(resposta.ok()).toBe(true);
+  const dados = await resposta.json();
+  const caminho = (dados.caminhos ?? []).find((r: any) =>
+    r.origemPlaceId === origemId && r.destinoPlaceId === destinoId);
+  expect(caminho).toMatchObject({
+    origemPlaceId: origemId,
+    destinoPlaceId: destinoId,
+    tipo: "trilha",
+    sentido: "origem_para_destino",
+    acesso: "livre",
+    visibilidade: "publica",
+    mapaFileId: null,
+    geometria: [],
+    arquivado: false,
+  });
+  await expect(conexoes.getByText(origemNome, { exact: true })).toBeVisible();
+  await expect(conexoes.getByText(destinoNome, { exact: true })).toBeVisible();
+});
+
+
+test("editor cartográfico atualiza endpoints após posicionar lugares sem reabrir", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=", "base64");
+  const upload = await page.request.post(`/api/campaigns/${CAMPAIGN_ID}/arquivos/upload`, {
+    data: png,
+    headers: {
+      "content-type": "application/octet-stream",
+      "x-file-name": `mapa-endpoints-${Date.now()}.png`,
+      "x-file-mime": "image/png",
+      Cookie: (await cookieHeader(page))!,
+    },
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const mapaId = (await upload.json()).id as string;
+
+  const origemNome = `Origem pendente ${Date.now()}`;
+  const destinoNome = `Destino pendente ${Date.now()}`;
+  const origemId = await criarLugarViaAPI(page, CAMPAIGN_ID, origemNome);
+  const destinoId = await criarLugarViaAPI(page, CAMPAIGN_ID, destinoNome);
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const seletor = page.getByLabel("Arquivo de mapa");
+  await expect(seletor).toBeVisible();
+  await seletor.selectOption(mapaId);
+  const mapa = page.getByRole("region", { name: "Mapa da campanha" });
+  const imagem = mapa.getByRole("img");
+  await expect(imagem).toHaveAttribute("src", new RegExp(`/${mapaId}$`));
+  await expect.poll(() => imagem.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+
+  const posicionar = async (nome: string, id: string, fracaoX: number, fracaoY: number) => {
+    const pendente = page.locator(".pendente-item").filter({ hasText: nome });
+    await expect(pendente).toBeVisible();
+    await pendente.click();
+    const caixa = await mapa.boundingBox();
+    expect(caixa).not.toBeNull();
+    await mapa.click({
+      position: { x: Math.round(caixa!.width * fracaoX), y: Math.round(caixa!.height * fracaoY) },
+    });
+    await expect.poll(async () => {
+      const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/lugares/${id}`);
+      const { lugar } = await resposta.json();
+      return !!lugar && lugar.posX > 0 && lugar.posY > 0 && lugar.mapaFileId === mapaId;
+    }, { timeout: 15000 }).toBe(true);
+    await expect(pendente).toHaveCount(0);
+  };
+
+  await posicionar(origemNome, origemId, 0.2, 0.3);
+  await posicionar(destinoNome, destinoId, 0.8, 0.7);
+
+  // Sem fechar/reabrir o editor, os endpoints selecionados devem refletir
+  // as coordenadas devolvidas pelo servidor e permitir desenhar o traçado.
+  await page.getByRole("button", { name: "Novo caminho" }).click();
+  await page.getByRole("combobox", { name: "Origem", exact: true }).selectOption(origemId);
+  await page.getByRole("combobox", { name: "Destino", exact: true }).selectOption(destinoId);
+  await page.getByRole("combobox", { name: "Visibilidade", exact: true }).selectOption("mestre");
+  const caixa = await mapa.boundingBox();
+  expect(caixa).not.toBeNull();
+  await mapa.click({
+    position: { x: Math.round(caixa!.width * 0.5), y: Math.round(caixa!.height * 0.5) },
+  });
+  await page.getByRole("button", { name: "Criar conexão" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
+
+  const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/caminhos`);
+  expect(resposta.ok()).toBe(true);
+  const dados = await resposta.json();
+  const caminho = (dados.caminhos ?? []).find((r: any) =>
+    r.origemPlaceId === origemId && r.destinoPlaceId === destinoId);
+  expect(caminho?.mapaFileId).toBe(mapaId);
+  expect(caminho?.geometria).toHaveLength(3);
+});
+
+test("editor cartográfico desenha geometria sem confundir traçado com endpoints", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") testInfo.skip();
+  await login(page, MESTRE_USERNAME);
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ZsAAAAASUVORK5CYII=", "base64");
+  const upload = await page.request.post(`/api/campaigns/${CAMPAIGN_ID}/arquivos/upload`, {
+    data: png,
+    headers: {
+      "content-type": "application/octet-stream",
+      "x-file-name": `mapa-caminhos-${Date.now()}.png`,
+      "x-file-mime": "image/png",
+      Cookie: (await cookieHeader(page))!,
+    },
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const mapaId = (await upload.json()).id as string;
+
+  const origemId = await criarLugarViaAPI(page, CAMPAIGN_ID, `Origem desenhada ${Date.now()}`);
+  const destinoId = await criarLugarViaAPI(page, CAMPAIGN_ID, `Destino desenhado ${Date.now()}`);
+  for (const [id, posX, posY] of [[origemId, 0.15, 0.2], [destinoId, 0.85, 0.8]] as const) {
+    const patch = await page.request.patch(`/api/campaigns/${CAMPAIGN_ID}/lugares/${id}`, {
+      data: { posX, posY, mapaFileId: mapaId },
+      headers: { Cookie: (await cookieHeader(page))! },
+    });
+    expect(patch.ok(), await patch.text()).toBe(true);
+  }
+
+  await abrirLugares(page);
+  await page.getByRole("button", { name: "Editor do mapa" }).click();
+  const seletor = page.getByLabel("Arquivo de mapa");
+  await expect(seletor).toBeVisible();
+  await seletor.selectOption(mapaId);
+  const mapa = page.getByRole("region", { name: "Mapa da campanha" });
+  const imagem = mapa.getByRole("img");
+  await expect(imagem).toHaveAttribute("src", new RegExp(`/${mapaId}$`));
+  await expect.poll(() => imagem.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Novo caminho" }).click();
+  await page.getByRole("combobox", { name: "Origem", exact: true }).selectOption(origemId);
+  await page.getByRole("combobox", { name: "Destino", exact: true }).selectOption(destinoId);
+  await page.getByRole("combobox", { name: "Visibilidade", exact: true }).selectOption("mestre");
+  await mapa.click();
+
+  await page.getByRole("button", { name: "Criar conexão" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Caminho criado" })).toBeVisible();
+  const resposta = await apiGet(page, `/api/campaigns/${CAMPAIGN_ID}/caminhos`);
+  expect(resposta.ok()).toBe(true);
+  const dados = await resposta.json();
+  const caminho = (dados.caminhos ?? []).find((r: any) =>
+    r.origemPlaceId === origemId && r.destinoPlaceId === destinoId);
+  expect(caminho?.mapaFileId).toBe(mapaId);
+  expect(caminho?.geometria).toHaveLength(3);
+  expect(caminho.geometria[0]).toEqual({ x: 0.15, y: 0.2 });
+  expect(caminho.geometria[2]).toEqual({ x: 0.85, y: 0.8 });
+  await expect(mapa.locator(".caminhos-overlay polyline")).toHaveCount(1);
+});

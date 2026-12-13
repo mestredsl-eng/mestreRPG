@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type LugarCampanha, type LugarInput, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarInput, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 
@@ -77,6 +77,25 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const ignorarClick = useRef(false);
   const [salvandoEditor, setSalvandoEditor] = useState(false);
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
+  // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
+  const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
+  const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
+  // Overrides de posição feitos enquanto a paginação ainda está carregando.
+  // A resposta tardia das páginas não pode sobrescrever um PATCH confirmado.
+  const lugaresEndpointsAlterados = useRef(new Map<string, LugarCampanha>());
+  const [caminhoFormAberto, setCaminhoFormAberto] = useState(false);
+  const [caminhoEditandoId, setCaminhoEditandoId] = useState<string | null>(null);
+  const [caminhoOrigemId, setCaminhoOrigemId] = useState("");
+  const [caminhoDestinoId, setCaminhoDestinoId] = useState("");
+  const [caminhoTipo, setCaminhoTipo] = useState("rua");
+  const [caminhoSentido, setCaminhoSentido] = useState<SentidoCaminho>("bidirecional");
+  const [caminhoAcesso, setCaminhoAcesso] = useState<"livre" | "condicionado" | "restrito">("livre");
+  const [caminhoRegra, setCaminhoRegra] = useState("");
+  const [caminhoVisibilidade, setCaminhoVisibilidade] = useState<"publica" | "mestre">("publica");
+  const [pontosIntermediarios, setPontosIntermediarios] = useState<PontoCaminho[]>([]);
+  // Mantém a mesma chave caso o POST seja gravado e a atualização da lista falhe.
+  const caminhoRequestPendente = useRef<{ assinatura: string; requestId: string } | null>(null);
+
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -111,6 +130,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
   const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
 
+  const lugaresPorEndpoint = new Map(lugaresEndpoints.map((l) => [l.id, l]));
+  const opcoesLugaresCaminho = [...lugaresEndpoints]
+    .filter((l) => !l.arquivado || l.id === caminhoOrigemId || l.id === caminhoDestinoId)
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const mapas = new Map<string, string>();
   for (const f of arquivosMapa) mapas.set(f.id, f.displayName || f.fileName);
   const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
@@ -118,6 +141,33 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
+  // Endpoints podem estar fora da primeira página do diretório; injeta os dois
+  // selecionados no canvas para que continuem desenháveis sem depender do filtro.
+  for (const id of [caminhoOrigemId, caminhoDestinoId]) {
+    const endpoint = lugaresPorEndpoint.get(id);
+    if (endpoint && endpoint.posX != null && endpoint.posY != null
+      && mapaDisponivel(endpoint.mapaFileId) === mapaArquivoId
+      && !marcadores.some((l) => l.id === endpoint.id)) {
+      marcadores.push(endpoint);
+    }
+  }
+
+  const origemCaminho = lugaresPorEndpoint.get(caminhoOrigemId) ?? null;
+  const destinoCaminho = lugaresPorEndpoint.get(caminhoDestinoId) ?? null;
+  const podeDesenharCaminho = !!mapaArquivoId && !!origemCaminho && !!destinoCaminho
+    && origemCaminho.id !== destinoCaminho.id
+    && origemCaminho.mapaFileId === mapaArquivoId && destinoCaminho.mapaFileId === mapaArquivoId
+    && origemCaminho.posX != null && origemCaminho.posY != null
+    && destinoCaminho.posX != null && destinoCaminho.posY != null;
+  const geometriaCaminho: PontoCaminho[] = podeDesenharCaminho
+    ? [
+        { x: origemCaminho!.posX!, y: origemCaminho!.posY! },
+        ...pontosIntermediarios,
+        { x: destinoCaminho!.posX!, y: destinoCaminho!.posY! },
+      ]
+    : [];
+  const caminhosDoMapa = caminhos.filter((r) =>
+    !r.arquivado && r.mapaFileId === mapaArquivoId && (r.geometria?.length ?? 0) >= 2);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
@@ -127,7 +177,9 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setPrevia({ id, x, y });
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
+      lugaresEndpointsAlterados.current.set(id, lugar);
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
@@ -143,7 +195,9 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setSalvandoEditor(true);
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
+      lugaresEndpointsAlterados.current.set(id, lugar);
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setLugaresEndpoints((prev) => prev.map((l) => l.id === id ? lugar : l));
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
@@ -166,7 +220,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   };
 
   const iniciarArrasto = (e: PointerEvent, id: string, pendente: boolean) => {
-    if (e.button !== 0 || salvandoEditor || arrasto.current) return;
+    if (e.button !== 0 || salvandoEditor || arrasto.current || caminhoFormAberto) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setMapaEscolhido(mapaArquivoId);
     arrasto.current = { id, ponteiro: e.pointerId, pendente, inicioX: e.clientX, inicioY: e.clientY };
@@ -186,19 +240,166 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     setEditorAberto(true);
   };
 
+  const novoCaminho = () => {
+    caminhoRequestPendente.current = null;
+    setCaminhoEditandoId(null);
+    setCaminhoOrigemId("");
+    setCaminhoDestinoId("");
+    setCaminhoTipo("rua");
+    setCaminhoSentido("bidirecional");
+    setCaminhoAcesso("livre");
+    setCaminhoRegra("");
+    setCaminhoVisibilidade("publica");
+    setPontosIntermediarios([]);
+    setCaminhoFormAberto(true);
+    setEditorStatus({ tipo: null, mensagem: "" });
+  };
+
+  const editarCaminho = (caminho: CaminhoCampanha) => {
+    caminhoRequestPendente.current = null;
+    setMapaEscolhido(caminho.mapaFileId ?? null);
+    setCaminhoEditandoId(caminho.id);
+    setCaminhoOrigemId(caminho.origemPlaceId);
+    setCaminhoDestinoId(caminho.destinoPlaceId);
+    setCaminhoTipo(caminho.tipo);
+    setCaminhoSentido(caminho.sentido);
+    setCaminhoAcesso(caminho.acesso ?? "livre");
+    setCaminhoRegra(caminho.acessoRegra ?? "");
+    setCaminhoVisibilidade(caminho.visibilidade ?? "publica");
+    setPontosIntermediarios((caminho.geometria ?? []).slice(1, -1));
+    setCaminhoFormAberto(true);
+    setEditorStatus({ tipo: null, mensagem: "" });
+  };
+
+  const cancelarCaminho = () => {
+    caminhoRequestPendente.current = null;
+    setCaminhoFormAberto(false);
+    setCaminhoEditandoId(null);
+    setPontosIntermediarios([]);
+  };
+
+  const salvarCaminho = async (e: FormEvent) => {
+    e.preventDefault();
+    if (salvandoEditor || !caminhoOrigemId || !caminhoDestinoId) return;
+    if (caminhoOrigemId === caminhoDestinoId) {
+      setEditorStatus({ tipo: "erro", mensagem: "Origem e destino precisam ser lugares diferentes." });
+      return;
+    }
+    if (!caminhoTipo.trim()) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe o tipo de caminho." });
+      return;
+    }
+    if (caminhoAcesso === "condicionado" && !caminhoRegra.trim()) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe a condição de acesso." });
+      return;
+    }
+    setSalvandoEditor(true);
+    try {
+      const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
+      const mesmosEndpoints = !!original
+        && original.origemPlaceId === caminhoOrigemId
+        && original.destinoPlaceId === caminhoDestinoId;
+      const geometriaFinal = geometriaCaminho.length >= 2
+        ? geometriaCaminho
+        : mesmosEndpoints ? (original?.geometria ?? []) : [];
+      const mapaFinal = geometriaCaminho.length >= 2
+        ? mapaArquivoId
+        : mesmosEndpoints ? (original?.mapaFileId ?? null) : null;
+      const payload: CaminhoInput = {
+        origemPlaceId: caminhoOrigemId,
+        destinoPlaceId: caminhoDestinoId,
+        tipo: caminhoTipo.trim(),
+        sentido: caminhoSentido,
+        acesso: caminhoAcesso,
+        acessoRegra: caminhoAcesso === "condicionado" ? caminhoRegra.trim() : null,
+        visibilidade: caminhoVisibilidade,
+        // Mesmo sem pontos de desenho, preserva o mapa associado à
+        // conexão existente. Um caminho novo sem geometria continua sem mapa.
+        mapaFileId: mapaFinal,
+        geometria: geometriaFinal,
+      };
+      if (caminhoEditandoId) {
+        await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+      } else {
+        const assinatura = JSON.stringify(payload);
+        const pendente = caminhoRequestPendente.current;
+        const requestId = pendente?.assinatura === assinatura
+          ? pendente.requestId
+          : globalThis.crypto.randomUUID();
+        caminhoRequestPendente.current = { assinatura, requestId };
+        payload.requestId = requestId;
+        await api.caminhoCriar(campaignId, payload);
+      }
+      const atualizados = await api.caminhos(campaignId);
+      setCaminhos(atualizados.caminhos);
+      setCaminhoFormAberto(false);
+      setCaminhoEditandoId(null);
+      caminhoRequestPendente.current = null;
+      setPontosIntermediarios([]);
+      setEditorStatus({
+        tipo: "ok",
+        mensagem: caminhoEditandoId
+          ? "Caminho atualizado; conectividade e geometria foram salvas separadamente."
+          : "Caminho criado; a conexão lógica foi salva no servidor.",
+      });
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar o caminho." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+  const arquivarCaminho = async (caminho: CaminhoCampanha) => {
+    if (salvandoEditor || !window.confirm("Arquivar esta conexão? O histórico será preservado e ela deixará de conectar lugares.")) return;
+    setSalvandoEditor(true);
+    try {
+      await api.caminhoArquivar(campaignId, caminho.id);
+      setCaminhos((prev) => prev.filter((r) => r.id !== caminho.id));
+      setEditorStatus({ tipo: "ok", mensagem: "Conexão arquivada; ela não participa mais do grafo." });
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível arquivar o caminho." });
+    } finally { setSalvandoEditor(false); }
+  };
+
+
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
+    lugaresEndpointsAlterados.current.clear();
     setEstadoArquivosMapa("carregando");
     void api.listarArquivos(campaignId).then(({ arquivos }) => {
       if (!ativo) return;
       setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
       setEstadoArquivosMapa("pronto");
     }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+    void api.caminhos(campaignId).then(({ caminhos: lista }) => {
+      if (ativo) setCaminhos(lista);
+    }).catch((e) => {
+      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
+    });
+    // Catálogo separado do diretório paginado/filtrado. O editor precisa
+    // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
+    void (async () => {
+      const todos: LugarCampanha[] = [];
+      let cursor: string | undefined;
+      do {
+        const pagina = await api.lugares(campaignId, {
+          incluirArquivados: true, limite: 200, cursor,
+        });
+        todos.push(...pagina.lugares);
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
+        cursor = proximo;
+      } while (cursor);
+      if (ativo) {
+        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
+        setLugaresEndpoints(todos.map((lugar) => alteradosDuranteCarga.get(lugar.id) ?? lugar));
+      }
+    })().catch((e) => {
+      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
+    });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
 
-  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); };
+  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); cancelarCaminho(); };
 
   // ---------- Formulário existente ----------
   const abrirNovo = () => { setErroForm(null); setForm(formVazio()); };
@@ -295,9 +496,14 @@ export default function Lugares({ campaignId, souMestre }: Props) {
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
             arrasto.current = null;
             setPrevia(null);
-            setMapaEscolhido(e.target.value || null);
+            const proximoMapa = e.target.value || null;
+            setMapaEscolhido(proximoMapa);
             setPosicaoTeclado(null);
             setMovendoTeclado(null);
+            const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
+            setPontosIntermediarios(original && proximoMapa === (original.mapaFileId ?? null)
+              ? (original.geometria ?? []).slice(1, -1)
+              : []);
           }}>
             <option value="">Sem imagem</option>
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
@@ -327,6 +533,10 @@ export default function Lugares({ campaignId, souMestre }: Props) {
         <div ref={mapaRef} className={`mapa-container${mapaArquivoId ? "" : " mapa-sem-imagem"}`}
           role="region" aria-label="Mapa da campanha" onClick={(e) => {
             if (ignorarClick.current) { ignorarClick.current = false; return; }
+            if (caminhoFormAberto && podeDesenharCaminho && !salvandoEditor) {
+              const pos = coordenadaDoEvento(e, true);
+              if (pos) { setPontosIntermediarios((pontos) => [...pontos, pos].slice(0, 254)); return; }
+            }
             if (!posicaoTeclado || salvandoEditor) return;
             const pos = coordenadaDoEvento(e, true);
             if (pos) { void salvarMarcador(posicaoTeclado.id, pos.x, pos.y); setPosicaoTeclado(null); }
@@ -337,6 +547,22 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             <div className="mapa-vazio">{lugaresComPos.some((l) => l.mapaFileId && !mapaDisponivel(l.mapaFileId))
               ? "Alguns lugares usam uma imagem indisponível. Seus pontos aparecem sem imagem."
               : "Sem imagem de mapa configurada. As coordenadas ainda são salvas normalizadas (0-1)."}</div>
+          )}
+          {mapaArquivoId && caminhosDoMapa.length > 0 && (
+            <svg className="caminhos-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {caminhosDoMapa.map((r) => (
+                <polyline
+                  key={r.id}
+                  points={(r.geometria ?? []).map((p) => (p.x * 100) + "," + (p.y * 100)).join(" ")}
+                  className={r.visibilidade === "mestre" ? "caminho-linha caminho-mestre" : "caminho-linha"}
+                />
+              ))}
+            </svg>
+          )}
+          {caminhoFormAberto && geometriaCaminho.length >= 2 && (
+            <svg className="caminhos-overlay caminho-previa" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline points={geometriaCaminho.map((p) => (p.x * 100) + "," + (p.y * 100)).join(" ")} />
+            </svg>
           )}
           {marcadores.map((m) => {
             const pos = previa?.id === m.id ? previa : { x: m.posX ?? 0, y: m.posY ?? 0 };
@@ -421,8 +647,106 @@ export default function Lugares({ campaignId, souMestre }: Props) {
             <button type="submit" disabled={salvandoEditor}>Salvar posição</button>
             <button type="button" className="secundario" onClick={() => setPosicaoTeclado(null)}>Cancelar</button>
           </form>}
+
         </div>
       </div>
+      <section className="editor-caminhos" aria-label="Conexões físicas do mapa">
+        <div className="linha-entre">
+          <div>
+            <h4>Caminhos e conexões</h4>
+            <p className="meta">A conexão lógica é independente da linha desenhada. Sem geometria, o caminho continua conectando os lugares, mas não aparece traçado sobre a imagem.</p>
+          </div>
+          <button type="button" className="secundario" disabled={salvandoEditor} onClick={novoCaminho}>Novo caminho</button>
+        </div>
+        {caminhoFormAberto && (
+          <form className="editor-form-caminho" onSubmit={(e) => void salvarCaminho(e)}>
+            <strong>{caminhoEditandoId ? "Editar conexão" : "Conectar dois lugares"}</strong>
+            <div className="grade-2">
+              <label>Origem
+                <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
+                  <option value="">Selecione a origem…</option>
+                  {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                </select>
+              </label>
+              <label>Destino
+                <select value={caminhoDestinoId} onChange={(e) => { setCaminhoDestinoId(e.target.value); setPontosIntermediarios([]); }} required>
+                  <option value="">Selecione o destino…</option>
+                  {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                </select>
+              </label>
+              <label>Tipo de caminho
+                <select value={caminhoTipo} onChange={(e) => setCaminhoTipo(e.target.value)}>
+                  <option value="rua">Rua</option>
+                  <option value="calcada">Calçada</option>
+                  <option value="trilha">Trilha</option>
+                  <option value="ponte">Ponte</option>
+                  <option value="tunel">Túnel</option>
+                  <option value="escada">Escada</option>
+                  <option value="passagem">Passagem</option>
+                  <option value="outro">Outro</option>
+                </select>
+              </label>
+              <label>Sentido
+                <select value={caminhoSentido} onChange={(e) => setCaminhoSentido(e.target.value as SentidoCaminho)}>
+                  <option value="bidirecional">Mão dupla</option>
+                  <option value="origem_para_destino">Origem → destino</option>
+                  <option value="destino_para_origem">Destino → origem</option>
+                </select>
+              </label>
+              <label>Acesso
+                <select value={caminhoAcesso} onChange={(e) => setCaminhoAcesso(e.target.value as "livre" | "condicionado" | "restrito")}>
+                  <option value="livre">Livre</option>
+                  <option value="condicionado">Condicionado</option>
+                  <option value="restrito">Restrito</option>
+                </select>
+              </label>
+              <label>Visibilidade
+                <select value={caminhoVisibilidade} onChange={(e) => setCaminhoVisibilidade(e.target.value as "publica" | "mestre")}>
+                  <option value="publica">Pública</option>
+                  <option value="mestre">Somente Mestre</option>
+                </select>
+              </label>
+            </div>
+            {caminhoAcesso === "condicionado" && (
+              <label>Condição de acesso
+                <input value={caminhoRegra} onChange={(e) => setCaminhoRegra(e.target.value)} maxLength={500} required />
+              </label>
+            )}
+            {podeDesenharCaminho ? (
+              <div className="editor-geometria-caminho">
+                <p className="meta">Os dois lugares estão posicionados neste mapa. Clique sobre a imagem para adicionar pontos intermediários à linha. Pontos: {pontosIntermediarios.length}.</p>
+                <div className="linha">
+                  <button type="button" className="mini secundario" disabled={pontosIntermediarios.length === 0} onClick={() => setPontosIntermediarios((p) => p.slice(0, -1))}>Desfazer ponto</button>
+                  <button type="button" className="mini secundario" disabled={pontosIntermediarios.length === 0} onClick={() => setPontosIntermediarios([])}>Limpar traçado</button>
+                </div>
+              </div>
+            ) : (
+              <p className="meta">A conexão será salva sem geometria desenhada. Para traçar a linha, posicione origem e destino na mesma imagem selecionada.</p>
+            )}
+            <div className="linha">
+              <button type="submit" disabled={salvandoEditor || !caminhoOrigemId || !caminhoDestinoId}>{salvandoEditor ? "Salvando…" : caminhoEditandoId ? "Salvar caminho" : "Criar conexão"}</button>
+              <button type="button" className="secundario" disabled={salvandoEditor} onClick={cancelarCaminho}>Cancelar</button>
+            </div>
+          </form>
+        )}
+        {caminhos.length === 0 ? <p className="meta">Nenhuma conexão física cadastrada.</p> : (
+          <div className="lista-caminhos">
+            {caminhos.map((r) => {
+              const origem = lugaresPorEndpoint.get(r.origemPlaceId)?.nome ?? "Origem desconhecida";
+              const destino = lugaresPorEndpoint.get(r.destinoPlaceId)?.nome ?? "Destino desconhecido";
+              return (
+                <div className="linha-entre caminho-registro" key={r.id}>
+                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
+                  <div className="linha">
+                    <button type="button" className="mini secundario" disabled={salvandoEditor} onClick={() => editarCaminho(r)}>Editar</button>
+                    <button type="button" className="mini perigo" disabled={salvandoEditor} onClick={() => void arquivarCaminho(r)}>Arquivar</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
       </>}
     </section>
   );
