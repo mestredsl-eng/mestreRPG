@@ -56,3 +56,53 @@ test("rerolagem invalida cenas ativas sem apagar o log de idempotência", () => 
   assert.deepEqual(reiniciado.cenasC4Requests, requests);
   assert.equal(reiniciado.outroEstado, "preservado");
 });
+
+
+test("assinatura transportável de cena valida origem, encontro e conteúdo", async () => {
+  const { assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate } =
+    await import("../src/lib/assinatura-cena-combate.js");
+  const chaveOrigem = Buffer.alloc(32, 0x31);
+  const chaveDestino = Buffer.alloc(32, 0x72);
+  const declaracao = {
+    declaracaoId: "declaracao-1",
+    cicloIniciativaId: "ciclo-1",
+    linhaDeVisao: false,
+    cobertura: "total",
+    ajusteDados: 0,
+    motivo: "parede entre os participantes",
+    atacanteAtorId: "ator-a",
+    alvoAtorId: "ator-b",
+    rodada: 2,
+    atorId: "mestre-1",
+    origem: "mestre",
+  };
+  const assinatura = assinarDeclaracaoCenaCombate(
+    chaveOrigem, "campanha-1", "encontro-1", declaracao,
+  );
+
+  assert.equal(
+    verificarDeclaracaoCenaCombate(chaveOrigem, "campanha-1", "encontro-1", declaracao, assinatura),
+    true,
+  );
+  // Um pacote importado em instalação sem a chave de origem não ganha
+  // autoridade por carregar seu próprio JSON.
+  assert.equal(
+    verificarDeclaracaoCenaCombate(chaveDestino, "campanha-1", "encontro-1", declaracao, assinatura),
+    false,
+  );
+  assert.equal(
+    verificarDeclaracaoCenaCombate(chaveOrigem, "outra-campanha", "encontro-1", declaracao, assinatura),
+    false,
+  );
+  assert.equal(
+    verificarDeclaracaoCenaCombate(chaveOrigem, "campanha-1", "outro-encontro", declaracao, assinatura),
+    false,
+  );
+  assert.equal(
+    verificarDeclaracaoCenaCombate(
+      chaveOrigem, "campanha-1", "encontro-1",
+      { ...declaracao, linhaDeVisao: true }, assinatura,
+    ),
+    false,
+  );
+});
