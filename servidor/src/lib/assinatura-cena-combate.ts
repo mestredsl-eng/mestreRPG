@@ -13,14 +13,14 @@ import { jsonCanonico } from "./assinatura-xp.js";
 export type DeclaracaoCenaAssinavel = Record<string, unknown>;
 
 function payload(
-  campaignId: string,
+  campanhaIdOrigem: string,
   encounterId: string,
   declaracao: DeclaracaoCenaAssinavel,
 ): string {
   const { assinaturaProveniencia: _assinatura, ...semAssinatura } = declaracao;
   return jsonCanonico({
     versao: 1,
-    campaignId,
+    campanhaIdOrigem,
     encounterId,
     declaracao: semAssinatura,
   });
@@ -28,26 +28,26 @@ function payload(
 
 export function assinarDeclaracaoCenaCombate(
   chave: Buffer,
-  campaignId: string,
+  campanhaIdOrigem: string,
   encounterId: string,
   declaracao: DeclaracaoCenaAssinavel,
 ): string {
   const prova = createHmac("sha256", chave)
-    .update(payload(campaignId, encounterId, declaracao))
+    .update(payload(campanhaIdOrigem, encounterId, declaracao))
     .digest("hex");
   return `cena-v1.${prova}`;
 }
 
 export function verificarDeclaracaoCenaCombate(
   chave: Buffer,
-  campaignId: string,
+  campanhaIdOrigem: string,
   encounterId: string,
   declaracao: DeclaracaoCenaAssinavel,
   assinatura: unknown,
 ): boolean {
   if (typeof assinatura !== "string" || !/^cena-v1\.[0-9a-f]{64}$/.test(assinatura)) return false;
   const esperado = Buffer.from(
-    assinarDeclaracaoCenaCombate(chave, campaignId, encounterId, declaracao),
+    assinarDeclaracaoCenaCombate(chave, campanhaIdOrigem, encounterId, declaracao),
   );
   const recebido = Buffer.from(assinatura);
   return esperado.length === recebido.length && timingSafeEqual(esperado, recebido);
