@@ -79,9 +79,12 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
   const assinatura = assinarDeclaracaoCenaCombate(
     chaveOrigem, "campanha-1", "encontro-1", declaracao,
   );
+  const declaracaoTransportada = { ...declaracao, assinaturaProveniencia: assinatura };
 
   assert.equal(
-    verificarDeclaracaoCenaCombate(chaveOrigem, "campanha-1", "encontro-1", declaracao, assinatura),
+    verificarDeclaracaoCenaCombate(
+      chaveOrigem, "campanha-1", "encontro-1", declaracaoTransportada, assinatura,
+    ),
     true,
   );
   // Um pacote importado em instalação sem a chave de origem não ganha
@@ -101,7 +104,7 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
   assert.equal(
     verificarDeclaracaoCenaCombate(
       chaveOrigem, "campanha-1", "encontro-1",
-      { ...declaracao, linhaDeVisao: true }, assinatura,
+      { ...declaracaoTransportada, linhaDeVisao: true }, assinatura,
     ),
     false,
   );
