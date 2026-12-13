@@ -45,6 +45,7 @@ button {
 
 button:not([class]),
 button.primario,
+button.destaque,
 #secao-modulos button.ativo,
 button.pv-botao:not(.secundario) {
   border: 1px solid color-mix(in srgb, var(--horror-destaque, #8d3d4b) 72%, #fff 28%);
@@ -59,7 +60,8 @@ button.pv-botao:not(.secundario) {
 }
 
 button:not([class]):hover:not(:disabled),
-button.primario:hover:not(:disabled) {
+button.primario:hover:not(:disabled),
+button.destaque:hover:not(:disabled) {
   filter: brightness(1.09);
   transform: translateY(-1px);
 }
