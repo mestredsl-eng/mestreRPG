@@ -2,10 +2,8 @@ import { eq, and, desc } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { campaigns, snapshots } from "../db/schema.js";
 import { exportarCampanha } from "./estado.js";
+import { lerGeracaoRestauracao } from "./io.js";
 
-const db = getDb();
-
-/** Janela de debounce: mudanças em sequência geram um único snapshot automático. */
 const debounceConfigurado = Number(process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS);
 const DEBOUNCE_MS = Number.isSafeInteger(debounceConfigurado)
   && debounceConfigurado >= 0 && debounceConfigurado <= 60_000
@@ -13,32 +11,52 @@ const DEBOUNCE_MS = Number.isSafeInteger(debounceConfigurado)
 /** Quantos snapshots automáticos manter por campanha (os mais antigos são removidos). */
 const MAX_AUTOMATICOS = 20;
 
-const pendentes = new Map<string, NodeJS.Timeout>();
+type Pendente = { timeout: NodeJS.Timeout; geracao: number };
+const pendentes = new Map<string, Pendente>();
 const emAndamento = new Set<string>();
 
 /**
  * Agenda um snapshot automático da campanha (Etapa 12 — salvamento automático).
  * Chamado a partir de emitirCampanha: qualquer mutação visível por socket agenda
  * um ponto de recuperação; rajadas de eventos colapsam numa única gravação.
+ *
+ * A geração de restauração é capturada NO MOMENTO DO AGENDAMENTO, não na
+ * execução. Assim, se uma restauração avançar a geração entre o agendamento
+ * e a execução do debounce, o snapshot agendado está obsoleto e é descartado
+ * — impedindo que um autosave em voo sobrescreva o estado restaurado.
  */
 export function agendarAutosave(campaignId: string) {
   const atual = pendentes.get(campaignId);
-  if (atual) clearTimeout(atual);
-  pendentes.set(campaignId, setTimeout(() => {
-    pendentes.delete(campaignId);
-    void executarAutosave(campaignId).catch((e) => console.error("[autosave] falha:", e));
-  }, DEBOUNCE_MS));
+  if (atual) clearTimeout(atual.timeout);
+  const geracao = lerGeracaoRestauracao(campaignId);
+  pendentes.set(campaignId, {
+    timeout: setTimeout(() => {
+      pendentes.delete(campaignId);
+      void executarAutosave(campaignId, geracao).catch((e) => console.error("[autosave] falha:", e));
+    }, DEBOUNCE_MS),
+    geracao,
+  });
   // não segura o processo vivo só por causa do autosave
-  pendentes.get(campaignId)!.unref?.();
+  pendentes.get(campaignId)!.timeout.unref?.();
 }
 
-async function executarAutosave(campaignId: string) {
+/**
+ * Exporta e grava um snapshot automático com barreira de geração.
+ *
+ * `geracaoEsperada` é a geração capturada no agendamento. Se a geração corrente
+ * da campanha é diferente (uma restauração avançou entre o agendamento e agora),
+ * o snapshot está obsoleto e NÃO é gravado.
+ */
+async function executarAutosave(campaignId: string, geracaoEsperada: number) {
   if (emAndamento.has(campaignId)) return;
   emAndamento.add(campaignId);
   try {
-    const dados = await exportarCampanha(campaignId);
+    // Se a geração mudou desde o agendamento, descarte este snapshot antigo.
+    if (lerGeracaoRestauracao(campaignId) !== geracaoEsperada) return;
+    const db = getDb();
     const [campanha] = await db.select({ ownerId: campaigns.ownerId }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
     if (!campanha) return;
+    const dados = await exportarCampanha(campaignId);
     const id = crypto.randomUUID();
     await db.insert(snapshots).values({
       id, campaignId, kind: "automatico",

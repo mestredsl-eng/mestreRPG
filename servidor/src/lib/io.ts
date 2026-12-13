@@ -208,10 +208,25 @@ export async function reconciliarMembrosAposRestauracao(
 // identificada por restoreId: somente o proprietário pode liberá-la.
 // Operações normais podem adquirir um "lease" (contador por campanha);
 // a restauração drena os leases em voo antes de capturar o estado.
-type Barreira = { restoreId: string; evacuados: Map<string, string[]>; pendente?: "sucesso" | "falha"; recuperando?: Promise<boolean> };
+type Barreira = { restoreId: string; evacuados: Map<string, string[]>; pendente?: "sucesso" | "falha"; recuperando?: Promise<boolean>; geracao: number };
 const barreiras = new Map<string, Barreira>();
 const opsEmAndamento = new Map<string, number>();
+const geracoes = new Map<string, number>();
 const DRENAGEM_MS = 15000;
+
+/** Incrementa e devolve a geração de restauração da campanha — usada pelo
+ * autosave para descartar um snapshot exportado antes de uma restauração
+ * ter sido concluída (não grava um estado obsoleto por cima do restaurado). */
+export function avancarGeracaoRestauracao(campaignId: string): number {
+  const proximo = (geracoes.get(campaignId) ?? 0) + 1;
+  geracoes.set(campaignId, proximo);
+  return proximo;
+}
+
+/** Devolve a geração de restauração corrente da campanha (0 se nunca houve restauração). */
+export function lerGeracaoRestauracao(campaignId: string): number {
+  return geracoes.get(campaignId) ?? 0;
+}
 
 /**
  * Contexto de operação por chamada assíncrona (AsyncLocalStorage):
@@ -297,6 +312,9 @@ export function adquirirOperacaoCampanha(campaignId: string): (() => void) | nul
  * liberada em modo falha e a campanha volta a aceitar operações.
  */
 export async function iniciarBarreiraRestauracao(campaignId: string): Promise<string | "timeout" | "falha" | null> {
+  // Nova geração de restauração: invalida qualquer snapshot automático que
+  // esteja sendo exportado neste instante — ele não será gravado.
+  avancarGeracaoRestauracao(campaignId);
   const existente = barreiras.get(campaignId);
   if (existente) {
     if (!existente.pendente) return null; // restauração realmente ativa → 409
