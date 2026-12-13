@@ -65,6 +65,7 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
   const chaveDestino = Buffer.alloc(32, 0x72);
   const declaracao = {
     declaracaoId: "declaracao-1",
+    campanhaIdOrigem: "campaign-1",
     cicloIniciativaId: "ciclo-1",
     linhaDeVisao: false,
     cobertura: "total",
@@ -87,14 +88,36 @@ test("assinatura transportável de cena valida origem, encontro e conteúdo", as
     ),
     true,
   );
-  // Um pacote importado em instalação sem a chave de origem não ganha
-  // autoridade por carregar seu próprio JSON.
+  // O ID da campanha destino pode mudar durante um import "nova".
+  // A prova continua válida pela campanha de origem guardada e assinada.
+  const campanhaDestinoRemapeada = "campaign-importada";
+  assert.notEqual(campanhaDestinoRemapeada, declaracao.campanhaIdOrigem);
   assert.equal(
-    verificarDeclaracaoCenaCombate(chaveDestino, "campanha-1", "encontro-1", declaracao, assinatura),
+    verificarDeclaracaoCenaCombate(
+      chaveOrigem, String(declaracao.campanhaIdOrigem), "encontro-1",
+      declaracaoTransportada, assinatura,
+    ),
+    true,
+  );
+  // Outra instalação não ganha autoridade pelo conteúdo do pacote.
+  assert.equal(
+    verificarDeclaracaoCenaCombate(
+      chaveDestino, String(declaracao.campanhaIdOrigem), "encontro-1",
+      declaracaoTransportada, assinatura,
+    ),
     false,
   );
   assert.equal(
-    verificarDeclaracaoCenaCombate(chaveOrigem, "outra-campanha", "encontro-1", declaracao, assinatura),
+    verificarDeclaracaoCenaCombate(
+      chaveOrigem, "outra-campanha", "encontro-1", declaracaoTransportada, assinatura,
+    ),
+    false,
+  );
+  assert.equal(
+    verificarDeclaracaoCenaCombate(
+      chaveOrigem, "campaign-alterada", "encontro-1",
+      { ...declaracaoTransportada, campanhaIdOrigem: "campaign-alterada" }, assinatura,
+    ),
     false,
   );
   assert.equal(
