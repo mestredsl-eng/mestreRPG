@@ -63,6 +63,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
+  const geracaoCarregamento = useRef(0);
 
   // ---------- Editor cartográfico ----------
   const [editorAberto, setEditorAberto] = useState(false);
@@ -79,18 +80,33 @@ export default function Lugares({ campaignId, souMestre }: Props) {
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
 
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoCarregamento.current;
     setErro(null);
     try {
-      const [l, t, terr] = await Promise.all([
+      const [primeiraPagina, t, terr] = await Promise.all([
         api.lugares(campaignId, { busca: busca.trim() || undefined, incluirArquivados, limite: 200 }),
         tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
         api.territorios(campaignId),
       ]);
-      setLugares(l.lugares);
+      const todosLugares = [...primeiraPagina.lugares];
+      let cursor = primeiraPagina.nextCursor;
+      const cursoresVisitados = new Set<string>();
+      while (cursor && !cursoresVisitados.has(cursor)) {
+        cursoresVisitados.add(cursor);
+        const pagina = await api.lugares(campaignId, {
+          busca: busca.trim() || undefined, incluirArquivados, limite: 200, cursor,
+        });
+        todosLugares.push(...pagina.lugares);
+        cursor = pagina.nextCursor;
+      }
+      if (geracao !== geracaoCarregamento.current) return;
+      setLugares(todosLugares);
       setTipos(t.tipos);
       setTerritorios(terr.territorios);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+      if (geracao === geracaoCarregamento.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+      }
     }
   }, [campaignId, busca, incluirArquivados, tipos]);
 
@@ -128,6 +144,11 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: x, posY: y, mapaFileId: mapaArquivoId });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setForm((prev) => prev?.alvo?.id === id ? {
+        ...prev, alvo: lugar,
+        posX: lugar.posX == null ? "" : String(lugar.posX),
+        posY: lugar.posY == null ? "" : String(lugar.posY),
+      } : prev);
       setEditorStatus({ tipo: "ok", mensagem: "Posição salva no mapa." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível salvar a posição." });
@@ -144,6 +165,7 @@ export default function Lugares({ campaignId, souMestre }: Props) {
     try {
       const { lugar } = await api.lugarAtualizar(campaignId, id, { posX: null, posY: null });
       setLugares((prev) => prev?.map((l) => l.id === id ? lugar : l) ?? null);
+      setForm((prev) => prev?.alvo?.id === id ? { ...prev, alvo: lugar, posX: "", posY: "" } : prev);
       setEditorStatus({ tipo: "ok", mensagem: "Posição removida. O lugar foi para a lista de pendentes." });
     } catch (e) {
       setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível remover a posição." });
@@ -519,8 +541,8 @@ export default function Lugares({ campaignId, souMestre }: Props) {
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Use valores normalizados de 0 a 1. A posição é usada para estimar distâncias do Uber. Deixe os dois campos vazios se o local ainda não tiver posição.</p>
               <div className="grade-2">
-                <label>Coordenada X<input type="number" step="0.001" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
-                <label>Coordenada Y<input type="number" step="0.001" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
+                <label>Coordenada X<input type="number" step="any" min="0" max="1" value={form.posX} onChange={(e) => setForm({ ...form, posX: e.target.value })} /></label>
+                <label>Coordenada Y<input type="number" step="any" min="0" max="1" value={form.posY} onChange={(e) => setForm({ ...form, posY: e.target.value })} /></label>
               </div>
             </fieldset>
             {erroForm && <p className="erro" role="alert">{erroForm}</p>}
