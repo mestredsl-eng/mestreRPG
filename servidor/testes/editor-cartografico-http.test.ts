@@ -210,9 +210,11 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const exportado = await exportarPacote(campaignId);
     const idNovo = "place-importado-depth-9";
     const filhoImportado = {
-      id: idNovo, campaignId, nome: "Filho importado", tipo: "poi", acesso: "livre",
-      parentId, posX: null, posY: null, data: {}, arquivado: false,
-      createdAt: agora, updatedAt: agora,
+      id: idNovo, campaignId, nome: "Filho importado", tipo: "poi",
+      placeTypeId: null, organId: null, shopId: null, territoryId: null,
+      acesso: "livre", acessoRegra: null, parentId,
+      posX: null, posY: null, mapaFileId: null, data: {},
+      arquivado: false, createdAt: agora, updatedAt: agora,
     };
     // exportarPacote() não inclui campanhaId no envelope HTTP; a rota de
     // exportação completa esse campo. Reproduzimos esse contrato aqui.
