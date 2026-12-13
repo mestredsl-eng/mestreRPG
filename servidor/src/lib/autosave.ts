@@ -46,17 +46,26 @@ export function agendarAutosave(campaignId: string) {
  * `geracaoEsperada` é a geração capturada no agendamento. Se a geração corrente
  * da campanha é diferente (uma restauração avançou entre o agendamento e agora),
  * o snapshot está obsoleto e NÃO é gravado.
+ *
+ * A verificação de geração ocorre em TRÊS momentos:
+ * 1. No agendamento (captura a geração atual).
+ * 2. Antes de exportar (início da execução).
+ * 3. APÓS exportarCampanha e IMEDIATAMENTE antes de inserir o snapshot.
+ *    Isso cobre exportações já iniciadas que atravessam uma restauração.
  */
 async function executarAutosave(campaignId: string, geracaoEsperada: number) {
   if (emAndamento.has(campaignId)) return;
   emAndamento.add(campaignId);
   try {
-    // Se a geração mudou desde o agendamento, descarte este snapshot antigo.
+    // 1. Verificação antes de exportar: geração não mudou desde o agendamento.
     if (lerGeracaoRestauracao(campaignId) !== geracaoEsperada) return;
     const db = getDb();
     const [campanha] = await db.select({ ownerId: campaigns.ownerId }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
     if (!campanha) return;
     const dados = await exportarCampanha(campaignId);
+    // 2. Verificação DEPOIS de exportar e ANTES de gravar o snapshot:
+    //    se uma restauração avançou a geração durante a exportação, descarta.
+    if (lerGeracaoRestauracao(campaignId) !== geracaoEsperada) return;
     const id = crypto.randomUUID();
     await db.insert(snapshots).values({
       id, campaignId, kind: "automatico",

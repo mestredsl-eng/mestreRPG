@@ -330,8 +330,9 @@ export async function iniciarBarreiraRestauracao(campaignId: string): Promise<st
     // outra tentativa pode ter assumido a campanha durante a espera
     if (barreiras.get(campaignId)) return null;
   }
-  const restoreId = crypto.randomUUID();
-  const b: Barreira = { restoreId, evacuados: new Map() };
+const restoreId = crypto.randomUUID();
+  const geracao = avancarGeracaoRestauracao(campaignId);
+  const b: Barreira = { restoreId, evacuados: new Map(), geracao };
   barreiras.set(campaignId, b); // atômico: novas operações já falham aqui
   try {
     // drena operações normais em voo: cada lease cobre o ciclo inteiro

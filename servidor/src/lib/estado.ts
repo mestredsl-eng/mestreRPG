@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { eq, inArray, getTableColumns } from "drizzle-orm";
 import { getDb, CAMINHOS } from "../db/index.js";
+import { pausaTesteEmit } from "./io.js";
 import {
   assinarLedgerXp, assinarPacoteV2, obterChaveAssinatura, impressaoDigitalFicha,
   impressaoDigitalRegras, xpSemAssinaturaRaiz, type ContextoAssinatura,
@@ -15,8 +16,6 @@ import {
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
 } from "../db/schema.js";
-
-const db = getDb();
 
 export interface EstadoCampanha {
   campanha: Record<string, unknown>;
@@ -71,6 +70,8 @@ export interface EstadoCampanha {
 
 /** Exporta o estado completo da campanha (spec §4/§5). */
 export async function exportarCampanha(campaignId: string): Promise<EstadoCampanha> {
+  const db = getDb();
+  await pausaTesteEmit(`export-iniciada:${campaignId}`);
   const campanha = (await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1))[0];
   const tplIds = (await db.select({ id: sheetTemplates.id }).from(sheetTemplates).where(eq(sheetTemplates.campaignId, campaignId))).map((r) => r.id);
   const charIds = (await db.select({ id: characters.id }).from(characters).where(eq(characters.campaignId, campaignId))).map((r) => r.id);
@@ -80,6 +81,8 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
   const fileIds = (await db.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId))).map((r) => r.id);
 
   const { id: _id, createdAt: _c, updatedAt: _u, ownerId: _o, ...restoCampanha } = campanha ?? {};
+
+  await pausaTesteEmit(`export-liberada:${campaignId}`);
 
   return {
     campanha: restoCampanha as Record<string, unknown>,
@@ -155,6 +158,7 @@ export interface PacoteExportacao {
 /** Monta o pacote de exportação da campanha incluindo os binários dos arquivos. */
 export async function exportarPacote(campaignId: string): Promise<PacoteExportacao> {
   const estado = await exportarCampanha(campaignId);
+  const db = getDb();
   const baseDir = resolve(CAMINHOS.arquivos, campaignId);
   const arquivos: PacoteExportacao["arquivos"] = {};
   for (const f of estado.files) {
