@@ -284,10 +284,16 @@ function montarFicha(
   let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
+    const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
+    const idNatureza = regras.config.sangue?.campoNaturezaId;
+    const naturezaVisivel = ehMestre || (idNatureza ? visiveis.has(idNatureza) : false);
     // Diagnósticos de natureza: avaliam o estado atual da ficha (sem 'antes',
-    // pois é leitura). Mestre e titular recebem; terceiro não vê o campo de
-    // natureza, então erros cujos campoId não estão visíveis serão filtrados.
-    const errosNatureza: ErroRegra[] = errosPoderesNatureza(estrutura, dados, regras);
+    // pois é leitura). Mestre e titular (se tiver permissão de leitura sobre o campo
+// de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
+    // não recebem diagnósticos de natureza para não revelar a natureza oculta.
+const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
+      ? errosPoderesNatureza(estrutura, dados, regras)
+      : [];
     // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
     // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
     // pela ausência do aviso no payload público.
@@ -304,7 +310,6 @@ function montarFicha(
       // remove os que referenciam campos ocultos (ex.: Poder em ficha de terceiro).
       ...errosNatureza,
     ];
-    const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
     const erros = ehMestre ? [...r.erros, ...errosNatureza] : errosBase.flatMap((e) => {
       if (e.codigo === "poder_sem_defeito" && e.campoIds) {
         // O diagnóstico é público quando ao menos um poder visível o exige.
@@ -312,6 +317,9 @@ function montarFicha(
         // nem a identidade de uma escolha privada que também contribuiu.
         const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
         return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
+      }
+if ((e.codigo === "poder_natureza_incompativel" || e.codigo === "defeito_natureza_catalogo_pendente") && !naturezaVisivel) {
+        return [];
       }
       const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
       // Mensagem agregada é privada se qualquer campo que a compõe estiver

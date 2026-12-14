@@ -27,7 +27,7 @@ try {
   });
   await esperarSaudavel(base, servidor);
   const { campId, cookieMestre, jogadores } = await criarCenario(base, banco, {
-    jogadores: { jogador: "poder_teste" },
+    jogadores: { jogador: "poder_teste", terceiro: "terceiro_teste" },
     config: {
       personagens: { limiteAtivosPorConta: null },
       sangue: {
@@ -873,6 +873,83 @@ try {
   const reducao = await importarNpc();
   assert.equal(reducao.status, 200, JSON.stringify(reducao.json));
   assert.deepEqual(JSON.parse(dbRead("select data from characters where id=?", npc.id).data).poderesNumericos, [2, 4]);
+
+  // --- Teste de autorização de diagnósticos GET por perfil (Mestre, Titular, Terceiro) ---
+  const cookieTerceiro = jogadores.terceiro.cookie;
+
+  // Monta uma ficha persistida em estado legado incompatível diretamente no banco:
+  // Natureza Humana (sem poder e com defeito pendente), mas com Poder e Defeito cadastrados.
+  // Poder e Defeito têm visibilidade "todos", enquanto Natureza tem visibilidade "mestre".
+  const estruturaDiagnosticos = structuredClone(estrutura);
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "mestre";
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder").visibilidade = "todos";
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "defeito").visibilidade = "todos";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
+
+  // Ficha pertencente ao titular (jogador) com dados legados incompatíveis:
+  const charIncompativel = await criar("Legado Incompativel", { nat: "Humano" });
+  assert.equal(charIncompativel.status, 201, JSON.stringify(charIncompativel.json));
+  const idIncompativel = charIncompativel.json.personagem.id;
+
+  // Injeta diretamente dados incompatíveis no banco (bypassing POST/PUT validation):
+  // Vampiro + Poder "teste" (incompatível) + Defeito "sede" (sem catálogo oficial para Vampiro)
+  // Define também is_npc = 1, status = "aprovada" e __npcVisivel = true para permitir acesso de leitura do terceiro.
+  dbRun("update characters set is_npc=1, status='aprovada', data=? where id=?", JSON.stringify({
+    nat: "Vampiro",
+    poder: [{ key: "teste", nivel: 1 }],
+    defeito: [{ key: "sede", nivel: 1 }],
+    __npcVisivel: { visivel: true },
+  }), idIncompativel);
+
+  // Cenário 1: Natureza com visibilidade "mestre" (Oculta do Titular e de Terceiro)
+  // 1. Perfil Mestre (cookieMestre)
+  const getMestre = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
+  assert.equal(getMestre.status, 200, JSON.stringify(getMestre.json));
+  assert.equal(getMestre.json.ficha.campos.nat, "Vampiro", "Mestre deve receber o valor da natureza");
+  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false devido aos diagnósticos");
+  const errosMestre = getMestre.json.ficha.validacao?.erros ?? [];
+  assert.ok(errosMestre.some((e) => e.codigo === "poder_natureza_incompativel"), "Mestre deve receber poder_natureza_incompativel");
+  assert.ok(errosMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), "Mestre deve receber defeito_natureza_catalogo_pendente");
+
+  // 2. Perfil Titular (cookie do dono) com visibilidade "mestre" na natureza
+  const getTitularOculto = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
+  console.log("TITULAR OCULTO VALIDACAO:", JSON.stringify(getTitularOculto.json.ficha.validacao));
+  assert.equal(getTitularOculto.status, 200, JSON.stringify(getTitularOculto.json));
+  assert.equal(Object.hasOwn(getTitularOculto.json.ficha.campos, "nat"), false, "Titular não deve receber o valor da natureza com visibilidade mestre");
+  assert.equal(getTitularOculto.json.ficha.validacao?.ok, true, "Titular deve ter validacao.ok=true pois diagnósticos de natureza oculta não vazam");
+  const errosTitularOculto = getTitularOculto.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTitularOculto.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Titular com natureza oculta NÃO deve receber poder_natureza_incompativel");
+
+  // 3. Perfil Terceiro (cookieTerceiro)
+  const getTerceiro = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(getTerceiro.status, 200, JSON.stringify(getTerceiro.json));
+  assert.equal(Object.hasOwn(getTerceiro.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza");
+  assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
+  assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
+  assert.equal(getTerceiro.json.ficha.validacao?.ok, true, "Terceiro deve ter validacao.ok=true pois diagnósticos privados de natureza não vazam");
+  const errosTerceiro = getTerceiro.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTerceiro.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
+  assert.equal(errosTerceiro.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
+
+  // Cenário 2: Natureza com visibilidade "dono" (Visível para Titular, Oculta para Terceiro)
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "dono";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
+
+  const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
+  console.log("GET TITULAR VISIVEL:", JSON.stringify(getTitularVisivel.json, null, 2));
+  // Debug: check if templateVersionId is set in database
+  const charDebug = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
+  console.log("DEBUG MASTER:", JSON.stringify(charDebug.json, null, 2));
+  const dbChar = dbRead("select template_version_id from characters where id=?", idIncompativel);
+  console.log("DB template_version_id:", dbChar);
+  assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
+  assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono'");
+  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
+  const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
+  assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
+
+  // Restaura estrutura original
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
   console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência, padrões e geração de NPC verificados.");
 } finally {
