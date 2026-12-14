@@ -243,6 +243,8 @@ try {
   } });
   const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
   const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorMortoEmViagem = novoChar("NPC Morador Morto em Viagem", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorArquivadoEmViagem = novoChar("NPC Morador Arquivado em Viagem", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
   exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
     propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
   const rotaCasa = crypto.randomUUID(), rotaSanitario = crypto.randomUUID();
@@ -251,7 +253,7 @@ try {
     id, cid, placeA, destino, "rua", "bidirecional", "livre", "publica", agora, agora);
   insRotaNpc(rotaCasa, localCasaId);
   insRotaNpc(rotaSanitario, localSanitarioId);
-  exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
+  exec("update characters set residence_property_id=? where id in (?,?,?,?)", propriedadeId, npcMorador, npcMoradorFora, npcMoradorMortoEmViagem, npcMoradorArquivadoEmViagem);
 
   const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001";
   const itemComidaId = "00000000-0000-4000-8000-000000000004";
@@ -270,7 +272,7 @@ try {
   // Suspenda-os só durante a prova do orçamento para que um avanço de 1h
   // nunca consuma seus itens antes dos testes J-3…J-7.
   const fixturesNecessidades = [
-    npcComer, npcBeber, npcSanitario, npcSanitarioFora, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
+    npcComer, npcBeber, npcSanitario, npcSanitarioFora, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora, npcMoradorMortoEmViagem, npcMoradorArquivadoEmViagem,
   ];
   exec(`update characters set status='pendente' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
     ...fixturesNecessidades);
@@ -497,6 +499,17 @@ try {
       && q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA,
     JSON.stringify({ viagem: dadosMoradorFora.__viagem, sim: dadosMoradorFora.__simulacao }));
 
+  // Viagens residenciais devem ser canceladas se NPC morrer ou for arquivado.
+  exec("update characters set data=? where id=?", JSON.stringify({
+    ...lerDados(npcMoradorMortoEmViagem),
+    __morte: [{ em: new Date(agora).toISOString(), causa: "teste_morte_em_viagem" }],
+  }), npcMoradorMortoEmViagem);
+  exec("update characters set status='arquivado' where id=?", npcMoradorArquivadoEmViagem);
+  t("J-9a morte/arquivamento aplicados durante viagem residencial",
+    lerDados(npcMoradorMortoEmViagem).__viagem?.status === "em_transito"
+      && lerDados(npcMoradorArquivadoEmViagem).__viagem?.status === "em_transito"
+      && q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status === "arquivado");
+
   r = await avanca("nv2-necessidades-dia", 8);
   t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
   const moradorForaChegou = lerDados(npcMoradorFora);
@@ -506,7 +519,20 @@ try {
       && moradorForaChegou.__viagem?.finalidade === "residencia"
       && moradorForaChegou.__simulacao?.acao === "em_casa",
     JSON.stringify({ viagem: moradorForaChegou.__viagem, sim: moradorForaChegou.__simulacao }));
-  const sanitarioChegou = lerDados(npcSanitarioFora);
+  const dadosMortoEmViagem = lerDados(npcMoradorMortoEmViagem);
+  t("J-10c NPC morto cancela viagem e não é teleportado",
+    dadosMortoEmViagem.__viagem?.status === "cancelada"
+      && dadosMortoEmViagem.__viagem?.motivo === "personagem_morto"
+      && q1("select current_place_id p from characters where id=?", npcMoradorMortoEmViagem)?.p === placeA,
+    JSON.stringify({ viagem: dadosMortoEmViagem.__viagem, local: q1("select current_place_id p from characters where id=?", npcMoradorMortoEmViagem)?.p }));
+  const dadosArquivadoEmViagem = lerDados(npcMoradorArquivadoEmViagem);
+  t("J-10d NPC arquivado cancela viagem sem reativação",
+    dadosArquivadoEmViagem.__viagem?.status === "cancelada"
+      && dadosArquivadoEmViagem.__viagem?.motivo === "personagem_inativo"
+      && q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status === "arquivado"
+      && q1("select current_place_id p from characters where id=?", npcMoradorArquivadoEmViagem)?.p === placeA,
+    JSON.stringify({ viagem: dadosArquivadoEmViagem.__viagem, status: q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status }));
+    const sanitarioChegou = lerDados(npcSanitarioFora);
   t("J-10b serviço sanitário só satisfaz após chegada física validada",
     q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === localSanitarioId
       && sanitarioChegou.__viagem?.status === "concluida"

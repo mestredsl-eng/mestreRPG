@@ -169,6 +169,7 @@ const TETO_CANDIDATOS_AVANCO = 512;
 
 interface CandidatoNpc {
   id: string;
+  status: string;
   data: unknown;
   templateVersionId: string | null;
   currentPlaceId: string | null;
@@ -476,6 +477,7 @@ export function materializarSimulacaoNpcNaTx(
     const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
     const pagina = tx.select({
       id: characters.id,
+      status: characters.status,
       data: characters.data,
       currentPlaceId: characters.currentPlaceId,
       residencePropertyId: characters.residencePropertyId,
@@ -483,7 +485,10 @@ export function materializarSimulacaoNpcNaTx(
     }).from(characters).where(and(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
-      inArray(characters.status, [...STATUS_SIMULACAO]),
+      or(
+        inArray(characters.status, [...STATUS_SIMULACAO]),
+        sql`json_extract(${characters.data}, '$.__viagem.status') = 'em_transito'`,
+      ),
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
     )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
@@ -511,7 +516,37 @@ export function materializarSimulacaoNpcNaTx(
       let savepoint: string | null = null;
       try {
         const dadosOriginais = dadosPersonagem(p.data);
-        if (morteVigente(dadosOriginais)) continue;
+        const viagemBruta = dadosOriginais.__viagem;
+        const viagemEmCurso = !!viagemBruta && typeof viagemBruta === "object"
+          && !Array.isArray(viagemBruta)
+          && (viagemBruta as Record<string, unknown>).status === "em_transito";
+        const morto = morteVigente(dadosOriginais) !== null;
+        const inativo = !STATUS_SIMULACAO.includes(p.status as (typeof STATUS_SIMULACAO)[number]);
+        if (morto || inativo) {
+          if (!viagemEmCurso) continue;
+          // Viagem de NPC morto/arquivado é encerrada com trilha, sem
+          // avançar rota, consumir necessidade ou reativar a ficha.
+          savepoint = `npc_cancelamento_viagem_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
+          tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
+          try {
+            cancelarViagemNaTx(
+              tx, campaignId, p.id, dadosOriginais, viagemBruta as ViagemGravada,
+              morto ? "personagem_morto" : "personagem_inativo", mundoMs, sequencia,
+            );
+            tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+            savepoint = null;
+            telemetria.processados++;
+          } catch (erro) {
+            if (savepoint) {
+              tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
+              tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+              savepoint = null;
+            }
+            telemetria.erros++;
+            ultimoErro = String(erro instanceof Error ? erro.message : erro).slice(0, 200);
+          }
+          continue;
+        }
         const simBruta = dadosOriginais.__simulacao;
         const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
           ? simBruta as SimulacaoGravada : null;
