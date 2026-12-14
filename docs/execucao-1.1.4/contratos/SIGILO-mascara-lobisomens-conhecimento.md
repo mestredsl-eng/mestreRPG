@@ -14,6 +14,7 @@ Refs: #522, #286
 5. Diagnósticos agregados são recalculados sobre o recorte de campos visíveis quando necessário; IDs de campos privados não são expostos.
 6. A validação do vínculo configurado de natureza também considera templates de NPC e só valida estruturas publicadas da campanha que realmente contenham o campo configurado.
 7. A rota alternativa `GET /regras/validacao/:characterId` também aplica a visibilidade efetiva dos campos: mensagens agregadas que dependam de qualquer campo oculto não são devolvidas ao titular, e `ok`/`totalErros` refletem o recorte que ele pode consultar.
+8. A mesma rota de validação completa inclui os diagnósticos de incompatibilidade de Poder/Defeito por natureza para o Mestre e para o titular somente quando ele tem acesso ao campo de natureza. Assim, o painel "Validação de fichas" não contradiz a validação apresentada na própria ficha.
 
 Os testes de GET na branch cobrem Mestre, titular e terceiro, incluindo natureza oculta ao titular, natureza visível ao titular e coerência de `validacao.ok`. Há também cenário com exclusividade entre um Poder público e outro oculto para provar que `GET /regras/validacao/:characterId` não revela o campo reservado nem conta esse erro como visível ao titular.
 
