@@ -66,7 +66,7 @@ import {
   carregarRegrasSincrono,
   impressaoDigitalRegras,
   validarRegras,
-  ErroRegra,
+  type ErroRegra,
   estruturaComCustosDeElementos,
   aplicarCustosSelecao,
   aplicarTransferencias,
@@ -289,9 +289,9 @@ function montarFicha(
     const naturezaVisivel = ehMestre || (idNatureza ? visiveis.has(idNatureza) : false);
     // Diagnósticos de natureza: avaliam o estado atual da ficha (sem 'antes',
     // pois é leitura). Mestre e titular (se tiver permissão de leitura sobre o campo
-// de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
+    // de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
     // não recebem diagnósticos de natureza para não revelar a natureza oculta.
-const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
+    const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
       ? errosPoderesNatureza(estrutura, dados, regras)
       : [];
     // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
@@ -318,7 +318,7 @@ const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
         const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
         return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
       }
-if ((e.codigo === "poder_natureza_incompativel" || e.codigo === "defeito_natureza_catalogo_pendente") && !naturezaVisivel) {
+      if ((e.codigo === "poder_natureza_incompativel" || e.codigo === "defeito_natureza_catalogo_pendente") && !naturezaVisivel) {
         return [];
       }
       const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
