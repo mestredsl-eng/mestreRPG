@@ -14,7 +14,6 @@ import {
   sheetVersions,
   memberships,
   auditLogs,
-  internetPublicacoes,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
@@ -24,18 +23,13 @@ import { carregarRegras, configRegrasSchema, avaliarPrerequisitosAquisicao, dado
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
-import { morteVigente, noticiaMorteTexto } from "../lib/morte.js";
-import { registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
-import { lerHp } from "../lib/vida.js";
-import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
+import { morteVigente } from "../lib/morte.js";
 import {
-  CHAVE_CAIXAO_VAMPIRICO, avaliarMorteComRegraDoCaixaoNaTx,
-  lerEstadoVampiro, marcarCaixaoVampiricoDestruidoNaTx,
-  registrarMorteAposDestruicaoCaixaoNaTx,
+  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, lerEstadoVampiro,
+  marcarCaixaoVampiricoDestruidoNaTx, registrarMorteAposDestruicaoCaixaoNaTx,
 } from "../lib/vampiros.js";
 import {
-  NecessidadeErro, materializarNecessidadesPersonagemNaTx,
-  necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
+  NecessidadeErro, necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
 } from "../lib/necessidades.js";
 
 const db = getDb();
