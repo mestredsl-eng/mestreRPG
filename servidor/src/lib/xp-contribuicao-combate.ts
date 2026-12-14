@@ -32,10 +32,11 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
   resolucoesSemHash: number;
   resolucoesComRequestDivergente: number;
+  resolucoesInvalidas: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
@@ -111,9 +112,9 @@ export function resumirContribuicaoCombate(
     });
   }
 
-  const resolucoes = Array.isArray(resolucoesEntrada)
-    ? resolucoesEntrada.map(objeto).filter((x): x is Objeto => !!x)
-    : [];
+  const resolucoesBrutas = Array.isArray(resolucoesEntrada) ? resolucoesEntrada : [];
+  const resolucoesLidas = resolucoesBrutas.length;
+  const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
   let duplicatasIgnoradas = 0;
@@ -121,6 +122,9 @@ export function resumirContribuicaoCombate(
   let resolucoesSemRequestId = 0;
   let resolucoesSemHash = 0;
   let resolucoesComRequestDivergente = 0;
+  // Entradas que não são objetos não podem ser silenciosamente descartadas:
+  // isso faria um recorte incompleto parecer uma evidência completa.
+  let resolucoesInvalidas = resolucoesLidas - resolucoes.length;
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
@@ -143,33 +147,49 @@ export function resumirContribuicaoCombate(
     const alvo = objeto(resolucao.alvo);
     const atacanteId = texto(atacante?.characterId);
     const alvoId = texto(alvo?.characterId);
-    if (!atacanteId || !alvoId) continue;
-    resolucoesContadas++;
-
     const atorAtacante = texto(atacante?.atorId);
     const atorAlvo = texto(alvo?.atorId);
     const atacanteMeta = atorAtacante ? porAtor.get(atorAtacante) : undefined;
     const alvoMeta = atorAlvo ? porAtor.get(atorAlvo) : undefined;
+    const resultado = objeto(resolucao.resultado);
+
+    // Não atribua contribuição quando o log não identifica ambos os
+    // personagens/atores do encontro ou quando falta o resultado canônico.
+    // Sem esses vínculos não é possível provar a participação legítima.
+    if (!atacanteId || !alvoId || !atorAtacante || !atorAlvo
+      || !atacanteMeta || !alvoMeta || !resultado
+      || typeof resultado.sucesso !== "boolean") {
+      resolucoesInvalidas++;
+      continue;
+    }
+    resolucoesContadas++;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
     const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
     const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
 
     metricaAtacante.ataquesRegistrados++;
-    const resultado = objeto(resolucao.resultado);
-    if (resultado?.sucesso === true) metricaAtacante.ataquesBemSucedidos++;
-    const testes = Array.isArray(resultado?.testes) ? resultado.testes.map(objeto).filter((x): x is Objeto => !!x) : [];
+    if (resultado.sucesso === true) metricaAtacante.ataquesBemSucedidos++;
+    const testes = Array.isArray(resultado.testes) ? resultado.testes.map(objeto).filter((x): x is Objeto => !!x) : [];
     metricaAtacante.etapasD10 += testes.length;
     metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
 
     const danoHp = objeto(resolucao.danoHp);
     const hpAntes = danoHp?.antes;
     const hpDepois = danoHp?.depois;
-    if (typeof hpAntes === "number" && Number.isFinite(hpAntes)
-      && typeof hpDepois === "number" && Number.isFinite(hpDepois)) {
-      const efetivo = Math.max(0, Math.floor(hpAntes - hpDepois));
+    const hpObservado = typeof hpAntes === "number" && Number.isFinite(hpAntes)
+      && typeof hpDepois === "number" && Number.isFinite(hpDepois);
+    const dano = objeto(resultado.dano);
+    const danoFinal = dano?.final;
+    if (hpObservado) {
+      const efetivo = Math.max(0, Math.floor((hpAntes as number) - (hpDepois as number)));
       metricaAtacante.danoAplicado += efetivo;
       metricaAlvo.danoRecebido += efetivo;
+    } else if (resultado.sucesso === true && typeof danoFinal === "number"
+      && Number.isFinite(danoFinal) && danoFinal > 0) {
+      // Um acerto com dano declarado, mas sem delta de HP, não prova dano
+      // zero: a evidência é incompleta e não deve habilitar proposta de XP.
+      resolucoesInvalidas++;
     }
 
     const defesa = objeto(resultado?.defesa);
@@ -197,24 +217,27 @@ export function resumirContribuicaoCombate(
     }
   }
 
-  const motivoIncompleto = resolucoes.length >= 500
+  const motivoIncompleto = resolucoesLidas >= 500
     ? "resolucoes_no_limite_retencao" as const
-    : resolucoesComRequestDivergente > 0
-      ? "request_id_payload_divergente" as const
-      : resolucoesSemHash > 0
-        ? "resolucoes_sem_hash" as const
-        : resolucoesSemRequestId > 0
-          ? "resolucoes_sem_request_id" as const
-          : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+    : resolucoesInvalidas > 0
+      ? "resolucoes_invalidas" as const
+      : resolucoesComRequestDivergente > 0
+        ? "request_id_payload_divergente" as const
+        : resolucoesSemHash > 0
+          ? "resolucoes_sem_hash" as const
+          : resolucoesSemRequestId > 0
+            ? "resolucoes_sem_request_id" as const
+            : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
-    resolucoesLidas: resolucoes.length,
+    resolucoesLidas,
     resolucoesContadas,
     duplicatasIgnoradas,
     resolucoesSemRequestId,
     resolucoesSemHash,
     resolucoesComRequestDivergente,
+    resolucoesInvalidas,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),
