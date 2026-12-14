@@ -239,6 +239,8 @@ jobs:
         run: npx tsx --test servidor/testes/caminhos.test.ts
       - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
         run: node teste-522-n-mapa-3.mjs
+      - name: Testes unitários da classificação de tier NPC (N-TIER-1)
+        run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
