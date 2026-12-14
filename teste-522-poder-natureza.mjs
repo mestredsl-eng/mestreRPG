@@ -884,6 +884,9 @@ try {
   // Natureza Humana (sem poder e com defeito pendente), mas com Poder e Defeito cadastrados.
   // Poder e Defeito têm visibilidade "todos", enquanto Natureza tem visibilidade "mestre".
   const estruturaDiagnosticos = structuredClone(estrutura);
+  // O orçamento público é insuficiente para Poder + Defeito visíveis.
+  // A escolha extra em campo mestre não pode apagar esse diagnóstico no recorte.
+  estruturaDiagnosticos.pontos = { habilitado: true, pontosIniciais: 1, pools: [], custos: {} };
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "mestre";
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder").visibilidade = "todos";
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "defeito").visibilidade = "todos";
@@ -904,9 +907,20 @@ try {
     cfgId,
   ).definition);
   definicaoTeste.exclusivos = ["escala"];
+  definicaoTeste.custoPontos = 2;
   dbRun(
     "update rule_definitions set definition=? where rule_set_id=? and kind='poder' and key='teste'",
     JSON.stringify(definicaoTeste),
+    cfgId,
+  );
+  const definicaoEscala = JSON.parse(dbRead(
+    "select definition from rule_definitions where rule_set_id=? and kind='poder' and key='escala'",
+    cfgId,
+  ).definition);
+  definicaoEscala.custoPontos = 0;
+  dbRun(
+    "update rule_definitions set definition=? where rule_set_id=? and kind='poder' and key='escala'",
+    JSON.stringify(definicaoEscala),
     cfgId,
   );
 
@@ -942,6 +956,13 @@ try {
     "validacao.ok do titular precisa refletir somente os erros que ele pode ver");
   assert.equal(validacaoTitular.json.totalErros, conflitosValidacaoTitular.length,
     "totalErros deve refletir o mesmo recorte de privacidade da rota");
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "pontos"),
+    "Mestre deve receber o déficit agregado de pontos");
+  const erroPontosTitular = conflitosValidacaoTitular.find((e) => e.codigo === "pontos");
+  assert.ok(erroPontosTitular,
+    "Titular deve continuar vendo o déficit causado pelos campos públicos");
+  assert.equal(erroPontosTitular.campoIds?.includes("poderSecreto"), false,
+    "diagnóstico recalculado não pode carregar o ID do campo privado");
   assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "poder_natureza_incompativel"),
     "Validação completa do Mestre deve incluir incompatibilidade de Poder por natureza");
   assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"),
@@ -964,7 +985,7 @@ try {
   const getTitularOculto = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
   assert.equal(getTitularOculto.status, 200, JSON.stringify(getTitularOculto.json));
   assert.equal(Object.hasOwn(getTitularOculto.json.ficha.campos, "nat"), false, "Titular não deve receber o valor da natureza com visibilidade mestre");
-  assert.equal(getTitularOculto.json.ficha.validacao?.ok, true, "Titular deve ter validacao.ok=true pois diagnósticos de natureza oculta não vazam");
+  assert.equal(getTitularOculto.json.ficha.validacao?.ok, false, "Titular continua vendo o déficit de pontos dos campos públicos");
   const errosTitularOculto = getTitularOculto.json.ficha.validacao?.erros ?? [];
   assert.equal(errosTitularOculto.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Titular com natureza oculta NÃO deve receber poder_natureza_incompativel");
   assert.equal(errosTitularOculto.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Titular com natureza oculta NÃO deve receber defeito_natureza_catalogo_pendente");
@@ -975,7 +996,7 @@ try {
   assert.equal(Object.hasOwn(getTerceiro.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza");
   assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
   assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
-  assert.equal(getTerceiro.json.ficha.validacao?.ok, true, "Terceiro deve ter validacao.ok=true pois diagnósticos privados de natureza não vazam");
+  assert.equal(getTerceiro.json.ficha.validacao?.ok, false, "Terceiro continua vendo o déficit de pontos dos campos públicos");
   const errosTerceiro = getTerceiro.json.ficha.validacao?.erros ?? [];
   assert.equal(errosTerceiro.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
   assert.equal(errosTerceiro.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
@@ -1013,7 +1034,7 @@ try {
   assert.equal(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza com visibilidade dono_mestre");
   assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
   assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
-  assert.equal(getTerceiroVisivel.json.ficha.validacao?.ok, true, "Terceiro deve ter validacao.ok=true com natureza visível a titulares");
+  assert.equal(getTerceiroVisivel.json.ficha.validacao?.ok, false, "Terceiro continua vendo o déficit público sem receber diagnósticos de natureza");
   const errosTerceiroVisivel = getTerceiroVisivel.json.ficha.validacao?.erros ?? [];
   assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
   assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
