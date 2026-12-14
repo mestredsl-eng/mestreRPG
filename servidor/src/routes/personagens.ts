@@ -175,7 +175,13 @@ function errosPoderesNatureza(
   // fechado quando o novo estado se resolve oficialmente como Lobisomem.
   const configSangue = regras.config.sangue;
   if (antes && configSangue?.habilitado && configSangue.campoNaturezaId) {
-    const categoriaAntes = categoriaEspecieMorte(estrutura, antes, configSangue).categoria;
+    // Resolve o estado antigo com os mesmos padrões do template; ausências
+    // explícitas continuam ausências e não podem virar Lobisomem por default.
+    const validacaoAntes = validarFicha(estrutura, antes, { estrito: false });
+    const dadosAntesEfetivos = preservarAusenciaExplicitaNatureza(
+      estrutura, validacaoAntes.dados, antes, configSangue.campoNaturezaId,
+    );
+    const categoriaAntes = categoriaEspecieMorte(estrutura, dadosAntesEfetivos, configSangue).categoria;
     const categoriaDepois = categoriaEspecieMorte(estrutura, dados, configSangue).categoria;
     if (categoriaDepois === "L" && categoriaAntes !== "L") {
       erros.push({
