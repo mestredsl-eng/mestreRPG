@@ -18,6 +18,7 @@ import {
   TIPOS_REGRA,
   type ConfigRegras,
   type ElementoRegra,
+  type ErroRegra,
 } from "../lib/regras.js";
 import { campoVisivelPara, estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha, type Visibilidade } from "../lib/ficha.js";
 import { resumoHp, resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE } from "../lib/vida.js";
@@ -659,7 +660,7 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
     .map((campo) => campo.id));
   const idNatureza = regras.config.sangue?.campoNaturezaId;
   const naturezaVisivel = ehMestre || (!!idNatureza && visiveis.has(idNatureza));
-  const errosNatureza = naturezaVisivel ? [
+  const errosNatureza: ErroRegra[] = naturezaVisivel ? [
     ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
       campoId: campo.id,
       codigo: "poder_natureza_incompativel",
