@@ -431,6 +431,25 @@ async function errosVinculoNaturezaNpcCampanha(
   } as ConfigRegras, estruturas);
 }
 
+/**
+ * Valores de um antigo campo de natureza continuam sensíveis mesmo depois
+ * que a configuração muda. Não permita trocar/remover o vínculo enquanto
+ * qualquer ficha da campanha ainda guardar um valor nesse campo.
+ */
+function temValorPersistidoNoCampo(data: unknown, campoId: string): boolean {
+  let bruto = data;
+  if (typeof bruto === "string") {
+    try { bruto = JSON.parse(bruto) as unknown; } catch { return true; }
+  }
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+  if (!Object.prototype.hasOwnProperty.call(bruto, campoId)) return false;
+  const valor = (bruto as Record<string, unknown>)[campoId];
+  if (valor === null || valor === undefined || valor === "") return false;
+  if (Array.isArray(valor)) return valor.length > 0;
+  if (typeof valor === "object") return Object.keys(valor as Record<string, unknown>).length > 0;
+  return true;
+}
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
@@ -472,7 +491,35 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       return;
     }
   }
-  await db.update(ruleSets).set({ config: novo, updatedAt: new Date() }).where(eq(ruleSets.id, regras.ruleSetId));
+  // Trocar/remover o campo não pode revelar valores antigos que continuam
+  // persistidos nele. Verificação e gravação são uma única transação; inclui
+  // NPCs, personagens arquivados e fichas sem template para não deixar
+  // registros históricos fora da barreira.
+  const campoNaturezaAnterior = regras.config.sangue?.campoNaturezaId;
+  const campoNaturezaNovo = novo.sangue?.campoNaturezaId;
+  const conflitoPrivacidade = db.transaction((tx) => {
+    if (campoNaturezaAnterior && campoNaturezaAnterior !== campoNaturezaNovo) {
+      const fichas = tx.select({ data: characters.data })
+        .from(characters)
+        .where(eq(characters.campaignId, req.params.campaignId))
+        .all();
+      if (fichas.some((ficha) => temValorPersistidoNoCampo(ficha.data, campoNaturezaAnterior))) {
+        return true;
+      }
+    }
+    tx.update(ruleSets)
+      .set({ config: novo, updatedAt: new Date() })
+      .where(eq(ruleSets.id, regras.ruleSetId!))
+      .run();
+    return false;
+  })();
+  if (conflitoPrivacidade) {
+    res.status(409).json({
+      codigo: "campo_natureza_anterior_em_uso",
+      erro: "Não é possível trocar ou remover o campo de natureza enquanto houver fichas com valores nele. Transfira ou limpe os valores antigos antes de alterar a configuração.",
+    });
+    return;
+  }
   await audit(req, "regras.config.atualizada", {});
   emitirCampanha(req.params.campaignId, "regras:atualizadas", {});
   res.json({ ok: true, config: novo });
