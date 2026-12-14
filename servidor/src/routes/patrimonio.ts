@@ -25,7 +25,7 @@ import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import {
-  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, lerEstadoVampiro,
+  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, ehVampiroNaTx, lerEstadoVampiro,
   marcarCaixaoVampiricoDestruidoNaTx, registrarMorteAposDestruicaoCaixaoNaTx,
 } from "../lib/vampiros.js";
 import {
@@ -405,6 +405,7 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       .json({ erro: falha });
     return;
   }
+  if (!resultado) { res.status(409).json({ erro: "Vínculo do caixão não foi concluído" }); return; }
   await audit(req, "vampiro.caixao.vinculado", { characterId: a.personagem.id, ...resultado });
   emitir(a.personagem);
   res.status(201).json({ ok: true, ...resultado });
