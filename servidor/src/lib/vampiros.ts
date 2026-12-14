@@ -247,3 +247,101 @@ export function registrarMorteAposDestruicaoCaixaoNaTx(
     .where(eq(characters.id, personagem.id)).run();
   return { dados: dadosFinais, morteNova: morte.morteNova };
 }
+
+/**
+ * Encerra em cascata os descendentes diretos/indiretos de um Vampiro
+ * cuja morte definitiva já foi confirmada pelo chamador. Usa a mesma
+ * epoch __morte, notícia, auditoria e death_occurrences de todo o domínio;
+ * não reduz HP nem cria tabela/contador paralelo. A causa pública fica
+ * neutra para não revelar linhagem sobrenatural a quem não a conhece.
+ *
+ * Retorna os IDs novos encerrados. Descendentes já mortos continuam na
+ * travessia para que a cascata alcance também a geração abaixo deles.
+ */
+export function processarCascataLinhagemVampiricaNaTx(
+  tx: Tx,
+  progenitorCharacterId: string,
+  em: string,
+): string[] {
+  const [progenitor] = tx.select().from(characters)
+    .where(eq(characters.id, progenitorCharacterId)).limit(1).all();
+  if (!progenitor) return [];
+  const estadoProgenitor = lerEstadoVampiro((progenitor.data ?? {}) as Record<string, unknown>);
+  if (!estadoProgenitor) return [];
+
+  const personagens = tx.select().from(characters)
+    .where(eq(characters.campaignId, progenitor.campaignId)).all();
+  const filhosPorPai = new Map<string, typeof personagens>();
+  for (const candidato of personagens) {
+    if (candidato.id === progenitorCharacterId) continue;
+    const estado = lerEstadoVampiro((candidato.data ?? {}) as Record<string, unknown>);
+    if (!estado?.progenitorCharacterId) continue;
+    const lista = filhosPorPai.get(estado.progenitorCharacterId) ?? [];
+    lista.push(candidato);
+    filhosPorPai.set(estado.progenitorCharacterId, lista);
+  }
+
+  const visitados = new Set<string>([progenitorCharacterId]);
+  const fila = [progenitorCharacterId];
+  const encerrados: string[] = [];
+  while (fila.length) {
+    const paiId = fila.shift()!;
+    const filhos = (filhosPorPai.get(paiId) ?? []).sort((a, b) => a.id.localeCompare(b.id));
+    for (const filho of filhos) {
+      if (visitados.has(filho.id)) continue;
+      visitados.add(filho.id);
+      fila.push(filho.id);
+
+      const dadosAntes = (filho.data ?? {}) as Record<string, unknown>;
+      if (morteVigente(dadosAntes)) continue;
+      // A morte por quebra da linhagem é uma consequência sobrenatural
+      // aprovada, não dano físico. Registra-se a epoch canônica sem
+      // falsificar o histórico/valor atual de HP do descendente.
+      const morte = avaliarMorte(dadosAntes, { hpAtual: 0, em, causa: null });
+      if (!morte.morteNova) continue;
+      let dadosFinais = morte.dados;
+      if (filho.isNpc === true) {
+        const necessidades = materializarNecessidadesPersonagemNaTx(
+          tx, filho.campaignId, {
+            id: filho.id,
+            templateVersionId: filho.templateVersionId,
+            data: dadosFinais,
+            currentPlaceId: filho.currentPlaceId,
+          },
+          mundoAgoraNaTx(tx, filho.campaignId),
+        );
+        if (necessidades) dadosFinais = necessidades.dados;
+      }
+
+      const noticia = noticiaMorteTexto(filho.name, null);
+      const publicacaoId = crypto.randomUUID();
+      const data = new Date(em);
+      tx.insert(internetPublicacoes).values({
+        id: publicacaoId, campaignId: filho.campaignId, tipo: "noticia",
+        titulo: noticia.titulo, corpo: noticia.corpo, formato: "texto", status: "publicado",
+        visibilidade: "campanha", autorModo: "identificado",
+        autorContaId: null, origem: "sistema",
+        fonteRef: "morte:" + filho.id, personagemId: filho.id,
+        publicadoEm: data, createdAt: data, updatedAt: data,
+      }).run();
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: null,
+        campaignId: filho.campaignId, guildId: null,
+        action: "vampiro_linhagem_encerrada",
+        detail: { progenitorCharacterId, descendantCharacterId: filho.id, publicacaoId, morteEm: em },
+        createdAt: data,
+      }).run();
+      registrarOcorrenciaMorteNaTx(tx, {
+        campaignId: filho.campaignId,
+        vitima: { id: filho.id, templateVersionId: filho.templateVersionId, data: dadosFinais },
+        morteEm: em,
+        causa: null,
+        atribuidos: [],
+      });
+      tx.update(characters).set({ data: dadosFinais, updatedAt: data })
+        .where(eq(characters.id, filho.id)).run();
+      encerrados.push(filho.id);
+    }
+  }
+  return encerrados;
+}
