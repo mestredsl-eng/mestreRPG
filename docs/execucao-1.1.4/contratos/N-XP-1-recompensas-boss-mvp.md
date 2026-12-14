@@ -30,6 +30,16 @@ Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. 
 
 Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos serviços de XP.
 
+## Implementação parcial publicada nesta branch
+- `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, defesas/esquivas, rodadas e janela temporal.
+- Retry com requestId é contado uma vez. Resolução legada sem requestId é preservada como linha separada, mas marca a evidência `resolucoes_sem_request_id` como incompleta; não se usa heurística temporal que possa apagar um ataque legítimo.
+- A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
+- Não há cálculo de moeda/XP, peso, bônus por morte/último golpe nem concessão. O módulo é apenas sumarização explicável; nenhuma alteração de saldo ou ledger ocorre.
+- `servidor/testes/xp-contribuicao-combate.test.ts` cobre dano aplicado vs. dano bruto, retry, participação por rodada, ausência de atribuição por último golpe, ausência de requestId e truncamento.
+- A CI da branch inclui `npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts`.
+
+**Limite declarado:** o snapshot de participantes preserva membershipId para jogadores, não um userId histórico imutável por resolução. O serviço futuro deve resolver/registrar identidade anti-farm de forma consistente no momento da proposta; não fundir automaticamente personagens apenas por nome nem confiar em titularidade atual para reescrever fatos passados.
+
 ## Auditoria de reuso — 2026-12-14
 
 ### Evidência persistida que já existe
@@ -65,4 +75,4 @@ Regras de proteção:
 - A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP depende de #566 validada e parâmetros TG/Dono.
 - Cain/DEUS e recompensas DEUS permanecem fora deste contrato: não criar XP para DEUS sem decisão explícita.
 
-Estado atual: auditoria de evidências disponível; nenhuma fórmula/valor XP foi inventado e nenhuma implementação funcional foi publicada ainda.
+Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
