@@ -30,8 +30,9 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
+  resolucoesComRequestDivergente: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
@@ -108,17 +109,24 @@ export function resumirContribuicaoCombate(
   const resolucoes = Array.isArray(resolucoesEntrada)
     ? resolucoesEntrada.map(objeto).filter((x): x is Objeto => !!x)
     : [];
-  const contadas = new Set<string>();
+  const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
   let duplicatasIgnoradas = 0;
   let resolucoesContadas = 0;
   let resolucoesSemRequestId = 0;
+  let resolucoesComRequestDivergente = 0;
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
     if (chave) {
-      if (contadas.has(chave)) { duplicatasIgnoradas++; continue; }
-      contadas.add(chave);
+      const fingerprint = texto(resolucao.hash);
+      if (contadas.has(chave)) {
+        duplicatasIgnoradas++;
+        const original = contadas.get(chave) ?? null;
+        if (original !== fingerprint) resolucoesComRequestDivergente++;
+        continue;
+      }
+      contadas.set(chave, fingerprint);
     } else {
       // Resoluções legadas sem requestId são contadas, mas impedem
       // afirmar que a evidência é completa/deduplicada com segurança.
@@ -181,9 +189,11 @@ export function resumirContribuicaoCombate(
 
   const motivoIncompleto = resolucoes.length >= 500
     ? "resolucoes_no_limite_retencao" as const
-    : resolucoesSemRequestId > 0
-      ? "resolucoes_sem_request_id" as const
-      : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+    : resolucoesComRequestDivergente > 0
+      ? "request_id_payload_divergente" as const
+      : resolucoesSemRequestId > 0
+        ? "resolucoes_sem_request_id" as const
+        : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
@@ -191,6 +201,7 @@ export function resumirContribuicaoCombate(
     resolucoesContadas,
     duplicatasIgnoradas,
     resolucoesSemRequestId,
+    resolucoesComRequestDivergente,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),
