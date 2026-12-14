@@ -19,7 +19,7 @@ import {
   type ConfigRegras,
   type ElementoRegra,
 } from "../lib/regras.js";
-import { estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
+import { campoVisivelPara, estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha, type Visibilidade } from "../lib/ficha.js";
 import { resumoHp, resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE } from "../lib/vida.js";
 import { bonusPontos } from "../lib/pontos.js";
 import { SEED_BIBLIOTECA } from "../lib/seed-regras.js";
@@ -640,15 +640,42 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
     return;
   }
   const regras = await carregarRegras(campaignId);
-  const resultado = validarRegras(parse.data, (p.data ?? {}) as Record<string, unknown>, regras, {
-    bonusPontos: bonusPontos((p.data ?? {}) as Record<string, unknown>),
+  const dados = (p.data ?? {}) as Record<string, unknown>;
+  const resultado = validarRegras(parse.data, dados, regras, {
+    bonusPontos: bonusPontos(dados),
   });
+  const erros = ehMestre
+    ? resultado.erros
+    : (() => {
+        const overrides = (p.overrides ?? {}) as Record<string, {
+          visibilidade?: Visibilidade;
+          destinatarios?: string[];
+        }>;
+        const visiveis = new Set(todosCampos(parse.data)
+          .filter((campo) => campoVisivelPara(
+            campo,
+            overrides[campo.id],
+            false,
+            true,
+            req.usuario!.id,
+            req.membership!.id,
+          ))
+          .map((campo) => campo.id));
+        return resultado.erros.filter((erro) => {
+          const camposRelacionados = erro.campoIds ?? (erro.campoId ? [erro.campoId] : null);
+          // Erros agregados só podem ser exibidos quando TODOS os campos
+          // que contribuíram para a mensagem são visíveis ao titular.
+          return camposRelacionados
+            ? camposRelacionados.every((campoId) => visiveis.has(campoId))
+            : true;
+        });
+      })();
   res.json({
-    ok: resultado.ok,
-    erros: resultado.erros,
+    ok: erros.length === 0,
+    erros,
     calculos: ehMestre ? resultado.calculos : undefined,
     pontosHabilitados: regras.config.pontos.habilitado || parse.data.pontos.habilitado,
-    totalErros: resultado.erros.length,
+    totalErros: erros.length,
   });
 });
 
