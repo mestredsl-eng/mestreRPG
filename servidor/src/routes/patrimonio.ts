@@ -407,7 +407,7 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
   }
   const resultadoFinal = resultado as { geracao: number; progenitorCharacterId: string | null } | null;
   if (!resultadoFinal) { res.status(409).json({ erro: "Vínculo do caixão não foi concluído" }); return; }
-  await audit(req, "vampiro.caixao.vinculado", { characterId: a.personagem.id, ...resultadoFinal });
+  // Auditoria do vínculo já foi gravada na mesma transação do item e da ficha.
   emitir(a.personagem);
   res.status(201).json({ ok: true, ...resultadoFinal });
 });
