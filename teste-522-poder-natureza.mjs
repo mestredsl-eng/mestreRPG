@@ -991,6 +991,25 @@ try {
   assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "natNova"), true,
     "a chave alternativa é um campo independente e continua respeitando sua visibilidade própria");
 
+  // Após transferir/limpar os valores antigos, a alteração passa e a nova
+  // chave passa a ser a única protegida pela configuração.
+  dbRun("update characters set data=json_remove(coalesce(data,'{}'), '$.nat') where campaign_id=?", campId);
+  const trocaCampoSemLegado = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaCampoSemLegado.status, 200, JSON.stringify(trocaCampoSemLegado.json));
+  const configAposTrocaSegura = JSON.parse(dbRead(
+    "select config from rule_sets where id=?", cfgId,
+  ).config);
+  assert.equal(configAposTrocaSegura.sangue.campoNaturezaId, "natNova");
+  const terceiroAposTrocaSegura = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(terceiroAposTrocaSegura.status, 200, JSON.stringify(terceiroAposTrocaSegura.json));
+  assert.equal(Object.hasOwn(terceiroAposTrocaSegura.json.ficha.campos, "natNova"), false,
+    "a nova chave configurada deve ficar oculta para terceiros");
+  assert.equal(Object.hasOwn(terceiroAposTrocaSegura.json.ficha.campos, "nat"), false,
+    "a chave antiga, já esvaziada, não deve voltar a conter o segredo anterior");
+
   // Restaura estrutura original
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
