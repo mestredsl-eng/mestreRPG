@@ -6,12 +6,14 @@
  * inventário, linhagem ou contador paralelo.
  */
 import { and, eq } from "drizzle-orm";
-import { characters, inventoryEntries, sheetVersions } from "../db/schema.js";
+import { auditLogs, characters, inventoryEntries, internetPublicacoes, sheetVersions } from "../db/schema.js";
 import type { Tx } from "./folha.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { carregarRegrasSincrono, type RegrasCampanha } from "./regras.js";
-import { categoriaEspecieMorte } from "./mortes.js";
-import { avaliarMorte, type ResultadoMorte } from "./morte.js";
+import { categoriaEspecieMorte, registrarOcorrenciaMorteNaTx } from "./mortes.js";
+import { avaliarMorte, morteVigente, noticiaMorteTexto, type ResultadoMorte } from "./morte.js";
+import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
+import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 
 export const CHAVE_VAMPIRO = "__vampiro";
 export const CHAVE_CAIXAO_VAMPIRICO = "__caixaoVampirico";
@@ -168,4 +170,73 @@ export function marcarCaixaoVampiricoDestruidoNaTx(
   tx.update(characters).set({ data: novosDados, updatedAt: new Date(opts.em) })
     .where(eq(characters.id, opts.characterId)).run();
   return { ok: true, personagem: { ...personagem, data: novosDados }, dados: novosDados, jaDestruido: false };
+}
+
+
+/**
+ * Confirma a morte definitiva depois da destruição validada do caixão.
+ * Mantém a mesma sequência canônica: epoch __morte, fechamento da janela
+ * de necessidades de NPC, notícia de sistema, auditoria e death_occurrences,
+ * tudo dentro da transação que também exclui o item-caixão.
+ */
+export function registrarMorteAposDestruicaoCaixaoNaTx(
+  tx: Tx,
+  personagem: typeof characters.$inferSelect,
+  dadosComCaixaoDestruido: Record<string, unknown>,
+  actorId: string,
+  em: string,
+): { dados: Record<string, unknown>; morteNova: { em: string; causa?: string | null } | null } {
+  const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, personagem, dadosComCaixaoDestruido, {
+    hpAtual: typeof (dadosComCaixaoDestruido.__hp as Record<string, unknown> | undefined)?.atual === "number"
+      ? (dadosComCaixaoDestruido.__hp as Record<string, unknown>).atual as number
+      : null,
+    em,
+    causa: "Destruição do caixão pessoal",
+  });
+  if (!morte.morteNova) return { dados: dadosComCaixaoDestruido, morteNova: null };
+
+  let dadosFinais = morte.dados;
+  if (personagem.isNpc === true && !morteVigente((personagem.data ?? {}) as Record<string, unknown>)) {
+    const necessidades = materializarNecessidadesPersonagemNaTx(
+      tx,
+      personagem.campaignId,
+      {
+        id: personagem.id,
+        templateVersionId: personagem.templateVersionId,
+        data: dadosFinais,
+        currentPlaceId: personagem.currentPlaceId,
+      },
+      mundoAgoraNaTx(tx, personagem.campaignId),
+    );
+    if (necessidades) dadosFinais = necessidades.dados;
+  }
+
+  const noticia = noticiaMorteTexto(personagem.name, morte.morteNova.causa ?? null);
+  const publicacaoId = crypto.randomUUID();
+  const data = new Date(em);
+  tx.insert(internetPublicacoes).values({
+    id: publicacaoId, campaignId: personagem.campaignId, tipo: "noticia",
+    titulo: noticia.titulo, corpo: noticia.corpo, formato: "texto", status: "publicado",
+    visibilidade: "campanha", autorModo: "identificado",
+    autorContaId: null, origem: "sistema",
+    fonteRef: "morte:" + personagem.id, personagemId: personagem.id,
+    publicadoEm: data, createdAt: data, updatedAt: data,
+  }).run();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId,
+    campaignId: personagem.campaignId, guildId: null,
+    action: "personagem_morreu",
+    detail: { characterId: personagem.id, publicacaoId, morteEm: morte.morteNova.em, origem: "caixao_vampirico" },
+    createdAt: data,
+  }).run();
+  registrarOcorrenciaMorteNaTx(tx, {
+    campaignId: personagem.campaignId,
+    vitima: { id: personagem.id, templateVersionId: personagem.templateVersionId, data: dadosFinais },
+    morteEm: morte.morteNova.em,
+    causa: morte.morteNova.causa ?? null,
+    atribuidos: [],
+  });
+  tx.update(characters).set({ data: dadosFinais, updatedAt: data })
+    .where(eq(characters.id, personagem.id)).run();
+  return { dados: dadosFinais, morteNova: morte.morteNova };
 }
