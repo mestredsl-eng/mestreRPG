@@ -405,10 +405,11 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       .json({ erro: falha });
     return;
   }
-  if (!resultado) { res.status(409).json({ erro: "Vínculo do caixão não foi concluído" }); return; }
-  await audit(req, "vampiro.caixao.vinculado", { characterId: a.personagem.id, ...resultado });
+  const resultadoFinal = resultado as { geracao: number; progenitorCharacterId: string | null } | null;
+  if (!resultadoFinal) { res.status(409).json({ erro: "Vínculo do caixão não foi concluído" }); return; }
+  await audit(req, "vampiro.caixao.vinculado", { characterId: a.personagem.id, ...resultadoFinal });
   emitir(a.personagem);
-  res.status(201).json({ ok: true, ...resultado });
+  res.status(201).json({ ok: true, ...resultadoFinal });
 });
 
 /** GET /api/characters/:id/patrimonio/requisitos — disponibilidade de
