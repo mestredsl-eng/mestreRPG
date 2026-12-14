@@ -16,6 +16,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { nomePublicoCanonico } from "../lib/civil-organs.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { tierNpcDe } from "../lib/npc-tier.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { retratoPublico } from "./personagens.js";
 
@@ -189,6 +190,7 @@ diretorioRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, 
         characterId: p.id,
         nomePublico,
         perfil: typeof npc.perfil === "string" ? npc.perfil : null,
+        tier: tierNpcDe(dados),
         // Lacuna declarada (contrato §5): ocupação institucional exige
         // futura ampliação do catálogo de perfis — hoje null.
         ocupacao: null,
