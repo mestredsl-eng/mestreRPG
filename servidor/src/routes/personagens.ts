@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
-import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { categoriaEspecieMorte, contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
@@ -157,7 +157,7 @@ function preservarAusenciaExplicitaNatureza(
 function errosPoderesNatureza(
   estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
 ) {
-  return [
+  const erros: { campoId: string; codigo: string; mensagem: string }[] = [
     ...poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
       campoId: campo.id,
       codigo: "poder_natureza_incompativel",
@@ -169,6 +169,23 @@ function errosPoderesNatureza(
       mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
     })),
   ];
+
+  // Criar/gerar um Lobisomem é válido; alterar uma ficha já existente de
+  // outra espécie para L não é. Sem natureza anterior comprovada, falha
+  // fechado quando o novo estado se resolve oficialmente como Lobisomem.
+  const configSangue = regras.config.sangue;
+  if (antes && configSangue?.habilitado && configSangue.campoNaturezaId) {
+    const categoriaAntes = categoriaEspecieMorte(estrutura, antes, configSangue).categoria;
+    const categoriaDepois = categoriaEspecieMorte(estrutura, dados, configSangue).categoria;
+    if (categoriaDepois === "L" && categoriaAntes !== "L") {
+      erros.push({
+        campoId: configSangue.campoNaturezaId,
+        codigo: "transformacao_lobisomem_proibida",
+        mensagem: "Não é permitido transformar um personagem de outra natureza em Lobisomem",
+      });
+    }
+  }
+  return erros;
 }
 
 /**
