@@ -495,9 +495,16 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   // persistidos nele. Verificação e gravação são uma única transação; inclui
   // NPCs, personagens arquivados e fichas sem template para não deixar
   // registros históricos fora da barreira.
-  const campoNaturezaAnterior = regras.config.sangue?.campoNaturezaId;
   const campoNaturezaNovo = novo.sangue?.campoNaturezaId;
   const conflitoPrivacidade = db.transaction((tx) => {
+    const [configPersistida] = tx.select({ config: ruleSets.config })
+      .from(ruleSets)
+      .where(eq(ruleSets.id, regras.ruleSetId!))
+      .limit(1)
+      .all();
+    const campoNaturezaAnterior = configPersistida
+      ? configRegrasSchema.parse(configPersistida.config).sangue?.campoNaturezaId
+      : regras.config.sangue?.campoNaturezaId;
     if (campoNaturezaAnterior && campoNaturezaAnterior !== campoNaturezaNovo) {
       const fichas = tx.select({ data: characters.data })
         .from(characters)
