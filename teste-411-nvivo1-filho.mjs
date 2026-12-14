@@ -107,7 +107,10 @@ try {
   const dN1 = dadosDe(n1);
   t("E-1 for preservado", dN1.for === 5, JSON.stringify(dN1.for));
   const sim = dN1.__simulacao;
-  t("E-2 shape __simulacao", sim?.acao === "ocioso" && sim?.motivo === "aguardando_fatia" && typeof sim?.mundoMs === "number" && typeof sim?.sequencia === "string" && typeof sim?.ultimoAvancoEm === "string", JSON.stringify(sim));
+  // N-VIVO-5 (#563): vocabulário de motivos reescrito — NPC sem rotina
+  // local elegível agora reporta "sem_rotina_local_elegivel" (antes
+  // "aguardando_fatia"). Aceito o novo canônico; demais campos intactos.
+  t("E-2 shape __simulacao", sim?.acao === "ocioso" && sim?.motivo === "sem_rotina_local_elegivel" && typeof sim?.mundoMs === "number" && typeof sim?.sequencia === "string" && typeof sim?.ultimoAvancoEm === "string", JSON.stringify(sim));
 
   sec("F — isolamento entre campanhas");
   const mundoMsAntes = dadosDe(n1).__simulacao?.mundoMs;
