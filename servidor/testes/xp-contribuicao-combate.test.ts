@@ -59,6 +59,8 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(jogador?.rodadas, [1, 2]);
     assert.equal(boss?.danoRecebido, 14);
     assert.equal(boss?.defesasTentadas, 1);
+    assert.equal(boss?.etapasD10Defesa, 1);
+    assert.equal(boss?.etapasD10DefesaPassaram, 0);
   });
 
   it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
