@@ -1,6 +1,6 @@
 # Contrato de execução — feat(vampiros): gerações, caixão pessoal e morte definitiva por linhagem
 
-Este contrato abre a frente de trabalho da v1.1.4. **Ainda não é implementação funcional.** O agente deve auditar o código atual em `main`, reutilizar o domínio existente, acrescentar implementação e testes nesta branch e atualizar as evidências antes de retirar Draft.
+Este contrato governa a implementação da v1.1.4. A branch contém uma primeira fatia funcional descrita abaixo, mas a entrega permanece **parcial e em homologação**. Não retirar Draft enquanto todos os critérios restantes e os gates no mesmo SHA não estiverem aprovados.
 
 Target release: v1.1.4
 Refs #522, #286
@@ -27,6 +27,24 @@ Fichas/espécie existentes, `__morte` e `avaliarMorte` em `morte.ts`, ocorrênci
 
 ### Rulings de regra necessários antes do retorno
 O contrato atual diz “retorna na noite seguinte”, mas não define HP ao retornar nem a regra temporal precisa para reconhecer a próxima noite no relógio do mundo. Esses valores/condições não podem ser inventados na implementação. A implementação pode persistir o estado pendente e provar que não houve morte definitiva enquanto o caixão existe; o efeito de retorno fica bloqueado até o ruling TG/Dono.
+
+## Estado da implementação nesta branch
+
+HEAD funcional em desenvolvimento: geração do vínculo progenitor/caixão e gate de morte estão implementados em código, ainda sujeitos à CI/homologação.
+
+- Novo domínio `servidor/src/lib/vampiros.ts`: lê metadata reservada estrita, identifica espécie pela ficha/ruleset canônicos, exige destruição explícita para converter HP 0 em morte definitiva e centraliza a criação da epoch/notícia/auditoria/ocorrência.
+- `POST /api/characters/:id/patrimonio/vampiro/caixao` (via router de patrimônio): Mestre vincula um item existente do próprio inventário; raiz recebe geração 1, descendente recebe geração do progenitor + 1. Vínculo rejeita personagem não Vampiro, item compartilhado/reutilizado/equipado, progenitor morto ou linhagem órfã/cíclica.
+- `PATCH`, transferência e equipagem bloqueiam o item-caixão; `DELETE` exige Mestre e grava a destruição no personagem na mesma transação antes de excluir o item. Se HP já for 0, a mesma transação gera a morte definitiva; se HP ainda for maior que 0, a destruição persiste e a morte só será criada quando HP chegar a 0.
+- Escritores de HP em `routes/personagens.ts` e `lib/combate-vida.ts` usam o gate canônico. A cascata percorre apenas relações progenitor→descendente persistidas, cria epochs/ocorrências canônicas para descendentes vivos e não altera HP nem divulga a causa sobrenatural na notícia pública.
+- Restore externo remove as chaves reservadas do pacote recebido e rederiva apenas o que pode ser provado; restore interno conserva o estado server-managed. A projeção pública de NPC remove `__vampiro`; GET de inventário omite o marcador do caixão.
+
+### Pendências antes de Ready
+
+- Homologar os dois caminhos (HP→caixão e caixão→HP), exclusão atômica, retry, restore interno/externo, campanha cruzada, pai/filho, cadeia de linhagem, NPC e regressões gerais.
+- Confirmar o comportamento de cascata quando um descendente já está morto/revertido e provar que ancestrais/irmãos não são afetados.
+- Cain único por campanha, HP >500, +2 e sigilo completo permanecem no escopo da #566; não duplicar a implementação aqui nem anunciar esse requisito como entregue.
+- O retorno na noite seguinte continua bloqueado por ausência de ruling TG/Dono para HP ao retornar e definição temporal da próxima noite.
+- Não há regra numérica por geração; não introduzir bônus por geração sem adjudicação.
 
 ## Escopo desta PR
 1. Auditar como espécie, criador/progenitor, geração e propriedade de objetos já são representados.
