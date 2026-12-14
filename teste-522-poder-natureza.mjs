@@ -884,7 +884,28 @@ try {
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "mestre";
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder").visibilidade = "todos";
   estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "defeito").visibilidade = "todos";
+  estruturaDiagnosticos.secoes[0].campos.push({
+    ...structuredClone(estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder")),
+    id: "poderSecreto",
+    label: "Poder reservado",
+    visibilidade: "mestre",
+    editavelPor: "mestre",
+  });
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
+
+  // Cria uma exclusividade cruzada entre um Poder público e outro oculto.
+  // O endpoint alternativo de validação deve suprimir a mensagem agregada
+  // para o titular, pois ela revela a seleção no campo reservado.
+  const definicaoTeste = JSON.parse(dbRead(
+    "select definition from rule_definitions where rule_set_id=? and kind='poder' and key='teste'",
+    cfgId,
+  ).definition);
+  definicaoTeste.exclusivos = ["escala"];
+  dbRun(
+    "update rule_definitions set definition=? where rule_set_id=? and kind='poder' and key='teste'",
+    JSON.stringify(definicaoTeste),
+    cfgId,
+  );
 
   // Ficha pertencente ao titular (jogador) com dados legados incompatíveis:
   const charIncompativel = await criar("Legado Incompativel", { nat: "Humano" });
@@ -897,9 +918,27 @@ try {
   dbRun("update characters set is_npc=1, status='aprovada', data=? where id=?", JSON.stringify({
     nat: "Vampiro",
     poder: [{ key: "teste", nivel: 1 }],
+    poderSecreto: [{ key: "escala", nivel: 1 }],
     defeito: [{ key: "sede", nivel: 1 }],
     __npcVisivel: { visivel: true },
   }), idIncompativel);
+
+  // A rota /regras/validacao/:id é outro caminho de leitura. Ela também
+  // precisa filtrar erros que misturam campos públicos e ocultos.
+  const validacaoMestre = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie: cookieMestre });
+  const validacaoTitular = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie });
+  assert.equal(validacaoMestre.status, 200, JSON.stringify(validacaoMestre.json));
+  assert.equal(validacaoTitular.status, 200, JSON.stringify(validacaoTitular.json));
+  const conflitosValidacaoMestre = validacaoMestre.json.erros ?? [];
+  const conflitosValidacaoTitular = validacaoTitular.json.erros ?? [];
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("escala")),
+    "Mestre deve receber a exclusividade agregada que envolve Poder reservado");
+  assert.equal(conflitosValidacaoTitular.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("escala")), false,
+    "Titular não deve receber mensagem agregada que revela Poder reservado");
+  assert.equal(validacaoTitular.json.ok, conflitosValidacaoTitular.length === 0,
+    "validacao.ok do titular precisa refletir somente os erros que ele pode ver");
+  assert.equal(validacaoTitular.json.totalErros, conflitosValidacaoTitular.length,
+    "totalErros deve refletir o mesmo recorte de privacidade da rota");
 
   // Cenário 1: Natureza com visibilidade "mestre" (Oculta do Titular e de Terceiro)
   // 1. Perfil Mestre (cookieMestre)
