@@ -948,6 +948,26 @@ try {
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
   assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
 
+  // Mestre com visibilidade "dono": recebe valor, diagnóstico e validacao.ok=false
+  const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
+  assert.equal(getMestreVisivel.status, 200, JSON.stringify(getMestreVisivel.json));
+  assert.equal(getMestreVisivel.json.ficha.campos.nat, "Vampiro", "Mestre deve receber a natureza com visibilidade dono");
+  assert.equal(getMestreVisivel.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false com natureza visível");
+  const errosMestreVisivel = getMestreVisivel.json.ficha.validacao?.erros ?? [];
+  assert.ok(errosMestreVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Mestre com natureza visível deve receber poder_natureza_incompativel");
+
+  // Terceiro com visibilidade "dono": não recebe valor nem diagnóstico de natureza,
+  // mas vê Poder e Defeito (visibilidade todos) e tem validacao.ok=true.
+  const getTerceiroVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(getTerceiroVisivel.status, 200, JSON.stringify(getTerceiroVisivel.json));
+  assert.equal(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza com visibilidade dono");
+  assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
+  assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
+  assert.equal(getTerceiroVisivel.json.ficha.validacao?.ok, true, "Terceiro deve ter validacao.ok=true com natureza visível a titulares");
+  const errosTerceiroVisivel = getTerceiroVisivel.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
+  assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
+
   // Restaura estrutura original
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
