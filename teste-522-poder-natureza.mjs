@@ -27,6 +27,9 @@ try {
   });
   await esperarSaudavel(base, servidor);
   const { campId, cookieMestre, jogadores } = await criarCenario(base, banco, {
+    // O teste cria seu próprio template completo (nat/cap/Poder/Defeito).
+    // Não incluir a ficha mínima automática do helper na validação de Sangue.
+    ficha: false,
     jogadores: { jogador: "poder_teste", terceiro: "terceiro_teste" },
     config: {
       personagens: { limiteAtivosPorConta: null },
