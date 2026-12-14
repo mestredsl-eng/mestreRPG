@@ -913,7 +913,6 @@ try {
 
   // 2. Perfil Titular (cookie do dono) com visibilidade "mestre" na natureza
   const getTitularOculto = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
-  console.log("TITULAR OCULTO VALIDACAO:", JSON.stringify(getTitularOculto.json.ficha.validacao));
   assert.equal(getTitularOculto.status, 200, JSON.stringify(getTitularOculto.json));
   assert.equal(Object.hasOwn(getTitularOculto.json.ficha.campos, "nat"), false, "Titular não deve receber o valor da natureza com visibilidade mestre");
   assert.equal(getTitularOculto.json.ficha.validacao?.ok, true, "Titular deve ter validacao.ok=true pois diagnósticos de natureza oculta não vazam");
@@ -936,12 +935,6 @@ try {
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
 
   const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
-  console.log("GET TITULAR VISIVEL:", JSON.stringify(getTitularVisivel.json, null, 2));
-  // Debug: check if templateVersionId is set in database
-  const charDebug = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
-  console.log("DEBUG MASTER:", JSON.stringify(charDebug.json, null, 2));
-  const dbChar = dbRead("select template_version_id from characters where id=?", idIncompativel);
-  console.log("DB template_version_id:", dbChar);
   assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
   assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono'");
   assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
