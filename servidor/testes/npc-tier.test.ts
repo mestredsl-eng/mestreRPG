@@ -38,7 +38,7 @@ describe("N-TIER-1 — classificação de ameaça de NPC", () => {
     assert.equal(depois.natureza, "Humano");
     assert.equal(depois.__hp, 12);
     assert.deepEqual(depois.inventario, ["lanterna"]);
-    assert.equal(antes.__npcTier, undefined);
+    assert.equal((antes as Record<string, unknown>).__npcTier, undefined);
   });
 
   it("a projeção remove o marcador reservado, mantendo o tier semântico separado", () => {
