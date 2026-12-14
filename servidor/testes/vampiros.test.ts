@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   CHAVE_VAMPIRO,
   avaliarMorteComRegraDoCaixaoNaTx,
+  idsDescendentesLinhagemVampirica,
   lerEstadoVampiro,
   lerMarcadorCaixaoVampirico,
   type EstadoVampiro,
@@ -55,6 +56,27 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     );
     assert.equal(lerMarcadorCaixaoVampirico({ __caixaoVampirico: { ownerCharacterId: "vampiro-1" } }), null);
     assert.equal(lerMarcadorCaixaoVampirico({}), null);
+  });
+
+
+  it("cascata percorre somente descendentes persistidos e em ordem estável", () => {
+    const estado = (progenitorCharacterId: string | null, geracao: number, caixaoInventoryEntryId: string) => ({
+      progenitorCharacterId, geracao, caixaoInventoryEntryId,
+      caixaoDestruidoEm: null, caixaoDestruidoPor: null,
+    });
+    const personagens = [
+      { id: "raiz", data: { [CHAVE_VAMPIRO]: raiz() } },
+      { id: "filho-b", data: { [CHAVE_VAMPIRO]: estado("raiz", 2, "caixao-b") } },
+      { id: "neto-a", data: { [CHAVE_VAMPIRO]: estado("filho-a", 3, "caixao-neto") } },
+      { id: "filho-a", data: { [CHAVE_VAMPIRO]: estado("raiz", 2, "caixao-a") } },
+      { id: "irmao", data: { [CHAVE_VAMPIRO]: estado("outro-progenitor", 2, "caixao-irmao") } },
+      { id: "orfao", data: { [CHAVE_VAMPIRO]: estado("progenitor-ausente", 2, "caixao-orfao") } },
+      { id: "metadata-invalida", data: { [CHAVE_VAMPIRO]: { ...raiz(), geracao: 8 } } },
+    ];
+    assert.deepEqual(
+      idsDescendentesLinhagemVampirica("raiz", personagens),
+      ["filho-a", "filho-b", "neto-a"],
+    );
   });
 
   it("HP zero com caixão intacto não cria epoch de morte", () => {
