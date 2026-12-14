@@ -14,6 +14,7 @@ import { categoriaEspecieMorte, registrarOcorrenciaMorteNaTx } from "./mortes.js
 import { avaliarMorte, morteVigente, noticiaMorteTexto, type ResultadoMorte } from "./morte.js";
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
+import { lerHp } from "./vida.js";
 
 export const CHAVE_VAMPIRO = "__vampiro";
 export const CHAVE_CAIXAO_VAMPIRICO = "__caixaoVampirico";
@@ -187,9 +188,7 @@ export function registrarMorteAposDestruicaoCaixaoNaTx(
   em: string,
 ): { dados: Record<string, unknown>; morteNova: { em: string; causa?: string | null } | null } {
   const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, personagem, dadosComCaixaoDestruido, {
-    hpAtual: typeof (dadosComCaixaoDestruido.__hp as Record<string, unknown> | undefined)?.atual === "number"
-      ? (dadosComCaixaoDestruido.__hp as Record<string, unknown>).atual as number
-      : null,
+    hpAtual: lerHp(dadosComCaixaoDestruido)?.atual ?? null,
     em,
     causa: "Destruição do caixão pessoal",
   });
