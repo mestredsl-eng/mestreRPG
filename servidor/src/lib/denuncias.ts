@@ -38,7 +38,8 @@ const DENUNCIA_CONHECIMENTOS_MAX_NODES = 256;
 
 /** JSON seguro, limitado e canônico para os conhecimentos declarados. */
 function normalizarConhecimentos(valor: unknown): unknown {
-  if (valor !== null && !Array.isArray(valor) && typeof valor !== "object") {
+  const raiz = valor ?? null;
+  if (raiz !== null && !Array.isArray(raiz) && typeof raiz !== "object") {
     throw new DenunciaErro("conhecimentos_invalidos", 400);
   }
   let nodes = 0;
@@ -76,7 +77,7 @@ function normalizarConhecimentos(valor: unknown): unknown {
     }
     throw new DenunciaErro("conhecimentos_invalidos", 400);
   };
-  const normalizado = visitar(valor ?? null, 0);
+  const normalizado = visitar(raiz, 0);
   const serializado = JSON.stringify(normalizado) ?? "null";
   if (Buffer.byteLength(serializado, "utf8") > DENUNCIA_CONHECIMENTOS_MAX_BYTES) {
     throw new DenunciaErro("conhecimentos_invalidos", 400);
