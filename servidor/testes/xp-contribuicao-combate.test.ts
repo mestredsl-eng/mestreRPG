@@ -93,6 +93,14 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.motivoIncompleto, "resolucoes_no_limite_retencao");
   });
 
+  it("marca requestId sem hash de payload como evidência incompleta", () => {
+    const { hash: _hash, ...semHash } = ataque();
+    const resumo = resumirContribuicaoCombate(participantes, [semHash]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_hash");
+    assert.equal(resumo.resolucoesSemHash, 1);
+  });
+
   it("marca requestId repetido com hash divergente como evidência incompleta", () => {
     const resumo = resumirContribuicaoCombate(participantes, [
       ataque({ hash: "hash-original" }),
