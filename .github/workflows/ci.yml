@@ -227,6 +227,8 @@ jobs:
         run: |
           npm run test:editor-cartografico --workspace servidor
           npm run test:editor-cartografico-http --workspace servidor
+      - name: Testes unitários de contribuição XP por combate (N-XP-1)
+        run: npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4
