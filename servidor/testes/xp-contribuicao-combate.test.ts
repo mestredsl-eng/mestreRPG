@@ -9,6 +9,7 @@ const participantes = [
 
 const ataque = (overrides: Record<string, unknown> = {}) => ({
   requestId: "atk-1",
+  hash: "hash-atk-1",
   em: "2026-12-14T12:00:00.000Z",
   rodada: 1,
   atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
