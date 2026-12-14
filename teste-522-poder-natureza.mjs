@@ -194,6 +194,23 @@ try {
   ).data);
   assert.equal(dadosNaturezaNulaCriacao.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
   assert.equal(dadosNaturezaNulaCriacao.poder, null);
+  verificarTransformacaoLobisomem(await editar(fichaNaturezaNula.json.personagem.id, { nat: "Lobisomem" }));
+
+  // Ficha legada sem o campo persistido, mas com padrão oficial Lobisomem
+  // no template: editar outro campo preserva a espécie efetiva anterior.
+  const estruturaPadraoLobisomem = structuredClone(estrutura);
+  estruturaPadraoLobisomem.secoes[0].campos.find((campo) => campo.id === "nat").padrao = "Lobisomem";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaPadraoLobisomem), versionId);
+  const lobisomemLegado = await criar("Lobisomem legado com natureza padrão", {
+    nat: "Lobisomem", poder: [], defeito: [],
+  });
+  assert.equal(lobisomemLegado.status, 201, JSON.stringify(lobisomemLegado.json));
+  const lobisomemLegadoId = lobisomemLegado.json.personagem.id;
+  const dadosLobisomemLegado = JSON.parse(dbRead("select data from characters where id=?", lobisomemLegadoId).data);
+  delete dadosLobisomemLegado.nat;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosLobisomemLegado), lobisomemLegadoId);
+  const edicaoLegadaWolf = await editar(lobisomemLegadoId, { cap: 1 });
+  assert.equal(edicaoLegadaWolf.status, 200, "padrão Lobisomem legítimo de ficha legada não deve ser tratado como transformação");
 
   // Restaura o template sem padrões para os cenários subsequentes.
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
