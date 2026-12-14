@@ -272,7 +272,7 @@ export function processarCascataLinhagemVampiricaNaTx(
 
   const personagens = tx.select().from(characters)
     .where(eq(characters.campaignId, progenitor.campaignId)).all();
-  const porId = new Map(personagens.map(personagem => [personagem.id, personagem]));
+  const porId = new Map(personagens.map(personagem => [personagem.id, personagem] as const));
   const encerrados: string[] = [];
   for (const filhoId of idsDescendentesLinhagemVampirica(progenitorCharacterId, personagens)) {
       const filho = porId.get(filhoId);
