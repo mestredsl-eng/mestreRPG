@@ -1023,8 +1023,9 @@ try {
   assert.equal(terceiroAposTrocaSegura.json.ficha.campos.nat, null,
     "a chave antiga pode voltar a ser projetada somente depois que valores e padrão sensíveis foram removidos");
 
-  // Restaura estrutura original
+  // Restaura estrutura e configuração originais do cenário isolado.
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
 
   console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência, padrões e geração de NPC verificados.");
 } finally {
