@@ -22,6 +22,7 @@ import {
 import { campoVisivelPara, estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha, type Visibilidade } from "../lib/ficha.js";
 import { resumoHp, resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE } from "../lib/vida.js";
 import { bonusPontos } from "../lib/pontos.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { SEED_BIBLIOTECA } from "../lib/seed-regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
@@ -641,35 +642,48 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
   }
   const regras = await carregarRegras(campaignId);
   const dados = (p.data ?? {}) as Record<string, unknown>;
+  const overrides = (p.overrides ?? {}) as Record<string, {
+    visibilidade?: Visibilidade;
+    destinatarios?: string[];
+  }>;
+  const visiveis = new Set(todosCampos(parse.data)
+    .filter((campo) => campoVisivelPara(
+      campo,
+      overrides[campo.id],
+      ehMestre,
+      !ehMestre,
+      req.usuario!.id,
+      req.membership!.id,
+    ))
+    .map((campo) => campo.id));
+  const idNatureza = regras.config.sangue?.campoNaturezaId;
+  const naturezaVisivel = ehMestre || (!!idNatureza && visiveis.has(idNatureza));
+  const errosNatureza = naturezaVisivel ? [
+    ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+      campoId: campo.id,
+      codigo: "poder_natureza_incompativel",
+      mensagem: "Poder incompatível com a natureza da ficha ou sem catálogo oficial habilitado",
+    })),
+    ...defeitosIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+      campoId: campo.id,
+      codigo: "defeito_natureza_catalogo_pendente",
+      mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
+    })),
+  ] : [];
   const resultado = validarRegras(parse.data, dados, regras, {
     bonusPontos: bonusPontos(dados),
   });
+  const errosCompletos = [...resultado.erros, ...errosNatureza];
   const erros = ehMestre
-    ? resultado.erros
-    : (() => {
-        const overrides = (p.overrides ?? {}) as Record<string, {
-          visibilidade?: Visibilidade;
-          destinatarios?: string[];
-        }>;
-        const visiveis = new Set(todosCampos(parse.data)
-          .filter((campo) => campoVisivelPara(
-            campo,
-            overrides[campo.id],
-            false,
-            true,
-            req.usuario!.id,
-            req.membership!.id,
-          ))
-          .map((campo) => campo.id));
-        return resultado.erros.filter((erro) => {
-          const camposRelacionados = erro.campoIds ?? (erro.campoId ? [erro.campoId] : null);
-          // Erros agregados só podem ser exibidos quando TODOS os campos
-          // que contribuíram para a mensagem são visíveis ao titular.
-          return camposRelacionados
-            ? camposRelacionados.every((campoId) => visiveis.has(campoId))
-            : true;
-        });
-      })();
+    ? errosCompletos
+    : errosCompletos.filter((erro) => {
+        const camposRelacionados = erro.campoIds ?? (erro.campoId ? [erro.campoId] : null);
+        // Erros agregados só podem ser exibidos quando TODOS os campos
+        // que contribuíram para a mensagem são visíveis ao titular.
+        return camposRelacionados
+          ? camposRelacionados.every((campoId) => visiveis.has(campoId))
+          : true;
+      });
   res.json({
     ok: erros.length === 0,
     erros,
