@@ -48,11 +48,11 @@ export function lerEstadoVampiro(dados: Record<string, unknown>): EstadoVampiro 
   const geracao = bruto.geracao;
   const caixaoInventoryEntryId = texto(bruto.caixaoInventoryEntryId);
   const progenitorCharacterId = bruto.progenitorCharacterId === null
-    ? null : texto(bruto.progenitorCharacterId);
+    ? null : (texto(bruto.progenitorCharacterId) ?? undefined);
   const caixaoDestruidoEm = bruto.caixaoDestruidoEm === null
     ? null : (isoValida(bruto.caixaoDestruidoEm) ? bruto.caixaoDestruidoEm : undefined);
   const caixaoDestruidoPor = bruto.caixaoDestruidoPor === null
-    ? null : texto(bruto.caixaoDestruidoPor);
+    ? null : (texto(bruto.caixaoDestruidoPor) ?? undefined);
   if (typeof geracao !== "number" || !Number.isSafeInteger(geracao) || geracao < 1
     || !caixaoInventoryEntryId
     || progenitorCharacterId === undefined
