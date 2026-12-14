@@ -613,8 +613,9 @@ regrasRouter.post("/seed", requirePapel("mestre"), async (req, res) => {
 
 /**
  * GET /api/campaigns/:campaignId/regras/validacao/:characterId
- * Roda o validador completo (spec §9). Dono vê erros das próprias fichas;
- * mestre vê tudo. Não aprova automaticamente — aprovação é decisão do mestre,
+ * Roda o validador completo (spec §9 + gates de natureza). Dono vê apenas
+ * erros cujos campos relacionados são visíveis na própria ficha; mestre vê tudo.
+ * Não aprova automaticamente — aprovação é decisão do mestre,
  * salvo config.aprovacaoAutomatica (ver personagens.ts).
  */
 regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), async (req, res) => {
