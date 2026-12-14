@@ -512,7 +512,7 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       .where(eq(ruleSets.id, regras.ruleSetId!))
       .run();
     return false;
-  })();
+  });
   if (conflitoPrivacidade) {
     res.status(409).json({
       codigo: "campo_natureza_anterior_em_uso",
