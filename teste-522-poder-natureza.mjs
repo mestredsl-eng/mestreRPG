@@ -963,6 +963,34 @@ try {
   assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
   assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
 
+  // Trocar o campo configurado não pode revelar valores antigos ainda
+  // persistidos na chave anterior, mesmo que a nova chave seja válida.
+  const estruturaComNaturezaAlternativa = structuredClone(estruturaDiagnosticos);
+  estruturaComNaturezaAlternativa.secoes[0].campos.push({
+    ...estruturaComNaturezaAlternativa.secoes[0].campos.find((campo) => campo.id === "nat"),
+    id: "natNova",
+    label: "Natureza alternativa",
+    visibilidade: "todos",
+  });
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComNaturezaAlternativa), versionId);
+  const trocaCampoNatureza = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaCampoNatureza.status, 409, JSON.stringify(trocaCampoNatureza.json));
+  assert.equal(trocaCampoNatureza.json.codigo, "campo_natureza_anterior_em_uso");
+  const configDepoisTroca = JSON.parse(dbRead(
+    "select config from rule_sets where id=?", cfgId,
+  ).config);
+  assert.equal(configDepoisTroca.sangue.campoNaturezaId, "nat",
+    "a configuração antiga deve permanecer ativa enquanto houver valores no campo anterior");
+  const terceiroAposTentativaTroca = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(terceiroAposTentativaTroca.status, 200, JSON.stringify(terceiroAposTentativaTroca.json));
+  assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "nat"), false,
+    "a tentativa rejeitada não pode reexpor a natureza histórica a terceiros");
+  assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "natNova"), true,
+    "a chave alternativa é um campo independente e continua respeitando sua visibilidade própria");
+
   // Restaura estrutura original
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 
