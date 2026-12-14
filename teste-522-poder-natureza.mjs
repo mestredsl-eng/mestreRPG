@@ -937,7 +937,7 @@ try {
 
   const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
   assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
-  assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono'");
+  assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono_mestre'");
   assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
   assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
