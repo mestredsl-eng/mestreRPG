@@ -1359,6 +1359,7 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
           morteEm: m.morteNova.em,
           causa: m.morteNova.causa ?? null,
         });
+        processarCascataLinhagemVampiricaNaTx(tx, p.id, m.morteNova.em);
       }
     }
     tx.update(characters)
