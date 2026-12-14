@@ -1,26 +1,59 @@
-# Contrato de execução — feat(especies): sigilo sobrenatural, Máscara e conhecimento legítimo
+# Contrato de execução — sigilo sobrenatural, conhecimento legítimo e Máscara
 
-Este contrato abre a frente de trabalho da v1.1.4. **Ainda não é implementação funcional.** O agente deve auditar o código atual em `main`, reutilizar o domínio existente, acrescentar implementação e testes nesta branch e atualizar as evidências antes de retirar Draft.
+**Estado da auditoria em 14/12/2026 — PR #558.** Este documento separa a entrega comprovada nesta PR das capacidades que continuam pendentes. A ocultação de um campo de ficha não equivale a um sistema completo de conhecimento individual.
 
-Target release: v1.1.4
-Refs #522, #286
+Target release: v1.1.4  
+Refs: #522, #286
 
-## Objetivo
-Consolidar regras de conhecimento e comportamento de Vampiros e Lobisomens sem onisciência e sem revelar a espécie por consultas ou projeções indevidas.
+## Entrega comprovada nesta PR
 
-## Reuso obrigatório
-Projeções de NPC/mapa (#543/#549), visibilidade de ficha/NPC, timeline/memória, Internet diegética, eventos existentes e regras de espécie já persistidas.
+1. O campo configurado em `config.sangue.campoNaturezaId` é removido das projeções para terceiros, inclusive quando o campo Poder/Defeito está configurado como público.
+2. Mestre recebe os diagnósticos de incompatibilidade de Poder/Defeito por natureza.
+3. O titular só recebe esses diagnósticos quando também tem permissão de leitura do campo de natureza. O valor da natureza continua respeitando a visibilidade efetiva do campo.
+4. Terceiros não recebem códigos nem mensagens de diagnóstico que revelem a natureza, mesmo quando os campos de Poder e Defeito têm visibilidade `todos`.
+5. Diagnósticos agregados são recalculados sobre o recorte de campos visíveis quando necessário; IDs de campos privados não são expostos.
+6. A validação do vínculo configurado de natureza também considera templates de NPC e só valida estruturas publicadas da campanha que realmente contenham o campo configurado.
 
-## Escopo desta PR
-1. Definir e persistir evidência de que um personagem/NPC descobriu legitimamente a espécie sobrenatural de outro.
-2. Garantir que natureza sobrenatural não apareça em listas, notícias, diretório, mapa ou memória de observador sem conhecimento autorizado.
-3. Para Vampiros, registrar violação pública da Máscara e permitir comunicação a quem tomou conhecimento; a consequência depende de deliberação coletiva, nunca caça/eliminações automáticas.
-4. Para Lobisomens, preservar sigilo da própria natureza; hostilidade/caça a Vampiros somente quando a espécie for legitimamente identificada.
-5. Não atacar humanos sem motivo forte, autodefesa ou defesa de terceiros; não permitir transformação de outras espécies em Lobisomem nem reprodução fora da regra aprovada.
-6. Reutilizar as regras já integradas de armadura natural 1D20, regeneração 1D4/h e +1 em testes; esta PR não duplica seus cálculos.
+Os testes de GET na branch cobrem Mestre, titular e terceiro, incluindo natureza oculta ao titular, natureza visível ao titular e coerência de `validacao.ok`. A homologação registrada em 14/12 e os workflows verdes referem-se ao SHA então revisado; qualquer commit posterior exige nova conferência de CI.
 
-## Aceite
-Testes com dois observadores em conhecimentos diferentes; nenhum vazamento em endpoint/evento; publicação pública não gera onisciência global; violação da Máscara notifica os conhecedores elegíveis e não executa sentença automática; comportamento de Lobisomem respeita identificação e justificativa.
+## Auditoria de reuso no código existente
+
+### Memória individual de NPC
+
+A tabela `npc_memoria` e o serviço `registrarMemoriaNpc()` já guardam, por personagem observador NPC, a fonte do fato, o canal (`presenciou`, `participou`, `informado` ou `investigou`), a confiança e o instante de aquisição. A gravação atual exige fonte pública e a documentação do módulo delimita a memória a NPCs. O fluxo de pautas registra a memória `investigou` do NPC autor após a apuração/publicação.
+
+### Timeline da campanha
+
+`campaign_timeline` é uma projeção compartilhada da campanha, com classificação global `publica`, `restrita` ou `privada`. Ela aponta para fontes verdadeiras e não representa, por si só, quais personagens observaram ou descobriram cada fato.
+
+### Evidência da fonte
+
+`civil_registry_events.memoria_evidencia` é metadado declarado pelo emissor para derivação segura de memória NPC. Não identifica uma lista de observadores nem comprova que um personagem específico descobriu a espécie de outro.
+
+### Internet diegética
+
+Os serviços `internet-npc.ts` e `npc-pautas.ts` já fornecem autoria diegética, fonte tipada e memória de investigação para o NPC que apurou uma notícia. Esse fluxo não equivale a leitura/ciência individual de todos os personagens nem a um mecanismo de notificação seletiva por conhecimento sobrenatural.
+
+**Conclusão da auditoria:** há componentes reutilizáveis para memória individual de NPC, timeline e proveniência de eventos, mas não foi localizado, no contrato e nos módulos auditados, um domínio completo e comum de conhecimento de espécie por observador que cubra personagens jogadores e NPCs, projeções e notificações. A timeline global e a memória NPC existente não devem ser tratadas como se já fornecessem essa garantia. Esta PR não cria uma segunda estrutura nem simula conhecimento que ainda não foi registrado.
+
+## Lacunas que permanecem fora da entrega #558
+
+1. Persistir descoberta legítima da espécie por observador individual (jogador ou NPC), com alvo, evidência/fonte, canal, instante e confiança adequados.
+2. Condicionar ficha/detalhe, diretório, mapa, timeline, memória, notícias/Internet e eventos/socket ao conhecimento do observador, sem inferência por canais laterais.
+3. Registrar violação pública da Máscara e notificar somente os observadores elegíveis que efetivamente tomaram conhecimento.
+4. Não executar caça, sentença ou eliminação automática: qualquer consequência depende de deliberação definida e autorizada pelo Mestre.
+5. Condicionar identificação e comportamento de Lobisomens ao conhecimento legítimo. Regras de hostilidade, transformação, reprodução e defesa de humanos precisam seguir decisões canônicas já aprovadas; não inventar custos ou consequências.
+
+Essas lacunas exigem uma frente própria, com auditoria dos emissores de eventos e projeções antes de alterar schema ou criar novos fluxos.
+
+## Critérios de aceite desta PR
+
+- A natureza não aparece para terceiros em ficha/detalhe por campo, diagnóstico ou mensagem agregada.
+- Mestre e titular recebem os diagnósticos apenas nos limites de autorização definidos acima.
+- Os gates de Poder/Defeito da #556 permanecem ativos; esta PR não relaxa o fail-closed para naturezas sem catálogo oficial.
+- A validação de vínculo da natureza em NPC não produz falso positivo para templates sem o campo configurado.
+- Testes e CI são conferidos no mesmo SHA publicado.
 
 ## Governança
-PAI implementa; FILHO homologa independentemente; INTER audita efeitos colaterais, segurança e escopo; TG adjudica lacuna real de regra; GerExec controla CI, upgrade e integração. Merge somente após os gates obrigatórios no mesmo SHA.
+
+Manter a PR em Draft até a revisão independente do SHA atualizada. Não fazer merge por causa de CI verde isolado. As lacunas da seção anterior não podem ser descritas como implementadas por esta PR.
