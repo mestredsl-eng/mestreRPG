@@ -1,0 +1,202 @@
+/**
+ * Sumarização determinística de contribuição observável em encontros C1/C2.
+ * Não calcula valores de XP nem infere intenção/ mérito; produz somente
+ * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
+ */
+export interface ParticipanteEncontro {
+  atorId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  refId: string;
+}
+
+export interface MetricaContribuicao {
+  characterId: string;
+  nome: string;
+  atorIds: string[];
+  tipos: Array<"jogador" | "npc">;
+  ataquesRegistrados: number;
+  ataquesBemSucedidos: number;
+  etapasD10: number;
+  etapasD10Passaram: number;
+  danoAplicado: number;
+  danoRecebido: number;
+  defesasTentadas: number;
+  esquivasBemSucedidas: number;
+  rodadas: number[];
+  primeiraAcaoEm: string | null;
+  ultimaAcaoEm: string | null;
+}
+
+export interface ResultadoContribuicaoCombate {
+  completa: boolean;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "nenhuma_resolucao" | null;
+  resolucoesLidas: number;
+  resolucoesContadas: number;
+  duplicatasIgnoradas: number;
+  participantes: MetricaContribuicao[];
+}
+
+type Objeto = Record<string, unknown>;
+const objeto = (v: unknown): Objeto | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? v as Objeto : null;
+const texto = (v: unknown): string | null => typeof v === "string" && v.length ? v : null;
+const inteiroNaoNegativo = (v: unknown): number =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+
+function chaveResolucao(r: Objeto): string {
+  const requestId = texto(r.requestId);
+  if (requestId) return "request:" + requestId;
+  const atacante = objeto(r.atacante);
+  const alvo = objeto(r.alvo);
+  const arma = objeto(r.arma);
+  return [
+    "legacy",
+    texto(r.em) ?? "",
+    String(inteiroNaoNegativo(r.rodada)),
+    texto(atacante?.characterId) ?? "",
+    texto(alvo?.characterId) ?? "",
+    texto(arma?.entryId) ?? "",
+    texto(arma?.tipo) ?? "",
+  ].join(":");
+}
+
+function adicionarMapa(
+  mapa: Map<string, MetricaContribuicao>,
+  characterId: string,
+  participante: ParticipanteEncontro | undefined,
+  fallbackNome: string,
+): MetricaContribuicao {
+  const atual = mapa.get(characterId);
+  if (atual) {
+    if (participante && !atual.atorIds.includes(participante.atorId)) atual.atorIds.push(participante.atorId);
+    if (participante && !atual.tipos.includes(participante.tipo)) atual.tipos.push(participante.tipo);
+    return atual;
+  }
+  const nova: MetricaContribuicao = {
+    characterId,
+    nome: participante?.nome ?? fallbackNome,
+    atorIds: participante ? [participante.atorId] : [],
+    tipos: participante ? [participante.tipo] : [],
+    ataquesRegistrados: 0,
+    ataquesBemSucedidos: 0,
+    etapasD10: 0,
+    etapasD10Passaram: 0,
+    danoAplicado: 0,
+    danoRecebido: 0,
+    defesasTentadas: 0,
+    esquivasBemSucedidas: 0,
+    rodadas: [],
+    primeiraAcaoEm: null,
+    ultimaAcaoEm: null,
+  };
+  mapa.set(characterId, nova);
+  return nova;
+}
+
+/** Extrai somente dano realmente gravado no HP, não dano bruto.
+ *  Morte/último golpe não gera qualquer peso ou bônus nesta métrica. */
+export function resumirContribuicaoCombate(
+  participantesEntrada: unknown,
+  resolucoesEntrada: unknown,
+): ResultadoContribuicaoCombate {
+  const participantes = Array.isArray(participantesEntrada)
+    ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
+    : [];
+  const porAtor = new Map<string, ParticipanteEncontro>();
+  for (const p of participantes) {
+    const atorId = texto(p.atorId);
+    const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
+    if (!atorId || !tipo) continue;
+    porAtor.set(atorId, {
+      atorId,
+      nome: texto(p.nome) ?? atorId,
+      tipo,
+      refId: texto(p.refId) ?? "",
+    });
+  }
+
+  const resolucoes = Array.isArray(resolucoesEntrada)
+    ? resolucoesEntrada.map(objeto).filter((x): x is Objeto => !!x)
+    : [];
+  const contadas = new Set<string>();
+  const metricas = new Map<string, MetricaContribuicao>();
+  let duplicatasIgnoradas = 0;
+  let resolucoesContadas = 0;
+
+  for (const resolucao of resolucoes) {
+    const chave = chaveResolucao(resolucao);
+    if (contadas.has(chave)) { duplicatasIgnoradas++; continue; }
+    contadas.add(chave);
+    const atacante = objeto(resolucao.atacante);
+    const alvo = objeto(resolucao.alvo);
+    const atacanteId = texto(atacante?.characterId);
+    const alvoId = texto(alvo?.characterId);
+    if (!atacanteId || !alvoId) continue;
+    resolucoesContadas++;
+
+    const atorAtacante = texto(atacante?.atorId);
+    const atorAlvo = texto(alvo?.atorId);
+    const atacanteMeta = atorAtacante ? porAtor.get(atorAtacante) : undefined;
+    const alvoMeta = atorAlvo ? porAtor.get(atorAlvo) : undefined;
+    const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
+    const nomeAlvo = texto(alvo?.nome) ?? alvoId;
+    const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
+    const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
+
+    metricaAtacante.ataquesRegistrados++;
+    const resultado = objeto(resolucao.resultado);
+    if (resultado?.sucesso === true) metricaAtacante.ataquesBemSucedidos++;
+    const testes = Array.isArray(resultado?.testes) ? resultado.testes.map(objeto).filter((x): x is Objeto => !!x) : [];
+    metricaAtacante.etapasD10 += testes.length;
+    metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
+
+    const danoHp = objeto(resolucao.danoHp);
+    const hpAntes = danoHp?.antes;
+    const hpDepois = danoHp?.depois;
+    if (typeof hpAntes === "number" && Number.isFinite(hpAntes)
+      && typeof hpDepois === "number" && Number.isFinite(hpDepois)) {
+      const efetivo = Math.max(0, Math.floor(hpAntes - hpDepois));
+      metricaAtacante.danoAplicado += efetivo;
+      metricaAlvo.danoRecebido += efetivo;
+    }
+
+    const defesa = objeto(resultado?.defesa);
+    if (objeto(defesa?.teste)) {
+      metricaAlvo.defesasTentadas++;
+      if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
+    }
+
+    const rodada = inteiroNaoNegativo(resolucao.rodada);
+    if (!metricaAtacante.rodadas.includes(rodada)) metricaAtacante.rodadas.push(rodada);
+    const em = texto(resolucao.em);
+    if (em) {
+      if (!metricaAtacante.primeiraAcaoEm || em < metricaAtacante.primeiraAcaoEm) metricaAtacante.primeiraAcaoEm = em;
+      if (!metricaAtacante.ultimaAcaoEm || em > metricaAtacante.ultimaAcaoEm) metricaAtacante.ultimaAcaoEm = em;
+    }
+    if (defesa?.teste) {
+      if (!metricaAlvo.rodadas.includes(rodada)) metricaAlvo.rodadas.push(rodada);
+      if (em) {
+        if (!metricaAlvo.primeiraAcaoEm || em < metricaAlvo.primeiraAcaoEm) metricaAlvo.primeiraAcaoEm = em;
+        if (!metricaAlvo.ultimaAcaoEm || em > metricaAlvo.ultimaAcaoEm) metricaAlvo.ultimaAcaoEm = em;
+      }
+    }
+  }
+
+  const motivoIncompleto = resolucoes.length >= 500
+    ? "resolucoes_no_limite_retencao" as const
+    : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+  return {
+    completa: motivoIncompleto === null,
+    motivoIncompleto,
+    resolucoesLidas: resolucoes.length,
+    resolucoesContadas,
+    duplicatasIgnoradas,
+    participantes: [...metricas.values()].map(m => ({
+      ...m,
+      atorIds: [...m.atorIds].sort(),
+      tipos: [...m.tipos].sort(),
+      rodadas: [...m.rodadas].sort((a,b) => a-b),
+    })).sort((a,b) => a.characterId.localeCompare(b.characterId)),
+  };
+}
