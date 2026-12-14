@@ -91,6 +91,16 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.motivoIncompleto, "resolucoes_no_limite_retencao");
   });
 
+  it("marca resoluções legadas sem requestId como incompletas, sem deduplicação heurística", () => {
+    const legado = ataque();
+    delete legado.requestId;
+    const resumo = resumirContribuicaoCombate(participantes, [legado, { ...legado }]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_request_id");
+    assert.equal(resumo.resolucoesSemRequestId, 2);
+    assert.equal(resumo.resolucoesContadas, 2);
+  });
+
   it("não inventa contribuição sem resoluções válidas", () => {
     const resumo = resumirContribuicaoCombate(participantes, []);
     assert.equal(resumo.completa, false);
