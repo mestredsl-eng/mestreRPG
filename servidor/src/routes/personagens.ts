@@ -11,6 +11,7 @@ import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } fr
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { resolverNaturezaSangue } from "../lib/sangue.js";
+import { avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha } from "../lib/vampiros.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -721,10 +722,15 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
     // Config patológica (base=0 e atributo=0) ⇒ HP inicial ≤ 0: o
     // personagem nasce morto — avaliarMorte registra a epoch e a
     // notícia sai após o insert (criação não é transacional).
-    const morteIni = avaliarMorte(dadosCriacao, {
-      hpAtual: hpMax, em: new Date().toISOString(), causa: "HP inicial zerado pela configuração",
-    });
-    if (morteIni.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
+    // Vampiro com HP inicial zerado permanece pendente até o Mestre
+    // vincular e destruir o caixão pessoal; não nasce morto por omissão
+    // de uma condição que ainda não foi configurada.
+    const morteIni = ehVampiroNaFicha(carregada.estrutura, dadosCriacao, regras.config.sangue)
+      ? null
+      : avaliarMorte(dadosCriacao, {
+          hpAtual: hpMax, em: new Date().toISOString(), causa: "HP inicial zerado pela configuração",
+        });
+    if (morteIni?.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
   }
   // NPC nasce RASCUNHO sem selo (decisão Dono #411 — ciclo de vida
   // canônico): o mestre preenche a ficha em edição e só a transição
@@ -1328,7 +1334,7 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
       // Init de __hp com máximo ≤ 0 ⇒ morte na primeira gravação:
       // epoch + notícia de sistema na mesma tx (cobre TODOS os
       // escritores de __hp — aqui o init legado).
-      const m = avaliarMorte(dadosFinaisTx, {
+      const m = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, dadosFinaisTx, {
         hpAtual: lerHp(dadosFinaisTx)?.atual ?? null,
         em: hpInicialZeradoEm,
         causa: "HP inicial zerado pela configuração",
@@ -1537,7 +1543,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     // sobre o HP resultante — cobre este caminho de escrita de __hp.
     // Toda epoch nova ⇒ notícia automática de sistema NA MESMA TX
     // (imutável, origem='sistema', visibilidade='campanha').
-    const morte = avaliarMorte(novosDados, {
+    const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, novosDados, {
       hpAtual: lerHp(novosDados)?.atual ?? null,
       em: agora.toISOString(),
       causa: motivo?.trim() || null,
