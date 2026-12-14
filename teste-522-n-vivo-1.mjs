@@ -236,6 +236,7 @@ try {
   const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: { ...dadosHumano({ fome: 95, hidratacao: 0, sanitario: 0 }), necessidades_colapso: true } });
   const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 75.5, sanitario: 0 }) });
   const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
+  const npcSanitarioFora = novoChar("NPC Sanitário Fora", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
   const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
   const npcVampiro = novoChar("NPC Vampiro Sem Fome Fisiológica", { place: placeA, dataExtra: {
     nat: "Vampiro", necessidades: { fome: 95, hidratacao: 95, sanitario: 95 }, necessidades_mundo_ultimo: mundoInicial,
@@ -244,6 +245,12 @@ try {
   const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
   exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
     propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
+  const rotaCasa = crypto.randomUUID(), rotaSanitario = crypto.randomUUID();
+  const insRotaNpc = (id, destino) => exec(
+    `insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+    id, cid, placeA, destino, "rua", "bidirecional", "livre", "publica", agora, agora);
+  insRotaNpc(rotaCasa, localCasaId);
+  insRotaNpc(rotaSanitario, localSanitarioId);
   exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
 
   const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001";
@@ -263,7 +270,7 @@ try {
   // Suspenda-os só durante a prova do orçamento para que um avanço de 1h
   // nunca consuma seus itens antes dos testes J-3…J-7.
   const fixturesNecessidades = [
-    npcComer, npcBeber, npcSanitario, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
+    npcComer, npcBeber, npcSanitario, npcSanitarioFora, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
   ];
   exec(`update characters set status='pendente' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
     ...fixturesNecessidades);
@@ -464,6 +471,14 @@ try {
   t("J-5 sanitário respeita serviço elegível e zera o medidor",
     dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
     JSON.stringify({ sim: dadosSanitario.__simulacao, needs: dadosSanitario.necessidades }));
+  const dadosSanitarioFora = lerDados(npcSanitarioFora);
+  t("J-5a fora do saneamento inicia viagem, sem teleporte ou consumo antecipado",
+    dadosSanitarioFora.__viagem?.status === "em_transito"
+      && dadosSanitarioFora.__viagem?.finalidade === "sanitario"
+      && dadosSanitarioFora.__simulacao?.motivo === "deslocamento_sanitario"
+      && q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === placeA
+      && dadosSanitarioFora.necessidades?.sanitario > 0,
+    JSON.stringify({ viagem: dadosSanitarioFora.__viagem, sim: dadosSanitarioFora.__simulacao, necessidades: dadosSanitarioFora.necessidades }));
   t("J-6 sem item não inventa consumo nem saldo",
     dadosSemRecurso.__simulacao?.motivo === "necessidade_critica_sem_recurso" && dadosSemRecurso.necessidades?.fome === 88,
     JSON.stringify({ sim: dadosSemRecurso.__simulacao, needs: dadosSemRecurso.necessidades }));
@@ -474,11 +489,31 @@ try {
   const simCasaNoite = lerSimulacao(npcMorador);
   t("J-8 morador dorme apenas no lugar residencial canônico",
     simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId, JSON.stringify(simCasaNoite));
-  t("J-9 vínculo residencial não provoca sono fora da residência",
-    lerSimulacao(npcMoradorFora)?.acao === "ocioso", JSON.stringify(lerSimulacao(npcMoradorFora)));
+  const dadosMoradorFora = lerDados(npcMoradorFora);
+  t("J-9 vínculo residencial inicia retorno pelo NAV sem teleporte",
+    dadosMoradorFora.__viagem?.status === "em_transito"
+      && dadosMoradorFora.__viagem?.finalidade === "residencia"
+      && dadosMoradorFora.__simulacao?.motivo === "deslocamento_residencia"
+      && q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA,
+    JSON.stringify({ viagem: dadosMoradorFora.__viagem, sim: dadosMoradorFora.__simulacao }));
 
   r = await avanca("nv2-necessidades-dia", 8);
   t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
+  const moradorForaChegou = lerDados(npcMoradorFora);
+  t("J-10a retorno residencial chega fisicamente e só então registra em_casa",
+    q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === localCasaId
+      && moradorForaChegou.__viagem?.status === "concluida"
+      && moradorForaChegou.__viagem?.finalidade === "residencia"
+      && moradorForaChegou.__simulacao?.acao === "em_casa",
+    JSON.stringify({ viagem: moradorForaChegou.__viagem, sim: moradorForaChegou.__simulacao }));
+  const sanitarioChegou = lerDados(npcSanitarioFora);
+  t("J-10b serviço sanitário só satisfaz após chegada física validada",
+    q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === localSanitarioId
+      && sanitarioChegou.__viagem?.status === "concluida"
+      && sanitarioChegou.__viagem?.finalidade === "sanitario"
+      && sanitarioChegou.necessidades?.sanitario === 0
+      && sanitarioChegou.__simulacao?.acao === "sanitario",
+    JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
   const simCasaDia = lerSimulacao(npcMorador);
   t("J-11 residente muda de dormir para em_casa ao amanhecer",
     simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
