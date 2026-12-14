@@ -245,6 +245,7 @@ export function registrarMorteAposDestruicaoCaixaoNaTx(
   });
   tx.update(characters).set({ data: dadosFinais, updatedAt: data })
     .where(eq(characters.id, personagem.id)).run();
+  processarCascataLinhagemVampiricaNaTx(tx, personagem.id, morte.morteNova.em);
   return { dados: dadosFinais, morteNova: morte.morteNova };
 }
 
