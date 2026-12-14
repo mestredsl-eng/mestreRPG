@@ -13,6 +13,8 @@ import {
   itemTemplates,
   sheetVersions,
   memberships,
+  auditLogs,
+  internetPublicacoes,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
@@ -22,8 +24,18 @@ import { carregarRegras, configRegrasSchema, avaliarPrerequisitosAquisicao, dado
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
+import { morteVigente, noticiaMorteTexto } from "../lib/morte.js";
+import { registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { lerHp } from "../lib/vida.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import {
-  NecessidadeErro, necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
+  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx,
+  ehVampiroNaTx, lerEstadoVampiro, lerMarcadorCaixaoVampirico,
+  marcarCaixaoVampiricoDestruidoNaTx,
+} from "../lib/vampiros.js";
+import {
+  NecessidadeErro, materializarNecessidadesPersonagemNaTx,
+  necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
 } from "../lib/necessidades.js";
 
 const db = getDb();
@@ -255,6 +267,8 @@ function limparEstadoInventario(data: Record<string, unknown> | undefined) {
   // nunca aceitos dentro de data enviada pelo cliente.
   delete limpo.regra;
   delete limpo.templateId;
+  // A marca do caixão é exclusivamente servidor-managed.
+  delete limpo[CHAVE_CAIXAO_VAMPIRICO];
   return limpo;
 }
 
@@ -290,6 +304,116 @@ const itemSchema = z.object({
   regra: regraRefSchema.optional(),
   ignorarPrerequisitos: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).default({}),
+});
+
+/**
+ * O Mestre vincula um item já existente do inventário como caixão pessoal.
+ * O vínculo e a linhagem são metadata reservada; o item não é duplicado.
+ * progenitorCharacterId ausente/null cria uma linhagem raiz (geração 1).
+ */
+const vincularCaixaoSchema = z.object({
+  inventoryEntryId: z.string().min(1),
+  progenitorCharacterId: z.string().min(1).nullable().optional(),
+}).strict();
+
+patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  if (!a.ehMestre) { res.status(403).json({ erro: "Somente o Mestre pode vincular caixões vampíricos" }); return; }
+  const body = vincularCaixaoSchema.safeParse(req.body ?? {});
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues }); return; }
+  const agora = new Date();
+  let resultado: { geracao: number; progenitorCharacterId: string | null } | null = null;
+  let falha: string | null = null;
+  await db.transaction((tx) => {
+    const [personagem] = tx.select().from(characters)
+      .where(eq(characters.id, a.personagem.id)).limit(1).all();
+    if (!personagem || personagem.campaignId !== a.personagem.campaignId) { falha = "personagem_sumiu"; return; }
+    const dados = (personagem.data ?? {}) as Record<string, unknown>;
+    if (!ehVampiroNaTx(tx, personagem, dados)) { falha = "nao_vampiro"; return; }
+    if (Object.prototype.hasOwnProperty.call(dados, CHAVE_VAMPIRO)) { falha = "vampiro_ja_configurado"; return; }
+    if (morteVigente(dados)) { falha = "vampiro_morto"; return; }
+
+    const [item] = tx.select().from(inventoryEntries).where(and(
+      eq(inventoryEntries.id, body.data.inventoryEntryId),
+      eq(inventoryEntries.characterId, personagem.id),
+    )).limit(1).all();
+    if (!item) { falha = "item_nao_encontrado"; return; }
+    if (item.quantity !== 1) { falha = "caixao_exige_quantidade_unitaria"; return; }
+    const dadosItem = (item.data ?? {}) as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)) {
+      falha = "item_ja_vinculado"; return;
+    }
+    if (dadosItem.equipped === true || equipamentosDoItem(tx, personagem.id, item.id).length > 0) {
+      falha = "caixao_nao_pode_ser_equipado"; return;
+    }
+
+    const progenitorId = body.data.progenitorCharacterId ?? null;
+    let geracao = 1;
+    if (progenitorId) {
+      if (progenitorId === personagem.id) { falha = "linhagem_ciclica"; return; }
+      const [progenitor] = tx.select().from(characters).where(and(
+        eq(characters.id, progenitorId),
+        eq(characters.campaignId, personagem.campaignId),
+      )).limit(1).all();
+      if (!progenitor) { falha = "progenitor_nao_encontrado"; return; }
+      const dadosProgenitor = (progenitor.data ?? {}) as Record<string, unknown>;
+      if (!ehVampiroNaTx(tx, progenitor, dadosProgenitor)) { falha = "progenitor_nao_vampiro"; return; }
+      const estadoProgenitor = lerEstadoVampiro(dadosProgenitor);
+      if (!estadoProgenitor) { falha = "progenitor_sem_linhagem_configurada"; return; }
+      if (estadoProgenitor.caixaoDestruidoEm || morteVigente(dadosProgenitor)) {
+        falha = "progenitor_morto"; return;
+      }
+      // Detecta ciclo/linhagem corrompida sem confiar em nomes ou texto livre.
+      const vistos = new Set<string>([personagem.id]);
+      let ancestralId: string | null = progenitor.id;
+      while (ancestralId) {
+        if (vistos.has(ancestralId)) { falha = "linhagem_ciclica"; return; }
+        vistos.add(ancestralId);
+        const [ancestral] = tx.select().from(characters).where(and(
+          eq(characters.id, ancestralId),
+          eq(characters.campaignId, personagem.campaignId),
+        )).limit(1).all();
+        if (!ancestral) { falha = "linhagem_orfa"; return; }
+        const estadoAncestral = lerEstadoVampiro((ancestral.data ?? {}) as Record<string, unknown>);
+        if (!estadoAncestral) { falha = "linhagem_orfa"; return; }
+        ancestralId = estadoAncestral.progenitorCharacterId;
+      }
+      geracao = estadoProgenitor.geracao + 1;
+    }
+
+    const marcador = { ownerCharacterId: personagem.id, inventoryEntryId: item.id };
+    const dadosCaixao = { ...dadosItem, [CHAVE_CAIXAO_VAMPIRICO]: marcador, transferable: false };
+    const novoVampiro = {
+      progenitorCharacterId: progenitorId,
+      geracao,
+      caixaoInventoryEntryId: item.id,
+      caixaoDestruidoEm: null,
+      caixaoDestruidoPor: null,
+    };
+    tx.update(inventoryEntries).set({ data: dadosCaixao, updatedAt: agora })
+      .where(eq(inventoryEntries.id, item.id)).run();
+    tx.update(characters).set({
+      data: { ...dados, [CHAVE_VAMPIRO]: novoVampiro },
+      updatedAt: agora,
+    }).where(eq(characters.id, personagem.id)).run();
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: req.usuario!.id,
+      campaignId: personagem.campaignId, guildId: null,
+      action: "vampiro_caixao_vinculado",
+      detail: { characterId: personagem.id, inventoryEntryId: item.id, progenitorCharacterId: progenitorId, geracao },
+      createdAt: agora,
+    }).run();
+    resultado = { geracao, progenitorCharacterId: progenitorId };
+  });
+  if (falha) {
+    const conflitos = new Set(["vampiro_ja_configurado", "vampiro_morto", "item_ja_vinculado", "caixao_nao_pode_ser_equipado", "linhagem_ciclica", "linhagem_orfa", "progenitor_morto", "progenitor_sem_linhagem_configurada"]);
+    res.status(conflitos.has(falha) ? 409 : falha === "personagem_sumiu" || falha === "item_nao_encontrado" || falha === "progenitor_nao_encontrado" ? 404 : 400)
+      .json({ erro: falha });
+    return;
+  }
+  await audit(req, "vampiro.caixao.vinculado", { characterId: a.personagem.id, ...resultado });
+  emitir(a.personagem);
+  res.status(201).json({ ok: true, ...resultado });
 });
 
 /** GET /api/characters/:id/patrimonio/requisitos — disponibilidade de
