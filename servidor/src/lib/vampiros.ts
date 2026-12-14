@@ -81,6 +81,10 @@ export function ehVampiroNaTx(
   personagem: { campaignId: string; templateVersionId: string | null },
   dados: Record<string, unknown>,
 ): boolean {
+  // A metadata foi escrita exclusivamente pelo servidor. Mesmo se a ficha
+  // ou ruleset estiver temporariamente indisponível, nunca rebaixe um
+  // personagem já vinculado como Vampiro para a regra genérica de morte.
+  if (objeto(dados[CHAVE_VAMPIRO])) return true;
   if (!personagem.templateVersionId) return false;
   const [versao] = tx.select({ structure: sheetVersions.structure })
     .from(sheetVersions).where(eq(sheetVersions.id, personagem.templateVersionId))
