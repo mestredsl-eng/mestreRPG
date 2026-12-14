@@ -29,9 +29,9 @@ import { registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { lerHp } from "../lib/vida.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import {
-  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx,
-  ehVampiroNaTx, lerEstadoVampiro, lerMarcadorCaixaoVampirico,
-  marcarCaixaoVampiricoDestruidoNaTx,
+  CHAVE_CAIXAO_VAMPIRICO, avaliarMorteComRegraDoCaixaoNaTx,
+  lerEstadoVampiro, marcarCaixaoVampiricoDestruidoNaTx,
+  registrarMorteAposDestruicaoCaixaoNaTx,
 } from "../lib/vampiros.js";
 import {
   NecessidadeErro, materializarNecessidadesPersonagemNaTx,
@@ -673,29 +673,65 @@ patrimonioRouter.delete("/inventario/:itemId", async (req, res) => {
   if (!a.ehMestre && !config.patrimonio.jogadorRemoveItens) {
     res.status(403).json({ erro: "Você não pode remover itens nesta campanha" }); return;
   }
-  // Releitura + verificação de vínculos + exclusão na MESMA transação:
-  // um equipar concorrente não consegue criar vínculo enquanto a
-  // exclusão é confirmada (e vice-versa).
+  const dadosItemInicial = (item.data ?? {}) as Record<string, unknown>;
+  const estadoInicial = lerEstadoVampiro((a.personagem.data ?? {}) as Record<string, unknown>);
+  const caixaoInicial = Object.prototype.hasOwnProperty.call(dadosItemInicial, CHAVE_CAIXAO_VAMPIRICO)
+    || estadoInicial?.caixaoInventoryEntryId === item.id;
+  if (caixaoInicial && !a.ehMestre) {
+    res.status(403).json({ erro: "Somente o Mestre pode destruir o caixão pessoal" }); return;
+  }
+
+  // Releitura + destruição do caixão + morte canônica + exclusão na MESMA TX.
   let bloqueado = false;
   let sumiu = false;
+  let caixaoInvalido = false;
+  let caixaoDestruido = false;
+  let morteDefinitiva = false;
+  const agora = new Date();
   await db.transaction((tx) => {
     const [itemTx] = tx.select().from(inventoryEntries)
       .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
       .limit(1).all();
-    if (!itemTx) { sumiu = true; return; } // removido por operação concorrente
-    const dadosItem = (itemTx.data ?? {}) as { equipped?: boolean };
+    if (!itemTx) { sumiu = true; return; }
+    const [personagemTx] = tx.select().from(characters)
+      .where(eq(characters.id, a.personagem.id)).limit(1).all();
+    if (!personagemTx) { sumiu = true; return; }
+    const dadosItem = (itemTx.data ?? {}) as Record<string, unknown>;
+    const dadosPersonagem = (personagemTx.data ?? {}) as Record<string, unknown>;
+    const estado = lerEstadoVampiro(dadosPersonagem);
+    const ehCaixao = Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)
+      || estado?.caixaoInventoryEntryId === itemTx.id;
+    if (ehCaixao && !a.ehMestre) { caixaoInvalido = true; return; }
     const vinculados = equipamentosDoItem(tx, a.personagem.id, itemTx.id);
     if (vinculados.length || dadosItem.equipped === true) { bloqueado = true; return; }
+
+    if (ehCaixao) {
+      const destruicao = marcarCaixaoVampiricoDestruidoNaTx(tx, {
+        characterId: personagemTx.id,
+        inventoryEntryId: itemTx.id,
+        actorId: req.usuario!.id,
+        em: agora.toISOString(),
+      });
+      if (!destruicao.ok) { caixaoInvalido = true; return; }
+      caixaoDestruido = true;
+      const morte = registrarMorteAposDestruicaoCaixaoNaTx(
+        tx, destruicao.personagem, destruicao.dados, req.usuario!.id, agora.toISOString(),
+      );
+      morteDefinitiva = morte.morteNova !== null;
+    }
+
     tx.delete(inventoryEntries).where(eq(inventoryEntries.id, itemTx.id)).run();
   });
   if (sumiu) { res.status(404).json({ erro: "Item não encontrado" }); return; }
-  if (bloqueado) {
-    res.status(409).json({ erro: "Item possui equipamento vinculado — desequipe ou exclua o equipamento antes" });
-    return;
+  if (caixaoInvalido) {
+    res.status(409).json({ erro: "Vínculo do caixão inválido ou inconsistente; item preservado para reconciliação" }); return;
   }
-  await audit(req, "inventario.item.removido", { characterId: a.personagem.id, itemId: item.id, name: item.name });
+  if (bloqueado) {
+    res.status(409).json({ erro: "Item possui equipamento vinculado — desequipe ou exclua o equipamento antes" }); return;
+  }
+  await audit(req, "inventario.item.removido", { characterId: a.personagem.id, itemId: item.id, name: item.name, caixaoVampirico: caixaoDestruido });
   emitir(a.personagem);
-  res.json({ ok: true });
+  res.json({ ok: true, caixaoDestruido, morteDefinitiva });
 });
 
 const transferirSchema = z.object({
