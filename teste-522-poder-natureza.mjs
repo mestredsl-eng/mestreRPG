@@ -939,6 +939,13 @@ try {
     "validacao.ok do titular precisa refletir somente os erros que ele pode ver");
   assert.equal(validacaoTitular.json.totalErros, conflitosValidacaoTitular.length,
     "totalErros deve refletir o mesmo recorte de privacidade da rota");
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "poder_natureza_incompativel"),
+    "Validação completa do Mestre deve incluir incompatibilidade de Poder por natureza");
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"),
+    "Validação completa do Mestre deve incluir catálogo de Defeitos pendente por natureza");
+  assert.equal(conflitosValidacaoTitular.some((e) => e.codigo === "poder_natureza_incompativel"
+    || e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Titular sem acesso ao campo de natureza não recebe diagnósticos sobrenaturais");
 
   // Cenário 1: Natureza com visibilidade "mestre" (Oculta do Titular e de Terceiro)
   // 1. Perfil Mestre (cookieMestre)
@@ -981,6 +988,12 @@ try {
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
   assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
   assert.ok(errosTitularVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), "Titular com acesso à natureza deve receber o diagnóstico de catálogo de Defeitos");
+  const validacaoTitularVisivel = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie });
+  assert.equal(validacaoTitularVisivel.status, 200, JSON.stringify(validacaoTitularVisivel.json));
+  assert.ok(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "poder_natureza_incompativel"),
+    "Rota alternativa deve incluir incompatibilidade de Poder quando titular pode ler a natureza");
+  assert.ok(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"),
+    "Rota alternativa deve incluir catálogo pendente quando titular pode ler a natureza");
 
   // Mestre com visibilidade "dono_mestre": recebe valor, diagnóstico e validacao.ok=false
   const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
