@@ -689,13 +689,32 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
       mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
     })),
   ] : [];
-  const resultado = validarRegras(parse.data, dados, regras, {
-    bonusPontos: bonusPontos(dados),
-  });
+  const opcoesValidacao = { bonusPontos: bonusPontos(dados) };
+  const resultado = validarRegras(parse.data, dados, regras, opcoesValidacao);
+  // Diagnósticos agregados de Poder sem Defeito e Pontos precisam ser
+  // recalculados sobre o recorte visível. Apenas filtrar os IDs do resultado
+  // completo ocultaria um déficit público quando uma escolha privada,
+  // mesmo de custo zero, também participasse da ficha.
+  const resultadoVisivel = ehMestre ? null : validarRegras({
+    ...parse.data,
+    secoes: parse.data.secoes.map((secao) => ({
+      ...secao,
+      campos: secao.campos.filter((campo) => visiveis.has(campo.id)),
+    })),
+  }, dados, regras, opcoesValidacao);
   const errosCompletos = [...resultado.erros, ...errosNatureza];
-  const erros = ehMestre
+  const errosParaExibir = ehMestre
     ? errosCompletos
-    : errosCompletos.filter((erro) => {
+    : [
+        ...resultado.erros.filter((erro) => erro.codigo !== "poder_sem_defeito" && erro.codigo !== "pontos"),
+        ...(resultadoVisivel?.erros.filter((erro) =>
+          erro.codigo === "poder_sem_defeito" || erro.codigo === "pontos"
+        ) ?? []),
+        ...errosNatureza,
+      ];
+  const erros = ehMestre
+    ? errosParaExibir
+    : errosParaExibir.filter((erro) => {
         const camposRelacionados = erro.campoIds ?? (erro.campoId ? [erro.campoId] : null);
         // Erros agregados só podem ser exibidos quando TODOS os campos
         // que contribuíram para a mensagem são visíveis ao titular.
