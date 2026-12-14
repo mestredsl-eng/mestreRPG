@@ -80,6 +80,9 @@ export function projetarDataNpcPorNivel(
   camposIds: Set<string> | null,
 ): Record<string, unknown> {
   const d = { ...(data ?? {}) };
+  // A linhagem/geração e o vínculo do caixão são metadados exclusivos
+  // do Mestre. As chaves __* preservadas abaixo não incluem este domínio.
+  delete d.__vampiro;
   // Estado do simulador é privado ao motor/Mestre e nunca integra a ficha
   // projetada a jogadores, mesmo no nível 'atuante'. O GET mestre usa
   // a projeção administrativa própria e pode inspecioná-lo.
