@@ -36,6 +36,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { ...raiz(), geracao: 0 },
       { ...raiz(), geracao: 2 },
       { ...raiz(), progenitorCharacterId: "pai", geracao: 1 },
+      { ...raiz(), progenitorCharacterId: "" },
       { ...raiz(), caixaoInventoryEntryId: "" },
       { ...raiz(), caixaoDestruidoEm: "ontem" },
       { ...raiz(), caixaoDestruidoPor: "" },
