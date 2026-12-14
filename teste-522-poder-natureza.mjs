@@ -1020,8 +1020,8 @@ try {
   assert.equal(terceiroAposTrocaSegura.status, 200, JSON.stringify(terceiroAposTrocaSegura.json));
   assert.equal(Object.hasOwn(terceiroAposTrocaSegura.json.ficha.campos, "natNova"), false,
     "a nova chave configurada deve ficar oculta para terceiros");
-  assert.equal(Object.hasOwn(terceiroAposTrocaSegura.json.ficha.campos, "nat"), false,
-    "a chave antiga, já esvaziada, não deve voltar a conter o segredo anterior");
+  assert.equal(terceiroAposTrocaSegura.json.ficha.campos.nat, null,
+    "a chave antiga pode voltar a ser projetada somente depois que valores e padrão sensíveis foram removidos");
 
   // Restaura estrutura original
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
