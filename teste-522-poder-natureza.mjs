@@ -966,12 +966,13 @@ try {
   // Trocar o campo configurado não pode revelar valores antigos ainda
   // persistidos na chave anterior, mesmo que a nova chave seja válida.
   const estruturaComNaturezaAlternativa = structuredClone(estruturaDiagnosticos);
-  estruturaComNaturezaAlternativa.secoes[0].campos.push({
-    ...estruturaComNaturezaAlternativa.secoes[0].campos.find((campo) => campo.id === "nat"),
-    id: "natNova",
-    label: "Natureza alternativa",
-    visibilidade: "todos",
-  });
+  const campoNaturezaAntiga = estruturaComNaturezaAlternativa.secoes[0].campos.find((campo) => campo.id === "nat");
+  assert.ok(campoNaturezaAntiga);
+  campoNaturezaAntiga.visibilidade = "todos";
+  campoNaturezaAntiga.padrao = "Vampiro";
+  const campoNaturezaNova = { ...campoNaturezaAntiga, id: "natNova", label: "Natureza alternativa", visibilidade: "todos" };
+  delete campoNaturezaNova.padrao;
+  estruturaComNaturezaAlternativa.secoes[0].campos.push(campoNaturezaNova);
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComNaturezaAlternativa), versionId);
   const trocaCampoNatureza = await req(base, "PUT", `${rota}/regras/config`, {
     cookie: cookieMestre,
@@ -991,9 +992,21 @@ try {
   assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "natNova"), true,
     "a chave alternativa é um campo independente e continua respeitando sua visibilidade própria");
 
-  // Após transferir/limpar os valores antigos, a alteração passa e a nova
-  // chave passa a ser a única protegida pela configuração.
+  // Limpar os valores gravados não basta quando a ficha ainda fornece
+  // a natureza antiga por padrão: a troca segue bloqueada.
   dbRun("update characters set data=json_remove(coalesce(data,'{}'), '$.nat') where campaign_id=?", campId);
+  const trocaComPadraoAntigo = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaComPadraoAntigo.status, 409, JSON.stringify(trocaComPadraoAntigo.json));
+  assert.equal(trocaComPadraoAntigo.json.codigo, "campo_natureza_anterior_em_uso");
+  assert.equal(JSON.parse(dbRead("select config from rule_sets where id=?", cfgId).config).sangue.campoNaturezaId, "nat");
+
+  // Só depois de apagar o valor antigo E o padrão da estrutura a troca passa.
+  const estruturaSemPadraoAntigo = structuredClone(estruturaComNaturezaAlternativa);
+  delete estruturaSemPadraoAntigo.secoes[0].campos.find((campo) => campo.id === "nat").padrao;
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaSemPadraoAntigo), versionId);
   const trocaCampoSemLegado = await req(base, "PUT", `${rota}/regras/config`, {
     cookie: cookieMestre,
     body: { sangue: { campoNaturezaId: "natNova" } },
