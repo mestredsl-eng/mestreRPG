@@ -513,9 +513,26 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       .where(eq(ruleSets.id, regras.ruleSetId!))
       .limit(1)
       .all();
-    const campoNaturezaAnterior = configPersistida
-      ? configRegrasSchema.parse(configPersistida.config).sangue?.campoNaturezaId
-      : regras.config.sangue?.campoNaturezaId;
+    // Leia apenas o vínculo necessário. Validar o JSON inteiro aqui quebra
+    // campanhas legadas que o loader normaliza em memória (ex.: pontos:null).
+    // A leitura continua dentro da transação para evitar trocar a proteção
+    // com base em uma configuração concorrente já substituída.
+    const campoNaturezaAnterior = (() => {
+      let bruto: unknown = configPersistida?.config;
+      if (typeof bruto === "string") {
+        try { bruto = JSON.parse(bruto) as unknown; } catch {
+          return regras.config.sangue?.campoNaturezaId;
+        }
+      }
+      if (bruto && typeof bruto === "object" && !Array.isArray(bruto)) {
+        const sangue = (bruto as Record<string, unknown>).sangue;
+        if (sangue && typeof sangue === "object" && !Array.isArray(sangue)) {
+          const id = (sangue as Record<string, unknown>).campoNaturezaId;
+          if (typeof id === "string") return id;
+        }
+      }
+      return regras.config.sangue?.campoNaturezaId;
+    })();
     if (campoNaturezaAnterior && campoNaturezaAnterior !== campoNaturezaNovo) {
       const fichas = tx.select({
         data: characters.data,
