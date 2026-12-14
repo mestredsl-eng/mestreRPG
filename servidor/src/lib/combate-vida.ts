@@ -14,7 +14,10 @@ import {
   resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE,
 } from "./vida.js";
 import { morteVigente, noticiaMorteTexto } from "./morte.js";
-import { avaliarMorteComRegraDoCaixaoNaTx } from "./vampiros.js";
+import {
+  avaliarMorteComRegraDoCaixaoNaTx,
+  processarCascataLinhagemVampiricaNaTx,
+} from "./vampiros.js";
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarOcorrenciaMorteNaTx } from "./mortes.js";
@@ -178,6 +181,7 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
       causa: morte.morteNova.causa ?? null,
       atribuidos: [],
     });
+    processarCascataLinhagemVampiricaNaTx(tx, e.characterId, morte.morteNova.em);
   }
 
   tx.update(characters).set({ data: novosDados, updatedAt: agora })
