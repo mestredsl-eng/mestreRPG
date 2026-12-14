@@ -525,12 +525,32 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       if (fichas.some((ficha) => temValorPersistidoNoCampo(ficha.data, campoNaturezaAnterior))) {
         return true;
       }
-      // O valor antigo também pode vir do padrão da versão publicada da
-      // ficha quando a chave não está materializada em characters.data.
+      // O valor antigo também pode vir do padrão de uma versão vinculada
+      // ou de um template publicado que ainda pode ser usado na campanha.
       const versoes = new Set(fichas
         .map((ficha) => ficha.templateVersionId)
         .filter((id): id is string => !!id));
+      const versoesDisponiveis = tx.select({
+        id: sheetVersions.id,
+        structure: sheetVersions.structure,
+      })
+        .from(sheetVersions)
+        .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+        .where(and(
+          isNotNull(sheetVersions.publishedAt),
+          or(eq(sheetTemplates.campaignId, req.params.campaignId), isNull(sheetTemplates.campaignId)),
+        ))
+        .all();
+      for (const versao of versoesDisponiveis) {
+        versoes.add(versao.id);
+        if (estruturaTemPadraoNoCampo(versao.structure, campoNaturezaAnterior)) {
+          return true;
+        }
+      }
+      // Inclui também versões históricas/legadas que algum personagem ainda
+      // referencia, mesmo que a versão já não esteja publicada.
       for (const versaoId of versoes) {
+        if (versoesDisponiveis.some((versao) => versao.id === versaoId)) continue;
         const [versao] = tx.select({ structure: sheetVersions.structure })
           .from(sheetVersions)
           .where(eq(sheetVersions.id, versaoId))
