@@ -799,11 +799,11 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
   // Releitura do item, verificação de vínculos/equipado e mutação na
   // MESMA transação — um equipar concorrente não cria vínculo no meio
   // da transferência, e vice-versa.
-  let falha: "sumiu" | "qtd" | "equipado" | "vinculado" | "nao_transferivel" | "destino_arquivado" | "origem_arquivada" | null = null;
+  let falha: "sumiu" | "qtd" | "equipado" | "vinculado" | "nao_transferivel" | "destino_arquivado" | "origem_arquivada" | "caixao_vampirico" | null = null;
   await db.transaction((tx) => {
     // Personagem arquivado é somente leitura — a transferência é recusada
     // se QUALQUER lado estiver arquivado, sem débito/crédito parcial.
-    const [origemTx0] = tx.select({ status: characters.status }).from(characters)
+    const [origemTx0] = tx.select({ status: characters.status, data: characters.data }).from(characters)
       .where(eq(characters.id, a.personagem.id)).limit(1).all();
     const [destinoTx0] = tx.select({ status: characters.status }).from(characters)
       .where(eq(characters.id, destino.id)).limit(1).all();
@@ -813,7 +813,13 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
       .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
       .limit(1).all();
     if (!itemTx) { falha = "sumiu"; return; }
-    const dadosItemTx = (itemTx.data ?? {}) as { transferable?: boolean };
+    const dadosItemTx = (itemTx.data ?? {}) as Record<string, unknown>;
+    const estadoOrigem = lerEstadoVampiro((origemTx0?.data ?? {}) as Record<string, unknown>);
+    if (Object.prototype.hasOwnProperty.call(dadosItemTx, CHAVE_CAIXAO_VAMPIRICO)
+      || estadoOrigem?.caixaoInventoryEntryId === itemTx.id) {
+      falha = "caixao_vampirico";
+      return;
+    }
     if (dadosItemTx.transferable === false && !a.ehMestre) { falha = "nao_transferivel"; return; }
     const qtd = qtdPedida ?? itemTx.quantity;
     if (qtd > itemTx.quantity) { falha = "qtd"; return; }
@@ -840,6 +846,7 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
   if (falha === "origem_arquivada" || falha === "destino_arquivado") {
     res.status(409).json({ erro: "Personagem arquivado — restaure-o antes de transferir itens" }); return;
   }
+  if (falha === "caixao_vampirico") { res.status(409).json({ erro: "Caixão pessoal vinculado não pode ser transferido" }); return; }
   if (falha === "nao_transferivel") { res.status(403).json({ erro: "Este item não pode ser transferido" }); return; }
   if (falha === "qtd") { res.status(400).json({ erro: "Quantidade maior que a disponível" }); return; }
   if (falha === "equipado") { res.status(409).json({ erro: "Item equipado não pode ser transferido — desequipe antes" }); return; }
