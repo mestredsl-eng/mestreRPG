@@ -960,6 +960,7 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
   let novoEquipId: string | null = null;
   let jaExistia = false;
   let semEstoque = false;
+  let caixaoProtegido = false;
   try {
     db.transaction((tx) => {
       // Idempotência: mesmo requestId → devolve o equipamento já criado,
@@ -979,6 +980,15 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
         .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
         .limit(1).all();
       if (!itemTx || itemTx.quantity < 1) { semEstoque = true; return; }
+      const dadosItemEquipar = (itemTx.data ?? {}) as Record<string, unknown>;
+      const [personagemEquipar] = tx.select({ data: characters.data }).from(characters)
+        .where(eq(characters.id, a.personagem.id)).limit(1).all();
+      const estadoEquipar = lerEstadoVampiro((personagemEquipar?.data ?? {}) as Record<string, unknown>);
+      if (Object.prototype.hasOwnProperty.call(dadosItemEquipar, CHAVE_CAIXAO_VAMPIRICO)
+        || estadoEquipar?.caixaoInventoryEntryId === itemTx.id) {
+        caixaoProtegido = true;
+        return;
+      }
 
       if (slot) {
         const [ocupado] = tx.select({ id: equipmentEntries.id, name: equipmentEntries.name }).from(equipmentEntries)
@@ -1023,6 +1033,7 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
     }
     throw e;
   }
+  if (caixaoProtegido) { res.status(409).json({ erro: "Caixão pessoal vinculado não pode ser equipado" }); return; }
   if (semEstoque) { res.status(409).json({ erro: "Sem unidades disponíveis para equipar" }); return; }
   if (jaExistia) { res.status(200).json({ id: novoEquipId, deduplicado: true }); return; }
   await audit(req, "equipamento.vestido", { characterId: a.personagem.id, itemId: item.id, slot });
