@@ -122,6 +122,38 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.resolucoesContadas, 2);
   });
 
+  
+  it("falha fechada para linhas inválidas e identidades fora dos participantes do encontro", () => {
+    const resumoLinhaInvalida = resumirContribuicaoCombate(participantes, [ataque(), null]);
+    assert.equal(resumoLinhaInvalida.completa, false);
+    assert.equal(resumoLinhaInvalida.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumoLinhaInvalida.resolucoesLidas, 2);
+    assert.equal(resumoLinhaInvalida.resolucoesInvalidas, 1);
+    assert.equal(resumoLinhaInvalida.resolucoesContadas, 1);
+
+    const semParticipante = ataque({
+      alvo: { atorId: "npc:fora-do-encontro", nome: "Intruso", characterId: "npc-fora" },
+    });
+    const resumoSemVinculo = resumirContribuicaoCombate(participantes, [semParticipante]);
+    assert.equal(resumoSemVinculo.completa, false);
+    assert.equal(resumoSemVinculo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumoSemVinculo.resolucoesInvalidas, 1);
+    assert.equal(resumoSemVinculo.resolucoesContadas, 0);
+    assert.deepEqual(resumoSemVinculo.participantes, []);
+  });
+
+  it("marca evidência incompleta quando acerto com dano declarado não tem delta de HP", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ danoHp: null }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 1);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(jogador?.danoAplicado, 0);
+  });
+
   it("não inventa contribuição sem resoluções válidas", () => {
     const resumo = resumirContribuicaoCombate(participantes, []);
     assert.equal(resumo.completa, false);
