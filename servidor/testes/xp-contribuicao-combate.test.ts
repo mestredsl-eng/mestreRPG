@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+
+const participantes = [
+  { atorId: "membership-j1", nome: "Jogador 1", tipo: "jogador", refId: "membership-j1" },
+  { atorId: "npc:boss-1", nome: "Boss", tipo: "npc", refId: "boss-1" },
+];
+
+const ataque = (overrides: Record<string, unknown> = {}) => ({
+  requestId: "atk-1",
+  em: "2026-12-14T12:00:00.000Z",
+  rodada: 1,
+  atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
+  alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "boss-1" },
+  resultado: {
+    sucesso: true,
+    testes: [
+      { etapa: "armas_de_fogo", passou: true, pool: 3 },
+      { etapa: "destreza", passou: true, pool: 3 },
+    ],
+    defesa: { teste: { passou: false }, esquivou: false },
+    dano: { final: 10 },
+  },
+  danoHp: { antes: 30, depois: 20, morte: false },
+  arma: { tipo: "arma_fogo", entryId: "weapon-1" },
+  ...overrides,
+});
+
+describe("N-XP-1 — evidência observável de contribuição em combate", () => {
+  it("agrupa pelo characterId, conta dano aplicado e deduplica requestId", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque(),
+      ataque(), // mesmo requestId = retry, não pode contar de novo
+      ataque({
+        requestId: "atk-2",
+        em: "2026-12-14T12:05:00.000Z",
+        rodada: 2,
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          dano: { final: 4 },
+        },
+        danoHp: { antes: 20, depois: 16, morte: false },
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesLidas, 3);
+    assert.equal(resumo.resolucoesContadas, 2);
+    assert.equal(resumo.duplicatasIgnoradas, 1);
+    assert.equal(jogador?.ataquesRegistrados, 2);
+    assert.equal(jogador?.ataquesBemSucedidos, 2);
+    assert.equal(jogador?.etapasD10, 3);
+    assert.equal(jogador?.etapasD10Passaram, 3);
+    assert.equal(jogador?.danoAplicado, 14);
+    assert.deepEqual(jogador?.rodadas, [1, 2]);
+    assert.equal(boss?.danoRecebido, 14);
+    assert.equal(boss?.defesasTentadas, 1);
+  });
+
+  it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          dano: { final: 25 },
+        },
+        danoHp: { antes: 0, depois: 0, morte: true },
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal("mortes" in (jogador ?? {}), false);
+    assert.equal("ultimoGolpe" in (jogador ?? {}), false);
+  });
+
+  it("marca evidência incompleta quando a janela de 500 resoluções pode ter truncado o encontro", () => {
+    const resolucoes = Array.from({ length: 500 }, (_, i) =>
+      ataque({
+        requestId: "atk-" + i,
+        rodada: i + 1,
+        em: new Date(Date.UTC(2026, 11, 14, 12, i % 60, 0)).toISOString(),
+      }));
+    const resumo = resumirContribuicaoCombate(participantes, resolucoes);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_no_limite_retencao");
+  });
+
+  it("não inventa contribuição sem resoluções válidas", () => {
+    const resumo = resumirContribuicaoCombate(participantes, []);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "nenhuma_resolucao");
+    assert.deepEqual(resumo.participantes, []);
+  });
+});
