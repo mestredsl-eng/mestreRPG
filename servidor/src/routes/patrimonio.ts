@@ -474,8 +474,14 @@ patrimonioRouter.get("/inventario", async (req, res) => {
   const pesoTotal = config.patrimonio.pesoAtivo
     ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
     : null;
+  // A marca do caixão nunca é devolvida como dado editável ao cliente.
+  const itensProjetados = itens.map((item) => {
+    const data = { ...((item.data ?? {}) as Record<string, unknown>) };
+    delete data[CHAVE_CAIXAO_VAMPIRICO];
+    return { ...item, data };
+  });
   res.json({
-    itens,
+    itens: itensProjetados,
     pesoTotal,
     pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
     pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
@@ -608,6 +614,7 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
   // não com um snapshot lido antes (sem corrida entre PATCHes).
   let item: typeof inventoryEntries.$inferSelect | undefined;
   let negado: "remover" | "editar" | null = null;
+  let caixaoProtegido = false;
   let sumiu = false;
   const { data, valueCents, transferable, ...resto } = d;
   await db.transaction((tx) => {
@@ -616,6 +623,13 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
       .limit(1).all();
     if (!itemTx) { sumiu = true; return; }
     item = itemTx;
+    const dadosItemAtual = (itemTx.data ?? {}) as Record<string, unknown>;
+    const estadoVampiroAtual = lerEstadoVampiro((a.personagem.data ?? {}) as Record<string, unknown>);
+    if (Object.prototype.hasOwnProperty.call(dadosItemAtual, CHAVE_CAIXAO_VAMPIRICO)
+      || estadoVampiroAtual?.caixaoInventoryEntryId === itemTx.id) {
+      caixaoProtegido = true;
+      return;
+    }
     if (!a.ehMestre) {
       const reduz = d.quantity !== undefined && d.quantity < itemTx.quantity;
       if (reduz && !config.patrimonio.jogadorRemoveItens) { negado = "remover"; return; }
@@ -643,6 +657,7 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
     }).where(eq(inventoryEntries.id, itemTx.id)).run();
   });
   if (sumiu) { res.status(404).json({ erro: "Item não encontrado" }); return; }
+  if (caixaoProtegido) { res.status(409).json({ erro: "Caixão pessoal vinculado — não pode ser editado; use a ação do Mestre para destruí-lo" }); return; }
   if (negado === "remover") { res.status(403).json({ erro: "Você não pode remover itens nesta campanha" }); return; }
   if (negado === "editar") { res.status(403).json({ erro: "Edição de itens não permitida" }); return; }
   emitir(a.personagem);
