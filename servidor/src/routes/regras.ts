@@ -450,6 +450,15 @@ function temValorPersistidoNoCampo(data: unknown, campoId: string): boolean {
   return true;
 }
 
+function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean {
+  const parsed = estruturaFichaSchema.safeParse(structure);
+  // Estrutura inválida não permite provar que a chave antiga deixou de ter
+  // um padrão sensível: mantenha a troca bloqueada (fail-closed).
+  if (!parsed.success) return true;
+  const campo = todosCampos(parsed.data).find((item) => item.id === campoId);
+  return !!campo && temValorPersistidoNoCampo({ [campoId]: campo.padrao }, campoId);
+}
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
@@ -506,12 +515,30 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       ? configRegrasSchema.parse(configPersistida.config).sangue?.campoNaturezaId
       : regras.config.sangue?.campoNaturezaId;
     if (campoNaturezaAnterior && campoNaturezaAnterior !== campoNaturezaNovo) {
-      const fichas = tx.select({ data: characters.data })
+      const fichas = tx.select({
+        data: characters.data,
+        templateVersionId: characters.templateVersionId,
+      })
         .from(characters)
         .where(eq(characters.campaignId, req.params.campaignId))
         .all();
       if (fichas.some((ficha) => temValorPersistidoNoCampo(ficha.data, campoNaturezaAnterior))) {
         return true;
+      }
+      // O valor antigo também pode vir do padrão da versão publicada da
+      // ficha quando a chave não está materializada em characters.data.
+      const versoes = new Set(fichas
+        .map((ficha) => ficha.templateVersionId)
+        .filter((id): id is string => !!id));
+      for (const versaoId of versoes) {
+        const [versao] = tx.select({ structure: sheetVersions.structure })
+          .from(sheetVersions)
+          .where(eq(sheetVersions.id, versaoId))
+          .limit(1)
+          .all();
+        if (!versao || estruturaTemPadraoNoCampo(versao.structure, campoNaturezaAnterior)) {
+          return true;
+        }
       }
     }
     tx.update(ruleSets)
