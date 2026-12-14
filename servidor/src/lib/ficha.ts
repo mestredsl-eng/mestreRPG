@@ -44,7 +44,7 @@ export const TIPOS_SEMANTICOS = [
 ] as const;
 export type TipoSemantico = (typeof TIPOS_SEMANTICOS)[number];
 
-export const VISIBILIDADES = ["todos", "dono_mestre", "mestre", "selecionados"] as const;
+export const VISIBILIDADES = ["todos", "dono", "dono_mestre", "mestre", "selecionados"] as const;
 export type Visibilidade = (typeof VISIBILIDADES)[number];
 
 export const EDITAVEIS = ["jogador", "mestre", "ambos"] as const;
@@ -200,6 +200,8 @@ export function campoVisivelPara(
   switch (vis) {
     case "mestre":
       return ehMestre;
+    case "dono":
+      return ehDono;
     case "dono_mestre":
       return ehMestre || ehDono;
     case "selecionados":
