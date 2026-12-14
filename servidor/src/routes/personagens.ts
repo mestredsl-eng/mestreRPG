@@ -66,6 +66,7 @@ import {
   carregarRegrasSincrono,
   impressaoDigitalRegras,
   validarRegras,
+  ErroRegra,
   estruturaComCustosDeElementos,
   aplicarCustosSelecao,
   aplicarTransferencias,
@@ -277,24 +278,34 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
+  // Diagnósticos de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente)
+  // são incluídos aqui para que Mestre e titular vejam fichas antigas incompatíveis.
+  // Terceiros não recebem esses diagnósticos, pois expõem a natureza sobrenatural.
   let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
+    // Diagnósticos de natureza: avaliam o estado atual da ficha (sem 'antes',
+    // pois é leitura). Mestre e titular recebem; terceiro não vê o campo de
+    // natureza, então erros cujos campoId não estão visíveis serão filtrados.
+    const errosNatureza: ErroRegra[] = errosPoderesNatureza(estrutura, dados, regras);
     // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
     // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
     // pela ausência do aviso no payload público.
     const rVisivel = ehMestre ? null : validarRegras(
       estruturaFiltrada, campos as Record<string, unknown>, regras, { bonusPontos: bonus },
     );
-    const errosBase = ehMestre ? r.erros : [
+    const errosBase = ehMestre ? [...r.erros, ...errosNatureza] : [
       // Diagnósticos agregados são recalculados no recorte visível. Usar
       // campoIds do resultado completo pode associar um déficit público a
       // uma escolha privada de custo zero e ocultar um erro real do jogador.
       ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito" && e.codigo !== "pontos"),
       ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito" || e.codigo === "pontos") ?? []),
+      // Erros de natureza: cada um tem campoId. O filtro de visibilidade abaixo
+      // remove os que referenciam campos ocultos (ex.: Poder em ficha de terceiro).
+      ...errosNatureza,
     ];
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const erros = ehMestre ? r.erros : errosBase.flatMap((e) => {
+    const erros = ehMestre ? [...r.erros, ...errosNatureza] : errosBase.flatMap((e) => {
       if (e.codigo === "poder_sem_defeito" && e.campoIds) {
         // O diagnóstico é público quando ao menos um poder visível o exige.
         // Remova do metadado os campos ocultos para não revelar a existência
@@ -305,6 +316,8 @@ function montarFicha(
       const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
       // Mensagem agregada é privada se qualquer campo que a compõe estiver
       // oculto; não basta testar apenas o primeiro campo do grupo.
+      // Para erros de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente),
+      // o campoId pode estar oculto para terceiro — nesse caso o erro é suprimido.
       return camposRelacionados
         ? (camposRelacionados.every((id) => visiveis.has(id)) ? [e] : [])
         : [e];
