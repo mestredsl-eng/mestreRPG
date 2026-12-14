@@ -23,6 +23,8 @@ export interface MetricaContribuicao {
   danoRecebido: number;
   defesasTentadas: number;
   esquivasBemSucedidas: number;
+  etapasD10Defesa: number;
+  etapasD10DefesaPassaram: number;
   rodadas: number[];
   primeiraAcaoEm: string | null;
   ultimaAcaoEm: string | null;
@@ -76,6 +78,8 @@ function adicionarMapa(
     danoRecebido: 0,
     defesasTentadas: 0,
     esquivasBemSucedidas: 0,
+    etapasD10Defesa: 0,
+    etapasD10DefesaPassaram: 0,
     rodadas: [],
     primeiraAcaoEm: null,
     ultimaAcaoEm: null,
@@ -166,8 +170,11 @@ export function resumirContribuicaoCombate(
     }
 
     const defesa = objeto(resultado?.defesa);
-    if (objeto(defesa?.teste)) {
+    const testeDefesa = objeto(defesa?.teste);
+    if (testeDefesa) {
       metricaAlvo.defesasTentadas++;
+      metricaAlvo.etapasD10Defesa++;
+      if (testeDefesa.passou === true) metricaAlvo.etapasD10DefesaPassaram++;
       if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
     }
 
