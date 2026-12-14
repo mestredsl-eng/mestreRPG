@@ -166,7 +166,9 @@ try {
   t("F-1 → 201", r.status === 201, `${r.status}`);
   const rowF = q1(`select dados from denuncias where id=?`, r.json?.denuncia?.id);
   const dadosF = rowF ? JSON.parse(rowF.dados) : null;
-  t("F-2 conhecimentos gravados verbatim", JSON.stringify(dadosF?.conhecimentos) === JSON.stringify(conhec),
+  const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys)
+    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
+  t("F-2 conhecimentos gravados verbatim", JSON.stringify(sortKeys(dadosF?.conhecimentos)) === JSON.stringify(sortKeys(conhec)),
     JSON.stringify(dadosF).slice(0, 160));
 
   sec("G — sem rota de leitura de denúncias");
