@@ -191,6 +191,20 @@ try {
       entradaDiretorioTier?.tier === "deus" && !JSON.stringify(entradaDiretorioTier).includes("__npcTier"),
       JSON.stringify(entradaDiretorioTier));
 
+    // A classificação não pode tornar um NPC oculto visível por tabela.
+    dadosTierFinal.__npcVisivel = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    dadosTierFinal.__npcDiretorio = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    comDb(BANCO, (d) => d.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id));
+    const detalheOcultoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
+    t("NPC oculto com tier DEUS não fica acessível por detalhe público",
+      detalheOcultoTier.status === 404 && !JSON.stringify(detalheOcultoTier.json).includes("deus"),
+      JSON.stringify(detalheOcultoTier.json));
+    const diretorioOcultoTier = await R("GET", "/diretorio", { cookie: j1.cookie });
+    const entradaOcultaTier = diretorioOcultoTier.json?.diretorio?.find((x) => x.characterId === ficha.id);
+    t("NPC oculto com tier DEUS não aparece no diretório",
+      !entradaOcultaTier && !JSON.stringify(diretorioOcultoTier.json).includes(ficha.id),
+      JSON.stringify(entradaOcultaTier));
+
     const repeticaoTier = await R("PATCH", `/npc/${ficha.id}/tier`, {
       cookie: cookieMestre, body: { tier: "deus", motivo: "Repetição idempotente" },
     });
