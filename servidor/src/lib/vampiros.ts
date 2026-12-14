@@ -272,27 +272,11 @@ export function processarCascataLinhagemVampiricaNaTx(
 
   const personagens = tx.select().from(characters)
     .where(eq(characters.campaignId, progenitor.campaignId)).all();
-  const filhosPorPai = new Map<string, typeof personagens>();
-  for (const candidato of personagens) {
-    if (candidato.id === progenitorCharacterId) continue;
-    const estado = lerEstadoVampiro((candidato.data ?? {}) as Record<string, unknown>);
-    if (!estado?.progenitorCharacterId) continue;
-    const lista = filhosPorPai.get(estado.progenitorCharacterId) ?? [];
-    lista.push(candidato);
-    filhosPorPai.set(estado.progenitorCharacterId, lista);
-  }
-
-  const visitados = new Set<string>([progenitorCharacterId]);
-  const fila = [progenitorCharacterId];
+  const porId = new Map(personagens.map(personagem => [personagem.id, personagem]));
   const encerrados: string[] = [];
-  while (fila.length) {
-    const paiId = fila.shift()!;
-    const filhos = (filhosPorPai.get(paiId) ?? []).sort((a, b) => a.id.localeCompare(b.id));
-    for (const filho of filhos) {
-      if (visitados.has(filho.id)) continue;
-      visitados.add(filho.id);
-      fila.push(filho.id);
-
+  for (const filhoId of idsDescendentesLinhagemVampirica(progenitorCharacterId, personagens)) {
+      const filho = porId.get(filhoId);
+      if (!filho) continue;
       const dadosAntes = (filho.data ?? {}) as Record<string, unknown>;
       if (morteVigente(dadosAntes)) continue;
       // A morte por quebra da linhagem é uma consequência sobrenatural
@@ -342,7 +326,39 @@ export function processarCascataLinhagemVampiricaNaTx(
       tx.update(characters).set({ data: dadosFinais, updatedAt: data })
         .where(eq(characters.id, filho.id)).run();
       encerrados.push(filho.id);
-    }
   }
   return encerrados;
+}
+
+/** Retorna descendentes diretos/indiretos em largura, com ordem estável. */
+export function idsDescendentesLinhagemVampirica(
+  progenitorCharacterId: string,
+  personagens: Array<{ id: string; data: unknown }>,
+): string[] {
+  const filhosPorPai = new Map<string, string[]>();
+  for (const candidato of personagens) {
+    if (candidato.id === progenitorCharacterId) continue;
+    const dados = candidato.data && typeof candidato.data === "object" && !Array.isArray(candidato.data)
+      ? candidato.data as Record<string, unknown> : {};
+    const estado = lerEstadoVampiro(dados);
+    if (!estado?.progenitorCharacterId) continue;
+    const lista = filhosPorPai.get(estado.progenitorCharacterId) ?? [];
+    lista.push(candidato.id);
+    filhosPorPai.set(estado.progenitorCharacterId, lista);
+  }
+
+  const visitados = new Set<string>([progenitorCharacterId]);
+  const fila = [progenitorCharacterId];
+  const resultado: string[] = [];
+  while (fila.length) {
+    const paiId = fila.shift()!;
+    const filhos = (filhosPorPai.get(paiId) ?? []).sort((a, b) => a.localeCompare(b));
+    for (const filhoId of filhos) {
+      if (visitados.has(filhoId)) continue;
+      visitados.add(filhoId);
+      fila.push(filhoId);
+      resultado.push(filhoId);
+    }
+  }
+  return resultado;
 }
