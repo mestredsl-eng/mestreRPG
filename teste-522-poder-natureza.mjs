@@ -918,6 +918,7 @@ try {
   assert.equal(getTitularOculto.json.ficha.validacao?.ok, true, "Titular deve ter validacao.ok=true pois diagnósticos de natureza oculta não vazam");
   const errosTitularOculto = getTitularOculto.json.ficha.validacao?.erros ?? [];
   assert.equal(errosTitularOculto.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Titular com natureza oculta NÃO deve receber poder_natureza_incompativel");
+  assert.equal(errosTitularOculto.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Titular com natureza oculta NÃO deve receber defeito_natureza_catalogo_pendente");
 
   // 3. Perfil Terceiro (cookieTerceiro)
   const getTerceiro = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
@@ -940,6 +941,7 @@ try {
   assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
   assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
+  assert.ok(errosTitularVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), "Titular com acesso à natureza deve receber o diagnóstico de catálogo de Defeitos");
 
   // Mestre com visibilidade "dono": recebe valor, diagnóstico e validacao.ok=false
   const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
