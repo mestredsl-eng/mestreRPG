@@ -32,8 +32,9 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
+  resolucoesSemHash: number;
   resolucoesComRequestDivergente: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
@@ -118,12 +119,14 @@ export function resumirContribuicaoCombate(
   let duplicatasIgnoradas = 0;
   let resolucoesContadas = 0;
   let resolucoesSemRequestId = 0;
+  let resolucoesSemHash = 0;
   let resolucoesComRequestDivergente = 0;
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
     if (chave) {
       const fingerprint = texto(resolucao.hash);
+      if (!fingerprint) resolucoesSemHash++;
       if (contadas.has(chave)) {
         duplicatasIgnoradas++;
         const original = contadas.get(chave) ?? null;
@@ -198,9 +201,11 @@ export function resumirContribuicaoCombate(
     ? "resolucoes_no_limite_retencao" as const
     : resolucoesComRequestDivergente > 0
       ? "request_id_payload_divergente" as const
-      : resolucoesSemRequestId > 0
-        ? "resolucoes_sem_request_id" as const
-        : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+      : resolucoesSemHash > 0
+        ? "resolucoes_sem_hash" as const
+        : resolucoesSemRequestId > 0
+          ? "resolucoes_sem_request_id" as const
+          : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
@@ -208,6 +213,7 @@ export function resumirContribuicaoCombate(
     resolucoesContadas,
     duplicatasIgnoradas,
     resolucoesSemRequestId,
+    resolucoesSemHash,
     resolucoesComRequestDivergente,
     participantes: [...metricas.values()].map(m => ({
       ...m,
