@@ -177,7 +177,12 @@ try {
     // a chave interna __npcTier nunca cruza a resposta pública.
     dadosTierFinal.__npcVisivel = { visivel: true, em: new Date().toISOString(), por: "teste", origem: "teste" };
     dadosTierFinal.__npcDiretorio = { visivel: true, em: new Date().toISOString(), por: "teste", origem: "teste" };
-    comDb(BANCO, (d) => d.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id));
+    {
+      const dbw = abrirDb(BANCO);
+      try {
+        dbw.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id);
+      } finally { dbw.close(); }
+    }
 
     const detalhePublicoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
     t("ficha pública expõe tier no DTO, não a chave interna",
@@ -194,7 +199,12 @@ try {
     // A classificação não pode tornar um NPC oculto visível por tabela.
     dadosTierFinal.__npcVisivel = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
     dadosTierFinal.__npcDiretorio = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
-    comDb(BANCO, (d) => d.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id));
+    {
+      const dbw = abrirDb(BANCO);
+      try {
+        dbw.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id);
+      } finally { dbw.close(); }
+    }
     const detalheOcultoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
     t("NPC oculto com tier DEUS não fica acessível por detalhe público",
       detalheOcultoTier.status === 404 && !JSON.stringify(detalheOcultoTier.json).includes("deus"),
