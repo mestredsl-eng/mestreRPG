@@ -30,7 +30,8 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "resolucoes_sem_request_id" | "nenhuma_resolucao" | null;
+  resolucoesSemRequestId: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
@@ -44,21 +45,9 @@ const texto = (v: unknown): string | null => typeof v === "string" && v.length ?
 const inteiroNaoNegativo = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
 
-function chaveResolucao(r: Objeto): string {
+function chaveResolucao(r: Objeto): string | null {
   const requestId = texto(r.requestId);
-  if (requestId) return "request:" + requestId;
-  const atacante = objeto(r.atacante);
-  const alvo = objeto(r.alvo);
-  const arma = objeto(r.arma);
-  return [
-    "legacy",
-    texto(r.em) ?? "",
-    String(inteiroNaoNegativo(r.rodada)),
-    texto(atacante?.characterId) ?? "",
-    texto(alvo?.characterId) ?? "",
-    texto(arma?.entryId) ?? "",
-    texto(arma?.tipo) ?? "",
-  ].join(":");
+  return requestId ? "request:" + requestId : null;
 }
 
 function adicionarMapa(
@@ -123,11 +112,18 @@ export function resumirContribuicaoCombate(
   const metricas = new Map<string, MetricaContribuicao>();
   let duplicatasIgnoradas = 0;
   let resolucoesContadas = 0;
+  let resolucoesSemRequestId = 0;
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
-    if (contadas.has(chave)) { duplicatasIgnoradas++; continue; }
-    contadas.add(chave);
+    if (chave) {
+      if (contadas.has(chave)) { duplicatasIgnoradas++; continue; }
+      contadas.add(chave);
+    } else {
+      // Resoluções legadas sem requestId são contadas, mas impedem
+      // afirmar que a evidência é completa/deduplicada com segurança.
+      resolucoesSemRequestId++;
+    }
     const atacante = objeto(resolucao.atacante);
     const alvo = objeto(resolucao.alvo);
     const atacanteId = texto(atacante?.characterId);
@@ -185,13 +181,16 @@ export function resumirContribuicaoCombate(
 
   const motivoIncompleto = resolucoes.length >= 500
     ? "resolucoes_no_limite_retencao" as const
-    : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+    : resolucoesSemRequestId > 0
+      ? "resolucoes_sem_request_id" as const
+      : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
     resolucoesLidas: resolucoes.length,
     resolucoesContadas,
     duplicatasIgnoradas,
+    resolucoesSemRequestId,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),
