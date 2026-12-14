@@ -11,7 +11,10 @@ import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } fr
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { resolverNaturezaSangue } from "../lib/sangue.js";
-import { avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha } from "../lib/vampiros.js";
+import {
+  avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
+  processarCascataLinhagemVampiricaNaTx,
+} from "../lib/vampiros.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1577,6 +1580,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
         causa: morte.morteNova.causa ?? null,
         atribuidos,
       });
+      processarCascataLinhagemVampiricaNaTx(tx, p.id, morte.morteNova.em);
     }
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
