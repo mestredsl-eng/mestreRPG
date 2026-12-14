@@ -434,7 +434,7 @@ async function errosVinculoNaturezaNpcCampanha(
 /**
  * Valores de um antigo campo de natureza continuam sensíveis mesmo depois
  * que a configuração muda. Não permita trocar/remover o vínculo enquanto
- * qualquer ficha da campanha ainda guardar um valor nesse campo.
+ * fichas ou padrões de templates publicados ainda guardarem esse valor.
  */
 function temValorPersistidoNoCampo(data: unknown, campoId: string): boolean {
   let bruto = data;
@@ -570,7 +570,7 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   if (conflitoPrivacidade) {
     res.status(409).json({
       codigo: "campo_natureza_anterior_em_uso",
-      erro: "Não é possível trocar ou remover o campo de natureza enquanto houver fichas com valores nele. Transfira ou limpe os valores antigos antes de alterar a configuração.",
+      erro: "Não é possível trocar ou remover o campo de natureza enquanto fichas ou padrões de templates publicados ainda contiverem valores nele. Transfira ou limpe os valores e padrões antigos antes de alterar a configuração.",
     });
     return;
   }
