@@ -13,7 +13,8 @@ import {
   aplicarHp, hpMaximo, lerHp, lerVitalidade, nivelExigidoPorHp,
   resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE,
 } from "./vida.js";
-import { avaliarMorte, morteVigente, noticiaMorteTexto } from "./morte.js";
+import { morteVigente, noticiaMorteTexto } from "./morte.js";
+import { avaliarMorteComRegraDoCaixaoNaTx } from "./vampiros.js";
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarOcorrenciaMorteNaTx } from "./mortes.js";
@@ -143,7 +144,7 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
   }
 
   // Avaliador único de morte — mesma regra do PATCH /hp.
-  const morte = avaliarMorte(novosDados, {
+  const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, novosDados, {
     hpAtual: lerHp(novosDados)?.atual ?? null,
     em: agora.toISOString(),
     causa: e.motivo,
