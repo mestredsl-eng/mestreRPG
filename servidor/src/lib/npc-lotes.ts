@@ -709,6 +709,8 @@ export async function commitarLote(
           // no nível 'comum' — a ficha gerada permanece no data, mas a
           // projeção fail-closed só a expõe em 'atuante'.
           dados.nivel_detalhe = "comum";
+          // Todo NPC gerado automaticamente inicia no tier comum; Boss/MVP/DEUS exigem ação explícita do Mestre.
+          dados.__npcTier = "comum";
           dados.__npc = {
             origem: "lote", loteId: lote.id, indice: item.indice,
             perfil: lote.perfil, perfilVersion: lote.perfilVersion,
