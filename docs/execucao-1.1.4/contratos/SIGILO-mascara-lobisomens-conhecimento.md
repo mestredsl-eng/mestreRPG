@@ -16,6 +16,12 @@ Refs: #522, #286
 
 Os testes de GET na branch cobrem Mestre, titular e terceiro, incluindo natureza oculta ao titular, natureza visível ao titular e coerência de `validacao.ok`. A homologação registrada em 14/12 e os workflows verdes referem-se ao SHA então revisado; qualquer commit posterior exige nova conferência de CI.
 
+### Continuidade do sigilo ao trocar o campo configurado
+
+O PUT de configuração também protege o vínculo anterior: mudar/remover `campoNaturezaId` é recusado com HTTP 409 enquanto houver valor persistido no campo antigo em qualquer ficha da campanha (incluindo NPCs e arquivados) ou valor padrão em template publicado da campanha/global ou versão histórica ainda referenciada. A leitura do vínculo atual, a varredura e a gravação da configuração ocorrem na mesma transação. Depois de transferir/limpar valores e padrões antigos, a troca pode ser feita; a nova chave passa a ser a protegida pela projeção.
+
+O teste HTTP dedicado verifica: troca bloqueada por valores persistidos; troca ainda bloqueada depois da limpeza dos dados quando resta um padrão de template; troca aceita após remover também o padrão antigo; e a nova chave permanece oculta para terceiros.
+
 ## Auditoria de reuso no código existente
 
 ### Memória individual de NPC
