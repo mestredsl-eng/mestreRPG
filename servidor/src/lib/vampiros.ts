@@ -168,9 +168,17 @@ export function marcarCaixaoVampiricoDestruidoNaTx(
     caixaoDestruidoPor: opts.actorId,
   };
   const novosDados = { ...dados, [CHAVE_VAMPIRO]: novoEstado };
-  tx.update(characters).set({ data: novosDados, updatedAt: new Date(opts.em) })
+  const em = new Date(opts.em);
+  tx.update(characters).set({ data: novosDados, updatedAt: em })
     .where(eq(characters.id, opts.characterId)).run();
-  return { ok: true, personagem: { ...personagem, data: novosDados }, dados: novosDados, jaDestruido: false };
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: opts.actorId,
+    campaignId: personagem.campaignId, guildId: null,
+    action: "vampiro_caixao_destruido",
+    detail: { characterId: opts.characterId, inventoryEntryId: opts.inventoryEntryId, em: opts.em },
+    createdAt: em,
+  }).run();
+  return { ok: true, personagem: { ...personagem, data: novosDados, updatedAt: em }, dados: novosDados, jaDestruido: false };
 }
 
 
