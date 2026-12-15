@@ -449,6 +449,7 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
         p.personagemId ? npcNomePorId.get(p.personagemId) ?? null : null),
       origem: p.origem, natureza: p.natureza, visibilidade: p.visibilidade,
+      respondePublicacaoId: p.respondePublicacaoId,
       orgaoEmissor: p.orgaoEmissorId ? (orgaosPorId.get(p.orgaoEmissorId) ?? null) : null,
       fontes: fontesPorPub.get(p.id) ?? [],
       publicadoEm: p.publicadoEm, expiresAt: p.expiresAt, atualizadoEm: p.updatedAt,
@@ -584,6 +585,7 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
       formato: pub.formato, status: pub.status, visibilidade: pub.visibilidade,
       anuncioProduto,
       autorModo: pub.autorModo, origem: pub.origem, natureza: pub.natureza,
+      respondePublicacaoId: pub.respondePublicacaoId,
       autor: autorPublico(pub, conta, npcAutor?.name ?? null),
       // Minimização (Dono 7264512987): personagemId é UUID interno —
       // leitores comuns recebem apenas quando a publicação é de
