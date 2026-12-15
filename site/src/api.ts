@@ -261,6 +261,21 @@ export const api = {
     requisicao<{ campanha: Campanha }>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(dados) }),
   listarMembros: (id: string) =>
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
+  buscarMembros: (id: string, opcoes: {
+    busca?: string; limite?: number; offset?: number; somenteElegiveis?: boolean; ids?: string[];
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.busca) params.set("busca", opcoes.busca);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
+    if (opcoes.somenteElegiveis) params.set("somenteElegiveis", "1");
+    if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
+    const query = params.toString();
+    return requisicao<{
+      membros: Membro[];
+      paginacao?: { limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${id}/members${query ? `?${query}` : ""}`);
+  },
   atualizarMembro: (campaignId: string, membershipId: string, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) =>
     requisicao<{ ok: boolean }>(`/campaigns/${campaignId}/members/${membershipId}`, { method: "PATCH", body: JSON.stringify(dados) }),
   removerMembro: (campaignId: string, membershipId: string) =>
