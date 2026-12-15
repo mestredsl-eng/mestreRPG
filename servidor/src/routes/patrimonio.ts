@@ -1,5 +1,5 @@
 import { Router, type Request } from "express";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -342,19 +342,59 @@ patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   res.json({ requisitos: mapa });
 });
 
-/** GET /api/characters/:id/inventario */
+/** GET /api/characters/:id/inventario
+ *  O contrato legado sem query continua integral. A aba Internet usa
+ *  limite/offset para listar pilhas sem transferir o inventário todo. */
 patrimonioRouter.get("/inventario", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
-  const itens = await db.select().from(inventoryEntries).where(eq(inventoryEntries.characterId, a.personagem.id)).orderBy(inventoryEntries.name);
   const config = await configPatrimonio(a.personagem.campaignId);
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+
+  if (limiteRaw === undefined && offsetRaw === undefined) {
+    const itens = await db.select().from(inventoryEntries)
+      .where(eq(inventoryEntries.characterId, a.personagem.id))
+      .orderBy(inventoryEntries.name);
+    const pesoTotal = config.patrimonio.pesoAtivo
+      ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
+      : null;
+    res.json({
+      itens,
+      pesoTotal,
+      pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
+      pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
+    });
+    return;
+  }
+
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    res.status(400).json({ erro: "paginacao_inventario_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtro = eq(inventoryEntries.characterId, a.personagem.id);
+  const linhas = await db.select().from(inventoryEntries)
+    .where(filtro)
+    .orderBy(asc(inventoryEntries.name), asc(inventoryEntries.id))
+    .limit(limite + 1)
+    .offset(offset);
   const pesoTotal = config.patrimonio.pesoAtivo
-    ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
+    ? (await db.select({
+        total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
+      }).from(inventoryEntries).where(filtro))[0]?.total ?? 0
     : null;
+  const temMais = linhas.length > limite;
   res.json({
-    itens,
+    itens: linhas.slice(0, limite),
     pesoTotal,
     pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
     pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
+    paginacao: { limite, offset, temMais },
   });
 });
 
