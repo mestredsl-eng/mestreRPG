@@ -26,7 +26,9 @@
     "test:schema-525": "node teste-schema-reconhecedor-525.mjs",
     "test:header-overflow-509": "node teste-shell-overflow-509.mjs",
     "test:npc-profissao-equipamento": "npx tsx --test servidor/testes/npc-profissao-equipamento.test.ts",
-    "test:npc-pacote-digital": "npx tsx --test servidor/testes/npc-pacote-digital.test.ts"
+    "test:npc-pacote-digital": "npx tsx --test servidor/testes/npc-pacote-digital.test.ts",
+    "db:check": "npm run db:check -w servidor",
+    "db:verify-generate": "npm run db:verify-generate -w servidor"
   },
   "engines": {
     "node": ">=20.19"
