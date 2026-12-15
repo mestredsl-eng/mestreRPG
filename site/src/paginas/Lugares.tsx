@@ -386,6 +386,78 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     void carregarPaginaPersonagensMarcadores(cursorPersonagensMarcadores, true);
   }, [cursorPersonagensMarcadores, carregandoPersonagensMarcadores, carregarPaginaPersonagensMarcadores]);
 
+  const mapaEscolhidoAtual = useRef<string | null | undefined>(undefined);
+  useEffect(() => { mapaEscolhidoAtual.current = mapaEscolhido; }, [mapaEscolhido]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => {
+      if (!editorAberto || !souMestre) return;
+      const geracao = ++geracaoImagensMapa.current;
+      setCarregandoMaisImagensMapa(true);
+      void api.listarImagensMapa(campaignId, {
+        limite: 50,
+        busca: buscaImagensMapa.trim() || undefined,
+      }).then(({ arquivos, nextCursor }) => {
+        if (geracao !== geracaoImagensMapa.current) return;
+        setArquivosMapa((anteriores) => {
+          const selecionado = anteriores.filter((arquivo) => arquivo.id === mapaEscolhidoAtual.current);
+          const porId = new Map(selecionado.map((arquivo) => [arquivo.id, arquivo]));
+          for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+          return [...porId.values()];
+        });
+        setCursorImagensMapa(nextCursor);
+        setEstadoArquivosMapa("pronto");
+      }).catch(() => {
+        if (geracao === geracaoImagensMapa.current) setEstadoArquivosMapa("erro");
+      }).finally(() => {
+        if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
+      });
+    }, 250);
+    return () => window.clearTimeout(temporizador);
+  }, [campaignId, editorAberto, souMestre, buscaImagensMapa]);
+
+  const carregarMaisImagensMapa = useCallback(async () => {
+    if (!cursorImagensMapa || carregandoMaisImagensMapa) return;
+    const geracao = geracaoImagensMapa.current;
+    setCarregandoMaisImagensMapa(true);
+    try {
+      const { arquivos, nextCursor } = await api.listarImagensMapa(campaignId, {
+        limite: 50,
+        cursor: cursorImagensMapa,
+        busca: buscaImagensMapa.trim() || undefined,
+      });
+      if (geracao !== geracaoImagensMapa.current) return;
+      setArquivosMapa((anteriores) => {
+        const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
+        for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+        return [...porId.values()];
+      });
+      setCursorImagensMapa(nextCursor);
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais imagens." });
+    } finally {
+      if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
+    }
+  }, [campaignId, cursorImagensMapa, carregandoMaisImagensMapa, buscaImagensMapa]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    const ids = [...new Set([
+      ...(lugares ?? []).map((lugar) => lugar.mapaFileId),
+      ...caminhos.map((caminho) => caminho.mapaFileId),
+    ].filter((id): id is string => !!id))].filter((id) => !arquivosMapa.some((arquivo) => arquivo.id === id));
+    for (let inicio = 0; inicio < ids.length; inicio += 100) {
+      const lote = ids.slice(inicio, inicio + 100);
+      void api.listarImagensMapa(campaignId, { ids: lote }).then(({ arquivos }) => {
+        setArquivosMapa((anteriores) => {
+          const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
+          for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+          return [...porId.values()];
+        });
+      }).catch(() => { /* O arquivo removido/privado não vira opção inválida. */ });
+    }
+  }, [campaignId, editorAberto, souMestre, lugares, caminhos, arquivosMapa]);
+
   // Jogador: descobre o personagem do usuário logado nesta campanha (ehEu) para
   // pedir os marcadores já projetados pelo servidor ao seu personagem.
   useEffect(() => {
