@@ -1220,6 +1220,20 @@ patrimonioRouter.get("/financeiro", async (req, res) => {
   });
 });
 
+/** GET /api/characters/:id/financeiro/contas — somente contas e saldos.
+ *  Checkout/venda não precisam transferir o extrato de transações. */
+patrimonioRouter.get("/financeiro/contas", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  const config = await configPatrimonio(a.personagem.campaignId);
+  const contas = await db.select().from(financialAccounts)
+    .where(eq(financialAccounts.characterId, a.personagem.id));
+  const casas = config.financeiro.casasDecimais;
+  res.json({
+    config: config.financeiro,
+    contas: contas.map((conta) => ({ ...conta, saldo: deCentavos(conta.balanceCents, casas) })),
+  });
+});
+
 /** POST /api/characters/:id/financeiro/contas */
 patrimonioRouter.post("/financeiro/contas", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
