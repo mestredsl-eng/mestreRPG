@@ -199,6 +199,34 @@ test("rollback conhece e remove destino criado parcialmente durante cópia", () 
   }
 });
 
+test("criação exclusiva preserva arquivo concorrente surgido após o preflight", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-race-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "concorrente.sql");
+  const registrados = [];
+  const openOriginal = fs.openSync;
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    fs.openSync = function (alvo, flags, ...args) {
+      if (alvo === destino && flags === "wx") {
+        // Simula outro processo criando o destino depois do existsSync
+        // inicial e antes do open exclusivo desta execução.
+        fs.writeFileSync(destino, "arquivo do outro processo");
+      }
+      return openOriginal.call(fs, alvo, flags, ...args);
+    };
+    assert.throws(
+      () => copiarArtefatoNovo(origem, destino, registrados),
+      /Recusando sobrescrever artefato existente/,
+    );
+    assert.deepEqual(registrados, []);
+    assert.equal(fs.readFileSync(destino, "utf8"), "arquivo do outro processo");
+  } finally {
+    fs.openSync = openOriginal;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("cópia protegida recusa sobrescrever artefato histórico", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-existing-"));
   const origem = path.join(root, "origem.sql");
