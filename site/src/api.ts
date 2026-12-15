@@ -828,6 +828,18 @@ export const api = {
     } while (cursor);
     return { caminhos, visao: visao ?? (personagem ? "habitante" : "mestre") };
   },
+  caminhosPagina: (cid: string, opcoes: { cursor?: string; limite?: number; personagem?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    if (opcoes.personagem) params.set("personagem", opcoes.personagem);
+    const qs = params.toString();
+    return requisicao<{
+      caminhos: CaminhoCampanha[];
+      visao: "mestre" | "habitante";
+      nextCursor?: string | null;
+    }>(`/campaigns/${cid}/caminhos${qs ? `?${qs}` : ""}`);
+  },
   caminhoCriar: (cid: string, dados: CaminhoInput) =>
     requisicao<{ caminho: CaminhoCampanha; replay?: boolean }>(`/campaigns/${cid}/caminhos`, { method: "POST", body: JSON.stringify(dados) }),
   caminhoAtualizar: (cid: string, id: string, dados: Partial<CaminhoInput>) =>
