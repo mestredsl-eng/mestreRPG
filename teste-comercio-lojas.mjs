@@ -507,6 +507,23 @@ try {
   const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
   t("histórico lista pedidos", pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2, JSON.stringify(pedidos.json?.pedidos?.length));
 
+  const pedidoReciboId = pedidos.json?.pedidos?.[0]?.id;
+  const pedidoRecibo = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j1.cookie });
+  t("recibo consulta somente o pedido solicitado",
+    !!pedidoReciboId && pedidoRecibo.status === 200
+      && pedidoRecibo.json?.pedido?.id === pedidoReciboId
+      && typeof pedidoRecibo.json?.pedido?.direcao === "string",
+    JSON.stringify(pedidoRecibo.json?.pedido?.id));
+  const pedidoReciboNegado = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j2.cookie });
+  t("recibo não permite ler pedido de personagem alheio", pedidoReciboNegado.status === 403,
+    JSON.stringify(pedidoReciboNegado.json));
+  const pedidoReciboInexistente = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/nao-existe`, { cookie: j1.cookie });
+  t("recibo retorna 404 para pedido inexistente", pedidoReciboInexistente.status === 404,
+    JSON.stringify(pedidoReciboInexistente.json));
+
   const pedidosPagina1 = await req(BASE, "GET",
     `/characters/${charOk}/comercio/pedidos?limite=1&offset=0`, { cookie: j1.cookie });
   const pedidosPagina2 = await req(BASE, "GET",
