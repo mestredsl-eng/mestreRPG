@@ -113,6 +113,15 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.duplicatasIgnoradas, 1);
   });
 
+  it("contabiliza hash ausente também em resolução legada sem requestId", () => {
+    const { requestId: _requestId, hash: _hash, ...legadoSemIdentidade } = ataque();
+    const resumo = resumirContribuicaoCombate(participantes, [legadoSemIdentidade]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_hash");
+    assert.equal(resumo.resolucoesSemHash, 1);
+    assert.equal(resumo.resolucoesSemRequestId, 1);
+  });
+
   it("marca resoluções legadas sem requestId como incompletas, sem deduplicação heurística", () => {
     const { requestId: _requestId, ...legado } = ataque();
     const resumo = resumirContribuicaoCombate(participantes, [legado, { ...legado }]);

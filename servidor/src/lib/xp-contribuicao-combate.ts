@@ -128,9 +128,9 @@ export function resumirContribuicaoCombate(
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
+    const fingerprint = texto(resolucao.hash);
+    if (!fingerprint) resolucoesSemHash++;
     if (chave) {
-      const fingerprint = texto(resolucao.hash);
-      if (!fingerprint) resolucoesSemHash++;
       if (contadas.has(chave)) {
         duplicatasIgnoradas++;
         const original = contadas.get(chave) ?? null;
