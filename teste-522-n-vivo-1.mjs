@@ -540,6 +540,47 @@ try {
       && sanitarioChegou.necessidades?.sanitario === 0
       && sanitarioChegou.__simulacao?.acao === "sanitario",
     JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
+
+  // Regressão P3: o destino alcançável deve continuar elegível mesmo depois
+  // de mais de 50 instalações sanitárias sem rota, sem materializar a lista inteira.
+  const idsSemRotaSanitaria = Array.from({ length: 51 }, (_, i) =>
+    `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`);
+  const destinoSanitarioAlemDaPagina = "00000000-0000-4000-8000-000000000200";
+  const rotaSanitarioAlemDaPagina = crypto.randomUUID();
+  exec("update world_places set arquivado=1 where id=?", localSanitarioId);
+  for (let i = 0; i < idsSemRotaSanitaria.length; i++) {
+    exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+      idsSemRotaSanitaria[i], cid, `Sanitário sem rota ${i + 1}`, "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  }
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoSanitarioAlemDaPagina, cid, "Sanitário alcançável após 50 candidatos", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaSanitarioAlemDaPagina, cid, placeA, destinoSanitarioAlemDaPagina, "rua", "bidirecional", "livre", "publica", agora, agora);
+  const npcSanitarioApos50 = novoChar("NPC sanitário além da primeira página", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsBuscaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsBusca = typeof settingsBuscaRaw === "string" ? JSON.parse(settingsBuscaRaw) : (settingsBuscaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsBusca, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsBusca.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-sanitario-alem-de-50", 1);
+  const dadosSanitarioApos50 = lerDados(npcSanitarioApos50);
+  t("J-10b1 busca sanitário pagina além de 50 candidatos e encontra rota elegível",
+    r.status === 200
+      && dadosSanitarioApos50.__viagem?.status === "em_transito"
+      && dadosSanitarioApos50.__viagem?.finalidade === "sanitario"
+      && dadosSanitarioApos50.__viagem?.destinoPlaceId === destinoSanitarioAlemDaPagina
+      && q1("select current_place_id p from characters where id=?", npcSanitarioApos50)?.p === placeA
+      && dadosSanitarioApos50.necessidades?.sanitario > 0,
+    JSON.stringify({ status: r.status, viagem: dadosSanitarioApos50.__viagem, local: q1("select current_place_id p from characters where id=?", npcSanitarioApos50)?.p, necessidades: dadosSanitarioApos50.necessidades }));
+  exec("update characters set status='pendente' where id=?", npcSanitarioApos50);
+  exec("delete from world_routes where id=?", rotaSanitarioAlemDaPagina);
+  exec("delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?)",
+    ...idsSemRotaSanitaria, destinoSanitarioAlemDaPagina);
+  exec("update world_places set arquivado=0 where id=?", localSanitarioId);
   const simCasaDia = lerSimulacao(npcMorador);
   t("J-11 residente muda de dormir para em_casa ao amanhecer",
     simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
