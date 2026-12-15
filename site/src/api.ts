@@ -449,6 +449,19 @@ export const api = {
     requisicao<{ requisitos: Record<string, DisponibilidadeAcervo> }>(`/characters/${charId}/patrimonio/requisitos`),
   listarInventario: (charId: string) =>
     requisicao<{ itens: ItemInventario[]; pesoTotal: number | null; pesoMaximo: number | null; pesoExcedido: boolean }>(`/characters/${charId}/inventario`),
+  listarInventarioPagina: (charId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      itens: ItemInventario[];
+      pesoTotal: number | null;
+      pesoMaximo: number | null;
+      pesoExcedido: boolean;
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/characters/${charId}/inventario?${params.toString()}`);
+  },
   adicionarItem: (charId: string, dados: ItemInventarioInput) =>
     requisicao<{ id: string }>(`/characters/${charId}/inventario`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarItem: (charId: string, itemId: string, dados: Partial<ItemInventarioInput>) =>
