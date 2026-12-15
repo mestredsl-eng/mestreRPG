@@ -11,7 +11,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, emergencyCalls, memberships, worldPlaces,
-  inventoryEntries, equipmentEntries, itemTemplates,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -22,7 +21,7 @@ import {
   TIPOS_EMERGENCIA,
 } from "../lib/emergencia.js";
 import { passageiroDoUsuarioNaTx } from "../lib/corridas.js";
-import { chaveItemDe } from "../lib/internet.js";
+import { celularPresenteNaTx } from "../lib/emergencia.js";
 
 const db = getDb();
 export const emergenciaRouter = Router({ mergeParams: true });
@@ -36,16 +35,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbLike = Tx | typeof db;
 type CallRow = typeof emergencyCalls.$inferSelect;
 
-const CHAVES_CELULAR = new Set([
-  // Chaves históricas/legadas ainda utilizadas por campanhas existentes.
-  "celular_descartavel", "celular_reforcado",
-  // Catálogo atual: Suplementos I, III e XII (telefones físicos).
-  "telefone_rugged",
-  "smartphone_basico_de_uso_diario",
-  "smartphone_intermediario",
-  "smartphone_avancado",
-  "celular_basico_com_teclado_fisico",
-]);
+
 
 /** Verifica posse de celular físico pela chave canônica do Acervo,
  *  incluindo item equipado e item obtido de template do catálogo.
