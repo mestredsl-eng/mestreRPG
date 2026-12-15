@@ -5,7 +5,7 @@
 // Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -349,6 +349,13 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const placeTypeId = typeof req.query.placeTypeId === "string" ? parseInt(req.query.placeTypeId, 10) : NaN;
   const fonte = typeof req.query.fonte === "string" ? req.query.fonte.trim() : "";
   const incluirArq = mestre && req.query.incluirArquivados === "true";
+  const mapaFileId = typeof req.query.mapaFileId === "string" ? req.query.mapaFileId.trim() : "";
+  const semMapa = req.query.semMapa === "true";
+  const comPosicao = req.query.comPosicao === "true";
+  const semPosicao = req.query.semPosicao === "true";
+  if ((mapaFileId && semMapa) || (comPosicao && semPosicao)) {
+    return erro(res, 400, "filtros_lugares_incompativeis");
+  }
   const idsRaw = req.query.ids;
   const ids = typeof idsRaw === "string"
     ? [...new Set(idsRaw.split(",").map((id) => id.trim()))]
@@ -369,6 +376,10 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const conds: SQL[] = [eq(worldPlaces.campaignId, cid)];
   if (ids) conds.push(inArray(worldPlaces.id, ids));
   if (!incluirArq) conds.push(eq(worldPlaces.arquivado, false));
+  if (mapaFileId) conds.push(eq(worldPlaces.mapaFileId, mapaFileId));
+  else if (semMapa) conds.push(isNull(worldPlaces.mapaFileId));
+  if (comPosicao) conds.push(isNotNull(worldPlaces.posX));
+  if (semPosicao) conds.push(isNull(worldPlaces.posX));
   if (busca) conds.push(sql`${worldPlaces.nome} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"} ESCAPE '\\'`);
   if (territorio) conds.push(eq(worldPlaces.territoryId, territorio));
   if (tipo) conds.push(eq(worldPlaces.tipo, tipo));
