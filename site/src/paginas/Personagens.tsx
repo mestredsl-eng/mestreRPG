@@ -55,6 +55,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const primeiraCarga = useRef(true);
   const [biblioteca, setBiblioteca] = useState<Record<string, ElementoVinculavel[]> | null>(null);
   const [metadadosPoderes, setMetadadosPoderes] = useState<MetadadoPoder[]>([]);
+  const [verArquivados, setVerArquivados] = useState(false);
   const [xpLoteAberto, setXpLoteAberto] = useState(false);
   const [personagensXpLote, setPersonagensXpLote] = useState<PersonagemResumo[]>([]);
   const [carregandoXpLote, setCarregandoXpLote] = useState(false);
@@ -161,12 +162,16 @@ export default function Personagens({ campaignId, campanha }: Props) {
       let cursor: string | undefined;
       const cursoresVisitados = new Set<string>();
       do {
+        if (cursor) {
+          if (cursoresVisitados.has(cursor)) throw new Error("Paginação de personagens repetiu um cursor.");
+          cursoresVisitados.add(cursor);
+        }
         const pagina = await api.listarPersonagens(campaignId, false, { limite: 500, cursor });
         todos.push(...pagina.personagens);
         const proximo = pagina.nextCursor ?? undefined;
-        if (proximo && proximo === cursor) throw new Error("Paginação de personagens não avançou o cursor.");
+        if (proximo && cursoresVisitados.has(proximo)) throw new Error("Paginação de personagens voltou a um cursor anterior.");
         cursor = proximo;
-      } while (cursor && !cursoresVisitados.has(cursor) && cursoresVisitados.add(cursor));
+      } while (cursor);
       setPersonagensXpLote(todos);
       setXpLoteAberto(true);
     } catch (e) {
@@ -276,11 +281,16 @@ export default function Personagens({ campaignId, campanha }: Props) {
           <div className="linha">
             {souMestre && (
               <>
-                <button className="secundario" onClick={() => setVerArquivados((v) => !v)}>
+                <button className="secundario" onClick={() => {
+                  setFiltroStatus("");
+                  setVerArquivados((v) => !v);
+                }}>
                   {verArquivados ? "Ver ativos" : "Ver arquivados"}
                 </button>
                 {!verArquivados && personagens.length > 0 && (
-                  <button className="secundario" onClick={() => setXpLoteAberto(true)}>XP em lote</button>
+                  <button className="secundario" disabled={carregandoXpLote} onClick={() => void abrirXpLote()}>
+                    {carregandoXpLote ? "Preparando XP…" : "XP em lote"}
+                  </button>
                 )}
               </>
             )}
@@ -313,27 +323,28 @@ export default function Personagens({ campaignId, campanha }: Props) {
 
       {souMestre && !verArquivados && <LotesNpc campaignId={campaignId} />}
 
-      {personagens.length === 0 ? (
-        <section className="cartao"><EstadoVazio icone="vazio-lista">{verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda."}</EstadoVazio></section>
-      ) : (
-        <section className="cartao">
-          <div className="linha filtros-lista">
-            <input type="search" placeholder={verArquivados ? "Buscar arquivado…" : "Buscar personagem…"} aria-label="Buscar personagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            <select aria-label="Filtrar por status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
-              <option value="">Todos os status</option>
-              {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      <section className="cartao">
+        <div className="linha filtros-lista">
+          <input type="search" placeholder={verArquivados ? "Buscar arquivado…" : "Buscar personagem…"} aria-label="Buscar personagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select aria-label="Filtrar por status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+            <option value="">Todos os status</option>
+            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          {souMestre && (
+            <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
+              <option value="">Todos</option>
+              <option value="jogador">Jogadores</option>
+              <option value="npc">NPCs</option>
             </select>
-            {souMestre && (
-              <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
-                <option value="">Todos</option>
-                <option value="jogador">Jogadores</option>
-                <option value="npc">NPCs</option>
-              </select>
-            )}
-          </div>
-          {visiveis.length === 0 ? (
-            <EstadoVazio icone="vazio-busca">Nenhum personagem corresponde à busca.</EstadoVazio>
-          ) : (
+          )}
+        </div>
+        {visiveis.length === 0 ? (
+          <EstadoVazio icone={personagens.length === 0 ? "vazio-lista" : "vazio-busca"}>
+            {personagens.length === 0
+              ? (verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda.")
+              : "Nenhum personagem corresponde à busca."}
+          </EstadoVazio>
+        ) : (
           <table className="tabela">
             <thead>
               <tr><th>Nome</th><th>Dono</th><th>Status</th><th>Atualizado</th></tr>
@@ -354,11 +365,19 @@ export default function Personagens({ campaignId, campanha }: Props) {
               ))}
             </tbody>
           </table>
-          )}
-        </section>
-      )}
+        )}
+        {cursorPersonagens && (
+          <div className="linha-entre" aria-live="polite">
+            <span className="meta">Mostrando {personagens.length} personagens.</span>
+            <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+              onClick={() => void carregarMaisPersonagens()}>
+              {carregandoMaisPersonagens ? "Carregando personagens…" : "Carregar mais personagens"}
+            </button>
+          </div>
+        )}
+      </section>
       {xpLoteAberto && souMestre && (
-        <XpLote campaignId={campaignId} personagens={personagens} nomes={new Map(personagens.map((p) => [p.id, p.name]))} aoFechar={() => setXpLoteAberto(false)} />
+        <XpLote campaignId={campaignId} personagens={personagensXpLote} nomes={new Map(personagensXpLote.map((p) => [p.id, p.name]))} aoFechar={() => setXpLoteAberto(false)} />
       )}
     </>
   );
