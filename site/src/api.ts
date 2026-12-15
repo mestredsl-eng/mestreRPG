@@ -564,6 +564,8 @@ export const api = {
       paginacao: { limite: number; offset: number; temMais: boolean };
     }>(`/characters/${charId}/comercio/pedidos?${params.toString()}`);
   },
+  comercioPedido: (charId: string, orderId: string) =>
+    requisicao<{ pedido: PedidoComercio }>(`/characters/${charId}/comercio/pedidos/${orderId}`),
 
   // Catálogo de itens (Etapa 6)
   listarCatalogo: (cid: string) =>
