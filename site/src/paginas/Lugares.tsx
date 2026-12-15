@@ -156,6 +156,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [erroEndpoints, setErroEndpoints] = useState<string | null>(null);
   const geracaoEndpoints = useRef(0);
   const endpointsSelecionados = useRef<string[]>([]);
+  const lugaresDosCaminhosConsultados = useRef(new Set<string>());
   // Overrides de posição feitos enquanto a paginação ainda está carregando.
   // A resposta tardia das páginas não pode sobrescrever um PATCH confirmado.
   const lugaresEndpointsAlterados = useRef(new Map<string, LugarCampanha>());
@@ -294,7 +295,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   }, [caminhoOrigemId, caminhoDestinoId]);
 
   const carregarPaginaEndpoints = useCallback(async (cursor?: string, acumular = false) => {
-    if (!editorAberto || !souMestre) return;
+    if (!editorAberto || !souMestre || !caminhoFormAberto) return;
     const geracao = ++geracaoEndpoints.current;
     setCarregandoEndpoints(true);
     setErroEndpoints(null);
@@ -323,17 +324,46 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     } finally {
       if (geracao === geracaoEndpoints.current) setCarregandoEndpoints(false);
     }
-  }, [campaignId, editorAberto, souMestre, buscaLugaresEndpointsAplicada]);
+  }, [campaignId, editorAberto, souMestre, caminhoFormAberto, buscaLugaresEndpointsAplicada]);
 
   useEffect(() => {
-    if (!editorAberto || !souMestre) return;
+    if (!editorAberto || !souMestre || !caminhoFormAberto) return;
     void carregarPaginaEndpoints(undefined, false);
-  }, [editorAberto, souMestre, carregarPaginaEndpoints]);
+  }, [editorAberto, souMestre, caminhoFormAberto, carregarPaginaEndpoints]);
 
   const carregarMaisEndpoints = useCallback(() => {
     if (!cursorEndpoints || carregandoEndpoints) return;
     void carregarPaginaEndpoints(cursorEndpoints, true);
   }, [cursorEndpoints, carregandoEndpoints, carregarPaginaEndpoints]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre || caminhos.length === 0) return;
+    const ids = [...new Set(caminhos.flatMap((caminho) => [
+      caminho.origemPlaceId, caminho.destinoPlaceId,
+    ]).filter(Boolean))].filter((id) =>
+      !lugaresEndpoints.some((lugar) => lugar.id === id)
+      && !lugaresDosCaminhosConsultados.current.has(id));
+    for (let inicio = 0; inicio < ids.length; inicio += 100) {
+      const lote = ids.slice(inicio, inicio + 100);
+      lote.forEach((id) => lugaresDosCaminhosConsultados.current.add(id));
+      void api.lugares(campaignId, {
+        ids: lote,
+        limite: 100,
+        incluirArquivados: true,
+      }).then(({ lugares: recebidos }) => {
+        setLugaresEndpoints((anteriores) => {
+          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+          for (const lugar of recebidos) {
+            porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+          }
+          return [...porId.values()];
+        });
+      }).catch(() => {
+        // Referência antiga ou removida permanece legível como "desconhecida";
+        // não repetir consulta automaticamente em todo render.
+      });
+    }
+  }, [campaignId, editorAberto, souMestre, caminhos, lugaresEndpoints]);
 
   const carregarMaisCaminhos = useCallback(async () => {
     if (!cursorCaminhos || carregandoMaisCaminhos) return;
