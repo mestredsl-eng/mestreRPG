@@ -77,7 +77,12 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
           categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
         }),
         ehJogador ? api.trabalhoCandidaturas(campaignId) : Promise.resolve({ candidaturas: [] as CandidaturaMinha[] }),
-        api.listarPersonagens(campaignId),
+        // Só jogadores precisam selecionar os próprios personagens para
+        // candidatar-se. Mestre não usa essa lista; não carregar a população
+        // inteira de NPCs nesta aba.
+        ehJogador
+          ? api.listarPersonagens(campaignId, false, { tipo: "jogador", limite: 100 })
+          : Promise.resolve({ personagens: [] as PersonagemResumo[] }),
         api.trabalhoEmpresas(campaignId),
       ]);
       let empresas: { id: string; nome: string; origem: "gestor" | "mestre" }[] =
