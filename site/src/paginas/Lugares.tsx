@@ -117,6 +117,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [carregandoPaginasLugares, setCarregandoPaginasLugares] = useState(false);
   const [erroPaginasLugares, setErroPaginasLugares] = useState<string | null>(null);
   const [cursorProximaPaginaLugares, setCursorProximaPaginaLugares] = useState<string | null>(null);
+  const [lugaresMapa, setLugaresMapa] = useState<LugarCampanha[]>([]);
+  const [cursorLugaresMapa, setCursorLugaresMapa] = useState<string | null>(null);
+  const [carregandoLugaresMapa, setCarregandoLugaresMapa] = useState(false);
+  const geracaoLugaresMapa = useRef(0);
+  const [lugaresPendentesMapa, setLugaresPendentesMapa] = useState<LugarCampanha[]>([]);
+  const [cursorLugaresPendentesMapa, setCursorLugaresPendentesMapa] = useState<string | null>(null);
+  const [carregandoLugaresPendentesMapa, setCarregandoLugaresPendentesMapa] = useState(false);
+  const geracaoLugaresPendentesMapa = useRef(0);
   const tiposCache = useRef<TipoLugar[] | null>(null);
   const territoriosCache = useRef<Territorio[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -623,9 +631,19 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     return [...m.entries()].sort(([a], [b]) => (CATEGORIAS[a] ?? a).localeCompare(CATEGORIAS[b] ?? b, "pt-BR"));
   }, [tipos]);
 
-  // Lugares com posição (visíveis no mapa) e sem posição (pendentes).
-  const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
-  const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
+  // O canvas e a lista de pendentes têm consultas próprias, independentes
+  // dos filtros/páginas do diretório geral.
+  const lugaresDoDiretorioComPos = useMemo(
+    () => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado),
+    [lugares],
+  );
+  const lugaresComPos = useMemo(
+    () => lugaresMapa.filter((l) => l.posX != null && l.posY != null && !l.arquivado),
+    [lugaresMapa],
+  );
+  const lugaresSemPos = useMemo(() => lugaresPendentesMapa.filter(
+    (l) => (l.posX == null || l.posY == null) && !l.arquivado,
+  ), [lugaresPendentesMapa]);
 
   const lugaresPorEndpoint = new Map(lugaresEndpoints.map((l) => [l.id, l]));
   const opcoesLugaresCaminho = [...lugaresEndpoints]
@@ -634,10 +652,92 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const mapas = new Map<string, string>();
   for (const f of arquivosMapa) mapas.set(f.id, f.displayName || f.fileName);
   const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
-  const primeiroMapa = lugaresComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean) ?? null;
+  const primeiroMapa = lugaresDoDiretorioComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean)
+    ?? caminhos.map((caminho) => mapaDisponivel(caminho.mapaFileId)).find(Boolean)
+    ?? null;
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
+  const carregarPaginaLugaresMapa = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre) return;
+    const geracao = acumular ? geracaoLugaresMapa.current : ++geracaoLugaresMapa.current;
+    setCarregandoLugaresMapa(true);
+    try {
+      const resposta = await api.lugares(campaignId, {
+        mapaFileId: mapaArquivoId ?? undefined,
+        semMapa: !mapaArquivoId,
+        comPosicao: true,
+        limite: 200,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresMapa.current) return;
+      setLugaresMapa((anteriores) => {
+        if (!acumular) return resposta.lugares;
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresMapa(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresMapa.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os pontos deste mapa." });
+      }
+    } finally {
+      if (geracao === geracaoLugaresMapa.current) setCarregandoLugaresMapa(false);
+    }
+  }, [campaignId, editorAberto, souMestre, mapaArquivoId]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    setLugaresMapa([]);
+    setCursorLugaresMapa(null);
+    void carregarPaginaLugaresMapa(undefined, false);
+  }, [editorAberto, souMestre, carregarPaginaLugaresMapa]);
+
+  const carregarMaisLugaresMapa = useCallback(() => {
+    if (!cursorLugaresMapa || carregandoLugaresMapa) return;
+    void carregarPaginaLugaresMapa(cursorLugaresMapa, true);
+  }, [cursorLugaresMapa, carregandoLugaresMapa, carregarPaginaLugaresMapa]);
+
+  const carregarPaginaPendentesMapa = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre) return;
+    const geracao = acumular ? geracaoLugaresPendentesMapa.current : ++geracaoLugaresPendentesMapa.current;
+    setCarregandoLugaresPendentesMapa(true);
+    try {
+      const resposta = await api.lugares(campaignId, {
+        semPosicao: true,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresPendentesMapa.current) return;
+      setLugaresPendentesMapa((anteriores) => {
+        if (!acumular) return resposta.lugares;
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresPendentesMapa(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresPendentesMapa.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar lugares sem posição." });
+      }
+    } finally {
+      if (geracao === geracaoLugaresPendentesMapa.current) setCarregandoLugaresPendentesMapa(false);
+    }
+  }, [campaignId, editorAberto, souMestre]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    setLugaresPendentesMapa([]);
+    setCursorLugaresPendentesMapa(null);
+    void carregarPaginaPendentesMapa(undefined, false);
+  }, [editorAberto, souMestre, carregarPaginaPendentesMapa]);
+
+  const carregarMaisPendentesMapa = useCallback(() => {
+    if (!cursorLugaresPendentesMapa || carregandoLugaresPendentesMapa) return;
+    void carregarPaginaPendentesMapa(cursorLugaresPendentesMapa, true);
+  }, [cursorLugaresPendentesMapa, carregandoLugaresPendentesMapa, carregarPaginaPendentesMapa]);
+
   // Endpoints podem estar fora da primeira página do diretório; injeta os dois
   // selecionados no canvas para que continuem desenháveis sem depender do filtro.
   for (const id of [caminhoOrigemId, caminhoDestinoId]) {
