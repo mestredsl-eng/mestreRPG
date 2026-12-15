@@ -100,6 +100,35 @@ try {
   const candJ2 = r.json?.id;
   r = await RC("POST", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: j2.cookie, body: { characterId: charJ2 } });
   t("segunda candidatura pendente mesmo par → 409", r.status === 409 && r.json?.erro === "candidatura_pendente_existente", `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
+  
+  // ---------- paginação de leituras self-scope ----------
+  sec("Paginação — candidaturas e folha sem materialização integral");
+  const vagaPagina = (await RC(`/${empA}/vagas`, { cookie: cookieMestre, body: { cargo: "Vaga Paginação F6c" } })).json?.id;
+  const candidaturaPagina = await RC("POST", `/${empA}/vagas/${vagaPagina}/candidaturas`, {
+    cookie: j2.cookie, body: { characterId: charJ2 },
+  });
+  t("segunda vaga recebe candidatura do mesmo personagem", candidaturaPagina.status === 201, String(candidaturaPagina.status));
+  const paginaCand1 = await RT("GET", "/candidaturas?limite=1&offset=0", { cookie: j2.cookie });
+  t("primeira página de candidaturas limita resposta a 1 e anuncia continuação",
+    paginaCand1.status === 200 && paginaCand1.json?.candidaturas?.length === 1
+      && paginaCand1.json?.paginacao?.total === 2
+      && paginaCand1.json?.paginacao?.temMais === true,
+    JSON.stringify(paginaCand1.json?.paginacao));
+  const paginaCand2 = await RT("GET", "/candidaturas?limite=1&offset=1", { cookie: j2.cookie });
+  t("segunda página de candidaturas termina sem duplicar a primeira",
+    paginaCand2.status === 200 && paginaCand2.json?.candidaturas?.length === 1
+      && paginaCand2.json?.candidaturas?.[0]?.id !== paginaCand1.json?.candidaturas?.[0]?.id
+      && paginaCand2.json?.paginacao?.temMais === false,
+    JSON.stringify(paginaCand2.json?.paginacao));
+  const folhaPagina = await RT("GET", "/folha?limite=1", { cookie: j2.cookie });
+  t("folha retorna no máximo 1 obrigação e metadados de paginação",
+    folhaPagina.status === 200 && (folhaPagina.json?.obrigacoes?.length ?? 999) <= 1
+      && folhaPagina.json?.paginacao?.limite === 1
+      && Number.isInteger(folhaPagina.json?.paginacao?.total),
+    JSON.stringify(folhaPagina.json?.paginacao));
+  const limiteInvalido = await RT("GET", "/folha?limite=101", { cookie: j2.cookie });
+  t("folha rejeita limite acima de 100", limiteInvalido.status === 400);
+
   r = await RC("POST", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: j1.cookie, body: { characterId: charJ2 } });
   t("candidatar personagem alheio → 404", r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
   r = await RC("POST", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: cookieMestre, body: { characterId: c.personagemMestre } });
