@@ -289,6 +289,7 @@ jobs:
             teste-escopo-cruzado.mjs
             teste-arquivos-ci.mjs
             teste-522-arquivos-paginacao.mjs
+            teste-522-arquivos-paginacao.mjs
             teste-proxy-acesso.mjs
             teste-ficha-cacadores.mjs
             teste-runtime-processos-298.mjs
@@ -589,6 +590,7 @@ jobs:
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
             teste-lugares-ui.mjs
+            teste-522-arquivos-paginacao-ui.mjs
             teste-corridas-ui.mjs
             homologacao-orgaos-crud-ui.mjs
           )
