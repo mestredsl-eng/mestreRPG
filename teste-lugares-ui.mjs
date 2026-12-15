@@ -97,6 +97,17 @@ try {
   t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,
     JSON.stringify(imagensMapaLimiteInvalido.json));
 
+  const caminhosPaginaVazia = await req(BASE, "GET",
+    `/campaigns/${campId}/caminhos?limite=50`, { cookie: cookieMestre });
+  t("conexões físicas aceitam consulta paginada de 50", caminhosPaginaVazia.status === 200
+    && Array.isArray(caminhosPaginaVazia.json?.caminhos)
+    && caminhosPaginaVazia.json?.nextCursor == null,
+    JSON.stringify(caminhosPaginaVazia.json));
+  const caminhosLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/caminhos?limite=501`, { cookie: cookieMestre });
+  t("conexões físicas rejeitam limite acima de 500", caminhosLimiteInvalido.status === 400,
+    JSON.stringify(caminhosLimiteInvalido.json));
+
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   const errors = [];
@@ -190,7 +201,8 @@ try {
     if (url.pathname === `/campaigns/${campId}/arquivos`
       || url.pathname === `/campaigns/${campId}/arquivos/mapas`
       || url.pathname === `/campaigns/${campId}/characters`
-      || url.pathname === `/campaigns/${campId}/lugares`) {
+      || url.pathname === `/campaigns/${campId}/lugares`
+      || url.pathname === `/campaigns/${campId}/caminhos`) {
       requisicoesEditor.push({ path: url.pathname, query: url.searchParams.toString() });
     }
   });
@@ -212,6 +224,10 @@ try {
   t("Editor busca somente imagens aprovadas pelo endpoint dedicado",
     requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos/mapas`
       && item.query.includes("limite=50")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor busca somente a primeira página de conexões ao abrir",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/caminhos`
+      && item.query.includes("limite=50") && !item.query.includes("cursor=")),
     JSON.stringify(requisicoesEditor));
   t("Editor não solicita a biblioteca de arquivos inteira",
     !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos`),
