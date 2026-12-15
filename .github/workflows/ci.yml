@@ -275,6 +275,7 @@ jobs:
             teste-mesa-seguranca.mjs
             teste-522-pol-1b.mjs
             teste-411-pol1b-filho.mjs
+            teste-522-diario-patrimonio-paginacao.mjs
             teste-mesa-virtual.mjs
             teste-autorizacao-negativa.mjs
             teste-autorizacao-eventos-passivos.mjs
