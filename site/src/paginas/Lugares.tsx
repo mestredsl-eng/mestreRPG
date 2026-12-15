@@ -1544,13 +1544,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               </select>
             </label>
             {formMarcador.visibilidade === "descoberta" && (
-              <label>Personagens que já descobriram
+              <div className="campo-personagens-descoberta">
+                <label>Personagens que já descobriram</label>
                 <input aria-label="Buscar personagens que descobriram" value={buscaPersonagensMarcadores}
                   onChange={(e) => setBuscaPersonagensMarcadores(e.target.value)} maxLength={120}
                   placeholder="Nome do personagem" />
                 {carregandoPersonagensMarcadores && <span className="meta" role="status">Buscando personagens…</span>}
                 {erroPersonagensMarcadores && <span className="erro" role="alert">{erroPersonagensMarcadores}</span>}
-                <select multiple size={6} value={formMarcador.descobertoPor}
+                <select aria-label="Personagens que já descobriram" multiple size={6} value={formMarcador.descobertoPor}
                   onChange={(e) => {
                     const selecionados = Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value);
                     const idsDisponiveis = new Set(personagensMarcadores.map((p) => p.id));
@@ -1574,7 +1575,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                   </button>
                 )}
                 <span className="meta">A descoberta é individual: selecionar um personagem não revela a pista aos demais.</span>
-              </label>
+              </div>
             )}
             {erroFormMarcador && <p className="erro" role="alert">{erroFormMarcador}</p>}
             <div className="linha">
