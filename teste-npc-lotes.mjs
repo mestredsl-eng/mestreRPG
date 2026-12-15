@@ -194,7 +194,7 @@ try {
     const diretorioTier = await R("GET", "/diretorio", { cookie: j1.cookie });
     const entradaDiretorioTier = diretorioTier.json?.diretorio?.find((x) => x.characterId === ficha.id);
     t("diretório expõe tier só para NPC já elegível no diretório",
-      entradaDiretorioTier?.tier === "deus" && !JSON.stringify(entradaDiretorioTier).includes("__npcTier"),
+      entradaDiretorioTier?.tier === "mvp" && !JSON.stringify(entradaDiretorioTier).includes("__npcTier"),
       JSON.stringify(entradaDiretorioTier));
 
     // A classificação não pode tornar um NPC oculto visível por tabela.
