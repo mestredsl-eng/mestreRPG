@@ -80,11 +80,9 @@ try {
   const check = executarDrizzle(bin, ["check"]);
   if (check !== 0) throw new Error("drizzle-kit check encontrou conflito ou erro na cadeia; geração cancelada.");
 
+  rollbackNecessario = true;
   const codigo = executarDrizzle(bin, ["generate", ...process.argv.slice(2)]);
-  if (codigo !== 0) {
-    rollbackNecessario = true;
-    throw new Error(`drizzle-kit generate terminou com código ${codigo}.`);
-  }
+  if (codigo !== 0) throw new Error(`drizzle-kit generate terminou com código ${codigo}.`);
 
   const depoisValidado = validarOuFalhar(migrationsDir, "depois da geração");
   const depois = manifestarArquivos(migrationsDir);
@@ -125,6 +123,7 @@ try {
     throw new Error(`Pós-condição da geração violada: ${violacoes.join("; ")}.`);
   }
 
+  rollbackNecessario = false;
   console.log(
     deltaEntradas === 0
       ? "drizzle-kit generate: schema sem alterações; nenhum artefato foi criado."
