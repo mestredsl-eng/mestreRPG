@@ -96,17 +96,19 @@ try {
   });
 
   const personagens = {
-    lobo: c.novoPersonagem(c.jogadores.lobo.membershipId, "Lobisomem jogador", { for: 5, nat: "Lobisomem" }),
-    humano: c.novoPersonagem(c.jogadores.humano.membershipId, "Humano", { for: 5, nat: "Humano" }),
-    meta: c.novoPersonagem(c.jogadores.meta.membershipId, "Meta humano", { for: 5, nat: "Meta humano" }),
-    vampiro: c.novoPersonagem(c.jogadores.vampiro.membershipId, "Vampiro", { for: 5, nat: "Vampiro" }),
+    lobo: c.novoPersonagem(c.jogadores.lobo.membershipId, "Lobisomem jogador", { for: 5, cap: 0, nat: "Lobisomem" }),
+    humano: c.novoPersonagem(c.jogadores.humano.membershipId, "Humano", { for: 5, cap: 0, nat: "Humano" }),
+    meta: c.novoPersonagem(c.jogadores.meta.membershipId, "Meta humano", { for: 5, cap: 0, nat: "Meta humano" }),
+    vampiro: c.novoPersonagem(c.jogadores.vampiro.membershipId, "Vampiro", { for: 5, cap: 0, nat: "Vampiro" }),
   };
   const templateVersionId = dbGet(
     "select template_version_id from characters where id=?", personagens.lobo,
   ).template_version_id;
   const versao = dbGet("select structure from sheet_versions where id=?", templateVersionId);
   const estrutura = JSON.parse(versao.structure);
-  estrutura.secoes[0].campos.push({
+  estrutura.secoes[0].campos.push(
+    { id: "cap", label: "Capacidade", tipo: "inteiro", semantico: "livre", padrao: 0 },
+    {
     id: "nat",
     label: "Natureza",
     tipo: "selecao_unica",
@@ -122,7 +124,7 @@ try {
       (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at)
      values (?,?,?,?,?,?,?,?,?,?,?)`,
     npcId, c.campId, c.membMestre, templateVersionId, "NPC Lobisomem",
-    JSON.stringify({ for: 5, nat: "Lobisomem" }), "{}", "aprovada", 1, agora, agora,
+    JSON.stringify({ for: 5, cap: 0, nat: "Lobisomem" }), "{}", "aprovada", 1, agora, agora,
   );
 
   const sessao = await req(BASE, "POST", `/campaigns/${c.campId}/sessoes`, {
