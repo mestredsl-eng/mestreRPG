@@ -350,12 +350,12 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
   if (idsRaw !== undefined && (typeof idsRaw !== "string" || !ids || ids.length < 1
     || ids.length > 100 || ids.some((id) => !id || id.length > 128))
     || (buscaRaw !== undefined && typeof buscaRaw !== "string") || busca.length > 120) {
-    res.status(400).json({ erro: "ids_invalidos", limiteMaximo: 100 });
+    res.status(400).json({ erro: "filtro_invalido", limiteMaximo: 100 });
     return;
   }
 
   const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
-  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || ! /^\d+$/.test(limiteRaw)))
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50) {
     res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
     return;
