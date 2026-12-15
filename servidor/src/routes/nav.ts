@@ -561,7 +561,7 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
   const cursor = cursorValido || undefined;
   const limiteRaw = req.query.limite;
   const limite = limiteRaw === undefined ? 500 : Number(limiteRaw);
-  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || ! /^\d+$/.test(limiteRaw)))
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 500) {
     return erro(res, 400, "limite_invalido", { limiteMaximo: 500 });
   }
