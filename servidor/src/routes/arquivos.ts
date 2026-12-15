@@ -342,11 +342,14 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
   const idsRaw = req.query.ids;
   const limiteRaw = req.query.limite;
   const cursorRaw = req.query.cursor;
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
   const ids = typeof idsRaw === "string"
     ? [...new Set(idsRaw.split(",").map((id) => id.trim()))]
     : null;
   if (idsRaw !== undefined && (typeof idsRaw !== "string" || !ids || ids.length < 1
-    || ids.length > 100 || ids.some((id) => !id || id.length > 128))) {
+    || ids.length > 100 || ids.some((id) => !id || id.length > 128))
+    || (buscaRaw !== undefined && typeof buscaRaw !== "string") || busca.length > 120) {
     res.status(400).json({ erro: "ids_invalidos", limiteMaximo: 100 });
     return;
   }
@@ -380,6 +383,10 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     eq(files.status, "aprovado"),
     sql`${files.mimeType} LIKE 'image/%'`,
     ...(ids ? [inArray(files.id, ids)] : []),
+    ...(!ids && busca ? [or(
+      sql`${files.displayName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+      sql`${files.fileName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+    )!] : []),
     ...(!ids && cursor ? [or(
       lt(files.createdAt, new Date(cursor.ms)),
       and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
