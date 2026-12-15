@@ -13,6 +13,7 @@ import { populacaoInicialNpcSchema, lerPopulacaoInicialNpc, salvarPopulacaoInici
 import { requirePapel } from "../lib/permissoes.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
+import { carregarRegrasSincrono } from "../lib/regras.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { TierNpcErro, transitarTierNpcNaTx } from "../lib/npc-tier-service.js";
 import {
@@ -184,8 +185,7 @@ const detalheSchema = z.object({
 }).strict();
 
 const tierSchema = z.object({
-  // `deus` é reservado ao fluxo canônico de Cain; não permitir promoção
-  // genérica enquanto singleton/linhagem/sigilo não forem implementados.
+  // DEUS é reservado ao fluxo canônico de Cain; promoção genérica é proibida.
   tier: z.enum(["comum", "boss", "mvp"]),
   motivo: z.string().trim().min(1).max(500),
 }).strict();
@@ -227,7 +227,10 @@ npcLotesRouter.get("/:npcId", requirePapel("mestre", "jogador", "espectador"), a
     });
     return;
   }
-  res.json(npcDetalheJson(p, ficha?.camposIds ?? null));
+  const projecao = npcDetalheJson(p, ficha?.camposIds ?? null);
+  const campoNatureza = carregarRegrasSincrono(db, p.campaignId)?.config.sangue?.campoNaturezaId;
+  if (campoNatureza) delete projecao.data[campoNatureza];
+  res.json(projecao);
 });
 
 // PATCH /npc/:npcId/tier — tier de ameaça separado de nivel_detalhe.

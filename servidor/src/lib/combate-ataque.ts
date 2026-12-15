@@ -18,6 +18,7 @@ import { resolverAcaoD10, type FaixaResultadoD10, type SortearPoolD10 } from "./
 import { todosCampos, type EstruturaFicha } from "./ficha.js";
 import type { RegrasCampanha } from "./regras.js";
 import type { CategoriaMorte } from "./mortes.js";
+import { bonusTestesLobisomem } from "./mortes.js";
 
 // ---------- Campos da ficha ----------
 
@@ -293,6 +294,8 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const sortearPool = o.sortearPool ?? ((n: number) => Array.from({ length: n }, () => randomInt(1, 11)));
   const sortearDados = o.sortearDados ?? sortearD20Padrao;
   const minimo = minimoD10(o.atacante.regras);
+  const bonusAtacante = bonusTestesLobisomem(o.atacante.estrutura, o.atacante.dados, o.atacante.regras.config.sangue);
+  const bonusDefensor = bonusTestesLobisomem(o.defensor.estrutura, o.defensor.dados, o.defensor.regras.config.sangue);
   const testes: TesteCadeia[] = [];
 
   if (o.cena && (!o.cena.linhaDeVisao || o.cena.cobertura === "total")) {
@@ -311,7 +314,7 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const etapa = (rotulo: string, chave: string, ficha: FichaCombatente, rotuloCampo?: string) => {
     const poolBase = nivelOuZero(ficha, chave, rotuloCampo);
     const ajuste = chave === etapaAjustada && poolBase > 0 ? o.cena?.ajusteDados ?? 0 : 0;
-    const t = testeEtapa(rotulo, rotulo, chave, poolBase + ajuste, minimo, sortearPool);
+    const t = testeEtapa(rotulo, rotulo, chave, poolBase + ajuste + bonusAtacante, minimo, sortearPool);
     testes.push(t);
     return t.passou;
   };
@@ -363,7 +366,7 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
     defesa = { teste: null, esquivou: false, motivo: "reacao_ja_usada" };
   } else {
     const { pool: poolDef, generico } = poolDefesa(o.defensor);
-    const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef, minimo, sortearPool);
+    const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef + bonusDefensor, minimo, sortearPool);
     tDef.etapa = "defesa";
     defesa = {
       teste: { ...tDef, etapa: "defesa", rotulo: generico ? "Esquiva (dado genérico)" : "Esquiva" },

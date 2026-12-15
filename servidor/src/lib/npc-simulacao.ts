@@ -23,6 +23,7 @@ import { auditLogs, campaigns, characters, employments, properties, worldPlaces 
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
+import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
@@ -120,7 +121,7 @@ interface SimulacaoGravada {
 
 /** NEC-F1: ações reais de sobrevivência e estados de repouso.
  *  N-VIVO-4 adiciona viajar/trabalhar — sempre via NAV/emprego canônicos. */
-export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar";
+export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar" | "denunciar";
 export type TipoNecessidadeNpc = "comer" | "beber" | "sanitario";
 
 export interface ContextoAtividadeNpc {
@@ -606,7 +607,7 @@ export function materializarSimulacaoNpcNaTx(
         }
 
         const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
-        const escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
+        let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
           : necessidadeSemRecurso
             ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
@@ -618,6 +619,22 @@ export function materializarSimulacaoNpcNaTx(
                 : placeIdAtual
                   ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPersonagens.has(p.id) })
                   : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+
+        // POL-1B: a memória pode ser adquirida ao presenciar uma ocorrência
+        // pública no local atual; denunciar só substitui a ação quando o NPC
+        // está livre. A mesma tx/savepoint protege memória, denúncia e tick.
+        if (placeIdAtual && !viagemEvento) {
+          const denunciaNpc = denunciarOcorrenciaPresenciadaNpcNaTx(tx, {
+            campaignId,
+            npc: { id: p.id, data: dadosBase, currentPlaceId: placeIdAtual },
+            placeId: placeIdAtual,
+            mundoMs,
+            podeAgir: escolha.acao === "ocioso" && !acaoNecessidade && !necessidadeSemRecurso,
+          });
+          if (denunciaNpc.denunciou) {
+            escolha = { acao: "denunciar", motivo: "testemunhou_ocorrencia_publica" };
+          }
+        }
 
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:
         // início de jornada (__viagem) e registro de jornada (__jornada).

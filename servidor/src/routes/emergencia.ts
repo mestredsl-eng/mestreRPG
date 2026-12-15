@@ -11,18 +11,16 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, emergencyCalls, memberships, worldPlaces,
-  inventoryEntries, equipmentEntries, itemTemplates,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
-  custoEmergenciaCentsNaTx, despacharEmergenciaNaTx, operadoraEmergenciaNaTx,
-  TIPOS_EMERGENCIA,
+  celularPresenteNaTx, custoEmergenciaCentsNaTx, despacharEmergenciaNaTx,
+  operadoraEmergenciaNaTx, TIPOS_EMERGENCIA,
 } from "../lib/emergencia.js";
 import { passageiroDoUsuarioNaTx } from "../lib/corridas.js";
-import { chaveItemDe } from "../lib/internet.js";
 
 const db = getDb();
 export const emergenciaRouter = Router({ mergeParams: true });
@@ -35,49 +33,6 @@ const isMestre = (req: Request) => req.membership?.role === "mestre";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbLike = Tx | typeof db;
 type CallRow = typeof emergencyCalls.$inferSelect;
-
-const CHAVES_CELULAR = new Set([
-  // Chaves históricas/legadas ainda utilizadas por campanhas existentes.
-  "celular_descartavel", "celular_reforcado",
-  // Catálogo atual: Suplementos I, III e XII (telefones físicos).
-  "telefone_rugged",
-  "smartphone_basico_de_uso_diario",
-  "smartphone_intermediario",
-  "smartphone_avancado",
-  "celular_basico_com_teclado_fisico",
-]);
-
-/** Verifica posse de celular físico pela chave canônica do Acervo,
- *  incluindo item equipado e item obtido de template do catálogo.
- *  Notebook não habilita ligações telefônicas. */
-function celularPresenteNaTx(tx: DbLike, campaignId: string, characterId: string): boolean {
-  const linhas = [
-    ...tx.select({ data: inventoryEntries.data }).from(inventoryEntries)
-      .where(eq(inventoryEntries.characterId, characterId)).all(),
-    ...tx.select({ data: equipmentEntries.data }).from(equipmentEntries)
-      .where(eq(equipmentEntries.characterId, characterId)).all(),
-  ];
-  const templateIds = [...new Set(linhas
-    .map((linha) => chaveItemDe(linha.data).templateId)
-    .filter((id): id is string => typeof id === "string" && id.length > 0))];
-  const chavesTemplate = new Map<string, string | undefined>();
-  if (templateIds.length) {
-    const templates = tx.select({ id: itemTemplates.id, data: itemTemplates.data })
-      .from(itemTemplates)
-      .where(and(
-        eq(itemTemplates.campaignId, campaignId),
-        inArray(itemTemplates.id, templateIds),
-      )).all();
-    for (const template of templates) {
-      chavesTemplate.set(template.id, chaveItemDe(template.data).regraKey);
-    }
-  }
-  return linhas.some((linha) => {
-    const chave = chaveItemDe(linha.data);
-    return (chave.regraKey !== undefined && CHAVES_CELULAR.has(chave.regraKey))
-      || (chave.templateId !== undefined && CHAVES_CELULAR.has(chavesTemplate.get(chave.templateId) ?? ""));
-  });
-}
 
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
 

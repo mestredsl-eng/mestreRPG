@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
-import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { categoriaEspecieMorte, contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
@@ -66,6 +66,7 @@ import {
   carregarRegrasSincrono,
   impressaoDigitalRegras,
   validarRegras,
+  type ErroRegra,
   estruturaComCustosDeElementos,
   aplicarCustosSelecao,
   aplicarTransferencias,
@@ -157,7 +158,7 @@ function preservarAusenciaExplicitaNatureza(
 function errosPoderesNatureza(
   estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
 ) {
-  return [
+  const erros: { campoId: string; codigo: string; mensagem: string }[] = [
     ...poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
       campoId: campo.id,
       codigo: "poder_natureza_incompativel",
@@ -169,6 +170,29 @@ function errosPoderesNatureza(
       mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
     })),
   ];
+
+  // Criar/gerar um Lobisomem é válido; alterar uma ficha já existente de
+  // outra espécie para L não é. Sem natureza anterior comprovada, falha
+  // fechado quando o novo estado se resolve oficialmente como Lobisomem.
+  const configSangue = regras.config.sangue;
+  if (antes && configSangue?.habilitado && configSangue.campoNaturezaId) {
+    // Resolve o estado antigo com os mesmos padrões do template; ausências
+    // explícitas continuam ausências e não podem virar Lobisomem por default.
+    const validacaoAntes = validarFicha(estrutura, antes, { estrito: false });
+    const dadosAntesEfetivos = preservarAusenciaExplicitaNatureza(
+      estrutura, validacaoAntes.dados, antes, configSangue.campoNaturezaId,
+    );
+    const categoriaAntes = categoriaEspecieMorte(estrutura, dadosAntesEfetivos, configSangue).categoria;
+    const categoriaDepois = categoriaEspecieMorte(estrutura, dados, configSangue).categoria;
+    if (categoriaDepois === "L" && categoriaAntes !== "L") {
+      erros.push({
+        campoId: configSangue.campoNaturezaId,
+        codigo: "transformacao_lobisomem_proibida",
+        mensagem: "Não é permitido transformar um personagem de outra natureza em Lobisomem",
+      });
+    }
+  }
+  return erros;
 }
 
 /**
@@ -188,6 +212,8 @@ function montarFicha(
   dadosOverride?: Record<string, unknown>
 ) {
   const overrides = overridesDe(personagem);
+  // A exposição da ficha não comprova que o observador conhece a natureza.
+  const campoNaturezaPrivado = !ehMestre && !ehDono ? regras?.config.sangue?.campoNaturezaId : undefined;
   const dados = (dadosOverride ?? personagem.data ?? {}) as Record<string, unknown>;
   const campos: Record<string, unknown> = {};
   const estruturaFiltrada: EstruturaFicha = { ...estrutura, secoes: [] };
@@ -197,7 +223,7 @@ function montarFicha(
   const visMap = new Map<string, typeof estrutura.secoes[number]["campos"]>();
   for (const secao of estrutura.secoes) {
     visMap.set(secao.id, secao.campos.filter((c) =>
-      campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
+      c.id !== campoNaturezaPrivado && campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
     ));
   }
   const temFilhoVisivel = (id: string) =>
@@ -275,12 +301,58 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
-  let validacao: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
+  // Diagnósticos de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente)
+  // são incluídos aqui para que Mestre e titular vejam fichas antigas incompatíveis.
+  // Terceiros não recebem esses diagnósticos, pois expõem a natureza sobrenatural.
+  let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const errosValidacao = [...r.erros, ...errosPoderesNatureza(estrutura, dados, regras, (personagem.data ?? {}) as Record<string, unknown>)];
-    const erros = ehMestre ? errosValidacao : errosValidacao.filter((e) => !e.campoId || visiveis.has(e.campoId));
+    const idNatureza = regras.config.sangue?.campoNaturezaId;
+    const naturezaVisivel = ehMestre || (idNatureza ? visiveis.has(idNatureza) : false);
+    // Diagnósticos de natureza: avaliam o estado atual da ficha (sem 'antes',
+    // pois é leitura). Mestre e titular (se tiver permissão de leitura sobre o campo
+    // de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
+    // não recebem diagnósticos de natureza para não revelar a natureza oculta.
+    const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
+      ? errosPoderesNatureza(estrutura, dados, regras)
+      : [];
+    // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
+    // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
+    // pela ausência do aviso no payload público.
+    const rVisivel = ehMestre ? null : validarRegras(
+      estruturaFiltrada, campos as Record<string, unknown>, regras, { bonusPontos: bonus },
+    );
+    const errosBase = ehMestre ? [...r.erros, ...errosNatureza] : [
+      // Diagnósticos agregados são recalculados no recorte visível. Usar
+      // campoIds do resultado completo pode associar um déficit público a
+      // uma escolha privada de custo zero e ocultar um erro real do jogador.
+      ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito" && e.codigo !== "pontos"),
+      ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito" || e.codigo === "pontos") ?? []),
+      // Erros de natureza: cada um tem campoId. O filtro de visibilidade abaixo
+      // remove os que referenciam campos ocultos (ex.: Poder em ficha de terceiro).
+      ...errosNatureza,
+    ];
+    const erros = ehMestre ? [...r.erros, ...errosNatureza] : errosBase.flatMap((e) => {
+      if (e.codigo === "poder_sem_defeito" && e.campoIds) {
+        // O diagnóstico é público quando ao menos um poder visível o exige.
+        // Remova do metadado os campos ocultos para não revelar a existência
+        // nem a identidade de uma escolha privada que também contribuiu.
+        const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
+        return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
+      }
+      if ((e.codigo === "poder_natureza_incompativel" || e.codigo === "defeito_natureza_catalogo_pendente") && !naturezaVisivel) {
+        return [];
+      }
+      const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
+      // Mensagem agregada é privada se qualquer campo que a compõe estiver
+      // oculto; não basta testar apenas o primeiro campo do grupo.
+      // Para erros de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente),
+      // o campoId pode estar oculto para terceiro — nesse caso o erro é suprimido.
+      return camposRelacionados
+        ? (camposRelacionados.every((id) => visiveis.has(id)) ? [e] : [])
+        : [e];
+    });
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
 

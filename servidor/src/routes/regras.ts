@@ -18,10 +18,12 @@ import {
   TIPOS_REGRA,
   type ConfigRegras,
   type ElementoRegra,
+  type ErroRegra,
 } from "../lib/regras.js";
-import { estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha } from "../lib/ficha.js";
+import { campoVisivelPara, estruturaFichaSchema, todosCampos, avaliarFormula, validarFicha, type EstruturaFicha, type Visibilidade } from "../lib/ficha.js";
 import { resumoHp, resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE } from "../lib/vida.js";
 import { bonusPontos } from "../lib/pontos.js";
+import { defeitosIncompativeisComNatureza, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { SEED_BIBLIOTECA } from "../lib/seed-regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
@@ -372,6 +374,93 @@ async function errosVinculosSangueCampanha(
   return errosVinculosSangueConfig(config, estruturas);
 }
 
+/** Valida campoNaturezaId também nas fichas de NPC usadas pela projeção.
+ *  O restante da configuração de sangue continua sendo validado no escopo
+ *  dos personagens de jogadores; NPCs só precisam de um vínculo de natureza
+ *  selecionável, pois o ID também controla o sigilo da projeção deles. */
+async function errosVinculoNaturezaNpcCampanha(
+  config: ConfigRegras,
+  campaignId: string,
+): Promise<string[]> {
+  // O vínculo continua controlando o sigilo da projeção dos NPCs mesmo
+  // quando o módulo Sangue está desligado; valide-o sempre que configurado.
+  const campoNaturezaId = config.sangue?.campoNaturezaId;
+  if (typeof campoNaturezaId !== "string" || !campoNaturezaId.trim()) return [];
+
+  const vinculosNpc = await db.select({ templateVersionId: characters.templateVersionId })
+    .from(characters)
+    .where(and(
+      eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+      ne(characters.status, "arquivado"),
+      isNotNull(characters.templateVersionId),
+    ));
+  const ids = [...new Set(vinculosNpc.map((p) => p.templateVersionId).filter((id): id is string => !!id))];
+  const estruturas = new Map<string, EstruturaFicha>();
+  const erros: string[] = [];
+
+  for (const versaoId of ids) {
+    const [versao] = await db.select({
+      structure: sheetVersions.structure,
+      publishedAt: sheetVersions.publishedAt,
+      templateCampaignId: sheetTemplates.campaignId,
+    })
+      .from(sheetVersions)
+      .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+      .where(eq(sheetVersions.id, versaoId))
+      .limit(1);
+
+    if (!versao?.publishedAt
+      || (versao.templateCampaignId !== null && versao.templateCampaignId !== campaignId)) continue;
+
+    const parsed = estruturaFichaSchema.safeParse(versao.structure);
+    if (!parsed.success) {
+      erros.push(`config.sangue: estrutura da ficha de NPC ${versaoId} inválida — campoNaturezaId não pode ser verificado`);
+      continue;
+    }
+
+    // Se a chave não existe nessa ficha, ela não pode ocultar outro campo.
+    // Se existe, valide seu tipo selecionável antes de torná-la autoridade
+    // para a projeção pública de NPCs.
+    if (todosCampos(parsed.data).some((campo) => campo.id === campoNaturezaId)) {
+      estruturas.set(versaoId, parsed.data);
+    }
+  }
+
+  if (erros.length) return erros;
+  return errosVinculosSangueConfig({
+    sangue: { habilitado: false, campoNaturezaId },
+  } as ConfigRegras, estruturas);
+}
+
+/**
+ * Valores de um antigo campo de natureza continuam sensíveis mesmo depois
+ * que a configuração muda. Não permita trocar/remover o vínculo enquanto
+ * fichas ou padrões de templates publicados ainda guardarem esse valor.
+ */
+function temValorPersistidoNoCampo(data: unknown, campoId: string): boolean {
+  let bruto = data;
+  if (typeof bruto === "string") {
+    try { bruto = JSON.parse(bruto) as unknown; } catch { return true; }
+  }
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+  if (!Object.prototype.hasOwnProperty.call(bruto, campoId)) return false;
+  const valor = (bruto as Record<string, unknown>)[campoId];
+  if (valor === null || valor === undefined || valor === "") return false;
+  if (Array.isArray(valor)) return valor.length > 0;
+  if (typeof valor === "object") return Object.keys(valor as Record<string, unknown>).length > 0;
+  return true;
+}
+
+function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean {
+  const parsed = estruturaFichaSchema.safeParse(structure);
+  // Estrutura inválida não permite provar que a chave antiga deixou de ter
+  // um padrão sensível: mantenha a troca bloqueada (fail-closed).
+  if (!parsed.success) return true;
+  const campo = todosCampos(parsed.data).find((item) => item.id === campoId);
+  return !!campo && temValorPersistidoNoCampo({ [campoId]: campo.padrao }, campoId);
+}
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
@@ -391,7 +480,10 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
     res.status(400).json({ erro: errosConv.join(" ") });
     return;
   }
-  const errosSangue = await errosVinculosSangueCampanha(novo, req.params.campaignId);
+  const errosSangue = [
+    ...await errosVinculosSangueCampanha(novo, req.params.campaignId),
+    ...await errosVinculoNaturezaNpcCampanha(novo, req.params.campaignId),
+  ];
   if (errosSangue.length) {
     res.status(400).json({ erro: errosSangue.join(" ") });
     return;
@@ -410,7 +502,97 @@ regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
       return;
     }
   }
-  await db.update(ruleSets).set({ config: novo, updatedAt: new Date() }).where(eq(ruleSets.id, regras.ruleSetId));
+  // Trocar/remover o campo não pode revelar valores antigos que continuam
+  // persistidos nele. Verificação e gravação são uma única transação; inclui
+  // NPCs, personagens arquivados e fichas sem template para não deixar
+  // registros históricos fora da barreira.
+  const campoNaturezaNovo = novo.sangue?.campoNaturezaId;
+  const conflitoPrivacidade = db.transaction((tx) => {
+    const [configPersistida] = tx.select({ config: ruleSets.config })
+      .from(ruleSets)
+      .where(eq(ruleSets.id, regras.ruleSetId!))
+      .limit(1)
+      .all();
+    // Leia apenas o vínculo necessário. Validar o JSON inteiro aqui quebra
+    // campanhas legadas que o loader normaliza em memória (ex.: pontos:null).
+    // A leitura continua dentro da transação para evitar trocar a proteção
+    // com base em uma configuração concorrente já substituída.
+    const campoNaturezaAnterior = (() => {
+      let bruto: unknown = configPersistida?.config;
+      if (typeof bruto === "string") {
+        try { bruto = JSON.parse(bruto) as unknown; } catch {
+          return regras.config.sangue?.campoNaturezaId;
+        }
+      }
+      if (bruto && typeof bruto === "object" && !Array.isArray(bruto)) {
+        const sangue = (bruto as Record<string, unknown>).sangue;
+        if (sangue && typeof sangue === "object" && !Array.isArray(sangue)) {
+          const id = (sangue as Record<string, unknown>).campoNaturezaId;
+          if (typeof id === "string") return id;
+        }
+      }
+      return regras.config.sangue?.campoNaturezaId;
+    })();
+    if (campoNaturezaAnterior && campoNaturezaAnterior !== campoNaturezaNovo) {
+      const fichas = tx.select({
+        data: characters.data,
+        templateVersionId: characters.templateVersionId,
+      })
+        .from(characters)
+        .where(eq(characters.campaignId, req.params.campaignId))
+        .all();
+      if (fichas.some((ficha) => temValorPersistidoNoCampo(ficha.data, campoNaturezaAnterior))) {
+        return true;
+      }
+      // O valor antigo também pode vir do padrão de uma versão vinculada
+      // ou de um template publicado que ainda pode ser usado na campanha.
+      const versoes = new Set(fichas
+        .map((ficha) => ficha.templateVersionId)
+        .filter((id): id is string => !!id));
+      const versoesDisponiveis = tx.select({
+        id: sheetVersions.id,
+        structure: sheetVersions.structure,
+      })
+        .from(sheetVersions)
+        .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+        .where(and(
+          isNotNull(sheetVersions.publishedAt),
+          or(eq(sheetTemplates.campaignId, req.params.campaignId), isNull(sheetTemplates.campaignId)),
+        ))
+        .all();
+      for (const versao of versoesDisponiveis) {
+        versoes.add(versao.id);
+        if (estruturaTemPadraoNoCampo(versao.structure, campoNaturezaAnterior)) {
+          return true;
+        }
+      }
+      // Inclui também versões históricas/legadas que algum personagem ainda
+      // referencia, mesmo que a versão já não esteja publicada.
+      for (const versaoId of versoes) {
+        if (versoesDisponiveis.some((versao) => versao.id === versaoId)) continue;
+        const [versao] = tx.select({ structure: sheetVersions.structure })
+          .from(sheetVersions)
+          .where(eq(sheetVersions.id, versaoId))
+          .limit(1)
+          .all();
+        if (!versao || estruturaTemPadraoNoCampo(versao.structure, campoNaturezaAnterior)) {
+          return true;
+        }
+      }
+    }
+    tx.update(ruleSets)
+      .set({ config: novo, updatedAt: new Date() })
+      .where(eq(ruleSets.id, regras.ruleSetId!))
+      .run();
+    return false;
+  });
+  if (conflitoPrivacidade) {
+    res.status(409).json({
+      codigo: "campo_natureza_anterior_em_uso",
+      erro: "Não é possível trocar ou remover o campo de natureza enquanto fichas ou padrões de templates publicados ainda contiverem valores nele. Transfira ou limpe os valores e padrões antigos antes de alterar a configuração.",
+    });
+    return;
+  }
   await audit(req, "regras.config.atualizada", {});
   emitirCampanha(req.params.campaignId, "regras:atualizadas", {});
   res.json({ ok: true, config: novo });
@@ -449,8 +631,9 @@ regrasRouter.post("/seed", requirePapel("mestre"), async (req, res) => {
 
 /**
  * GET /api/campaigns/:campaignId/regras/validacao/:characterId
- * Roda o validador completo (spec §9). Dono vê erros das próprias fichas;
- * mestre vê tudo. Não aprova automaticamente — aprovação é decisão do mestre,
+ * Roda o validador completo (spec §9 + gates de natureza). Dono vê apenas
+ * erros cujos campos relacionados são visíveis na própria ficha; mestre vê tudo.
+ * Não aprova automaticamente — aprovação é decisão do mestre,
  * salvo config.aprovacaoAutomatica (ver personagens.ts).
  */
 regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), async (req, res) => {
@@ -477,15 +660,74 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
     return;
   }
   const regras = await carregarRegras(campaignId);
-  const resultado = validarRegras(parse.data, (p.data ?? {}) as Record<string, unknown>, regras, {
-    bonusPontos: bonusPontos((p.data ?? {}) as Record<string, unknown>),
-  });
+  const dados = (p.data ?? {}) as Record<string, unknown>;
+  const overrides = (p.overrides ?? {}) as Record<string, {
+    visibilidade?: Visibilidade;
+    destinatarios?: string[];
+  }>;
+  const visiveis = new Set(todosCampos(parse.data)
+    .filter((campo) => campoVisivelPara(
+      campo,
+      overrides[campo.id],
+      ehMestre,
+      !ehMestre,
+      req.usuario!.id,
+      req.membership!.id,
+    ))
+    .map((campo) => campo.id));
+  const idNatureza = regras.config.sangue?.campoNaturezaId;
+  const naturezaVisivel = ehMestre || (!!idNatureza && visiveis.has(idNatureza));
+  const errosNatureza: ErroRegra[] = naturezaVisivel ? [
+    ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+      campoId: campo.id,
+      codigo: "poder_natureza_incompativel",
+      mensagem: "Poder incompatível com a natureza da ficha ou sem catálogo oficial habilitado",
+    })),
+    ...defeitosIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+      campoId: campo.id,
+      codigo: "defeito_natureza_catalogo_pendente",
+      mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
+    })),
+  ] : [];
+  const opcoesValidacao = { bonusPontos: bonusPontos(dados) };
+  const resultado = validarRegras(parse.data, dados, regras, opcoesValidacao);
+  // Diagnósticos agregados de Poder sem Defeito e Pontos precisam ser
+  // recalculados sobre o recorte visível. Apenas filtrar os IDs do resultado
+  // completo ocultaria um déficit público quando uma escolha privada,
+  // mesmo de custo zero, também participasse da ficha.
+  const resultadoVisivel = ehMestre ? null : validarRegras({
+    ...parse.data,
+    secoes: parse.data.secoes.map((secao) => ({
+      ...secao,
+      campos: secao.campos.filter((campo) => visiveis.has(campo.id)),
+    })),
+  }, dados, regras, opcoesValidacao);
+  const errosCompletos = [...resultado.erros, ...errosNatureza];
+  const errosParaExibir = ehMestre
+    ? errosCompletos
+    : [
+        ...resultado.erros.filter((erro) => erro.codigo !== "poder_sem_defeito" && erro.codigo !== "pontos"),
+        ...(resultadoVisivel?.erros.filter((erro) =>
+          erro.codigo === "poder_sem_defeito" || erro.codigo === "pontos"
+        ) ?? []),
+        ...errosNatureza,
+      ];
+  const erros = ehMestre
+    ? errosParaExibir
+    : errosParaExibir.filter((erro) => {
+        const camposRelacionados = erro.campoIds ?? (erro.campoId ? [erro.campoId] : null);
+        // Erros agregados só podem ser exibidos quando TODOS os campos
+        // que contribuíram para a mensagem são visíveis ao titular.
+        return camposRelacionados
+          ? camposRelacionados.every((campoId) => visiveis.has(campoId))
+          : true;
+      });
   res.json({
-    ok: resultado.ok,
-    erros: resultado.erros,
+    ok: erros.length === 0,
+    erros,
     calculos: ehMestre ? resultado.calculos : undefined,
     pontosHabilitados: regras.config.pontos.habilitado || parse.data.pontos.habilitado,
-    totalErros: resultado.erros.length,
+    totalErros: erros.length,
   });
 });
 

@@ -25,6 +25,7 @@ const estruturaBase = {
       { id: "hum", label: "Humanidade", tipo: "inteiro" as const, semantico: "livre" as const },
       { id: "cor", label: "Coragem", tipo: "inteiro" as const, semantico: "livre" as const },
       { id: "ac", label: "Auto Controlhe", tipo: "inteiro" as const, semantico: "livre" as const },
+      { id: "nat", label: "Natureza", tipo: "selecao_unica" as const, semantico: "livre" as const, opcoes: ["Humano", "Lobisomem"] },
     ],
   }],
   pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
@@ -32,7 +33,17 @@ const estruturaBase = {
 
 const regrasBase = {
   ruleSetId: "rs1",
-  config: { dados: { d10SucessoMinimo: 6 } },
+  config: {
+    dados: { d10SucessoMinimo: 6 },
+    sangue: {
+      habilitado: true,
+      campoNaturezaId: "nat",
+      naturezas: {
+        Humano: { categoriaContador: "H" },
+        Lobisomem: { categoriaContador: "L" },
+      },
+    },
+  },
   elementos: new Map([
     ["item:pistola_servico", {
       id: "e1",
@@ -195,5 +206,67 @@ describe("C3 — armadura natural de Lobisomem", () => {
     assert.equal(resultado.dano?.bruto, 10);
     assert.equal(resultado.dano?.protecao, 6);
     assert.equal(resultado.dano?.final, 4);
+  });
+});
+
+
+describe("N-WOLF-1 — bônus de +1 em todos os testes D10", () => {
+  it("Lobisomem atacante recebe +1 em cada etapa; dano continua independente", () => {
+    const pools: number[] = [];
+    let dadosDano = 0;
+    const resultado = resolverAtaque({
+      atacante: combatente({ af: 2, des: 2, nat: "Lobisomem" }),
+      defensor: combatente({ esq: 1, nat: "Humano" }),
+      especieAlvo: null,
+      arma: { tipo: "arma_fogo", lados: 20, danoMaximo: 20, material: null },
+      defesaPermitida: false,
+      sortearPool: (n) => { pools.push(n); return Array.from({ length: n }, () => 8); },
+      sortearDados: (_lados, quantidade) => {
+        dadosDano += quantidade;
+        return Array.from({ length: quantidade }, () => 7);
+      },
+    });
+    assert.deepEqual(pools, [3, 3], "Armas de Fogo e Destreza recebem +1 cada");
+    assert.equal(resultado.sucesso, true);
+    assert.equal(dadosDano, 1, "bônus de teste não altera quantidade de dados de dano");
+    assert.equal(resultado.dano?.quantidade, 1);
+  });
+
+  it("Humano não recebe bônus; defensor Lobisomem recebe +1 só na Esquiva", () => {
+    const pools: number[] = [];
+    const resultado = resolverAtaque({
+      atacante: combatente({ af: 2, des: 2, nat: "Humano" }),
+      defensor: combatente({ esq: 2, nat: "Lobisomem" }),
+      especieAlvo: null,
+      arma: { tipo: "arma_fogo", lados: 20, danoMaximo: 20, material: null },
+      defesaPermitida: true,
+      sortearPool: (n) => { pools.push(n); return Array.from({ length: n }, () => 8); },
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 7),
+    });
+    assert.deepEqual(pools, [2, 2, 3], "ataque humano sem bônus; Esquiva do Lobisomem +1");
+    assert.equal(resultado.defesa.esquivou, true);
+    assert.equal(resultado.dano, null);
+  });
+
+  it("natureza sem configuração oficial ativa falha fechado sem bônus", () => {
+    const pools: number[] = [];
+    const lobisomemSemGate = combatente({ af: 2, des: 2, nat: "Lobisomem" });
+    lobisomemSemGate.regras = {
+      ...regrasBase,
+      config: {
+        dados: { d10SucessoMinimo: 6 },
+        sangue: { habilitado: false, campoNaturezaId: "nat" },
+      },
+    } as FichaCombatente["regras"];
+    resolverAtaque({
+      atacante: lobisomemSemGate,
+      defensor: combatente({ esq: 0 }),
+      especieAlvo: null,
+      arma: { tipo: "arma_fogo", lados: 20, danoMaximo: 20, material: null },
+      defesaPermitida: false,
+      sortearPool: (n) => { pools.push(n); return Array.from({ length: n }, () => 8); },
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 7),
+    });
+    assert.deepEqual(pools, [2, 2]);
   });
 });

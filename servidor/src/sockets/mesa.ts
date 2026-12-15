@@ -12,6 +12,7 @@ import { permissoesDe } from "../lib/permissoes.js";
 import { barreiraRestauracaoAtiva, emitirCampanha, emitirPrivadoCampanha, adquirirOperacaoCampanha, pausaTesteEmit, opCampanhaALS, leaseOperacaoALS, liberarLeasesALS } from "../lib/io.js";
 import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type RegrasCampanha } from "../lib/regras.js";
 import { CUSTO_USO_PODER, registrarUsoD10 } from "../lib/sangue.js";
+import { bonusTestesLobisomem } from "../lib/mortes.js";
 import { resumoVitalidade } from "../lib/vida.js";
 import { calcularIniciativa, INICIATIVA_DADOS_MAX, type ResultadoIniciativa } from "../lib/iniciativa.js";
 import {
@@ -1329,8 +1330,24 @@ function socket_handlers(
           ? { ...(campoInfo ?? {}), campoId: payload.campoId, rotulo: rotuloExibicao, elementoKey: elementoTeste.key, campoRotulo: campoSel?.label }
           : (campoInfo ?? { campoId: payload.campoId, rotulo: rotuloExibicao })
         : skillRefManual(payload.skillRef);
-      // pool: base = dados positivos (valor do campo ou dadosCount); bonus/malus ajustam
-      const positivos = Math.round((valorCampo ?? payload.dadosCount ?? 1) + (payload.bonus ?? 0));
+      // O +1 de Lobisomem é regra do servidor, derivada da natureza
+      // resolvida pela configuração oficial da campanha. Para desafios
+      // sem campoId (Mestre seleciona dadosCount), carrega a estrutura
+      // publicada apenas para resolver a natureza; falha/ausência = sem bônus.
+      let estruturaNatureza = estruturaValida;
+      const regrasNatureza = await carregarRegrasPedir();
+      if (!estruturaNatureza && char.templateVersionId && regrasNatureza && !regrasPedirFalhou) {
+        const [versaoNatureza] = await db.select({ structure: sheetVersions.structure })
+          .from(sheetVersions).where(eq(sheetVersions.id, char.templateVersionId)).limit(1);
+        const parseNatureza = versaoNatureza ? estruturaFichaSchema.safeParse(versaoNatureza.structure) : null;
+        if (parseNatureza?.success) estruturaNatureza = parseNatureza.data;
+      }
+      const bonusEspecie = estruturaNatureza && regrasNatureza && !regrasPedirFalhou
+        ? bonusTestesLobisomem(estruturaNatureza, dadosFicha, regrasNatureza.config.sangue)
+        : 0;
+      // Pool total: bônus de espécie entra uma única vez nos dados positivos.
+      // Não persiste identidade/razão do bônus nem expõe metadado sobrenatural.
+      const positivos = Math.round((valorCampo ?? payload.dadosCount ?? 1) + (payload.bonus ?? 0) + bonusEspecie);
       const negativos = Math.max(0, Math.round(payload.malus ?? 0));
       let count = Math.min(Math.max(0, positivos - negativos), 30);
 
