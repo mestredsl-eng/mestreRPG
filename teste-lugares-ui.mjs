@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, encerrarServidor, limparDir,
+  criarCenario, req, encerrarServidor, limparDir, comDb,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("lugares-ui");
@@ -58,6 +58,42 @@ try {
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Lugares UI" });
   const { campId, cookieMestre } = c;
+
+  const planoIndices = comDb(BANCO, (db) => {
+    const nomes = {
+      lugaresAtivos: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresTodos: db.pragma("index_list(world_places)").map((i) => i.name),
+      caminhos: db.pragma("index_list(world_routes)").map((i) => i.name),
+      imagens: db.pragma("index_list(files)").map((i) => i.name),
+    };
+    const plano = (sql, ...params) => db.prepare("EXPLAIN QUERY PLAN " + sql)
+      .all(...params).map((linha) => linha.detail).join(" | ");
+    return {
+      nomes,
+      ativos: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      todos: plano("SELECT id FROM world_places WHERE campaign_id=? ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      caminhos: plano("SELECT id FROM world_routes WHERE campaign_id=? AND arquivado=0 ORDER BY id ASC LIMIT 51", campId),
+      imagens: plano("SELECT id FROM files WHERE campaign_id=? AND status='aprovado' AND mime_type LIKE 'image/%' ORDER BY created_at DESC,id DESC LIMIT 51", campId),
+    };
+  });
+  t("SQLite mantém índices compostos para páginas do diretório, caminhos e imagens",
+    planoIndices.nomes.lugaresAtivos.includes("world_places_campaign_archive_created_idx")
+      && planoIndices.nomes.lugaresTodos.includes("world_places_campaign_created_idx")
+      && planoIndices.nomes.caminhos.includes("world_routes_campaign_archive_id_idx")
+      && planoIndices.nomes.imagens.includes("files_campaign_status_created_idx"),
+    JSON.stringify(planoIndices.nomes));
+  t("plano SQL da primeira página de Lugares usa índice composto",
+    planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
+    planoIndices.ativos);
+  t("plano SQL do catálogo que inclui arquivados usa índice composto",
+    planoIndices.todos.includes("world_places_campaign_created_idx"),
+    planoIndices.todos);
+  t("plano SQL das conexões usa índice composto",
+    planoIndices.caminhos.includes("world_routes_campaign_archive_id_idx"),
+    planoIndices.caminhos);
+  t("plano SQL das imagens aprovadas usa índice composto",
+    planoIndices.imagens.includes("files_campaign_status_created_idx"),
+    planoIndices.imagens);
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
     cookie: cookieMestre,
