@@ -642,9 +642,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setEstadoArquivosMapa("carregando");
     setCarregandoMaisImagensMapa(false);
     setErroParcialImagensMapa(null);
+    let primeiraPaginaRecebida = false;
     void (async () => {
       let cursor: string | undefined;
-      let primeiraPaginaRecebida = false;
       const cursoresVisitados = new Set<string>();
       do {
         const pagina = await api.listarArquivos(campaignId, {
