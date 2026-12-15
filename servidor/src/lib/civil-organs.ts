@@ -76,7 +76,7 @@ export type AcaoEventoCivil =
   // N1 (#286, contrato TG 7390226907): transição de nível de
   // detalhamento do habitante NPC — decisão interna do mestre,
   // classificador fail-closed mantém 'restrita'.
-  | "npc.detalhe"
+  | "npc.detalhe" | "npc.tier"
   // NEC-F1 (#286, contrato TG 7390227384): colapso fisiológico é
   // consequência narrativa (nunca kill); satisfação é ato privado
   // do titular — ambos 'restrita' no classificador.

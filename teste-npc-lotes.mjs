@@ -138,9 +138,92 @@ try {
     }));
     // só o lote-5 commitou até aqui (5); lote-esc commita na sequência
     t("5 characters + 5 civis + 5 eventos + itens com FK", db.chars === 5 && db.civis === 5 && db.eventos === 5 && db.mat === 5, JSON.stringify(db));
-    const ficha = comDb(BANCO, (d) => d.prepare("select template_version_id, data, status from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.\"__npc\".loteId')=? limit 1").get(campId, lote5.id));
+    const ficha = comDb(BANCO, (d) => d.prepare("select id, template_version_id, data, status from characters where campaign_id=? and is_npc=1 and json_extract(data,'$.\"__npc\".loteId')=? limit 1").get(campId, lote5.id));
     t("ficha REAL: template_version_id da versão publicada", !!ficha?.template_version_id, String(ficha?.template_version_id));
     const dados = JSON.parse(ficha?.data ?? "{}");
+    t("lote automático materializa tier comum", dados.__npcTier === "comum", String(dados.__npcTier));
+
+    const tentativaJogadorTier = await R("PATCH", `/npc/${ficha.id}/tier`, {
+      cookie: j1.cookie, body: { tier: "boss", motivo: "não autorizado" },
+    });
+    t("jogador não altera tier de NPC → 403", tentativaJogadorTier.status === 403, String(tentativaJogadorTier.status));
+
+    r = await R("PATCH", `/npc/${ficha.id}/tier`, {
+      cookie: cookieMestre, body: { tier: "boss", motivo: "Antagonista principal do arco" },
+    });
+    t("Mestre promove comum a Boss → 200", r.status === 200 && r.json?.tier === "boss"
+      && r.json?.de === "comum" && r.json?.para === "boss", JSON.stringify(r.json).slice(0,180));
+
+    r = await R("PATCH", `/npc/${ficha.id}/tier`, {
+      cookie: cookieMestre, body: { tier: "mvp", motivo: "Progressão de ameaça aprovada" },
+    });
+    t("Mestre promove Boss a MVP → 200", r.status === 200 && r.json?.tier === "mvp"
+      && r.json?.de === "boss", JSON.stringify(r.json).slice(0,180));
+
+    r = await R("PATCH", `/npc/${ficha.id}/tier`, {
+      cookie: cookieMestre, body: { tier: "deus", motivo: "Tentativa genérica — Cain ainda não foi criado" },
+    });
+    t("promoção genérica a DEUS bloqueada até o fluxo canônico de Cain",
+      r.status === 400, JSON.stringify(r.json).slice(0,180));
+
+    const dadosTierFinal = JSON.parse(comDb(BANCO, (d) => d.prepare("select data from characters where id=?").get(ficha.id)?.data ?? "{}"));
+    const dadosAntesSemTier = { ...dados };
+    const dadosDepoisSemTier = { ...dadosTierFinal };
+    delete dadosAntesSemTier.__npcTier;
+    delete dadosDepoisSemTier.__npcTier;
+    t("tier não altera os demais dados da ficha", JSON.stringify(dadosAntesSemTier) === JSON.stringify(dadosDepoisSemTier),
+      JSON.stringify({ antes: dadosAntesSemTier, depois: dadosDepoisSemTier }).slice(0,300));
+
+    // Libera explicitamente a ficha/diretório apenas para provar as projeções:
+    // a chave interna __npcTier nunca cruza a resposta pública.
+    dadosTierFinal.__npcVisivel = { visivel: true, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    dadosTierFinal.__npcDiretorio = { visivel: true, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    {
+      const dbw = abrirDb(BANCO);
+      try {
+        dbw.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id);
+      } finally { dbw.close(); }
+    }
+
+    const detalhePublicoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
+    t("ficha pública expõe tier no DTO, não a chave interna",
+      detalhePublicoTier.status === 200 && detalhePublicoTier.json?.tier === "mvp"
+        && detalhePublicoTier.json?.data?.__npcTier === undefined,
+      JSON.stringify(detalhePublicoTier.json).slice(0,240));
+
+    const diretorioTier = await R("GET", "/diretorio", { cookie: j1.cookie });
+    const entradaDiretorioTier = diretorioTier.json?.diretorio?.find((x) => x.characterId === ficha.id);
+    t("diretório expõe tier só para NPC já elegível no diretório",
+      entradaDiretorioTier?.tier === "mvp" && !JSON.stringify(entradaDiretorioTier).includes("__npcTier"),
+      JSON.stringify(entradaDiretorioTier));
+
+    // A classificação não pode tornar um NPC oculto visível por tabela.
+    dadosTierFinal.__npcVisivel = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    dadosTierFinal.__npcDiretorio = { visivel: false, em: new Date().toISOString(), por: "teste", origem: "teste" };
+    {
+      const dbw = abrirDb(BANCO);
+      try {
+        dbw.prepare("update characters set data=? where id=?").run(JSON.stringify(dadosTierFinal), ficha.id);
+      } finally { dbw.close(); }
+    }
+    const detalheOcultoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
+    t("NPC oculto com tier MVP não fica acessível por detalhe público",
+      detalheOcultoTier.status === 404 && !JSON.stringify(detalheOcultoTier.json).includes("deus"),
+      JSON.stringify(detalheOcultoTier.json));
+    const diretorioOcultoTier = await R("GET", "/diretorio", { cookie: j1.cookie });
+    const entradaOcultaTier = diretorioOcultoTier.json?.diretorio?.find((x) => x.characterId === ficha.id);
+    t("NPC oculto com tier MVP não aparece no diretório",
+      !entradaOcultaTier && !JSON.stringify(diretorioOcultoTier.json).includes(ficha.id),
+      JSON.stringify(entradaOcultaTier));
+
+    const repeticaoTier = await R("PATCH", `/npc/${ficha.id}/tier`, {
+      cookie: cookieMestre, body: { tier: "mvp", motivo: "Repetição idempotente" },
+    });
+    t("repetir o mesmo tier é no-op idempotente", repeticaoTier.status === 200 && repeticaoTier.json?.inalterado === true, JSON.stringify(repeticaoTier.json).slice(0,160));
+    const auditTier = comDb(BANCO, (d) => d.prepare(
+      "select count(*) n from audit_logs where campaign_id=? and action='npc.tier' and json_extract(detail,'$.npcId')=?",
+    ).get(campId, ficha.id).n);
+    t("cada mudança efetiva tem auditoria; no-op não duplica", auditTier === 2, String(auditTier));
     t("ficha selada: __pontos.selo presente", !!dados.__pontos?.selo, JSON.stringify(dados.__pontos ?? null));
     t("__npc proveniência: origem/loteId/indice/perfil/perfilVersion", dados.__npc?.origem === "lote" && typeof dados.__npc?.loteId === "string" && typeof dados.__npc?.indice === "number" && dados.__npc?.perfil === "cidadao" && dados.__npc?.perfilVersion === 1, JSON.stringify(dados.__npc));
     const nomes = comDb(BANCO, (d) => d.prepare("select name from characters where campaign_id=? and is_npc=1 order by created_at limit 5").all(campId).map((x) => x.name));

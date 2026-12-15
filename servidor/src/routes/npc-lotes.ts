@@ -15,6 +15,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { TierNpcErro, transitarTierNpcNaTx } from "../lib/npc-tier-service.js";
 import {
   DetalheErro, NIVEIS_DETALHE, estruturaDoPersonagemNaTx, nivelDetalheDe,
   npcDetalheJson, projetarDataNpcPorNivel, transitarNivelDetalheNaTx,
@@ -183,6 +184,12 @@ const detalheSchema = z.object({
   motivo: z.string().trim().min(1).max(500).optional(),
 }).strict();
 
+const tierSchema = z.object({
+  // DEUS é reservado ao fluxo canônico de Cain; promoção genérica é proibida.
+  tier: z.enum(["comum", "boss", "mvp"]),
+  motivo: z.string().trim().min(1).max(500),
+}).strict();
+
 async function carregarNpc(campaignId: string, npcId: string) {
   const [p] = await db.select().from(characters)
     .where(eq(characters.id, npcId)).limit(1);
@@ -224,6 +231,36 @@ npcLotesRouter.get("/:npcId", requirePapel("mestre", "jogador", "espectador"), a
   const campoNatureza = carregarRegrasSincrono(db, p.campaignId)?.config.sangue?.campoNaturezaId;
   if (campoNatureza) delete projecao.data[campoNatureza];
   res.json(projecao);
+});
+
+// PATCH /npc/:npcId/tier — tier de ameaça separado de nivel_detalhe.
+npcLotesRouter.patch("/:npcId/tier", requirePapel("mestre"), async (req, res) => {
+  const body = tierSchema.safeParse(req.body);
+  if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
+  try {
+    const r = db.transaction((tx) => {
+      const [p] = tx.select().from(characters).where(and(
+        eq(characters.id, req.params.npcId),
+        eq(characters.campaignId, campanhaId(req)),
+      )).limit(1).all();
+      if (!p || p.isNpc !== true) throw new TierNpcErro(404, "npc_inexistente");
+      return transitarTierNpcNaTx(tx, {
+        campaignId: campanhaId(req),
+        actorId: usuarioId(req),
+        personagem: p,
+        tier: body.data.tier,
+        motivo: body.data.motivo,
+      });
+    });
+    const ficha = estruturaDoPersonagemNaTx(db, r.personagem.templateVersionId);
+    res.json({
+      ...npcDetalheJson(r.personagem, ficha?.camposIds ?? null),
+      de: r.de, para: r.para, inalterado: r.inalterado,
+    });
+  } catch (e) {
+    if (e instanceof TierNpcErro) { erroHttp(res, e.status, e.codigo); return; }
+    throw e;
+  }
 });
 
 npcLotesRouter.post("/:npcId/detalhe", requirePapel("mestre"), async (req, res) => {
