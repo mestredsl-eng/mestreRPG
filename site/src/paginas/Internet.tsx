@@ -846,8 +846,8 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
     try {
       const r = await api.comercioComprar(characterId, montarPayload(requestIdRef.current));
       // sucesso (201 ou replay idempotente): o servidor já gravou o pedido
-      const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-      const pedido = pedidos.find((p) => p.id === r.id) ?? null;
+      const { pedido } = await api.comercioPedido(characterId, r.id)
+        .catch(() => ({ pedido: null as PedidoComercio | null }));
       aoConcluido(pedido ?? {
         id: r.id, campaignId: loja.campaignId, shopId: loja.id, requestId: requestIdRef.current!,
         buyerCharacterId: characterId,
@@ -885,8 +885,8 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
     setEnviando(true);
     try {
       const r = await api.comercioComprar(characterId, incerto.payload);
-      const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-      const pedido = pedidos.find((p) => p.id === r.id) ?? null;
+      const { pedido } = await api.comercioPedido(characterId, r.id)
+        .catch(() => ({ pedido: null as PedidoComercio | null }));
       aoConcluido(pedido ?? {
         id: r.id, campaignId: loja.campaignId, shopId: loja.id, requestId: incerto.payload.requestId,
         buyerCharacterId: characterId,
@@ -1054,8 +1054,8 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
   });
 
   const concluir = async (r: { id: string; replay?: boolean; totalCents?: number }, requestId: string, unitCents: number) => {
-    const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-    const pedido = pedidos.find((p) => p.id === r.id) ?? null;
+    const { pedido } = await api.comercioPedido(characterId, r.id)
+      .catch(() => ({ pedido: null as PedidoComercio | null }));
     aoConcluido(pedido ?? {
       id: r.id, campaignId, shopId: shopIdEfetivo, requestId, buyerCharacterId: characterId,
       items: [{ inventoryEntryId: item.id, name: item.name, qty, unitCents }],
