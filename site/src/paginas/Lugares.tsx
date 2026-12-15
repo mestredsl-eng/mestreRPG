@@ -131,6 +131,10 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
+  const [buscaImagensMapa, setBuscaImagensMapa] = useState("");
+  const [cursorImagensMapa, setCursorImagensMapa] = useState<string | null>(null);
+  const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
+  const geracaoImagensMapa = useRef(0);
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -480,26 +484,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
-    let ativo = true;
     void carregarMarcadoresNarrativos();
-    void (async () => {
-      try {
-        const acumulados: PersonagemResumo[] = [];
-        let cursor: string | undefined;
-        while (ativo) {
-          const resposta = await api.listarPersonagens(campaignId, false, { limite: 100, cursor });
-          if (!ativo) return;
-          acumulados.push(...resposta.personagens);
-          if (!resposta.nextCursor || resposta.nextCursor === cursor) break;
-          cursor = resposta.nextCursor;
-        }
-        if (ativo) setPersonagensMarcadores(acumulados.filter((personagem) => personagem.status !== "arquivado"));
-      } catch {
-        if (ativo) setPersonagensMarcadores([]);
-      }
-    })();
-    return () => { ativo = false; };
-  }, [campaignId, editorAberto, souMestre, carregarMarcadoresNarrativos]);
+  }, [editorAberto, souMestre, carregarMarcadoresNarrativos]);
 
   const tipoPorId = useMemo(() => new Map(tipos.map((t) => [String(t.id), t])), [tipos]);
   const territorioPorId = useMemo(() => new Map(territorios.map((t) => [t.id, t.nome])), [territorios]);
@@ -770,53 +756,20 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
-    lugaresEndpointsAlterados.current.clear();
-    setLugaresEndpoints([]);
     setEstadoArquivosMapa("carregando");
-    void api.listarArquivos(campaignId).then(({ arquivos }) => {
+    setArquivosMapa([]);
+    setCaminhos([]);
+    setCursorImagensMapa(null);
+    void api.listarImagensMapa(campaignId, { limite: 50 }).then(({ arquivos, nextCursor }) => {
       if (!ativo) return;
-      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
+      setArquivosMapa(arquivos);
+      setCursorImagensMapa(nextCursor);
       setEstadoArquivosMapa("pronto");
     }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
-    });
-    // Catálogo separado do diretório paginado/filtrado. O editor precisa
-    // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
-    // Publica cada página assim que chega para não bloquear o uso do editor.
-    void (async () => {
-      const mesclarPagina = (pagina: LugarCampanha[]) => {
-        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
-        setLugaresEndpoints((anteriores) => {
-          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
-          for (const lugar of pagina) {
-            porId.set(lugar.id, alteradosDuranteCarga.get(lugar.id) ?? lugar);
-          }
-          return [...porId.values()];
-        });
-      };
-      const primeira = await api.lugares(campaignId, {
-        incluirArquivados: true, limite: 200,
-      });
-      if (!ativo) return;
-      mesclarPagina(primeira.lugares);
-      let cursor = primeira.nextCursor ?? undefined;
-      const cursoresVisitados = new Set<string>();
-      while (cursor && !cursoresVisitados.has(cursor)) {
-        cursoresVisitados.add(cursor);
-        const pagina = await api.lugares(campaignId, {
-          incluirArquivados: true, limite: 200, cursor,
-        });
-        if (!ativo) return;
-        mesclarPagina(pagina.lugares);
-        const proximo = pagina.nextCursor ?? undefined;
-        if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
-        cursor = proximo;
-      }
-    })().catch((e) => {
-      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
     });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
