@@ -103,6 +103,63 @@ try {
   const shopId = loja.json?.id;
   t("mestre cria loja", loja.status === 201 && !!shopId, JSON.stringify(loja.json));
 
+  // Catálogo de itens da loja: o seletor opcional deve consultar páginas pequenas,
+  // pesquisar no servidor e preservar o endpoint legado para outros consumidores.
+  const templatesCatalogo = [];
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into item_templates (id,campaign_id,name,category,description,data,is_active,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      const id = crypto.randomUUID();
+      inserir.run(id, campId, `zz-cat-volume-${String(i).padStart(3, "0")}`, "Busca volume", "Item de teste", "{}", 1, agora, agora);
+      templatesCatalogo.push(id);
+    }
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-inativo", "Busca volume", "Inativo", "{}", 0, agora, agora);
+    db.close();
+  }
+  const catalogoPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=0`, { cookie: mestre });
+  const catalogoPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=20`, { cookie: mestre });
+  const catalogoPagina4 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=60`, { cookie: mestre });
+  const idsCatalogo1 = new Set(catalogoPagina1.json?.itens?.map((item) => item.id) ?? []);
+  const idsCatalogo2 = new Set(catalogoPagina2.json?.itens?.map((item) => item.id) ?? []);
+  t("busca do catálogo limita a primeira página e retorna somente campos do seletor",
+    catalogoPagina1.status === 200 && catalogoPagina1.json?.itens?.length === 20
+      && catalogoPagina1.json?.paginacao?.temMais === true
+      && catalogoPagina1.json?.itens?.every((item) => !("data" in item) && !("isActive" in item))
+      && catalogoPagina1.json?.itens?.every((item) => item.name.includes("zz-cat-volume")),
+    JSON.stringify(catalogoPagina1.json?.paginacao));
+  t("busca do catálogo pagina sem repetir itens e encontra nomes fora da primeira página",
+    catalogoPagina2.status === 200 && catalogoPagina2.json?.itens?.length === 20
+      && catalogoPagina2.json?.paginacao?.temMais === true
+      && [...idsCatalogo1].every((id) => !idsCatalogo2.has(id))
+      && catalogoPagina2.json?.itens?.some((item) => item.name.endsWith("040")),
+    JSON.stringify(catalogoPagina2.json?.paginacao));
+  t("última página do catálogo retorna os cinco itens restantes",
+    catalogoPagina4.status === 200 && catalogoPagina4.json?.itens?.length === 5
+      && catalogoPagina4.json?.paginacao?.temMais === false,
+    JSON.stringify(catalogoPagina4.json?.paginacao));
+  const buscaCategoriaCatalogo = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=Busca%20volume&limite=10`, { cookie: mestre });
+  t("busca do catálogo também encontra por categoria",
+    buscaCategoriaCatalogo.status === 200 && buscaCategoriaCatalogo.json?.itens?.length === 10
+      && buscaCategoriaCatalogo.json?.paginacao?.temMais === true,
+    JSON.stringify(buscaCategoriaCatalogo.json?.paginacao));
+  const limiteCatalogoInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?limite=51`, { cookie: mestre });
+  t("busca do catálogo rejeita limite acima de 50", limiteCatalogoInvalido.status === 400,
+    JSON.stringify(limiteCatalogoInvalido.json));
+  const catalogoLegado = await req(BASE, "GET", `/campaigns/${campId}/inventario`, { cookie: mestre });
+  t("GET legado do catálogo mantém contrato completo e isolado",
+    catalogoLegado.status === 200 && catalogoLegado.json?.itens?.length === templatesCatalogo.length
+      && Array.isArray(catalogoLegado.json?.acervo),
+    `itens=${catalogoLegado.json?.itens?.length} acervo=${Array.isArray(catalogoLegado.json?.acervo)}`);
+
   // Volume controlado: força múltiplas páginas sem depender de dados preexistentes.
   const lojasVolume = [];
   for (let i = 0; i < 21; i++) {
