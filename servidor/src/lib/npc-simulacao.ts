@@ -361,19 +361,33 @@ function aplicarViagemTrabalhoNaTx(
 function buscarDestinoSanitarioNpcNaTx(
   tx: Tx, campaignId: string, origemPlaceId: string,
 ): { placeId: string; placeIds: string[]; routeIds: string[] } | null {
-  const candidatos = tx.select({ id: worldPlaces.id }).from(worldPlaces)
-    .leftJoin(placeTypes, eq(worldPlaces.placeTypeId, placeTypes.id))
-    .where(and(eq(worldPlaces.campaignId, campaignId), eq(worldPlaces.arquivado, false), eq(worldPlaces.acesso, "livre"),
-      or(eq(placeTypes.categoria, "saneamento"), eq(placeTypes.slug, "esgoto"), sql.raw("json_extract(world_places.data, '$.sanitario') = 1"))))
-    .orderBy(asc(worldPlaces.id)).limit(50).all();
-  for (const candidato of candidatos) {
-    if (candidato.id === origemPlaceId) continue;
-    const [place] = tx.select().from(worldPlaces).where(and(eq(worldPlaces.id, candidato.id), eq(worldPlaces.campaignId, campaignId))).limit(1).all();
-    if (!place || place.arquivado || !lugarPermiteSanitarioNaTx(tx, place)) continue;
-    const caminho = buscarCaminhoNaTx(tx, campaignId, origemPlaceId, place.id, {});
-    if (caminho.ok) return { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+  // Keyset em páginas pequenas: não materializa todos os serviços da
+  // campanha e não impõe um teto lógico de 50 instalações. Uma instalação
+  // alcançável depois da primeira página continua elegível.
+  const tamanhoPagina = 50;
+  let ultimoId = "";
+  while (true) {
+    const candidatos = tx.select({ id: worldPlaces.id }).from(worldPlaces)
+      .leftJoin(placeTypes, eq(worldPlaces.placeTypeId, placeTypes.id))
+      .where(and(eq(worldPlaces.campaignId, campaignId), eq(worldPlaces.arquivado, false),
+        eq(worldPlaces.acesso, "livre"), gt(worldPlaces.id, ultimoId),
+        or(eq(placeTypes.categoria, "saneamento"), eq(placeTypes.slug, "esgoto"), sql.raw("json_extract(world_places.data, '$.sanitario') = 1"))))
+      .orderBy(asc(worldPlaces.id)).limit(tamanhoPagina).all();
+    if (candidatos.length === 0) return null;
+
+    for (const candidato of candidatos) {
+      if (candidato.id === origemPlaceId) continue;
+      const [place] = tx.select().from(worldPlaces).where(and(
+        eq(worldPlaces.id, candidato.id), eq(worldPlaces.campaignId, campaignId),
+      )).limit(1).all();
+      if (!place || place.arquivado || !lugarPermiteSanitarioNaTx(tx, place)) continue;
+      const caminho = buscarCaminhoNaTx(tx, campaignId, origemPlaceId, place.id, {});
+      if (caminho.ok) return { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+    }
+
+    if (candidatos.length < tamanhoPagina) return null;
+    ultimoId = candidatos[candidatos.length - 1].id;
   }
-  return null;
 }
 interface DecisaoTrabalho {
   acao: AcaoNpcSimulada;
