@@ -103,7 +103,7 @@ try {
   
   // ---------- paginação de leituras self-scope ----------
   sec("Paginação — candidaturas e folha sem materialização integral");
-  const vagaPagina = (await RC(`/${empA}/vagas`, { cookie: cookieMestre, body: { cargo: "Vaga Paginação F6c" } })).json?.id;
+  const vagaPagina = (await RC("POST", `/${empA}/vagas`, { cookie: cookieMestre, body: { cargo: "Vaga Paginação F6c" } })).json?.id;
   const candidaturaPagina = await RC("POST", `/${empA}/vagas/${vagaPagina}/candidaturas`, {
     cookie: j2.cookie, body: { characterId: charJ2 },
   });
