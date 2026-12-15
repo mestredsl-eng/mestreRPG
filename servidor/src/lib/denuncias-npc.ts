@@ -1,10 +1,10 @@
 // POL-1B: NPC testemunha uma ocorrência pública no local onde está
 // e pode relatar somente o que percebeu. Nenhum evento privado/global é
 // consultado; memória e denúncia compartilham a tx/savepoint do tick N-VIVO.
-import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import { denuncias, incidents, npcMemoria } from "../db/schema.js";
 import { celularPresenteNaTx } from "./emergencia.js";
-import { DenunciaErro, registrarDenunciaNaTx } from "./denuncias.js";
+import { DenunciaErro, intervaloAntiFloodNaTx, registrarDenunciaNaTx } from "./denuncias.js";
 import { registrarMemoriaNpc } from "./npc-memoria.js";
 import { entidadesVisiveisNaTx } from "./percepcao.js";
 import { TIPOS_INCIDENTE, STATUS_INCIDENTE_ATIVOS } from "./seguranca.js";
@@ -67,13 +67,33 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
     return { observou: false, denunciou: false, motivo: "sem_local" };
   }
 
-  // O gate de telefone é calculado antes da seleção para que o SQL
-  // diferencie fatos ainda não observados de relatos pendentes. Memórias
-  // já adquiridas sem canal não bloqueiam os próximos incidentes; quando
-  // o NPC ganhar telefone e puder agir, voltam à fila apenas as denúncias
-  // moderadas/graves ainda não enviadas.
+  // O canal só é considerado apto quando o NPC também pode agir.
+  // Incapacitados ainda adquirem memória, mas uma ocorrência já conhecida
+  // não pode ficar reentrando na fila de relatos pendentes.
   const temTelefone = celularPresenteNaTx(tx, campaignId, npc.id);
-  const temCanalParaAgir = e.podeAgir && temTelefone;
+  const dados = objeto(npc.data);
+  const hp = lerHp(dados);
+  const regras = carregarRegrasSincrono(tx, campaignId);
+  const vitalidade = regras
+    ? resumoVitalidade(regras.config?.vitalidade, dados)
+    : null;
+  const incapacitado = morteVigente(dados) || (hp !== null && hp.atual <= 0)
+    || dados.necessidades_colapso === true || vitalidade?.bloqueiaAcoes === true;
+  const temCanalParaAgir = e.podeAgir && temTelefone && !incapacitado;
+
+  // Reproduz exatamente a janela anti-flood do serviço canônico. Enquanto
+  // houver denúncia recebida/classificada recente, relatos já memorizados
+  // aguardam a janela terminar; fatos ainda não observados continuam
+  // adquirindo memória uma única vez, sem martelar o serviço com retries.
+  const janelaAntiFloodMs = intervaloAntiFloodNaTx(tx, campaignId);
+  const semFloodAtivo = janelaAntiFloodMs <= 0
+    ? sql`true`
+    : notExists(tx.select({ id: denuncias.id }).from(denuncias).where(and(
+      eq(denuncias.campaignId, campaignId),
+      eq(denuncias.characterId, npc.id),
+      inArray(denuncias.status, ["recebida", "classificada"]),
+      gt(denuncias.registradoEmMundoMs, mundoMs - janelaAntiFloodMs),
+    )));
   const semMemoria = notExists(tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
     eq(npcMemoria.campaignId, campaignId),
     eq(npcMemoria.characterId, npc.id),
@@ -86,7 +106,7 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
     eq(denuncias.requestId, sql<string>`'npc-pol1b:' || ${npc.id} || ':' || ${incidents.id}`),
   )));
   const relatoPendente = temCanalParaAgir
-    ? and(inArray(incidents.gravidade, ["moderada", "grave"]), semDenuncia)
+    ? and(inArray(incidents.gravidade, ["moderada", "grave"]), semDenuncia, semFloodAtivo)
     : sql`false`;
 
   // Leitura limitada e progressiva: incidentes já conhecidos e já
@@ -125,14 +145,7 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
     visibilidadeFonte: "publica",
   });
 
-  const dados = objeto(npc.data);
-  const hp = lerHp(dados);
-  const regras = carregarRegrasSincrono(tx, campaignId);
-  const vitalidade = regras
-    ? resumoVitalidade(regras.config?.vitalidade, dados)
-    : null;
-  if (morteVigente(dados) || (hp !== null && hp.atual <= 0)
-      || dados.necessidades_colapso === true || vitalidade?.bloqueiaAcoes === true) {
+  if (incapacitado) {
     return { observou: true, denunciou: false, motivo: "incapacitado", incidenteId: incidente.id };
   }
 

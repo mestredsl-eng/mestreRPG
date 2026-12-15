@@ -196,6 +196,34 @@ try {
     q1("select count(*) n from npc_memoria where campaign_id=? and character_id=? and fonte_id=?",
       cid, npcComTelefone, segundoIncidenteId)?.n === 1);
 
+  // Uma ocorrência que ficou pendente por anti-flood não pode sufocar
+  // fatos mais novos. Durante a janela, o NPC memoriza o novo fato uma
+  // vez e não insiste no envio bloqueado a cada tick.
+  const terceiroIncidenteId = crypto.randomUUID();
+  const mundoTerceiro = q1(
+    "select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?",
+    cid,
+  );
+  const mundoTerceiroMs = (mundoTerceiro?.acumulado_ms ?? 0)
+    + (mundoTerceiro?.vivo && mundoTerceiro?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - mundoTerceiro.segmento_inicio_ms) : 0);
+  exec(
+    `insert into incidents
+     (id,campaign_id,place_id,character_id,tipo,status,gravidade,descricao,custos,aberto_mundo_ms,data,created_at,updated_at)
+     values (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    terceiroIncidenteId, cid, localCena, reporterId, "roubo", "reportado", "grave",
+    "terceiro incidente durante anti-flood", JSON.stringify({}), mundoTerceiroMs,
+    JSON.stringify({}), agora, agora,
+  );
+  const quartoTickFlood = await avanca("pol1b-tick-4-flood-progress");
+  t("tick durante anti-flood continua processando NPCs", quartoTickFlood.status === 200 && !!quartoTickFlood.json?.npcSim);
+  t("anti-flood não impede memória do incidente seguinte",
+    q1("select count(*) n from npc_memoria where campaign_id=? and character_id=? and fonte_tipo='security_incident' and fonte_id=?",
+      cid, npcComTelefone, terceiroIncidenteId)?.n === 1);
+  t("incidente seguinte não gera denúncia duplicada durante a janela",
+    q1("select count(*) n from denuncias where campaign_id=? and character_id=? and origem_tipo='npc'",
+      cid, npcComTelefone)?.n === 1);
+
   // Mais de 20 incidentes antigos já conhecidos/denunciados não podem
   // ocupar permanentemente o LIMIT. O 21º, ainda não visto, precisa avançar.
   const npcFila = novoNpc("Testemunha backlog 21", localFila);
@@ -267,8 +295,8 @@ try {
     q1("select count(*) n from denuncias where campaign_id=? and character_id=? and request_id like ?",
       cid, npcFila, `npc-pol1b:${npcFila}:%`)?.n === 20);
 
-  const quartoTick = await avanca("pol1b-tick-4");
-  t("quarto tick executou simulação", quartoTick.status === 200 && !!quartoTick.json?.npcSim,
+  const quintoTick = await avanca("pol1b-tick-5");
+  t("quinto tick executou simulação", quintoTick.status === 200 && !!quintoTick.json?.npcSim,
     JSON.stringify(quartoTick.json).slice(0,180));
   const denuncia21 = q1(
     "select id,request_id,anonima,status from denuncias where campaign_id=? and character_id=? and request_id=?",
