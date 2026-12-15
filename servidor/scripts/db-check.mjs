@@ -37,7 +37,7 @@ function executar(bin, args) {
   if (r.error) throw r.error;
   const saida = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
   if (r.status !== 0) throw new Error(`drizzle-kit ${args[0]} terminou com código ${r.status ?? "desconhecido"}.`);
-  if (/(?:unsupported version|Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:|TypeError:)/i.test(saida)) {
+  if (/(?:unsupported version|Error:|Error\s+code:|ERR_[A-Z_]+|ENOENT:|TypeError:)/i.test(saida)) {
     throw new Error(`drizzle-kit ${args[0]} reportou erro no output, apesar do código de saída zero.`);
   }
 }
