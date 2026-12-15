@@ -23,6 +23,7 @@ import { auditLogs, campaigns, characters, employments, placeTypes, properties, 
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
+import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
@@ -640,6 +641,22 @@ export function materializarSimulacaoNpcNaTx(
               passo: 0, inicioMundoMs: mundoMs, motivo: "retorno_residencia" };
             escolha = { acao: "viajar", motivo: "deslocamento_residencia" };
           } else escolha = { acao: "ocioso", motivo: "sem_rota_residencia" };
+        }
+
+        // POL-1B: a memória pode ser adquirida ao presenciar uma ocorrência
+        // pública no local atual; denunciar só substitui a ação quando o NPC
+        // está livre. A mesma tx/savepoint protege memória, denúncia e tick.
+        if (placeIdAtual && !viagemEvento) {
+          const denunciaNpc = denunciarOcorrenciaPresenciadaNpcNaTx(tx, {
+            campaignId,
+            npc: { id: p.id, data: dadosBase, currentPlaceId: placeIdAtual },
+            placeId: placeIdAtual,
+            mundoMs,
+            podeAgir: escolha.acao === "ocioso" && !acaoNecessidade && !necessidadeSemRecurso,
+          });
+          if (denunciaNpc.denunciou) {
+            escolha = { acao: "denunciar", motivo: "testemunhou_ocorrencia_publica" };
+          }
         }
 
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:

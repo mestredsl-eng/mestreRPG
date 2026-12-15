@@ -6,9 +6,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   campaigns, characters, companies, employments, emergencyCalls,
-  financialAccounts, worldPlaces,
+  equipmentEntries, financialAccounts, inventoryEntries, itemTemplates, worldPlaces,
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
+import { chaveItemDe } from "./internet.js";
 
 export const TIPOS_EMERGENCIA = ["medica", "incendio", "seguranca", "desastre"] as const;
 export const STATUS_EMERGENCIA_ATIVOS = ["aberto", "despachado", "em_campo"] as const;
@@ -18,6 +19,48 @@ const TICKS_RESOLUCAO_PADRAO = 3;
 type CallRow = typeof emergencyCalls.$inferSelect;
 type CompanyRow = typeof companies.$inferSelect;
 type ContaRow = typeof financialAccounts.$inferSelect;
+
+const CHAVES_CELULAR = new Set([
+  // Chaves históricas/legadas ainda utilizadas por campanhas existentes.
+  "celular_descartavel", "celular_reforcado",
+  // Catálogo atual: Suplementos I, III e XII (telefones físicos).
+  "telefone_rugged",
+  "smartphone_basico_de_uso_diario",
+  "smartphone_intermediario",
+  "smartphone_avancado",
+  "celular_basico_com_teclado_fisico",
+]);
+
+/** Canal telefônico físico canônico do Acervo, compartilhado por
+ *  chamadas de emergência e automações de NPC. Notebook não habilita ligação. */
+export function celularPresenteNaTx(tx: Tx, campaignId: string, characterId: string): boolean {
+  const linhas = [
+    ...tx.select({ data: inventoryEntries.data }).from(inventoryEntries)
+      .where(eq(inventoryEntries.characterId, characterId)).all(),
+    ...tx.select({ data: equipmentEntries.data }).from(equipmentEntries)
+      .where(eq(equipmentEntries.characterId, characterId)).all(),
+  ];
+  const templateIds = [...new Set(linhas
+    .map((linha) => chaveItemDe(linha.data).templateId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const chavesTemplate = new Map<string, string | undefined>();
+  if (templateIds.length) {
+    const templates = tx.select({ id: itemTemplates.id, data: itemTemplates.data })
+      .from(itemTemplates)
+      .where(and(
+        eq(itemTemplates.campaignId, campaignId),
+        inArray(itemTemplates.id, templateIds),
+      )).all();
+    for (const template of templates) {
+      chavesTemplate.set(template.id, chaveItemDe(template.data).regraKey);
+    }
+  }
+  return linhas.some((linha) => {
+    const chave = chaveItemDe(linha.data);
+    return (chave.regraKey !== undefined && CHAVES_CELULAR.has(chave.regraKey))
+      || (chave.templateId !== undefined && CHAVES_CELULAR.has(chavesTemplate.get(chave.templateId) ?? ""));
+  });
+}
 
 export function campanhaDataNaTx(tx: Tx, campaignId: string): Record<string, unknown> {
   const c = tx.select({ data: campaigns.settings }).from(campaigns)
