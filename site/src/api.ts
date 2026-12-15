@@ -617,6 +617,16 @@ export const api = {
   // ---- Etapa 9: biblioteca de arquivos ----
   listarArquivos: (cid: string) =>
     requisicao<{ arquivos: ArquivoBiblioteca[]; limites: { tamanhoMaxMb: number }; config: { jogadoresEnviam: boolean; espectadorVe: boolean } }>(`/campaigns/${cid}/arquivos`),
+  listarImagensMapa: (cid: string, opcoes: { limite?: number; cursor?: string; ids?: string[] } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
+    const qs = params.toString();
+    return requisicao<{ arquivos: ArquivoBiblioteca[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/arquivos/mapas${qs ? `?${qs}` : ""}`,
+    );
+  },
   listarPastas: (cid: string) =>
     requisicao<{ pastas: PastaBiblioteca[] }>(`/campaigns/${cid}/arquivos/pastas`),
   criarPasta: (cid: string, dados: { name: string; parentId?: string | null }) =>
@@ -785,6 +795,8 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares${sufixo}`);
   },
+  lugarDetalhe: (cid: string, id: string) =>
+    requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}`),
   lugarCriar: (cid: string, dados: LugarInput) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares`, { method: "POST", body: JSON.stringify(dados) }),
   lugarAtualizar: (cid: string, id: string, dados: Partial<LugarInput>) =>
