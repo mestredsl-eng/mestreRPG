@@ -1270,6 +1270,13 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [catalogoPaginacao, setCatalogoPaginacao] = useState({ limite: 30, offset: 0, temMais: false });
   const catalogoGeracao = useRef(0);
   const [members, setMembers] = useState<Membro[]>([]);
+  const [membrosGestores, setMembrosGestores] = useState<Membro[]>([]);
+  const [membrosBuscaAberta, setMembrosBuscaAberta] = useState(false);
+  const [buscaMembros, setBuscaMembros] = useState("");
+  const [paginacaoMembros, setPaginacaoMembros] = useState({ limite: 30, offset: 0, temMais: false });
+  const [carregandoMembros, setCarregandoMembros] = useState(false);
+  const [erroMembros, setErroMembros] = useState<string | null>(null);
+  const membrosGeracao = useRef(0);
   const [membershipId, setMembershipId] = useState("");
   const [managerRole, setManagerRole] = useState<"gestor" | "proprietario">("gestor");
   const [accountName, setAccountName] = useState("Caixa da loja");
@@ -1329,6 +1336,59 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
     return () => window.clearTimeout(temporizador);
   }, [catalogoAberto, catalogoBusca, carregarCatalogo]);
 
+  const carregarMembros = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? membrosGeracao.current : ++membrosGeracao.current;
+    setCarregandoMembros(true);
+    setErroMembros(null);
+    try {
+      const resposta = await api.buscarMembros(campaignId, {
+        busca: buscaMembros.trim() || undefined,
+        limite: 30,
+        offset,
+        somenteElegiveis: true,
+      });
+      if (geracao !== membrosGeracao.current) return;
+      setMembers((atuais) => {
+        if (!anexar) return resposta.membros;
+        const ids = new Set(atuais.map((membro) => membro.membershipId));
+        return [...atuais, ...resposta.membros.filter((membro) => !ids.has(membro.membershipId))];
+      });
+      setPaginacaoMembros(resposta.paginacao ?? { limite: 30, offset: 0, temMais: false });
+    } catch (e) {
+      if (geracao === membrosGeracao.current) {
+        setErroMembros(e instanceof Error ? e.message : "Não foi possível consultar os participantes.");
+      }
+    } finally {
+      if (geracao === membrosGeracao.current) setCarregandoMembros(false);
+    }
+  }, [campaignId, buscaMembros]);
+
+  useEffect(() => {
+    if (!membrosBuscaAberta) return;
+    const temporizador = window.setTimeout(() => void carregarMembros(0, false), 250);
+    return () => window.clearTimeout(temporizador);
+  }, [membrosBuscaAberta, buscaMembros, carregarMembros]);
+
+  const carregarNomesGestores = useCallback(async (ids: string[]) => {
+    const unicos = [...new Set(ids)].filter(Boolean);
+    if (!unicos.length) {
+      setMembrosGestores([]);
+      return;
+    }
+    try {
+      const respostas = await Promise.all(
+        Array.from({ length: Math.ceil(unicos.length / 100) }, (_, i) =>
+          api.buscarMembros(campaignId, { ids: unicos.slice(i * 100, (i + 1) * 100) }),
+        ),
+      );
+      setMembrosGestores(respostas.flatMap((resposta) => resposta.membros));
+    } catch {
+      // A gestão continua funcional mesmo quando a etiqueta nominal falha;
+      // o membershipId segue disponível para identificar o vínculo.
+      setMembrosGestores([]);
+    }
+  }, [campaignId]);
+
   const atualizar = async () => {
     try {
       const [{ loja: atual }, { contas }] = await Promise.all([
@@ -1339,6 +1399,7 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       if (atual) {
         setLoja(atual); setName(atual.name); setCategory(atual.category ?? "");
         setLocation(atual.location ?? ""); setDescription(atual.description ?? "");
+        if (souMestre) await carregarNomesGestores((atual.gestores ?? []).map((gestor) => gestor.membershipId));
       }
       setAccounts(contas);
       await aoAtualizar();
@@ -1351,10 +1412,10 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       api.listarContasLoja(campaignId, lojaInicial.id).then((r) => { if (ativo) setAccounts(r.contas); }),
       api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, { limite: 20, offset: 0, incluirInativas: true })
         .then((r) => { if (ativo) { setOfertas(r.ofertas); setPaginacaoOfertas(r.paginacao); } }),
-      souMestre ? api.listarMembros(campaignId).then((r) => { if (ativo) setMembers(r.membros); }) : Promise.resolve(),
+      souMestre ? carregarNomesGestores((lojaInicial.gestores ?? []).map((gestor) => gestor.membershipId)) : Promise.resolve(),
     ]).catch((e) => { if (ativo) setError(e instanceof Error ? e.message : "Não foi possível carregar a gestão."); });
     return () => { ativo = false; };
-  }, [campaignId, lojaInicial.id, souMestre]);
+  }, [campaignId, lojaInicial.id, souMestre, carregarNomesGestores]);
 
   const salvarLoja = async () => {
     if (busy || !name.trim()) return;
@@ -1424,7 +1485,9 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   };
 
   const gestores = loja.gestores ?? [];
-  const membrosDisponiveis = members.filter((m) => m.status === "ativo" && m.role !== "mestre" && !gestores.some((g) => g.membershipId === m.membershipId));
+  const membrosDisponiveis = members.filter((m) => m.status === "ativo" && m.role !== "mestre"
+    && !gestores.some((g) => g.membershipId === m.membershipId));
+  const membroSelecionado = [...members, ...membrosGestores].find((m) => m.membershipId === membershipId);
   const temCaixa = accounts.some((a) => (a.data as Record<string, unknown>)?.papel === "caixa");
 
   return (
@@ -1551,20 +1614,53 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
           <h4>Responsáveis pela loja</h4>
           {gestores.length === 0 ? <p className="meta">Nenhum responsável vinculado.</p> : (
             <ul>{gestores.map((g) => {
-              const m = members.find((x) => x.membershipId === g.membershipId);
+              const m = membrosGestores.find((x) => x.membershipId === g.membershipId);
               return <li key={g.id} className="linha-entre"><span>{m?.displayName || m?.username || g.membershipId} · {g.role}</span><button className="secundario" onClick={() => void removerGestor(g.id)} disabled={busy}>Remover</button></li>;
             })}</ul>
           )}
-          <div className="linha">
-            <label>Jogador<select value={membershipId} onChange={(e) => setMembershipId(e.target.value)}>
-              <option value="">Selecionar membro ativo</option>
-              {membrosDisponiveis.map((m) => <option key={m.membershipId} value={m.membershipId}>{m.displayName || m.username}</option>)}
-            </select></label>
-            <label>Função<select value={managerRole} onChange={(e) => setManagerRole(e.target.value as "gestor" | "proprietario")}>
-              <option value="gestor">Gestor</option><option value="proprietario">Proprietário</option>
-            </select></label>
-            <button onClick={() => void adicionarGestor()} disabled={busy || !membershipId}>Vincular responsável</button>
-          </div>
+          {!membrosBuscaAberta ? (
+            <button type="button" className="secundario" onClick={() => setMembrosBuscaAberta(true)} disabled={busy}>
+              Buscar participante para adicionar
+            </button>
+          ) : (
+            <div className="cartao">
+              <label>Buscar participante
+                <input value={buscaMembros} onChange={(e) => setBuscaMembros(e.target.value)}
+                  maxLength={120} placeholder="Nome ou usuário" aria-label="Buscar participante da campanha" />
+              </label>
+              <div className="linha">
+                <label>Jogador<select value={membershipId} onChange={(e) => setMembershipId(e.target.value)}>
+                  <option value="">Selecionar membro ativo</option>
+                  {membroSelecionado && !membrosDisponiveis.some((m) => m.membershipId === membroSelecionado.membershipId) && (
+                    <option value={membroSelecionado.membershipId}>{membroSelecionado.displayName || membroSelecionado.username}</option>
+                  )}
+                  {membrosDisponiveis.map((m) => <option key={m.membershipId} value={m.membershipId}>{m.displayName || m.username}</option>)}
+                </select></label>
+                <label>Função<select value={managerRole} onChange={(e) => setManagerRole(e.target.value as "gestor" | "proprietario")}>
+                  <option value="gestor">Gestor</option><option value="proprietario">Proprietário</option>
+                </select></label>
+                <button onClick={() => void adicionarGestor()} disabled={busy || !membershipId}>Vincular responsável</button>
+              </div>
+              {carregandoMembros && <p className="meta" role="status">Buscando participantes…</p>}
+              {erroMembros && (
+                <div role="alert" className="estado-feedback estado-erro">
+                  <p>{erroMembros}</p>
+                  <button type="button" className="secundario" onClick={() => void carregarMembros()}>
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              {!carregandoMembros && buscaMembros.trim() && membrosDisponiveis.length === 0 && !erroMembros && (
+                <p className="meta">Nenhum participante disponível encontrado.</p>
+              )}
+              {paginacaoMembros.temMais && (
+                <button type="button" className="secundario" disabled={carregandoMembros}
+                  onClick={() => void carregarMembros(paginacaoMembros.offset + paginacaoMembros.limite, true)}>
+                  {carregandoMembros ? "Carregando…" : "Carregar mais participantes"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       {error && <p className="erro" role="alert">{error}</p>}
