@@ -87,10 +87,10 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     // o servidor limita a consulta aos próprios personagens; o Mestre
     // carrega a população em páginas de 100 sob demanda.
     const geracao = ++geracaoPersonagens.current;
+    setPersonagens([]);
     setCursorPersonagens(null);
     setCarregandoMaisPersonagens(false);
     if (papel === "espectador") {
-      setPersonagens([]);
     } else {
       void api.listarPersonagens(campaignId, false, {
         ...(!souMestre ? { tipo: "jogador" as const } : {}),
