@@ -67,7 +67,8 @@ function mesclarEconomiaAcervo(
 
 /** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
 catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
   const limiteRaw = req.query.limite;
   const offsetRaw = req.query.offset;
   const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
