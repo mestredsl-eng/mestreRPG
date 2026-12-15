@@ -1320,12 +1320,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               <label>Origem
                 <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione a origem…</option>
+                  {caminhoOrigemId && !opcoesLugaresCaminho.some((lugar) => lugar.id === caminhoOrigemId) && (
+                    <option value={caminhoOrigemId}>Lugar vinculado ({caminhoOrigemId.slice(0, 8)})</option>
+                  )}
                   {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
               <label>Destino
                 <select value={caminhoDestinoId} onChange={(e) => { setCaminhoDestinoId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione o destino…</option>
+                  {caminhoDestinoId && !opcoesLugaresCaminho.some((lugar) => lugar.id === caminhoDestinoId) && (
+                    <option value={caminhoDestinoId}>Lugar vinculado ({caminhoDestinoId.slice(0, 8)})</option>
+                  )}
                   {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
