@@ -16,7 +16,7 @@ Refs #522, #286, #555, #562
 
 O kit 0.31.x permanece fixado. A compatibilidade é feita exclusivamente em cópias descartáveis:
 
-1. Verificar que o payload estrutural dos snapshots v7 é compatível com o formato SQLite v6 compreendido pelo kit. A verificação compara todos os descriptors e falha fechada diante de propriedades de formato desconhecidas.
+1. Validar cada snapshot v7 contra o schema SQLite v6 estrito declarado pelo próprio Drizzle Kit 0.31.11. A validação aceita recursos v6 válidos como índices parciais, check constraints, chaves compostas e metadados internos, mesmo que não apareçam no snapshot v6 mais antigo; falha fechada diante de campos desconhecidos.
 2. Rebaixar temporariamente apenas o campo `version` do journal/snapshots v7 para v6 na cópia usada pelo CLI.
 3. Executar `check` ou `generate`, capturando stdout/stderr e tratando texto de erro como falha mesmo quando o CLI devolve código zero.
 4. Restaurar byte a byte os snapshots v7 históricos e o journal original quando não há migration nova.
