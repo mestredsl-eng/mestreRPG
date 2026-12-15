@@ -730,7 +730,10 @@ export const files = sqliteTable("files", {
   recipients: text("recipients", { mode: "json" }),
   createdAt: createdAt(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
-}, (t) => [index("files_campaign_idx").on(t.campaignId)]);
+}, (t) => [
+  index("files_campaign_idx").on(t.campaignId),
+  index("files_campaign_status_created_idx").on(t.campaignId, t.status, t.createdAt, t.id),
+]);
 
 // Anexos de anotações do diário/mestre (Etapa 11) — vínculo nota ↔ arquivo da biblioteca
 export const noteAttachments = sqliteTable("note_attachments", {
@@ -1838,6 +1841,8 @@ export const worldPlaces = sqliteTable("world_places", {
   updatedAt: updatedAt(),
 }, (t) => [
   index("world_places_campaign_idx").on(t.campaignId),
+  index("world_places_campaign_archive_created_idx").on(t.campaignId, t.arquivado, t.createdAt, t.id),
+  index("world_places_campaign_created_idx").on(t.campaignId, t.createdAt, t.id),
   index("world_places_parent_idx").on(t.parentId),
   index("world_places_territory_idx").on(t.territoryId),
   index("world_places_tipo_idx").on(t.tipo),
@@ -1867,6 +1872,7 @@ export const worldRoutes = sqliteTable("world_routes", {
   updatedAt: updatedAt(),
 }, (t) => [
   index("world_routes_campaign_archive_idx").on(t.campaignId, t.arquivado),
+  index("world_routes_campaign_archive_id_idx").on(t.campaignId, t.arquivado, t.id),
   index("world_routes_origin_active_idx").on(t.campaignId, t.origemPlaceId, t.arquivado),
   index("world_routes_dest_active_idx").on(t.campaignId, t.destinoPlaceId, t.arquivado),
   uniqueIndex("world_routes_request_idx").on(t.campaignId, t.requestId)
