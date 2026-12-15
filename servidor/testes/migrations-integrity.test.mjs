@@ -38,7 +38,8 @@ test("aceita cadeia linear com snapshots v6/v7 e lacunas históricas de idx", ()
     assert.equal(r.ok, true, r.erros.join("\n"));
     assert.equal(r.total, 2);
     assert.equal(r.ultimoIdx, 54);
-    assert.equal(r.snapshotsV7, 2);
+    assert.equal(r.snapshotsV6, 1);
+    assert.equal(r.snapshotsV7, 1);
   } finally {
     f.close();
   }
