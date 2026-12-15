@@ -229,6 +229,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                 })()}
                 <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })}>
                   <option value="">Sem personagem vinculado</option>
+                  {form.characterId && !personagens.some((p) => p.id === form.characterId) && (
+                    <option value={form.characterId}>Personagem vinculado (fora das páginas carregadas)</option>
+                  )}
                   {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
                 {cursorPersonagens && (
