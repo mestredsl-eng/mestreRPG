@@ -832,12 +832,6 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setArquivosMapa([]);
     setCaminhos([]);
     setCursorImagensMapa(null);
-    void api.listarImagensMapa(campaignId, { limite: 50 }).then(({ arquivos, nextCursor }) => {
-      if (!ativo) return;
-      setArquivosMapa(arquivos);
-      setCursorImagensMapa(nextCursor);
-      setEstadoArquivosMapa("pronto");
-    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
