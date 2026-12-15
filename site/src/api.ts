@@ -617,11 +617,12 @@ export const api = {
   // ---- Etapa 9: biblioteca de arquivos ----
   listarArquivos: (cid: string) =>
     requisicao<{ arquivos: ArquivoBiblioteca[]; limites: { tamanhoMaxMb: number }; config: { jogadoresEnviam: boolean; espectadorVe: boolean } }>(`/campaigns/${cid}/arquivos`),
-  listarImagensMapa: (cid: string, opcoes: { limite?: number; cursor?: string; ids?: string[] } = {}) => {
+  listarImagensMapa: (cid: string, opcoes: { limite?: number; cursor?: string; ids?: string[]; busca?: string } = {}) => {
     const params = new URLSearchParams();
     if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
     if (opcoes.cursor) params.set("cursor", opcoes.cursor);
     if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
+    if (opcoes.busca) params.set("busca", opcoes.busca);
     const qs = params.toString();
     return requisicao<{ arquivos: ArquivoBiblioteca[]; nextCursor: string | null }>(
       `/campaigns/${cid}/arquivos/mapas${qs ? `?${qs}` : ""}`,
