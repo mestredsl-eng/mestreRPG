@@ -1677,6 +1677,12 @@ try {
   const finB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro`, { cookie: donoAtual });
   const contaFinB7 = (finB7.json?.contas ?? []).find((c) => c.id === contaId);
   t("B7: GET /financeiro mostra saldo pós-comércio", !!contaFinB7, JSON.stringify(finB7.json?.contas?.length));
+  const contasSoB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro/contas`, { cookie: donoAtual });
+  t("GET de contas do checkout não transfere extrato de transações",
+    contasSoB7.status === 200 && Array.isArray(contasSoB7.json?.contas)
+      && contasSoB7.json?.historico === undefined
+      && contasSoB7.json.contas.some((c) => c.id === contaId),
+    JSON.stringify({ contas: contasSoB7.json?.contas?.length, temHistorico: Array.isArray(contasSoB7.json?.historico) }));
   const historicoB7 = finB7.json?.historico ?? [];
   const temCompraB7 = historicoB7.some((h) => h.shopId === shopId);
   t("B7: histórico financeiro contém pernas do comércio", temCompraB7, `historico=${historicoB7.length}`);
