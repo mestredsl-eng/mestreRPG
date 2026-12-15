@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api, ApiError,
-  type ContaFinanceira, type Equipamento, type Financeiro, type ItemInventario,
+  type ContaFinanceira, type Equipamento, type ItemInventario,
   type LojaComercio, type OfertaComercio, type PedidoComercio,
   type ContaLoja, type ItemCatalogo, type Membro,
 } from "../api";
