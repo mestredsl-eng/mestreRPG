@@ -130,6 +130,9 @@ export function validarPastaMigracoes(diretorio) {
       erros.push(`Versão de snapshot não suportada em ${snapshotName}: ${versaoSnapshot}`);
     }
     if (snapshot?.dialect !== "sqlite") erros.push(`Dialect inválido em ${snapshotName}`);
+    if (String(entry?.version) !== versaoSnapshot) {
+      erros.push(`Versão do journal diverge do snapshot em ${snapshotName}: journal=${String(entry?.version)}, snapshot=${versaoSnapshot}`);
+    }
     if (typeof snapshot?.id !== "string" || !snapshot.id.trim()) {
       erros.push(`Snapshot sem id válido: ${snapshotName}`);
     } else {
