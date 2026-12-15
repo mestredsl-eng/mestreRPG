@@ -905,6 +905,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
+      {carregandoMaisImagensMapa && (
+        <p className="meta" role="status" aria-live="polite">
+          Carregando mais imagens… {arquivosMapa.length} disponíveis.
+        </p>
+      )}
+      {erroParcialImagensMapa && (
+        <p role="alert">A primeira página do catálogo está disponível, mas não foi possível carregar todas as imagens: {erroParcialImagensMapa}</p>
+      )}
       {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
