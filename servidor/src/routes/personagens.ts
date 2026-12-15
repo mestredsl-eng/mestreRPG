@@ -616,7 +616,11 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
   const conds = [
     eq(characters.campaignId, campaignId),
     filtroStatus,
-    q ? sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'` : undefined,
+    q ? or(
+      sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+      sql`${users.username} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+      sql`${users.displayName} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+    ) : undefined,
     tipo === "npc" ? eq(characters.isNpc, true) : undefined,
     tipo === "jogador" ? eq(characters.isNpc, false) : undefined,
     status ? eq(characters.status, status) : undefined,
