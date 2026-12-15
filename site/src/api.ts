@@ -863,8 +863,16 @@ export const api = {
   },
   trabalhoEmpresas: (cid: string) =>
     requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
-  trabalhoCandidaturas: (cid: string) =>
-    requisicao<{ candidaturas: CandidaturaMinha[] }>(`/campaigns/${cid}/trabalho/candidaturas`),
+  trabalhoCandidaturas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      candidaturas: CandidaturaMinha[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/trabalho/candidaturas?${params.toString()}`);
+  },
   empresasListar: (cid: string) =>
     requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
   empresaCriar: (cid: string, dados: { name: string; category?: string; description?: string; data?: Record<string, unknown> }) =>

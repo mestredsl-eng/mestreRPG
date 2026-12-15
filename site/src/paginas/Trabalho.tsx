@@ -61,6 +61,8 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [offsetVagas, setOffsetVagas] = useState(0);
+  const [offsetCandidaturas, setOffsetCandidaturas] = useState(0);
+  const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
   const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
   const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const geracao = useRef(0);
@@ -76,7 +78,12 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
         api.trabalhoVagas(campaignId, {
           categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
         }),
-        ehJogador ? api.trabalhoCandidaturas(campaignId) : Promise.resolve({ candidaturas: [] as CandidaturaMinha[] }),
+        ehJogador
+          ? api.trabalhoCandidaturas(campaignId, { limite: 50, offset: offsetCandidaturas })
+          : Promise.resolve({
+            candidaturas: [] as CandidaturaMinha[],
+            paginacao: { total: 0, limite: 50, offset: 0, temMais: false },
+          }),
         // Só jogadores precisam selecionar os próprios personagens para
         // candidatar-se. Mestre não usa essa lista; não carregar a população
         // inteira de NPCs nesta aba.
@@ -99,12 +106,13 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       setCategoriasServidor(v.categorias);
       setPaginacaoVagas(v.paginacao);
       setCandidaturas(cands.candidaturas);
+      setPaginacaoCandidaturas(cands.paginacao);
       setPersonagens(pers.personagens);
       setEmpresasGestao(empresas);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
     }
-  }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas]);
+  }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas, offsetCandidaturas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -253,6 +261,15 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
               ))}
             </ul>
           )}
+          <div className="linha-entre">
+            <span className="meta">{paginacaoCandidaturas.total} candidatura(s) · mostrando {candidaturas.length} nesta página</span>
+            <div className="linha">
+              <button className="secundario" disabled={offsetCandidaturas === 0}
+                onClick={() => setOffsetCandidaturas(Math.max(0, offsetCandidaturas - paginacaoCandidaturas.limite))}>Anterior</button>
+              <button className="secundario" disabled={!paginacaoCandidaturas.temMais}
+                onClick={() => setOffsetCandidaturas(offsetCandidaturas + paginacaoCandidaturas.limite)}>Próxima</button>
+            </div>
+          </div>
         </section>
       )}
 
