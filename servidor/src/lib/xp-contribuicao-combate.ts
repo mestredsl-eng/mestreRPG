@@ -153,12 +153,23 @@ export function resumirContribuicaoCombate(
     const alvoMeta = atorAlvo ? porAtor.get(atorAlvo) : undefined;
     const resultado = objeto(resolucao.resultado);
 
+    // O ator precisa corresponder ao vínculo congelado no snapshot.
+    // Jogador: atorId/refId são o membershipId. NPC: atorId é npc:{id}
+    // e refId é o characterId. Sem essa checagem, um log inconsistente
+    // poderia creditar dano a um personagem que não participou do encontro.
+    const atacanteIdentidadeValida = atacanteMeta?.tipo === "npc"
+      ? atacanteMeta.refId === atacanteId && atorAtacante === `npc:${atacanteId}`
+      : atacanteMeta?.tipo === "jogador" && atacanteMeta.refId === atorAtacante;
+    const alvoIdentidadeValida = alvoMeta?.tipo === "npc"
+      ? alvoMeta.refId === alvoId && atorAlvo === `npc:${alvoId}`
+      : alvoMeta?.tipo === "jogador" && alvoMeta.refId === atorAlvo;
+
     // Não atribua contribuição quando o log não identifica ambos os
     // personagens/atores do encontro ou quando falta o resultado canônico.
     // Sem esses vínculos não é possível provar a participação legítima.
     if (!atacanteId || !alvoId || !atorAtacante || !atorAlvo
-      || !atacanteMeta || !alvoMeta || !resultado
-      || typeof resultado.sucesso !== "boolean") {
+      || !atacanteMeta || !alvoMeta || !atacanteIdentidadeValida || !alvoIdentidadeValida
+      || !resultado || typeof resultado.sucesso !== "boolean") {
       resolucoesInvalidas++;
       continue;
     }

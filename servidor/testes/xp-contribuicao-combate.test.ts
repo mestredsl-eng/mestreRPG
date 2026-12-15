@@ -151,6 +151,18 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumoSemVinculo.participantes, []);
   });
 
+  it("não atribui contribuição a NPC cujo characterId diverge do snapshot do ator", () => {
+    const resolucao = ataque({
+      alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "npc-forjado" },
+    });
+    const resumo = resumirContribuicaoCombate(participantes, [resolucao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, []);
+  });
+
   it("marca evidência incompleta quando acerto com dano declarado não tem delta de HP", () => {
     const resumo = resumirContribuicaoCombate(participantes, [
       ataque({ danoHp: null }),
