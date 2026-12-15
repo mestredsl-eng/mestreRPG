@@ -4,6 +4,11 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { substituirArquivoAtomico } from "./arquivo-atomico.mjs";
+import {
+  limparPublicacaoPendente,
+  marcarPublicacaoPendente,
+  recuperarPublicacaoPendente,
+} from "./recuperar-publicacao-migrations.mjs";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
@@ -63,6 +68,14 @@ function lerJournal(bytes) {
   return journal;
 }
 
+const recuperacaoInicial = recuperarPublicacaoPendente(migrationsDir);
+if (recuperacaoInicial.encontrada) {
+  console.warn(
+    recuperacaoInicial.confirmada
+      ? "Publicação Drizzle anterior já estava confirmada; manifesto pendente removido."
+      : "Publicação Drizzle interrompida recuperada; SQL/snapshot órfãos da tentativa anterior removidos.",
+  );
+}
 const antesResultado = validarPastaMigracoes(migrationsDir);
 if (!antesResultado.ok) throw new Error(`Cadeia original inválida: ${antesResultado.erros.join("; ")}`);
 
@@ -133,6 +146,12 @@ export default defineConfig({
 
   // Só publica artefatos após a geração e a validação em staging.
   // SQL/snapshot são escritos primeiro; journal é o commit lógico final.
+  // O manifesto permite recuperar uma interrupção abrupta entre a cópia dos
+  // SQL/snapshots e o rename atômico do journal. A tag no journal é o commit.
+  if (deltaEntradas === 1) {
+    const tagsNovas = journalDepois.entries.slice(journalAntes.entries.length).map((entry) => entry.tag);
+    marcarPublicacaoPendente(migrationsDir, tagsNovas);
+  }
   for (const nome of adicionados) {
     if (nome === "meta/_journal.json") continue;
     const destino = path.join(migrationsDir, nome);
@@ -146,6 +165,7 @@ export default defineConfig({
   substituirArquivoAtomico(journalDestino, fs.readFileSync(journalStage));
   const final = validarPastaMigracoes(migrationsDir);
   if (!final.ok) throw new Error(`Cadeia publicada inválida: ${final.erros.join("; ")}`);
+  limparPublicacaoPendente(migrationsDir);
 
   console.log(
     deltaEntradas === 0
@@ -155,13 +175,18 @@ export default defineConfig({
 } catch (erro) {
   for (const arquivo of criadosNaOrigem) fs.rmSync(arquivo, { force: true });
   const journalOriginal = antesBytes.get("meta/_journal.json");
+  let journalRestaurado = false;
   if (journalOriginal) {
     try {
       substituirArquivoAtomico(path.join(migrationsDir, "meta", "_journal.json"), journalOriginal);
+      journalRestaurado = true;
     } catch (erroRestauracao) {
       console.error("Falha ao restaurar o journal anterior após erro:", erroRestauracao?.message ?? erroRestauracao);
     }
   }
+  // Se o rollback do journal falhar, preserva o manifesto para a próxima
+  // execução decidir com segurança entre commit concluído e órfãos removíveis.
+  if (journalRestaurado) limparPublicacaoPendente(migrationsDir);
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
