@@ -4,9 +4,11 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
+import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsDir = path.join(serverDir, "migrations");
+const schemaReal = path.join(serverDir, "src", "db", "schema.ts");
 const require = createRequire(import.meta.url);
 
 function localizarDrizzleBin() {
@@ -20,12 +22,38 @@ function localizarDrizzleBin() {
   } catch {}
   try {
     const entrada = require.resolve("drizzle-kit");
-    candidatos.push(path.join(path.dirname(entrada), "bin.cjs"));
-    candidatos.push(entrada);
+    candidatos.push(path.join(path.dirname(entrada), "bin.cjs"), entrada);
   } catch {}
-  const bin = candidatos.find((candidato) => fs.existsSync(candidato) && fs.statSync(candidato).isFile());
+  const bin = candidatos.find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
   if (!bin) throw new Error("Não foi possível localizar drizzle-kit/bin.cjs no node_modules do workspace.");
   return bin;
+}
+
+function executar(bin, configPath, schemaRelativo) {
+  const r = spawnSync(process.execPath, [bin, "generate", `--config=${configPath}`], {
+    cwd: serverDir, encoding: "utf8", env: process.env, timeout: 60_000,
+  });
+  if (r.stdout) process.stdout.write(r.stdout);
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.error) throw r.error;
+  const saida = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  if (r.status !== 0) throw new Error(`drizzle-kit generate terminou com código ${r.status ?? "desconhecido"}.`);
+  if (/(?:unsupported version|Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:|TypeError:)/i.test(saida)) {
+    throw new Error("drizzle-kit generate reportou erro no output, apesar do código de saída zero.");
+  }
+  if (!schemaRelativo) throw new Error("Schema de verificação não informado.");
+}
+
+function escreverConfig(configPath, outDir, schemaRelativo) {
+  const outRelativo = `./${path.relative(serverDir, outDir).split(path.sep).join("/")}`;
+  fs.writeFileSync(configPath, `import { defineConfig } from "drizzle-kit";
+export default defineConfig({
+  dialect: "sqlite",
+  schema: ${JSON.stringify(schemaRelativo)},
+  out: ${JSON.stringify(outRelativo)},
+  dbCredentials: { url: ":memory:" },
+});
+`, "utf8");
 }
 
 function manifestarArquivos(diretorio) {
@@ -42,73 +70,117 @@ function manifestarArquivos(diretorio) {
   return resultado;
 }
 
-const inicial = validarPastaMigracoes(migrationsDir);
-if (!inicial.ok) {
-  console.error("Cadeia de migrations inválida:");
-  for (const erro of inicial.erros) console.error(` - ${erro}`);
-  process.exit(1);
+function copiarMigrations(diretorio) {
+  fs.mkdirSync(diretorio, { recursive: true });
+  fs.cpSync(migrationsDir, diretorio, { recursive: true });
 }
 
-const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-verify-"));
-const outDir = path.join(temporario, "migrations");
-const outRelativo = `./${path.relative(serverDir, outDir).split(path.sep).join("/")}`;
-const configPath = path.join(serverDir, `.drizzle-verify-${process.pid}.config.ts`);
-try {
-  fs.cpSync(migrationsDir, outDir, { recursive: true });
-  const antes = manifestarArquivos(outDir);
-  const config = `import { defineConfig } from "drizzle-kit";
-export default defineConfig({
-  dialect: "sqlite",
-  schema: "./src/db/schema.ts",
-  out: ${JSON.stringify(outRelativo)},
-  dbCredentials: { url: ":memory:" },
-});
-`;
-  fs.writeFileSync(configPath, config, "utf8");
+function validarGenuino(diretorio) {
+  const r = validarPastaMigracoes(diretorio);
+  if (!r.ok) throw new Error(`Geração temporária deixou cadeia inválida: ${r.erros.join("; ")}`);
+  return r;
+}
 
-  const bin = localizarDrizzleBin();
-  const resultado = spawnSync(process.execPath, [bin, "generate", `--config=${configPath}`], {
-    cwd: serverDir,
-    encoding: "utf8",
-    env: process.env,
-    timeout: 60_000,
-  });
-  if (resultado.stdout) process.stdout.write(resultado.stdout);
-  if (resultado.stderr) process.stderr.write(resultado.stderr);
-  if (resultado.error) throw resultado.error;
-  const saida = `${resultado.stdout ?? ""}\n${resultado.stderr ?? ""}`;
-  if (resultado.status !== 0) throw new Error(`drizzle-kit generate em cópia temporária terminou com código ${resultado.status ?? "desconhecido"}.`);
-  if (/(?:^|\n)(?:Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:)/m.test(saida)) {
-    throw new Error("drizzle-kit generate reportou erro mesmo sem código de saída diferente de zero.");
-  }
-
-  const depois = validarPastaMigracoes(outDir);
-  if (!depois.ok) throw new Error(`A geração temporária deixou uma cadeia inválida: ${depois.erros.join("; ")}`);
-  const apos = manifestarArquivos(outDir);
+function verificarSemAlteracoes(antes, depois, contexto) {
   const alterados = [];
   const removidos = [];
   const adicionados = [];
   for (const [nome, bytes] of antes) {
-    if (!apos.has(nome)) removidos.push(nome);
-    else if (!bytes.equals(apos.get(nome))) alterados.push(nome);
+    if (!depois.has(nome)) removidos.push(nome);
+    else if (!bytes.equals(depois.get(nome))) alterados.push(nome);
   }
-  for (const nome of apos.keys()) if (!antes.has(nome)) adicionados.push(nome);
-  if (removidos.length || alterados.length || adicionados.length) {
+  for (const nome of depois.keys()) if (!antes.has(nome)) adicionados.push(nome);
+  if (alterados.length || removidos.length || adicionados.length) {
     throw new Error(
-      "A schema atual não corresponde exatamente ao último snapshot; "
-      + `removidos=[${removidos.join(", ")}], alterados=[${alterados.join(", ")}], novos=[${adicionados.join(", ")}]. `
-      + "Nenhum arquivo da pasta original foi alterado.",
+      `${contexto}: o schema atual deveria estar sem drift; `
+      + `removidos=[${removidos.join(", ")}], `
+      + `alterados=[${alterados.join(", ")}], `
+      + `novos=[${adicionados.join(", ")}].`,
     );
   }
+}
+
+function gerarNaCopia({ bin, stageDir, configPath, schemaRelativo }) {
+  const ponte = prepararSnapshotsV7ParaKitLegado(stageDir);
+  escreverConfig(configPath, stageDir, schemaRelativo);
+  executar(bin, configPath, schemaRelativo);
+  const resultadoPonte = restaurarSnapshotsV7AposKitLegado(stageDir, ponte);
+  validarGenuino(stageDir);
+  return resultadoPonte;
+}
+
+const inicial = validarGenuino(migrationsDir);
+const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-verify-"));
+const configSemDrift = path.join(serverDir, `.drizzle-verify-clean-${process.pid}.config.ts`);
+const configComDelta = path.join(serverDir, `.drizzle-verify-delta-${process.pid}.config.ts`);
+const schemaTemporario = path.join(serverDir, "src", "db", `.drizzle-verify-schema-${process.pid}.ts`);
+
+try {
+  const bin = localizarDrizzleBin();
+
+  // 1. O schema real precisa gerar zero migrations e não modificar
+  // nenhum SQL, snapshot ou journal original.
+  const semDriftDir = path.join(temporario, "sem-drift", "migrations");
+  copiarMigrations(semDriftDir);
+  const antesSemDrift = manifestarArquivos(semDriftDir);
+  const clean = gerarNaCopia({
+    bin, stageDir: semDriftDir, configPath: configSemDrift, schemaRelativo: "./src/db/schema.ts",
+  });
+  if (clean.novas !== 0) throw new Error("Schema real produziu migration inesperada na cópia sem drift.");
+  verificarSemAlteracoes(antesSemDrift, manifestarArquivos(semDriftDir), "Validação sem drift");
+
+  // 2. Adiciona uma tabela-sentinela APENAS numa cópia do schema, gera
+  // uma migration real via CLI e prova que o novo snapshot volta a v7.
+  const tabelaSentinela = `drizzle_verify_sentinel_${process.pid}`;
+  const schemaOriginal = fs.readFileSync(schemaReal, "utf8");
+  if (schemaOriginal.includes(`"${tabelaSentinela}"`)) throw new Error("Nome da tabela sentinela já existe.");
+  fs.writeFileSync(
+    schemaTemporario,
+    `${schemaOriginal}\n\n// Tabela efêmera: valida o CLI; nunca entra no repositório.\n`
+      + `export const __drizzleVerifySentinel = sqliteTable("${tabelaSentinela}", { id: text("id").primaryKey() });\n`,
+    "utf8",
+  );
+
+  const comDeltaDir = path.join(temporario, "com-delta", "migrations");
+  copiarMigrations(comDeltaDir);
+  const antesComDelta = manifestarArquivos(comDeltaDir);
+  const gerado = gerarNaCopia({
+    bin,
+    stageDir: comDeltaDir,
+    configPath: configComDelta,
+    schemaRelativo: `./src/db/${path.basename(schemaTemporario)}`,
+  });
+  const depoisComDelta = manifestarArquivos(comDeltaDir);
+  const novos = [...depoisComDelta.keys()].filter((nome) => !antesComDelta.has(nome));
+  const novosSql = novos.filter((nome) => nome.endsWith(".sql"));
+  const novosSnapshots = novos.filter((nome) => /^meta\/\d{4}_snapshot\.json$/.test(nome));
+  if (gerado.novas !== 1 || novosSql.length !== 1 || novosSnapshots.length !== 1) {
+    throw new Error(
+      `Teste sintético não gerou exatamente uma migration: novas=${gerado.novas}, `
+      + `SQL=${novosSql.length}, snapshots=${novosSnapshots.length}.`,
+    );
+  }
+  const snapshotGerado = JSON.parse(fs.readFileSync(path.join(comDeltaDir, novosSnapshots[0]), "utf8"));
+  if (String(snapshotGerado.version) !== "7") {
+    throw new Error("Snapshot gerado pelo Drizzle não foi restaurado para o formato v7.");
+  }
+  verificarSemAlteracoes(
+    antesComDelta,
+    new Map([...depoisComDelta].filter(([nome]) => !novos.includes(nome) && nome !== "meta/_journal.json")
+      .concat([["meta/_journal.json", antesComDelta.get("meta/_journal.json")]])),
+    "Teste sintético — histórico existente",
+  );
 
   console.log(
-    `Geração Drizzle validada em cópia temporária: ${inicial.total} migrations, `
-    + `snapshots v6=${inicial.snapshotsV6}, v7=${inicial.snapshotsV7}; schema sem drift.`,
+    `Drizzle v7 validado: ${inicial.total} migrations históricas preservadas; `
+    + "schema real sem drift; CLI também gerou 1 migration sintética em cópia isolada e restaurou snapshot v7.",
   );
 } catch (erro) {
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
-  fs.rmSync(configPath, { force: true });
+  fs.rmSync(configSemDrift, { force: true });
+  fs.rmSync(configComDelta, { force: true });
+  fs.rmSync(schemaTemporario, { force: true });
   fs.rmSync(temporario, { recursive: true, force: true });
 }
