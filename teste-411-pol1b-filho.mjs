@@ -107,12 +107,15 @@ try {
   t("D-1 tick1: moderado de B ainda sem memória (leve é o mais antigo)", mems(npcB, incModB) === 0, `n=${mems(npcB, incModB)}`);
   t("D-2 tick1: sem denúncia em B", dens(npcB) === 0, `n=${dens(npcB)}`);
 
-  sec("Tick 2 — persistência da starvation");
+  sec("Tick 2 — fila avança após memória (fix d2850cbc)");
   const av2 = await R("POST", "/relogio/avancar", { cookie: M, body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "filho-pol1b-av2" } });
   t("tick2 ok", av2.status === 200, `${av2.status}`);
   t("F-1 leve não duplicou memória", mems(npcB, incLeveB) === 1, `n=${mems(npcB, incLeveB)}`);
-  t("D-3 tick2: moderado de B AINDA sem memória — starvation confirmada?", mems(npcB, incModB) === 0, `n=${mems(npcB, incModB)}`);
-  t("D-4 tick2: ainda sem denúncia em B", dens(npcB) === 0, `n=${dens(npcB)}`);
+  // FIX: memória adquirida tira o incidente da fila — moderado avança.
+  t("D-3 tick2: moderado de B ganhou memória (fila avançou)", mems(npcB, incModB) >= 1, `n=${mems(npcB, incModB)}`);
+  const denB = q1(`select tipo_ocorrencia,anonima,status from denuncias where campaign_id=? and character_id=? and origem_tipo='npc'`, cid, npcB);
+  t("D-4 tick2: moderado de B denunciado anônimo", !!denB && denB.anonima === 1 && denB.tipo_ocorrencia === "vandalismo",
+    JSON.stringify(denB).slice(0, 160));
   t("F-2 denúncia de A não duplicou", dens(npcViva) === 1, `n=${dens(npcViva)}`);
 } finally {
   if (proc) await encerrarServidor(proc);
