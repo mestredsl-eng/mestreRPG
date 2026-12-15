@@ -195,8 +195,14 @@ export default function Personagens({ campaignId, campanha }: Props) {
   // Invalidação por evento + resync na reconexão via hook único.
   useSincronizacaoCampanha(
     ["personagens:atualizados", "fichas:atualizadas", "regras:atualizadas"],
-    // Issue #67: regras:atualizadas invalida a biblioteca de vinculáveis.
-    () => void carregar(),
+    (evento) => {
+      // A biblioteca é cacheada entre filtros, mas precisa ser renovada
+      // quando regras mudam ou após reconexão (eventos podem ter sido perdidos).
+      if (evento === "regras:atualizadas" || evento === "reconexao") {
+        bibliotecaCarregada.current = false;
+      }
+      void carregar();
+    },
   );
 
   useEffect(() => {
