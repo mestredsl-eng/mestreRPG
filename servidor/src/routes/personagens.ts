@@ -315,7 +315,7 @@ function montarFicha(
     // de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
     // não recebem diagnósticos de natureza para não revelar a natureza oculta.
     const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
-      ? errosPoderesNatureza(estrutura, dados, regras)
+      ? errosPoderesNatureza(estrutura, dados, regras, dados)
       : [];
     // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
     // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
