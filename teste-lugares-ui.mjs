@@ -71,12 +71,65 @@ try {
   const templo = tipoResp.json?.tipos?.find((x) => x.slug === "templo");
   t("catálogo contém casa e igreja/templo", !!casa && !!templo, JSON.stringify(tipoResp.json?.tipos?.map((x) => x.slug)));
 
+  // Um registro inicial permite provar que a primeira página aparece
+  // enquanto a segunda ainda está pendente, sem depender do tamanho real
+  // da campanha ou de dezenas de milhares de fixtures.
+  const lugarInicial = await req(BASE, "POST", `/campaigns/${campId}/lugares`, {
+    cookie: cookieMestre,
+    body: {
+      nome: "Lugar inicial para carga progressiva",
+      tipo: "casa",
+      placeTypeId: casa.id,
+      territoryId,
+      acesso: "livre",
+    },
+  });
+  t("fixture inicial criado", lugarInicial.status === 201, JSON.stringify(lugarInicial.json));
+
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await login(page);
+
+  let liberarSegundaPagina;
+  let avisarSegundaPagina;
+  const segundaPaginaSolicitada = new Promise((resolve) => { avisarSegundaPagina = resolve; });
+  const segundaPaginaBloqueada = new Promise((resolve) => { liberarSegundaPagina = resolve; });
+  const cursorTeste = "cursor-teste-progressivo";
+  const rotaLugares = `**/campaigns/${campId}/lugares**`;
+  await page.route(rotaLugares, async (route) => {
+    const url = new URL(route.request().url());
+    const cursor = url.searchParams.get("cursor");
+    if (cursor === cursorTeste) {
+      avisarSegundaPagina();
+      await segundaPaginaBloqueada;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ lugares: [], nextCursor: null }),
+      });
+      return;
+    }
+    if (!cursor) {
+      const resposta = await route.fetch();
+      const dados = await resposta.json();
+      await route.fulfill({
+        response: resposta,
+        json: { ...dados, nextCursor: cursorTeste },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
   await abrirCampanha(page);
+  await segundaPaginaSolicitada;
+  t("primeira página fica visível sem esperar a segunda", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
+  t("tela informa que existem páginas sendo carregadas", await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).isVisible());
+  liberarSegundaPagina();
+  await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).waitFor({ state: "detached", timeout: 5000 });
+  await page.unroute(rotaLugares);
 
   await cadastrar(page, { nome: "Casa da Avenida", tipo: casa.id, territorio: territoryId, x: 0.12, y: 0.24 });
   t("casa cadastrada pela interface", await page.getByText("Casa da Avenida", { exact: true }).isVisible());
@@ -90,7 +143,7 @@ try {
     && await page.getByText("casa_prostituicao", { exact: true }).isVisible());
 
   const lugares = await req(BASE, "GET", `/campaigns/${campId}/lugares?limite=200`, { cookie: cookieMestre });
-  t("três lugares persistidos no backend", lugares.status === 200 && lugares.json?.lugares?.length === 3, JSON.stringify(lugares.json?.lugares?.map((x) => x.nome)));
+  t("quatro lugares persistidos no backend", lugares.status === 200 && lugares.json?.lugares?.length === 4, JSON.stringify(lugares.json?.lugares?.map((x) => x.nome)));
   const territorios = await req(BASE, "GET", `/campaigns/${campId}/territorios`, { cookie: cookieMestre });
   t("cadastro de lugares não alterou a hierarquia territorial", territorios.json?.territorios?.length === 1
     && territorios.json.territorios[0].id === territoryId);

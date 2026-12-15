@@ -112,7 +112,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [erro, setErro] = useState<string | null>(null);
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [incluirArquivados, setIncluirArquivados] = useState(false);
+  const [carregandoPaginasLugares, setCarregandoPaginasLugares] = useState(false);
+  const [erroPaginasLugares, setErroPaginasLugares] = useState<string | null>(null);
+  const tiposCache = useRef<TipoLugar[] | null>(null);
+  const territoriosCache = useRef<Territorio[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [arquivando, setArquivando] = useState<LugarCampanha | null>(null);
   // Personagem do usuário logado nesta campanha (só relevante para jogador).
@@ -171,38 +176,73 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [camadaObjetosAtiva, setCamadaObjetosAtiva] = useState(true);
   const [camadaOcorrenciasAtiva, setCamadaOcorrenciasAtiva] = useState(true);
 
+  // Busca aplicada com pequeno debounce: digitar não dispara uma paginação
+  // completa a cada tecla.
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 250);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
+
   const carregar = useCallback(async () => {
     const geracao = ++geracaoCarregamento.current;
+    let primeiraPaginaCarregada = false;
     setErro(null);
+    setErroPaginasLugares(null);
+    setLugares(null);
+    setCarregandoPaginasLugares(false);
     try {
-      const [primeiraPagina, t, terr] = await Promise.all([
-        api.lugares(campaignId, { busca: busca.trim() || undefined, incluirArquivados, limite: 200 }),
-        tipos.length ? Promise.resolve({ tipos }) : api.tiposLugar(),
-        api.territorios(campaignId),
+      const [primeiraPagina, tiposRecebidos, territoriosRecebidos] = await Promise.all([
+        api.lugares(campaignId, { busca: buscaAplicada || undefined, incluirArquivados, limite: 200 }),
+        tiposCache.current
+          ? Promise.resolve({ tipos: tiposCache.current })
+          : api.tiposLugar(),
+        territoriosCache.current
+          ? Promise.resolve({ territorios: territoriosCache.current })
+          : api.territorios(campaignId),
       ]);
-      const todosLugares = [...primeiraPagina.lugares];
+      if (geracao !== geracaoCarregamento.current) return;
+
+      // Não esperar as dezenas/centenas de páginas para mostrar a tela.
+      setLugares(primeiraPagina.lugares);
+      setTipos(tiposRecebidos.tipos);
+      setTerritorios(territoriosRecebidos.territorios);
+      tiposCache.current = tiposRecebidos.tipos;
+      territoriosCache.current = territoriosRecebidos.territorios;
+      primeiraPaginaCarregada = true;
+
       let cursor = primeiraPagina.nextCursor;
       const cursoresVisitados = new Set<string>();
+      setCarregandoPaginasLugares(!!cursor);
       while (cursor && !cursoresVisitados.has(cursor)) {
         cursoresVisitados.add(cursor);
         const pagina = await api.lugares(campaignId, {
-          busca: busca.trim() || undefined, incluirArquivados, limite: 200, cursor,
+          busca: buscaAplicada || undefined, incluirArquivados, limite: 200, cursor,
         });
-        todosLugares.push(...pagina.lugares);
+        if (geracao !== geracaoCarregamento.current) return;
+        setLugares((anteriores) => {
+          const lista = anteriores ?? [];
+          const ids = new Set(lista.map((lugar) => lugar.id));
+          return [...lista, ...pagina.lugares.filter((lugar) => !ids.has(lugar.id))];
+        });
         cursor = pagina.nextCursor;
       }
-      // Uma busca/recarga mais nova sempre vence, mesmo quando a anterior
-      // termina depois e traz uma lista válida, porém obsoleta.
-      if (geracao !== geracaoCarregamento.current) return;
-      setLugares(todosLugares);
-      setTipos(t.tipos);
-      setTerritorios(terr.territorios);
+      if (geracao === geracaoCarregamento.current) {
+        setCarregandoPaginasLugares(false);
+      }
     } catch (e) {
       if (geracao === geracaoCarregamento.current) {
-        setErro(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+        const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os lugares.";
+        if (primeiraPaginaCarregada) {
+          // A página já exibida continua utilizável; o Mestre pode repetir a
+          // carga sem perder o conteúdo que chegou.
+          setErroPaginasLugares(mensagem);
+        } else {
+          setErro(mensagem);
+        }
+        setCarregandoPaginasLugares(false);
       }
     }
-  }, [campaignId, busca, incluirArquivados, tipos]);
+  }, [campaignId, buscaAplicada, incluirArquivados]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -595,6 +635,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (!editorAberto || !souMestre) return;
     let ativo = true;
     lugaresEndpointsAlterados.current.clear();
+    setLugaresEndpoints([]);
     setEstadoArquivosMapa("carregando");
     void api.listarArquivos(campaignId).then(({ arquivos }) => {
       if (!ativo) return;
@@ -608,21 +649,35 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     });
     // Catálogo separado do diretório paginado/filtrado. O editor precisa
     // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
+    // Publica cada página assim que chega para não bloquear o uso do editor.
     void (async () => {
-      const todos: LugarCampanha[] = [];
-      let cursor: string | undefined;
-      do {
+      const mesclarPagina = (pagina: LugarCampanha[]) => {
+        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
+        setLugaresEndpoints((anteriores) => {
+          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+          for (const lugar of pagina) {
+            porId.set(lugar.id, alteradosDuranteCarga.get(lugar.id) ?? lugar);
+          }
+          return [...porId.values()];
+        });
+      };
+      const primeira = await api.lugares(campaignId, {
+        incluirArquivados: true, limite: 200,
+      });
+      if (!ativo) return;
+      mesclarPagina(primeira.lugares);
+      let cursor = primeira.nextCursor ?? undefined;
+      const cursoresVisitados = new Set<string>();
+      while (cursor && !cursoresVisitados.has(cursor)) {
+        cursoresVisitados.add(cursor);
         const pagina = await api.lugares(campaignId, {
           incluirArquivados: true, limite: 200, cursor,
         });
-        todos.push(...pagina.lugares);
+        if (!ativo) return;
+        mesclarPagina(pagina.lugares);
         const proximo = pagina.nextCursor ?? undefined;
         if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
         cursor = proximo;
-      } while (cursor);
-      if (ativo) {
-        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
-        setLugaresEndpoints(todos.map((lugar) => alteradosDuranteCarga.get(lugar.id) ?? lugar));
       }
     })().catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
@@ -1335,6 +1390,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         {lugares === null && !erro && <EstadoCarregando>Carregando lugares…</EstadoCarregando>}
         {lugares !== null && lugares.length === 0 && <EstadoVazio icone="vazio-lista">Nenhum lugar cadastrado com esse filtro.</EstadoVazio>}
         {lugares !== null && lugares.length > 0 && (
+          <>
           <div className="lista-lugares">
             {lugares.map((l) => {
               const tipo = l.placeTypeId ? tipoPorId.get(String(l.placeTypeId)) : null;
@@ -1357,6 +1413,20 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               );
             })}
           </div>
+          {carregandoPaginasLugares && (
+            <p className="meta" role="status" aria-live="polite">
+              Carregando mais lugares… {lugares.length} já disponíveis.
+            </p>
+          )}
+          {erroPaginasLugares && (
+            <div role="alert" className="estado-feedback estado-erro">
+              <p>Não foi possível completar a lista. Os lugares já carregados continuam disponíveis.</p>
+              <button type="button" className="secundario" onClick={() => void carregar()}>
+                Tentar carregar novamente
+              </button>
+            </div>
+          )}
+          </>
         )}
       </section>
 
