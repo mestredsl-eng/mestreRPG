@@ -55,26 +55,49 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const primeiraCarga = useRef(true);
   const [biblioteca, setBiblioteca] = useState<Record<string, ElementoVinculavel[]> | null>(null);
   const [metadadosPoderes, setMetadadosPoderes] = useState<MetadadoPoder[]>([]);
-  const [verArquivados, setVerArquivados] = useState(false);
   const [xpLoteAberto, setXpLoteAberto] = useState(false);
+  const [personagensXpLote, setPersonagensXpLote] = useState<PersonagemResumo[]>([]);
+  const [carregandoXpLote, setCarregandoXpLote] = useState(false);
   const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
   const souMestre = campanha?.meuPapel === "mestre";
 
+  const modelosCache = useRef<ModeloResumo[] | null>(null);
+  const bibliotecaCarregada = useRef(false);
   const geracao = useRef(0);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 300);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
+
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     const inicial = primeiraCarga.current;
     if (inicial) setCarregando(true);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
     try {
-      const [{ personagens }, { modelos }] = await Promise.all([
-        api.listarPersonagens(campaignId, verArquivados),
-        api.listarModelos(campaignId),
+      const [pagina, modelosResposta] = await Promise.all([
+        api.listarPersonagens(campaignId, verArquivados, {
+          q: buscaAplicada || undefined,
+          tipo: filtroTipo || undefined,
+          status: filtroStatus || undefined,
+          limite: 100,
+        }),
+        modelosCache.current
+          ? Promise.resolve({ modelos: modelosCache.current })
+          : api.listarModelos(campaignId),
       ]);
       if (g !== geracao.current) return;
-      setPersonagens(personagens);
-      setModelos(modelos);
+      setPersonagens(pagina.personagens);
+      setCursorPersonagens(pagina.nextCursor);
+      setModelos(modelosResposta.modelos);
+      modelosCache.current = modelosResposta.modelos;
       setErro(null);
       registrarSyncOk(campaignId, "personagens");
     } catch (e) {
@@ -85,19 +108,73 @@ export default function Personagens({ campaignId, campanha }: Props) {
         setCarregando(false);
       }
     }
-    // Biblioteca de regras (Etapa 5) — opcional, alimenta campos vinculados
-    try {
-      const { elementos, metadadosPoderes: poderes } = await api.obterVinculaveis(campaignId);
-      if (g !== geracao.current) return;
-      setBiblioteca(elementos);
-      setMetadadosPoderes(poderes ?? []);
-    } catch {
-      if (g === geracao.current) {
-        setBiblioteca(null);
-        setMetadadosPoderes([]);
+
+    // Biblioteca de regras é estável durante a sessão da campanha; não
+    // repetir esta leitura grande a cada mudança de filtro/página.
+    if (!bibliotecaCarregada.current) {
+      try {
+        const { elementos, metadadosPoderes: poderes } = await api.obterVinculaveis(campaignId);
+        if (g !== geracao.current) return;
+        setBiblioteca(elementos);
+        setMetadadosPoderes(poderes ?? []);
+        bibliotecaCarregada.current = true;
+      } catch {
+        if (g === geracao.current) {
+          setBiblioteca(null);
+          setMetadadosPoderes([]);
+        }
       }
     }
-  }, [campaignId, verArquivados]);
+  }, [campaignId, verArquivados, buscaAplicada, filtroTipo, filtroStatus]);
+
+  const carregarMaisPersonagens = useCallback(async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens) return;
+    const g = geracao.current;
+    const cursor = cursorPersonagens;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, verArquivados, {
+        q: buscaAplicada || undefined,
+        tipo: filtroTipo || undefined,
+        status: filtroStatus || undefined,
+        limite: 100,
+        cursor,
+      });
+      if (g !== geracao.current) return;
+      setPersonagens((atuais) => {
+        const ids = new Set(atuais.map((personagem) => personagem.id));
+        return [...atuais, ...pagina.personagens.filter((personagem) => !ids.has(personagem.id))];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais personagens");
+    } finally {
+      if (g === geracao.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, verArquivados, buscaAplicada, filtroTipo, filtroStatus, cursorPersonagens, carregandoMaisPersonagens]);
+
+  const abrirXpLote = async () => {
+    setCarregandoXpLote(true);
+    setErro(null);
+    try {
+      const todos: PersonagemResumo[] = [];
+      let cursor: string | undefined;
+      const cursoresVisitados = new Set<string>();
+      do {
+        const pagina = await api.listarPersonagens(campaignId, false, { limite: 500, cursor });
+        todos.push(...pagina.personagens);
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && proximo === cursor) throw new Error("Paginação de personagens não avançou o cursor.");
+        cursor = proximo;
+      } while (cursor && !cursoresVisitados.has(cursor) && cursoresVisitados.add(cursor));
+      setPersonagensXpLote(todos);
+      setXpLoteAberto(true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao preparar personagens para XP em lote");
+    } finally {
+      setCarregandoXpLote(false);
+    }
+  };
 
   useEffect(() => { void carregar(); }, [carregar]);
 
