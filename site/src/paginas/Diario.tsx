@@ -28,6 +28,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     : papel === "mestre" || papel === "jogador");
   const [anotacoes, setAnotacoes] = useState<Anotacao[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
+  const geracaoPersonagens = useRef(0);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
   const [anexando, setAnexando] = useState<string | null>(null);
@@ -77,14 +80,56 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
   useEffect(() => {
-    // UX-1 (#132): espectador não consulta /characters — o servidor
-    // responde 403 sempre; mesmo padrão do Mesa.tsx (lista esvaziada).
-    if (papel === "espectador") setPersonagens([]);
-    else api.listarPersonagens(campaignId).then((r) => setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre))).catch(() => {});
+    // UX-1 (#132): espectador não consulta /characters. Para jogador,
+    // o servidor limita a consulta aos próprios personagens; o Mestre
+    // carrega a população em páginas de 100 sob demanda.
+    const geracao = ++geracaoPersonagens.current;
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    if (papel === "espectador") {
+      setPersonagens([]);
+    } else {
+      void api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+      }).then((pagina) => {
+        if (geracao !== geracaoPersonagens.current) return;
+        setPersonagens(pagina.personagens.filter((p) => p.ehEu || souMestre));
+        setCursorPersonagens(pagina.nextCursor);
+      }).catch(() => {
+        if (geracao === geracaoPersonagens.current) setPersonagens([]);
+      });
+    }
     api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
     api.listarArquivos(campaignId).then((r) => setArquivos(r.arquivos.filter((a) => a.status === "aprovado"))).catch(() => {});
     api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
   }, [campaignId, souMestre, papel]);
+
+  const carregarMaisPersonagens = useCallback(async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens || papel === "espectador") return;
+    const geracao = geracaoPersonagens.current;
+    const cursor = cursorPersonagens;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+        cursor,
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setPersonagens((atuais) => {
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...pagina.personagens.filter((p) => (p.ehEu || souMestre) && !ids.has(p.id))];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Erro ao carregar mais personagens");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, souMestre, papel, cursorPersonagens, carregandoMaisPersonagens]);
 
   const abrirEdicao = (n: Anotacao | null) => {
     setEditando(n);
@@ -186,6 +231,12 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   <option value="">Sem personagem vinculado</option>
                   {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
+                {cursorPersonagens && (
+                  <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                    onClick={() => void carregarMaisPersonagens()}>
+                    {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais personagens"}
+                  </button>
+                )}
               </span>
             )}
             <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value as Anotacao["visibility"] })}>
