@@ -37,7 +37,7 @@ const isMestre = (req: Request) => req.membership?.role === "mestre";
 function lerPaginacao(req: Request, res: Response) {
   const ler = (raw: unknown, padrao: number, maximo: number) => {
     if (raw === undefined) return padrao;
-    if (typeof raw !== "string" || !/^\\d+$/.test(raw)) return null;
+    if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
     const n = Number(raw);
     return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
   };
@@ -437,8 +437,7 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
     .limit(pagina.limite).offset(pagina.offset).all();
   const total = contagem?.total ?? 0;
   res.json({
-    corridas: rows.map((r) => isMestre(req) || envolvidoNaTx(db, campaignId, r, req.usuario!.id)
-      ? corridaDetalheJson(r) : corridaPublicaJson(r)),
+    corridas: rows.map((r) => corridaDetalheJson(r)),
     paginacao: { total, limite: pagina.limite, offset: pagina.offset, temMais: pagina.offset + rows.length < total },
   });
 });
