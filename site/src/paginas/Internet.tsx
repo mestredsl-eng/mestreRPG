@@ -97,6 +97,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
   const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
+  const [paginacaoPedidos, setPaginacaoPedidos] = useState({ limite: 30, offset: 0, temMais: false });
+  const [carregandoMaisPedidos, setCarregandoMaisPedidos] = useState(false);
+  const pedidosGeracao = useRef(0);
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [itens, setItens] = useState<ItemInventario[] | null>(null);
@@ -200,14 +203,27 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     }
   }, [campaignId, characterId, tratarErroLeitura]);
 
-  const carregarPedidos = useCallback(async () => {
+  const carregarPedidos = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? pedidosGeracao.current : ++pedidosGeracao.current;
+    if (!anexar) setCarregandoMaisPedidos(false);
+    else setCarregandoMaisPedidos(true);
     try {
-      const { pedidos } = await api.comercioPedidos(characterId);
-      setPedidos(pedidos);
+      const resposta = await api.comercioPedidos(characterId, { limite: 30, offset });
+      if (geracao !== pedidosGeracao.current) return;
+      setPedidos((atuais) => {
+        if (!anexar || atuais === null) return resposta.pedidos;
+        const ids = new Set(atuais.map((pedido) => pedido.id));
+        return [...atuais, ...resposta.pedidos.filter((pedido) => !ids.has(pedido.id))];
+      });
+      setPaginacaoPedidos(resposta.paginacao);
       setPedidosCarregados(true);
       setErro(null);
     } catch (e) {
-      tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
+      if (geracao === pedidosGeracao.current) {
+        tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
+      }
+    } finally {
+      if (geracao === pedidosGeracao.current) setCarregandoMaisPedidos(false);
     }
   }, [characterId, tratarErroLeitura]);
 
@@ -527,7 +543,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           <p className="meta">Nenhuma compra registrada.</p>
         ) : (
           <ul className="lista-lojas">
-            {[...pedidos].reverse().map((p) => (
+            {pedidos.map((p) => (
               <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => setRecibo(p)}>
                 <div className="linha-entre">
                   <strong>{lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
@@ -545,6 +561,12 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
               </li>
             ))}
           </ul>
+        )}
+        {pedidos !== null && paginacaoPedidos.temMais && (
+          <button className="secundario" disabled={carregandoMaisPedidos}
+            onClick={() => void carregarPedidos(paginacaoPedidos.offset + paginacaoPedidos.limite, true)}>
+            {carregandoMaisPedidos ? "Carregando…" : "Carregar mais pedidos"}
+          </button>
         )}
         </div>
       )}
