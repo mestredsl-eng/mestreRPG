@@ -161,17 +161,19 @@ export default function Personagens({ campaignId, campanha }: Props) {
       const todos: PersonagemResumo[] = [];
       let cursor: string | undefined;
       const cursoresVisitados = new Set<string>();
-      do {
-        if (cursor) {
-          if (cursoresVisitados.has(cursor)) throw new Error("Paginação de personagens repetiu um cursor.");
-          cursoresVisitados.add(cursor);
-        }
-        const pagina = await api.listarPersonagens(campaignId, false, { limite: 500, cursor });
+      while (true) {
+        const pagina = await api.listarPersonagens(campaignId, false, {
+          limite: 500, ...(cursor ? { cursor } : {}),
+        });
         todos.push(...pagina.personagens);
         const proximo = pagina.nextCursor ?? undefined;
-        if (proximo && cursoresVisitados.has(proximo)) throw new Error("Paginação de personagens voltou a um cursor anterior.");
+        if (!proximo) break;
+        if (cursoresVisitados.has(proximo) || proximo === cursor) {
+          throw new Error("Paginação de personagens repetiu um cursor.");
+        }
+        cursoresVisitados.add(proximo);
         cursor = proximo;
-      } while (cursor);
+      }
       setPersonagensXpLote(todos);
       setXpLoteAberto(true);
     } catch (e) {
