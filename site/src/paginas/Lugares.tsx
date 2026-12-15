@@ -207,7 +207,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCarregandoPaginasLugares(false);
     try {
       const [primeiraPagina, tiposRecebidos, territoriosRecebidos] = await Promise.all([
-        api.lugares(campaignId, { busca: buscaAplicada || undefined, incluirArquivados, limite: 200 }),
+        api.lugares(campaignId, { busca: buscaAplicada || undefined, incluirArquivados, limite: 50 }),
         tiposCache.current
           ? Promise.resolve({ tipos: tiposCache.current })
           : api.tiposLugar(),
@@ -253,7 +253,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       const pagina = await api.lugares(campaignId, {
         busca: buscaAplicada || undefined,
         incluirArquivados,
-        limite: 200,
+        limite: 50,
         cursor,
       });
       if (geracao !== geracaoCarregamento.current) return;
@@ -273,6 +273,114 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   }, [campaignId, buscaAplicada, incluirArquivados, cursorProximaPaginaLugares, carregandoPaginasLugares]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaLugaresEndpointsAplicada(buscaLugaresEndpoints.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaLugaresEndpoints]);
+
+  useEffect(() => {
+    endpointsSelecionados.current = [caminhoOrigemId, caminhoDestinoId].filter(Boolean);
+  }, [caminhoOrigemId, caminhoDestinoId]);
+
+  const carregarPaginaEndpoints = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre) return;
+    const geracao = ++geracaoEndpoints.current;
+    setCarregandoEndpoints(true);
+    setErroEndpoints(null);
+    try {
+      const pagina = await api.lugares(campaignId, {
+        busca: buscaLugaresEndpointsAplicada || undefined,
+        incluirArquivados: true,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoEndpoints.current) return;
+      setLugaresEndpoints((anteriores) => {
+        const selecionados = new Set(endpointsSelecionados.current);
+        const base = acumular ? anteriores : anteriores.filter((lugar) => selecionados.has(lugar.id));
+        const porId = new Map(base.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of pagina.lugares) {
+          porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+        }
+        return [...porId.values()];
+      });
+      setCursorEndpoints(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoEndpoints.current) {
+        setErroEndpoints(e instanceof Error ? e.message : "Não foi possível consultar os lugares para conexão.");
+      }
+    } finally {
+      if (geracao === geracaoEndpoints.current) setCarregandoEndpoints(false);
+    }
+  }, [campaignId, editorAberto, souMestre, buscaLugaresEndpointsAplicada]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    void carregarPaginaEndpoints(undefined, false);
+  }, [editorAberto, souMestre, carregarPaginaEndpoints]);
+
+  const carregarMaisEndpoints = useCallback(() => {
+    if (!cursorEndpoints || carregandoEndpoints) return;
+    void carregarPaginaEndpoints(cursorEndpoints, true);
+  }, [cursorEndpoints, carregandoEndpoints, carregarPaginaEndpoints]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaPersonagensMarcadoresAplicada(buscaPersonagensMarcadores.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaPersonagensMarcadores]);
+
+  useEffect(() => {
+    descobridoresSelecionados.current = formMarcador?.descobertoPor ?? [];
+  }, [formMarcador?.descobertoPor]);
+
+  const carregarPaginaPersonagensMarcadores = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre || formMarcador?.visibilidade !== "descoberta") return;
+    const geracao = ++geracaoPersonagensMarcadores.current;
+    setCarregandoPersonagensMarcadores(true);
+    setErroPersonagensMarcadores(null);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        q: buscaPersonagensMarcadoresAplicada || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoPersonagensMarcadores.current) return;
+      setPersonagensMarcadores((anteriores) => {
+        const selecionados = new Set(descobridoresSelecionados.current);
+        const base = acumular ? anteriores : anteriores.filter((personagem) => selecionados.has(personagem.id));
+        const porId = new Map(base.map((personagem) => [personagem.id, personagem]));
+        for (const personagem of pagina.personagens) {
+          if (personagem.status !== "arquivado") porId.set(personagem.id, personagem);
+        }
+        return [...porId.values()];
+      });
+      setCursorPersonagensMarcadores(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoPersonagensMarcadores.current) {
+        setErroPersonagensMarcadores(e instanceof Error ? e.message : "Não foi possível consultar os personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagensMarcadores.current) setCarregandoPersonagensMarcadores(false);
+    }
+  }, [campaignId, editorAberto, souMestre, formMarcador?.visibilidade, buscaPersonagensMarcadoresAplicada]);
+
+  useEffect(() => {
+    if (editorAberto && souMestre && formMarcador?.visibilidade === "descoberta") {
+      void carregarPaginaPersonagensMarcadores(undefined, false);
+    }
+  }, [editorAberto, souMestre, formMarcador?.visibilidade, carregarPaginaPersonagensMarcadores]);
+
+  const carregarMaisPersonagensMarcadores = useCallback(() => {
+    if (!cursorPersonagensMarcadores || carregandoPersonagensMarcadores) return;
+    void carregarPaginaPersonagensMarcadores(cursorPersonagensMarcadores, true);
+  }, [cursorPersonagensMarcadores, carregandoPersonagensMarcadores, carregarPaginaPersonagensMarcadores]);
 
   // Jogador: descobre o personagem do usuário logado nesta campanha (ehEu) para
   // pedir os marcadores já projetados pelo servidor ao seu personagem.
