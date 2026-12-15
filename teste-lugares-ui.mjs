@@ -122,6 +122,16 @@ try {
   });
   t("fixture inicial criado", lugarInicial.status === 201, JSON.stringify(lugarInicial.json));
 
+  const lugarInicialId = lugarInicial.json?.lugar?.id;
+  const lugaresPorIds = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?ids=${encodeURIComponent(lugarInicialId)}&incluirArquivados=true&limite=100`,
+    { cookie: cookieMestre });
+  t("consulta pontual de lugares resolve somente IDs da conexão",
+    !!lugarInicialId && lugaresPorIds.status === 200
+      && lugaresPorIds.json?.lugares?.length === 1
+      && lugaresPorIds.json.lugares[0].id === lugarInicialId,
+    JSON.stringify(lugaresPorIds.json?.lugares?.map((lugar) => lugar.id)));
+
   const imagensMapaVazias = await req(BASE, "GET",
     `/campaigns/${campId}/arquivos/mapas?limite=20`, { cookie: cookieMestre });
   t("catálogo enxuto de imagens do mapa responde sem biblioteca integral",
@@ -244,6 +254,9 @@ try {
   });
   await page.getByRole("button", { name: "Editor do mapa" }).click();
   await page.getByLabel("Buscar imagem de mapa").waitFor({ state: "visible", timeout: 5000 });
+  t("abrir Editor não busca lugares antes de abrir o formulário de conexão",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`),
+    JSON.stringify(requisicoesEditor));
   await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
   await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
   await page.waitForResponse((resposta) => {
