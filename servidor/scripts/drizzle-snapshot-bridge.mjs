@@ -178,6 +178,11 @@ export function restaurarSnapshotsV7AposKitLegado(migrationsDir, ponte) {
     throw new Error(`Versão histórica inesperada em idx ${idx}: ${original}.`);
   }
 
-  escreverJson(journalPath, journal);
+  if (novas === 0) {
+    // Sem mudança: preserva até os bytes do journal original.
+    fs.writeFileSync(journalPath, ponte.journalBytes);
+  } else {
+    escreverJson(journalPath, journal);
+  }
   return { novas, journal };
 }
