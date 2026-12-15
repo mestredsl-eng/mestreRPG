@@ -205,7 +205,12 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   if (typeof req.query.cursor === "string" && req.query.cursor) {
     try {
       const valor = JSON.parse(Buffer.from(req.query.cursor, "base64url").toString("utf8"));
-      if (typeof valor.ms === "number" && typeof valor.id === "string") cursor = valor;
+      if (typeof valor.ms === "number"
+        && Number.isSafeInteger(valor.ms)
+        && Number.isFinite(new Date(valor.ms).getTime())
+        && typeof valor.id === "string"
+        && valor.id.length > 0
+        && valor.id.length <= 128) cursor = valor;
     } catch { /* cursor inválido tratado abaixo */ }
     if (!cursor) { res.status(400).json({ erro: "cursor_invalido" }); return; }
   }

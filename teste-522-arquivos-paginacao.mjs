@@ -96,6 +96,14 @@ try {
   t("cursor percorre todos os 105 arquivos públicos sem repetição", todos.length === 105 && cursor === null,
     `total=${todos.length}; páginas=${paginaCount}`);
 
+  const cursorComDataForaDoIntervalo = Buffer.from(JSON.stringify({
+    ms: Number.MAX_VALUE, id: "cursor-forjado",
+  })).toString("base64url");
+  const cursorInvalido = await R(c.cookieMestre, `?cursor=${encodeURIComponent(cursorComDataForaDoIntervalo)}`);
+  t("cursor com timestamp fora do intervalo é rejeitado como 400, sem erro interno",
+    cursorInvalido.status === 400 && cursorInvalido.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorInvalido.json));
+
   const busca = await R(c.cookieMestre, "?q=Arquivo%20público%20042&limite=50");
   t("busca no servidor encontra arquivo fora da primeira página", busca.status === 200
     && busca.json?.arquivos?.length === 1
