@@ -142,6 +142,13 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
   const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
+  const [buscaLugaresEndpoints, setBuscaLugaresEndpoints] = useState("");
+  const [buscaLugaresEndpointsAplicada, setBuscaLugaresEndpointsAplicada] = useState("");
+  const [cursorEndpoints, setCursorEndpoints] = useState<string | null>(null);
+  const [carregandoEndpoints, setCarregandoEndpoints] = useState(false);
+  const [erroEndpoints, setErroEndpoints] = useState<string | null>(null);
+  const geracaoEndpoints = useRef(0);
+  const endpointsSelecionados = useRef<string[]>([]);
   // Overrides de posição feitos enquanto a paginação ainda está carregando.
   // A resposta tardia das páginas não pode sobrescrever um PATCH confirmado.
   const lugaresEndpointsAlterados = useRef(new Map<string, LugarCampanha>());
@@ -165,6 +172,13 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [carregandoMarcadoresNarrativos, setCarregandoMarcadoresNarrativos] = useState(false);
   const [erroMarcadoresNarrativos, setErroMarcadoresNarrativos] = useState<string | null>(null);
   const [personagensMarcadores, setPersonagensMarcadores] = useState<PersonagemResumo[]>([]);
+  const [buscaPersonagensMarcadores, setBuscaPersonagensMarcadores] = useState("");
+  const [buscaPersonagensMarcadoresAplicada, setBuscaPersonagensMarcadoresAplicada] = useState("");
+  const [cursorPersonagensMarcadores, setCursorPersonagensMarcadores] = useState<string | null>(null);
+  const [carregandoPersonagensMarcadores, setCarregandoPersonagensMarcadores] = useState(false);
+  const [erroPersonagensMarcadores, setErroPersonagensMarcadores] = useState<string | null>(null);
+  const geracaoPersonagensMarcadores = useRef(0);
+  const descobridoresSelecionados = useRef<string[]>([]);
   const [formMarcador, setFormMarcador] = useState<FormMarcadorMapa | null>(null);
   const [erroFormMarcador, setErroFormMarcador] = useState<string | null>(null);
   const [marcadorConflitoId, setMarcadorConflitoId] = useState<string | null>(null);
