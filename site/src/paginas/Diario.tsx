@@ -33,7 +33,10 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const geracaoPersonagens = useRef(0);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
+  const [cursorArquivos, setCursorArquivos] = useState<string | null>(null);
+  const [carregandoArquivos, setCarregandoArquivos] = useState(false);
   const [anexando, setAnexando] = useState<string | null>(null);
+  const geracaoArquivos = useRef(0);
   const [editando, setEditando] = useState<Anotacao | null>(null);
   const [novo, setNovo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -101,9 +104,58 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       });
     }
     api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
-    api.listarArquivos(campaignId).then((r) => setArquivos(r.arquivos.filter((a) => a.status === "aprovado"))).catch(() => {});
     api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
   }, [campaignId, souMestre, papel]);
+
+  // Biblioteca só é consultada quando o usuário abre o seletor de anexo.
+  // A API já aplica visibilidade e paginação keyset antes de enviar dados.
+  useEffect(() => {
+    const geracao = ++geracaoArquivos.current;
+    setArquivos([]);
+    setCursorArquivos(null);
+    if (!anexando) {
+      setCarregandoArquivos(false);
+      return;
+    }
+    setCarregandoArquivos(true);
+    void api.listarArquivos(campaignId, { status: "aprovado", limite: 50 })
+      .then((pagina) => {
+        if (geracao !== geracaoArquivos.current) return;
+        setArquivos(pagina.arquivos);
+        setCursorArquivos(pagina.nextCursor);
+      })
+      .catch((e) => {
+        if (geracao === geracaoArquivos.current) {
+          setErro(e instanceof Error ? e.message : "Não foi possível carregar a biblioteca.");
+        }
+      })
+      .finally(() => {
+        if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
+      });
+  }, [campaignId, anexando]);
+
+  const carregarMaisArquivos = useCallback(async () => {
+    if (!anexando || !cursorArquivos || carregandoArquivos) return;
+    const geracao = geracaoArquivos.current;
+    setCarregandoArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, {
+        status: "aprovado", limite: 50, cursor: cursorArquivos,
+      });
+      if (geracao !== geracaoArquivos.current) return;
+      setArquivos((atuais) => {
+        const ids = new Set(atuais.map((arquivo) => arquivo.id));
+        return [...atuais, ...pagina.arquivos.filter((arquivo) => !ids.has(arquivo.id))];
+      });
+      setCursorArquivos(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoArquivos.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
+      }
+    } finally {
+      if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
+    }
+  }, [campaignId, anexando, cursorArquivos, carregandoArquivos]);
 
   const carregarMaisPersonagens = useCallback(async () => {
     if (!cursorPersonagens || carregandoMaisPersonagens || papel === "espectador") return;
@@ -317,6 +369,13 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   <option value="">Escolher arquivo da biblioteca…</option>
                   {arquivos.map((a) => <option key={a.id} value={a.id}>{a.displayName}</option>)}
                 </select>
+                {carregandoArquivos && <span className="meta" role="status">Carregando arquivos…</span>}
+                {cursorArquivos && (
+                  <button type="button" className="secundario" disabled={carregandoArquivos}
+                    onClick={() => void carregarMaisArquivos()}>
+                    {carregandoArquivos ? "Carregando…" : "Carregar mais arquivos"}
+                  </button>
+                )}
               </div>
             )}
             <div className="linha">
