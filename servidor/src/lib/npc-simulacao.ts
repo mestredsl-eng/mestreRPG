@@ -122,7 +122,7 @@ interface SimulacaoGravada {
 
 /** NEC-F1: ações reais de sobrevivência e estados de repouso.
  *  N-VIVO-4 adiciona viajar/trabalhar — sempre via NAV/emprego canônicos. */
-export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar";
+export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar" | "denunciar";
 export type TipoNecessidadeNpc = "comer" | "beber" | "sanitario";
 
 export interface ContextoAtividadeNpc {
