@@ -301,19 +301,16 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
-  // Diagnósticos de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente)
-  // são incluídos aqui para que Mestre e titular vejam fichas antigas incompatíveis.
-  // Terceiros não recebem esses diagnósticos, pois expõem a natureza sobrenatural.
+  // Regras de natureza bloqueiam mutações. Na leitura, o estado salvo é usado
+  // como baseline para não simular uma nova concessão ao abrir uma ficha legada.
   let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
     const idNatureza = regras.config.sangue?.campoNaturezaId;
     const naturezaVisivel = ehMestre || (idNatureza ? visiveis.has(idNatureza) : false);
-    // Diagnósticos de natureza: avaliam o estado atual da ficha (sem 'antes',
-    // pois é leitura). Mestre e titular (se tiver permissão de leitura sobre o campo
-    // de natureza) recebem; terceiros ou titulares sem visão do campo de natureza
-    // não recebem diagnósticos de natureza para não revelar a natureza oculta.
+    // Em leitura, comparar a ficha consigo mesma preserva escolhas existentes.
+    // A verificação de visibilidade continua impedindo exposição da natureza oculta.
     const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
       ? errosPoderesNatureza(estrutura, dados, regras, dados)
       : [];
