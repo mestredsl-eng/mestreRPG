@@ -7,7 +7,16 @@ Refs #522, #286
 Persistir consequências narrativas e mecânicas autorizadas de experimentos secretos, permitindo resgate, sequelas, descoberta e investigação sem criar um segundo sistema de saúde.
 
 ## Reuso obrigatório
-EXP-1/EXP-2, health_records/C-V1, fichas e efeitos já existentes, NPC memory, pistas/ocorrências, Internet diegética, POL, sigilo #558 e auditoria.
+EXP-1/EXP-2, bookings.dados.saude/C-V1, fichas e efeitos já existentes, NPC memory, pistas/ocorrências, Internet diegética, POL, sigilo #558 e auditoria.
+
+## Auditoria de saúde — 2026-12-15
+
+- Não existe tabela `health_records` no schema atual. C-V1 guarda o prontuário em `bookings.dados.saude`, com diagnóstico, tratamento, status, custo e instante diegético de conclusão.
+- A rota `/prontuario/:characterId` lê os bookings do personagem; o acesso é Mestre ou titular, e dados clínicos não são projetados a terceiros. Atendimentos de emergência podem ser materializados de forma idempotente no mesmo domínio.
+- `GET /health` é somente healthcheck operacional do servidor (banco, arquivos, disco e backup), não prontuário médico.
+- O C-V1 existente cobre atendimento de saúde e prontuário básico; não define experimento clandestino, captura, sequelas específicas ou efeitos mecânicos novos.
+
+**Conclusão:** corrigido o nome do reuso para `bookings.dados.saude/C-V1`. Não criar tabela/prontuário paralelo. Resultados clínicos devem usar esse fluxo e só alterar ficha/vida quando existir regra oficial e autorização explícita do Mestre.
 
 ## Escopo
 1. Auditar os registros e efeitos de saúde atuais; somente estender o modelo quando a lacuna for demonstrada.
