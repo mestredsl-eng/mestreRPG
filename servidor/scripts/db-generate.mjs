@@ -10,6 +10,7 @@ import {
   recuperarPublicacaoPendente,
 } from "./recuperar-publicacao-migrations.mjs";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
+import { copiarArtefatoNovo } from "./copiar-artefato-novo.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
@@ -155,10 +156,7 @@ export default defineConfig({
   for (const nome of adicionados) {
     if (nome === "meta/_journal.json") continue;
     const destino = path.join(migrationsDir, nome);
-    if (fs.existsSync(destino)) throw new Error(`Recusando sobrescrever artefato existente: ${nome}`);
-    fs.mkdirSync(path.dirname(destino), { recursive: true });
-    fs.copyFileSync(path.join(stageDir, nome), destino);
-    criadosNaOrigem.push(destino);
+    copiarArtefatoNovo(path.join(stageDir, nome), destino, criadosNaOrigem);
   }
   const journalStage = path.join(stageDir, "meta", "_journal.json");
   const journalDestino = path.join(migrationsDir, "meta", "_journal.json");
