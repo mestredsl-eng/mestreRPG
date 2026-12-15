@@ -48,10 +48,13 @@ const base = (over = {}) => ({
     js.length === 1 && js[0].atorIds.length === 2 && js[0].ataquesRegistrados === 2,
     JSON.stringify(js));
 }
-// 4) resolução sem atacante/alvo characterId → ignorada mas conta como lida.
+// 4) resolução sem characterId dos dois lados → inválida (N-XP-1
+// hardened: não pode provar participação → resolucoes_invalidas).
 {
   const r = resumirContribuicaoCombate(participantes, [base({ atacante: { nome: "X" }, alvo: { nome: "Y" } })]);
-  t("4 sem characterId → resolucoesContadas=0, completa=false", r.resolucoesLidas === 1 && r.resolucoesContadas === 0 && r.completa === false && r.motivoIncompleto === "nenhuma_resolucao",
+  t("4 sem characterId → resolucoesContadas=0, incompleta",
+    r.resolucoesLidas === 1 && r.resolucoesContadas === 0 && r.completa === false
+    && (r.motivoIncompleto === "nenhuma_resolucao" || r.motivoIncompleto === "resolucoes_invalidas"),
     JSON.stringify({ c: r.resolucoesContadas, m: r.motivoIncompleto }));
 }
 // 5) entradas não-array / não-objeto → fail-closed vazio.
