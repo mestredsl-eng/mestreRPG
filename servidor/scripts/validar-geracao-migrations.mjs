@@ -76,9 +76,9 @@ export default defineConfig({
   if (resultado.stdout) process.stdout.write(resultado.stdout);
   if (resultado.stderr) process.stderr.write(resultado.stderr);
   if (resultado.error) throw resultado.error;
-  const saida = `${resultado.stdout ?? ""}\\n${resultado.stderr ?? ""}`;
+  const saida = `${resultado.stdout ?? ""}\n${resultado.stderr ?? ""}`;
   if (resultado.status !== 0) throw new Error(`drizzle-kit generate em cópia temporária terminou com código ${resultado.status ?? "desconhecido"}.`);
-  if (/(?:^|\\n)(?:Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:)/m.test(saida)) {
+  if (/(?:^|\n)(?:Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:)/m.test(saida)) {
     throw new Error("drizzle-kit generate reportou erro mesmo sem código de saída diferente de zero.");
   }
 
