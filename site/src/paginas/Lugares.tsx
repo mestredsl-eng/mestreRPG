@@ -125,6 +125,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
+  const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
+  const [erroParcialImagensMapa, setErroParcialImagensMapa] = useState<string | null>(null);
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -597,8 +599,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     lugaresEndpointsAlterados.current.clear();
     setArquivosMapa([]);
     setEstadoArquivosMapa("carregando");
+    setCarregandoMaisImagensMapa(false);
+    setErroParcialImagensMapa(null);
     void (async () => {
       let cursor: string | undefined;
+      let primeiraPaginaRecebida = false;
       const cursoresVisitados = new Set<string>();
       do {
         const pagina = await api.listarArquivos(campaignId, {
@@ -613,15 +618,31 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             return [...atuais, ...imagens.filter((arquivo) => !ids.has(arquivo.id))];
           });
         }
+        // O editor fica utilizável assim que a primeira página chega.
+        // As imagens restantes são anexadas sem bloquear o seletor.
+        if (!primeiraPaginaRecebida) {
+          primeiraPaginaRecebida = true;
+          setEstadoArquivosMapa("pronto");
+        }
         const proximo = pagina.nextCursor ?? undefined;
         if (proximo && (proximo === cursor || cursoresVisitados.has(proximo))) {
           throw new Error("Paginação de imagens do mapa repetiu um cursor.");
         }
         if (proximo) cursoresVisitados.add(proximo);
         cursor = proximo;
+        setCarregandoMaisImagensMapa(!!cursor);
       } while (cursor);
-      if (ativo) setEstadoArquivosMapa("pronto");
-    })().catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+      if (ativo) setCarregandoMaisImagensMapa(false);
+    })().catch((erro) => {
+      if (!ativo) return;
+      setCarregandoMaisImagensMapa(false);
+      if (primeiraPaginaRecebida) {
+        setEstadoArquivosMapa("pronto");
+        setErroParcialImagensMapa(erro instanceof Error ? erro.message : "Não foi possível carregar todas as imagens.");
+      } else {
+        setEstadoArquivosMapa("erro");
+      }
+    });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
