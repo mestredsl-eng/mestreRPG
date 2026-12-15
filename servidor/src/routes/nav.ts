@@ -559,7 +559,12 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
       : null;
   if (cursorValido === null) return erro(res, 400, "cursor_invalido");
   const cursor = cursorValido || undefined;
-  const limite = 500;
+  const limiteRaw = req.query.limite;
+  const limite = limiteRaw === undefined ? 500 : Number(limiteRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 500) {
+    return erro(res, 400, "limite_invalido", { limiteMaximo: 500 });
+  }
   // Para jogadores, cursor é offset numérico: nunca exponha o ID bruto de
   // uma rota que pode ter sido removida da página pelo ACL do mapa.
   const offsetJogador = !mestre && cursor !== undefined ? Number(cursor) : 0;
