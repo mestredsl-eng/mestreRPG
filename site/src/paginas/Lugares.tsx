@@ -1073,6 +1073,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
+      <label>Buscar imagem de mapa
+        <input aria-label="Buscar imagem de mapa" value={buscaImagensMapa}
+          onChange={(e) => setBuscaImagensMapa(e.target.value)} maxLength={120}
+          placeholder="Nome do arquivo" />
+      </label>
       {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
@@ -1088,9 +1093,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               : []);
           }}>
             <option value="">Sem imagem</option>
+            {mapaArquivoId && !mapas.has(mapaArquivoId) && (
+              <option value={mapaArquivoId}>Imagem vinculada ({mapaArquivoId.slice(0, 8)})</option>
+            )}
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
           </select>
         </label>
+      )}
+      {cursorImagensMapa && (
+        <button type="button" className="secundario" disabled={carregandoMaisImagensMapa}
+          onClick={() => void carregarMaisImagensMapa()}>
+          {carregandoMaisImagensMapa ? "Carregando imagens…" : "Carregar mais imagens de mapa"}
+        </button>
       )}
       <div className="editor-area"
         onPointerMove={(e) => {
@@ -1271,6 +1285,19 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         {caminhoFormAberto && (
           <form className="editor-form-caminho" onSubmit={(e) => void salvarCaminho(e)}>
             <strong>{caminhoEditandoId ? "Editar conexão" : "Conectar dois lugares"}</strong>
+            <label>Buscar lugar para conectar
+              <input aria-label="Buscar lugar para conexão" value={buscaLugaresEndpoints}
+                onChange={(e) => setBuscaLugaresEndpoints(e.target.value)} maxLength={120}
+                placeholder="Nome do lugar" />
+            </label>
+            {carregandoEndpoints && <p className="meta" role="status">Buscando lugares…</p>}
+            {erroEndpoints && <p className="erro" role="alert">{erroEndpoints}</p>}
+            {cursorEndpoints && (
+              <button type="button" className="secundario" disabled={carregandoEndpoints}
+                onClick={carregarMaisEndpoints}>
+                {carregandoEndpoints ? "Carregando…" : "Carregar mais lugares"}
+              </button>
+            )}
             <div className="grade-2">
               <label>Origem
                 <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
@@ -1494,6 +1521,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             </label>
             {formMarcador.visibilidade === "descoberta" && (
               <label>Personagens que já descobriram
+                <input aria-label="Buscar personagens que descobriram" value={buscaPersonagensMarcadores}
+                  onChange={(e) => setBuscaPersonagensMarcadores(e.target.value)} maxLength={120}
+                  placeholder="Nome do personagem" />
+                {carregandoPersonagensMarcadores && <span className="meta" role="status">Buscando personagens…</span>}
+                {erroPersonagensMarcadores && <span className="erro" role="alert">{erroPersonagensMarcadores}</span>}
                 <select multiple size={6} value={formMarcador.descobertoPor}
                   onChange={(e) => {
                     const selecionados = Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value);
@@ -1507,8 +1539,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                       descobertoPor: [...new Set([...descobridoresForaDaLista, ...selecionados])],
                     });
                   }}>
+                  {formMarcador.descobertoPor.filter((id) => !personagensMarcadores.some((p) => p.id === id))
+                    .map((id) => <option key={id} value={id}>Personagem já selecionado ({id.slice(0, 8)})</option>)}
                   {personagensMarcadores.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}
                 </select>
+                {cursorPersonagensMarcadores && (
+                  <button type="button" className="secundario" disabled={carregandoPersonagensMarcadores}
+                    onClick={carregarMaisPersonagensMarcadores}>
+                    {carregandoPersonagensMarcadores ? "Carregando…" : "Carregar mais personagens"}
+                  </button>
+                )}
                 <span className="meta">A descoberta é individual: selecionar um personagem não revela a pista aos demais.</span>
               </label>
             )}
