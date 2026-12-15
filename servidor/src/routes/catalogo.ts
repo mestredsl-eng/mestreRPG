@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { itemTemplates, inventoryEntries } from "../db/schema.js";
@@ -64,6 +64,50 @@ function mesclarEconomiaAcervo(
   if (!elemento) return data;
   return { ...dadosEconomicosDefinicao(elemento.definition), ...data };
 }
+
+/** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
+catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
+    || busca.length > 120) {
+    res.status(400).json({ erro: "paginacao_ou_busca_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtros = [
+    eq(itemTemplates.campaignId, req.params.campaignId),
+    eq(itemTemplates.isActive, true),
+  ];
+  if (busca) {
+    const termo = `%${busca}%`;
+    filtros.push(or(
+      like(itemTemplates.name, termo),
+      like(itemTemplates.category, termo),
+    )!);
+  }
+  // A busca roda no SQLite e a projeção retorna somente os campos usados pelo
+  // vínculo da oferta. O Acervo e o JSON completo dos templates não são enviados.
+  const linhas = await db.select({
+    id: itemTemplates.id,
+    name: itemTemplates.name,
+    category: itemTemplates.category,
+    description: itemTemplates.description,
+  }).from(itemTemplates).where(and(...filtros))
+    .orderBy(asc(itemTemplates.name), asc(itemTemplates.id))
+    .limit(limite + 1).offset(offset).all();
+  const temMais = linhas.length > limite;
+  res.json({
+    itens: linhas.slice(0, limite),
+    paginacao: { limite, offset, temMais },
+  });
+});
 
 /** GET /api/campaigns/:campaignId/inventario — catálogo + categorias +
  *  elementos do Acervo (kind item/veiculo) com pré-requisitos. */
