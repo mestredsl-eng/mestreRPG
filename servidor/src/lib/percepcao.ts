@@ -1,0 +1,362 @@
+// Alcance perceptível — N-MAPA-1 (#522, contrato TG `7506791566` +
+// endurecimento da auditoria do Dono `7507214503`).
+//
+// Fonte única de "o que um personagem percebe", reutilizável por
+// N-JOGADOR-NA-CENA, N-MAPA-2 (endpoint do mapa) e N-VIVO (percepção
+// de NPCs no motor). Regras do contrato:
+//  - alcance = currentPlaceId do personagem + places declarados em
+//    `world_places.data.vizinhos` (array de placeIds editado pelo
+//    Mestre — adjudicação TG: opção (a), sem migration);
+//  - adjacência é DIRIGIDA: A→B não implica B→A; `vizinhos` é
+//    declarações de saída do lugar, não simetria automática;
+//  - fail-closed: lugar inexistente, sem `vizinhos` válido ou
+//    personagem sem `currentPlaceId` ⇒ alcance vazio/unitário —
+//    nunca derivar de parentId/território (hierarquia administrativa
+//    ≠ adjacência espacial) e nunca raio por coordenadas (posX/posY
+//    são só para renderização, Dono proibiu distância sem escala);
+//  - leitura LIMITADA: nunca varre todos os world_places — busca o
+//    lugar atual, extrai `data.vizinhos` e consulta só os IDs
+//    declarados (auditoria: O(P) por projeção é proibido);
+//  - gate de acesso (audit ponto 2): para visão de habitante, places
+//    com `acesso !== 'livre'` NÃO entram na projeção — nem como
+//    lugar, nem como origem de ocupantes visíveis. O lugar ATUAL do
+//    próprio personagem é exceção (ele está lá). `visaoMestre`
+//    ignora o gate (uso administrativo/futuro);
+//  - espécie NÃO é auto-revelada (audit ponto 1): a classificação
+//    canônica (config.sangue) é interna do motor; na projeção de
+//    terceiros `especie`/`especieCategoria` saem null por padrão e
+//    só aparecem quando o consumidor declara conhecimento
+//    autorizado via `especiesConhecidas` (ex.: npc_memoria,
+//    revelação do Mestre) ou `visaoMestre`. O próprio personagem
+//    recebe a própria espécie (permissões da ficha são do
+//    consumidor — overrides de campo);
+//  - projeção carrega somente campos seguros — nunca `data`
+//    interno, necessidades, dinheiro ou segredos. A filtragem por
+//    papel é decisão do consumidor, não desta lib.
+import { and, eq, inArray } from "drizzle-orm";
+import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
+import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
+import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
+import { carregarRegrasSincrono } from "./regras.js";
+import { morteVigente } from "./morte.js";
+import type { Tx } from "./titularidade.js";
+
+/** Status que participa do mundo perceptível — mesmo critério de
+ *  "ativo" de npc-visibility/simulação. Morto vigente também fica
+ *  fora: corpo sem vida não é habitante perceptível da cena. */
+const STATUS_PERCEPTIVEIS = ["aprovada", "reaberta"] as const;
+
+export interface LugarPerceptivo {
+  id: string;
+  data: unknown;
+  acesso?: string | null;
+}
+
+/** vizinhos declarados em data.vizinhos — array de strings
+ *  (placeIds). Inválido/ausente ⇒ []. */
+function vizinhosDe(data: unknown): string[] {
+  const d = data && typeof data === "object" && !Array.isArray(data)
+    ? data as Record<string, unknown> : {};
+  const v = d.vizinhos;
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is string => typeof x === "string" && x.length > 0);
+}
+
+/** Alcance perceptível a partir de um lugar: o próprio placeId +
+ *  vizinhos declarados QUE EXISTEM em `places`. Dirigido, fail-closed.
+ *  placeId null/inexistente ⇒ conjunto vazio. `places` deve conter o
+ *  lugar atual e seus vizinhos declarados (subset carregado pelo
+ *  caller — a lib nunca assume geografia completa). */
+export function alcancePerceptivelDe(
+  placeId: string | null | undefined,
+  places: readonly LugarPerceptivo[],
+): Set<string> {
+  const alcance = new Set<string>();
+  if (!placeId) return alcance;
+  const porId = new Map(places.map((p) => [p.id, p]));
+  const atual = porId.get(placeId);
+  if (!atual) return alcance;
+  alcance.add(placeId);
+  for (const viz of vizinhosDe(atual.data)) {
+    if (porId.has(viz)) alcance.add(viz);
+  }
+  return alcance;
+}
+
+/** Places visíveis para visão de habitante: próprio lugar do
+ *  personagem + vizinhos com acesso 'livre'. Lugares
+ *  restritos/condicionados não são projetados (fail-closed) — o
+ *  observador não sabe nem que existem. visaoMestre ⇒ tudo. */
+function filtrarAcessoHabitante(
+  alcance: Set<string>,
+  porId: Map<string, LugarPerceptivo>,
+  lugarAtualId: string | null,
+): Set<string> {
+  const visiveis = new Set<string>();
+  for (const id of alcance) {
+    if (id === lugarAtualId) { visiveis.add(id); continue; }
+    const p = porId.get(id);
+    if (p && (p.acesso ?? "livre") === "livre") visiveis.add(id);
+  }
+  return visiveis;
+}
+
+export interface PersonagemVisivel {
+  id: string;
+  nome: string;
+  placeId: string | null;
+  papel: "npc" | "jogador";
+  self: boolean;
+  especie: string | null;          // null quando não autorizada
+  especieCategoria: CategoriaMorte | null;
+  emprego: string | null;          // cargo ativo resumido ou null
+}
+
+export interface ProjecaoVisivel {
+  alcance: string[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  npcs: Omit<PersonagemVisivel, "self">[];
+  jogadores: Omit<PersonagemVisivel, "self">[];
+  proprio: PersonagemVisivel | null;
+}
+
+export interface OpcoesPercepcao {
+  /** Visão administrativa — ignora gate de acesso e revela espécie.
+   *  Uso interno/Mestre; o endpoint de jogador NUNCA passa true. */
+  visaoMestre?: boolean;
+  /** Ids de personagens cuja espécie o observador conhece
+   *  legitimamente (memória, revelação, ficha própria já tratada). */
+  especiesConhecidas?: ReadonlySet<string>;
+}
+
+interface LinhaPersonagem {
+  id: string;
+  name: string;
+  isNpc: boolean;
+  status: string;
+  currentPlaceId: string | null;
+  templateVersionId: string | null;
+  data: unknown;
+}
+
+interface LugarRow {
+  id: string;
+  nome: string;
+  tipo: string;
+  posX: number | null;
+  posY: number | null;
+  acesso: string;
+  data: unknown;
+}
+
+function dadosDe(data: unknown): Record<string, unknown> {
+  return data && typeof data === "object" && !Array.isArray(data)
+    ? data as Record<string, unknown> : {};
+}
+
+/** Busca SÓ os lugares necessários à projeção: os placeIds informados.
+ *  Nunca varre a geografia inteira da campanha. */
+function carregarLugaresPorIdsNaTx(
+  tx: Tx, campaignId: string, ids: readonly string[],
+): Map<string, LugarRow> {
+  const mapa = new Map<string, LugarRow>();
+  if (ids.length === 0) return mapa;
+  const rows = tx.select({
+    id: worldPlaces.id, nome: worldPlaces.nome, tipo: worldPlaces.tipo,
+    posX: worldPlaces.posX, posY: worldPlaces.posY,
+    acesso: worldPlaces.acesso, data: worldPlaces.data,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    eq(worldPlaces.arquivado, false),
+    inArray(worldPlaces.id, [...ids]),
+  )).all() as unknown as LugarRow[];
+  for (const r of rows) mapa.set(r.id, r);
+  return mapa;
+}
+
+/** Dado um lugar atual, carrega o SUBSET de places do alcance:
+ *  o próprio + vizinhos declarados (query única IN). */
+function carregarAlcanceDoLugarNaTx(
+  tx: Tx, campaignId: string, placeId: string | null,
+): { porId: Map<string, LugarRow>; alcance: Set<string> } {
+  if (!placeId) return { porId: new Map(), alcance: new Set() };
+  const atual = carregarLugaresPorIdsNaTx(tx, campaignId, [placeId]);
+  const lugar = atual.get(placeId);
+  if (!lugar) return { porId: new Map(), alcance: new Set() };
+  const vizinhos = [...new Set(vizinhosDe(lugar.data))];
+  const todos = new Map(atual);
+  for (const [id, row] of carregarLugaresPorIdsNaTx(tx, campaignId, vizinhos)) todos.set(id, row);
+  const lista = [...todos.values()].map((r) => ({ id: r.id, data: r.data, acesso: r.acesso }));
+  return { porId: todos, alcance: alcancePerceptivelDe(placeId, lista) };
+}
+
+/** Resolve o alcance efetivo (pós-gate de acesso) de um lugar atual. */
+function alcanceEfetivoHabitante(
+  alcance: Set<string>, porId: Map<string, LugarRow>, lugarAtualId: string | null,
+  visaoMestre: boolean,
+): Set<string> {
+  if (visaoMestre) return alcance;
+  const mini = new Map<string, LugarPerceptivo>();
+  for (const [id, r] of porId) mini.set(id, { id, data: r.data, acesso: r.acesso });
+  return filtrarAcessoHabitante(alcance, mini, lugarAtualId);
+}
+
+/** Projeção de visibilidade por proximidade para UM personagem.
+ *  Retorna null quando o personagem não existe/não está ativo.
+ *  `proprio` é sempre o próprio observador (visível para si mesmo
+ *  mesmo sem lugar — self:true), com espécie própria resolvida. */
+export function entidadesVisiveisNaTx(
+  tx: Tx,
+  e: { campaignId: string; characterId: string; opcoes?: OpcoesPercepcao },
+): ProjecaoVisivel | null {
+  const op = e.opcoes ?? {};
+  const visaoMestre = op.visaoMestre === true;
+  const conhecidas = op.especiesConhecidas ?? new Set<string>();
+
+  const [eu] = tx.select({
+    id: characters.id, name: characters.name, isNpc: characters.isNpc,
+    status: characters.status, currentPlaceId: characters.currentPlaceId,
+    templateVersionId: characters.templateVersionId, data: characters.data,
+  }).from(characters)
+    .where(and(eq(characters.id, e.characterId), eq(characters.campaignId, e.campaignId)))
+    .limit(1).all() as unknown as LinhaPersonagem[];
+  if (!eu || !STATUS_PERCEPTIVEIS.includes(eu.status as never)) return null;
+  if (morteVigente(dadosDe(eu.data))) return null;
+
+  // Leitura limitada: lugar atual + vizinhos declarados apenas.
+  const { porId, alcance: alcanceBruto } = carregarAlcanceDoLugarNaTx(tx, e.campaignId, eu.currentPlaceId);
+  const alcance = alcanceEfetivoHabitante(alcanceBruto, porId, eu.currentPlaceId, visaoMestre);
+  const alcanceArr = [...alcance];
+
+  const lugares = alcanceArr
+    .map((id) => porId.get(id))
+    .filter((r): r is LugarRow => !!r)
+    .map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, posX: p.posX, posY: p.posY }));
+
+  // Ocupantes nos lugares EFETIVAMENTE visíveis (pós-gate).
+  const linhas = alcanceArr.length === 0 ? [] : tx.select({
+    id: characters.id, name: characters.name, isNpc: characters.isNpc,
+    status: characters.status, currentPlaceId: characters.currentPlaceId,
+    templateVersionId: characters.templateVersionId, data: characters.data,
+  }).from(characters).where(and(
+    eq(characters.campaignId, e.campaignId),
+    inArray(characters.currentPlaceId, alcanceArr),
+  )).all() as unknown as LinhaPersonagem[];
+
+  const ativos = linhas.filter((l) =>
+    STATUS_PERCEPTIVEIS.includes(l.status as never) && !morteVigente(dadosDe(l.data)) && l.id !== eu.id);
+
+  // Espécie canônica (config.sangue) — classificação INTERNA do
+  // motor; a projeção decide o que revelar por observador.
+  const regras = carregarRegrasSincrono(tx, e.campaignId);
+  const configSangue = (regras?.config?.sangue ?? null) as Parameters<typeof categoriaEspecieMorte>[2];
+  const estruturas = new Map<string, EstruturaFicha | null>();
+  const estruturaDe = (tvid: string | null) => {
+    if (!tvid) return null;
+    if (!estruturas.has(tvid)) {
+      const [ver] = tx.select({ structure: sheetVersions.structure })
+        .from(sheetVersions).where(eq(sheetVersions.id, tvid)).limit(1).all();
+      const parse = ver?.structure ? estruturaFichaSchema.safeParse(ver.structure) : null;
+      estruturas.set(tvid, parse?.success ? parse.data : null);
+    }
+    return estruturas.get(tvid) ?? null;
+  };
+  const especieBrutaDe = (l: LinhaPersonagem): { especie: string | null; categoria: CategoriaMorte | null } => {
+    const est = estruturaDe(l.templateVersionId);
+    if (!est) return { especie: null, categoria: null };
+    const r = categoriaEspecieMorte(est, dadosDe(l.data), configSangue);
+    return { especie: r.rotulo ?? r.categoria, categoria: r.categoria };
+  };
+  // Regra de revelação: mestre vê tudo; observador comum só vê a
+  // espécie de quem consta em especiesConhecidas; o próprio sempre
+  // vê a sua (permissões de ficha são do consumidor via overrides).
+  const especieVisivelDe = (l: LinhaPersonagem, self: boolean) => {
+    const esp = especieBrutaDe(l);
+    const autorizada = visaoMestre || self || conhecidas.has(l.id);
+    return autorizada ? esp : { especie: null, categoria: null };
+  };
+
+  // Emprego ativo resumido — cargo do vínculo vigente (1 por personagem).
+  const ids = ativos.map((l) => l.id);
+  const empregos = ids.length === 0 ? [] : tx.select({
+    characterId: employments.characterId, cargo: employments.cargo,
+  }).from(employments).where(and(
+    eq(employments.campaignId, e.campaignId),
+    eq(employments.status, "ativo"),
+    inArray(employments.characterId, ids),
+  )).all();
+  const cargoDe = new Map<string, string>();
+  for (const j of empregos) if (!cargoDe.has(j.characterId)) cargoDe.set(j.characterId, j.cargo);
+
+  const proj = (l: LinhaPersonagem): PersonagemVisivel => {
+    const self = l.id === e.characterId;
+    const esp = especieVisivelDe(l, self);
+    return {
+      id: l.id, nome: l.name, placeId: l.currentPlaceId,
+      papel: l.isNpc ? "npc" : "jogador", self,
+      especie: esp.especie, especieCategoria: esp.categoria,
+      emprego: cargoDe.get(l.id) ?? null,
+    };
+  };
+
+  const proprio = proj(eu);
+  const visiveis = ativos.map(proj);
+  const semSelf = (v: PersonagemVisivel): Omit<PersonagemVisivel, "self"> => {
+    const { self: _self, ...resto } = v;
+    return resto;
+  };
+
+  return {
+    alcance: alcanceArr,
+    lugares,
+    npcs: visiveis.filter((v) => v.papel === "npc" && !v.self).map(semSelf),
+    jogadores: visiveis.filter((v) => v.papel === "jogador" && !v.self).map(semSelf),
+    proprio,
+  };
+}
+
+/** Mapa characterId → conjunto de lugares perceptíveis — para projeções
+ *  em lote (ex.: lista de NPCs que percebem um evento, motor N-VIVO).
+ *  Personagens inexistentes/inativos ficam fora do mapa; sem lugar ⇒
+ *  conjunto vazio. Mesmas regras de acesso fail-closed do
+ *  `entidadesVisiveisNaTx` (visão de habitante por padrão). */
+export function projecaoVisivelNaTx(
+  tx: Tx,
+  e: { campaignId: string; characterIds: string[]; opcoes?: OpcoesPercepcao },
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  if (e.characterIds.length === 0) return out;
+  const visaoMestre = e.opcoes?.visaoMestre === true;
+
+  const linhas = tx.select({ id: characters.id, status: characters.status, currentPlaceId: characters.currentPlaceId, data: characters.data })
+    .from(characters).where(and(
+      eq(characters.campaignId, e.campaignId),
+      inArray(characters.id, e.characterIds),
+    )).all() as unknown as { id: string; status: string; currentPlaceId: string | null; data: unknown }[];
+
+  const ativos = linhas.filter((l) =>
+    STATUS_PERCEPTIVEIS.includes(l.status as never) && !morteVigente(dadosDe(l.data)));
+  if (ativos.length === 0) return out;
+
+  // Leitura limitada em lote: busca os lugares atuais dos personagens
+  // + a união dos vizinhos declarados — nunca a geografia inteira.
+  const placesIniciais = carregarLugaresPorIdsNaTx(
+    tx, e.campaignId, [...new Set(ativos.map((l) => l.currentPlaceId).filter((x): x is string => !!x))],
+  );
+  const vizinhosIds = new Set<string>();
+  for (const p of placesIniciais.values()) for (const v of vizinhosDe(p.data)) vizinhosIds.add(v);
+  const placesVizinhos = carregarLugaresPorIdsNaTx(tx, e.campaignId, [...vizinhosIds]);
+  const porId = new Map<string, LugarRow>([...placesIniciais, ...placesVizinhos]);
+
+  for (const l of ativos) {
+    const lista = [...porId.values()].map((r) => ({ id: r.id, data: r.data, acesso: r.acesso }));
+    const bruto = alcancePerceptivelDe(l.currentPlaceId, lista);
+    const efetivo = visaoMestre ? bruto : filtrarAcessoHabitante(bruto, (() => {
+      const mini = new Map<string, LugarPerceptivo>();
+      for (const [id, r] of porId) mini.set(id, { id, data: r.data, acesso: r.acesso });
+      return mini;
+    })(), l.currentPlaceId);
+    out.set(l.id, efetivo);
+  }
+  return out;
+}

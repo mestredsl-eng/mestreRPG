@@ -1,0 +1,754 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
+      - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
+      - feat/mesa-virtual-mapas-tokens
+      - feat/mesa-virtual-nevoa-backend
+      - feat/mesa-virtual-nevoa-frontend
+      - feat/convites-internos-guilda-api
+      - feat/guilda-responsavel-backend
+      - feat/issue-186-sangue-core
+      - feat/issue-127-token-vida
+      # Cadeia Issue #186 (missão #7056575362): bases #222–#230
+      - feat/issue-186-d10-sangue-cobranca
+      - feat/issue-186-sangue-poderes-ui
+      - feat/issue-186-sangue-actions-service
+      - test/issue-186-sangue-invariantes
+      - feat/issue-186-sangue-xp-capacidade
+      - feat/issue-186-sangue-read-api
+      - feat/issue-186-sangue-xp-ui
+      - feat/issue-186-sangue-player-read-ui
+      - feat/issue-186-sangue-runtime-actions
+      - feat/issue-186-sangue-config
+      - feat/issue-186-sangue-rules-runtime-config
+      - feat/issue-186-d10-transaction-core
+      - feat/issue-186-sangue-d10-zero-custo
+      - feat/issue-186-sangue-capacidade-reducao
+      - feat/issue-186-poder-d10-eligibility
+      - feat/issue-186-sangue-capacidade-flag
+      - fix/issue-186-d10-sangue-cobranca-p2s
+      # Base da PR empilhada sobre #232 (ex.: C8-D) — a #232 em si já
+      # é coberta pela base feat/issue-186-sangue-player-read-ui acima.
+      - feat/issue-186-sangue-actions-ui
+      # Base real da PR #218 (movimento reduzido) — faz o CI rodar nela.
+      - feat/issue-132-recomendacoes-visuais-locais
+      - feat/issue-132-reduced-motion
+      - feat/issue-132-icones-abas
+      - feat/issue-185-xp-lote
+      - feat/issue-185-xp-historico-ui
+      - ci/issue-186-sangue-hmac-v2-tests
+      - feat/issue-155-startup-auto-update
+      - fix/issue-155-status-hardening
+      - fix/issue-155-boot-lock
+      - test/issue-155-homologacao-w
+      # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
+      - feat/1.1.0-lojas-backend
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+      - ready_for_review
+  push:
+    branches:
+      - main
+      - integracao/acervo
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Número da PR a homologar (checkout do merge ref refs/pull/N/merge)"
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  servidor:
+    name: Servidor — typecheck, build e suítes sem navegador
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Resolver alvo da execução
+        id: alvo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number inválido: '$PR_NUMBER'"
+            exit 1
+          fi
+          meta=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER") \
+            || { echo "::error::PR #$PR_NUMBER não encontrada"; exit 1; }
+          state=$(jq -r '.state' <<<"$meta")
+          merged=$(jq -r '.merged' <<<"$meta")
+          if [ "$state" != "open" ] || [ "$merged" != "false" ]; then
+            echo "::error::PR #$PR_NUMBER não está aberta ou já foi mesclada (state=$state merged=$merged)"
+            exit 1
+          fi
+          repo_url="https://github.com/${GITHUB_REPOSITORY}.git"
+          merge_sha="$(
+            GIT_TERMINAL_PROMPT=0 \
+            git ls-remote "$repo_url" "refs/pull/${PR_NUMBER}/merge" |
+            awk 'NR == 1 { print $1 }'
+          )"
+          if ! [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Merge ref da PR #$PR_NUMBER ausente ou inválida"
+            exit 1
+          fi
+          echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
+          echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.alvo.outputs.ref }}
+      - name: Confirmar revisão testada
+        run: |
+          echo "SHA efetivamente testado: $(git rev-parse HEAD)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
+              || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: TypeScript servidor
+        run: npx tsc --noEmit -p servidor/tsconfig.json
+      - name: TypeScript site
+        run: npx tsc --noEmit -p site/tsconfig.json
+      - name: Build workspaces
+        run: npm run build
+      - name: Testes da configuração inicial da população NPC N2a (#522)
+        run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
+      - name: Testes da validação de Poder por natureza na ficha (#522)
+        run: node teste-522-poder-natureza.mjs
+      - name: Testes da geração de patrimônio profissional NPC (#522)
+        run: |
+          npm run test:npc-profissao-equipamento
+          node teste-npc-lotes.mjs
+      - name: Teste da auditoria de vínculos de NPC (#552)
+        run: node --test teste-auditar-lote-npc.mjs
+      - name: Regressão EOL do reconhecedor de migrations (#380)
+        run: node teste-schema-reconhecedor-eol-380.mjs
+      - name: Testes do pacote digital de NPC (#527)
+        run: npm run test:npc-pacote-digital
+      - name: Regressão semântica dos índices do reconhecedor (#530)
+        run: npm run test:schema-525
+      - name: Homologação Linux de componentes Boot Lock/Recovery (#271)
+        run: node teste-recovery-linux.mjs
+      - name: Testes unitários do contrato de backup (Issue #155 W16)
+        run: |
+          if [ -f servidor/testes/backup-contrato.test.ts ]; then
+            npx tsx --test servidor/testes/backup-contrato.test.ts
+          else
+            echo "backup-contrato.test.ts ausente nesta ref (pré-#193) — pulado"
+          fi
+      - name: Testes unitários do catálogo visual (Issue #132, etapa 2.2a)
+        run: npx tsx teste-temas-visuais.mjs
+      - name: Testes unitários do catálogo de ambientes (imagens e tipos de lugar)
+        run: npx tsx teste-ambientes-visuais.mjs
+      - name: Testes unitários de patrocínio diegético e imagem substituível
+        run: node teste-patrocinio-diegetico.mjs
+      - name: Testes unitários do limitador Socket.IO
+        run: npx tsx servidor/testes/socket-rate-limit.test.ts
+      - name: Testes unitários da iniciativa
+        run: npm run test:iniciativa --workspace servidor
+      - name: Testes unitários da régua VTT (#125)
+        run: npm run test:regua --workspace servidor
+      - name: Testes unitários da convenção D10
+        run: npm run test:d10 --workspace servidor
+      - name: Testes unitários da guarda do último GM
+        run: npm run test:guildas-guarda --workspace servidor
+      - name: Testes de formatação das rolagens do histórico
+        run: npx tsx teste-historico-rolagens.mjs
+      - name: Verificar e materializar unitários obrigatórios Sangue/C7
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PWD: $PWD"
+          echo "HEAD: $(git rev-parse HEAD)"
+          arquivos=(
+            servidor/testes/assinatura-v2.test.ts
+            servidor/testes/sangue.test.ts
+            servidor/testes/revinculacao-ficha.test.ts
+            servidor/testes/sangue-acoes.test.ts
+            servidor/testes/sangue-invariantes.test.ts
+          )
+          for arquivo in "${arquivos[@]}"; do
+            esperado="$(git rev-parse "HEAD:$arquivo")"
+            git ls-files --error-unmatch "$arquivo" >/dev/null
+            atual=""
+            if [ -f "$arquivo" ]; then atual="$(git hash-object "$arquivo")"; fi
+            if [ "$atual" != "$esperado" ]; then
+              echo "::warning::Materializando $arquivo do HEAD ($esperado); workspace tinha '${atual:-ausente}'"
+              git checkout HEAD -- "$arquivo"
+            fi
+            atual="$(git hash-object "$arquivo")"
+            if [ "$atual" != "$esperado" ]; then
+              echo "::error::Arquivo obrigatório não corresponde ao blob do HEAD: $arquivo"
+              exit 1
+            fi
+            ls -l "$arquivo"
+          done
+      - name: Testes unitários HMAC v2 XP+Sangue (Issue #186 C3)
+        run: npx tsx --test servidor/testes/assinatura-v2.test.ts
+      - name: Testes unitários do ledger de Sangue (Issue #186 C2/C4)
+        run: npx tsx --test servidor/testes/sangue.test.ts
+      - name: Testes unitários da revinculação de ficha (Issue #186 C7)
+        run: npx tsx --test servidor/testes/revinculacao-ficha.test.ts
+      - name: Testes unitários das ações de Sangue (Issue #186 #224)
+        run: npx tsx --test servidor/testes/sangue-acoes.test.ts
+      - name: Testes unitários dos invariantes do ledger (Issue #186 #225)
+        run: npx tsx --test servidor/testes/sangue-invariantes.test.ts
+      - name: Testes unitários do parser de cookie de sessão (Issue #296)
+        run: npx tsx --test servidor/testes/auth-cookie.test.ts
+      - name: Testes unitários do schema de comércio (Issue #286)
+        run: npx tsx --test servidor/testes/comercio-schema.test.ts
+      - name: Testes de configuração do ambiente (.env)
+        run: npm run test:config-env --workspace servidor
+      - name: Testes unitários e HTTP do Editor Cartográfico (#550)
+        run: |
+          npm run test:editor-cartografico --workspace servidor
+          npm run test:editor-cartografico-http --workspace servidor
+      - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
+        run: npx tsx --test servidor/testes/combate-ataque.test.ts
+      - name: Testes unitários das declarações portáteis de cena C4
+        run: npx tsx --test servidor/testes/combate-cenas.test.ts
+      - name: Testes unitários da regeneração natural do Lobisomem (#522 ESP-R1)
+        run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
+      - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
+        run: node teste-286-combate-c2.mjs
+      - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
+        run: npx tsx --test servidor/testes/caminhos.test.ts
+      - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
+        run: node teste-522-n-mapa-3.mjs
+      - name: Testes unitários das atividades locais NPC (N-VIVO-2)
+        run: npx tsx --test servidor/testes/npc-atividades.test.ts
+      - name: Homologação de privacidade da atividade NPC nas fichas
+        run: node teste-286-n1-detalhe.mjs
+      - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
+        run: node teste-522-n-vivo-1.mjs
+      - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
+        run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
+        shell: bash
+        run: |
+          set -euo pipefail
+          arquivos=(
+            teste-novidades.mjs
+            teste-novidades-realtime.mjs
+            teste-importacao-integridade.mjs
+            teste-progressao-xp.mjs
+            teste-regras.mjs
+            teste-d10-minimo-servidor.mjs
+            teste-sangue-hmac-v2.mjs
+            teste-sangue-config.mjs
+            teste-d10-transacao.mjs
+            teste-d10-sangue-cobranca.mjs
+            teste-d10-sangue-nao-poder-isolado.mjs
+            teste-sangue-xp-capacidade.mjs
+            teste-sangue-read-api.mjs
+            teste-sangue-runtime.mjs
+            teste-sangue-poderes-acoes.mjs
+            teste-vtt-vida-p1-privacidade.mjs
+            teste-vtt-vida.mjs
+            teste-vitalidade-historico.mjs
+            teste-vida-conversao.mjs
+            teste-npc-visibilidade.mjs
+            teste-mesa-seguranca.mjs
+            teste-mesa-virtual.mjs
+            teste-autorizacao-negativa.mjs
+            teste-autorizacao-eventos-passivos.mjs
+            teste-autorizacao-concorrencia.mjs
+            teste-rate-limit-socket.mjs
+            teste-sessoes-socket.mjs
+            teste-sessoes-conta.mjs
+            teste-mass-assignment.mjs
+            teste-guildas-admin.mjs
+            teste-convite-cadastro.mjs
+            teste-xp-lote.mjs
+            teste-xp-ancora-integridade-pilha.mjs
+            teste-integridade-sqlite.mjs
+            teste-escopo-cruzado.mjs
+            teste-arquivos-ci.mjs
+            teste-proxy-acesso.mjs
+            teste-ficha-cacadores.mjs
+            teste-runtime-processos-298.mjs
+          )
+          falhas=()
+          for s in "${arquivos[@]}"; do
+            if [ ! -f "$s" ]; then
+              echo "::error::Suíte obrigatória da v1.0.8 ausente: $s"
+              exit 1
+            fi
+            echo "===== $s ====="
+            if ! node "$s"; then
+              falhas+=("$s")
+              echo "::error::Suíte falhou: $s"
+            fi
+          done
+          if [ "${#falhas[@]}" -gt 0 ]; then
+            echo "::error::Suítes obrigatórias com falha: ${falhas[*]}"
+            exit 1
+          fi
+      - name: Suítes da stack #189 — Servidor sem navegador
+        shell: bash
+        run: |
+          set -euo pipefail
+          arquivos=(
+            teste-restauracao-journal.mjs
+            teste-restauracao-boot.mjs
+            teste-backup-pre-migration.mjs
+            teste-estado-externo.mjs
+            teste-primeiro-bootstrap.mjs
+            teste-adocao-legado.mjs
+            teste-trava-instancia.mjs
+            teste-p10c-gates.mjs
+            teste-docs-operacao.mjs
+            homologacao-acervo.mjs
+          )
+          for s in "${arquivos[@]}"; do
+            if [ ! -f "$s" ]; then
+              echo "::error::Suíte da stack #189 ausente: $s"
+              exit 1
+            fi
+            echo "===== $s ====="
+            node "$s"
+          done
+      - name: Anúncios de venda vinculados ao estoque real
+        run: node teste-anuncio-produto-estoque.mjs
+      - name: Suítes 1.1.0 — comércio sem navegador
+        shell: bash
+        run: |
+          set -euo pipefail
+          arquivos=(
+            teste-comercio-lojas.mjs
+            teste-comercio-289.mjs
+          )
+          for s in "${arquivos[@]}"; do
+            if [ ! -f "$s" ]; then
+              echo "::error::Suíte 1.1.0 ausente: $s"
+              exit 1
+            fi
+            echo "===== $s ====="
+            node "$s"
+          done
+      - name: F6c — API de vagas e candidaturas (#411)
+        run: node teste-411-f6c-vagas.mjs
+      - name: Round-trip e anti-injeção da ficha (Issue #292)
+        if: github.event_name != 'workflow_dispatch' || hashFiles('teste-ficha-roundtrip-292.mjs') != ''
+        shell: bash
+        run: node teste-ficha-roundtrip-292.mjs
+      - name: Regressão E2E ciclo de campanha, convites e membros (Issue #291)
+        run: node teste-ciclo-campanha.mjs
+      - name: Homologação multiplayer da mesa e decisão D10 atômica (TEST-1)
+        run: node homologacao-mesa.mjs
+
+  auto_update_windows:
+    name: Auto-update — Windows (npm.cmd + Git)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Resolver alvo da execução
+        id: alvo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number inválido: '$PR_NUMBER'"
+            exit 1
+          fi
+          meta=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER") \
+            || { echo "::error::PR #$PR_NUMBER não encontrada"; exit 1; }
+          state=$(jq -r '.state' <<<"$meta")
+          merged=$(jq -r '.merged' <<<"$meta")
+          if [ "$state" != "open" ] || [ "$merged" != "false" ]; then
+            echo "::error::PR #$PR_NUMBER não está aberta ou já foi mesclada (state=$state merged=$merged)"
+            exit 1
+          fi
+          repo_url="https://github.com/${GITHUB_REPOSITORY}.git"
+          merge_sha="$(
+            GIT_TERMINAL_PROMPT=0 \
+            git ls-remote "$repo_url" "refs/pull/${PR_NUMBER}/merge" |
+            awk 'NR == 1 { print $1 }'
+          )"
+          if ! [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Merge ref da PR #$PR_NUMBER ausente ou inválida"
+            exit 1
+          fi
+          echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
+          echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.alvo.outputs.ref }}
+      - name: Confirmar revisão testada
+        shell: bash
+        run: |
+          echo "SHA efetivamente testado: $(git rev-parse HEAD)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
+              || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build workspaces no Windows
+        run: npm run build
+      - name: Regressão EOL do reconhecedor de migrations (#380)
+        run: node teste-schema-reconhecedor-eol-380.mjs
+      - name: Ciclo de vida do processo/servidor (#298)
+        run: node teste-runtime-processos-298.mjs
+      - name: Homologação de atualização e restauração no Windows (Issue #33)
+        run: node teste-atualizacao-instalacao.mjs
+      - name: Testes do auto-update e execução real de npm.cmd
+        shell: bash
+        run: |
+          node teste-auto-update.mjs
+      - name: Boot lock — Node 22
+        shell: bash
+        run: |
+          node teste-boot-lock.mjs
+
+      # Estes testes montam bancos SQLite reais via better-sqlite3 —
+      # precisam rodar no Node 22 (ABI do módulo nativo compilado no
+      # npm ci), ANTES da troca para Node 20 abaixo.
+      - name: Homologar adoção de instalação legada 1.0.8 (cmd.exe real)
+        shell: bash
+        run: |
+          node teste-bat-adocao-legado.mjs
+
+      - name: E2E oficial BAT→health/login sobre instalação 1.0.8 (cmd.exe real)
+        shell: bash
+        run: |
+          node teste-bat-adocao-legado-boot.mjs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Rebuild do addon nativo para Node 20 (ABI 115)
+        shell: bash
+        run: |
+          # npm ci rodou sob Node 22 (ABI 127); sem rebuild, better-sqlite3
+          # falha ao carregar nos passos Node 20 abaixo (ex.: teste-bat-adocao-legado).
+          npm rebuild better-sqlite3
+      - name: Boot lock — Node 20 (versão mínima declarada)
+        shell: bash
+        run: |
+          node teste-boot-lock.mjs
+
+      - name: Homologar gate Node mínimo no iniciar-mestre-rpg.bat (cmd.exe real)
+        shell: bash
+        run: |
+          node teste-bat-node-gate.mjs
+
+      - name: Homologar autorização P10-C no primeiro bootstrap (cmd.exe real)
+        shell: bash
+        run: |
+          node teste-bat-primeiro-bootstrap.mjs
+
+      - name: Homologar falha da restauração bloqueia migrate/start (cmd.exe real)
+        run: node teste-bat-restauracao-falha.mjs
+
+  navegador:
+    name: Navegador — homologações Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Resolver alvo da execução
+        id: alvo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number inválido: '$PR_NUMBER'"
+            exit 1
+          fi
+          meta=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER") \
+            || { echo "::error::PR #$PR_NUMBER não encontrada"; exit 1; }
+          state=$(jq -r '.state' <<<"$meta")
+          merged=$(jq -r '.merged' <<<"$meta")
+          if [ "$state" != "open" ] || [ "$merged" != "false" ]; then
+            echo "::error::PR #$PR_NUMBER não está aberta ou já foi mesclada (state=$state merged=$merged)"
+            exit 1
+          fi
+          repo_url="https://github.com/${GITHUB_REPOSITORY}.git"
+          merge_sha="$(
+            GIT_TERMINAL_PROMPT=0 \
+            git ls-remote "$repo_url" "refs/pull/${PR_NUMBER}/merge" |
+            awk 'NR == 1 { print $1 }'
+          )"
+          if ! [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Merge ref da PR #$PR_NUMBER ausente ou inválida"
+            exit 1
+          fi
+          echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
+          echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.alvo.outputs.ref }}
+      - name: Confirmar revisão testada
+        run: |
+          echo "SHA efetivamente testado: $(git rev-parse HEAD)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
+              || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build workspaces
+        run: npm run build
+      # Exporta PLAYWRIGHT_BROWSERS_PATH para todas as etapas seguintes deste job,
+      # garantindo que instalação, verificação e suítes usem o mesmo diretório.
+      - name: Compartilhar caminho do Chromium com todas as suítes
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/ms-playwright" >> "$GITHUB_ENV"
+      # Instalar Chromium usando o Playwright do lockfile (npm ci já instalou).
+      # O PLAYWRIGHT_BROWSERS_PATH deve coincidir na instalação e na verificação.
+      - name: Instalar Chromium (versão do lockfile)
+        run: npx --no-install playwright install chromium
+      # Verificar que o Chromium da versão do lockfile inicia corretamente.
+      - name: Verificar inicialização do Chromium (versão do lockfile)
+        run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
+      - name: Regressão responsiva do cabeçalho (#509)
+        run: node teste-shell-overflow-509.mjs
+      - name: Suítes obrigatórias v1.0.8 — Navegador
+        shell: bash
+        run: |
+          set -euo pipefail
+          arquivos=(
+            homologacao-npc-patrimonio.mjs
+            homologacao-vida-vtt.mjs
+            homologacao-vida-regua.mjs
+            teste-permissao-tempo-real.mjs
+            homologacao-mesa-virtual.mjs
+            teste-mesa-d10-e2e.mjs
+            homologacao-regua.mjs
+            homologacao-nevoa.mjs
+            teste-vtt-rollback-p6.mjs
+            teste-vtt-nevoa.mjs
+            teste-vtt-regua.mjs
+            homologacao-papeis-ui.mjs
+            teste-sangue-config-ui.mjs
+            teste-sangue-xp-capacidade-ui.mjs
+            teste-sangue-player-read-ui.mjs
+            teste-sangue-actions-ui.mjs
+            homologacao-patrimonio.mjs
+            homologacao-patrimonio-permissoes.mjs
+            homologacao-sessoes.mjs
+            teste-realtime-paginas.mjs
+            homologacao-pacotes-forjados.mjs
+            teste-wcag-avaliador-297.mjs
+            teste-a11y-fluxos-297.mjs
+            homologacao-desafio-ficha.mjs
+            homologacao-validacao-ficha.mjs
+            teste-internet-e2e.mjs
+            teste-lugares-ui.mjs
+            teste-corridas-ui.mjs
+            homologacao-orgaos-crud-ui.mjs
+          )
+          falhas=()
+          for s in "${arquivos[@]}"; do
+            if [ ! -f "$s" ]; then
+              echo "::error::Suíte obrigatória da v1.0.8 ausente: $s"
+              exit 1
+            fi
+            echo "===== $s ====="
+            if ! node "$s"; then
+              falhas+=("$s")
+              echo "::error::Suíte falhou: $s"
+            fi
+          done
+          if [ "${#falhas[@]}" -gt 0 ]; then
+            echo "::error::Suítes obrigatórias com falha: ${falhas[*]}"
+            exit 1
+          fi
+      - name: Suíte E2E do Extrato XP (Issue #185 — obrigatória, sem SKIP)
+        run: |
+          echo "===== teste-xp-historico-ui.mjs ====="
+          node teste-xp-historico-ui.mjs
+      - name: E2E concessão XP em lote (#185)
+        run: node teste-xp-lote-ui.mjs
+      - name: Suíte E2E UI do ciclo de campanha (#291 — obrigatória, sem SKIP)
+        run: |
+          echo "===== teste-ciclo-campanha-ui.mjs ====="
+          node teste-ciclo-campanha-ui.mjs
+      - name: Suíte E2E UI do convite de campanha (#254 — obrigatória, sem SKIP)
+        run: |
+          echo "===== teste-convite-campanha-ui.mjs ====="
+          node teste-convite-campanha-ui.mjs
+      - name: E2E UI de Trabalho — categorias, vagas e candidaturas (#411)
+        run: node teste-411-f6c-trabalho-ui.mjs
+
+      - name: Editor cartográfico — homologação Playwright
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd site
+          # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host 127.0.0.1 --port 5173 > vite-editor.log 2>&1 &
+          VITE_PID=$!
+          echo "$VITE_PID" > vite-editor.pid
+
+          # Encerra o Vite ao sair, inclusive em falha.
+          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          # Aguarda disponibilidade HTTP com limite de tentativas (sem sleep fixo longo).
+          tentativas=0
+          maximo=60
+          until curl -sf http://127.0.0.1:5173/ > /dev/null 2>&1; do
+            tentativas=$((tentativas + 1))
+            if [ "$tentativas" -ge "$maximo" ]; then
+              echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"
+              cat vite-editor.log
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Vite disponível na porta 5173"
+
+          echo "===== editor-cartografico.spec.ts ====="
+          set +e
+          npx playwright test -c playwright.ci.config.ts
+          status=$?
+          set -e
+          exit $status
+
+  homologacao-cartografica-node26:
+    name: Editor cartográfico — Node 26 (isolado)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Resolver revisão do editor
+        id: alvo
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EVENT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "sha=$EVENT_REF" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::pr_number inválido"
+            exit 1
+          fi
+          ref="refs/pull/$PR_NUMBER/merge"
+          merge_sha="$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$ref" | awk 'NR == 1 { print $1 }')"
+          if ! [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Merge ref da PR #$PR_NUMBER ausente ou inválida"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
+      - name: Checkout da PR
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.alvo.outputs.ref || steps.alvo.outputs.sha }}
+          fetch-depth: 0
+      - name: Confirmar revisão testada
+        env:
+          SHA_ESPERADO: ${{ steps.alvo.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SHA_ESPERADO"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Build dos workspaces
+        run: npm run build
+
+      - name: Instalar navegador Chromium do Playwright
+        working-directory: site
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: npx playwright install chromium
+
+      - name: Executar suíte do editor cartográfico (Vite + Playwright)
+        working-directory: site
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Inicia o Vite na porta 5173 (o playwright.ci.config.ts não usa webServer).
+          MESTRE_VITE_API_TARGET=http://127.0.0.1:3001 npx vite --host 127.0.0.1 --port 5173 > vite-editor.log 2>&1 &
+          VITE_PID=$!
+          echo "$VITE_PID" > vite-editor.pid
+
+          # Encerra o Vite ao terminar, inclusive em falha.
+          cleanup() { kill "$VITE_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          # Aguarda disponibilidade HTTP com limite de tentativas.
+          tentativas=0
+          maximo=60
+          until curl -sf http://127.0.0.1:5173/ > /dev/null 2>&1; do
+            tentativas=$((tentativas + 1))
+            if [ "$tentativas" -ge "$maximo" ]; then
+              echo "::error::Vite não respondeu na porta 5173 após $maximo tentativas"
+              cat vite-editor.log
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Vite disponível na porta 5173"
+
+          echo "===== editor-cartografico.spec.ts ====="
+          set +e
+          npx playwright test -c playwright.ci.config.ts
+          status=$?
+          set -e
+          exit $status

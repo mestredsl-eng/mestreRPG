@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" role="img" aria-labelledby="titulo descricao">
+  <title id="titulo">Marlboro</title>
+  <desc id="descricao">Representação vetorial neutra de embalagem para objeto de cenário do jogo.</desc>
+  <defs>
+    <linearGradient id="fundo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#252126"/>
+      <stop offset="1" stop-color="#100f12"/>
+    </linearGradient>
+    <linearGradient id="papel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffefa"/>
+      <stop offset="1" stop-color="#e9e6df"/>
+    </linearGradient>
+    <filter id="sombra" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".38"/>
+    </filter>
+  </defs>
+  <rect width="960" height="360" rx="24" fill="url(#fundo)"/>
+  <path d="M0 0h960v16H0z" fill="#b8202a"/>
+  <g filter="url(#sombra)" transform="translate(76 38)">
+    <rect x="0" y="0" width="190" height="284" rx="5" fill="url(#papel)" stroke="#c9c4bb" stroke-width="2"/>
+    <path d="M0 0h190v93L95 131 0 93z" fill="#bb1e2d"/>
+    <path d="M0 93 95 131l95-38" fill="none" stroke="#fff" stroke-width="4" opacity=".9"/>
+    <text x="95" y="177" text-anchor="middle" font-family="Georgia,serif" font-size="25" font-weight="700" letter-spacing="-1.4" fill="#171717">MARLBORO</text>
+    <path d="M22 192h146" stroke="#b8202a" stroke-width="3"/>
+    <path d="M0 218h190v66H0z" fill="#f7f5ef"/>
+    <path d="M20 232h150M20 244h150M20 256h150M20 268h150" stroke="#d4d0c9" stroke-width="2"/>
+  </g>
+  <g transform="translate(330 83)">
+    <path d="M0 0h520l-84 42H84z" fill="#bd1f2b"/>
+    <text x="260" y="142" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="90" font-weight="700" letter-spacing="-4" fill="#fff">Marlboro</text>
+    <path d="M84 170h352" stroke="#bd1f2b" stroke-width="5"/>
+    <text x="260" y="205" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" letter-spacing="5" fill="#ded9d7">MARLBORO</text>
+  </g>
+  <rect x="1.5" y="1.5" width="957" height="357" rx="23" fill="none" stroke="#ffffff" stroke-opacity=".13" stroke-width="3"/>
+</svg>

@@ -1,0 +1,199 @@
+{
+  "formato": "mestre-rpg-biblioteca",
+  "versao": 1,
+  "livros": [
+    {
+      "titulo": "Suplemento XIII — Consumo e Objetos de Referência",
+      "descricao": "Catálogo complementar de alimentos, bebidas e objetos materiais usados em situações cotidianas ou pelas regras existentes de Caçadores & Caçados. As categorias Alimentos e Bebidas são reconhecidas pelas ações de consumo; os demais itens são referências de inventário, sem regras paralelas.",
+      "autor": "Mestre RPG",
+      "sistema": "Caçadores & Caçados",
+      "edicao": "1ª edição — complemento de conteúdo v1.1.4",
+      "tipo": "suplemento",
+      "versao": 1,
+      "itens": [
+        {
+          "kind": "item",
+          "key": "sanduiche_pronto_individual",
+          "name": "Sanduíche pronto individual",
+          "category": "Alimentos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Porção individual pronta para consumo, acondicionada para transporte ou refeição rápida.",
+            "subcategoria": "Alimentos",
+            "ordem": 0
+          },
+          "ordem": 0
+        },
+        {
+          "kind": "item",
+          "key": "fruta_fresca_unidade",
+          "name": "Fruta fresca (unidade)",
+          "category": "Alimentos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Uma unidade de fruta fresca para consumo. A variedade depende da disponibilidade do estabelecimento.",
+            "subcategoria": "Alimentos",
+            "ordem": 1
+          },
+          "ordem": 1
+        },
+        {
+          "kind": "item",
+          "key": "barra_cereal_individual",
+          "name": "Barra de cereal individual",
+          "category": "Alimentos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Porção individual embalada de barra de cereal, pronta para consumo.",
+            "subcategoria": "Alimentos",
+            "ordem": 2
+          },
+          "ordem": 2
+        },
+        {
+          "kind": "item",
+          "key": "biscoito_pacote_individual",
+          "name": "Biscoitos (pacote individual)",
+          "category": "Alimentos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Pacote individual de biscoitos para consumo imediato.",
+            "subcategoria": "Alimentos",
+            "ordem": 3
+          },
+          "ordem": 3
+        },
+        {
+          "kind": "item",
+          "key": "agua_mineral_garrafa_500ml",
+          "name": "Água mineral (garrafa de 500 ml)",
+          "category": "Bebidas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Garrafa individual de água potável, lacrada, com volume de 500 ml.",
+            "subcategoria": "Bebidas",
+            "ordem": 4
+          },
+          "ordem": 4
+        },
+        {
+          "kind": "item",
+          "key": "agua_mineral_garrafa_1500ml",
+          "name": "Água mineral (garrafa de 1,5 l)",
+          "category": "Bebidas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Garrafa de água potável, lacrada, com volume de 1,5 litro.",
+            "subcategoria": "Bebidas",
+            "ordem": 5
+          },
+          "ordem": 5
+        },
+        {
+          "kind": "item",
+          "key": "suco_caixinha_200ml",
+          "name": "Suco (caixa de 200 ml)",
+          "category": "Bebidas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Porção individual de suco pronta para consumo, em embalagem de 200 ml.",
+            "subcategoria": "Bebidas",
+            "ordem": 6
+          },
+          "ordem": 6
+        },
+        {
+          "kind": "item",
+          "key": "refrigerante_lata_350ml",
+          "name": "Refrigerante (lata de 350 ml)",
+          "category": "Bebidas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Lata individual de bebida gaseificada, com volume de 350 ml.",
+            "subcategoria": "Bebidas",
+            "ordem": 7
+          },
+          "ordem": 7
+        },
+        {
+          "kind": "item",
+          "key": "bebida_isotonica_500ml",
+          "name": "Bebida isotônica (garrafa de 500 ml)",
+          "category": "Bebidas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Garrafa individual de bebida isotônica pronta para consumo, com volume de 500 ml.",
+            "subcategoria": "Bebidas",
+            "ordem": 8
+          },
+          "ordem": 8
+        },
+        {
+          "kind": "item",
+          "key": "agua_benta_frasco",
+          "name": "Água benta (frasco)",
+          "category": "Objetos religiosos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Frasco de água benta usado em contextos religiosos e sobrenaturais da campanha. Qualquer efeito contra Vampiros segue exclusivamente a regra vigente; este cadastro não define dano, alcance ou duração.",
+            "subcategoria": "Objetos religiosos",
+            "ordem": 9
+          },
+          "ordem": 9
+        },
+        {
+          "kind": "item",
+          "key": "crucifixo_portatil",
+          "name": "Crucifixo portátil",
+          "category": "Objetos religiosos",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Crucifixo de uso pessoal que pode ser apresentado em situações previstas pelas regras da campanha. O cadastro não atribui efeito automático.",
+            "subcategoria": "Objetos religiosos",
+            "ordem": 10
+          },
+          "ordem": 10
+        },
+        {
+          "kind": "item",
+          "key": "estaca_madeira",
+          "name": "Estaca de madeira",
+          "category": "Ferramentas e armas improvisadas",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Objeto de madeira em formato de estaca. A consequência de seu uso contra um Vampiro segue a regra de espécie; este cadastro não define dano nem morte.",
+            "subcategoria": "Ferramentas e armas improvisadas",
+            "ordem": 11
+          },
+          "ordem": 11
+        },
+        {
+          "kind": "item",
+          "key": "municao_prata",
+          "name": "Munição de prata",
+          "category": "Munição",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Munição especial de prata para arma compatível. Calibre, quantidade por embalagem, disponibilidade e autorização de uso são definidos pela campanha; o item não cria dano numérico próprio.",
+            "subcategoria": "Munição",
+            "ordem": 12
+          },
+          "ordem": 12
+        },
+        {
+          "kind": "item",
+          "key": "caixao_pessoal",
+          "name": "Caixão pessoal",
+          "category": "Mobiliário funerário",
+          "parentKey": null,
+          "definition": {
+            "descricao": "Caixão físico individual que pode ser vinculado ao Vampiro correspondente. Propriedade, localização, integridade e eventual destruição devem ser registradas pelo sistema da campanha; o item não executa por si só morte ou retorno.",
+            "subcategoria": "Mobiliário funerário",
+            "ordem": 13
+          },
+          "ordem": 13
+        }
+      ]
+    }
+  ]
+}
