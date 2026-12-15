@@ -146,6 +146,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
   // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
+  const [cursorCaminhos, setCursorCaminhos] = useState<string | null>(null);
+  const [carregandoMaisCaminhos, setCarregandoMaisCaminhos] = useState(false);
   const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
   const [buscaLugaresEndpoints, setBuscaLugaresEndpoints] = useState("");
   const [buscaLugaresEndpointsAplicada, setBuscaLugaresEndpointsAplicada] = useState("");
@@ -332,6 +334,24 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (!cursorEndpoints || carregandoEndpoints) return;
     void carregarPaginaEndpoints(cursorEndpoints, true);
   }, [cursorEndpoints, carregandoEndpoints, carregarPaginaEndpoints]);
+
+  const carregarMaisCaminhos = useCallback(async () => {
+    if (!cursorCaminhos || carregandoMaisCaminhos) return;
+    setCarregandoMaisCaminhos(true);
+    try {
+      const pagina = await api.caminhosPagina(campaignId, { limite: 50, cursor: cursorCaminhos });
+      setCaminhos((anteriores) => {
+        const porId = new Map(anteriores.map((caminho) => [caminho.id, caminho]));
+        for (const caminho of pagina.caminhos) porId.set(caminho.id, caminho);
+        return [...porId.values()];
+      });
+      setCursorCaminhos(pagina.nextCursor ?? null);
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais conexões." });
+    } finally {
+      setCarregandoMaisCaminhos(false);
+    }
+  }, [campaignId, cursorCaminhos, carregandoMaisCaminhos]);
 
   useEffect(() => {
     const temporizador = window.setTimeout(
@@ -850,8 +870,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     imagensMapaConsultadas.current.clear();
     setCaminhos([]);
     setCursorImagensMapa(null);
-    void api.caminhos(campaignId).then(({ caminhos: lista }) => {
-      if (ativo) setCaminhos(lista);
+    setCursorCaminhos(null);
+    void api.caminhosPagina(campaignId, { limite: 50 }).then(({ caminhos: lista, nextCursor }) => {
+      if (!ativo) return;
+      setCaminhos(lista);
+      setCursorCaminhos(nextCursor ?? null);
     }).catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
     });
