@@ -101,6 +101,21 @@ test("rejeita snapshot ausente e cadeia prevId quebrada", () => {
   }
 });
 
+test("rejeita divergência entre versão declarada no journal e no snapshot", () => {
+  const f = fixture();
+  try {
+    const snapshotPath = path.join(f.root, "meta", "0054_snapshot.json");
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+    snapshot.version = "6";
+    fs.writeFileSync(snapshotPath, JSON.stringify(snapshot, null, 2));
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Versão do journal diverge do snapshot")));
+  } finally {
+    f.close();
+  }
+});
+
 test("rejeita JSON malformado e formato de snapshot desconhecido", () => {
   const f = fixture();
   try {
