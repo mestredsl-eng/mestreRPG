@@ -1873,6 +1873,27 @@ export const worldRoutes = sqliteTable("world_routes", {
     .where(sql`request_id IS NOT NULL`),
 ]);
 
+// N-MAPA-4: marcadores são anotações diegéticas do mapa, com ciclo de
+// vida e visibilidade próprios. Os vínculos nunca alteram a entidade de origem.
+export const mapMarkers = sqliteTable("map_markers", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  tipo: text("tipo", { enum: ["pista", "evidencia", "objeto", "cadaver", "testemunha", "esconderijo", "ocorrencia"] }).notNull(),
+  titulo: text("titulo").notNull(),
+  descricao: text("descricao").notNull().default(""),
+  placeId: text("place_id"), // vínculo fraco: mantém o marcador se o lugar for excluído
+  deathOccurrenceId: text("death_occurrence_id"), // vínculo fraco; somente administrativo
+  posX: real("pos_x"),
+  posY: real("pos_y"),
+  visibilidade: text("visibilidade", { enum: ["mestre", "descoberta", "publica"] }).notNull().default("mestre"),
+  descobertoPor: text("descoberto_por", { mode: "json" }).$type<string[]>().notNull().default([]),
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("map_markers_campaign_idx").on(t.campaignId, t.id),
+]);
+
 // Deslocamentos físicos (#411): pedido → decisão do mestre → conclusão
 // grava characters.current_place_id na MESMA tx. 1 pedido ativo por
 // personagem (índice parcial). `data` guarda snapshot acessoDestino,
@@ -2894,4 +2915,33 @@ export const deathOccurrences = sqliteTable("death_occurrences", {
   uniqueIndex("death_occurrences_unica_idx").on(t.campaignId, t.victimCharacterId, t.morteEm),
   index("death_occurrences_vitima_idx").on(t.campaignId, t.victimCharacterId),
   index("death_occurrences_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+]);
+
+// POL-1 (#522, contrato TG 7678118205): denúncia → registro. O relato é
+// o que o denunciante AFIRMA — nunca fato confirmado; status inicial
+// sempre 'recebida'. characterId é preservado para o Mestre mesmo com
+// anonima=true (a projeção pública é quem omite a identidade).
+// dados.conhecimentos carrega só o que o denunciante efetivamente viu.
+export const denuncias = sqliteTable("denuncias", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  origemTipo: text("origem_tipo").notNull(), // jogador|npc
+  characterId: text("character_id"), // ref fraca → characters (null só legado)
+  relato: text("relato").notNull(), // ≤2000 chars — afirmação do denunciante
+  tipoOcorrencia: text("tipo_ocorrencia").notNull(), // enum aberto
+  localPlaceId: text("local_place_id"), // ref fraca → world_places
+  ocorridoEmMundoMs: integer("ocorrido_em_mundo_ms"), // quando o fato ocorreu (mundo)
+  registradoEmMundoMs: integer("registrado_em_mundo_ms").notNull(), // mundo do registro
+  anonima: integer("anonima", { mode: "boolean" }).notNull().default(false),
+  status: text("status").notNull().default("recebida"), // recebida|classificada|arquivada
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  dados: text("dados", { mode: "json" }).notNull().default({}), // conhecimentos declarados
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("denuncias_campaign_status_idx").on(t.campaignId, t.status),
+  index("denuncias_character_idx").on(t.campaignId, t.characterId, t.registradoEmMundoMs),
+  uniqueIndex("denuncias_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
 ]);

@@ -47,11 +47,15 @@ let sqliteInstancia: Database.Database | null = null;
 /** Instância única do banco para toda a aplicação. */
 export function getDb(): Db {
   if (!instancia) {
-    // Trava de instância ANTES da conexão operacional: se outra instância
-    // já detém o banco, esta aborta aqui — antes de aceitar qualquer
-    // tráfego. O lock é do SO e morre com o processo (sem PID file).
-    adquirirTravaInstancia(CAMINHOS.banco);
-    instancia = criarBanco(CAMINHOS.banco);
+    // Resolve o caminho do banco dinamicamente (lê MESTRE_BANCO no momento da
+    // chamada, não no carregamento do módulo). Isso permite que testes
+    // sobrescrevam MESTRE_BANCO depois de importar este módulo e ainda assim
+    // abram o banco temporário correto.
+    const caminhoBanco = process.env.MESTRE_BANCO
+      ? resolve(process.env.MESTRE_BANCO)
+      : CAMINHOS.banco;
+    adquirirTravaInstancia(caminhoBanco);
+    instancia = criarBanco(caminhoBanco);
   }
   return instancia;
 }

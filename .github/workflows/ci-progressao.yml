@@ -15,6 +15,7 @@ on:
       - synchronize
       - reopened
       - ready_for_review
+      - edited
     paths:
       - "servidor/src/lib/progressao.ts"
       - "servidor/src/routes/progressao.ts"
@@ -23,6 +24,7 @@ on:
       - "site/src/api-progressao.ts"
       - "site/src/FichaForm.tsx"
       - "teste-progressao-xp.mjs"
+      - "teste-522-poder-natureza.mjs"
       - "homologacao-progressao.mjs"
       - ".github/workflows/ci-progressao.yml"
   workflow_dispatch:

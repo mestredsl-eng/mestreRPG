@@ -4,9 +4,12 @@ import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
+import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
+import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
+import { agendarAutosave } from "../lib/autosave.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, faseTemporalMundo, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
@@ -32,6 +35,10 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
+import {
+  criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
+  paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
+} from "../lib/map-markers.js";
 
 const db = getDb();
 export const campanhasRouter = Router();
@@ -267,6 +274,8 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   }
   const visaoMestre = req.query.visao === "mestre";
   if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
+  const pagina = paginaMarcadoresSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
   const saida = db.transaction((tx) => {
     const proj = entidadesVisiveisNaTx(tx, {
       campaignId: cid,
@@ -274,10 +283,107 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       opcoes: visaoMestre ? { visaoMestre: true } : {},
     });
     if (!proj) return null;
-    return { ...proj, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
+    const marcadores = visaoMestre
+      ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
+      : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
+    return { ...proj, ...marcadores, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
   });
   if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
   res.json(saida);
+});
+
+// Sem personagem obrigatório para operação administrativa no editor.
+campanhasRouter.get("/:campaignId/mapa/marcadores", requirePapel("mestre"), (req, res) => {
+  const pagina = paginaMarcadoresSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
+  const resposta = db.transaction((tx) => listarMarcadoresMestreNaTx(tx, req.params.campaignId, pagina.data));
+  res.json(resposta);
+});
+
+campanhasRouter.post("/:campaignId/mapa/marcadores", requirePapel("mestre"), (req, res) => {
+  const body = criarMarcadorSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
+  const resposta = db.transaction((tx) => salvarMarcadorNaTx(tx, req.params.campaignId, req.usuario!.id, body.data));
+  if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  agendarAutosave(req.params.campaignId);
+  res.status(201).json(resposta.marcador);
+});
+
+campanhasRouter.patch("/:campaignId/mapa/marcadores/:marcadorId", requirePapel("mestre"), (req, res) => {
+  const body = editarMarcadorComVersaoSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
+  const { expectedUpdatedAt, ...dados } = body.data;
+  const resposta = db.transaction((tx) => salvarMarcadorNaTx(
+    tx, req.params.campaignId, req.usuario!.id, dados, req.params.marcadorId, expectedUpdatedAt,
+  ));
+  if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
+  agendarAutosave(req.params.campaignId);
+  res.json(resposta.marcador);
+});
+
+// POL-1 (#522, contrato TG 7678118205): denúncia → registro.
+// Jogador registra em nome do PRÓPRIO personagem ativo; NPC entra
+// depois via registrarDenunciaNaTx (POL-1b). Relato = afirmação,
+// status 'recebida', idempotente por requestId, anti-flood por janela
+// de mundo (settings.denuncias.intervaloHorasMundo, default 4h).
+// anonima omite identidade do evento civil — Mestre lê a tabela direto.
+const denunciaSchema = z.object({
+  personagemId: z.string().trim().min(1).max(80),
+  relato: z.string().trim().min(1).max(DENUNCIA_RELATO_MAX),
+  tipoOcorrencia: z.string().trim().min(1).max(80),
+  localPlaceId: z.string().trim().min(1).max(80).optional(),
+  ocorridoEmMundoMs: z.number().int().nonnegative().optional(),
+  anonima: z.boolean().optional(),
+  conhecimentos: z.unknown().optional(),
+  requestId: z.string().trim().min(1).max(120),
+}).strict();
+
+campanhasRouter.post("/:campaignId/denuncias", async (req, res) => {
+  const cid = req.params.campaignId;
+  const body = denunciaSchema.safeParse(req.body);
+  if (!body.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues }); return; }
+  try {
+    const r = await db.transaction((tx) => {
+      // Revalida autorização e titularidade no mesmo snapshot da gravação.
+      const [p] = tx.select().from(characters).where(and(
+        eq(characters.id, body.data.personagemId),
+        eq(characters.campaignId, cid),
+      )).limit(1).all();
+      if (!p || p.isNpc || p.status === "arquivado") {
+        throw new DenunciaErro("personagem_sem_acesso", 403);
+      }
+      if (!personagemDoUsuarioNaTx(tx, cid, p.id, req.usuario!.id)) {
+        throw new DenunciaErro("personagem_de_outro_jogador", 403);
+      }
+      const [membershipDono] = tx.select({
+        userId: memberships.userId, role: memberships.role, status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.id, p.membershipId),
+        eq(memberships.campaignId, cid),
+      )).limit(1).all();
+      if (!membershipDono || membershipDono.userId !== req.usuario!.id
+        || membershipDono.status !== "ativo" || membershipDono.role !== "jogador") {
+        throw new DenunciaErro("sem_permissao_para_denunciar", 403);
+      }
+      return registrarDenunciaNaTx(tx, cid, {
+        characterId: p.id, relato: body.data.relato, tipoOcorrencia: body.data.tipoOcorrencia,
+        localPlaceId: body.data.localPlaceId ?? null, ocorridoEmMundoMs: body.data.ocorridoEmMundoMs ?? null,
+        anonima: body.data.anonima ?? false, conhecimentos: body.data.conhecimentos,
+        requestId: body.data.requestId, actorId: req.usuario!.id, origemTipo: "jogador",
+      });
+    });
+    res.status(r.replay ? 200 : 201).json({
+      ok: true, replay: r.replay,
+      denuncia: {
+        id: r.denuncia.id, status: r.denuncia.status,
+        tipoOcorrencia: r.denuncia.tipoOcorrencia,
+        registradoEmMundoMs: r.denuncia.registradoEmMundoMs,
+      },
+    });
+  } catch (e) {
+    if (e instanceof DenunciaErro) { res.status(e.status).json({ erro: e.codigo }); return; }
+    throw e;
+  }
 });
 
 // Avanço manual do tempo de mundo (contrato §4): ação deliberada e

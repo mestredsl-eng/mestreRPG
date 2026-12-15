@@ -822,6 +822,27 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  // Marcadores narrativos do mapa (#555) — gestão exclusiva do Mestre.
+  listarMarcadoresMapa: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    return requisicao<{ marcadores: MarcadorMapa[]; proximoCursorMarcadores: string | null }>(
+      `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
+  },
+  // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
+  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+    const params = new URLSearchParams({ personagem: characterId });
+    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    return requisicao<{ marcadores: MarcadorMapaPersonagem[]; proximoCursorMarcadores: string | null }>(
+      `/campaigns/${cid}/mapa?${params.toString()}`);
+  },
+  criarMarcadorMapa: (cid: string, dados: MarcadorMapaInput) =>
+    requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores`, { method: "POST", body: JSON.stringify(dados) }),
+  atualizarMarcadorMapa: (cid: string, id: string, dados: Partial<MarcadorMapaInput> & { expectedUpdatedAt: string }) =>
+    requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+
   // ---- F5b — avaliação e progressão de cargo (1.1.3, #411) ----
   orgaoMembroAvaliacoes: (cid: string, memberId: string) =>
     requisicao<{ avaliacoes: AvaliacaoOrgao[] }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/avaliacoes`),
@@ -1042,6 +1063,8 @@ export interface FichaRenderizada {
   estrutura: EstruturaFicha;
   validacao?: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> };
   poderes?: ConfigPoderes | null;
+  /** Gates calculados pelo servidor quando a natureza salva não é visível ao dono. */
+  permissoesNatureza?: { podeSelecionarPoder: boolean; podeSelecionarDefeito: boolean };
   carteiras?: Record<string, { saldoInicial: number; entradas: number; saidas: number; saldo: number }>;
   vida?: {
     hp: { maximo: number; atual: number; historico: { em: string; tipo: string; quantidade: number; motivo: string | null; autorNome: string | null }[] } | null;
@@ -2263,6 +2286,53 @@ export interface CaminhoInput {
   mapaFileId?: string | null;
   geometria?: PontoCaminho[];
   requestId?: string;
+}
+
+export type TipoMarcadorMapa = "pista" | "evidencia" | "objeto" | "cadaver" | "testemunha" | "esconderijo" | "ocorrencia";
+export type VisibilidadeMarcadorMapa = "mestre" | "descoberta" | "publica";
+export interface MarcadorMapa {
+  id: string;
+  campaignId: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  deathOccurrenceId: string | null;
+  posX: number | null;
+  posY: number | null;
+  visibilidade: VisibilidadeMarcadorMapa;
+  descobertoPor: string[];
+  arquivado: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Marcador projetado para um personagem — sem campos administrativos (visibilidade, descobertoPor). */
+export interface MarcadorMapaPersonagem {
+  id: string;
+  campaignId: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  deathOccurrenceId: string | null;
+  posX: number | null;
+  posY: number | null;
+  arquivado: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface MarcadorMapaInput {
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao?: string;
+  placeId?: string | null;
+  deathOccurrenceId?: string | null;
+  posX?: number | null;
+  posY?: number | null;
+  visibilidade?: VisibilidadeMarcadorMapa;
+  descobertoPor?: string[];
+  arquivado?: boolean;
 }
 
 export interface OrgaoResumo {
