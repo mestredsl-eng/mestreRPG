@@ -122,8 +122,40 @@ test("ponte falha fechada quando snapshot v7 contém campo de formato desconheci
     fs.writeFileSync(f.s1Path, JSON.stringify(snap, null, 2));
     assert.throws(
       () => prepararSnapshotsV7ParaKitLegado(f.root),
-      /não é estruturalmente compatível/,
+      /Snapshot SQLite v7 incompatível/,
     );
+  } finally {
+    f.fechar();
+  }
+});
+
+test("ponte preserva recursos SQLite v6 válidos ausentes do snapshot de referência", () => {
+  const f = fixture();
+  try {
+    const original = JSON.parse(fs.readFileSync(f.s1Path, "utf8"));
+    original.tables.users.indexes.partial_users_idx = {
+      name: "partial_users_idx",
+      columns: ["id"],
+      where: "id IS NOT NULL",
+      isUnique: false,
+    };
+    original.tables.users.compositePrimaryKeys.pk_users = {
+      name: "pk_users",
+      columns: ["id"],
+    };
+    original.tables.users.checkConstraints.chk_users = {
+      name: "chk_users",
+      value: "length(id) > 0",
+    };
+    original.internal.indexes.expr_idx = {
+      columns: { "lower(id)": { isExpression: true } },
+    };
+    fs.writeFileSync(f.s1Path, JSON.stringify(original, null, 2));
+    const bytesOriginais = fs.readFileSync(f.s1Path);
+    const ponte = prepararSnapshotsV7ParaKitLegado(f.root);
+    restaurarSnapshotsV7AposKitLegado(f.root, ponte);
+    assert.deepEqual(fs.readFileSync(f.s1Path), bytesOriginais);
+    assert.equal(validarPastaMigracoes(f.root).ok, true);
   } finally {
     f.fechar();
   }
