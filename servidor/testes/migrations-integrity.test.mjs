@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
 import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
+import { copiarArtefatoNovo } from "../scripts/copiar-artefato-novo.mjs";
 import {
   marcarPublicacaoPendente,
   recuperarPublicacaoPendente,
@@ -174,6 +175,44 @@ test("falha antes do rename preserva o journal anterior e remove o temporário",
   }
 });
 
+
+
+test("rollback conhece e remove destino criado parcialmente durante cópia", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-partial-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "migrations", "0055_tentativa.sql");
+  const registrados = [];
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados, (_src, alvo, flags) => {
+      assert.equal(flags, fs.constants.COPYFILE_EXCL);
+      fs.writeFileSync(alvo, "conteúdo parcial");
+      throw new Error("falha simulada durante a cópia");
+    }), /falha simulada durante a cópia/);
+
+    assert.deepEqual(registrados, [destino]);
+    for (const arquivo of registrados) fs.rmSync(arquivo, { force: true });
+    assert.equal(fs.existsSync(destino), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cópia protegida recusa sobrescrever artefato histórico", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-existing-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "existente.sql");
+  const registrados = [];
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    fs.writeFileSync(destino, "histórico íntegro");
+    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados), /Recusando sobrescrever/);
+    assert.deepEqual(registrados, []);
+    assert.equal(fs.readFileSync(destino, "utf8"), "histórico íntegro");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("recupera SQL/snapshot órfãos quando a queda ocorreu antes do commit do journal", () => {
   const f = fixture();
