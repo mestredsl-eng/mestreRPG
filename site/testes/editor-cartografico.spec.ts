@@ -235,7 +235,7 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   await abrirLugares(page);
   let liberarListagem!: () => void;
   const listagem = new Promise<void>((resolve) => { liberarListagem = resolve; });
-  await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+  await page.route(`**/api/campaigns/${CAMPAIGN_ID}/arquivos**`, async (route) => {
     await listagem;
     await route.fulfill({ status: 500, json: { erro: "Falha simulada" } });
   }, { times: 1 });
