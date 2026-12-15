@@ -11,7 +11,7 @@ function fixture() {
   const entries = [];
   const snapshots = [];
   function add(idx, tag, id, prevId, version = "7") {
-    entries.push({ idx, version: "7", when: 1000 + idx, tag, breakpoints: true });
+    entries.push({ idx, version, when: 1000 + idx, tag, breakpoints: true });
     snapshots.push({ idx, value: { version, dialect: "sqlite", id, prevId, tables: {} } });
     fs.writeFileSync(path.join(root, `${tag}.sql`), `-- migration ${tag}\nSELECT 1;\n`);
     fs.writeFileSync(
@@ -25,8 +25,8 @@ function fixture() {
       JSON.stringify({ version: "7", dialect: "sqlite", entries }, null, 2),
     );
   }
-  add(0, "0000_initial", "id-0", "00000000-0000-0000-0000-000000000000");
-  add(54, "0054_gap-historico", "id-54", "id-0");
+  add(0, "0000_initial", "id-0", "00000000-0000-0000-0000-000000000000", "6");
+  add(54, "0054_gap-historico", "id-54", "id-0", "7");
   saveJournal();
   return { root, entries, saveJournal, close: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
