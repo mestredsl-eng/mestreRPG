@@ -116,6 +116,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [carregandoPaginasLugares, setCarregandoPaginasLugares] = useState(false);
   const [erroPaginasLugares, setErroPaginasLugares] = useState<string | null>(null);
+  const [cursorProximaPaginaLugares, setCursorProximaPaginaLugares] = useState<string | null>(null);
   const tiposCache = useRef<TipoLugar[] | null>(null);
   const territoriosCache = useRef<Territorio[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -209,26 +210,10 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       tiposCache.current = tiposRecebidos.tipos;
       territoriosCache.current = territoriosRecebidos.territorios;
       primeiraPaginaCarregada = true;
-
-      let cursor = primeiraPagina.nextCursor;
-      const cursoresVisitados = new Set<string>();
-      setCarregandoPaginasLugares(!!cursor);
-      while (cursor && !cursoresVisitados.has(cursor)) {
-        cursoresVisitados.add(cursor);
-        const pagina = await api.lugares(campaignId, {
-          busca: buscaAplicada || undefined, incluirArquivados, limite: 200, cursor,
-        });
-        if (geracao !== geracaoCarregamento.current) return;
-        setLugares((anteriores) => {
-          const lista = anteriores ?? [];
-          const ids = new Set(lista.map((lugar) => lugar.id));
-          return [...lista, ...pagina.lugares.filter((lugar) => !ids.has(lugar.id))];
-        });
-        cursor = pagina.nextCursor;
-      }
-      if (geracao === geracaoCarregamento.current) {
-        setCarregandoPaginasLugares(false);
-      }
+      // O diretório não percorre automaticamente milhares de registros.
+      // A próxima página só é consultada quando o Mestre/jogador solicita.
+      setCursorProximaPaginaLugares(primeiraPagina.nextCursor ?? null);
+      setCarregandoPaginasLugares(false);
     } catch (e) {
       if (geracao === geracaoCarregamento.current) {
         const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os lugares.";
@@ -243,6 +228,35 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       }
     }
   }, [campaignId, buscaAplicada, incluirArquivados]);
+
+  const carregarMaisLugares = useCallback(async () => {
+    const cursor = cursorProximaPaginaLugares;
+    if (!cursor || carregandoPaginasLugares) return;
+    const geracao = geracaoCarregamento.current;
+    setCarregandoPaginasLugares(true);
+    setErroPaginasLugares(null);
+    try {
+      const pagina = await api.lugares(campaignId, {
+        busca: buscaAplicada || undefined,
+        incluirArquivados,
+        limite: 200,
+        cursor,
+      });
+      if (geracao !== geracaoCarregamento.current) return;
+      setLugares((anteriores) => {
+        const lista = anteriores ?? [];
+        const ids = new Set(lista.map((lugar) => lugar.id));
+        return [...lista, ...pagina.lugares.filter((lugar) => !ids.has(lugar.id))];
+      });
+      setCursorProximaPaginaLugares(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoCarregamento.current) {
+        setErroPaginasLugares(e instanceof Error ? e.message : "Não foi possível carregar a próxima página.");
+      }
+    } finally {
+      if (geracao === geracaoCarregamento.current) setCarregandoPaginasLugares(false);
+    }
+  }, [campaignId, buscaAplicada, incluirArquivados, cursorProximaPaginaLugares, carregandoPaginasLugares]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -1413,16 +1427,21 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               );
             })}
           </div>
-          {carregandoPaginasLugares && (
-            <p className="meta" role="status" aria-live="polite">
-              Carregando mais lugares… {lugares.length} já disponíveis.
-            </p>
+          {cursorProximaPaginaLugares && (
+            <div className="linha-entre">
+              <span className="meta">{lugares.length} lugar(es) carregado(s).</span>
+              <button type="button" className="secundario"
+                disabled={carregandoPaginasLugares}
+                onClick={() => void carregarMaisLugares()}>
+                {carregandoPaginasLugares ? "Carregando mais lugares…" : "Carregar mais lugares"}
+              </button>
+            </div>
           )}
           {erroPaginasLugares && (
             <div role="alert" className="estado-feedback estado-erro">
-              <p>Não foi possível completar a lista. Os lugares já carregados continuam disponíveis.</p>
-              <button type="button" className="secundario" onClick={() => void carregar()}>
-                Tentar carregar novamente
+              <p>Não foi possível carregar a próxima página. Os lugares já carregados continuam disponíveis.</p>
+              <button type="button" className="secundario" onClick={() => void carregarMaisLugares()}>
+                Tentar novamente
               </button>
             </div>
           )}

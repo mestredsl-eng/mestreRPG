@@ -94,6 +94,8 @@ try {
 
   let liberarSegundaPagina;
   let avisarSegundaPagina;
+  let segundaPaginaSolicitadaFlag = false;
+  let lugarDaSegundaPagina = null;
   const segundaPaginaSolicitada = new Promise((resolve) => { avisarSegundaPagina = resolve; });
   const segundaPaginaBloqueada = new Promise((resolve) => { liberarSegundaPagina = resolve; });
   const cursorTeste = "cursor-teste-progressivo";
@@ -102,18 +104,24 @@ try {
     const url = new URL(route.request().url());
     const cursor = url.searchParams.get("cursor");
     if (cursor === cursorTeste) {
+      segundaPaginaSolicitadaFlag = true;
       avisarSegundaPagina();
       await segundaPaginaBloqueada;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ lugares: [], nextCursor: null }),
+        body: JSON.stringify({ lugares: [lugarDaSegundaPagina], nextCursor: null }),
       });
       return;
     }
     if (!cursor) {
       const resposta = await route.fetch();
       const dados = await resposta.json();
+      lugarDaSegundaPagina = {
+        ...dados.lugares[0],
+        id: "lugar-segunda-pagina-teste",
+        nome: "Lugar da segunda página",
+      };
       await route.fulfill({
         response: resposta,
         json: { ...dados, nextCursor: cursorTeste },
@@ -124,11 +132,18 @@ try {
   });
 
   await abrirCampanha(page);
+  await page.getByText("Lugar inicial para carga progressiva", { exact: true }).waitFor({ state: "visible" });
+  t("primeira página fica visível imediatamente", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
+  t("diretório NÃO solicita páginas seguintes automaticamente", !segundaPaginaSolicitadaFlag);
+  t("botão de carregar mais aparece só quando existe cursor", await page.getByRole("button", { name: "Carregar mais lugares" }).isVisible());
+  await page.getByRole("button", { name: "Carregar mais lugares" }).click();
   await segundaPaginaSolicitada;
-  t("primeira página fica visível sem esperar a segunda", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
-  t("tela informa que existem páginas sendo carregadas", await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).isVisible());
+  t("primeira página permanece visível durante a próxima consulta", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
+  t("botão sinaliza o carregamento sob demanda", await page.getByRole("button", { name: "Carregando mais lugares…" }).isVisible());
   liberarSegundaPagina();
-  await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).waitFor({ state: "detached", timeout: 5000 });
+  await page.getByText("Lugar da segunda página", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  t("segunda página é anexada após solicitação explícita", await page.getByText("Lugar da segunda página", { exact: true }).isVisible());
+  t("botão some quando o cursor termina", await page.getByRole("button", { name: "Carregar mais lugares" }).count() === 0);
   await page.unroute(rotaLugares);
 
   await cadastrar(page, { nome: "Casa da Avenida", tipo: casa.id, territorio: territoryId, x: 0.12, y: 0.24 });
