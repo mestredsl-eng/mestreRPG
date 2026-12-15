@@ -1,8 +1,8 @@
 // POL-1B: NPC testemunha uma ocorrência pública no local onde está
 // e pode relatar somente o que percebeu. Nenhum evento privado/global é
 // consultado; memória e denúncia compartilham a tx/savepoint do tick N-VIVO.
-import { and, asc, eq, inArray, lte } from "drizzle-orm";
-import { denuncias, incidents } from "../db/schema.js";
+import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
+import { denuncias, incidents, npcMemoria } from "../db/schema.js";
 import { celularPresenteNaTx } from "./emergencia.js";
 import { DenunciaErro, registrarDenunciaNaTx } from "./denuncias.js";
 import { registrarMemoriaNpc } from "./npc-memoria.js";
@@ -67,8 +67,30 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
     return { observou: false, denunciou: false, motivo: "sem_local" };
   }
 
-  // Busca limitada pelo índice (campaignId, placeId); não varre a
-  // campanha nem consulta audit_logs, fatos privados ou locais alheios.
+  // O gate de telefone é calculado antes da seleção para que o SQL
+  // diferencie fatos ainda não observados de relatos pendentes. Memórias
+  // já adquiridas sem canal não bloqueiam os próximos incidentes; quando
+  // o NPC ganhar telefone e puder agir, voltam à fila apenas as denúncias
+  // moderadas/graves ainda não enviadas.
+  const temCanalParaAgir = e.podeAgir && celularPresenteNaTx(tx, campaignId, npc.id);
+  const semMemoria = notExists(tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, npc.id),
+    eq(npcMemoria.fonteTipo, "security_incident"),
+    eq(npcMemoria.fonteId, incidents.id),
+  )));
+  const semDenuncia = notExists(tx.select({ id: denuncias.id }).from(denuncias).where(and(
+    eq(denuncias.campaignId, campaignId),
+    eq(denuncias.characterId, npc.id),
+    eq(denuncias.requestId, sql<string>`'npc-pol1b:' || ${npc.id} || ':' || ${incidents.id}`),
+  )));
+  const relatoPendente = temCanalParaAgir
+    ? and(inArray(incidents.gravidade, ["moderada", "grave"]), semDenuncia)
+    : sql`false`;
+
+  // Leitura limitada e progressiva: incidentes já conhecidos e já
+  // denunciados saem da janela ANTES do LIMIT 20. Assim, registros antigos
+  // não ocupam todas as páginas e o 21º+ incidente consegue avançar.
   const incidentes = tx.select({
     id: incidents.id,
     placeId: incidents.placeId,
@@ -80,28 +102,15 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
     eq(incidents.placeId, placeId),
     inArray(incidents.status, [...STATUS_INCIDENTE_ATIVOS]),
     lte(incidents.abertoMundoMs, mundoMs),
+    inArray(incidents.tipo, [...TIPOS_INCIDENTE]),
+    inArray(incidents.gravidade, ["leve", "moderada", "grave"]),
+    or(and(semMemoria, semDenuncia), relatoPendente),
   )).orderBy(asc(incidents.abertoMundoMs), asc(incidents.id))
     .limit(MAX_INCIDENTES_OBSERVAVEIS_POR_TICK).all();
 
-  const elegiveis = incidentes.filter((i) =>
-    (TIPOS_INCIDENTE as readonly string[]).includes(i.tipo)
-    && ["leve", "moderada", "grave"].includes(i.gravidade),
-  );
-  if (elegiveis.length === 0) {
-    return { observou: false, denunciou: false, motivo: "sem_ocorrencia" };
-  }
-
-  const requestIds = elegiveis.map((i) => requestIdNpc(npc.id, i.id));
-  const existentes = tx.select({ requestId: denuncias.requestId })
-    .from(denuncias).where(and(
-      eq(denuncias.campaignId, campaignId),
-      eq(denuncias.characterId, npc.id),
-      inArray(denuncias.requestId, requestIds),
-    )).all();
-  const jaEnviadas = new Set(existentes.map((r) => r.requestId).filter((x): x is string => !!x));
-  const incidente = elegiveis.find((i) => !jaEnviadas.has(requestIdNpc(npc.id, i.id)));
+  const incidente = incidentes[0];
   if (!incidente) {
-    return { observou: true, denunciou: false, motivo: "ja_denunciada" };
+    return { observou: false, denunciou: false, motivo: "sem_ocorrencia" };
   }
 
   registrarMemoriaNpc(tx, {
@@ -129,10 +138,7 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
   // O NPC pode testemunhar e guardar memória sem conseguir comunicar.
   // A única entrada diegética de comunicação automatizada nesta fatia
   // é o telefone físico canônico do Acervo (o mesmo gate do C-V2/911).
-  if (!celularPresenteNaTx(tx, campaignId, npc.id)) {
-    return { observou: true, denunciou: false, motivo: "sem_canal", incidenteId: incidente.id };
-  }
-  if (!e.podeAgir) {
+  if (!celularPresenteNaTx(tx, campaignId, npc.id) || !e.podeAgir) {
     return { observou: true, denunciou: false, motivo: "ocupado", incidenteId: incidente.id };
   }
   // Ocorrência leve fica registrada na memória, mas não aciona chamada
