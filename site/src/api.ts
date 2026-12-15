@@ -538,8 +538,17 @@ export const api = {
     requisicao<{ id: string; replay?: boolean; totalCents?: number; itens?: { offerId: string; name: string; qty: number; unitCents: number }[] }>(`/characters/${charId}/comercio/comprar`, { method: "POST", body: JSON.stringify(dados) }),
   comercioVender: (charId: string, dados: { shopId: string; inventoryEntryId: string; qty: number; accountId: string; expectedUnitCents?: number; requestId: string }) =>
     requisicao<{ id: string; replay?: boolean; totalCents?: number }>(`/characters/${charId}/comercio/vender`, { method: "POST", body: JSON.stringify(dados) }),
-  comercioPedidos: (charId: string) =>
-    requisicao<{ pedidos: PedidoComercio[] }>(`/characters/${charId}/comercio/pedidos`),
+  comercioPedidos: (charId: string, opcoes: { limite?: number; offset?: number; direcao?: "compra" | "venda_para_loja" } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 30),
+      offset: String(opcoes.offset ?? 0),
+    });
+    if (opcoes.direcao) params.set("direcao", opcoes.direcao);
+    return requisicao<{
+      pedidos: PedidoComercio[];
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/characters/${charId}/comercio/pedidos?${params.toString()}`);
+  },
 
   // Catálogo de itens (Etapa 6)
   listarCatalogo: (cid: string) =>
