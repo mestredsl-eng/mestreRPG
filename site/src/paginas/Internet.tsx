@@ -1524,6 +1524,8 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
         <label>Categoria do produto<input value={offerCategory} onChange={(e) => setOfferCategory(e.target.value)} maxLength={60} list="categorias-itens-loja" /></label>
         <datalist id="categorias-itens-loja">
           {CATEGORIAS_PRODUTO_PADRAO.map((c) => <option key={c} value={c} />)}
+          {Array.from(new Set(catalog.map((item) => item.category?.trim()).filter((c): c is string => !!c)))
+            .filter((c) => !CATEGORIAS_PRODUTO_PADRAO.includes(c)).map((c) => <option key={c} value={c} />)}
         </datalist>
         <label>Descrição<textarea value={offerDescription} onChange={(e) => setOfferDescription(e.target.value)} maxLength={2000} rows={2} /></label>
         <div className="linha">
