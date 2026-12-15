@@ -369,8 +369,8 @@ patrimonioRouter.get("/inventario", async (req, res) => {
 
   const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
   const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
-  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
-    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
     res.status(400).json({ erro: "paginacao_inventario_invalida", limiteMaximo: 50 });
