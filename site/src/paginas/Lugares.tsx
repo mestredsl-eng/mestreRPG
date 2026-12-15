@@ -1432,6 +1432,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             })}
           </div>
         )}
+        {cursorCaminhos && (
+          <button type="button" className="secundario" disabled={carregandoMaisCaminhos}
+            onClick={() => void carregarMaisCaminhos()}>
+            {carregandoMaisCaminhos ? "Carregando conexões…" : "Carregar mais conexões"}
+          </button>
+        )}
       </section>
       <section className="editor-marcadores" aria-label="Camadas e marcadores narrativos">
         <div className="linha-entre">
