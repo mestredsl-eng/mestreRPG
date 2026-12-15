@@ -507,6 +507,30 @@ try {
   const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
   t("histórico lista pedidos", pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2, JSON.stringify(pedidos.json?.pedidos?.length));
 
+  const pedidosPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=0`, { cookie: j1.cookie });
+  const pedidosPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=1`, { cookie: j1.cookie });
+  t("histórico de pedidos limita primeira página e informa continuação",
+    pedidosPagina1.status === 200 && pedidosPagina1.json?.pedidos?.length === 1
+      && pedidosPagina1.json?.paginacao?.limite === 1
+      && pedidosPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(pedidosPagina1.json?.paginacao));
+  t("segunda página do histórico não repete pedidos",
+    pedidosPagina2.status === 200 && pedidosPagina2.json?.pedidos?.length === 1
+      && pedidosPagina2.json?.pedidos[0]?.id !== pedidosPagina1.json?.pedidos[0]?.id,
+    JSON.stringify(pedidosPagina2.json?.paginacao));
+  const pedidosCompra = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?direcao=compra&limite=10&offset=0`, { cookie: j1.cookie });
+  t("filtro de direção do histórico é aplicado antes da paginação",
+    pedidosCompra.status === 200 && pedidosCompra.json?.pedidos?.every((pedido) =>
+      (pedido.direcao ?? pedido.direction) === "compra"),
+    JSON.stringify(pedidosCompra.json?.pedidos?.map((pedido) => pedido.direcao)));
+  const pedidosLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=51`, { cookie: j1.cookie });
+  t("histórico de pedidos rejeita limite acima de 50", pedidosLimiteInvalido.status === 400,
+    JSON.stringify(pedidosLimiteInvalido.json));
+
   // caixa privado: j2 sem vínculo não vê contas da loja
   const contasNegado = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/contas`, { cookie: j2.cookie });
   t("não-gestor não vê caixa → 403", contasNegado.status === 403, String(contasNegado.status));
