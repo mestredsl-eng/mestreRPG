@@ -9,6 +9,16 @@ Permitir que uma célula clandestina identifique possíveis alvos, planeje vigil
 ## Reuso obrigatório
 EXP-1, SOC-1, NPC simulation, percepção #543, memória, pistas #555, rotas NAV, veículos/propriedade, combate/vida e POL existente.
 
+## Auditoria de reuso — 2026-12-15
+
+- `travel_requests` representa deslocamento solicitado por personagem/jogador e decidido pelo Mestre; não é uma fila de vigilância ou movimento autônomo de célula. A rotina cotidiana NPC deve reutilizar o motor N-VIVO/NAV validado, não criar rota paralela.
+- `vehicles` e `vehicle_rentals` representam veículos e locações reais da campanha. Não equivalem a frota clandestina nem provam disponibilidade, motorista, equipamento ou autorização para uma operação.
+- `combat_encounters` oferece combate e resoluções canônicas, mas não define estado de contenção, custódia clandestina ou sequestro. `prison_records`/processos judiciais representam custódia legal e não podem ser reutilizados como prisão clandestina.
+- `map_markers` e `npc_memoria` podem sustentar pistas e conhecimento individual, mas não comprovam vigilância contínua, acesso ao alvo ou identidade sobrenatural sem fonte legítima.
+- Nenhum desses modelos autoriza inferir automaticamente que uma célula conhece a natureza de um personagem ou pode capturá-lo.
+
+**Gate de implementação:** antes de qualquer ação de captura, definir fonte/limiar de identificação, recursos consumidos, forma de abordagem, testes canônicos, contenção, fuga/interrupção, testemunhas e estado posterior. Sem regra aprovada, somente hipótese/vigilância baseada em evidência real; nenhuma captura automática ou alteração de status/prisão.
+
 ## Escopo
 1. Selecionar alvo por pistas/evidências que a célula realmente possui; espécie não conhecida não pode ser inferida por API ou onisciência.
 2. Registrar hipótese, fonte, confiança e incerteza, diferenciando suspeita de identificação confirmada.
