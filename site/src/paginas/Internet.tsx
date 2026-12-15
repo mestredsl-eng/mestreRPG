@@ -1261,7 +1261,14 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [paginacaoOfertas, setPaginacaoOfertas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoOfertas, setCarregandoOfertas] = useState(false);
   const [accounts, setAccounts] = useState<ContaLoja[]>([]);
-  const [catalog, setCatalog] = useState<ItemCatalogo[]>([]);
+  const [catalog, setCatalog] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description">[]>([]);
+  const [catalogoSelecionado, setCatalogoSelecionado] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description"> | null>(null);
+  const [catalogoAberto, setCatalogoAberto] = useState(false);
+  const [catalogoBusca, setCatalogoBusca] = useState("");
+  const [catalogoCarregando, setCatalogoCarregando] = useState(false);
+  const [catalogoErro, setCatalogoErro] = useState<string | null>(null);
+  const [catalogoPaginacao, setCatalogoPaginacao] = useState({ limite: 30, offset: 0, temMais: false });
+  const catalogoGeracao = useRef(0);
   const [members, setMembers] = useState<Membro[]>([]);
   const [membershipId, setMembershipId] = useState("");
   const [managerRole, setManagerRole] = useState<"gestor" | "proprietario">("gestor");
@@ -1290,6 +1297,38 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
     } finally { setCarregandoOfertas(false); }
   };
 
+  const carregarCatalogo = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? catalogoGeracao.current : ++catalogoGeracao.current;
+    setCatalogoCarregando(true);
+    setCatalogoErro(null);
+    try {
+      const resposta = await api.buscarItensCatalogo(campaignId, {
+        busca: catalogoBusca.trim() || undefined,
+        limite: 30,
+        offset,
+      });
+      if (geracao !== catalogoGeracao.current) return;
+      setCatalog((atuais) => {
+        if (!anexar) return resposta.itens;
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...resposta.itens.filter((item) => !ids.has(item.id))];
+      });
+      setCatalogoPaginacao(resposta.paginacao);
+    } catch (e) {
+      if (geracao === catalogoGeracao.current) {
+        setCatalogoErro(e instanceof Error ? e.message : "Não foi possível consultar o catálogo.");
+      }
+    } finally {
+      if (geracao === catalogoGeracao.current) setCatalogoCarregando(false);
+    }
+  }, [campaignId, catalogoBusca]);
+
+  useEffect(() => {
+    if (!catalogoAberto) return;
+    const temporizador = window.setTimeout(() => void carregarCatalogo(0, false), 200);
+    return () => window.clearTimeout(temporizador);
+  }, [catalogoAberto, catalogoBusca, carregarCatalogo]);
+
   const atualizar = async () => {
     try {
       const [{ loja: atual }, { contas }] = await Promise.all([
@@ -1312,7 +1351,6 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       api.listarContasLoja(campaignId, lojaInicial.id).then((r) => { if (ativo) setAccounts(r.contas); }),
       api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, { limite: 20, offset: 0, incluirInativas: true })
         .then((r) => { if (ativo) { setOfertas(r.ofertas); setPaginacaoOfertas(r.paginacao); } }),
-      api.listarCatalogo(campaignId).then((r) => { if (ativo) setCatalog(r.itens); }),
       souMestre ? api.listarMembros(campaignId).then((r) => { if (ativo) setMembers(r.membros); }) : Promise.resolve(),
     ]).catch((e) => { if (ativo) setError(e instanceof Error ? e.message : "Não foi possível carregar a gestão."); });
     return () => { ativo = false; };
@@ -1349,7 +1387,8 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
         priceCents: Math.round(valor * 100), currency: "BRL", stockQty: quantidade,
         itemTemplateId: offerTemplateId || undefined,
       });
-      setOfferName(""); setOfferCategory(""); setOfferDescription(""); setOfferPrice(""); setOfferStock(""); setOfferTemplateId("");
+      setOfferName(""); setOfferCategory(""); setOfferDescription(""); setOfferPrice(""); setOfferStock("");
+      setOfferTemplateId(""); setCatalogoSelecionado(null); setCatalogoBusca(""); setCatalogoAberto(false);
       await atualizar();
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível criar a oferta."); }
     finally { setBusy(false); }
@@ -1422,24 +1461,69 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       </div>
       <div className="cartao cartao-campanha">
         <h4>Catálogo e estoque</h4>
-        {catalog.length > 0 && (
-          <label>Vincular item do catálogo (opcional)
-            <select value={offerTemplateId} onChange={(e) => {
-              const id = e.target.value; setOfferTemplateId(id);
-              const item = catalog.find((x) => x.id === id);
-              if (item) { setOfferName(item.name); setOfferCategory(item.category ?? ""); setOfferDescription(item.description ?? ""); }
-            }}>
-              <option value="">Item livre — sem vínculo com catálogo</option>
-              {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
+        {!catalogoAberto ? (
+          <button type="button" className="secundario" onClick={() => setCatalogoAberto(true)} disabled={busy}>
+            Buscar item no catálogo (opcional)
+          </button>
+        ) : (
+          <div className="cartao">
+            <label>Buscar item existente
+              <input
+                aria-label="Buscar item no catálogo"
+                value={catalogoBusca}
+                onChange={(e) => setCatalogoBusca(e.target.value)}
+                maxLength={120}
+                placeholder="Nome ou categoria do item"
+              />
+            </label>
+            <label>Vincular item do catálogo (opcional)
+              <select value={offerTemplateId} onChange={(e) => {
+                const id = e.target.value;
+                setOfferTemplateId(id);
+                if (!id) { setCatalogoSelecionado(null); return; }
+                const item = catalog.find((x) => x.id === id)
+                  ?? (catalogoSelecionado?.id === id ? catalogoSelecionado : null);
+                if (item) {
+                  setCatalogoSelecionado(item);
+                  setOfferName(item.name);
+                  setOfferCategory(item.category ?? "");
+                  setOfferDescription(item.description ?? "");
+                }
+              }}>
+                <option value="">Item livre — sem vínculo com catálogo</option>
+                {catalogoSelecionado && !catalog.some((item) => item.id === catalogoSelecionado.id) && (
+                  <option value={catalogoSelecionado.id}>{catalogoSelecionado.name}</option>
+                )}
+                {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {catalogoCarregando && <p className="meta" role="status">Consultando catálogo…</p>}
+            {catalogoErro && (
+              <div role="alert" className="estado-feedback estado-erro">
+                <p>{catalogoErro}</p>
+                <button type="button" className="secundario" onClick={() => void carregarCatalogo()}>
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+            {!catalogoCarregando && catalogoBusca.trim() && catalog.length === 0 && !catalogoErro && (
+              <p className="meta">Nenhum item encontrado para essa busca.</p>
+            )}
+            {catalogoPaginacao.temMais && (
+              <button type="button" className="secundario" disabled={catalogoCarregando}
+                onClick={() => void carregarCatalogo(catalogoPaginacao.offset + catalogoPaginacao.limite, true)}>
+                {catalogoCarregando ? "Carregando…" : "Carregar mais itens"}
+              </button>
+            )}
+            <button type="button" className="secundario" onClick={() => setCatalogoAberto(false)}>
+              Fechar busca do catálogo
+            </button>
+          </div>
         )}
         <label>Nome da oferta<input value={offerName} onChange={(e) => setOfferName(e.target.value)} maxLength={160} /></label>
         <label>Categoria do produto<input value={offerCategory} onChange={(e) => setOfferCategory(e.target.value)} maxLength={60} list="categorias-itens-loja" /></label>
         <datalist id="categorias-itens-loja">
           {CATEGORIAS_PRODUTO_PADRAO.map((c) => <option key={c} value={c} />)}
-          {Array.from(new Set(catalog.map((item) => item.category?.trim()).filter((c): c is string => !!c)))
-            .filter((c) => !CATEGORIAS_PRODUTO_PADRAO.includes(c)).map((c) => <option key={c} value={c} />)}
         </datalist>
         <label>Descrição<textarea value={offerDescription} onChange={(e) => setOfferDescription(e.target.value)} maxLength={2000} rows={2} /></label>
         <div className="linha">
