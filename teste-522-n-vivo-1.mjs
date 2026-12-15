@@ -783,6 +783,52 @@ try {
       && detalheNpcMestre.json?.data?.taxa_necessidades_lobisomem === 1.5,
     JSON.stringify(detalheNpcMestre.json?.data));
 
+  sec("L — revalidar bloqueio NAV antes de vencer a aresta");
+  const destinoBloqueio = crypto.randomUUID();
+  const rotaBloqueio = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoBloqueio, cid, "Sanitário da rota bloqueada", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaBloqueio, cid, placeA, destinoBloqueio, "rua", "bidirecional", "livre", "publica", agora, agora);
+  // Elimina serviços alternativos deste cenário para a nova viagem ter
+  // somente o snapshot acima como caminho elegível.
+  exec("update world_places set arquivado=1 where id=?", localSanitarioId);
+  exec("update world_routes set arquivado=1 where id=?", rotaSanitario);
+  const npcRotaBloqueada = novoChar("NPC rota bloqueada antes do passo", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsRotaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsRota = typeof settingsRotaRaw === "string" ? JSON.parse(settingsRotaRaw) : (settingsRotaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRota, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsRota.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-rota-bloqueada-inicio");
+  const viagemAntesBloqueio = lerDados(npcRotaBloqueada).__viagem;
+  t("L-1 NPC inicia deslocamento NAV sem teleporte",
+    r.status === 200 && viagemAntesBloqueio?.status === "em_transito"
+      && viagemAntesBloqueio?.destinoPlaceId === destinoBloqueio
+      && q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAntesBloqueio }));
+  const relogioBloqueio = q1("select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid);
+  const mundoBloqueio = (relogioBloqueio?.acumulado_ms ?? 0)
+    + (relogioBloqueio?.vivo && relogioBloqueio?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - relogioBloqueio.segmento_inicio_ms) : 0);
+  exec("update characters set data=? where id=?", JSON.stringify({
+    ...lerDados(npcRotaBloqueada),
+    __viagem: { ...viagemAntesBloqueio, inicioMundoMs: mundoBloqueio + 2 * 60 * 60 * 1000 },
+  }), npcRotaBloqueada);
+  exec("update world_routes set arquivado=1 where id=?", rotaBloqueio);
+  r = await avanca("nv5-rota-bloqueada-sem-avanco");
+  const viagemDepoisBloqueio = lerDados(npcRotaBloqueada).__viagem;
+  t("L-2 bloqueio é cancelado no mesmo tick, antes de vencer a aresta",
+    r.status === 200 && viagemDepoisBloqueio?.status === "cancelada"
+      && viagemDepoisBloqueio?.motivo === "caminho_invalidado"
+      && q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p === placeA
+      && lerDados(npcRotaBloqueada).necessidades?.sanitario > 0,
+    JSON.stringify({ status: r.status, viagem: viagemDepoisBloqueio, local: q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p, necessidades: lerDados(npcRotaBloqueada).necessidades }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {

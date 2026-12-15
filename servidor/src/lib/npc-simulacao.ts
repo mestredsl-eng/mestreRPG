@@ -335,10 +335,13 @@ function aplicarViagemTrabalhoNaTx(
   )).limit(1).all();
   if (!destRow || destRow.arquivado) return cancelar("destino_arquivado");
   if (finalidade === "sanitario" && !lugarPermiteSanitarioNaTx(tx, destRow)) return cancelar("servico_indisponivel");
-  const decorridas = Math.max(0, Math.min(routeIds.length, Math.floor((mundoMs - inicio) / NPC_VIAGEM_MS_POR_ARESTA)));
-  if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
+  // Revalida a rota em TODO tick de mundo, inclusive enquanto a duração
+  // da aresta atual ainda não venceu. Bloqueio/arquivamento não pode ficar
+  // invisível até o próximo avanço físico do passo.
   const valido = caminhoAprovadoValidoNaTx(tx, campaignId, placeIds[0], destino, { placeIds, routeIds }, false);
   if (!valido) return cancelar("caminho_invalidado");
+  const decorridas = Math.max(0, Math.min(routeIds.length, Math.floor((mundoMs - inicio) / NPC_VIAGEM_MS_POR_ARESTA)));
+  if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
   const novoPasso = decorridas;
   const novoPlaceId = placeIds[novoPasso];
   const chegada = novoPasso === routeIds.length;
