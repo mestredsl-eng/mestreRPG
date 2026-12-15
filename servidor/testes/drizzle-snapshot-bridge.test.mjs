@@ -35,7 +35,7 @@ function snapshot(version, id, prevId, tabelas = ["users"]) {
     views: {},
     enums: {},
     _meta: { schemas: {}, tables: {}, columns: {} },
-    internal: { indexes: [] },
+    internal: { indexes: {} },
   };
 }
 
