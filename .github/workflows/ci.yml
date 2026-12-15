@@ -235,6 +235,8 @@ jobs:
         run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
       - name: Testes unitários da linhagem e condição de caixão Vampírico (#522 N-VAMP)
         run: npx tsx --test servidor/testes/vampiros.test.ts
+      - name: Homologação HTTP/SQLite do ciclo de vida Vampírico (#522 N-VAMP)
+        run: node teste-522-vampiros-http.mjs
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
