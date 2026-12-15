@@ -86,6 +86,17 @@ try {
   });
   t("fixture inicial criado", lugarInicial.status === 201, JSON.stringify(lugarInicial.json));
 
+  const imagensMapaVazias = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?limite=20`, { cookie: cookieMestre });
+  t("catálogo enxuto de imagens do mapa responde sem biblioteca integral",
+    imagensMapaVazias.status === 200 && Array.isArray(imagensMapaVazias.json?.arquivos)
+      && imagensMapaVazias.json?.nextCursor === null,
+    JSON.stringify(imagensMapaVazias.json));
+  const imagensMapaLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?limite=51`, { cookie: cookieMestre });
+  t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,
+    JSON.stringify(imagensMapaLimiteInvalido.json));
+
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   const errors = [];
@@ -172,7 +183,43 @@ try {
     cookie: cookieMestre, body: { titulo: "Pista anterior", expectedUpdatedAt: criado.json.updatedAt },
   });
   t("marcador alterado após exportação", alterado.status === 200);
+  const requisicoesEditor = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (url.pathname === `/campaigns/${campId}/arquivos`
+      || url.pathname === `/campaigns/${campId}/arquivos/mapas`
+      || url.pathname === `/campaigns/${campId}/characters`
+      || url.pathname === `/campaigns/${campId}/lugares`) {
+      requisicoesEditor.push({ path: url.pathname, query: url.searchParams.toString() });
+    }
+  });
   await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await page.getByLabel("Buscar imagem de mapa").waitFor({ state: "visible", timeout: 5000 });
+  await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
+  await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
+  await page.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname === `/campaigns/${campId}/lugares`
+      && url.searchParams.get("busca") === "Casa da Avenida";
+  }, { timeout: 5000 });
+  await page.getByLabel("Origem").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
+  t("Editor pesquisa endpoints por nome sem carregar toda a árvore",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`
+      && item.query.includes("busca=Casa+Avenida") && item.query.includes("limite=50")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor busca somente imagens aprovadas pelo endpoint dedicado",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos/mapas`
+      && item.query.includes("limite=50")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor não solicita a biblioteca de arquivos inteira",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos`),
+    JSON.stringify(requisicoesEditor));
+  t("Editor não varre todos os personagens ao abrir",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/characters`),
+    JSON.stringify(requisicoesEditor));
+  await page.locator(".editor-form-caminho").getByRole("button", { name: "Cancelar", exact: true }).click();
   const item = page.locator(".editor-marcador-item");
   await item.filter({ hasText: "Pista anterior" }).getByRole("button", { name: "Editar" }).click();
   const form = page.locator(".editor-marcador-form");
