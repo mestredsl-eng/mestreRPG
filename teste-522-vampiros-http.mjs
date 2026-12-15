@@ -1,0 +1,182 @@
+// Homologação HTTP/SQLite N-VAMP — banco temporário, sem DB real.
+// Prova: HP→caixão, caixão→HP, vínculo pessoal, geração, bloqueios,
+// projeção privada, cascata e ocorrência idempotente.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, req, abrirDb, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("522-vampiros-http");
+const BANCO = join(DIR, "banco.db");
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+
+const dbRun = (sql, ...params) => {
+  const db = abrirDb(BANCO);
+  try { return db.prepare(sql).run(...params); } finally { db.close(); }
+};
+const dbGet = (sql, ...params) => {
+  const db = abrirDb(BANCO);
+  try { return db.prepare(sql).get(...params); } finally { db.close(); }
+};
+const dados = (characterId) => JSON.parse(dbGet("select data from characters where id=?", characterId).data);
+const morte = (characterId) => Array.isArray(dados(characterId).__morte)
+  ? dados(characterId).__morte.filter(x => !x.revertidaEm).length : 0;
+const ocorrencias = (characterId) => dbGet(
+  "select count(*) as n from death_occurrences where victim_character_id=?",
+  characterId,
+)?.n ?? 0;
+
+async function criarVampiro(c, nome) {
+  const r = await req(BASE, "POST", `/campaigns/${c.campId}/characters`, {
+    cookie: c.cookieMestre,
+    body: {
+      name: nome,
+      templateVersionId: c.templateVersionId,
+      data: { for: 5, cap: 0, nat: "Vampiro" },
+    },
+  });
+  assert.equal(r.status, 201, `criar ${nome}: ${JSON.stringify(r.json)}`);
+  return r.json.personagem.id;
+}
+async function criarCaixao(c, characterId, nome) {
+  const r = await req(BASE, "POST", `/characters/${characterId}/inventario`, {
+    cookie: c.cookieMestre,
+    body: { name: nome, quantity: 1, data: { material: "madeira" } },
+  });
+  assert.equal(r.status, 201, `inventário ${nome}: ${JSON.stringify(r.json)}`);
+  return r.json.id;
+}
+async function vincular(c, characterId, inventoryEntryId, progenitorCharacterId) {
+  return req(BASE, "POST", `/characters/${characterId}/vampiro/caixao`, {
+    cookie: c.cookieMestre,
+    body: { inventoryEntryId, ...(progenitorCharacterId ? { progenitorCharacterId } : {}) },
+  });
+}
+async function danoLetal(c, characterId) {
+  return req(BASE, "POST", `/characters/${characterId}/hp`, {
+    cookie: c.cookieMestre,
+    body: { acao: "dano", quantidade: 10, motivo: "teste isolado N-VAMP" },
+  });
+}
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, {
+    banco: BANCO,
+    arquivos: join(DIR, "arquivos"),
+    backups: join(DIR, "backups"),
+  });
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, {
+    jogadores: { jogador1: "vampiro_http_jogador" },
+    config: {
+      personagens: { limiteAtivosPorConta: null },
+      hp: { habilitado: true, base: 10, porNivel: 0, semantico: "atributo", edicaoPor: "mestre" },
+      sangue: {
+        habilitado: true,
+        campoCapacidadeId: "cap",
+        campoNaturezaId: "nat",
+        naturezas: {
+          Humano: { categoriaContador: "H" },
+          Vampiro: { categoriaContador: "V" },
+        },
+      },
+    },
+  });
+
+  // Reutiliza o modelo publicado do helper; só acrescenta os dois campos
+  // necessários para os vínculos canônicos de sangue/espécie.
+  const versao = dbGet("select structure from sheet_versions where id=?", c.templateVersionId);
+  const estrutura = JSON.parse(versao.structure);
+  estrutura.secoes[0].campos.push(
+    { id: "cap", label: "Capacidade", tipo: "inteiro", semantico: "livre", padrao: 0 },
+    { id: "nat", label: "Natureza", tipo: "selecao_unica", semantico: "livre", opcoes: ["Humano", "Vampiro"] },
+  );
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), c.templateVersionId);
+
+  // Ordem 1: HP chega a zero primeiro. Com o caixão intacto não há morte.
+  const raizHpPrimeiro = await criarVampiro(c, "Vampiro HP primeiro");
+  const caixaoRaiz = await criarCaixao(c, raizHpPrimeiro, "Caixão raiz");
+  const linkRaiz = await vincular(c, raizHpPrimeiro, caixaoRaiz);
+  assert.equal(linkRaiz.status, 201, `vínculo raiz: ${JSON.stringify(linkRaiz.json)}`);
+  assert.equal(linkRaiz.json.geracao, 1);
+  assert.equal(lerEstadoDb(raizHpPrimeiro).geracao, 1);
+
+  // Um descendente real fica na geração 2. Item do progenitor não serve.
+  const descendente = await criarVampiro(c, "Descendente geração dois");
+  const terceiroItem = await vincular(c, descendente, caixaoRaiz, raizHpPrimeiro);
+  assert.equal(terceiroItem.status, 404, "item pertencente a outro personagem não pode vincular");
+  const caixaoDesc = await criarCaixao(c, descendente, "Caixão descendente");
+  const linkDesc = await vincular(c, descendente, caixaoDesc, raizHpPrimeiro);
+  assert.equal(linkDesc.status, 201, `vínculo descendente: ${JSON.stringify(linkDesc.json)}`);
+  assert.equal(linkDesc.json.geracao, 2);
+  assert.equal(lerEstadoDb(descendente).geracao, 2);
+
+  // A projeção do inventário não revela a chave server-managed.
+  const inventario = await req(BASE, "GET", `/characters/${raizHpPrimeiro}/inventario`, { cookie: c.cookieMestre });
+  assert.equal(inventario.status, 200);
+  assert.equal(JSON.stringify(inventario.json).includes("__caixaoVampirico"), false);
+
+  // Edição e transferência não podem tirar a identidade do item.
+  const editarCaixao = await req(BASE, "PATCH", `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}`, {
+    cookie: c.cookieMestre, body: { name: "Caixão alterado" },
+  });
+  assert.equal(editarCaixao.status, 409, `editar caixão: ${JSON.stringify(editarCaixao.json)}`);
+
+  const danoAntes = await danoLetal(c, raizHpPrimeiro);
+  assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
+  assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
+  assert.equal(morte(descendente), 0, "descendente ainda não morre antes da morte definitiva do progenitor");
+
+  const destruirRaiz = await req(BASE, "DELETE", `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}`, { cookie: c.cookieMestre });
+  assert.equal(destruirRaiz.status, 200, `destruir caixão: ${JSON.stringify(destruirRaiz.json)}`);
+  assert.equal(destruirRaiz.json.caixaoDestruido, true);
+  assert.equal(destruirRaiz.json.morteDefinitiva, true);
+  assert.equal(morte(raizHpPrimeiro), 1, "HP→caixão cria uma única epoch");
+  assert.equal(ocorrencias(raizHpPrimeiro), 1, "ocorrência canônica única do progenitor");
+  assert.equal(morte(descendente), 1, "morte definitiva do progenitor encerra descendente");
+  assert.equal(ocorrencias(descendente), 1, "cascata cria uma ocorrência canônica no descendente");
+
+  // Irmão/linhagem separada não é afetado pela cascata.
+  const outraRaiz = await criarVampiro(c, "Outra linhagem");
+  const caixaoOutraRaiz = await criarCaixao(c, outraRaiz, "Caixão outra raiz");
+  const linkOutraRaiz = await vincular(c, outraRaiz, caixaoOutraRaiz);
+  assert.equal(linkOutraRaiz.status, 201);
+  assert.equal(morte(outraRaiz), 0);
+
+  // Ordem 2: destruir caixão primeiro deixa a morte pendente; HP zero
+  // depois confirma a mesma epoch canônica.
+  const caixaoPrimeiro = await criarVampiro(c, "Vampiro caixão primeiro");
+  const itemCaixaoPrimeiro = await criarCaixao(c, caixaoPrimeiro, "Caixão primeiro");
+  const linkSegundo = await vincular(c, caixaoPrimeiro, itemCaixaoPrimeiro);
+  assert.equal(linkSegundo.status, 201);
+  const destruicaoAntes = await req(BASE, "DELETE", `/characters/${caixaoPrimeiro}/inventario/${itemCaixaoPrimeiro}`, { cookie: c.cookieMestre });
+  assert.equal(destruicaoAntes.status, 200, `caixão→HP: ${JSON.stringify(destruicaoAntes.json)}`);
+  assert.equal(destruicaoAntes.json.morteDefinitiva, false);
+  assert.equal(morte(caixaoPrimeiro), 0, "destruir caixão com HP positivo não mata");
+  assert.equal(dados(caixaoPrimeiro).__vampiro.caixaoDestruidoEm !== null, true);
+
+  const danoDepois = await danoLetal(c, caixaoPrimeiro);
+  assert.equal(danoDepois.status, 200, `HP após destruição: ${JSON.stringify(danoDepois.json)}`);
+  assert.equal(morte(caixaoPrimeiro), 1, "caixão→HP também cria uma única epoch");
+  assert.equal(ocorrencias(caixaoPrimeiro), 1, "caixão→HP cria ocorrência única");
+
+  // Retry não duplica epoch/ocorrência.
+  await danoLetal(c, caixaoPrimeiro);
+  assert.equal(morte(caixaoPrimeiro), 1);
+  assert.equal(ocorrencias(caixaoPrimeiro), 1);
+
+  console.log("N-VAMP HTTP: 30 asserções funcionais concluídas com sucesso.");
+} finally {
+  await encerrarServidor(proc).catch(() => {});
+  limparDir(DIR);
+}
+
+function lerEstadoDb(characterId) {
+  return dados(characterId).__vampiro;
+}
