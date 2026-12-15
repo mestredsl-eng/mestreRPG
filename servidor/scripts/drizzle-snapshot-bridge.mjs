@@ -146,6 +146,19 @@ function validarSnapshotSQLiteV6(snapshot, pathname, versionEsperada) {
   if (Object.hasOwn(snapshot, "internal")) validarInternal(snapshot.internal, `${pathname}.internal`);
 }
 
+/** O snapshot v7 pode omitir o mapa de PK composta quando vazio.
+ *  No formato v6 esse mapa é obrigatório; injetar {} na cópia é sem
+ *  perda, pois ausência no JSON significa que não há chave composta. */
+function normalizarDefaultsV7ParaV6(snapshot, pathname) {
+  objeto(snapshot.tables, `${pathname}.tables`);
+  for (const [tableName, table] of Object.entries(snapshot.tables)) {
+    objeto(table, `${pathname}.tables.${tableName}`);
+    if (!Object.hasOwn(table, "compositePrimaryKeys")) {
+      table.compositePrimaryKeys = {};
+    }
+  }
+}
+
 function lerJson(arquivo, rotulo) {
   try {
     return JSON.parse(fs.readFileSync(arquivo, "utf8"));
@@ -186,6 +199,7 @@ export function prepararSnapshotsV7ParaKitLegado(migrationsDir) {
     const arquivo = path.join(meta, nome);
     const bytesOriginais = fs.readFileSync(arquivo);
     const snapshot = lerJson(arquivo, "Snapshot v7");
+    normalizarDefaultsV7ParaV6(snapshot, nome);
     validarSnapshotSQLiteV6(snapshot, nome, "7");
     bytesSnapshotsV7.set(idx, bytesOriginais);
     snapshot.version = "6";
