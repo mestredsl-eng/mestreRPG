@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { substituirArquivoAtomico } from "./arquivo-atomico.mjs";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
@@ -141,7 +142,8 @@ export default defineConfig({
     criadosNaOrigem.push(destino);
   }
   const journalStage = path.join(stageDir, "meta", "_journal.json");
-  fs.copyFileSync(journalStage, path.join(migrationsDir, "meta", "_journal.json"));
+  const journalDestino = path.join(migrationsDir, "meta", "_journal.json");
+  substituirArquivoAtomico(journalDestino, fs.readFileSync(journalStage));
   const final = validarPastaMigracoes(migrationsDir);
   if (!final.ok) throw new Error(`Cadeia publicada inválida: ${final.erros.join("; ")}`);
 
@@ -153,7 +155,13 @@ export default defineConfig({
 } catch (erro) {
   for (const arquivo of criadosNaOrigem) fs.rmSync(arquivo, { force: true });
   const journalOriginal = antesBytes.get("meta/_journal.json");
-  if (journalOriginal) fs.writeFileSync(path.join(migrationsDir, "meta", "_journal.json"), journalOriginal);
+  if (journalOriginal) {
+    try {
+      substituirArquivoAtomico(path.join(migrationsDir, "meta", "_journal.json"), journalOriginal);
+    } catch (erroRestauracao) {
+      console.error("Falha ao restaurar o journal anterior após erro:", erroRestauracao?.message ?? erroRestauracao);
+    }
+  }
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
