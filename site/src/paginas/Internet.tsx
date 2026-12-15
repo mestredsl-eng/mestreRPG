@@ -232,7 +232,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
 
   const carregarContasCheckout = useCallback(async () => {
     if (contasCarregadas) return contas;
-    const fin = await api.obterFinanceiro(characterId);
+    const fin = await api.obterContasFinanceiro(characterId);
     setContas(fin.contas);
     setContasCarregadas(true);
     return fin.contas;
@@ -242,7 +242,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     const geracao = ++inventarioGeracao.current;
     setCarregandoMaisItens(false);
     const [fin, inv, eq] = await Promise.all([
-      api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
+      api.obterContasFinanceiro(characterId).catch(() => null),
       api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }).catch(() => null),
       api.listarEquipamentos(characterId).catch(() => null),
     ]);
