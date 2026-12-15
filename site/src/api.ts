@@ -529,6 +529,17 @@ export const api = {
   // Catálogo de itens (Etapa 6)
   listarCatalogo: (cid: string) =>
     requisicao<{ itens: ItemCatalogo[]; categorias: string[]; acervo?: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario`),
+  buscarItensCatalogo: (cid: string, opcoes: { busca?: string; limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 30),
+      offset: String(opcoes.offset ?? 0),
+    });
+    if (opcoes.busca) params.set("busca", opcoes.busca);
+    return requisicao<{
+      itens: Pick<ItemCatalogo, "id" | "name" | "category" | "description">[];
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/inventario/buscar?${params.toString()}`);
+  },
   criarItemCatalogo: (cid: string, dados: ItemCatalogoInput) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/inventario`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarItemCatalogo: (cid: string, templateId: string, dados: Partial<ItemCatalogoInput>) =>
