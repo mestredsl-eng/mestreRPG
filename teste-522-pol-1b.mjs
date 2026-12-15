@@ -297,7 +297,7 @@ try {
 
   const quintoTick = await avanca("pol1b-tick-5");
   t("quinto tick executou simulação", quintoTick.status === 200 && !!quintoTick.json?.npcSim,
-    JSON.stringify(quartoTick.json).slice(0,180));
+    JSON.stringify(quintoTick.json).slice(0,180));
   const denuncia21 = q1(
     "select id,request_id,anonima,status from denuncias where campaign_id=? and character_id=? and request_id=?",
     cid, npcFila, `npc-pol1b:${npcFila}:${incidente21}`,
