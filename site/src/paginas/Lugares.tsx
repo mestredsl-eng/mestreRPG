@@ -821,7 +821,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         geometria: geometriaFinal,
       };
       if (caminhoEditandoId) {
-        await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+        const { caminho } = await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+        setCaminhos((anteriores) => anteriores.map((item) => item.id === caminho.id ? caminho : item));
       } else {
         const assinatura = JSON.stringify(payload);
         const pendente = caminhoRequestPendente.current;
@@ -830,10 +831,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
           : globalThis.crypto.randomUUID();
         caminhoRequestPendente.current = { assinatura, requestId };
         payload.requestId = requestId;
-        await api.caminhoCriar(campaignId, payload);
+        const { caminho } = await api.caminhoCriar(campaignId, payload);
+        setCaminhos((anteriores) => anteriores.some((item) => item.id === caminho.id)
+          ? anteriores.map((item) => item.id === caminho.id ? caminho : item)
+          : [...anteriores, caminho]);
       }
-      const atualizados = await api.caminhos(campaignId);
-      setCaminhos(atualizados.caminhos);
       setCaminhoFormAberto(false);
       setCaminhoEditandoId(null);
       caminhoRequestPendente.current = null;
