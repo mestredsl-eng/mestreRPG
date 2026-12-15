@@ -273,6 +273,7 @@ jobs:
             teste-vida-conversao.mjs
             teste-npc-visibilidade.mjs
             teste-mesa-seguranca.mjs
+            teste-522-personagens-paginacao.mjs
             teste-mesa-virtual.mjs
             teste-autorizacao-negativa.mjs
             teste-autorizacao-eventos-passivos.mjs
