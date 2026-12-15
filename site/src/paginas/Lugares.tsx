@@ -595,12 +595,33 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (!editorAberto || !souMestre) return;
     let ativo = true;
     lugaresEndpointsAlterados.current.clear();
+    setArquivosMapa([]);
     setEstadoArquivosMapa("carregando");
-    void api.listarArquivos(campaignId).then(({ arquivos }) => {
-      if (!ativo) return;
-      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
-      setEstadoArquivosMapa("pronto");
-    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+    void (async () => {
+      let cursor: string | undefined;
+      const cursoresVisitados = new Set<string>();
+      do {
+        const pagina = await api.listarArquivos(campaignId, {
+          status: "aprovado", limite: 200, ...(cursor ? { cursor } : {}),
+        });
+        if (!ativo) return;
+        const imagens = pagina.arquivos.filter((arquivo) =>
+          arquivo.status === "aprovado" && arquivo.mimeType?.startsWith("image/"));
+        if (imagens.length) {
+          setArquivosMapa((atuais) => {
+            const ids = new Set(atuais.map((arquivo) => arquivo.id));
+            return [...atuais, ...imagens.filter((arquivo) => !ids.has(arquivo.id))];
+          });
+        }
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && (proximo === cursor || cursoresVisitados.has(proximo))) {
+          throw new Error("Paginação de imagens do mapa repetiu um cursor.");
+        }
+        if (proximo) cursoresVisitados.add(proximo);
+        cursor = proximo;
+      } while (cursor);
+      if (ativo) setEstadoArquivosMapa("pronto");
+    })().catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
