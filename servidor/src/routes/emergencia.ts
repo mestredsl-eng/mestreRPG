@@ -31,6 +31,7 @@ const erro = (res: Response, status: number, mensagem: string) => res.status(sta
 const isMestre = (req: Request) => req.membership?.role === "mestre";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type DbLike = Tx | typeof db;
 type CallRow = typeof emergencyCalls.$inferSelect;
 
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
