@@ -266,6 +266,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
               </li>
             ))}
           </ul>
+          {cursorPendentes && (
+            <div className="linha-entre" aria-live="polite">
+              <span className="dica">Mostrando {pendentes.length} envios pendentes.</span>
+              <button type="button" className="secundario" disabled={carregandoMaisPendentes}
+                onClick={() => void carregarMaisPendentes()}>
+                {carregandoMaisPendentes ? "Carregando pendentes…" : "Carregar mais pendentes"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -341,6 +350,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
             ))}
             {!filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
           </ul>
+          {cursorArquivos && (
+            <div className="linha-entre" aria-live="polite">
+              <span className="dica">Mostrando {arquivos.length} arquivos carregados.</span>
+              <button type="button" className="secundario" disabled={carregandoMaisArquivos}
+                onClick={() => void carregarMaisArquivos()}>
+                {carregandoMaisArquivos ? "Carregando arquivos…" : "Carregar mais arquivos"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
