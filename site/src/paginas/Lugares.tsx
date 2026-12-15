@@ -135,6 +135,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [cursorImagensMapa, setCursorImagensMapa] = useState<string | null>(null);
   const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
   const geracaoImagensMapa = useRef(0);
+  const imagensMapaConsultadas = useRef(new Set<string>());
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -445,9 +446,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     const ids = [...new Set([
       ...(lugares ?? []).map((lugar) => lugar.mapaFileId),
       ...caminhos.map((caminho) => caminho.mapaFileId),
-    ].filter((id): id is string => !!id))].filter((id) => !arquivosMapa.some((arquivo) => arquivo.id === id));
+    ].filter((id): id is string => !!id))].filter((id) =>
+      !arquivosMapa.some((arquivo) => arquivo.id === id) && !imagensMapaConsultadas.current.has(id));
     for (let inicio = 0; inicio < ids.length; inicio += 100) {
       const lote = ids.slice(inicio, inicio + 100);
+      lote.forEach((id) => imagensMapaConsultadas.current.add(id));
       void api.listarImagensMapa(campaignId, { ids: lote }).then(({ arquivos }) => {
         setArquivosMapa((anteriores) => {
           const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
@@ -720,8 +723,22 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setEditorStatus({ tipo: null, mensagem: "" });
   };
 
-  const editarCaminho = (caminho: CaminhoCampanha) => {
+  const editarCaminho = async (caminho: CaminhoCampanha) => {
     caminhoRequestPendente.current = null;
+    const idsFaltantes = [caminho.origemPlaceId, caminho.destinoPlaceId]
+      .filter((id) => id && !lugaresEndpoints.some((lugar) => lugar.id === id));
+    if (idsFaltantes.length) {
+      const detalhes = await Promise.all(idsFaltantes.map(async (id) => {
+        try { return (await api.lugarDetalhe(campaignId, id)).lugar; }
+        catch { return null; }
+      }));
+      const recebidos = detalhes.filter((lugar): lugar is LugarCampanha => !!lugar);
+      if (recebidos.length) setLugaresEndpoints((anteriores) => {
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of recebidos) porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+        return [...porId.values()];
+      });
+    }
     setMapaEscolhido(caminho.mapaFileId ?? null);
     setCaminhoEditandoId(caminho.id);
     setCaminhoOrigemId(caminho.origemPlaceId);
@@ -830,6 +847,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     let ativo = true;
     setEstadoArquivosMapa("carregando");
     setArquivosMapa([]);
+    imagensMapaConsultadas.current.clear();
     setCaminhos([]);
     setCursorImagensMapa(null);
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
