@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -50,8 +49,9 @@ if (!inicial.ok) {
   process.exit(1);
 }
 
-const temporario = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-db-generate-verify-"));
+const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-verify-"));
 const outDir = path.join(temporario, "migrations");
+const outRelativo = `./${path.relative(serverDir, outDir).split(path.sep).join("/")}`;
 const configPath = path.join(serverDir, `.drizzle-verify-${process.pid}.config.ts`);
 try {
   fs.cpSync(migrationsDir, outDir, { recursive: true });
@@ -60,7 +60,7 @@ try {
 export default defineConfig({
   dialect: "sqlite",
   schema: "./src/db/schema.ts",
-  out: ${JSON.stringify(outDir)},
+  out: ${JSON.stringify(outRelativo)},
   dbCredentials: { url: ":memory:" },
 });
 `;
@@ -69,12 +69,18 @@ export default defineConfig({
   const bin = localizarDrizzleBin();
   const resultado = spawnSync(process.execPath, [bin, "generate", `--config=${configPath}`], {
     cwd: serverDir,
-    stdio: "inherit",
+    encoding: "utf8",
     env: process.env,
     timeout: 60_000,
   });
+  if (resultado.stdout) process.stdout.write(resultado.stdout);
+  if (resultado.stderr) process.stderr.write(resultado.stderr);
   if (resultado.error) throw resultado.error;
+  const saida = `${resultado.stdout ?? ""}\\n${resultado.stderr ?? ""}`;
   if (resultado.status !== 0) throw new Error(`drizzle-kit generate em cópia temporária terminou com código ${resultado.status ?? "desconhecido"}.`);
+  if (/(?:^|\\n)(?:Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:)/m.test(saida)) {
+    throw new Error("drizzle-kit generate reportou erro mesmo sem código de saída diferente de zero.");
+  }
 
   const depois = validarPastaMigracoes(outDir);
   if (!depois.ok) throw new Error(`A geração temporária deixou uma cadeia inválida: ${depois.erros.join("; ")}`);
