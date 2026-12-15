@@ -95,6 +95,7 @@ try {
     cookie: J.cookie,
     body: {
       tipo: "assalto",
+      character_id: reporterId,
       place_id: localCena,
       gravidade: "moderada",
       descricao: "Relato de teste — não deve ser copiado para a denúncia NPC",
