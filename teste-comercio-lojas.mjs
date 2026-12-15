@@ -1737,6 +1737,59 @@ try {
   const elegPos = await req(BASE, "GET", `/characters/${charOk}/comercio/elegibilidade`, { cookie: donoAtual });
   t("356: controle — jogador restaurado elegibilidade → 200", elegPos.status === 200, String(elegPos.status));
 
+  sec("inventário sob demanda — paginação da aba vender");
+  let totalItensInventario = 0;
+  let pesoInventarioDb = 0;
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      inserir.run(
+        crypto.randomUUID(), charOk, `zz-paginacao-inventario-${String(i).padStart(3, "0")}`,
+        2, "Fixture de paginação", "Teste", null, "bom", 0.5, "{}", agora, agora,
+      );
+    }
+    totalItensInventario = db.prepare(
+      "select count(*) c from inventory_entries where character_id=?",
+    ).get(charOk).c;
+    pesoInventarioDb = db.prepare(
+      "select coalesce(sum(coalesce(weight,0)*quantity),0) total from inventory_entries where character_id=?",
+    ).get(charOk).total;
+    db.close();
+  }
+  const inventarioPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=0`, { cookie: donoAtual });
+  const inventarioPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=20`, { cookie: donoAtual });
+  const idsInventario1 = new Set((inventarioPagina1.json?.itens ?? []).map((item) => item.id));
+  const idsInventario2 = new Set((inventarioPagina2.json?.itens ?? []).map((item) => item.id));
+  t("inventário paginado devolve 20 itens e sinaliza continuação",
+    inventarioPagina1.status === 200 && inventarioPagina1.json?.itens?.length === 20
+      && inventarioPagina1.json?.paginacao?.limite === 20
+      && inventarioPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(inventarioPagina1.json?.paginacao));
+  t("segunda página do inventário não repete registros",
+    inventarioPagina2.status === 200 && inventarioPagina2.json?.itens?.length === 20
+      && [...idsInventario1].every((id) => !idsInventario2.has(id)),
+    JSON.stringify(inventarioPagina2.json?.paginacao));
+  t("inventário paginado calcula peso total no banco sem truncar o agregado",
+    inventarioPagina1.status === 200
+      && (inventarioPagina1.json?.pesoTotal === null
+        || Math.abs(inventarioPagina1.json.pesoTotal - pesoInventarioDb) < 0.000001),
+    `API=${inventarioPagina1.json?.pesoTotal} DB=${pesoInventarioDb}`);
+  const inventarioLegado = await req(BASE, "GET", `/characters/${charOk}/inventario`, { cookie: donoAtual });
+  t("GET legado de inventário continua integral",
+    inventarioLegado.status === 200 && inventarioLegado.json?.itens?.length === totalItensInventario
+      && inventarioLegado.json?.paginacao === undefined,
+    `itens=${inventarioLegado.json?.itens?.length} total=${totalItensInventario}`);
+  const inventarioLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=51`, { cookie: donoAtual });
+  t("inventário rejeita limite acima de 50", inventarioLimiteInvalido.status === 400,
+    JSON.stringify(inventarioLimiteInvalido.json));
+
   sec("resumo");
   console.log(`\n${pass} passaram, ${fail} falharam`);
   if (fail) process.exitCode = 1;
