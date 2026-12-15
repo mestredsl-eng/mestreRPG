@@ -22,17 +22,6 @@ trabalhoRouter.use(requirePapel("mestre", "jogador"));
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, corpo: unknown) => res.status(status).json(corpo);
 
-type CandidaturaRow = typeof jobApplications.$inferSelect;
-
-/** Personagens do ator nesta campanha (self-scope R1 — membership AO
- *  VIVO do personagem, adjudicação TG 7296635518). */
-function personagensDoAtor(cid: string, membershipId: string) {
-  return db.select({ id: characters.id, nome: characters.name })
-    .from(characters)
-    .where(and(eq(characters.campaignId, cid), eq(characters.membershipId, membershipId)))
-    .all();
-}
-
 function inteiroQuery(raw: unknown, padrao: number, maximo: number): number | null {
   if (raw === undefined) return padrao;
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
@@ -52,9 +41,6 @@ trabalhoRouter.get("/vagas", (req, res) => {
     erro(res, 400, { erro: "paginacao_invalida", limiteMaximo: 100 });
     return;
   }
-  const meusPersonagens = personagensDoAtor(cid, membership.id);
-  const meusIds = new Set(meusPersonagens.map((p) => p.id));
-  const nomePorId = new Map(meusPersonagens.map((p) => [p.id, p.nome]));
   const filtros = [
     eq(jobOpenings.campaignId, cid),
     eq(jobOpenings.status, "aberta"),
@@ -97,14 +83,26 @@ trabalhoRouter.get("/vagas", (req, res) => {
     .limit(limite).offset(offset)
     .all();
 
-  const candidaturas = vagas.length === 0 ? [] : db.select().from(jobApplications)
+  // Escopo do jogador é aplicado no SQL: não materializa candidaturas
+  // de terceiros para depois descartá-las em memória.
+  const candidaturas = vagas.length === 0 ? [] : db.select({
+    id: jobApplications.id,
+    openingId: jobApplications.openingId,
+    characterId: jobApplications.characterId,
+    characterNome: characters.name,
+    status: jobApplications.status,
+    createdAt: jobApplications.createdAt,
+  }).from(jobApplications)
+    .innerJoin(characters, eq(characters.id, jobApplications.characterId))
     .where(and(
       eq(jobApplications.campaignId, cid),
+      eq(characters.campaignId, cid),
+      eq(characters.membershipId, membership.id),
       inArray(jobApplications.openingId, vagas.map((v) => v.id)),
     ))
-    .all().filter((c) => meusIds.has(c.characterId));
+    .all();
 
-  const porVaga = new Map<string, CandidaturaRow[]>();
+  const porVaga = new Map<string, (typeof candidaturas)[number][]>();
   for (const c of candidaturas) {
     const lista = porVaga.get(c.openingId) ?? [];
     lista.push(c);
@@ -117,7 +115,7 @@ trabalhoRouter.get("/vagas", (req, res) => {
       minhasCandidaturas: (porVaga.get(v.id) ?? []).map((c) => ({
         id: c.id,
         characterId: c.characterId,
-        characterNome: nomePorId.get(c.characterId) ?? null,
+        characterNome: c.characterNome,
         status: c.status,
         createdAt: c.createdAt,
       })),
@@ -160,10 +158,6 @@ trabalhoRouter.get("/candidaturas", (req, res) => {
   const membership = req.membership!;
   if (membership.role !== "jogador") { erro(res, 403, { erro: "Sem permissão" }); return; }
   const cid = campanhaId(req);
-  const meus = personagensDoAtor(cid, membership.id);
-  const meusIds = meus.map((p) => p.id);
-  if (meusIds.length === 0) { res.json({ candidaturas: [] }); return; }
-
   const rows = db.select({
     id: jobApplications.id,
     status: jobApplications.status,
@@ -176,11 +170,13 @@ trabalhoRouter.get("/candidaturas", (req, res) => {
     cargo: jobOpenings.cargo,
     statusDaVaga: jobOpenings.status,
   }).from(jobApplications)
+    .innerJoin(characters, eq(characters.id, jobApplications.characterId))
     .innerJoin(jobOpenings, eq(jobOpenings.id, jobApplications.openingId))
     .innerJoin(companies, eq(companies.id, jobOpenings.companyId))
     .where(and(
       eq(jobApplications.campaignId, cid),
-      inArray(jobApplications.characterId, meusIds),
+      eq(characters.campaignId, cid),
+      eq(characters.membershipId, membership.id),
     ))
     .orderBy(desc(jobApplications.createdAt))
     .all();
@@ -193,9 +189,7 @@ trabalhoRouter.get("/candidaturas", (req, res) => {
  *  companyId necessário para contexto. */
 trabalhoRouter.get("/folha", (req, res) => {
   const cid = campanhaId(req);
-  const meus = personagensDoAtor(cid, req.membership!.id);
-  const meusIds = meus.map((p) => p.id);
-  if (meusIds.length === 0) { res.json({ obrigacoes: [] }); return; }
+  const membership = req.membership!;
   const rows = db.select({
     id: payrollObligations.id,
     companyId: payrollObligations.companyId,
@@ -208,9 +202,11 @@ trabalhoRouter.get("/folha", (req, res) => {
     paidAtMundoMs: payrollObligations.paidAtMundoMs,
     createdAt: payrollObligations.createdAt,
   }).from(payrollObligations)
+    .innerJoin(characters, eq(characters.id, payrollObligations.characterId))
     .where(and(
       eq(payrollObligations.campaignId, cid),
-      inArray(payrollObligations.characterId, meusIds),
+      eq(characters.campaignId, cid),
+      eq(characters.membershipId, membership.id),
     ))
     .orderBy(desc(payrollObligations.periodIndex))
     .all();
