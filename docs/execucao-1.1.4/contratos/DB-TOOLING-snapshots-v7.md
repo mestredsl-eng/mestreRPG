@@ -6,39 +6,51 @@ Refs #522, #286, #555, #562
 ## Diagnóstico confirmado
 
 - Runtime: `drizzle-orm 0.45.4`.
-- Gerador: `drizzle-kit 0.31.11` (agora fixado sem faixa semver).
+- Gerador: `drizzle-kit 0.31.11`.
 - Dialeto: SQLite.
 - A cadeia histórica contém snapshots v6 e v7; a migração `0098` inicia o formato v7.
 - O journal usa formato v7. Os índices históricos 52 e 53 não existem na árvore atual; lacunas numéricas são permitidas, mas a ordem e a cadeia `prevId` precisam permanecer íntegras.
-- SQLite mantém snapshots v7 no Drizzle Kit 0.31.x. Não executar `drizzle-kit up` nem migrar toda a cadeia para o formato experimental 1.0 RC sem necessidade comprovada.
+- O Drizzle Kit 0.31.11 reporta v7 como versão de snapshot não suportada, mas pode retornar código zero. Não executar `drizzle-kit up` nem migrar toda a cadeia para o formato experimental 1.0 RC sem necessidade comprovada.
 
-O risco operacional que motivou a proteção é a divergência entre os arquivos SQL/snapshots existentes e o journal. A série 0.31 pode derivar o próximo `idx` do journal; se o journal estiver atrasado em relação a um SQL já presente, a geração pode colidir com o prefixo existente. O wrapper agora bloqueia esse estado antes de chamar o gerador.
+## Estratégia aplicada
+
+O kit 0.31.x permanece fixado. A compatibilidade é feita exclusivamente em cópias descartáveis:
+
+1. Verificar que o payload estrutural dos snapshots v7 é compatível com o formato SQLite v6 compreendido pelo kit. A verificação compara todos os descriptors e falha fechada diante de propriedades de formato desconhecidas.
+2. Rebaixar temporariamente apenas o campo `version` do journal/snapshots v7 para v6 na cópia usada pelo CLI.
+3. Executar `check` ou `generate`, capturando stdout/stderr e tratando texto de erro como falha mesmo quando o CLI devolve código zero.
+4. Restaurar byte a byte os snapshots v7 históricos e o journal original quando não há migration nova.
+5. Quando o CLI gera uma migration nova, manter os artefatos históricos intactos e promover apenas a nova entrada/snapshot de volta a v7; validar novamente SQL, journal, snapshot, IDs e cadeia `prevId`.
+
+A pasta original só recebe novos artefatos depois da geração em staging e da validação completa. Os verificadores não conectam ao banco configurado.
 
 ## Implementação nesta PR
 
 1. `servidor/scripts/validar-migrations.mjs`: valida journal SQLite v7, `idx` crescente e único, `tag` única/alinhada ao prefixo, correspondência 1:1 entre SQL/journal/snapshot, formatos de snapshot v6/v7, IDs únicos e cadeia `prevId`. Não exige índices numéricos contíguos: a sequência histórica possui lacunas legítimas.
-2. `servidor/scripts/db-generate.mjs`: substitui a chamada direta ao `drizzle-kit generate`. Faz pré-validação e `drizzle-kit check`; após gerar, confirma que nenhuma migration/SQL/snapshot antiga foi alterada ou removida e que no máximo uma nova entrada foi anexada. Se a geração falhar ou violar as pós-condições, restaura a pasta de migrations ao estado imediatamente anterior.
-3. `servidor/scripts/validar-geracao-migrations.mjs`: copia a pasta para um diretório temporário, executa o gerador com o schema real e configuração temporária e exige que nenhum artefato seja criado/alterado (prova de ausência de drift). Não conecta ao banco configurado.
-4. `servidor/testes/migrations-integrity.test.mjs`: regressões para cadeia v6→v7, lacuna histórica, idx/tag duplicados, SQL órfão, snapshot ausente, `prevId` quebrado, JSON inválido e versão desconhecida.
-5. `servidor/package.json` e lockfile: fixam `drizzle-kit 0.31.11` e expõem `db:check`, `db:verify-generate` e `test:db-migrations`. A raiz também expõe os comandos de verificação.
-6. `.github/workflows/ci.yml`: executa testes estruturais, `drizzle-kit check` e geração em cópia temporária no job do servidor.
+2. `servidor/scripts/drizzle-snapshot-bridge.mjs`: cria a ponte reversível v7↔v6 para cópias temporárias. Preserva os bytes dos snapshots v7 originais e só promove snapshots realmente gerados após compatibilidade estrutural.
+3. `servidor/scripts/db-check.mjs`: executa `drizzle-kit check` sobre uma cópia compatibilizada, sem alterar o histórico.
+4. `servidor/scripts/db-generate.mjs`: gera em staging; valida pós-condições; publica SQL/snapshot novos e journal apenas depois do sucesso. Nunca sobrescreve ou remove artefatos históricos.
+5. `servidor/scripts/validar-geracao-migrations.mjs`: prova que o schema real não gera drift e, em outra cópia, adiciona uma tabela-sentinela efêmera ao schema para exigir que o CLI produza exatamente uma migration nova. Confirma que o snapshot gerado foi restaurado para v7.
+6. `servidor/testes/migrations-integrity.test.mjs` e `servidor/testes/drizzle-snapshot-bridge.test.mjs`: regressões para integridade histórica, conversão temporária, restauração byte a byte, migration nova, incompatibilidade estrutural e versões inválidas.
+7. `servidor/package.json`: roteia `db:check` pelo wrapper e inclui a ponte na suíte `test:db-migrations`.
+8. `.github/workflows/ci.yml`: executa testes estruturais, check, prova de ausência de drift/geração sintética e `db:generate` no-op com o schema corrente.
 
 ## Comandos
 
 Na raiz do repositório:
 
 - `npm run db:generate` — geração protegida de uma migration, quando houver mudança de schema.
-- `npm run db:check` — validação estrutural e detecção de conflitos pelo Drizzle.
-- `npm run db:verify-generate` — reproduz o `generate` em diretório temporário e falha se houver drift.
-- `npm run test:db-migrations` — suíte unitária da validação estrutural (executar dentro do workspace servidor: `npm run test:db-migrations --workspace servidor`).
+- `npm run db:check` — validação estrutural e `drizzle-kit check` em staging.
+- `npm run db:verify-generate` — verifica schema sem drift e prova que o CLI gera migration nova numa cópia sintética.
+- `npm run test:db-migrations` — suíte unitária da validação estrutural/ponte (workspace servidor).
 
 ## Limites preservados
 
-- Nenhum SQL, snapshot ou journal histórico foi reescrito nesta implementação.
-- Nenhuma migration funcional nova foi criada.
-- Nenhum banco de campanha/produção foi aberto ou alterado pelos verificadores.
-- A validação de aplicação da cadeia em banco temporário continua coberta pelo harness já existente de pré-migration/upgrade da CI, que usa `MESTRE_MIGRATIONS_FOLDER` apontando para cópias temporárias.
+- Nenhum SQL, snapshot ou journal histórico é reescrito pela geração sem alterações.
+- Nenhuma migration funcional é criada pelo teste sintético; a tabela sentinela existe apenas no schema e banco de verificação temporários.
+- Nenhum banco de campanha/produção é aberto ou alterado pelos verificadores.
+- A aplicação da cadeia em banco temporário continua coberta pelo harness existente de upgrade da CI, com pasta de migrations isolada.
 
 ## Estado dos gates
 
-A implementação está publicada na branch desta PR. A PR permanece Draft até CI verde no HEAD exato e revisões independentes da cadeia/journal e da execução em SQLite temporário. Não fazer merge antes desses gates.
+A implementação está publicada na branch desta PR. A PR permanece Draft até CI verde no HEAD exato e revisão independente da cadeia/journal e da execução em SQLite temporário. Não fazer merge antes desses gates.
