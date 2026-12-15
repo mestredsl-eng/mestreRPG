@@ -396,7 +396,7 @@ export function primeiroItemCompativelComNecessidadeNaTx(
 /** Lugar atual permite ação sanitária: place_type da categoria
  *  'saneamento' (catálogo da campanha) ou slug canônico 'esgoto', OU
  *  data.sanitario=true no world_place (contrato §7). */
-function lugarPermiteSanitarioNaTx(
+export function lugarPermiteSanitarioNaTx(
   tx: Tx, place: typeof worldPlaces.$inferSelect,
 ): boolean {
   const dados = place.data && typeof place.data === "object" && !Array.isArray(place.data)
