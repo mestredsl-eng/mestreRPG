@@ -108,6 +108,23 @@ try {
     cookie: j2.cookie, body: { characterId: charJ2 },
   });
   t("segunda vaga recebe candidatura do mesmo personagem", candidaturaPagina.status === 201, String(candidaturaPagina.status));
+  const candidaturasEmpresa1 = await RC("GET", `/${empA}/candidaturas?limite=1&offset=0`, { cookie: j1.cookie });
+  t("fila da empresa entrega primeira página limitada", candidaturasEmpresa1.status === 200
+    && candidaturasEmpresa1.json?.candidaturas?.length === 1
+    && candidaturasEmpresa1.json?.paginacao?.total === 2
+    && candidaturasEmpresa1.json?.paginacao?.temMais === true,
+    JSON.stringify(candidaturasEmpresa1.json?.paginacao));
+  const candidaturasEmpresa2 = await RC("GET", `/${empA}/candidaturas?limite=1&offset=1`, { cookie: j1.cookie });
+  t("fila da empresa entrega segunda página sem duplicação", candidaturasEmpresa2.status === 200
+    && candidaturasEmpresa2.json?.candidaturas?.length === 1
+    && candidaturasEmpresa2.json?.candidaturas?.[0]?.id !== candidaturasEmpresa1.json?.candidaturas?.[0]?.id
+    && candidaturasEmpresa2.json?.paginacao?.temMais === false,
+    JSON.stringify(candidaturasEmpresa2.json?.paginacao));
+  const filaDaVaga = await RC("GET", `/${empA}/vagas/${vagaA1}/candidaturas?limite=1`, { cookie: j1.cookie });
+  t("fila individual da vaga também retorna metadados de paginação", filaDaVaga.status === 200
+    && filaDaVaga.json?.candidaturas?.length === 1
+    && filaDaVaga.json?.paginacao?.total === 1,
+    JSON.stringify(filaDaVaga.json?.paginacao));
   const paginaCand1 = await RT("GET", "/candidaturas?limite=1&offset=0", { cookie: j2.cookie });
   t("primeira página de candidaturas limita resposta a 1 e anuncia continuação",
     paginaCand1.status === 200 && paginaCand1.json?.candidaturas?.length === 1

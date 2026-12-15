@@ -915,10 +915,20 @@ export const api = {
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/fechar`, { method: "POST" }),
   empresaVagaCancelar: (cid: string, empresaId: string, vagaId: string) =>
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/cancelar`, { method: "POST" }),
-  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`),
-  empresaCandidaturas: (cid: string, empresaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresaTodas[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas`),
+  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresa[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas?${params.toString()}`);
+  },
+  empresaCandidaturas: (cid: string, empresaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresaTodas[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas?${params.toString()}`);
+  },
   empresaCandidaturaCriar: (cid: string, empresaId: string, vagaId: string, dados: { characterId: string; requestId?: string }) =>
     requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`, { method: "POST", body: JSON.stringify(dados) }),
   empresaCandidaturaDesistir: (cid: string, empresaId: string, vagaId: string, candidaturaId: string) =>

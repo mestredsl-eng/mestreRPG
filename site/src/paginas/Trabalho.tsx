@@ -293,6 +293,8 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
 }) {
   const [vagas, setVagas] = useState<VagaEmpresa[] | null>(null);
   const [candidaturas, setCandidaturas] = useState<CandidaturaEmpresaTodas[]>([]);
+  const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisCandidaturas, setCarregandoMaisCandidaturas] = useState(false);
   const [formAberto, setFormAberto] = useState(false);
   const [editando, setEditando] = useState<VagaEmpresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -310,17 +312,43 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     try {
       const [v, todas] = await Promise.all([
         api.empresaVagas(campaignId, empresaId),
-        api.empresaCandidaturas(campaignId, empresaId),
+        api.empresaCandidaturas(campaignId, empresaId, { limite: 50, offset: 0 }),
       ]);
       if (!vigente()) return;
       setVagas(v.vagas);
       setCandidaturas(todas.candidaturas);
+      setPaginacaoCandidaturas(todas.paginacao);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar vagas");
     }
   }, [campaignId, empresaId]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  const carregarMaisCandidaturas = async () => {
+    if (!paginacaoCandidaturas.temMais || carregandoMaisCandidaturas) return;
+    const minhaGeracao = geracao.current;
+    const vigente = () => montado.current && geracao.current === minhaGeracao;
+    setCarregandoMaisCandidaturas(true);
+    setErro(null);
+    try {
+      const proximoOffset = candidaturas.length;
+      const pagina = await api.empresaCandidaturas(campaignId, empresaId, {
+        limite: paginacaoCandidaturas.limite,
+        offset: proximoOffset,
+      });
+      if (!vigente()) return;
+      setCandidaturas((atuais) => {
+        const ids = new Set(atuais.map((c) => c.id));
+        return [...atuais, ...pagina.candidaturas.filter((c) => !ids.has(c.id))];
+      });
+      setPaginacaoCandidaturas(pagina.paginacao);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar mais candidaturas");
+    } finally {
+      if (vigente()) setCarregandoMaisCandidaturas(false);
+    }
+  };
 
   const candidaturasDaVaga = (vagaId: string) =>
     candidaturas.filter((c) => c.openingId === vagaId);
@@ -503,6 +531,17 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
             );
           })}
         </ul>
+      )}
+      {paginacaoCandidaturas.total > 0 && (
+        <div className="linha-entre">
+          <span className="meta">{candidaturas.length} de {paginacaoCandidaturas.total} candidatura(s) carregada(s).</span>
+          {paginacaoCandidaturas.temMais && (
+            <button type="button" className="secundario" disabled={carregandoMaisCandidaturas}
+              onClick={() => void carregarMaisCandidaturas()}>
+              {carregandoMaisCandidaturas ? "Carregando candidaturas…" : "Carregar mais candidaturas"}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
