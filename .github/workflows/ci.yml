@@ -362,8 +362,6 @@ jobs:
         run: node homologacao-mesa.mjs
       - name: Homologação do bônus Lobisomem no socket real da Mesa (N-WOLF-1)
         run: node teste-522-n-wolf-mesa.mjs
-      - name: Homologação do bônus Lobisomem no socket real da Mesa (N-WOLF-1)
-        run: node teste-522-n-wolf-mesa.mjs
 
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
