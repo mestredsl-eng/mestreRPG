@@ -9,6 +9,16 @@ Propagar consequências de ocorrências e respostas policiais para personagens/N
 ## Reuso obrigatório
 Eventos civis, timeline, publicações da Internet diegética, memória NPC, relações, percepção #543, sigilo #558 e simulação orçamentada.
 
+## Auditoria de reuso — 2026-12-15
+
+- `civil_registry_events.memoria_evidencia` é declarado pelo emissor no momento do evento (`participacao` ou `exposicao_publica`). Valor NULL em evento legado não autoriza fabricar memória retroativa.
+- `campaign_timeline` é projeção de fonte, com `statusCanonico` e `visibilidade`; não deve virar fonte de verdade nem receber fatos inferidos de `audit_logs`.
+- `npc_memoria` já registra campanha, NPC, fonte, canal (`presenciou|participou|informado|investigou`), confiança, aquisição e invalidação; a chave única impede duplicar memória do mesmo NPC sobre a mesma fonte.
+- `internet_publicacoes` já distingue natureza editorial (`fato|reportagem|comunicado|opiniao|rumor|correcao`), status e visibilidade. Reusar esses valores para separar fato confirmado, relato, suspeita e versão contestada; não publicar denúncia recebida como crime confirmado.
+- Na auditoria do schema não foi identificada tabela dedicada para reputação, medo ou relações sociais. Antes de alterar qualquer estado desse tipo, o implementador deve apontar o serviço/campo canônico e a regra aprovada; ausência de fonte significa bloqueio, não novo contador ou modificador.
+
+**Consequência:** memória individual e notícia editorial podem avançar com as fontes existentes. Medo, reputação, confiança, retaliação e mudança de rotina permanecem fora da implementação até existir regra e serviço canônico identificados. Sem backfill de eventos legados com evidência ausente.
+
 ## Escopo
 1. Derivar consequências de estados persistidos da ocorrência/resposta, não de rumores não confirmados.
 2. Definir quem viu, ouviu, recebeu ou leu cada informação; registrar fonte e confiança no modelo de memória existente.
