@@ -89,9 +89,19 @@ try {
     },
   });
 
+  // criarCenario não devolve templateVersionId; resolve o template padrão
+  // da campanha criada e injeta o identificador no contexto usado pelas rotas.
+  const template = dbGet(
+    "select current_version_id from sheet_templates where campaign_id=? and is_default=1 limit 1",
+    c.campId,
+  );
+  assert.ok(template?.current_version_id, "template padrão de ficha precisa existir");
+  c.templateVersionId = template.current_version_id;
+
   // Reutiliza o modelo publicado do helper; só acrescenta os dois campos
   // necessários para os vínculos canônicos de sangue/espécie.
   const versao = dbGet("select structure from sheet_versions where id=?", c.templateVersionId);
+  assert.ok(versao?.structure, "estrutura publicada precisa existir");
   const estrutura = JSON.parse(versao.structure);
   estrutura.secoes[0].campos.push(
     { id: "cap", label: "Capacidade", tipo: "inteiro", semantico: "livre", padrao: 0 },
