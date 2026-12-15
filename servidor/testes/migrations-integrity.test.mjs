@@ -184,9 +184,10 @@ test("rollback conhece e remove destino criado parcialmente durante cópia", () 
   const registrados = [];
   try {
     fs.writeFileSync(origem, "SELECT 1;\\n");
-    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados, (_src, alvo, flags) => {
-      assert.equal(flags, fs.constants.COPYFILE_EXCL);
-      fs.writeFileSync(alvo, "conteúdo parcial");
+    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados, (fd, conteudo) => {
+      assert.equal(typeof fd, "number");
+      assert.equal(conteudo.toString("utf8"), "SELECT 1;\\n");
+      fs.writeSync(fd, "conteúdo parcial");
       throw new Error("falha simulada durante a cópia");
     }), /falha simulada durante a cópia/);
 
