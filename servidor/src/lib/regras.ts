@@ -1162,6 +1162,8 @@ export function avaliarPrerequisitosAquisicao(
 
 export interface ErroRegra {
   campoId?: string;
+  /** Todos os campos que contribuíram para uma mensagem agregada. */
+  campoIds?: string[];
   codigo: string;
   mensagem: string;
 }
@@ -1444,15 +1446,15 @@ export function validarRegras(
   // (nível vem de nivelPorElemento, alimentado por extrairEscolhas).
   // Múltiplos limitadores sobre o mesmo alvo: fica o MENOR teto e o
   // nome do limitador que o impõe (para a mensagem de erro).
-  const tetoLimitacao = new Map<string, { maximo: number; limitador: string }>();
-  for (const chave of nivelPorElemento.keys()) {
+  const tetoLimitacao = new Map<string, { maximo: number; limitador: string; campoId: string }>();
+  for (const [chave, info] of nivelPorElemento) {
     const el = regras.elementos.get(chave)!;
     for (const lim of el.definition.limitacoes ?? []) {
       if (typeof lim.maximo !== "number" || !Number.isFinite(lim.maximo)) continue;
       const alvo = CHAVE(lim.kind, lim.key);
       const atual = tetoLimitacao.get(alvo);
       if (!atual || lim.maximo < atual.maximo) {
-        tetoLimitacao.set(alvo, { maximo: lim.maximo, limitador: el.name });
+        tetoLimitacao.set(alvo, { maximo: lim.maximo, limitador: el.name, campoId: info.campoId });
       }
     }
   }
@@ -1491,7 +1493,7 @@ export function validarRegras(
       // limitador — ex.: "Manipulação" está limitada a nível 2 por "Sorte".
       if (limCond && limCond.maximo <= (maximoBase ?? Infinity)) {
         erros.push({
-          campoId: e.campoId,
+          campoIds: [...new Set([e.campoId, limCond.campoId])],
           codigo: "limitacao",
           mensagem: `"${e.elemento.name}" está limitada a nível ${limCond.maximo} por "${limCond.limitador}"`,
         });
@@ -1547,11 +1549,13 @@ export function validarRegras(
       porGrupo.set(gk, lista);
     }
     for (const outro of el.definition.exclusivos) {
-      const [okind, okey] = outro.includes(":") ? outro.split(/:(.*)/s) : [el.kind, outro];
-      if (nivelDe(okind, okey) > 0) {
-        const alvo = regras.elementos.get(outro.includes(":") ? outro : CHAVE(el.kind, outro));
+      const chaveAlvo = outro.includes(":") ? outro : CHAVE(el.kind, outro);
+      const selecaoAlvo = nivelPorElemento.get(chaveAlvo);
+      if (selecaoAlvo && selecaoAlvo.level > 0) {
+        const alvo = regras.elementos.get(chaveAlvo);
         erros.push({
           campoId: info.campoId,
+          campoIds: [...new Set([info.campoId, selecaoAlvo.campoId])],
           codigo: "exclusividade",
           mensagem: `"${el.name}" é incompatível com "${alvo?.name ?? outro}"`,
         });
@@ -1562,21 +1566,24 @@ export function validarRegras(
     const unicos = new Map(lista.map((x) => [x.el.key, x]));
     if (unicos.size > 1) {
       erros.push({
+        campoIds: [...new Set([...unicos.values()].map((x) => x.campoId))],
         codigo: "exclusividade",
         mensagem: `Grupo "${lista[0].grupo}": apenas um pode ser escolhido (${[...unicos.values()].map((x) => x.el.name).join(", ")})`,
       });
     }
   }
 
-  // 4) Obrigações (ex.: poder exige defeito associado — spec §6)
-  for (const [chave] of nivelPorElemento) {
+  // 4) Obrigações (ex.: poder exige defeito associado — spec §6).
+  // Vincula o erro ao campo que selecionou o elemento: a projeção da ficha
+  // usa campoId para não revelar obrigações de elementos em campos privados.
+  for (const [chave, info] of nivelPorElemento) {
     const el = regras.elementos.get(chave)!;
     for (const obrig of el.definition.obrigatorios) {
       const [okind, okey] = obrig.includes(":") ? obrig.split(/:(.*)/s) : [el.kind, obrig];
       if (nivelDe(okind, okey) < 1) {
         const alvo = regras.elementos.get(obrig.includes(":") ? obrig : CHAVE(el.kind, obrig));
         erros.push({
-          campoId: undefined,
+          campoId: info.campoId,
           codigo: "obrigatorio_pendente",
           mensagem: `"${el.name}" exige a escolha de ${alvo?.name ?? obrig}`,
         });
@@ -1600,19 +1607,21 @@ export function validarRegras(
     const defeitos = porKindSel.get("defeito") ?? [];
     if (cfgPoderes.exigirDefeito && poderes.length > 0 && defeitos.length === 0) {
       erros.push({
-        campoId: poderes[0]?.campoId,
+        campoIds: [...new Set(poderes.map((p) => p.campoId))],
         codigo: "poder_sem_defeito",
         mensagem: "Poderes exigem ao menos 1 defeito como contrapartida — escolha um defeito para liberar o poder",
       });
     }
     if (cfgPoderes.limitePoderes != null && poderes.length > cfgPoderes.limitePoderes) {
       erros.push({
+        campoIds: [...new Set(poderes.map((p) => p.campoId))],
         codigo: "limite_poderes",
         mensagem: `Limite de poderes excedido: máximo de ${cfgPoderes.limitePoderes} (escolhidos: ${poderes.length})`,
       });
     }
     if (cfgPoderes.limiteDefeitos != null && defeitos.length > cfgPoderes.limiteDefeitos) {
       erros.push({
+        campoIds: [...new Set(defeitos.map((p) => p.campoId))],
         codigo: "limite_defeitos",
         mensagem: `Limite de defeitos excedido: máximo de ${cfgPoderes.limiteDefeitos} (escolhidos: ${defeitos.length})`,
       });
@@ -1632,7 +1641,12 @@ export function validarRegras(
     regras
   );
   if (pontos.habilitado) {
-    for (const erro of pontos.erros) erros.push({ codigo: "pontos", mensagem: erro });
+    const camposSelecionados = [...new Set(escolhas
+      .filter((escolha) => escolha.selecionado && escolha.elemento)
+      .map((escolha) => escolha.campoId))];
+    for (const erro of pontos.erros) {
+      erros.push({ campoIds: camposSelecionados, codigo: "pontos", mensagem: erro });
+    }
   }
 
   // Dedup por mensagem
