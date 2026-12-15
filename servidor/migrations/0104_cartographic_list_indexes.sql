@@ -12,3 +12,9 @@ CREATE INDEX `world_routes_campaign_archive_id_idx`
 --> statement-breakpoint
 CREATE INDEX `files_campaign_status_created_idx`
   ON `files` (`campaign_id`, `status`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `world_places_campaign_archive_map_pos_created_idx`
+  ON `world_places` (`campaign_id`, `arquivado`, `mapa_file_id`, `pos_x`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `world_places_campaign_archive_pos_created_idx`
+  ON `world_places` (`campaign_id`, `arquivado`, `pos_x`, `created_at`, `id`);
