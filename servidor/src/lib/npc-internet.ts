@@ -1,5 +1,6 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
-import { characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
+import crypto from "node:crypto";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { auditLogs, campaigns, characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 import { registrarMemoriaNpc, type ConfiancaMemoria } from "./npc-memoria.js";
@@ -212,4 +213,171 @@ export function lerNoticiasPublicasNpcNaTx(
     cursor,
     motivo: lidas > 0 ? "noticias_publicas_lidas" : "sem_noticias_publicas",
   };
+}
+
+/** Intervalo mínimo entre comentários automáticos do mesmo NPC no tick. */
+export const NPC_INTERNET_INTERACAO_INTERVALO_MUNDO_MS = 24 * 60 * 60 * 1000;
+
+export type ResultadoInteracaoInternetNpc =
+  | { ok: true; publicacaoId: string; respondePublicacaoId: string; replay?: boolean }
+  | { ok: false; codigo: string };
+
+/**
+ * Resposta social mínima e segura a uma notícia que ESTE NPC já leu.
+ * respondePublicacaoId representa contexto/conversa, não fonte factual.
+ * O texto é cauteloso e não recebe conteúdo livre de chamador externo.
+ */
+export function interagirNpcComNoticiaMemorizadaNaTx(
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  agora: Date,
+): ResultadoInteracaoInternetNpc {
+  const [campanha] = tx.select({ status: campaigns.status })
+    .from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).all();
+  if (!campanha || campanha.status !== "andamento") {
+    return { ok: false, codigo: "campanha_inativa" };
+  }
+
+  const [personagem] = tx.select().from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, true),
+    inArray(characters.status, [...STATUS_NPC_ELEGIVEL]),
+  )).limit(1).all();
+  if (!personagem || morteVigente((personagem.data ?? {}) as Record<string, unknown>)) {
+    return { ok: false, codigo: "personagem_inapto" };
+  }
+
+  const gate = gateInternetDoNpcNaTx(tx, personagem);
+  if (!gate.elegivel) return { ok: false, codigo: "gate_internet_nao_atendido" };
+
+  // Só memórias adquiridas pelo próprio NPC e ainda vigentes.
+  // Filtra a elegibilidade da fonte ANTES do LIMIT. Se o limite fosse
+  // aplicado apenas às memórias, 30 notícias expiradas/retiradas recentes
+  // poderiam ocultar indefinidamente uma notícia antiga ainda válida.
+  const memorias = tx.select({
+    fonteId: npcMemoria.fonteId,
+    adquiridoEm: npcMemoria.adquiridoEm,
+  }).from(npcMemoria)
+    .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
+    .where(and(
+      eq(npcMemoria.campaignId, campaignId),
+      eq(npcMemoria.characterId, characterId),
+      eq(npcMemoria.fonteTipo, "internet_publicacao"),
+      eq(npcMemoria.canal, "informado"),
+      isNull(npcMemoria.desatualizadoEm),
+      lte(npcMemoria.adquiridoEm, agora),
+      eq(internetPublicacoes.campaignId, campaignId),
+      eq(internetPublicacoes.tipo, "noticia"),
+      eq(internetPublicacoes.status, "publicado"),
+      eq(internetPublicacoes.visibilidade, "campanha"),
+      isNotNull(internetPublicacoes.publicadoEm),
+      isNull(internetPublicacoes.retiradoEm),
+      or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
+      or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
+    )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+    .limit(30).all();
+
+  for (const memoria of memorias) {
+    // A fonte já foi validada no JOIN, dentro desta mesma transação.
+    const [fonte] = tx.select({
+      id: internetPublicacoes.id,
+    }).from(internetPublicacoes).where(and(
+      eq(internetPublicacoes.id, memoria.fonteId),
+      eq(internetPublicacoes.campaignId, campaignId),
+    )).limit(1).all();
+    if (!fonte) continue;
+
+    const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonte.id;
+    const [existente] = tx.select({ id: internetPublicacoes.id })
+      .from(internetPublicacoes).where(and(
+        eq(internetPublicacoes.campaignId, campaignId),
+        eq(internetPublicacoes.origem, "npc"),
+        eq(internetPublicacoes.fonteRef, fonteRef),
+      )).limit(1).all();
+    if (existente) {
+      return {
+        ok: true,
+        publicacaoId: existente.id,
+        respondePublicacaoId: fonte.id,
+        replay: true,
+      };
+    }
+
+    // Reações cautelosas: não inventam fatos nem copiam conteúdo privado.
+    const respostas = [
+      "Li esta publicação e gostaria de entender melhor o contexto antes de formar uma opinião.",
+      "Ainda tenho dúvidas sobre o que foi publicado. Prefiro aguardar mais informações antes de concluir algo.",
+      "Esse assunto me preocupa. Espero que apareçam esclarecimentos confiáveis.",
+      "Vou acompanhar o assunto antes de formar uma opinião.",
+    ] as const;
+    const digest = crypto.createHash("sha256")
+      .update(campaignId + ":" + characterId + ":" + fonte.id)
+      .digest();
+    const id = crypto.randomUUID();
+    const insercao = tx.insert(internetPublicacoes).values({
+      id,
+      campaignId,
+      tipo: "post_perfil",
+      titulo: "Comentário",
+      corpo: respostas[digest[0] % respostas.length],
+      formato: "markdown-subset",
+      status: "publicado",
+      visibilidade: "campanha",
+      autorModo: "identificado",
+      pseudoNome: null,
+      autorContaId: null,
+      autorAnonRef: null,
+      origem: "npc",
+      natureza: "opiniao",
+      fonteRef,
+      personagemId: characterId,
+      orgaoEmissorId: null,
+      corrigePublicacaoId: null,
+      respondePublicacaoId: fonte.id,
+      publicadoEm: agora,
+      expiresAt: null,
+      retiradoEm: null,
+      retiradoMotivo: null,
+      createdAt: agora,
+      updatedAt: agora,
+    }).onConflictDoNothing().run();
+
+    const [publicacao] = tx.select({ id: internetPublicacoes.id })
+      .from(internetPublicacoes).where(and(
+        eq(internetPublicacoes.campaignId, campaignId),
+        eq(internetPublicacoes.origem, "npc"),
+        eq(internetPublicacoes.fonteRef, fonteRef),
+      )).limit(1).all();
+    if (!publicacao) return { ok: false, codigo: "conflito_idempotencia" };
+
+    const replay = (insercao.changes ?? 0) === 0;
+    if (!replay) {
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(),
+        actorId: null,
+        campaignId,
+        guildId: null,
+        action: "internet.interacao_npc",
+        detail: {
+          publicacaoId: publicacao.id,
+          personagemId: characterId,
+          respondePublicacaoId: fonte.id,
+          natureza: "opiniao",
+          fonteTipo: "internet_publicacao",
+          fonteId: fonte.id,
+        },
+        createdAt: agora,
+      }).run();
+    }
+    return {
+      ok: true,
+      publicacaoId: publicacao.id,
+      respondePublicacaoId: fonte.id,
+      replay,
+    };
+  }
+
+  return { ok: false, codigo: "sem_publicacao_elegivel" };
 }
