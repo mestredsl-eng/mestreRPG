@@ -14,7 +14,6 @@ import { requirePapel } from "../lib/permissoes.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type LoteSerializado } from "../lib/npc-lotes.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
-import { NPC_TIERS } from "../lib/npc-tier.js";
 import { TierNpcErro, transitarTierNpcNaTx } from "../lib/npc-tier-service.js";
 import {
   DetalheErro, NIVEIS_DETALHE, estruturaDoPersonagemNaTx, nivelDetalheDe,
