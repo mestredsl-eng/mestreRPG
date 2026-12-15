@@ -77,6 +77,16 @@ export function categoriaEspecieMorte(
   return { rotulo: res.rotulo, categoria };
 }
 
+/** Bônus canônico de testes por natureza. Só é concedido quando a
+ *  natureza está configurada e resolvida pela fonte oficial da campanha. */
+export function bonusTestesLobisomem(
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+  configSangue: ConfigSangue | null | undefined,
+): number {
+  return categoriaEspecieMorte(estrutura, dados, configSangue).categoria === "L" ? 1 : 0;
+}
+
 /** Carrega estrutura do templateVersion dentro da tx (fonte
  *  autoritativa — mesma usada no conflito do PATCH). */
 function estruturaNaTx(tx: Tx, templateVersionId: string | null | undefined): EstruturaFicha | null {

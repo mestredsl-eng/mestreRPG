@@ -101,7 +101,7 @@ function hashPayload(e: EntradaDenuncia): string {
 
 /** Intervalo anti-flood em ms de mundo — settings.denuncias.
  *  intervaloHorasMundo (default 4h). Configuração parcial é válida. */
-function intervaloAntiFloodNaTx(tx: Tx, campaignId: string): number {
+export function intervaloAntiFloodNaTx(tx: Tx, campaignId: string): number {
   const [camp] = tx.select({ settings: campaigns.settings }).from(campaigns)
     .where(eq(campaigns.id, campaignId)).limit(1).all();
   const s = (camp?.settings ?? {}) as Record<string, unknown>;
