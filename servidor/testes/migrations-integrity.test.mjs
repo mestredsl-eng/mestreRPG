@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
+import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migrations-"));
@@ -136,5 +137,35 @@ test("rejeita JSON malformado e formato de snapshot desconhecido", () => {
     assert.ok(r.erros.some((x) => x.includes("Versão de snapshot não suportada")));
   } finally {
     g.close();
+  }
+});
+
+
+test("publica o journal completo por substituição atômica", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-journal-atomic-"));
+  const destino = path.join(root, "_journal.json");
+  const anterior = Buffer.from('{"version":"7","entries":[{"idx":1}]}\\n');
+  const novo = Buffer.from('{"version":"7","entries":[{"idx":1},{"idx":2}]}\\n');
+  try {
+    fs.writeFileSync(destino, anterior);
+    substituirArquivoAtomico(destino, novo);
+    assert.deepEqual(fs.readFileSync(destino), novo);
+    assert.deepEqual(fs.readdirSync(root), ["_journal.json"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("falha antes do rename preserva o journal anterior e remove o temporário", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-journal-atomic-fail-"));
+  const destino = path.join(root, "_journal.json");
+  const anterior = Buffer.from('{"version":"7","entries":[{"idx":1}]}\\n');
+  try {
+    fs.writeFileSync(destino, anterior);
+    assert.throws(() => substituirArquivoAtomico(destino, { nao: "bytes" }));
+    assert.deepEqual(fs.readFileSync(destino), anterior);
+    assert.deepEqual(fs.readdirSync(root), ["_journal.json"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
