@@ -17,6 +17,16 @@ Classificar denúncias/ocorrências e acionar recursos policiais existentes quan
 5. Registrar aceite, indisponibilidade, atraso, cancelamento, chegada e motivo; falha de recurso não pode gerar resposta fictícia.
 6. Respeitar limites de orçamento e reprocessamento idempotente.
 
+## Auditoria de bloqueios de domínio — 2026-12-15
+
+- `public_organs` já representa órgão público por campanha, tipo, território-sede, status e dados institucionais; `tipo="policia"` é a identidade do órgão.
+- `org_members` vincula NPC/personagem ao órgão, com cargo, mandato de mundo e status. `membershipId=null` permite ocupante NPC. Não existe campo canônico de turno/escala ou estado "em serviço"; vínculo ativo/mandato vigente **não prova** que o policial está de plantão.
+- O modelo atual não define requisitos canônicos de viatura, equipamento ou associação de veículo ao órgão/equipe. Não selecionar policial nem inventar capacidade com base em item, cargo ou veículo presumido.
+- C-V2/`emergencias` representa chamado e resposta emergencial; não equivale a despacho policial. Segurança privada também não equivale a órgão público `policia`.
+- O deslocamento deve reutilizar o motor NAV e a rotina cotidiana N-VIVO-5 (#563), sem criar um segundo motor de viagem.
+
+**Bloqueios para implementação:** TG/Dono ainda precisa definir como o turno/plantão é representado e quais requisitos de veículo/equipamento tornam uma equipe apta. Até haver decisão explícita e fonte canônica, a seleção deve falhar fechada ou manter o incidente pendente; nunca inferir plantão de `status="ativo"` nem inventar equipamento.
+
 ## Não fazer
 Não duplicar o sistema C-V2; não criar viatura sem patrimônio/estoque real; não garantir resposta; não prender/sentenciar nesta fatia; não expor relatos restritos a personagens sem autorização.
 
@@ -27,4 +37,4 @@ Não duplicar o sistema C-V2; não criar viatura sem patrimônio/estoque real; n
 - Testes de concorrência/retry, recursos esgotados, jurisdição, segredo, cross-campaign e restore.
 - CI e pareceres FILHO/INTER/TG no SHA exato.
 
-Dependências: #562 e N-VIVO-4 (#561) integradas; integrar POL-1B conforme disponibilidade. Estado inicial: contrato, sem despacho policial autônomo.
+Dependências: #562, N-VIVO-4 (#561) e N-VIVO-5 (#563) integradas; integrar POL-1B conforme disponibilidade. Estado inicial: contrato, sem despacho policial autônomo.
