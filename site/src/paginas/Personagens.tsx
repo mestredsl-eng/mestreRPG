@@ -62,7 +62,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
-  const [filtroTipo, setFiltroTipo] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState<"" | "jogador" | "npc">("");
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
   const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
   const souMestre = campanha?.meuPapel === "mestre";
@@ -340,7 +340,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
             {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           {souMestre && (
-            <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
+            <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value === "jogador" || e.target.value === "npc" ? e.target.value : "")}>
               <option value="">Todos</option>
               <option value="jogador">Jogadores</option>
               <option value="npc">NPCs</option>
