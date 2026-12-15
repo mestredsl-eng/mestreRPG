@@ -17205,6 +17205,29 @@
             "id"
           ],
           "isUnique": false
+        },
+        "world_places_campaign_archive_map_pos_created_idx": {
+          "name": "world_places_campaign_archive_map_pos_created_idx",
+          "columns": [
+            "campaign_id",
+            "arquivado",
+            "mapa_file_id",
+            "pos_x",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "world_places_campaign_archive_pos_created_idx": {
+          "name": "world_places_campaign_archive_pos_created_idx",
+          "columns": [
+            "campaign_id",
+            "arquivado",
+            "pos_x",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
