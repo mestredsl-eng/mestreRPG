@@ -18,6 +18,15 @@ C-V2/emergencias, NAV, lugares e pistas #555, NPC/memória, evidências/ocorrên
 6. Perseguir/tentar deter suspeito somente com identificação e evidência legítimas, jurisdição e capacidade. Resultado não é garantido.
 7. Integrar confronto ao motor de combate/justiça atual quando necessário, sem criar prisão ou combate paralelo.
 
+## Auditoria de evidências — 2026-12-15
+
+- `map_markers` já representa pistas/evidências no mapa, com visibilidade Mestre/descoberta/pública e lista de personagens que descobriram. Os vínculos com lugar e ocorrência de morte são fracos; o marcador é uma anotação/projeção espacial, não um registro de custódia.
+- O marcador não possui coletor, instante de coleta, posse atual, transferência, lacre, integridade ou histórico de cadeia de custódia. Não tratar a existência de um marcador `tipo="evidencia"` como prova de que a polícia coletou ou preservou um item.
+- `civil_registry_events` é trilha institucional append-only; `campaign_timeline` é projeção de fontes; `npc_memoria` é conhecimento individual. Nenhum deles, isoladamente, implementa cadeia de custódia física.
+- Ações de entrevista, observação e descoberta precisam continuar respeitando o conhecimento por personagem; memória NPC não autoriza divulgar a informação a toda a campanha.
+
+**Gate antes de coleta física:** definir no contrato a origem, responsável, instante de coleta, local, estado e transferências de custódia. Reutilizar os marcadores para localização/descoberta e os eventos/auditoria para trilha quando couber; só propor novo registro de custódia se a auditoria demonstrar que esses domínios não conseguem representar o ciclo sem sobrescrever histórico.
+
 ## Limites
 Não transformar denúncia em condenação; não garantir coleta, confissão, perseguição ou prisão; não revelar segredos sem descoberta; não criar protocolo médico, penal ou arma inexistente.
 
