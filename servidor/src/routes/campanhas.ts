@@ -618,8 +618,8 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
   const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
   if ((buscaRaw !== undefined && typeof buscaRaw !== "string")
-    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
-    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
     || (req.query.somenteElegiveis !== undefined && req.query.somenteElegiveis !== "1")
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
@@ -667,27 +667,6 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   res.json({
     membros: mapearMembros(rows.slice(0, limite)),
     paginacao: { limite, offset, temMais },
-  });
-});
-  const rows = await db
-    .select({ membership: memberships, user: users })
-    .from(memberships)
-    .innerJoin(users, eq(memberships.userId, users.id))
-    .where(eq(memberships.campaignId, req.params.campaignId))
-    .orderBy(memberships.joinedAt);
-  res.json({
-    membros: rows.map((r) => ({
-      membershipId: r.membership.id,
-      userId: r.membership.userId,
-      username: r.user.username,
-      displayName: r.user.displayName,
-      email: r.user.email,
-      role: r.membership.role,
-      status: r.membership.status,
-      permissions: r.membership.permissions,
-      joinedAt: r.membership.joinedAt,
-      ehEu: r.membership.userId === req.usuario!.id,
-    })),
   });
 });
 
