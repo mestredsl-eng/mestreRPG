@@ -61,7 +61,11 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [lugares, setLugares] = useState<LugarCampanha[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [corridas, setCorridas] = useState<CorridaResumo[]>([]);
+  const [paginacaoCorridas, setPaginacaoCorridas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [offsetCorridas, setOffsetCorridas] = useState(0);
   const [abertas, setAbertas] = useState<CorridaResumo[]>([]);
+  const [paginacaoAbertas, setPaginacaoAbertas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisAbertas, setCarregandoMaisAbertas] = useState(false);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
   const [plataforma, setPlataforma] = useState<EmpresaResumo | null>(null);
@@ -94,11 +98,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       const [l, p, r] = await Promise.all([
         api.corridasLugares(campaignId),
         api.listarPersonagens(campaignId, false, { limite: 200 }),
-        api.corridasMinhas(campaignId),
+        api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
       setLugares(l.lugares);
       setPersonagens(p.personagens.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
+      setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
         setEmpresas(lista);
@@ -110,20 +115,37 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         } else {
           setPlataforma(null); setDetalheEmpresa(null);
         }
-        const fila = await api.corridasAbertas(campaignId);
+        const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
         setAbertas(fila.corridas);
+        setPaginacaoAbertas(fila.paginacao);
       }
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
     } finally { setCarregando(false); }
-  }, [campaignId, souMestre]);
+  }, [campaignId, souMestre, offsetCorridas]);
 
   const carregarOfertas = useCallback(async () => {
     try {
-      const { corridas: fila } = await api.corridasAbertas(campaignId);
-      setAbertas(fila);
+      const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
+      setAbertas(fila.corridas);
+      setPaginacaoAbertas(fila.paginacao);
     } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas."); }
   }, [campaignId]);
+
+  const carregarMaisOfertas = async () => {
+    if (!paginacaoAbertas.temMais || carregandoMaisAbertas) return;
+    setCarregandoMaisAbertas(true);
+    try {
+      const pagina = await api.corridasAbertas(campaignId, { limite: paginacaoAbertas.limite, offset: abertas.length });
+      setAbertas((atuais) => {
+        const ids = new Set(atuais.map((corrida) => corrida.id));
+        return [...atuais, ...pagina.corridas.filter((corrida) => !ids.has(corrida.id))];
+      });
+      setPaginacaoAbertas(pagina.paginacao);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais chamadas abertas.");
+    } finally { setCarregandoMaisAbertas(false); }
+  };
 
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => {
@@ -323,6 +345,15 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                 {souMestre && r.status === "em_andamento" && <button type="button" onClick={() => void concluir(r.id)} disabled={ocupado}>Concluir e cobrar corrida</button>}
               </article>
             ))}
+            <div className="linha-entre">
+              <span className="meta">{paginacaoCorridas.total} corrida(s) · mostrando {corridas.length} nesta página</span>
+              <div className="linha">
+                <button type="button" className="secundario" disabled={offsetCorridas === 0}
+                  onClick={() => setOffsetCorridas(Math.max(0, offsetCorridas - paginacaoCorridas.limite))}>Anterior</button>
+                <button type="button" className="secundario" disabled={!paginacaoCorridas.temMais}
+                  onClick={() => setOffsetCorridas(offsetCorridas + paginacaoCorridas.limite)}>Próxima</button>
+              </div>
+            </div>
           </section>
         </>
       )}
@@ -342,6 +373,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                     <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado}>Aceitar e despachar motorista NPC</button>
                   </article>
                 ))}
+                {paginacaoAbertas.temMais && (
+                  <button type="button" className="secundario" disabled={carregandoMaisAbertas}
+                    onClick={() => void carregarMaisOfertas()}>
+                    {carregandoMaisAbertas ? "Carregando chamadas…" : "Carregar mais chamadas"}
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -370,6 +407,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                     <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado || !personagemMotorista || !veiculos.length || (veiculos.length > 1 && !veiculoId)}>Aceitar chamada</button>
                   </article>
                 ))}
+                {paginacaoAbertas.temMais && (
+                  <button type="button" className="secundario" disabled={carregandoMaisAbertas}
+                    onClick={() => void carregarMaisOfertas()}>
+                    {carregandoMaisAbertas ? "Carregando chamadas…" : "Carregar mais chamadas"}
+                  </button>
+                )}
               </>
             )}
               </>

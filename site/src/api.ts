@@ -885,10 +885,20 @@ export const api = {
   // ---- Transporte por aplicativo (F9g) ----
   corridasLugares: (cid: string) =>
     requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
-  corridasMinhas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas`),
-  corridasAbertas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
+  corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
+  corridasAbertas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ fila: "abertas", limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
   corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas`, { method: "POST", body: JSON.stringify(dados) }),
   corridaModoMotoristaObter: (cid: string, characterId: string) =>
