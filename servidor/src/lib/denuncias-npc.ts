@@ -72,7 +72,8 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
   // já adquiridas sem canal não bloqueiam os próximos incidentes; quando
   // o NPC ganhar telefone e puder agir, voltam à fila apenas as denúncias
   // moderadas/graves ainda não enviadas.
-  const temCanalParaAgir = e.podeAgir && celularPresenteNaTx(tx, campaignId, npc.id);
+  const temTelefone = celularPresenteNaTx(tx, campaignId, npc.id);
+  const temCanalParaAgir = e.podeAgir && temTelefone;
   const semMemoria = notExists(tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
     eq(npcMemoria.campaignId, campaignId),
     eq(npcMemoria.characterId, npc.id),
@@ -138,7 +139,10 @@ export function denunciarOcorrenciaPresenciadaNpcNaTx(
   // O NPC pode testemunhar e guardar memória sem conseguir comunicar.
   // A única entrada diegética de comunicação automatizada nesta fatia
   // é o telefone físico canônico do Acervo (o mesmo gate do C-V2/911).
-  if (!celularPresenteNaTx(tx, campaignId, npc.id) || !e.podeAgir) {
+  if (!temTelefone) {
+    return { observou: true, denunciou: false, motivo: "sem_canal", incidenteId: incidente.id };
+  }
+  if (!e.podeAgir) {
     return { observou: true, denunciou: false, motivo: "ocupado", incidenteId: incidente.id };
   }
   // Ocorrência leve fica registrada na memória, mas não aciona chamada
