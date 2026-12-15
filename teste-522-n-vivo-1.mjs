@@ -541,6 +541,18 @@ try {
       && sanitarioChegou.__simulacao?.acao === "sanitario",
     JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
 
+  const simCasaDia = lerSimulacao(npcMorador);
+  t("J-11 residente muda de dormir para em_casa ao amanhecer",
+    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
+  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=? order by created_at", cid, npcMorador)
+    .map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
+  t("J-12 sono e amanhecer geram duas transições privadas, sem duplicar permanência",
+    eventosMorador.length === 2 && eventosMorador[0]?.nova?.acao === "dormir"
+      && eventosMorador[1]?.anterior?.acao === "dormir" && eventosMorador[1]?.nova?.acao === "em_casa",
+    JSON.stringify(eventosMorador));
+  const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
+  t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
+
   // Regressão P3: o destino alcançável deve continuar elegível mesmo depois
   // de mais de 50 instalações sanitárias sem rota, sem materializar a lista inteira.
   const idsSemRotaSanitaria = Array.from({ length: 51 }, (_, i) =>
@@ -578,20 +590,9 @@ try {
     JSON.stringify({ status: r.status, viagem: dadosSanitarioApos50.__viagem, local: q1("select current_place_id p from characters where id=?", npcSanitarioApos50)?.p, necessidades: dadosSanitarioApos50.necessidades }));
   exec("update characters set status='pendente' where id=?", npcSanitarioApos50);
   exec("delete from world_routes where id=?", rotaSanitarioAlemDaPagina);
-  exec("delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?)",
+  exec(`delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?)`,
     ...idsSemRotaSanitaria, destinoSanitarioAlemDaPagina);
   exec("update world_places set arquivado=0 where id=?", localSanitarioId);
-  const simCasaDia = lerSimulacao(npcMorador);
-  t("J-11 residente muda de dormir para em_casa ao amanhecer",
-    simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
-  const eventosMorador = qa("select detail from audit_logs where campaign_id=? and action=\u0027npc.atividade\u0027 and json_extract(detail,\u0027$.npcId\u0027)=? order by created_at", cid, npcMorador)
-    .map((e) => typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail);
-  t("J-12 sono e amanhecer geram duas transições privadas, sem duplicar permanência",
-    eventosMorador.length === 2 && eventosMorador[0]?.nova?.acao === "dormir"
-      && eventosMorador[1]?.anterior?.acao === "dormir" && eventosMorador[1]?.nova?.acao === "em_casa",
-    JSON.stringify(eventosMorador));
-  const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
-  t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
 
   // Falha no evento de atividade deve reverter a ação e o consumo do NPC.
   const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
