@@ -787,13 +787,20 @@ export const api = {
 
   // ---- Lugares físicos da campanha (world_places) ----
   tiposLugar: () => requisicao<{ tipos: TipoLugar[] }>("/place-types"),
-  lugares: (cid: string, filtro?: { busca?: string; incluirArquivados?: boolean; limite?: number; cursor?: string; ids?: string[] }) => {
+  lugares: (cid: string, filtro?: {
+    busca?: string; incluirArquivados?: boolean; limite?: number; cursor?: string; ids?: string[];
+    mapaFileId?: string; semMapa?: boolean; comPosicao?: boolean; semPosicao?: boolean;
+  }) => {
     const qs = new URLSearchParams();
     if (filtro?.busca) qs.set("busca", filtro.busca);
     if (filtro?.incluirArquivados) qs.set("incluirArquivados", "true");
     if (filtro?.limite) qs.set("limite", String(filtro.limite));
     if (filtro?.cursor) qs.set("cursor", filtro.cursor);
     if (filtro?.ids?.length) qs.set("ids", filtro.ids.join(","));
+    if (filtro?.mapaFileId) qs.set("mapaFileId", filtro.mapaFileId);
+    if (filtro?.semMapa) qs.set("semMapa", "true");
+    if (filtro?.comPosicao) qs.set("comPosicao", "true");
+    if (filtro?.semPosicao) qs.set("semPosicao", "true");
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares${sufixo}`);
   },
