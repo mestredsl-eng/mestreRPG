@@ -648,21 +648,35 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     });
     // Catálogo separado do diretório paginado/filtrado. O editor precisa
     // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
+    // Publica cada página assim que chega para não bloquear o uso do editor.
     void (async () => {
-      const todos: LugarCampanha[] = [];
-      let cursor: string | undefined;
-      do {
+      const mesclarPagina = (pagina: LugarCampanha[]) => {
+        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
+        setLugaresEndpoints((anteriores) => {
+          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+          for (const lugar of pagina) {
+            porId.set(lugar.id, alteradosDuranteCarga.get(lugar.id) ?? lugar);
+          }
+          return [...porId.values()];
+        });
+      };
+      const primeira = await api.lugares(campaignId, {
+        incluirArquivados: true, limite: 200,
+      });
+      if (!ativo) return;
+      mesclarPagina(primeira.lugares);
+      let cursor = primeira.nextCursor ?? undefined;
+      const cursoresVisitados = new Set<string>();
+      while (cursor && !cursoresVisitados.has(cursor)) {
+        cursoresVisitados.add(cursor);
         const pagina = await api.lugares(campaignId, {
           incluirArquivados: true, limite: 200, cursor,
         });
-        todos.push(...pagina.lugares);
+        if (!ativo) return;
+        mesclarPagina(pagina.lugares);
         const proximo = pagina.nextCursor ?? undefined;
         if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
         cursor = proximo;
-      } while (cursor);
-      if (ativo) {
-        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
-        setLugaresEndpoints(todos.map((lugar) => alteradosDuranteCarga.get(lugar.id) ?? lugar));
       }
     })().catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
