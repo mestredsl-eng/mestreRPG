@@ -17,7 +17,7 @@ Refs #522, #286, #555, #562
 O kit 0.31.x permanece fixado. A compatibilidade é feita exclusivamente em cópias descartáveis:
 
 1. Validar cada snapshot v7 contra o schema SQLite v6 estrito declarado pelo próprio Drizzle Kit 0.31.11. A validação aceita recursos v6 válidos como índices parciais, check constraints, chaves compostas e metadados internos, mesmo que não apareçam no snapshot v6 mais antigo; falha fechada diante de campos desconhecidos.
-2. Rebaixar temporariamente apenas o campo `version` do journal/snapshots v7 para v6 na cópia usada pelo CLI.
+2. Normalizar na cópia somente o default sem perda do mapa `compositePrimaryKeys` quando o v7 o omite por estar vazio; rebaixar temporariamente apenas o campo `version` do journal/snapshots v7 para v6 na cópia usada pelo CLI.
 3. Executar `check` ou `generate`, capturando stdout/stderr e tratando texto de erro como falha mesmo quando o CLI devolve código zero.
 4. Restaurar byte a byte os snapshots v7 históricos e o journal original quando não há migration nova.
 5. Quando o CLI gera uma migration nova, manter os artefatos históricos intactos e promover apenas a nova entrada/snapshot de volta a v7; validar novamente SQL, journal, snapshot, IDs e cadeia `prevId`.
