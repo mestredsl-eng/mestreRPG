@@ -20,7 +20,7 @@
     "test:config-env": "tsx --test testes/config-env.test.ts",
     "db:check": "node scripts/validar-migrations.mjs && node scripts/db-check.mjs",
     "db:verify-generate": "node scripts/validar-geracao-migrations.mjs",
-    "test:db-migrations": "node --test testes/migrations-integrity.test.mjs"
+    "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "12.9.0",
