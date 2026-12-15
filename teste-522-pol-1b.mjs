@@ -53,7 +53,12 @@ try {
   const agora = Date.now();
   const localCena = crypto.randomUUID();
   const localDistante = crypto.randomUUID();
-  for (const [id, nome] of [[localCena, "Cena POL-1B"], [localDistante, "Local distante POL-1B"]]) {
+  const localFila = crypto.randomUUID();
+  for (const [id, nome] of [
+    [localCena, "Cena POL-1B"],
+    [localDistante, "Local distante POL-1B"],
+    [localFila, "Fila POL-1B"],
+  ]) {
     exec(
       `insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
        values (?,?,?,?,?,?,?,?,?)`,
@@ -190,6 +195,94 @@ try {
   t("memória do segundo incidente permanece individual",
     q1("select count(*) n from npc_memoria where campaign_id=? and character_id=? and fonte_id=?",
       cid, npcComTelefone, segundoIncidenteId)?.n === 1);
+
+  // Mais de 20 incidentes antigos já conhecidos/denunciados não podem
+  // ocupar permanentemente o LIMIT. O 21º, ainda não visto, precisa avançar.
+  const npcFila = novoNpc("Testemunha backlog 21", localFila);
+  darCelular(npcFila);
+  const settingsRow = q1("select settings from campaigns where id=?", cid);
+  const settingsAtual = typeof settingsRow?.settings === "string"
+    ? JSON.parse(settingsRow.settings) : (settingsRow?.settings ?? {});
+  const settingsTeste = {
+    ...settingsAtual,
+    denuncias: { ...(settingsAtual.denuncias ?? {}), intervaloHorasMundo: 0 },
+    npcSimulacao: {
+      ...(settingsAtual.npcSimulacao ?? {}),
+      cursorCharacterId: null,
+      processadosNoAvanco: 0,
+      ultimoAvancoEm: null,
+    },
+  };
+  exec("update campaigns set settings=?,updated_at=? where id=?",
+    JSON.stringify(settingsTeste), Date.now(), cid);
+
+  const mundoFilaAtual = q1(
+    "select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?",
+    cid,
+  );
+  const mundoFilaMs = (mundoFilaAtual?.acumulado_ms ?? 0)
+    + (mundoFilaAtual?.vivo && mundoFilaAtual?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - mundoFilaAtual.segmento_inicio_ms) : 0);
+  const antigos = [];
+  for (let i = 0; i < 20; i += 1) {
+    const id = crypto.randomUUID();
+    antigos.push(id);
+    const abertoMs = Math.max(0, mundoFilaMs - 60_000);
+    exec(
+      `insert into incidents
+       (id,campaign_id,place_id,character_id,tipo,status,gravidade,descricao,custos,aberto_mundo_ms,data,created_at,updated_at)
+       values (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, cid, localFila, null, "assalto", "reportado", "moderada",
+      "incidente antigo já conhecido", JSON.stringify({}), abertoMs,
+      JSON.stringify({}), agora, agora,
+    );
+    exec(
+      `insert into npc_memoria
+       (id,campaign_id,character_id,fonte_tipo,fonte_id,canal,confianca,adquirido_em,desatualizado_em,created_at)
+       values (?,?,?,?,?,?,?,?,?,?)`,
+      crypto.randomUUID(), cid, npcFila, "security_incident", id,
+      "presenciou", "certeza", agora, null, agora,
+    );
+    exec(
+      `insert into denuncias
+       (id,campaign_id,origem_tipo,character_id,relato,tipo_ocorrencia,local_place_id,
+        ocorrido_em_mundo_ms,registrado_em_mundo_ms,anonima,status,request_id,payload_hash,
+        dados,created_at,updated_at)
+       values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      crypto.randomUUID(), cid, "npc", npcFila, "relato histórico", "assalto",
+      localFila, abertoMs, 0, 1, "recebida", `npc-pol1b:${npcFila}:${id}`,
+      "seed-pol1b", JSON.stringify({}), agora, agora,
+    );
+  }
+  const incidente21 = crypto.randomUUID();
+  exec(
+    `insert into incidents
+     (id,campaign_id,place_id,character_id,tipo,status,gravidade,descricao,custos,aberto_mundo_ms,data,created_at,updated_at)
+     values (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    incidente21, cid, localFila, null, "vandalismo", "reportado", "grave",
+    "incidente 21 ainda não observado", JSON.stringify({}), mundoFilaMs,
+    JSON.stringify({}), agora, agora,
+  );
+  t("fixture contém 20 ocorrências anteriores já denunciadas",
+    q1("select count(*) n from denuncias where campaign_id=? and character_id=? and request_id like ?",
+      cid, npcFila, `npc-pol1b:${npcFila}:%`)?.n === 20);
+
+  const quartoTick = await avanca("pol1b-tick-4");
+  t("quarto tick executou simulação", quartoTick.status === 200 && !!quartoTick.json?.npcSim,
+    JSON.stringify(quartoTick.json).slice(0,180));
+  const denuncia21 = q1(
+    "select id,request_id,anonima,status from denuncias where campaign_id=? and character_id=? and request_id=?",
+    cid, npcFila, `npc-pol1b:${npcFila}:${incidente21}`,
+  );
+  t("fila avança ao 21º incidente após excluir os 20 já enviados",
+    !!denuncia21 && denuncia21.anonima === 1 && denuncia21.status === "recebida",
+    JSON.stringify(denuncia21));
+  t("o 21º incidente recebe memória individual",
+    q1("select count(*) n from npc_memoria where campaign_id=? and character_id=? and fonte_tipo='security_incident' and fonte_id=?",
+      cid, npcFila, incidente21)?.n === 1);
+  t("20 denúncias antigas não são duplicadas",
+    q1("select count(*) n from denuncias where campaign_id=? and character_id=? and request_id like ?",
+      cid, npcFila, `npc-pol1b:${npcFila}:%`)?.n === 21);
 
   // Evento público de denúncia não revela o NPC (anonima=true).
   const evento = q1(
