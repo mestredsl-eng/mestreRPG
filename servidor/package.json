@@ -10,14 +10,17 @@
     "test:regua": "tsx --test testes/regua.test.ts",
     "test:d10": "tsx --test testes/d10.test.ts",
     "start": "node dist/index.js",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "node scripts/db-generate.mjs",
     "db:migrate": "tsx src/db/migrate.ts",
     "test:guildas-guarda": "tsx --test testes/guildas-guarda.test.ts",
     "test:backup-contrato": "tsx --test testes/backup-contrato.test.ts",
     "test:comercio": "tsx --test testes/comercio-schema.test.ts",
     "test:editor-cartografico": "tsx --test testes/editor-cartografico.test.ts",
     "test:editor-cartografico-http": "tsx --test testes/editor-cartografico-http.test.ts",
-    "test:config-env": "tsx --test testes/config-env.test.ts"
+    "test:config-env": "tsx --test testes/config-env.test.ts",
+    "db:check": "node scripts/validar-migrations.mjs && node scripts/db-check.mjs",
+    "db:verify-generate": "node scripts/validar-geracao-migrations.mjs",
+    "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "12.9.0",
@@ -30,7 +33,7 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^4.17.21",
     "@types/node": "^24.0.0",
-    "drizzle-kit": "^0.31.1",
+    "drizzle-kit": "0.31.11",
     "tsx": "^4.19.2",
     "typescript": "^5.8.3"
   }
