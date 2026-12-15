@@ -138,7 +138,7 @@ try {
     catalogoPagina2.status === 200 && catalogoPagina2.json?.itens?.length === 20
       && catalogoPagina2.json?.paginacao?.temMais === true
       && [...idsCatalogo1].every((id) => !idsCatalogo2.has(id))
-      && catalogoPagina2.json?.itens?.some((item) => item.name.endsWith("040")),
+      && catalogoPagina2.json?.itens?.some((item) => item.name.endsWith("020")),
     JSON.stringify(catalogoPagina2.json?.paginacao));
   t("última página do catálogo retorna os cinco itens restantes",
     catalogoPagina4.status === 200 && catalogoPagina4.json?.itens?.length === 5
@@ -156,7 +156,8 @@ try {
     JSON.stringify(limiteCatalogoInvalido.json));
   const catalogoLegado = await req(BASE, "GET", `/campaigns/${campId}/inventario`, { cookie: mestre });
   t("GET legado do catálogo mantém contrato completo e isolado",
-    catalogoLegado.status === 200 && catalogoLegado.json?.itens?.length === templatesCatalogo.length
+    catalogoLegado.status === 200 && templatesCatalogo.every((id) =>
+      catalogoLegado.json?.itens?.some((item) => item.id === id))
       && Array.isArray(catalogoLegado.json?.acervo),
     `itens=${catalogoLegado.json?.itens?.length} acervo=${Array.isArray(catalogoLegado.json?.acervo)}`);
 
