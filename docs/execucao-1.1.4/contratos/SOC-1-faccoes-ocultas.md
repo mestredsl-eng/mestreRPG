@@ -15,6 +15,17 @@ Empresas, responsáveis/gestores, vínculos de emprego, contas financeiras, patr
 3. Propor novo domínio somente com prova de incompatibilidade; não criar tabela paralela por conveniência.
 4. Definir vínculo entre identidade legal de fachada, organização real e conhecimento dos observadores sem expor segredos.
 
+## Auditoria de reuso — 2026-12-15
+
+- `companies` é campaign-scoped e já tem nome, categoria, descrição, status e `data` JSON. Serve como entidade legal/empresa de fachada e como titular de lojas/contas; não possui campo de sigilo, ACL por observador ou projeção de conhecimento.
+- `company_managers` vincula somente `membershipId` e os papéis `gestor|proprietario`. Não representa liderança NPC, hierarquia de facção, funções clandestinas nem o que cada membro sabe.
+- `employments` vincula personagem a empresa, com cargo, remuneração, período e membership opcional. É vínculo de trabalho, não filiação a facção; cargo não prova conhecimento da finalidade secreta.
+- `financial_accounts.companyId` e `money_transactions` já permitem titularidade e ledger empresarial. A rota de empresas mantém CRUD/contas/transferências sob autoridade do Mestre e grava operações auditáveis. Reutilizar esse ledger; não criar carteira ou saldo de facção.
+- `shops.companyId` representa a relação 1:N entre empresa e pontos de venda. Uma loja não equivale a uma célula, instalação secreta ou membro.
+- O campo JSON `companies.data` não impõe esquema nem autorização por campo. Não colocar segredo nele enquanto qualquer rota/projeção puder serializar o objeto inteiro.
+
+**Conclusão de domínio:** os registros atuais cobrem a fachada legal, vínculos de emprego e patrimônio financeiro, mas não cobrem filiação independente, hierarquia de facção e conhecimento compartimentado por personagem/função. Portanto, não tratar todos os membros como empregados nem usar `company_managers` como ACL narrativa. Uma extensão ou domínio próprio só deve ser proposto após definir a relação entre facção real e entidade legal e provar que a projeção por observador não cabe nos vínculos existentes. Até lá, a PR permanece contrato/auditoria, sem migration nem dados secretos em `companies.data`.
+
 ## Escopo
 - Criar/editar/arquivar facção pela autoridade do Mestre e, quando explicitamente permitido, por liderança autônoma.
 - Registrar propósito, liderança, hierarquia, membros, funções, recursos, locais seguros, aliados/inimigos, operações e histórico.
