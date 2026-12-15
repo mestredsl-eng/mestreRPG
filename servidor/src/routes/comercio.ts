@@ -1283,6 +1283,31 @@ comercioPersonagemRouter.get("/elegibilidade", async (req, res) => {
  *  `buyerCharacterId` é sobrecarregado: em LOJA-B guarda o VENDEDOR (a loja
  *  é a compradora). A resposta expõe `direcao` (compra|venda_para_loja)
  *  derivada dos dados canônicos e aplica o filtro no SQL (#329). */
+/** GET /pedidos/:orderId — leitura pontual para montar o recibo sem
+ *  baixar o histórico inteiro do personagem. */
+comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) { responderAcesso(res, acesso); return; }
+  const { personagem } = acesso;
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) {
+    res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos });
+    return;
+  }
+  const [pedido] = await db.select().from(shopOrders).where(and(
+    eq(shopOrders.id, req.params.orderId),
+    eq(shopOrders.campaignId, personagem.campaignId),
+    eq(shopOrders.buyerCharacterId, personagem.id),
+  )).limit(1);
+  if (!pedido) { res.status(404).json({ erro: "pedido_nao_encontrado" }); return; }
+  res.json({
+    pedido: {
+      ...pedido,
+      direcao: (pedido.data as Record<string, unknown>)?.direction ?? pedido.direction ?? "compra",
+    },
+  });
+});
+
 comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   const acesso = await acessoPersonagem(req);
   if ("erro" in acesso) { responderAcesso(res, acesso); return; }
