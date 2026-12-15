@@ -161,6 +161,26 @@ test("ponte preserva recursos SQLite v6 válidos ausentes do snapshot de referê
   }
 });
 
+test("ponte injeta mapa vazio de PK composta apenas na cópia v6 e restaura v7 byte a byte", () => {
+  const f = fixture();
+  try {
+    const snapshot = JSON.parse(fs.readFileSync(f.s1Path, "utf8"));
+    delete snapshot.tables.users.compositePrimaryKeys;
+    fs.writeFileSync(f.s1Path, JSON.stringify(snapshot, null, 2));
+    const originalBytes = fs.readFileSync(f.s1Path);
+
+    const ponte = prepararSnapshotsV7ParaKitLegado(f.root);
+    const convertido = JSON.parse(fs.readFileSync(f.s1Path, "utf8"));
+    assert.deepEqual(convertido.tables.users.compositePrimaryKeys, {});
+
+    restaurarSnapshotsV7AposKitLegado(f.root, ponte);
+    assert.deepEqual(fs.readFileSync(f.s1Path), originalBytes);
+    assert.equal(validarPastaMigracoes(f.root).ok, true);
+  } finally {
+    f.fechar();
+  }
+});
+
 test("ponte rejeita versão de journal fora da matriz suportada", () => {
   const f = fixture();
   try {
