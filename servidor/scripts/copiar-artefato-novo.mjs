@@ -2,16 +2,35 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Copia um artefato novo e registra seu destino ANTES de iniciar a cópia.
- * Se o sistema falhar depois de criar um arquivo parcial, o rollback do
- * chamador já conhece o caminho e pode removê-lo. COPYFILE_EXCL fecha a
- * corrida entre a verificação e a criação: nunca sobrescreve artefato alheio.
+ * Cria um artefato novo sem sobrescrever arquivos concorrentes/históricos.
+ * A abertura "wx" adquire a posse do destino atomicamente; só depois o
+ * caminho é registrado para rollback. Se a gravação falhar parcialmente,
+ * o chamador sabe que esse arquivo foi criado por esta execução.
  */
-export function copiarArtefatoNovo(origem, destino, registrados, copiar = fs.copyFileSync) {
+export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.writeFileSync) {
   if (fs.existsSync(destino)) {
     throw new Error(`Recusando sobrescrever artefato existente: ${destino}`);
   }
   fs.mkdirSync(path.dirname(destino), { recursive: true });
+
+  let fd;
+  try {
+    // O_EXCL via "wx" fecha a janela TOCTOU da verificação existsSync.
+    fd = fs.openSync(destino, "wx");
+  } catch (erro) {
+    if (erro && typeof erro === "object" && "code" in erro && erro.code === "EEXIST") {
+      throw new Error(`Recusando sobrescrever artefato existente: ${destino}`);
+    }
+    throw erro;
+  }
+
+  // O arquivo agora pertence inequivocamente a esta execução.
   registrados.push(destino);
-  copiar(origem, destino, fs.constants.COPYFILE_EXCL);
+  try {
+    const conteudo = fs.readFileSync(origem);
+    escrever(fd, conteudo);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
