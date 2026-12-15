@@ -1,10 +1,10 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
+import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsDir = path.join(serverDir, "migrations");
@@ -21,22 +21,25 @@ function localizarDrizzleBin() {
   } catch {}
   try {
     const entrada = require.resolve("drizzle-kit");
-    candidatos.push(path.join(path.dirname(entrada), "bin.cjs"));
-    candidatos.push(entrada);
+    candidatos.push(path.join(path.dirname(entrada), "bin.cjs"), entrada);
   } catch {}
-  const bin = candidatos.find((candidato) => fs.existsSync(candidato) && fs.statSync(candidato).isFile());
+  const bin = candidatos.find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
   if (!bin) throw new Error("Não foi possível localizar drizzle-kit/bin.cjs no node_modules do workspace.");
   return bin;
 }
 
-function executarDrizzle(bin, args) {
-  const resultado = spawnSync(process.execPath, [bin, ...args], {
-    cwd: serverDir,
-    stdio: "inherit",
-    env: process.env,
+function executar(bin, args) {
+  const r = spawnSync(process.execPath, [bin, ...args], {
+    cwd: serverDir, encoding: "utf8", env: process.env, timeout: 60_000,
   });
-  if (resultado.error) throw resultado.error;
-  return resultado.status ?? 1;
+  if (r.stdout) process.stdout.write(r.stdout);
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.error) throw r.error;
+  const saida = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  if (r.status !== 0) throw new Error(`drizzle-kit ${args[0]} terminou com código ${r.status ?? "desconhecido"}.`);
+  if (/(?:unsupported version|Error:|Error\\s+code:|ERR_[A-Z_]+|ENOENT:|TypeError:)/i.test(saida)) {
+    throw new Error(`drizzle-kit ${args[0]} reportou erro no output, apesar do código de saída zero.`);
+  }
 }
 
 function manifestarArquivos(diretorio) {
@@ -53,93 +56,106 @@ function manifestarArquivos(diretorio) {
   return resultado;
 }
 
-function validarOuFalhar(diretorio, fase) {
-  const resultado = validarPastaMigracoes(diretorio);
-  if (resultado.ok) return resultado;
-  console.error(`Integridade das migrations falhou ${fase}:`);
-  for (const erro of resultado.erros) console.error(` - ${erro}`);
-  throw new Error("Cadeia SQL/snapshot/journal inconsistente.");
+function lerJournal(bytes) {
+  const journal = JSON.parse(bytes.toString("utf8"));
+  if (!Array.isArray(journal?.entries)) throw new Error("Journal sem entries.");
+  return journal;
 }
 
-function restaurarBackup(backupDir) {
-  fs.rmSync(migrationsDir, { recursive: true, force: true });
-  fs.cpSync(backupDir, migrationsDir, { recursive: true });
-}
+const antesResultado = validarPastaMigracoes(migrationsDir);
+if (!antesResultado.ok) throw new Error(`Cadeia original inválida: ${antesResultado.erros.join("; ")}`);
 
-const temporario = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-db-generate-"));
-const backupDir = path.join(temporario, "migrations-backup");
-fs.cpSync(migrationsDir, backupDir, { recursive: true });
-const antes = manifestarArquivos(migrationsDir);
-let rollbackNecessario = false;
+const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-generate-"));
+const stageDir = path.join(temporario, "migrations");
+const configPath = path.join(serverDir, `.drizzle-generate-${process.pid}.config.ts`);
+const outRelativo = `./${path.relative(serverDir, stageDir).split(path.sep).join("/")}`;
+const antesBytes = manifestarArquivos(migrationsDir);
+const criadosNaOrigem = [];
+
+function limparStage() {
+  fs.rmSync(configPath, { force: true });
+  fs.rmSync(temporario, { recursive: true, force: true });
+}
 
 try {
-  const antesValidado = validarOuFalhar(migrationsDir, "antes da geração");
-  console.log(`Pré-verificação: ${antesValidado.total} migrations coerentes.`);
+  fs.cpSync(migrationsDir, stageDir, { recursive: true });
+  const ponte = prepararSnapshotsV7ParaKitLegado(stageDir);
+  fs.writeFileSync(configPath, `import { defineConfig } from "drizzle-kit";
+export default defineConfig({
+  dialect: "sqlite",
+  schema: "./src/db/schema.ts",
+  out: ${JSON.stringify(outRelativo)},
+  dbCredentials: { url: ":memory:" },
+});
+`, "utf8");
 
   const bin = localizarDrizzleBin();
-  const check = executarDrizzle(bin, ["check"]);
-  if (check !== 0) throw new Error("drizzle-kit check encontrou conflito ou erro na cadeia; geração cancelada.");
+  executar(bin, ["check", `--config=${configPath}`]);
+  executar(bin, ["generate", `--config=${configPath}`, ...process.argv.slice(2)]);
+  const geracao = restaurarSnapshotsV7AposKitLegado(stageDir, ponte);
 
-  rollbackNecessario = true;
-  const codigo = executarDrizzle(bin, ["generate", ...process.argv.slice(2)]);
-  if (codigo !== 0) throw new Error(`drizzle-kit generate terminou com código ${codigo}.`);
+  const depoisResultado = validarPastaMigracoes(stageDir);
+  if (!depoisResultado.ok) throw new Error(`Cadeia gerada inválida: ${depoisResultado.erros.join("; ")}`);
 
-  const depoisValidado = validarOuFalhar(migrationsDir, "depois da geração");
-  const depois = manifestarArquivos(migrationsDir);
-  const alterados = [];
+  const depoisBytes = manifestarArquivos(stageDir);
   const removidos = [];
+  const alterados = [];
   const adicionados = [];
-  for (const [nome, bytes] of antes) {
-    if (!depois.has(nome)) removidos.push(nome);
-    else if (!bytes.equals(depois.get(nome)) && nome !== "meta/_journal.json") alterados.push(nome);
+  for (const [nome, bytes] of antesBytes) {
+    if (!depoisBytes.has(nome)) removidos.push(nome);
+    else if (!bytes.equals(depoisBytes.get(nome)) && nome !== "meta/_journal.json") alterados.push(nome);
   }
-  for (const nome of depois.keys()) if (!antes.has(nome)) adicionados.push(nome);
+  for (const nome of depoisBytes.keys()) if (!antesBytes.has(nome)) adicionados.push(nome);
 
-  let journalAntes;
-  let journalDepois;
-  try {
-    journalAntes = JSON.parse(antes.get("meta/_journal.json").toString("utf8"));
-    journalDepois = JSON.parse(depois.get("meta/_journal.json").toString("utf8"));
-  } catch {
-    throw new Error("Não foi possível comparar o journal antes/depois da geração.");
-  }
-
+  const journalAntes = lerJournal(antesBytes.get("meta/_journal.json"));
+  const journalDepois = lerJournal(depoisBytes.get("meta/_journal.json"));
   const prefixoPreservado = journalAntes.entries.every(
     (entry, index) => JSON.stringify(entry) === JSON.stringify(journalDepois.entries[index]),
   );
   const deltaEntradas = journalDepois.entries.length - journalAntes.entries.length;
   const novosSql = adicionados.filter((nome) => nome.endsWith(".sql"));
   const novosSnapshots = adicionados.filter((nome) => /^meta\/\d{4}_snapshot\.json$/.test(nome));
+  const novosDesconhecidos = adicionados.filter((nome) =>
+    !nome.endsWith(".sql") && !/^meta\/\d{4}_snapshot\.json$/.test(nome),
+  );
 
   const violacoes = [];
   if (removidos.length) violacoes.push(`arquivos removidos: ${removidos.join(", ")}`);
-  if (alterados.length) violacoes.push(`artefatos preexistentes sobrescritos: ${alterados.join(", ")}`);
-  if (!prefixoPreservado) violacoes.push("entradas antigas do journal foram alteradas ou reordenadas");
-  if (deltaEntradas < 0 || deltaEntradas > 1) violacoes.push(`quantidade inesperada de entradas novas no journal: ${deltaEntradas}`);
+  if (alterados.length) violacoes.push(`artefatos históricos sobrescritos: ${alterados.join(", ")}`);
+  if (!prefixoPreservado) violacoes.push("entradas históricas do journal foram alteradas ou reordenadas");
+  if (deltaEntradas < 0 || deltaEntradas > 1) violacoes.push(`quantidade inesperada de entradas novas: ${deltaEntradas}`);
   if (novosSql.length !== deltaEntradas) violacoes.push(`SQLs novos (${novosSql.length}) divergem do journal (${deltaEntradas})`);
   if (novosSnapshots.length !== deltaEntradas) violacoes.push(`snapshots novos (${novosSnapshots.length}) divergem do journal (${deltaEntradas})`);
-  if (violacoes.length) {
-    rollbackNecessario = true;
-    throw new Error(`Pós-condição da geração violada: ${violacoes.join("; ")}.`);
-  }
+  if (novosDesconhecidos.length) violacoes.push(`arquivos inesperados: ${novosDesconhecidos.join(", ")}`);
+  if (geracao.novas !== deltaEntradas) violacoes.push("resultado da ponte diverge do delta do journal");
+  if (violacoes.length) throw new Error(`Pós-condição da geração violada: ${violacoes.join("; ")}.`);
 
-  rollbackNecessario = false;
+  // Só publica artefatos após a geração e a validação em staging.
+  // SQL/snapshot são escritos primeiro; journal é o commit lógico final.
+  for (const nome of adicionados) {
+    if (nome === "meta/_journal.json") continue;
+    const destino = path.join(migrationsDir, nome);
+    if (fs.existsSync(destino)) throw new Error(`Recusando sobrescrever artefato existente: ${nome}`);
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.copyFileSync(path.join(stageDir, nome), destino);
+    criadosNaOrigem.push(destino);
+  }
+  const journalStage = path.join(stageDir, "meta", "_journal.json");
+  fs.copyFileSync(journalStage, path.join(migrationsDir, "meta", "_journal.json"));
+  const final = validarPastaMigracoes(migrationsDir);
+  if (!final.ok) throw new Error(`Cadeia publicada inválida: ${final.erros.join("; ")}`);
+
   console.log(
     deltaEntradas === 0
-      ? "drizzle-kit generate: schema sem alterações; nenhum artefato foi criado."
-      : `drizzle-kit generate: migration ${novosSql[0]} criada e cadeia validada (${depoisValidado.total} entradas).`,
+      ? `drizzle-kit generate: schema sem alterações; cadeia v7 preservada (${final.total} migrations).`
+      : `drizzle-kit generate: ${novosSql[0]} gerada e validada; ${final.total} migrations; snapshot promovido a v7.`,
   );
 } catch (erro) {
-  if (rollbackNecessario) {
-    try {
-      restaurarBackup(backupDir);
-      console.error("Artefatos de migrations restaurados ao estado anterior à execução.");
-    } catch (restauracao) {
-      console.error("ATENÇÃO: falha ao restaurar backup de migrations:", restauracao);
-    }
-  }
+  for (const arquivo of criadosNaOrigem) fs.rmSync(arquivo, { force: true });
+  const journalOriginal = antesBytes.get("meta/_journal.json");
+  if (journalOriginal) fs.writeFileSync(path.join(migrationsDir, "meta", "_journal.json"), journalOriginal);
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
-  fs.rmSync(temporario, { recursive: true, force: true });
+  limparStage();
 }
