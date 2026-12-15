@@ -490,6 +490,8 @@ export const api = {
     requisicao<{ ok: boolean }>(`/characters/${charId}/veiculos/${veiculoId}`, { method: "DELETE" }),
   obterFinanceiro: (charId: string) =>
     requisicao<Financeiro>(`/characters/${charId}/financeiro`),
+  obterContasFinanceiro: (charId: string) =>
+    requisicao<{ config: Financeiro["config"]; contas: Financeiro["contas"] }>(`/characters/${charId}/financeiro/contas`),
   criarConta: (charId: string, dados: ContaInput) =>
     requisicao<{ id: string }>(`/characters/${charId}/financeiro/contas`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarConta: (charId: string, contaId: string, dados: Partial<ContaInput>) =>
