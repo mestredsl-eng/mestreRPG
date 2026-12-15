@@ -104,6 +104,11 @@ try {
     assert.ok(resposta.json?.detalhes?.erros.some((erro) =>
       erro.codigo === "poder_natureza_incompativel" && erro.campoId === campoId), JSON.stringify(resposta.json));
   }
+  function verificarTransformacaoLobisomem(resposta) {
+    assert.equal(resposta.status, 400, JSON.stringify(resposta.json));
+    assert.ok(resposta.json?.detalhes?.erros?.some((erro) =>
+      erro.codigo === "transformacao_lobisomem_proibida" && erro.campoId === "nat"), JSON.stringify(resposta.json));
+  }
   const poder = [{ key: "teste", nivel: 1 }];
   verificarBloqueio(await criar("Humano com poder", { nat: "Humano", poder }), "poder");
   const poderesTexto = ["poderTexto", "poderTextoLongo"];
@@ -119,6 +124,27 @@ try {
   verificarBloqueio(await editar(id, { nat: "", poder }), "poder");
   const meta = await criar("Meta", { nat: "Meta humano", poder, poderCheckbox: true });
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
+
+  // Lobisomem é uma natureza de nascimento, não destino de transformação.
+  // O mesmo gate vale para fichas de jogadores, Vampiros, Meta-humanos e NPCs.
+  verificarTransformacaoLobisomem(await editar(id, { nat: "Lobisomem" }));
+  verificarTransformacaoLobisomem(await editar(meta.json.personagem.id, { nat: "Lobisomem" }));
+  const vampiroParaTransformar = await criar("Vampiro para teste de transformação", {
+    nat: "Vampiro", poder: [], defeito: [],
+  });
+  assert.equal(vampiroParaTransformar.status, 201, JSON.stringify(vampiroParaTransformar.json));
+  verificarTransformacaoLobisomem(await editar(vampiroParaTransformar.json.personagem.id, { nat: "Lobisomem" }));
+  const npcHumano = await criar("NPC humano para teste de transformação", {
+    nat: "Humano", poder: [], defeito: [],
+  }, cookieMestre, true);
+  assert.equal(npcHumano.status, 201, JSON.stringify(npcHumano.json));
+  verificarTransformacaoLobisomem(await editar(npcHumano.json.personagem.id, { nat: "Lobisomem" }, cookieMestre, true));
+  const lobisomemNascido = await criar("Lobisomem nascido", {
+    nat: "Lobisomem", poder: [], defeito: [],
+  });
+  assert.equal(lobisomemNascido.status, 201, "criação já como Lobisomem continua permitida");
+  const lobisomemExistenteEditavel = await editar(lobisomemNascido.json.personagem.id, { nat: "Lobisomem" });
+  assert.equal(lobisomemExistenteEditavel.status, 200, "Lobisomem existente pode continuar editando sua ficha");
 
   // O campo de natureza pode ser privado ao Mestre; o dono não recebe seu
   // valor, mas recebe apenas os gates efetivos necessários à edição da ficha.
@@ -171,6 +197,23 @@ try {
   ).data);
   assert.equal(dadosNaturezaNulaCriacao.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
   assert.equal(dadosNaturezaNulaCriacao.poder, null);
+  verificarTransformacaoLobisomem(await editar(fichaNaturezaNula.json.personagem.id, { nat: "Lobisomem" }));
+
+  // Ficha legada sem o campo persistido, mas com padrão oficial Lobisomem
+  // no template: editar outro campo preserva a espécie efetiva anterior.
+  const estruturaPadraoLobisomem = structuredClone(estrutura);
+  estruturaPadraoLobisomem.secoes[0].campos.find((campo) => campo.id === "nat").padrao = "Lobisomem";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaPadraoLobisomem), versionId);
+  const lobisomemLegado = await criar("Lobisomem legado com natureza padrão", {
+    nat: "Lobisomem", poder: [], defeito: [],
+  });
+  assert.equal(lobisomemLegado.status, 201, JSON.stringify(lobisomemLegado.json));
+  const lobisomemLegadoId = lobisomemLegado.json.personagem.id;
+  const dadosLobisomemLegado = JSON.parse(dbRead("select data from characters where id=?", lobisomemLegadoId).data);
+  delete dadosLobisomemLegado.nat;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosLobisomemLegado), lobisomemLegadoId);
+  const edicaoLegadaWolf = await editar(lobisomemLegadoId, { cap: 1 });
+  assert.equal(edicaoLegadaWolf.status, 200, "padrão Lobisomem legítimo de ficha legada não deve ser tratado como transformação");
 
   // Restaura o template sem padrões para os cenários subsequentes.
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
