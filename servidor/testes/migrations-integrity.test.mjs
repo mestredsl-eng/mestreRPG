@@ -5,6 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
 import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
+import {
+  marcarPublicacaoPendente,
+  recuperarPublicacaoPendente,
+} from "../scripts/recuperar-publicacao-migrations.mjs";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migrations-"));
@@ -167,5 +171,72 @@ test("falha antes do rename preserva o journal anterior e remove o temporário",
     assert.deepEqual(fs.readdirSync(root), ["_journal.json"]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test("recupera SQL/snapshot órfãos quando a queda ocorreu antes do commit do journal", () => {
+  const f = fixture();
+  try {
+    const journalAntes = fs.readFileSync(path.join(f.root, "meta", "_journal.json"));
+    const sql = path.join(f.root, "0055_tentativa_interrompida.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-pendente", prevId: "id-54", tables: {},
+    }));
+    marcarPublicacaoPendente(f.root, ["0055_tentativa_interrompida"]);
+
+    const recuperacao = recuperarPublicacaoPendente(f.root);
+    assert.deepEqual(recuperacao, { encontrada: true, recuperada: true, confirmada: false });
+    assert.equal(fs.existsSync(sql), false);
+    assert.equal(fs.existsSync(snapshot), false);
+    assert.deepEqual(fs.readFileSync(path.join(f.root, "meta", "_journal.json")), journalAntes);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), false);
+    assert.equal(validarPastaMigracoes(f.root).ok, true);
+  } finally {
+    f.close();
+  }
+});
+
+test("preserva artefatos quando o journal já confirmou a nova migration", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_confirmada.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {},
+    }));
+    f.entries.push({
+      idx: 55, version: "7", when: 1055, tag: "0055_confirmada", breakpoints: true,
+    });
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0055_confirmada"]);
+
+    const recuperacao = recuperarPublicacaoPendente(f.root);
+    assert.deepEqual(recuperacao, { encontrada: true, recuperada: false, confirmada: true });
+    assert.equal(fs.existsSync(sql), true);
+    assert.equal(fs.existsSync(snapshot), true);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), false);
+  } finally {
+    f.close();
+  }
+});
+
+test("falha fechado diante de manifesto pendente com tag inválida", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(f.root, "meta", ".generate-pending.json"),
+      JSON.stringify({ version: 1, tags: ["../../journal"] }),
+    );
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /tag Drizzle fora do formato permitido/,
+    );
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true);
+  } finally {
+    f.close();
   }
 });
