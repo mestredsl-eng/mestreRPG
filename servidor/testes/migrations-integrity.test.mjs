@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migrations-"));
+  fs.mkdirSync(path.join(root, "meta"), { recursive: true });
+  const entries = [];
+  const snapshots = [];
+  function add(idx, tag, id, prevId, version = "7") {
+    entries.push({ idx, version: "7", when: 1000 + idx, tag, breakpoints: true });
+    snapshots.push({ idx, value: { version, dialect: "sqlite", id, prevId, tables: {} } });
+    fs.writeFileSync(path.join(root, `${tag}.sql`), `-- migration ${tag}\nSELECT 1;\n`);
+    fs.writeFileSync(
+      path.join(root, "meta", `${String(idx).padStart(4, "0")}_snapshot.json`),
+      JSON.stringify(snapshots.at(-1).value, null, 2),
+    );
+  }
+  function saveJournal() {
+    fs.writeFileSync(
+      path.join(root, "meta", "_journal.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", entries }, null, 2),
+    );
+  }
+  add(0, "0000_initial", "id-0", "00000000-0000-0000-0000-000000000000");
+  add(54, "0054_gap-historico", "id-54", "id-0");
+  saveJournal();
+  return { root, entries, saveJournal, close: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test("aceita cadeia linear com snapshots v6/v7 e lacunas históricas de idx", () => {
+  const f = fixture();
+  try {
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, true, r.erros.join("\n"));
+    assert.equal(r.total, 2);
+    assert.equal(r.ultimoIdx, 54);
+    assert.equal(r.snapshotsV7, 2);
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita idx e tag duplicados no journal", () => {
+  const f = fixture();
+  try {
+    f.entries.push({ ...f.entries[1] });
+    f.saveJournal();
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("idx duplicado")));
+    assert.ok(r.erros.some((x) => x.includes("tag duplicada")));
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita SQL órfão que colidiria com o próximo idx do journal", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "0055_nao_registrada.sql"), "SELECT 2;");
+    fs.writeFileSync(
+      path.join(f.root, "meta", "0055_snapshot.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {} }),
+    );
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("SQL órfão/não registrado")));
+    assert.ok(r.erros.some((x) => x.includes("Snapshot órfão/não registrado")));
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita snapshot ausente e cadeia prevId quebrada", () => {
+  const f = fixture();
+  try {
+    fs.rmSync(path.join(f.root, "meta", "0054_snapshot.json"));
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Snapshot ausente")));
+  } finally {
+    f.close();
+  }
+
+  const g = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(g.root, "meta", "0054_snapshot.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", id: "id-54", prevId: "wrong-parent", tables: {} }),
+    );
+    const r = validarPastaMigracoes(g.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Cadeia prevId quebrada")));
+  } finally {
+    g.close();
+  }
+});
+
+test("rejeita JSON malformado e formato de snapshot desconhecido", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "meta", "_journal.json"), "{");
+    assert.equal(validarPastaMigracoes(f.root).ok, false);
+  } finally {
+    f.close();
+  }
+
+  const g = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(g.root, "meta", "0054_snapshot.json"),
+      JSON.stringify({ version: "9", dialect: "sqlite", id: "id-54", prevId: "id-0", tables: {} }),
+    );
+    const r = validarPastaMigracoes(g.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Versão de snapshot não suportada")));
+  } finally {
+    g.close();
+  }
+});
