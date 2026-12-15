@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { PROFISSÕES, resolverEquipamentoProfissao } from "../src/lib/npc-profissao-equipamento.js";
 import { SEED_BIBLIOTECA } from "../src/lib/seed-regras.js";
 
@@ -53,7 +52,7 @@ test("patrimônio institucional não é atribuído como posse pessoal do NPC", (
 });
 
 test("todas as chaves da matriz existem no Acervo v4 com o kind correspondente", () => {
-  const acervo = JSON.parse(readFileSync(resolve("../acervo/pacote-completo-cacadores-cacados.v4.json"), "utf8")) as unknown;
+  const acervo = JSON.parse(readFileSync(new URL("../../acervo/pacote-completo-cacadores-cacados.v4.json", import.meta.url), "utf8")) as unknown;
   const chaves = new Map<string, Set<string>>();
   const coletar = (valor: unknown) => {
     if (!valor || typeof valor !== "object") return;
