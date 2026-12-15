@@ -1,1 +1,0 @@
-ALTER TABLE `users` ADD `preferences` text DEFAULT '{}' NOT NULL;

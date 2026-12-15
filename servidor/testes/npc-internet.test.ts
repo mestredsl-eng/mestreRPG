@@ -14,7 +14,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
   process.env.MESTRE_ARQUIVOS = join(pasta, "arquivos");
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
-    const { lerNoticiasPublicasNpcNaTx } = await import("../src/lib/npc-internet.js");
+    const { lerNoticiasPublicasNpcNaTx, interagirNpcComNoticiaMemorizadaNaTx } = await import("../src/lib/npc-internet.js");
     const { projetarDataNpcPorNivel } = await import("../src/lib/npc-detalhe.js");
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
@@ -329,6 +329,53 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       assert.deepEqual(simulacao().cursorNoticiasInternet, posterior.cursorNoticiasInternet);
       assert.deepEqual(memorias(), preservadas);
     });
+
+    // 30 fontes expiradas mais recentes não podem esconder uma notícia antiga
+    // ainda pública e vigente da qual este NPC já tem memória.
+    db.insert(schema.characters).values({
+      id: "npc-interacao", name: "NPC Interação", campaignId, membershipId: "membro",
+      templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
+      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.inventoryEntries).values({
+      id: "celular-interacao", characterId: "npc-interacao", name: "Celular",
+      data: { regra: { kind: "item", key: "celular" } }, createdAt: agora, updatedAt: agora,
+    }).run();
+    const expiradasInteracao = Array.from({ length: 31 }, (_, indice) => ({
+      ...noticia(`interacao-expirada-${indice}`, indice + 1),
+      expiresAt: agora,
+      createdAt: new Date(+agora + indice + 1),
+      updatedAt: new Date(+agora + indice + 1),
+    }));
+    const noticiaValidaAntiga = {
+      ...noticia("interacao-valida-antiga", 500),
+      expiresAt: null,
+      createdAt: new Date(+agora - 5000),
+      updatedAt: new Date(+agora - 5000),
+    };
+    db.insert(schema.internetPublicacoes).values([
+      ...expiradasInteracao, noticiaValidaAntiga,
+    ]).run();
+    db.insert(schema.npcMemoria).values([
+      ...expiradasInteracao.map((n, indice) => ({
+        id: `memoria-interacao-expirada-${indice}`, campaignId, characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao", fonteId: n.id, canal: "informado",
+        adquiridoEm: agora, createdAt: n.createdAt,
+      })),
+      {
+        id: "memoria-interacao-valida", campaignId, characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao", fonteId: noticiaValidaAntiga.id, canal: "informado",
+        adquiridoEm: new Date(+agora - 1000), createdAt: noticiaValidaAntiga.createdAt,
+      },
+    ]).run();
+    const respostaAposExpiradas = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.equal(respostaAposExpiradas.ok, true);
+    if (respostaAposExpiradas.ok) {
+      assert.equal(respostaAposExpiradas.respondePublicacaoId, "interacao-valida-antiga",
+        "a consulta precisa ignorar fontes expiradas antes de aplicar o limite");
+    }
 
     // O gate humano não pode herdar o teto defensivo do tick NPC:
     // patrimônios grandes continuam válidos quando competência e dispositivo

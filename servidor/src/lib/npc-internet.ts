@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { auditLogs, campaigns, characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
@@ -253,26 +253,21 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
   if (!gate.elegivel) return { ok: false, codigo: "gate_internet_nao_atendido" };
 
   // Só memórias adquiridas pelo próprio NPC e ainda vigentes.
+  // Filtra a elegibilidade da fonte ANTES do LIMIT. Se o limite fosse
+  // aplicado apenas às memórias, 30 notícias expiradas/retiradas recentes
+  // poderiam ocultar indefinidamente uma notícia antiga ainda válida.
   const memorias = tx.select({
     fonteId: npcMemoria.fonteId,
     adquiridoEm: npcMemoria.adquiridoEm,
-  }).from(npcMemoria).where(and(
-    eq(npcMemoria.campaignId, campaignId),
-    eq(npcMemoria.characterId, characterId),
-    eq(npcMemoria.fonteTipo, "internet_publicacao"),
-    eq(npcMemoria.canal, "informado"),
-    isNull(npcMemoria.desatualizadoEm),
-  )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
-    .limit(30).all();
-
-  for (const memoria of memorias) {
-    if (memoria.adquiridoEm.getTime() > agora.getTime()) continue;
-    // A publicação original precisa continuar pública, publicada e vigente.
-    const [fonte] = tx.select({
-      id: internetPublicacoes.id,
-      personagemId: internetPublicacoes.personagemId,
-    }).from(internetPublicacoes).where(and(
-      eq(internetPublicacoes.id, memoria.fonteId),
+  }).from(npcMemoria)
+    .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
+    .where(and(
+      eq(npcMemoria.campaignId, campaignId),
+      eq(npcMemoria.characterId, characterId),
+      eq(npcMemoria.fonteTipo, "internet_publicacao"),
+      eq(npcMemoria.canal, "informado"),
+      isNull(npcMemoria.desatualizadoEm),
+      lte(npcMemoria.adquiridoEm, agora),
       eq(internetPublicacoes.campaignId, campaignId),
       eq(internetPublicacoes.tipo, "noticia"),
       eq(internetPublicacoes.status, "publicado"),
@@ -280,8 +275,19 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
       isNotNull(internetPublicacoes.publicadoEm),
       isNull(internetPublicacoes.retiradoEm),
       or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
+      or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
+    )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+    .limit(30).all();
+
+  for (const memoria of memorias) {
+    // A fonte já foi validada no JOIN, dentro desta mesma transação.
+    const [fonte] = tx.select({
+      id: internetPublicacoes.id,
+    }).from(internetPublicacoes).where(and(
+      eq(internetPublicacoes.id, memoria.fonteId),
+      eq(internetPublicacoes.campaignId, campaignId),
     )).limit(1).all();
-    if (!fonte || fonte.personagemId === characterId) continue;
+    if (!fonte) continue;
 
     const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonte.id;
     const [existente] = tx.select({ id: internetPublicacoes.id })
