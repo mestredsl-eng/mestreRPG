@@ -20,15 +20,17 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences, worldRoutes,
+  combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
+import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { comBypassTrilha } from "./trilha.js";
+import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
   montarContextoSaneamento, relatorioSaneamentoVazio, sanearPersonagemImportado,
   type OrigemEstado, type RelatorioSaneamento, type SaneamentoPersonagem, type TotaisSaneamento,
@@ -484,7 +486,9 @@ function restaurarPublicacoesInternet(tx: Tx, campaignId: string, d: DominioInte
   const vazio = !d.publicacoes.length && !d.denuncias.length &&
     !d.fontes.length && !d.pautas.length;
   if (vazio) return;
-  inserir(tx, internetPublicacoes, d.publicacoes);
+  // Retificações têm self-FK: a publicação corrigida precisa existir antes
+  // da correção, inclusive quando o INSERT é dividido em lotes SQLite.
+  inserir(tx, internetPublicacoes, ordenarPublicacoesPorDependencia(d.publicacoes));
   inserir(tx, internetPublicacaoFontes, d.fontes);
   inserir(tx, npcPautas, d.pautas);
   inserir(tx, internetDenuncias, d.denuncias);
@@ -1826,6 +1830,27 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
   inserir(tx, deathOccurrences, mortesOk);
+  const personagensDoPacote = new Set(chars
+    .map((row) => typeof row.id === "string" ? row.id : null)
+    .filter((id): id is string => id !== null));
+  const marcadoresSemDescobridoresOrfaos = reconciliarDescobridoresAusentes(
+    dados.mapMarkers ?? [], personagensDoPacote,
+  );
+  // IDs são PK globais, embora os marcadores pertençam a campanhas isoladas.
+  // Um snapshot antigo pode precisar restaurar um ID que outra campanha já
+  // ocupou; remapeie somente os IDs em conflito dentro da mesma transação.
+  const idsMarcadoresOcupados = new Set<string>();
+  const idsMarcadoresPacote = marcadoresSemDescobridoresOrfaos.map((m) => m.id);
+  for (let inicio = 0; inicio < idsMarcadoresPacote.length; inicio += 900) {
+    const lote = idsMarcadoresPacote.slice(inicio, inicio + 900);
+    const existentes = tx.select({ id: mapMarkers.id }).from(mapMarkers)
+      .where(inArray(mapMarkers.id, lote)).all();
+    for (const existente of existentes) idsMarcadoresOcupados.add(existente.id);
+  }
+  const marcadoresReconciliados = reconciliarIdsMarcadoresEmConflito(
+    marcadoresSemDescobridoresOrfaos, idsMarcadoresOcupados,
+  );
+  inserir(tx, mapMarkers, marcadoresReconciliados);
   inserir(tx, characterFields, dados.characterFields);
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
@@ -2055,6 +2080,16 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
     // aqui e recriadas por inserirEstado (não são domínio preservado).
     limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
+    // P1-2 (#411) / #555: um pacote legado sem mapMarkers não pode apagar os
+    // marcadores que já estão na campanha — só limpa e recria quando o pacote
+    // traz os seus próprios marcadores.
+    let versaoRestauro = Date.now();
+    if (dados.mapMarkers) {
+      const ultimaVersao = tx.select({ ms: sql<number>`coalesce(max(${mapMarkers.updatedAt}), 0)` })
+        .from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)).get()!;
+      versaoRestauro = Math.max(Date.now(), ultimaVersao.ms + 1);
+      limpar(mapMarkers, eq(mapMarkers.campaignId, campaignId));
+    }
     // P1-2 (#411): delete da trilha é o ÚNICO caminho autorizado de
     // remoção — bypass ligado só dentro desta tx (set→delete→reset→
     // commit); linhas capturadas no início da tx são recriadas ao final.
@@ -2092,7 +2127,13 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     tx.update(campaigns).set(upd).where(eq(campaigns.id, campaignId)).run();
 
     // reinsere na ordem de dependência (datas voltam de ISO string para Date)
-    saneamento = inserirEstado(tx, dados, {
+    saneamento = inserirEstado(tx, {
+      ...dados,
+      mapMarkers: dados.mapMarkers?.map((marcador) => ({
+        ...marcador,
+        updatedAt: new Date(Math.max(versaoRestauro, new Date(marcador.updatedAt).getTime() + 1)),
+      })),
+    }, {
       origem: opts.origem,
       chaveAssinatura,
       campanhaIdOrigem: opts.campanhaIdOrigem ?? null,

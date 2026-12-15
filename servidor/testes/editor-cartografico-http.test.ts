@@ -25,6 +25,7 @@ process.env.MESTRE_BANCO = BANCO;
 process.env.MESTRE_ARQUIVOS = ARQUIVOS;
 process.env.MESTRE_BACKUPS = BACKUPS;
 process.env.MESTRE_STATE_DIR = STATE;
+process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS = "20";
 
 const userId = "usr-editor-http";
 const playerId = "usr-editor-http-jogador";
@@ -116,7 +117,9 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const app = express.default();
     app.use(express.json({ limit: "2mb" }));
     const { campanhaIORouter } = await import("../src/routes/campanha-io.js");
+    const { campanhasRouter } = await import("../src/routes/campanhas.js");
     app.use("/api/campaigns", campanhaIORouter);
+    app.use("/api/campaigns", campanhasRouter);
     app.use("/api/campaigns/:campaignId", navRouter);
     app.use("/api/campaigns/:campaignId/arquivos", arquivosRouter);
     server = createServer(app);
@@ -203,6 +206,21 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.deepEqual(rotas(), original);
   });
 
+  async function versaoMarcador(id: string): Promise<string> {
+    const { eq } = await import("drizzle-orm");
+    const row = await db.select({ updatedAt: schema.mapMarkers.updatedAt }).from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, id)).get();
+    assert.ok(row, `marcador ${id} precisa existir`);
+    return row.updatedAt.toISOString();
+  }
+
+  async function patchMarcador(id: string, dados: Record<string, unknown>, expectedUpdatedAt?: string) {
+    const versao = expectedUpdatedAt ?? await versaoMarcador(id);
+    return req("PATCH", `/api/campaigns/${campaignId}/mapa/marcadores/${id}`, {
+      ...dados, expectedUpdatedAt: versao,
+    });
+  }
+
   it("POST /lugares cria lugar com placeTypeId válido", async () => {
     const r = await criarLugar({
       nome: "Taverna do Porto",
@@ -229,14 +247,26 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const exportado = pacote.estado.worldPlaces?.find((p) => p.nome === "Lugar para importar");
     assert.ok(exportado);
     const lugar = { ...exportado, campaignId: novoId, id: "lugar-importado", territoryId: "territorio-nao-exportado" };
-    const importar = (worldPlaces: unknown) => req("POST", "/api/campaigns/importar", {
-      modo: "nova", pacote: { ...base, estado: { ...base.estado, worldPlaces } },
+    const importar = (worldPlaces: unknown, mapMarkers?: unknown) => req("POST", "/api/campaigns/importar", {
+      modo: "nova", pacote: { ...base, estado: { ...base.estado, worldPlaces, mapMarkers } },
     });
 
     assert.equal((await importar([{ ...lugar, campaignId }])).status, 400);
     assert.equal((await importar([{ ...lugar, posX: "0.2" }])).status, 400);
     assert.equal((await importar([lugar, lugar])).status, 400);
-    const importado = await importar([lugar]);
+    const marcadorBase = {
+      campaignId: novoId, tipo: "pista" as const, titulo: "Pista importada",
+      descricao: "", placeId: lugar.id, deathOccurrenceId: null, posX: 0.2, posY: 0.3,
+      visibilidade: "mestre" as const, descobertoPor: [] as string[], arquivado: false,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    const marcador = { ...marcadorBase, id: "marcador-importado" };
+    assert.equal((await importar([lugar], [{ ...marcador, campaignId }])).status, 400);
+    const marcadoresLote = Array.from({ length: 2_500 }, (_, i) => ({
+      ...marcadorBase, id: `marcador-importado-${String(i).padStart(4, "0")}`,
+      titulo: `Pista importada ${i}`,
+    }));
+    const importado = await importar([lugar], marcadoresLote);
     assert.equal(importado.status, 201, await importado.text());
     const res = await req("GET", `/api/campaigns/${novoId}/lugares/${lugar.id}`);
     assert.equal(res.status, 200);
@@ -244,6 +274,11 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(salvo.posX, 0.2);
     assert.equal(salvo.posY, 0.3);
     assert.equal(salvo.territoryId, null);
+    const { eq } = await import("drizzle-orm");
+    const marcadoresSalvos = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.campaignId, novoId)).all();
+    assert.equal(marcadoresSalvos.length, 2_500);
+    assert.ok(marcadoresSalvos.some((m) => m.id === "marcador-importado-0000" && m.titulo === "Pista importada 0"));
   });
 
   it("restauração valida profundidade usando lugares do pacote e ancestrais preservados", async () => {
@@ -400,6 +435,190 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     }, { authorization: `Bearer ${playerToken}` });
     assert.strictEqual(r.status, 403);
   });
+
+  it("administra marcadores sem compartilhar pistas entre personagens ou campanhas", async () => {
+    const agora = new Date();
+    const outroCid = "cmp-editor-campanha-isolada";
+    await db.insert(schema.campaigns).values({
+      id: outroCid, name: "Campanha isolada", ownerId: userId, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.memberships).values({
+      id: "outro-mem", campaignId: outroCid, userId, role: "mestre", status: "ativo",
+      createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.characters).values([
+      { id: "observador-a", campaignId, membershipId: "mem-http-jogador", name: "A", status: "aprovada", createdAt: agora, updatedAt: agora },
+      { id: "observador-b", campaignId, membershipId: "mem-http-jogador", name: "B", status: "aprovada", createdAt: agora, updatedAt: agora },
+      { id: "observador-excluido", campaignId, membershipId: "mem-http-jogador", name: "Excluído", status: "aprovada", createdAt: agora, updatedAt: agora },
+      { id: "observador-fora", campaignId: outroCid, membershipId: "outro-mem", name: "Fora", status: "aprovada", createdAt: agora, updatedAt: agora },
+    ]);
+    const admin = `/api/campaigns/${campaignId}/mapa/marcadores`;
+    const jogador = { authorization: `Bearer ${playerToken}` };
+    const publica = { tipo: "ocorrencia", titulo: "Ocorrência pública", visibilidade: "publica" };
+    assert.equal((await req("GET", admin, undefined, jogador)).status, 403);
+    assert.equal((await req("POST", admin, publica, jogador)).status, 403);
+    assert.equal((await req("POST", admin, { ...publica, posX: 0.5 })).status, 400);
+    assert.equal((await req("POST", admin, { ...publica, descobertoPor: ["observador-fora"] })).status, 400);
+
+    const rPublica = await req("POST", admin, publica);
+    assert.equal(rPublica.status, 201);
+    const idPublico = (await rPublica.json()).id;
+    const rPista = await req("POST", admin, {
+      tipo: "pista", titulo: "Pista privada", descricao: "Conteúdo sigiloso",
+      posX: 0.2, posY: 0.3, visibilidade: "descoberta", descobertoPor: ["observador-a"],
+    });
+    assert.equal(rPista.status, 201);
+    const idPista = (await rPista.json()).id;
+    const versaoPistaOriginal = await versaoMarcador(idPista);
+    const tituloAtualizado = await patchMarcador(idPista, { titulo: "Pista privada revisada" }, versaoPistaOriginal);
+    assert.equal(tituloAtualizado.status, 200);
+    const patchObsoleto = await patchMarcador(idPista, { visibilidade: "publica" }, versaoPistaOriginal);
+    assert.equal(patchObsoleto.status, 409, "formulário antigo não pode sobrescrever a versão atual");
+    const { eq } = await import("drizzle-orm");
+    const pistaSemExposicao = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idPista)).get();
+    assert.equal(pistaSemExposicao?.visibilidade, "descoberta");
+    const publicarPista = { visibilidade: "publica", expectedUpdatedAt: await versaoMarcador(idPista) };
+    assert.equal((await req("PATCH", `/api/campaigns/${outroCid}/mapa/marcadores/${idPista}`, publicarPista)).status, 404);
+    assert.equal((await req("PATCH", `${admin}/${idPista}`, publicarPista, jogador)).status, 403);
+
+    // Descoberta é um vínculo histórico: excluir o personagem não deve
+    // impedir adicionar outro descobridor, nem permitir novas referências inválidas.
+    const rHistorico = await req("POST", admin, {
+      tipo: "pista", titulo: "Pista histórica", visibilidade: "mestre",
+      descobertoPor: ["observador-excluido"],
+    });
+    assert.equal(rHistorico.status, 201);
+    const idHistorico = (await rHistorico.json()).id;
+    await db.delete(schema.characters).where(eq(schema.characters.id, "observador-excluido"));
+    const acrescentarDescobridor = await patchMarcador(idHistorico, {
+      descobertoPor: ["observador-excluido", "observador-b"],
+    });
+    assert.equal(acrescentarDescobridor.status, 200, await acrescentarDescobridor.text());
+    const historicoSalvo = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idHistorico)).get();
+    assert.ok(historicoSalvo);
+    assert.deepEqual([...historicoSalvo.descobertoPor].sort(), ["observador-b", "observador-excluido"]);
+    const concessaoInvalida = await patchMarcador(idHistorico, {
+      descobertoPor: ["observador-excluido", "observador-b", "personagem-inexistente"],
+    });
+    assert.equal(concessaoInvalida.status, 400);
+    const aposConcessaoInvalida = await db.select().from(schema.mapMarkers)
+      .where(eq(schema.mapMarkers.id, idHistorico)).get();
+    assert.deepEqual([...aposConcessaoInvalida!.descobertoPor].sort(), ["observador-b", "observador-excluido"]);
+
+    const mapa = (personagem: string, query = "") =>
+      req("GET", `/api/campaigns/${campaignId}/mapa?personagem=${personagem}${query}`, undefined, jogador);
+    const respostaA = await mapa("observador-a");
+    assert.equal(respostaA.status, 200);
+    const visaoA = (await respostaA.json()).marcadores;
+    assert.deepEqual(new Set(visaoA.map((m: { id: string }) => m.id)), new Set([idPublico, idPista]));
+    const pista = visaoA.find((m: { id: string }) => m.id === idPista);
+    assert.equal(pista.descricao, "Conteúdo sigiloso");
+    assert.equal("descobertoPor" in pista, false);
+    assert.equal("deathOccurrenceId" in pista, false);
+    const respostaB = await mapa("observador-b");
+    assert.equal(respostaB.status, 200);
+    const textoB = await respostaB.text();
+    assert.deepEqual(JSON.parse(textoB).marcadores.map((m: { id: string }) => m.id), [idPublico]);
+    assert.equal(textoB.includes("sigiloso"), false);
+    assert.equal((await mapa("observador-b", "&visao=mestre")).status, 403);
+
+    const idsEsperados = [idPublico, idPista, idHistorico];
+    const idsPaginados: string[] = [];
+    const consulta = new URLSearchParams({ limiteMarcadores: "1" });
+    for (let i = 0; i < idsEsperados.length; i++) {
+      const resposta = await req("GET", `${admin}?${consulta}`);
+      assert.equal(resposta.status, 200);
+      const pagina = await resposta.json() as {
+        marcadores: Array<{ id: string }>;
+        proximoCursorMarcadores: string | null;
+      };
+      assert.equal(pagina.marcadores.length, 1);
+      idsPaginados.push(pagina.marcadores[0].id);
+      if (i < idsEsperados.length - 1) {
+        assert.ok(pagina.proximoCursorMarcadores);
+        consulta.set("cursorMarcadores", pagina.proximoCursorMarcadores);
+      } else {
+        assert.equal(pagina.proximoCursorMarcadores, null);
+      }
+    }
+    assert.deepEqual(idsPaginados.sort(), idsEsperados.sort());
+
+    const oculta = await patchMarcador(idPista, { posX: 0.75, arquivado: true });
+    assert.equal(oculta.status, 200);
+    const pacote = await (await req("GET", `/api/campaigns/${campaignId}/exportar`)).json();
+    const salva = pacote.estado.mapMarkers.find((m: { id: string }) => m.id === idPista);
+    assert.equal(salva.posX, 0.75);
+    assert.equal(salva.arquivado, true);
+    assert.deepEqual(salva.descobertoPor, ["observador-a"]);
+
+    const editar = await patchMarcador(idPista, { arquivado: false });
+    assert.equal(editar.status, 200);
+    const restaurado = await req("POST", "/api/campaigns/importar", {
+      modo: "substituir", campaignId, confirmacao: "SUBSTITUIR", pacote,
+    });
+    assert.equal(restaurado.status, 200, await restaurado.text());
+    assert.deepEqual((await (await mapa("observador-a")).json()).marcadores.map((m: {id: string}) => m.id), [idPublico]);
+    const listaMestre = await (await req("GET", admin)).json();
+    assert.equal(listaMestre.marcadores.find((m: { id: string }) => m.id === idPista).arquivado, true);
+  });
+
+  it("restaurar marcador invalida editores anteriores à restauração", async () => {
+    const criado = await req("POST", `/api/campaigns/${campaignId}/mapa/marcadores`, {
+      tipo: "pista", titulo: "Pista original",
+    });
+    assert.equal(criado.status, 201);
+    const { id, updatedAt } = await criado.json();
+    const pacote = await (await req("GET", `/api/campaigns/${campaignId}/exportar`)).json();
+    assert.equal((await patchMarcador(id, { arquivado: true }, updatedAt)).status, 200);
+    const versaoArquivada = await versaoMarcador(id);
+    const resposta = await req("POST", "/api/campaigns/importar", {
+      modo: "substituir", campaignId, confirmacao: "SUBSTITUIR", pacote,
+    });
+    assert.equal(resposta.status, 200, await resposta.text());
+    for (const versao of [updatedAt, versaoArquivada]) {
+      assert.equal((await patchMarcador(id, { titulo: "Edição antiga" }, versao)).status, 409);
+    }
+    const atual = await patchMarcador(id, { descricao: "Revisada" });
+    assert.equal(atual.status, 200);
+    const restaurado = await atual.json();
+    assert.equal(restaurado.arquivado, false);
+    assert.equal(restaurado.titulo, "Pista original");
+  });
+
+  it("criar e arquivar marcador agenda snapshot automático após o commit", async () => {
+    const criado = await req("POST", `/api/campaigns/${campaignId}/mapa/marcadores`, {
+      tipo: "pista", titulo: `Autosave de pista ${Date.now()}`, visibilidade: "mestre",
+    });
+    assert.equal(criado.status, 201);
+    const marcador = await criado.json() as { id: string };
+    assert.ok(marcador.id);
+
+    const snapshotContem = async (arquivado: boolean) => {
+      const limite = Date.now() + 3_000;
+      while (Date.now() < limite) {
+        const snapshots = await db.select().from(schema.snapshots).all();
+        const encontrado = snapshots.some((snapshot) => {
+          if (snapshot.campaignId !== campaignId || snapshot.kind !== "automatico") return false;
+          const estado = snapshot.data as unknown as {
+            mapMarkers?: Array<{ id: string; arquivado: boolean }>;
+          };
+          return (estado.mapMarkers ?? []).some((item) =>
+            item.id === marcador.id && item.arquivado === arquivado,
+          );
+        });
+        if (encontrado) return true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return false;
+    };
+
+    assert.equal(await snapshotContem(false), true, "criação deve entrar no próximo snapshot automático");
+    const arquivado = await patchMarcador(marcador.id, { arquivado: true });
+    assert.equal(arquivado.status, 200);
+    assert.equal(await snapshotContem(true), true, "arquivamento deve entrar no próximo snapshot automático");
+  }, { timeout: 10_000 });
 
   it("sem sessão retorna 401", async () => {
     const r = await req("GET", `/api/campaigns/${campaignId}/lugares`, undefined, {}, false);
