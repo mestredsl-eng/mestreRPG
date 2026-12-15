@@ -1019,7 +1019,7 @@ try {
   const getMestre = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
   assert.equal(getMestre.status, 200, JSON.stringify(getMestre.json));
   assert.equal(getMestre.json.ficha.campos.nat, "Vampiro", "Mestre deve receber o valor da natureza");
-  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false devido aos diagnósticos");
+  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre continua vendo os demais conflitos de regra da ficha");
   const errosMestre = getMestre.json.ficha.validacao?.erros ?? [];
   assert.equal(errosMestre.some((e) => e.codigo === "poder_natureza_incompativel"), false,
     "Mestre não deve receber diagnóstico de nova concessão durante GET");
@@ -1053,7 +1053,7 @@ try {
   const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
   assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
   assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono_mestre'");
-  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
+  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular continua vendo os demais conflitos de regra da ficha");
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
   assert.equal(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false,
     "Titular não deve receber diagnóstico de nova concessão em GET");
@@ -1066,7 +1066,7 @@ try {
   assert.equal(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
     "Rota alternativa GET não deve classificar Defeito persistido como pendência de alteração");
 
-  // Mestre com visibilidade "dono_mestre": recebe valor, diagnóstico e validacao.ok=false
+  // Mestre com visibilidade "dono_mestre": recebe o valor e os demais conflitos de regra
   const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
   assert.equal(getMestreVisivel.status, 200, JSON.stringify(getMestreVisivel.json));
   assert.equal(getMestreVisivel.json.ficha.campos.nat, "Vampiro", "Mestre deve receber a natureza com visibilidade dono_mestre");
