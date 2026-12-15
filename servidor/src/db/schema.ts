@@ -1843,6 +1843,8 @@ export const worldPlaces = sqliteTable("world_places", {
   index("world_places_campaign_idx").on(t.campaignId),
   index("world_places_campaign_archive_created_idx").on(t.campaignId, t.arquivado, t.createdAt, t.id),
   index("world_places_campaign_created_idx").on(t.campaignId, t.createdAt, t.id),
+  index("world_places_campaign_archive_map_pos_created_idx").on(t.campaignId, t.arquivado, t.mapaFileId, t.posX, t.createdAt, t.id),
+  index("world_places_campaign_archive_pos_created_idx").on(t.campaignId, t.arquivado, t.posX, t.createdAt, t.id),
   index("world_places_parent_idx").on(t.parentId),
   index("world_places_territory_idx").on(t.territoryId),
   index("world_places_tipo_idx").on(t.tipo),
