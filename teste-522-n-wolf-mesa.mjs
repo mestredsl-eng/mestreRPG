@@ -189,10 +189,8 @@ try {
 
   // Prova ponta a ponta: jogador dono rola teste do próprio Lobisomem.
   // O evento contém o pool/dados, mas não adiciona metadado da natureza.
-  const eventoTestePromise = esperar(sockL, "mesa:teste", 8000, (e) => e?.id === (
-    dbGet("select id from tests where character_id=? and dice_count=6 order by created_at limit 1", personagens.lobo)?.id
-  ));
-  // O pedido anterior já foi entregue; solicitar um novo com listener armado.
+  // O pedido anterior já foi entregue; solicitar um novo com listeners armados.
+  const eventoTestePromise = esperar(sockL, "mesa:teste", 8000, (e) => e?.characterId === personagens.lobo);
   const pedidoFinalPromise = esperar(sockM, "mesa:teste", 8000, (e) => e?.characterId === personagens.lobo);
   const final = await emitir(sockM, "mesa:teste:pedir", {
     sessionId, characterId: personagens.lobo, campoId: "for", dadosLados: 10, visibilidade: "publica",
