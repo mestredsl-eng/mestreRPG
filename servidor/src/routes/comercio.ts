@@ -1279,11 +1279,10 @@ comercioPersonagemRouter.get("/elegibilidade", async (req, res) => {
   res.json({ elegivel: gate.elegivel, motivos: gate.motivos });
 });
 
-/** GET /api/characters/:characterId/comercio/pedidos — histórico do personagem.
+/** GET /api/characters/:characterId/comercio/pedidos — histórico paginado.
  *  `buyerCharacterId` é sobrecarregado: em LOJA-B guarda o VENDEDOR (a loja
  *  é a compradora). A resposta expõe `direcao` (compra|venda_para_loja)
- *  derivada de data.direction, e `?direcao=` filtra — a UI não deve inferir
- *  direção pelo nome do campo (revisão #329). */
+ *  derivada dos dados canônicos e aplica o filtro no SQL (#329). */
 comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   const acesso = await acessoPersonagem(req);
   if ("erro" in acesso) { responderAcesso(res, acesso); return; }
@@ -1291,15 +1290,34 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   // histórico é leitura da Internet: mesmo gate fail-closed das mutações
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
-  const filtro = typeof req.query.direcao === "string" ? req.query.direcao : null;
-  if (filtro && filtro !== "compra" && filtro !== "venda_para_loja") {
-    res.status(400).json({ erro: "direcao_invalida" }); return;
+
+  const direcaoRaw = req.query.direcao;
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const filtro = typeof direcaoRaw === "string" ? direcaoRaw : null;
+  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((direcaoRaw !== undefined && (typeof direcaoRaw !== "string" || (filtro !== "compra" && filtro !== "venda_para_loja")))
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    res.status(400).json({ erro: "paginacao_ou_direcao_invalida", limiteMaximo: 50 });
+    return;
   }
-  const lista = await db.select().from(shopOrders)
-    .where(and(eq(shopOrders.campaignId, personagem.campaignId), eq(shopOrders.buyerCharacterId, personagem.id)))
-    .orderBy(shopOrders.createdAt);
-  const pedidos = lista
-    .map((o) => ({ ...o, direcao: (o.data as Record<string, unknown>)?.direction ?? "compra" }))
-    .filter((o) => !filtro || o.direcao === filtro);
-  res.json({ pedidos });
+
+  const filtros = [
+    eq(shopOrders.campaignId, personagem.campaignId),
+    eq(shopOrders.buyerCharacterId, personagem.id),
+  ];
+  if (filtro) filtros.push(eq(shopOrders.direction, filtro));
+  const linhas = await db.select().from(shopOrders)
+    .where(and(...filtros))
+    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id))
+    .limit(limite + 1)
+    .offset(offset);
+  const temMais = linhas.length > limite;
+  const pedidos = linhas.slice(0, limite)
+    .map((o) => ({ ...o, direcao: (o.data as Record<string, unknown>)?.direction ?? o.direction ?? "compra" }));
+  res.json({ pedidos, paginacao: { limite, offset, temMais } });
 });
