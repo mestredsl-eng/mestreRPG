@@ -635,6 +635,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (!editorAberto || !souMestre) return;
     let ativo = true;
     lugaresEndpointsAlterados.current.clear();
+    setLugaresEndpoints([]);
     setEstadoArquivosMapa("carregando");
     void api.listarArquivos(campaignId).then(({ arquivos }) => {
       if (!ativo) return;
