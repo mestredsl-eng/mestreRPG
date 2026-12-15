@@ -193,7 +193,7 @@ test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page
     expect(await lerLugar()).toMatchObject({ mapaFileId: mapas[1] });
     // Mesmo com uma única imagem e todos os pontos nela, é possível trocar
     // para a superfície sem imagem.
-    await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+    await page.route(`**/api/campaigns/${CAMPAIGN_ID}/arquivos**`, async (route) => {
       const resposta = await route.fetch();
       const dados = await resposta.json();
       dados.arquivos = dados.arquivos.filter((arquivo: { id: string }) => arquivo.id === mapas[1]);
