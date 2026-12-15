@@ -103,6 +103,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [itens, setItens] = useState<ItemInventario[] | null>(null);
+  const [paginacaoInventarioVenda, setPaginacaoInventarioVenda] = useState({ limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisItens, setCarregandoMaisItens] = useState(false);
+  const inventarioGeracao = useRef(0);
   const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
   const [vendendoItem, setVendendoItem] = useState<ItemInventario | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -236,19 +239,46 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   }, [characterId, contas, contasCarregadas]);
 
   const carregarVenda = useCallback(async () => {
+    const geracao = ++inventarioGeracao.current;
+    setCarregandoMaisItens(false);
     const [fin, inv, eq] = await Promise.all([
       api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
-      api.listarInventario(characterId).catch(() => null),
+      api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }).catch(() => null),
       api.listarEquipamentos(characterId).catch(() => null),
     ]);
+    if (geracao !== inventarioGeracao.current) return;
     if (fin) {
       setContas(fin.contas);
       setContasCarregadas(true);
     }
     setItens(inv ? inv.itens : null);
+    setPaginacaoInventarioVenda(inv?.paginacao ?? { limite: 50, offset: 0, temMais: false });
     setEquipamentos(eq ? eq.equipamentos : []);
     setVendaCarregada(true);
   }, [characterId]);
+
+  const carregarMaisItensInventario = useCallback(async () => {
+    if (carregandoMaisItens || !paginacaoInventarioVenda.temMais) return;
+    const geracao = inventarioGeracao.current;
+    setCarregandoMaisItens(true);
+    try {
+      const resposta = await api.listarInventarioPagina(characterId, {
+        limite: paginacaoInventarioVenda.limite,
+        offset: paginacaoInventarioVenda.offset + paginacaoInventarioVenda.limite,
+      });
+      if (geracao !== inventarioGeracao.current) return;
+      setItens((atuais) => {
+        if (atuais === null) return resposta.itens;
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...resposta.itens.filter((item) => !ids.has(item.id))];
+      });
+      setPaginacaoInventarioVenda(resposta.paginacao);
+    } catch (e) {
+      if (geracao === inventarioGeracao.current) tratarErroLeitura(e, "Erro ao carregar mais itens do inventário");
+    } finally {
+      if (geracao === inventarioGeracao.current) setCarregandoMaisItens(false);
+    }
+  }, [characterId, carregandoMaisItens, paginacaoInventarioVenda, tratarErroLeitura]);
 
   const recarregarAbaAtiva = useCallback(async () => {
     if (gate.fase !== "elegivel") return;
@@ -531,6 +561,12 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                 })}
               </tbody>
             </table>
+            {paginacaoInventarioVenda.temMais && (
+              <button className="secundario" disabled={carregandoMaisItens}
+                onClick={() => void carregarMaisItensInventario()}>
+                {carregandoMaisItens ? "Carregando…" : "Carregar mais itens"}
+              </button>
+            )}
           </>
         )
         )}
