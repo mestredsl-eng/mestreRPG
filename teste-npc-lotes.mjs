@@ -161,9 +161,10 @@ try {
       && r.json?.de === "boss", JSON.stringify(r.json).slice(0,180));
 
     r = await R("PATCH", `/npc/${ficha.id}/tier`, {
-      cookie: cookieMestre, body: { tier: "deus", motivo: "Atribuição excepcional explícita do Mestre" },
+      cookie: cookieMestre, body: { tier: "deus", motivo: "Tentativa genérica — Cain ainda não foi criado" },
     });
-    t("DEUS só por ação explícita do Mestre, nunca por lote", r.status === 200 && r.json?.tier === "deus", JSON.stringify(r.json).slice(0,180));
+    t("promoção genérica a DEUS bloqueada até o fluxo canônico de Cain",
+      r.status === 400, JSON.stringify(r.json).slice(0,180));
 
     const dadosTierFinal = JSON.parse(comDb(BANCO, (d) => d.prepare("select data from characters where id=?").get(ficha.id)?.data ?? "{}"));
     const dadosAntesSemTier = { ...dados };
@@ -186,7 +187,7 @@ try {
 
     const detalhePublicoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
     t("ficha pública expõe tier no DTO, não a chave interna",
-      detalhePublicoTier.status === 200 && detalhePublicoTier.json?.tier === "deus"
+      detalhePublicoTier.status === 200 && detalhePublicoTier.json?.tier === "mvp"
         && detalhePublicoTier.json?.data?.__npcTier === undefined,
       JSON.stringify(detalhePublicoTier.json).slice(0,240));
 
@@ -206,23 +207,23 @@ try {
       } finally { dbw.close(); }
     }
     const detalheOcultoTier = await R("GET", `/npc/${ficha.id}`, { cookie: j1.cookie });
-    t("NPC oculto com tier DEUS não fica acessível por detalhe público",
+    t("NPC oculto com tier MVP não fica acessível por detalhe público",
       detalheOcultoTier.status === 404 && !JSON.stringify(detalheOcultoTier.json).includes("deus"),
       JSON.stringify(detalheOcultoTier.json));
     const diretorioOcultoTier = await R("GET", "/diretorio", { cookie: j1.cookie });
     const entradaOcultaTier = diretorioOcultoTier.json?.diretorio?.find((x) => x.characterId === ficha.id);
-    t("NPC oculto com tier DEUS não aparece no diretório",
+    t("NPC oculto com tier MVP não aparece no diretório",
       !entradaOcultaTier && !JSON.stringify(diretorioOcultoTier.json).includes(ficha.id),
       JSON.stringify(entradaOcultaTier));
 
     const repeticaoTier = await R("PATCH", `/npc/${ficha.id}/tier`, {
-      cookie: cookieMestre, body: { tier: "deus", motivo: "Repetição idempotente" },
+      cookie: cookieMestre, body: { tier: "mvp", motivo: "Repetição idempotente" },
     });
     t("repetir o mesmo tier é no-op idempotente", repeticaoTier.status === 200 && repeticaoTier.json?.inalterado === true, JSON.stringify(repeticaoTier.json).slice(0,160));
     const auditTier = comDb(BANCO, (d) => d.prepare(
       "select count(*) n from audit_logs where campaign_id=? and action='npc.tier' and json_extract(detail,'$.npcId')=?",
     ).get(campId, ficha.id).n);
-    t("cada mudança efetiva tem auditoria; no-op não duplica", auditTier === 3, String(auditTier));
+    t("cada mudança efetiva tem auditoria; no-op não duplica", auditTier === 2, String(auditTier));
     t("ficha selada: __pontos.selo presente", !!dados.__pontos?.selo, JSON.stringify(dados.__pontos ?? null));
     t("__npc proveniência: origem/loteId/indice/perfil/perfilVersion", dados.__npc?.origem === "lote" && typeof dados.__npc?.loteId === "string" && typeof dados.__npc?.indice === "number" && dados.__npc?.perfil === "cidadao" && dados.__npc?.perfilVersion === 1, JSON.stringify(dados.__npc));
     const nomes = comDb(BANCO, (d) => d.prepare("select name from characters where campaign_id=? and is_npc=1 order by created_at limit 5").all(campId).map((x) => x.name));
