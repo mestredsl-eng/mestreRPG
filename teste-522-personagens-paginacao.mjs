@@ -1,8 +1,9 @@
 // Regressão de performance — diretório de Personagens usa paginação keyset
 // e busca no servidor, sem transferir toda a população NPC na primeira carga.
+import crypto from "node:crypto";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, encerrarServidor, limparDir,
+  criarCenario, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-personagens-paginacao");
@@ -28,9 +29,26 @@ try {
   const c = await criarCenario(BASE, BANCO, {
     ficha: false,
     jogadores: { leitor: "jogador_lista" },
+    personagemMestre: false,
   });
   const nomes = ["NPC Alpha", "NPC Beta", "NPC Gamma"];
-  const ids = nomes.map((nome) => c.novoPersonagem(c.membMestre, nome));
+  const banco = abrirDb(BANCO);
+  const ids = [];
+  try {
+    const agora = Date.now();
+    for (const nome of nomes) {
+      const id = crypto.randomUUID();
+      banco.prepare(`insert into characters
+        (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at)
+        values (?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, c.campId, c.membMestre, null, nome, JSON.stringify({}), JSON.stringify({}),
+        "aprovada", 1, agora, agora,
+      );
+      ids.push(id);
+    }
+  } finally {
+    banco.close();
+  }
   const idJogador = c.novoPersonagem(c.jogadores.leitor.membershipId, "Personagem do Jogador");
   const listar = (query = "") => req(
     BASE, "GET", `/campaigns/${c.campId}/characters${query}`, { cookie: c.cookieMestre },
