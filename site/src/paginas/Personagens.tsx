@@ -72,6 +72,13 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const geracao = useRef(0);
 
   useEffect(() => {
+    // Cache de modelos/vinculáveis pertence à campanha, nunca pode vazar
+    // para a próxima campanha quando o componente é reaproveitado.
+    modelosCache.current = null;
+    bibliotecaCarregada.current = false;
+  }, [campaignId]);
+
+  useEffect(() => {
     const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 300);
     return () => window.clearTimeout(temporizador);
   }, [busca]);
