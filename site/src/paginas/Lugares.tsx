@@ -130,6 +130,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
+  const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
+  const [erroParcialImagensMapa, setErroParcialImagensMapa] = useState<string | null>(null);
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -636,12 +638,50 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     let ativo = true;
     lugaresEndpointsAlterados.current.clear();
     setLugaresEndpoints([]);
+    setArquivosMapa([]);
     setEstadoArquivosMapa("carregando");
-    void api.listarArquivos(campaignId).then(({ arquivos }) => {
+    setCarregandoMaisImagensMapa(false);
+    setErroParcialImagensMapa(null);
+    void (async () => {
+      let cursor: string | undefined;
+      let primeiraPaginaRecebida = false;
+      const cursoresVisitados = new Set<string>();
+      do {
+        const pagina = await api.listarArquivos(campaignId, {
+          status: "aprovado", limite: 200, ...(cursor ? { cursor } : {}),
+        });
+        if (!ativo) return;
+        const imagens = pagina.arquivos.filter((arquivo) =>
+          arquivo.status === "aprovado" && arquivo.mimeType?.startsWith("image/"));
+        if (imagens.length) {
+          setArquivosMapa((atuais) => {
+            const ids = new Set(atuais.map((arquivo) => arquivo.id));
+            return [...atuais, ...imagens.filter((arquivo) => !ids.has(arquivo.id))];
+          });
+        }
+        if (!primeiraPaginaRecebida) {
+          primeiraPaginaRecebida = true;
+          setEstadoArquivosMapa("pronto");
+        }
+        const proximo = pagina.nextCursor ?? undefined;
+        if (proximo && (proximo === cursor || cursoresVisitados.has(proximo))) {
+          throw new Error("Paginação de imagens do mapa repetiu um cursor.");
+        }
+        if (proximo) cursoresVisitados.add(proximo);
+        cursor = proximo;
+        setCarregandoMaisImagensMapa(!!cursor);
+      } while (cursor);
+      if (ativo) setCarregandoMaisImagensMapa(false);
+    })().catch((erro) => {
       if (!ativo) return;
-      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
-      setEstadoArquivosMapa("pronto");
-    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+      setCarregandoMaisImagensMapa(false);
+      if (primeiraPaginaRecebida) {
+        setEstadoArquivosMapa("pronto");
+        setErroParcialImagensMapa(erro instanceof Error ? erro.message : "Não foi possível carregar todas as imagens.");
+      } else {
+        setEstadoArquivosMapa("erro");
+      }
+    });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
@@ -918,6 +958,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
+      {carregandoMaisImagensMapa && (
+        <p className="meta" role="status" aria-live="polite">
+          Carregando mais imagens… {arquivosMapa.length} disponíveis.
+        </p>
+      )}
+      {erroParcialImagensMapa && (
+        <p role="alert">A primeira página do catálogo está disponível, mas não foi possível carregar todas as imagens: {erroParcialImagensMapa}</p>
+      )}
       {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
