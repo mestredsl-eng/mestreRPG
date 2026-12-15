@@ -185,7 +185,9 @@ const detalheSchema = z.object({
 }).strict();
 
 const tierSchema = z.object({
-  tier: z.enum(NPC_TIERS),
+  // `deus` é reservado ao fluxo canônico de Cain; não permitir promoção
+  // genérica enquanto singleton/linhagem/sigilo não forem implementados.
+  tier: z.enum(["comum", "boss", "mvp"]),
   motivo: z.string().trim().min(1).max(500),
 }).strict();
 
