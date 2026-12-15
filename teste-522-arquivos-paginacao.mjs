@@ -1,0 +1,129 @@
+// Regressão de escala e sigilo da Biblioteca de Arquivos.
+// A paginação keyset precisa filtrar permissões no SQL antes do LIMIT.
+import crypto from "node:crypto";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("522-arquivos-paginacao");
+const BANCO = `${DIR}/mestre-rpg.db`;
+const PORTA = await portaLivre();
+const BASE = `http://127.0.0.1:${PORTA}`;
+let proc;
+let pass = 0;
+let fail = 0;
+const t = (nome, ok, detalhe = "") => {
+  if (ok) { pass++; console.log("  ok", nome); }
+  else { fail++; console.log("  FALHOU", nome, detalhe); }
+};
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: `${DIR}/arquivos`, backups: `${DIR}/backups` });
+  proc.stderr.on("data", () => {});
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, {
+    campanha: "Campanha Arquivos Paginados",
+    ficha: false,
+    jogadores: { um: "arquivos_jogador_um", dois: "arquivos_jogador_dois" },
+    personagemMestre: false,
+  });
+  const db = abrirDb(BANCO);
+  const ids = { publicos: [], privados: [], pendentes: [] };
+  try {
+    const agora = Date.now();
+    const insert = db.prepare(`insert into files
+      (id,campaign_id,folder_path,folder_id,display_name,description,category,status,
+       storage_name,file_name,mime_type,size_bytes,uploaded_by,visibility,recipients,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const inserir = (data) => {
+      const id = crypto.randomUUID();
+      insert.run(
+        id, c.campId, "/", data.folderId ?? null, data.displayName, data.description ?? null,
+        data.category ?? "paginacao", data.status ?? "aprovado", null, data.fileName ?? `${id}.txt`,
+        "text/plain", 1, data.uploadedBy, data.visibility ?? "publica",
+        data.recipients == null ? null : JSON.stringify(data.recipients),
+        data.createdAt ?? agora, data.createdAt ?? agora,
+      );
+      return id;
+    };
+    const transacao = db.transaction(() => {
+      for (let i = 1; i <= 105; i += 1) {
+        ids.publicos.push(inserir({
+          displayName: `Arquivo público ${String(i).padStart(3, "0")}`,
+          fileName: `publico-${String(i).padStart(3, "0")}.txt`,
+          uploadedBy: c.adminId, category: "paginacao", createdAt: agora + i,
+        }));
+      }
+      ids.privados.push(
+        inserir({ displayName: "Privado do Mestre", uploadedBy: c.adminId, visibility: "mestre", category: "sigilo" }),
+        inserir({ displayName: "Selecionado jogador um por user", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.id], category: "sigilo" }),
+        inserir({ displayName: "Selecionado jogador um por membership", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.membershipId], category: "sigilo" }),
+        inserir({ displayName: "Selecionado jogador dois", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.dois.id], category: "sigilo" }),
+      );
+      ids.pendentes.push(
+        inserir({ displayName: "Pendente jogador um", uploadedBy: c.jogadores.um.id, status: "pendente", visibility: "publica", category: "pendente" }),
+        inserir({ displayName: "Pendente jogador dois", uploadedBy: c.jogadores.dois.id, status: "pendente", visibility: "publica", category: "pendente" }),
+      );
+    });
+    transacao();
+  } finally {
+    db.close();
+  }
+
+  const R = (cookie, query = "") => req(BASE, "GET", `/campaigns/${c.campId}/arquivos${query}`, { cookie });
+  const primeira = await R(c.cookieMestre, "?categoria=paginacao&limite=20&pasta=raiz");
+  t("primeira página limita arquivos sem varrer a biblioteca inteira", primeira.status === 200 && primeira.json?.arquivos?.length === 20,
+    JSON.stringify(primeira.json?.arquivos?.length));
+  t("primeira página traz cursor", typeof primeira.json?.nextCursor === "string" && primeira.json.nextCursor.length > 0);
+
+  const todos = [...(primeira.json?.arquivos ?? [])];
+  let cursor = primeira.json?.nextCursor ?? null;
+  const vistos = new Set(todos.map((x) => x.id));
+  let paginaCount = 1;
+  while (cursor && paginaCount < 20) {
+    const pagina = await R(c.cookieMestre, `?categoria=paginacao&limite=20&pasta=raiz&cursor=${encodeURIComponent(cursor)}`);
+    if (pagina.status !== 200) throw new Error(`página ${paginaCount + 1} falhou: ${JSON.stringify(pagina.json)}`);
+    for (const item of pagina.json.arquivos) {
+      if (vistos.has(item.id)) throw new Error(`arquivo duplicado entre páginas: ${item.id}`);
+      vistos.add(item.id); todos.push(item);
+    }
+    cursor = pagina.json.nextCursor;
+    paginaCount += 1;
+  }
+  t("cursor percorre todos os 105 arquivos públicos sem repetição", todos.length === 105 && cursor === null,
+    `total=${todos.length}; páginas=${paginaCount}`);
+
+  const busca = await R(c.cookieMestre, "?q=Arquivo%20público%20042&limite=50");
+  t("busca no servidor encontra arquivo fora da primeira página", busca.status === 200
+    && busca.json?.arquivos?.length === 1
+    && busca.json.arquivos[0].id === ids.publicos[41]);
+
+  const jogadorUm = await R(c.jogadores.um.cookie, "?categoria=sigilo&limite=50&pasta=raiz");
+  const nomesUm = new Set((jogadorUm.json?.arquivos ?? []).map((x) => x.displayName));
+  t("jogador vê arquivo selecionado para userId ou membershipId",
+    nomesUm.has("Selecionado jogador um por user") && nomesUm.has("Selecionado jogador um por membership"));
+  t("jogador não recebe arquivo privado do Mestre nem seleção alheia",
+    !nomesUm.has("Privado do Mestre") && !nomesUm.has("Selecionado jogador dois"));
+
+  const jogadorDois = await R(c.jogadores.dois.cookie, "?q=Selecionado%20jogador%20um&limite=50");
+  t("busca não revela título de arquivo selecionado para outro jogador",
+    jogadorDois.status === 200 && jogadorDois.json?.arquivos?.length === 0);
+
+  const filaUm = await R(c.jogadores.um.cookie, "?status=pendente&limite=50");
+  t("jogador só vê próprio envio pendente",
+    filaUm.status === 200 && filaUm.json?.arquivos?.length === 1
+      && filaUm.json.arquivos[0].id === ids.pendentes[0]);
+  const filaMestre = await R(c.cookieMestre, "?status=pendente&limite=1");
+  t("Mestre vê pendentes de todos os remetentes e recebe cursor",
+    filaMestre.status === 200 && filaMestre.json?.arquivos?.length === 1
+      && typeof filaMestre.json?.nextCursor === "string");
+
+  console.log(`Arquivos paginados: ${pass} aprovadas; ${fail} falhas.`);
+} finally {
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+if (fail) process.exitCode = 1;
