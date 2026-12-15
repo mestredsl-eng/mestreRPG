@@ -221,6 +221,27 @@ try {
     JSON.stringify(requisicoesEditor));
   await page.locator(".editor-form-caminho").getByRole("button", { name: "Cancelar", exact: true }).click();
   const item = page.locator(".editor-marcador-item");
+  const requisicoesPersonagens = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (url.pathname === `/campaigns/${campId}/characters`) {
+      requisicoesPersonagens.push(url.searchParams.toString());
+    }
+  });
+  await page.getByRole("button", { name: "Novo marcador", exact: true }).click();
+  await page.getByLabel("Visibilidade").selectOption("descoberta");
+  await page.getByLabel("Buscar personagens que descobriram").fill("nome-sem-resultados-teste");
+  await page.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname === `/campaigns/${campId}/characters`
+      && url.searchParams.get("q") === "nome-sem-resultados-teste";
+  }, { timeout: 5000 });
+  t("seletor de descobridores pesquisa personagens sob demanda em páginas de 50",
+    requisicoesPersonagens.some((query) => query.includes("q=nome-sem-resultados-teste") && query.includes("limite=50")),
+    JSON.stringify(requisicoesPersonagens));
+  await page.locator(".editor-marcador-form").getByRole("button", { name: "Cancelar", exact: true }).click();
   await item.filter({ hasText: "Pista anterior" }).getByRole("button", { name: "Editar" }).click();
   const form = page.locator(".editor-marcador-form");
   await form.getByLabel("Título").fill("Rascunho antigo");
