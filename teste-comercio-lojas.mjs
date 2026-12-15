@@ -39,6 +39,46 @@ try {
   const j1 = cenario.jogadores.jogador1;
   const j2 = cenario.jogadores.jogador2;
 
+  sec("participantes sob demanda");
+  const membrosLegado = await req(BASE, "GET", `/campaigns/${campId}/members`, { cookie: mestre });
+  t("GET legado de participantes preserva resposta completa",
+    membrosLegado.status === 200 && Array.isArray(membrosLegado.json?.membros)
+      && membrosLegado.json?.paginacao === undefined
+      && membrosLegado.json?.membros.some((m) => m.membershipId === j1.membershipId),
+    JSON.stringify(membrosLegado.json).slice(0, 350));
+  const membrosPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=0`, { cookie: mestre });
+  const membrosPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=1`, { cookie: mestre });
+  t("busca paginada de participantes limita página e exclui mestre",
+    membrosPagina1.status === 200 && membrosPagina1.json?.membros?.length === 1
+      && membrosPagina1.json?.paginacao?.limite === 1
+      && membrosPagina1.json?.paginacao?.temMais === true
+      && membrosPagina1.json?.membros.every((m) => m.role !== "mestre" && m.status === "ativo"),
+    JSON.stringify(membrosPagina1.json?.paginacao));
+  t("segunda página de participantes não repete o membro da primeira",
+    membrosPagina2.status === 200 && membrosPagina2.json?.membros?.length === 1
+      && membrosPagina2.json?.paginacao?.temMais === false
+      && membrosPagina2.json.membros[0].membershipId !== membrosPagina1.json.membros[0].membershipId,
+    JSON.stringify(membrosPagina2.json?.paginacao));
+  const buscaMembro = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&busca=jogador_um&limite=10`, { cookie: mestre });
+  t("busca de participante filtra username no servidor",
+    buscaMembro.status === 200 && buscaMembro.json?.membros?.length === 1
+      && buscaMembro.json.membros[0].membershipId === j1.membershipId,
+    JSON.stringify(buscaMembro.json?.membros?.map((m) => m.username)));
+  const membrosIds = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent(j1.membershipId)}`, { cookie: mestre });
+  t("consulta por IDs retorna apenas os gestores vinculados solicitados",
+    membrosIds.status === 200 && membrosIds.json?.membros?.length === 1
+      && membrosIds.json.membros[0].membershipId === j1.membershipId
+      && membrosIds.json?.paginacao === undefined,
+    JSON.stringify(membrosIds.json?.membros?.map((m) => m.membershipId)));
+  const membrosLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/members?limite=51`, { cookie: mestre });
+  t("busca de participantes rejeita página acima de 50", membrosLimiteInvalido.status === 400,
+    JSON.stringify(membrosLimiteInvalido.json));
+
   // ---- Fixture do gate: estrutura da ficha com campo pericia + rule_definitions ----
   {
     const db = abrirDb(BANCO);
