@@ -1336,13 +1336,22 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
     eq(shopOrders.buyerCharacterId, personagem.id),
   ];
   if (filtro) filtros.push(eq(shopOrders.direction, filtro));
-  const linhas = await db.select().from(shopOrders)
+  // A lista é um resumo leve. O JSON de itens (e demais detalhes do recibo)
+  // só é transferido pela rota pontual /pedidos/:orderId ao abrir um pedido.
+  const linhas = await db.select({
+    id: shopOrders.id,
+    shopId: shopOrders.shopId,
+    totalCents: shopOrders.totalCents,
+    currency: shopOrders.currency,
+    status: shopOrders.status,
+    direction: shopOrders.direction,
+    createdAt: shopOrders.createdAt,
+  }).from(shopOrders)
     .where(and(...filtros))
     .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id))
     .limit(limite + 1)
     .offset(offset);
   const temMais = linhas.length > limite;
-  const pedidos = linhas.slice(0, limite)
-    .map((o) => ({ ...o, direcao: (o.data as Record<string, unknown>)?.direction ?? o.direction ?? "compra" }));
+  const pedidos = linhas.slice(0, limite).map((o) => ({ ...o, direcao: o.direction }));
   res.json({ pedidos, paginacao: { limite, offset, temMais } });
 });
