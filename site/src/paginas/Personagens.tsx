@@ -59,6 +59,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const [xpLoteAberto, setXpLoteAberto] = useState(false);
   const [personagensXpLote, setPersonagensXpLote] = useState<PersonagemResumo[]>([]);
   const [carregandoXpLote, setCarregandoXpLote] = useState(false);
+  const preparandoXpLoteRef = useRef(false);
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
@@ -162,6 +163,11 @@ export default function Personagens({ campaignId, campanha }: Props) {
   }, [campaignId, verArquivados, buscaAplicada, filtroTipo, filtroStatus, cursorPersonagens, carregandoMaisPersonagens]);
 
   const abrirXpLote = async () => {
+    // A trava síncrona evita dois pedidos sem desabilitar o botão que
+    // originou a abertura: desabilitá-lo faz o navegador perder o foco,
+    // impedindo o Modal de restaurá-lo corretamente ao fechar.
+    if (preparandoXpLoteRef.current) return;
+    preparandoXpLoteRef.current = true;
     setCarregandoXpLote(true);
     setErro(null);
     try {
@@ -186,6 +192,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao preparar personagens para XP em lote");
     } finally {
+      preparandoXpLoteRef.current = false;
       setCarregandoXpLote(false);
     }
   };
@@ -303,7 +310,8 @@ export default function Personagens({ campaignId, campanha }: Props) {
                   {verArquivados ? "Ver ativos" : "Ver arquivados"}
                 </button>
                 {!verArquivados && personagens.length > 0 && (
-                  <button className="secundario" disabled={carregandoXpLote} onClick={() => void abrirXpLote()}>
+                  <button className="secundario" aria-busy={carregandoXpLote}
+                    onClick={() => void abrirXpLote()}>
                     {carregandoXpLote ? "Preparando XP…" : "XP em lote"}
                   </button>
                 )}
