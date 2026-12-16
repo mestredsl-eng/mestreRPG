@@ -53,6 +53,12 @@ try {
     if (criado.status === 201 && criado.json?.orgao?.id) idsOrgaosSeed.push(criado.json.orgao.id);
   }
   t("seed de 55 órgãos criado", idsOrgaosSeed.length === 55, `criados=${idsOrgaosSeed.length}`);
+  const resumoSede = await req(BASE, "GET", `/campaigns/${CID}/orgaos/resumo-territorios`, { cookie: M });
+  const contagemSede = resumoSede.json?.contagens?.find((x) => x.territoryId === sede);
+  t("resumo territorial agrega 55 órgãos sem transferir registros", resumoSede.status === 200
+    && resumoSede.json?.contagens?.length === 1 && contagemSede?.total === 55,
+    JSON.stringify(resumoSede.json?.contagens));
+
 
   const listagemLegada = await req(BASE, "GET", `/campaigns/${CID}/orgaos`, { cookie: M });
   t("GET legado de órgãos continua retornando os 55 registros sem cursor", listagemLegada.status === 200
