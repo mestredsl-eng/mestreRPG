@@ -1342,6 +1342,7 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
         em: hpInicialZeradoEm,
         causa: "HP inicial zerado pela configuração",
       });
+      dadosFinaisTx = m.dados;
       if (m.morteNova) {
         dadosFinaisTx = m.dados;
         if (atual.isNpc && !morteVigente((atual.data ?? {}) as Record<string, unknown>)) {
@@ -1552,6 +1553,8 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       em: agora.toISOString(),
       causa: motivo?.trim() || null,
     });
+    // O gate retorna também a nova metadata reservada de torpor.
+    novosDados = morte.dados;
     if (morte.morteNova) {
       novosDados = morte.dados;
       // A morte retira o NPC das próximas fatias. Materialize a janela
