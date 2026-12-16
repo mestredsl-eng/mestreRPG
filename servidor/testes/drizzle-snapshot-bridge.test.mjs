@@ -169,7 +169,7 @@ test("ponte rejeita alteração de metadados em entrada histórica do journal", 
     // Simula mudança silenciosa feita pelo CLI na cópia: não é uma nova
     // migration, mas altera metadado de uma entrada já publicada.
     journal.entries[0].when += 1;
-    fs.writeFileSync(f.journalPath, `${JSON.stringify(journal, null, 2)}\\n`);
+    fs.writeFileSync(f.journalPath, `${JSON.stringify(journal, null, 2)}\n`);
 
     assert.throws(
       () => restaurarSnapshotsV7AposKitLegado(f.root, ponte),
