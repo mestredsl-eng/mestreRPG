@@ -347,6 +347,29 @@ try {
   });
   const offerId = oferta.json?.id;
   t("gestor cria oferta", oferta.status === 201 && !!offerId, JSON.stringify(oferta.json));
+
+  // Compatibilidade com dados legados: o helper de domínio só interpreta
+  // validade_mundo_ms numérico. Uma string não pode ser CAST para número
+  // pelo filtro SQL e ocultada da vitrine de jogadores.
+  const validadeTexto = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade textual legada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: "0" } },
+  });
+  const validadeNumero = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade numérica expirada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: -1 } },
+  });
+  const vitrineValidadeLegada = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOkJ2}&limite=50`, { cookie: j2.cookie });
+  const ofertasVitrineLegada = vitrineValidadeLegada.json?.ofertas ?? [];
+  t("validade textual legada mantém semântica do helper e permanece visível",
+    validadeTexto.status === 201
+      && ofertasVitrineLegada.some((o) => o.id === validadeTexto.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+  t("validade numérica expirada continua oculta na vitrine pública",
+    validadeNumero.status === 201
+      && !ofertasVitrineLegada.some((o) => o.id === validadeNumero.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+
   const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&categoria=Armas&limite=1&offset=0`, { cookie: j1.cookie });
   const ofertaComCategoria = ofertasComCategoria.json?.ofertas?.find((o) => o.id === offerId);
   t("categoria do produto é persistida e filtrada no servidor",
