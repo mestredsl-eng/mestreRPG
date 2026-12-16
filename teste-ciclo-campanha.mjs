@@ -324,7 +324,11 @@ try {
       && histPag1?.paginacao?.testes?.temMais === false
       && histPag1?.rolagens?.length === 2 && histPag1?.paginacao?.rolagens?.total === 3
       && histPag1?.paginacao?.rolagens?.temMais === true
-      && histPag1?.alteracoes?.length === 1 && histPag1?.paginacao?.alteracoes?.total === 1
+      // A sessão registra também sua própria criação em audit_logs,
+      // dentro do período iniciado em startedAt. As duas auditorias são legítimas.
+      && histPag1?.alteracoes?.length === 2 && histPag1?.paginacao?.alteracoes?.total === 2
+      && histPag1?.alteracoes?.some((a) => a.action === "sessao.criada")
+      && histPag1?.alteracoes?.some((a) => a.action === "historico.evento_publico_teste")
       && histPag1?.paginacao?.alteracoes?.temMais === false,
     JSON.stringify(histPag1?.paginacao));
 
