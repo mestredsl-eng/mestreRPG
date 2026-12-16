@@ -1420,6 +1420,8 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
             )}
             {podePix && (
             <optgroup label="Outros personagens">
+              {carregandoDestinos && <option value="" disabled>Carregando contas…</option>}
+              {!carregandoDestinos && destinosCarregados && contasOutros.length === 0 && <option value="" disabled>Nenhuma conta disponível</option>}
               {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
             </optgroup>
             )}
