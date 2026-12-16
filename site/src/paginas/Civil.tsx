@@ -133,6 +133,8 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
   const [eventosCursor, setEventosCursor] = useState<string | null>(null);
   const [carregandoMaisEventos, setCarregandoMaisEventos] = useState(false);
   const eventosGeracaoRef = useRef(0);
+  const eventosCarregandoRef = useRef(false);
+  const eventosMaisCarregandoRef = useRef(false);
   const [eventosErro, setEventosErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -159,6 +161,8 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
   useEffect(() => {
     // Nunca reaproveitar eventos/cursor da ficha anterior ao trocar de alvo.
     eventosGeracaoRef.current += 1;
+    eventosCarregandoRef.current = false;
+    eventosMaisCarregandoRef.current = false;
     setEventos(null);
     setEventosCursor(null);
     setCarregandoMaisEventos(false);
@@ -166,7 +170,9 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
   }, [campaignId, characterId]);
 
   const carregarEventos = useCallback(async () => {
+    if (eventosCarregandoRef.current) return;
     const geracao = ++eventosGeracaoRef.current;
+    eventosCarregandoRef.current = true;
     setEventos(null);
     setEventosCursor(null);
     setCarregandoMaisEventos(false);
@@ -180,13 +186,16 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
       if (geracao === eventosGeracaoRef.current) {
         setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
       }
+    } finally {
+      if (geracao === eventosGeracaoRef.current) eventosCarregandoRef.current = false;
     }
   }, [campaignId, characterId]);
 
   const carregarMaisEventos = async () => {
     const cursor = eventosCursor;
-    if (!cursor || carregandoMaisEventos) return;
+    if (!cursor || carregandoMaisEventos || eventosMaisCarregandoRef.current) return;
     const geracao = eventosGeracaoRef.current;
+    eventosMaisCarregandoRef.current = true;
     setCarregandoMaisEventos(true);
     setEventosErro(null);
     try {
@@ -203,7 +212,10 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
         setEventosErro(e instanceof Error ? e.message : "Falha ao carregar mais eventos.");
       }
     } finally {
-      if (geracao === eventosGeracaoRef.current) setCarregandoMaisEventos(false);
+      if (geracao === eventosGeracaoRef.current) {
+        eventosMaisCarregandoRef.current = false;
+        setCarregandoMaisEventos(false);
+      }
     }
   };
 
