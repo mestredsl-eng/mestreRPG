@@ -641,7 +641,10 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
       return;
     }
     filtros.push(inArray(memberships.id, ids));
-  } else if (somenteElegiveis) {
+  }
+  // Filtros são cumulativos: combinar IDs com somenteElegiveis não pode
+  // devolver mestres ou membros inativos para um seletor de candidatos.
+  if (somenteElegiveis) {
     filtros.push(eq(memberships.status, "ativo"), ne(memberships.role, "mestre"));
   }
 
