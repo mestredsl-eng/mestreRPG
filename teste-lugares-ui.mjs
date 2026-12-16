@@ -67,6 +67,10 @@ try {
       lugaresPendentes: db.pragma("index_list(world_places)").map((i) => i.name),
       caminhos: db.pragma("index_list(world_routes)").map((i) => i.name),
       imagens: db.pragma("index_list(files)").map((i) => i.name),
+      pedidos: db.pragma("index_list(shop_orders)").map((i) => i.name),
+      inventario: db.pragma("index_list(inventory_entries)").map((i) => i.name),
+      catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
+      membros: db.pragma("index_list(memberships)").map((i) => i.name),
     };
     const plano = (sql, ...params) => db.prepare("EXPLAIN QUERY PLAN " + sql)
       .all(...params).map((linha) => linha.detail).join(" | ");
@@ -78,6 +82,11 @@ try {
       pendentes: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 AND pos_x IS NULL ORDER BY created_at ASC,id ASC LIMIT 51", campId),
       caminhos: plano("SELECT id FROM world_routes WHERE campaign_id=? AND arquivado=0 ORDER BY id ASC LIMIT 51", campId),
       imagens: plano("SELECT id FROM files WHERE campaign_id=? AND status='aprovado' AND mime_type LIKE 'image/%' ORDER BY created_at DESC,id DESC LIMIT 51", campId),
+      pedidos: plano("SELECT id FROM shop_orders WHERE campaign_id=? AND buyer_character_id=? ORDER BY created_at DESC,id DESC LIMIT 31", campId, "personagem-teste"),
+      pedidosDirecao: plano("SELECT id FROM shop_orders WHERE campaign_id=? AND buyer_character_id=? AND direction=? ORDER BY created_at DESC,id DESC LIMIT 31", campId, "personagem-teste", "compra"),
+      inventario: plano("SELECT id FROM inventory_entries WHERE character_id=? ORDER BY name ASC,id ASC LIMIT 51", "personagem-teste"),
+      catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
+      membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
     };
   });
   t("SQLite mantém índices compostos para diretório, pinos, pendentes, caminhos e imagens",
@@ -86,7 +95,12 @@ try {
       && planoIndices.nomes.lugaresMapa.includes("world_places_campaign_archive_map_created_idx")
       && planoIndices.nomes.lugaresPendentes.includes("world_places_campaign_archive_pos_created_idx")
       && planoIndices.nomes.caminhos.includes("world_routes_campaign_archive_id_idx")
-      && planoIndices.nomes.imagens.includes("files_campaign_status_created_idx"),
+      && planoIndices.nomes.imagens.includes("files_campaign_status_created_idx")
+      && planoIndices.nomes.pedidos.includes("shop_orders_character_created_idx")
+      && planoIndices.nomes.pedidos.includes("shop_orders_character_direction_created_idx")
+      && planoIndices.nomes.inventario.includes("inventory_entries_character_name_id_idx")
+      && planoIndices.nomes.catalogo.includes("item_templates_campaign_active_name_id_idx")
+      && planoIndices.nomes.membros.includes("memberships_campaign_status_joined_id_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
@@ -106,6 +120,22 @@ try {
   t("plano SQL das imagens aprovadas usa índice composto",
     planoIndices.imagens.includes("files_campaign_status_created_idx"),
     planoIndices.imagens);
+
+  t("plano SQL do histórico de pedidos usa índice por personagem e data",
+    planoIndices.pedidos.includes("shop_orders_character_created_idx"),
+    planoIndices.pedidos);
+  t("plano SQL do histórico filtrado por direção usa índice dedicado",
+    planoIndices.pedidosDirecao.includes("shop_orders_character_direction_created_idx"),
+    planoIndices.pedidosDirecao);
+  t("plano SQL do inventário usa índice por personagem, nome e ID",
+    planoIndices.inventario.includes("inventory_entries_character_name_id_idx"),
+    planoIndices.inventario);
+  t("plano SQL do catálogo da loja usa índice por campanha, ativo e nome",
+    planoIndices.catalogo.includes("item_templates_campaign_active_name_id_idx"),
+    planoIndices.catalogo);
+  t("plano SQL do seletor de participantes usa índice de campanha e status",
+    planoIndices.membros.includes("memberships_campaign_status_joined_id_idx"),
+    planoIndices.membros);
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
     cookie: cookieMestre,
