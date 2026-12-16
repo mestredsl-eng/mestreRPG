@@ -642,7 +642,10 @@ export const chatMessages = sqliteTable("chat_messages", {
   speakerName: text("speaker_name"),
   speakerGender: text("speaker_gender"), // feminina|masculina|null
   createdAt: createdAt(),
-}, (t) => [index("chat_campaign_idx").on(t.campaignId, t.createdAt)]);
+}, (t) => [
+  index("chat_campaign_idx").on(t.campaignId, t.createdAt),
+  index("chat_messages_campaign_session_created_idx").on(t.campaignId, t.sessionId, t.createdAt, t.id),
+]);
 
 // Rolagens de dados (spec §12) — resultado gravado no servidor, imutável para o jogador
 export const rolls = sqliteTable("rolls", {
@@ -657,7 +660,11 @@ export const rolls = sqliteTable("rolls", {
   visibility: text("visibility").notNull().default("publica"), // publica|privada|secreta (§12.4)
   requestId: text("request_id"), // idempotência do cliente
   createdAt: createdAt(),
-}, (t) => [index("rolls_campaign_idx").on(t.campaignId, t.createdAt), uniqueIndex("rolls_request_idx").on(t.campaignId, t.requestId)]);
+}, (t) => [
+  index("rolls_campaign_idx").on(t.campaignId, t.createdAt),
+  index("rolls_campaign_session_created_idx").on(t.campaignId, t.sessionId, t.createdAt, t.id),
+  uniqueIndex("rolls_request_idx").on(t.campaignId, t.requestId),
+]);
 
 // Testes de habilidades (spec §13) — o sistema organiza e calcula; o mestre decide
 export const tests = sqliteTable("tests", {
@@ -686,7 +693,11 @@ export const tests = sqliteTable("tests", {
   requestId: text("request_id"), // idempotência do cliente
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("tests_campaign_idx").on(t.campaignId, t.createdAt), uniqueIndex("tests_request_idx").on(t.campaignId, t.requestId)]);
+}, (t) => [
+  index("tests_campaign_idx").on(t.campaignId, t.createdAt),
+  index("tests_campaign_session_created_idx").on(t.campaignId, t.sessionId, t.createdAt, t.id),
+  uniqueIndex("tests_request_idx").on(t.campaignId, t.requestId),
+]);
 
 // Diário do jogador e anotações do mestre (spec §18) — visibilidade no servidor
 export const notes = sqliteTable("notes", {
@@ -793,7 +804,10 @@ export const auditLogs = sqliteTable("audit_logs", {
   action: text("action").notNull(),
   detail: text("detail", { mode: "json" }),
   createdAt: createdAt(),
-}, (t) => [index("audit_campaign_idx").on(t.campaignId, t.createdAt)]);
+}, (t) => [
+  index("audit_campaign_idx").on(t.campaignId, t.createdAt),
+  index("audit_logs_campaign_created_id_idx").on(t.campaignId, t.createdAt, t.id),
+]);
 
 // ---------- Central de Novidades (Issue #42) ----------
 // Publicações do administrador para todos os usuários autenticados.
