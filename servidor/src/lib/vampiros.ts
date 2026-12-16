@@ -25,6 +25,9 @@ export interface EstadoVampiro {
   caixaoInventoryEntryId: string;
   caixaoDestruidoEm: string | null;
   caixaoDestruidoPor: string | null;
+  /** Primeiro evento HP≤0 observado com o caixão ainda intacto.
+   *  É evidência persistida de torpor; não agenda retorno nem define HP. */
+  torporIniciadoEm: string | null;
 }
 
 export interface MarcadorCaixaoVampirico {
@@ -53,11 +56,15 @@ export function lerEstadoVampiro(dados: Record<string, unknown>): EstadoVampiro 
     ? null : (isoValida(bruto.caixaoDestruidoEm) ? bruto.caixaoDestruidoEm : undefined);
   const caixaoDestruidoPor = bruto.caixaoDestruidoPor === null
     ? null : (texto(bruto.caixaoDestruidoPor) ?? undefined);
+  // Compatibilidade: estados criados antes deste campo são lidos como null.
+  const torporIniciadoEm = bruto.torporIniciadoEm === undefined || bruto.torporIniciadoEm === null
+    ? null : (isoValida(bruto.torporIniciadoEm) ? bruto.torporIniciadoEm : undefined);
   if (typeof geracao !== "number" || !Number.isSafeInteger(geracao) || geracao < 1
     || !caixaoInventoryEntryId
     || progenitorCharacterId === undefined
     || caixaoDestruidoEm === undefined
-    || caixaoDestruidoPor === undefined) return null;
+    || caixaoDestruidoPor === undefined
+    || torporIniciadoEm === undefined) return null;
   if (progenitorCharacterId === null && geracao !== 1) return null;
   if (progenitorCharacterId !== null && geracao < 2) return null;
   return {
@@ -66,6 +73,7 @@ export function lerEstadoVampiro(dados: Record<string, unknown>): EstadoVampiro 
     caixaoInventoryEntryId,
     caixaoDestruidoEm,
     caixaoDestruidoPor,
+    torporIniciadoEm,
   };
 }
 
@@ -116,7 +124,16 @@ export function avaliarMorteComRegraDoCaixaoNaTx(
   if (!ehVampiroNaTx(tx, personagem, dados)) return avaliarMorte(dados, opts);
   const estado = lerEstadoVampiro(dados);
   if (!estado?.caixaoDestruidoEm) {
-    return { dados, morteNova: null, primeiraMorte: false };
+    if (!estado || opts.hpAtual === null || opts.hpAtual > 0 || estado.torporIniciadoEm) {
+      return { dados, morteNova: null, primeiraMorte: false };
+    }
+    // Persiste o fato que inicia o estado de torpor na mesma transação do HP.
+    // O relógio de retorno e o HP restaurado continuam bloqueados até ruling TG/Dono.
+    const dadosComTorpor: Record<string, unknown> = {
+      ...dados,
+      [CHAVE_VAMPIRO]: { ...estado, torporIniciadoEm: opts.em },
+    };
+    return { dados: dadosComTorpor, morteNova: null, primeiraMorte: false };
   }
   return avaliarMorte(dados, opts);
 }
