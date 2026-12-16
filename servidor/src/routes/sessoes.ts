@@ -246,7 +246,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const offsets = { eventos: 0, testes: 0, rolagens: 0, alteracoes: 0 };
   if (pediuPaginacao) {
     const limiteRaw = req.query.limite ?? "100";
-    if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)) {
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)) {
       res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
     }
     limite = Number(limiteRaw);
@@ -256,7 +256,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     for (const chave of chavesOffset) {
       const campo = chave.replace("Offset", "") as keyof typeof offsets;
       const bruto = req.query[chave] ?? "0";
-      if (typeof bruto !== "string" || !/^\\d+$/.test(bruto)) {
+      if (typeof bruto !== "string" || !/^\d+$/.test(bruto)) {
         res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
       }
       const valor = Number(bruto);
