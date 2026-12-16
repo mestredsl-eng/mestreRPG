@@ -95,6 +95,7 @@ try {
       catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
       membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
       orgaos: plano("SELECT id FROM public_organs WHERE campaign_id=? ORDER BY nome ASC,id ASC LIMIT 51", campId),
+      contagemOrgaosTerritorio: plano("SELECT territory_id,count(*) FROM public_organs WHERE campaign_id=? AND territory_id IS NOT NULL GROUP BY territory_id", campId),
       territorios: plano("SELECT id FROM territories WHERE campaign_id=? ORDER BY nome ASC,id ASC LIMIT 501", campId),
       filhosTerritorios: plano("SELECT id FROM territories WHERE campaign_id=? AND parent_id=? ORDER BY nome ASC,id ASC LIMIT 501", campId, "pai-teste"),
       historicoMensagens: plano("SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
@@ -122,6 +123,7 @@ try {
       && planoIndices.nomes.historicoRolagens.includes("rolls_campaign_session_created_idx")
       && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx")
       && planoIndices.nomes.orgaos.includes("organs_campaign_name_id_idx")
+      && planoIndices.nomes.orgaos.includes("organs_campaign_territory_idx")
       && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_organ_created_id_idx")
       && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_character_created_id_idx")
       && planoIndices.nomes.territorios.includes("territories_campaign_nome_id_idx")
@@ -171,6 +173,8 @@ try {
     planoIndices.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"), planoIndices.historicoAuditorias);
   t("plano SQL do diretório de órgãos usa índice por campanha/nome/ID",
     planoIndices.orgaos.includes("organs_campaign_name_id_idx"), planoIndices.orgaos);
+  t("plano SQL da contagem de órgãos por território usa índice campanha/território",
+    planoIndices.contagemOrgaosTerritorio.includes("organs_campaign_territory_idx"), planoIndices.contagemOrgaosTerritorio);
   t("plano SQL do histórico civil por órgão usa índice de campanha/órgão/data/ID",
     planoIndices.historicoCivilOrgao.includes("civil_events_campaign_organ_created_id_idx"), planoIndices.historicoCivilOrgao);
   t("plano SQL do histórico civil por personagem usa índice de campanha/personagem/data/ID",
