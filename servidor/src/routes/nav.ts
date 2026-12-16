@@ -367,14 +367,24 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     || ids.length < 1 || ids.length > 100 || ids.some((id) => !id || id.length > 128))) {
     return erro(res, 400, "ids_invalidos", { limiteMaximo: 100 });
   }
-  // keyset (createdAt,id): cursor = base64url("<ms>_<id>")
+  // keyset (createdAt,id): cursor = base64url(JSON.stringify({ ms, id })).
+  // Cursor inválido é erro explícito; nunca reinicia silenciosamente a página 1
+  // nem permite que timestamp fora do intervalo de Date chegue ao SQLite.
   let cursor: { ms: number; id: string } | null = null;
-  const curRaw = typeof req.query.cursor === "string" ? req.query.cursor : null;
-  if (curRaw) {
+  if (req.query.cursor !== undefined) {
+    const curRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    if (!curRaw || curRaw.length > 300) return erro(res, 400, "cursor_invalido");
     try {
       const dec = JSON.parse(Buffer.from(curRaw, "base64url").toString());
-      if (typeof dec.ms === "number" && typeof dec.id === "string") cursor = dec;
-    } catch { /* cursor inválido → primeira página */ }
+      const data = new Date(dec?.ms);
+      if (!Number.isSafeInteger(dec?.ms) || !Number.isFinite(data.getTime())
+        || typeof dec?.id !== "string" || !dec.id || dec.id.length > 128) {
+        throw new Error("cursor");
+      }
+      cursor = { ms: dec.ms, id: dec.id };
+    } catch {
+      return erro(res, 400, "cursor_invalido");
+    }
   }
   const conds: SQL[] = [eq(worldPlaces.campaignId, cid)];
   if (ids) conds.push(inArray(worldPlaces.id, ids));
