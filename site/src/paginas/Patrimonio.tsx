@@ -1230,7 +1230,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
       // destinatários além dos primeiros 11 sem voltar a consultar toda a campanha.
       const pagina = await api.listarPersonagens(campaignId, false, { limite: 11 });
       if (geracao !== geracaoContasOutros.current) return;
-      const outros = pagina.personagens.filter((p) => p.id !== characterId).slice(0, 10);
+      const outros = pagina.personagens.filter((p) => p.id !== characterId);
       const todas: { conta: ContaFinanceira; personagem: string }[] = [];
       for (const p of outros) {
         if (geracao !== geracaoContasOutros.current) return;
@@ -1256,7 +1256,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
     try {
       const pagina = await api.listarPersonagens(campaignId, false, { limite: 11, cursor });
       if (geracao !== geracaoContasOutros.current) return;
-      const outros = pagina.personagens.filter((p) => p.id !== characterId).slice(0, 10);
+      const outros = pagina.personagens.filter((p) => p.id !== characterId);
       const novas: { conta: ContaFinanceira; personagem: string }[] = [];
       for (const p of outros) {
         if (geracao !== geracaoContasOutros.current) return;
