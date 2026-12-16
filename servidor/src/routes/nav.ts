@@ -400,7 +400,9 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  const arquivos = await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  // A projeção leve do canvas é exclusiva do Mestre e não precisa consultar
+  // visibilidade da biblioteca nem materializar dados dos arquivos vinculados.
+  const arquivos = projecaoMapa || mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
@@ -419,7 +421,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
         }
       : mestre
         ? lugarMestre(l)
-        : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+        : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
     nextCursor,
   });
 });
