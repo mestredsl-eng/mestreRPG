@@ -273,7 +273,7 @@ remove eager extras states  const [editando, setEditando] = useState(false);
       setConfirmando(null);
       await Promise.all([carregar(), carregarMembros(false)]);
     } catch (err) {
-      setErro(err instanceof Error ? err.message : acao === "remover"} ? "Erro ao remover participante" : "Erro ao transferir titularidade");
+      setErro(err instanceof Error ? err.message : acao === "remover" ? "Erro ao remover participante" : "Erro ao transferir titularidade");
     } finally {
       setOcupado(false);
     }
