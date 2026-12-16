@@ -22,7 +22,17 @@ function fmtDuracao(ms: number | null) {
 export default function Historico({ campaignId, campanha, aoAtualizar }: { campaignId: string; campanha: CampanhaResumo; aoAtualizar: () => void }) {
   const souMestre = campanha.meuPapel === "mestre";
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
+  const [sessoesOffset, setSessoesOffset] = useState(0);
+  const [sessoesTemMais, setSessoesTemMais] = useState(false);
+  const [sessoesEncerradasTotal, setSessoesEncerradasTotal] = useState(0);
+  const [ultimaEncerrada, setUltimaEncerrada] = useState<
+    Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null
+  >(null);
+  const [carregandoSessoesMais, setCarregandoSessoesMais] = useState(false);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [snapshotsOffset, setSnapshotsOffset] = useState(0);
+  const [snapshotsTemMais, setSnapshotsTemMais] = useState(false);
+  const [carregandoSnapshotsMais, setCarregandoSnapshotsMais] = useState(false);
   const [restauracoes, setRestauracoes] = useState<Restauracao[]>([]);
   const [estado, setEstado] = useState<EstadoAtualCampanha | null>(null);
   const [historicos, setHistoricos] = useState<Record<string, HistoricoSessao>>({});
@@ -35,18 +45,57 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
+  const contextoAnteriorRef = useRef({ campaignId, souMestre });
+  // Ref atualizada durante render para fechar a janela entre mudança de props e useEffect.
+  const contextoAtualRef = useRef({ campaignId, souMestre });
+  contextoAtualRef.current = { campaignId, souMestre };
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId
+      || contextoAnteriorRef.current.souMestre !== souMestre;
+    contextoAnteriorRef.current = { campaignId, souMestre };
+    if (contextoMudou) {
+      // Não mostre sessões/snapshots da campanha anterior enquanto a nova
+      // consulta está em andamento; remove também detalhes/modal privilegiado.
+      setSessoes([]);
+      setSnapshots([]);
+      setRestauracoes([]);
+      setEstado(null);
+      setSessoesEncerradasTotal(0);
+      setUltimaEncerrada(null);
+      setHistoricos({});
+      setConfirmando(null);
+      setDescSnap("");
+      setErro(null);
+      setMsg(null);
+      setOcupado(false);
+    }
+    setCarregandoSessoesMais(false);
+    setCarregandoSnapshotsMais(false);
+    setSessoesOffset(0);
+    setSessoesTemMais(false);
+    setSnapshotsOffset(0);
+    setSnapshotsTemMais(false);
     try {
-      const { sessoes: s } = await api.listarSessoes(campaignId);
+      const { sessoes: s, paginacao: pagSessoes } = await api.listarSessoesPagina(campaignId, { limite: 50, offset: 0 });
       if (g !== geracao.current) return;
       setSessoes(s);
+      setSessoesOffset(pagSessoes.offset + s.length);
+      setSessoesTemMais(pagSessoes.temMais);
+      setSessoesEncerradasTotal(pagSessoes.encerradas);
+      setUltimaEncerrada(pagSessoes.ultimaEncerrada);
       if (souMestre) {
-        const { snapshots: sn } = await api.listarSnapshots(campaignId);
-        const [est, rests] = await Promise.all([api.estadoCampanha(campaignId), api.listarRestauracoes(campaignId)]);
+        const [sn, est, rests] = await Promise.all([
+          api.listarSnapshotsPagina(campaignId, { limite: 50, offset: 0 }),
+          api.estadoCampanha(campaignId),
+          api.listarRestauracoes(campaignId),
+        ]);
         if (g !== geracao.current) return;
-        setSnapshots(sn);
-        setEstado(est); setRestauracoes(rests.restauracoes);
+        setSnapshots(sn.snapshots);
+        setSnapshotsOffset(sn.paginacao.offset + sn.snapshots.length);
+        setSnapshotsTemMais(sn.paginacao.temMais);
+        setEstado(est);
+        setRestauracoes(rests.restauracoes);
       }
       setErro(null);
       registrarSyncOk(campaignId, "historico");
@@ -67,12 +116,64 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     void carregar();
   });
 
+  const carregarMaisSessoes = async () => {
+    if (!sessoesTemMais || carregandoSessoesMais) return;
+    const g = geracao.current;
+    setCarregandoSessoesMais(true);
+    try {
+      const resposta = await api.listarSessoesPagina(campaignId, { limite: 50, offset: sessoesOffset });
+      if (g !== geracao.current) return;
+      setSessoes((atuais) => {
+        const idsExistentes = new Set(atuais.map((sessao) => sessao.id));
+        return [...atuais, ...resposta.sessoes.filter((sessao) => !idsExistentes.has(sessao.id))];
+      });
+      setSessoesOffset(resposta.paginacao.offset + resposta.sessoes.length);
+      setSessoesTemMais(resposta.paginacao.temMais);
+      setSessoesEncerradasTotal(resposta.paginacao.encerradas);
+      setUltimaEncerrada(resposta.paginacao.ultimaEncerrada);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
+    } finally {
+      if (g === geracao.current) setCarregandoSessoesMais(false);
+    }
+  };
+
+  const carregarMaisSnapshots = async () => {
+    if (!souMestre || !snapshotsTemMais || carregandoSnapshotsMais) return;
+    const g = geracao.current;
+    setCarregandoSnapshotsMais(true);
+    try {
+      const resposta = await api.listarSnapshotsPagina(campaignId, { limite: 50, offset: snapshotsOffset });
+      if (g !== geracao.current) return;
+      setSnapshots((atuais) => {
+        const idsExistentes = new Set(atuais.map((snapshot) => snapshot.id));
+        return [...atuais, ...resposta.snapshots.filter((snapshot) => !idsExistentes.has(snapshot.id))];
+      });
+      setSnapshotsOffset(resposta.paginacao.offset + resposta.snapshots.length);
+      setSnapshotsTemMais(resposta.paginacao.temMais);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais snapshots");
+    } finally {
+      if (g === geracao.current) setCarregandoSnapshotsMais(false);
+    }
+  };
+
   const abrirHistorico = async (sid: string) => {
     if (historicos[sid]) return;
+    const contexto = contextoAtualRef.current;
+    // Callback antigo não pode iniciar consulta com campanha/papel ultrapassados.
+    if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;
+    const g = geracao.current;
+    const contextoVigente = () => g === geracao.current
+      && contextoAtualRef.current.campaignId === contexto.campaignId
+      && contextoAtualRef.current.souMestre === contexto.souMestre;
     try {
       const h = await api.historicoSessao(campaignId, sid);
+      if (!contextoVigente()) return;
       setHistoricos((p) => ({ ...p, [sid]: h }));
-    } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao carregar histórico"); }
+    } catch (e) {
+      if (contextoVigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
+    }
   };
 
   const salvarResumo = async () => {
@@ -118,8 +219,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     finally { setOcupado(false); }
   };
 
-  const encerradas = sessoes.filter((s) => s.status === "encerrada");
-  const ultima = encerradas[0] ?? sessoes[0];
+  const ultima = ultimaEncerrada ?? sessoes[0];
 
   return (
     <>
@@ -128,7 +228,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
       <section className="cartao">
         <h3>Resumo da campanha</h3>
-        <p><strong>Sessões realizadas:</strong> {encerradas.length}</p>
+        <p><strong>Sessões realizadas:</strong> {sessoesEncerradasTotal}</p>
         <p><strong>Última sessão:</strong> {ultima ? `${ultima.name ?? `Sessão ${ultima.number}`} (${ultima.startedAt ? new Date(ultima.startedAt).toLocaleDateString("pt-BR") : "—"})` : "—"}</p>
         {souMestre ? (
           <>
@@ -239,6 +339,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
           })}
           {!sessoes.length && <li className="dica">Nenhuma sessão registrada.</li>}
         </ul>
+        {sessoesTemMais && (
+          <button className="secundario" disabled={carregandoSessoesMais} onClick={() => void carregarMaisSessoes()}>
+            {carregandoSessoesMais ? "Carregando…" : "Carregar mais sessões"}
+          </button>
+        )}
       </section>
 
       {souMestre && estado && (
@@ -274,6 +379,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
             ))}
             {!snapshots.length && <li className="dica">Nenhum ponto de recuperação criado.</li>}
           </ul>
+          {snapshotsTemMais && (
+            <button className="secundario" disabled={carregandoSnapshotsMais} onClick={() => void carregarMaisSnapshots()}>
+              {carregandoSnapshotsMais ? "Carregando…" : "Carregar mais snapshots"}
+            </button>
+          )}
         </section>
       )}
 

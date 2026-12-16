@@ -17,14 +17,51 @@ const db = getDb();
 export const snapshotsRouter = Router({ mergeParams: true });
 snapshotsRouter.use(requireAuth);
 
-/** GET /api/campaigns/:campaignId/snapshots — lista (mestre) */
+/** GET /api/campaigns/:campaignId/snapshots — sem parâmetros preserva o contrato legado. */
 snapshotsRouter.get("/", requirePapel("mestre"), async (req, res) => {
-  const lista = await db.select({
-    id: snapshots.id, kind: snapshots.kind, description: snapshots.description, createdAt: snapshots.createdAt, createdBy: snapshots.createdBy,
-  }).from(snapshots).where(eq(snapshots.campaignId, req.params.campaignId)).orderBy(desc(snapshots.createdAt));
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  let pagina: { limite: number; offset: number } | undefined;
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "50";
+    const offsetRaw = req.query.offset ?? "0";
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+      return;
+    }
+    const limite = Number(limiteRaw);
+    const offset = Number(offsetRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 50
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+      return;
+    }
+    pagina = { limite, offset };
+  }
+
+  const filtro = eq(snapshots.campaignId, req.params.campaignId);
+  const listaBruta = pagina
+    ? await db.select({
+      id: snapshots.id, kind: snapshots.kind, description: snapshots.description, createdAt: snapshots.createdAt, createdBy: snapshots.createdBy,
+    }).from(snapshots).where(filtro)
+      .orderBy(desc(snapshots.createdAt), desc(snapshots.id))
+      .limit(pagina.limite + 1).offset(pagina.offset)
+    : await db.select({
+      id: snapshots.id, kind: snapshots.kind, description: snapshots.description, createdAt: snapshots.createdAt, createdBy: snapshots.createdBy,
+    }).from(snapshots).where(filtro).orderBy(desc(snapshots.createdAt), desc(snapshots.id));
+  const temMais = pagina ? listaBruta.length > pagina.limite : false;
+  const lista = pagina ? listaBruta.slice(0, pagina.limite) : listaBruta;
   const ids = [...new Set(lista.map((s) => s.createdBy))];
   const mapa = new Map((ids.length ? await db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, ids)) : []).map((u) => [u.id, u]));
-  res.json({ snapshots: lista.map((s) => ({ ...s, autor: mapa.get(s.createdBy) ?? null })) });
+  let paginacao: { limite: number; offset: number; temMais: boolean; total: number } | undefined;
+  if (pagina) {
+    const [contagem] = await db.select({ total: count() }).from(snapshots).where(filtro);
+    paginacao = { ...pagina, temMais, total: Number(contagem?.total ?? 0) };
+  }
+  res.json({
+    snapshots: lista.map((s) => ({ ...s, autor: mapa.get(s.createdBy) ?? null })),
+    ...(paginacao ? { paginacao } : {}),
+  });
 });
 
 /** GET /api/campaigns/:campaignId/snapshots/restauracoes — histórico de restaurações (mestre) */

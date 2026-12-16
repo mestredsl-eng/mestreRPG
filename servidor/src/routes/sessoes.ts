@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, inArray, getTableColumns } from "drizzle-orm";
+import { and, count, desc, eq, inArray, getTableColumns } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { sessions, turns, chatMessages, tests, memberships, users, characters, rolls, auditLogs } from "../db/schema.js";
@@ -20,12 +20,26 @@ sessoesRouter.use(requireAuth);
 // das sessões (chat, turnos, timer e histórico continuam funcionando).
 const { vttState: _vttOmit, ...COLS_SEM_VTT } = getTableColumns(sessions);
 
-async function sessoesComVttSeguro(where: ReturnType<typeof eq> | ReturnType<typeof and>) {
+async function sessoesComVttSeguro(
+  where: ReturnType<typeof eq> | ReturnType<typeof and>,
+  pagina?: { limite: number; offset: number },
+) {
   try {
+    if (pagina) {
+      // A listagem paginada é consumida pela tela de Histórico, que não usa
+      // mapa/tokens. Selecione as demais colunas diretamente para não ler nem
+      // desserializar até 50 blobs VTT por página.
+      const rows = await db.select(COLS_SEM_VTT).from(sessions).where(where)
+        .orderBy(desc(sessions.number)).limit(pagina.limite + 1).offset(pagina.offset);
+      return rows.map((r) => ({ ...r, vttState: null }));
+    }
     return await db.select().from(sessions).where(where);
   } catch (e) {
     console.error("[vtt] falha ao ler sessões (vtt_state inválido?) — seguindo sem o estado VTT:", e);
-    const rows = await db.select(COLS_SEM_VTT).from(sessions).where(where);
+    const rows = pagina
+      ? await db.select(COLS_SEM_VTT).from(sessions).where(where)
+        .orderBy(desc(sessions.number)).limit(pagina.limite + 1).offset(pagina.offset)
+      : await db.select(COLS_SEM_VTT).from(sessions).where(where);
     return rows.map((r) => ({ ...r, vttState: null }));
   }
 }
@@ -69,17 +83,73 @@ function testeSemDificuldade<T extends { target?: unknown }>(t: T): Omit<T, "tar
 
 // ---------- CRUD de sessões (mestre gerencia) ----------
 
-/** GET /api/campaigns/:campaignId/sessoes */
+/** GET /api/campaigns/:campaignId/sessoes — sem parâmetros preserva o contrato legado. */
 sessoesRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const lista = await sessoesComVttSeguro(eq(sessions.campaignId, req.params.campaignId));
-  lista.sort((a, b) => b.number - a.number);
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  let pagina: { limite: number; offset: number } | undefined;
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "50";
+    const offsetRaw = req.query.offset ?? "0";
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+      return;
+    }
+    const limite = Number(limiteRaw);
+    const offset = Number(offsetRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 50
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+      return;
+    }
+    pagina = { limite, offset };
+  }
+
+  const filtro = eq(sessions.campaignId, req.params.campaignId);
+  const registros = await sessoesComVttSeguro(filtro, pagina);
+  const temMais = pagina ? registros.length > pagina.limite : false;
+  const lista = pagina ? registros.slice(0, pagina.limite) : registros.sort((a, b) => b.number - a.number);
+
+  // Metadados de contagem são calculados no SQLite; a tela não precisa
+  // baixar todas as sessões só para exibir o total do histórico.
+  type ResumoUltimaSessao = Pick<typeof sessions.$inferSelect, "id" | "number" | "name" | "startedAt">;
+  let paginacao: {
+    limite: number; offset: number; temMais: boolean; total: number; encerradas: number;
+    ultimaEncerrada: ResumoUltimaSessao | null;
+  } | undefined;
+  if (pagina) {
+    const [totalGeral] = await db.select({ total: count() }).from(sessions).where(filtro);
+    const [totalEncerradas] = await db.select({ total: count() }).from(sessions)
+      .where(and(filtro, eq(sessions.status, "encerrada")));
+    // A primeira página pode conter apenas sessões ativas. Preserve a
+    // referência à sessão encerrada mais recente sem carregar o histórico todo.
+    const [ultimaEncerrada] = await db.select({
+      id: sessions.id,
+      number: sessions.number,
+      name: sessions.name,
+      startedAt: sessions.startedAt,
+    }).from(sessions)
+      .where(and(filtro, eq(sessions.status, "encerrada")))
+      .orderBy(desc(sessions.number))
+      .limit(1);
+    paginacao = {
+      ...pagina,
+      temMais,
+      total: Number(totalGeral?.total ?? 0),
+      encerradas: Number(totalEncerradas?.total ?? 0),
+      ultimaEncerrada: ultimaEncerrada ?? null,
+    };
+  }
+
   // névoa: vttState filtrado por destinatário (jogador não recebe tokens ocultos)
   const papel = req.membership!.role as "mestre" | "jogador" | "espectador";
   const uid = req.usuario!.id;
-  const filtrada = await Promise.all(lista.map(async (s) => ({
-    ...s, vttState: await vttStateFiltradoHttp(s, papel, uid, req.membership?.id),
-  })));
-  res.json({ sessoes: filtrada });
+  const filtrada = pagina
+    ? lista
+    : await Promise.all(lista.map(async (s) => ({
+        ...s, vttState: await vttStateFiltradoHttp(s, papel, uid, req.membership?.id),
+      })));
+  res.json({ sessoes: filtrada, ...(paginacao ? { paginacao } : {}) });
 });
 
 const criarSchema = z.object({ name: z.string().max(160).optional() });
