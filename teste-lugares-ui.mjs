@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, encerrarServidor, limparDir,
+  criarCenario, req, encerrarServidor, limparDir, comDb,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("lugares-ui");
@@ -59,6 +59,84 @@ try {
   const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Lugares UI" });
   const { campId, cookieMestre } = c;
 
+  const planoIndices = comDb(BANCO, (db) => {
+    const nomes = {
+      lugaresAtivos: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresTodos: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresMapa: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresPendentes: db.pragma("index_list(world_places)").map((i) => i.name),
+      caminhos: db.pragma("index_list(world_routes)").map((i) => i.name),
+      imagens: db.pragma("index_list(files)").map((i) => i.name),
+      pedidos: db.pragma("index_list(shop_orders)").map((i) => i.name),
+      inventario: db.pragma("index_list(inventory_entries)").map((i) => i.name),
+      catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
+      membros: db.pragma("index_list(memberships)").map((i) => i.name),
+    };
+    const plano = (sql, ...params) => db.prepare("EXPLAIN QUERY PLAN " + sql)
+      .all(...params).map((linha) => linha.detail).join(" | ");
+    return {
+      nomes,
+      ativos: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      todos: plano("SELECT id FROM world_places WHERE campaign_id=? ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      mapa: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 AND mapa_file_id=? AND pos_x IS NOT NULL ORDER BY created_at ASC,id ASC LIMIT 201", campId, "mapa-teste"),
+      pendentes: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 AND pos_x IS NULL ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      caminhos: plano("SELECT id FROM world_routes WHERE campaign_id=? AND arquivado=0 ORDER BY id ASC LIMIT 51", campId),
+      imagens: plano("SELECT id FROM files WHERE campaign_id=? AND status='aprovado' AND mime_type LIKE 'image/%' ORDER BY created_at DESC,id DESC LIMIT 51", campId),
+      pedidos: plano("SELECT id FROM shop_orders WHERE campaign_id=? AND buyer_character_id=? ORDER BY created_at DESC,id DESC LIMIT 31", campId, "personagem-teste"),
+      pedidosDirecao: plano("SELECT id FROM shop_orders WHERE campaign_id=? AND buyer_character_id=? AND direction=? ORDER BY created_at DESC,id DESC LIMIT 31", campId, "personagem-teste", "compra"),
+      inventario: plano("SELECT id FROM inventory_entries WHERE character_id=? ORDER BY name ASC,id ASC LIMIT 51", "personagem-teste"),
+      catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
+      membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
+    };
+  });
+  t("SQLite mantém índices compostos para diretório, pinos, pendentes, caminhos e imagens",
+    planoIndices.nomes.lugaresAtivos.includes("world_places_campaign_archive_created_idx")
+      && planoIndices.nomes.lugaresTodos.includes("world_places_campaign_created_idx")
+      && planoIndices.nomes.lugaresMapa.includes("world_places_campaign_archive_map_created_idx")
+      && planoIndices.nomes.lugaresPendentes.includes("world_places_campaign_archive_pos_created_idx")
+      && planoIndices.nomes.caminhos.includes("world_routes_campaign_archive_id_idx")
+      && planoIndices.nomes.imagens.includes("files_campaign_status_created_idx")
+      && planoIndices.nomes.pedidos.includes("shop_orders_character_created_idx")
+      && planoIndices.nomes.pedidos.includes("shop_orders_character_direction_created_idx")
+      && planoIndices.nomes.inventario.includes("inventory_entries_character_name_id_idx")
+      && planoIndices.nomes.catalogo.includes("item_templates_campaign_active_name_id_idx")
+      && planoIndices.nomes.membros.includes("memberships_campaign_status_joined_id_idx"),
+    JSON.stringify(planoIndices.nomes));
+  t("plano SQL da primeira página de Lugares usa índice composto",
+    planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
+    planoIndices.ativos);
+  t("plano SQL dos pinos filtra pelo mapa sem varrer a campanha",
+    planoIndices.mapa.includes("world_places_campaign_archive_map_created_idx"),
+    planoIndices.mapa);
+  t("plano SQL dos pendentes usa índice por coordenada ausente",
+    planoIndices.pendentes.includes("world_places_campaign_archive_pos_created_idx"),
+    planoIndices.pendentes);
+  t("plano SQL do catálogo que inclui arquivados usa índice composto",
+    planoIndices.todos.includes("world_places_campaign_created_idx"),
+    planoIndices.todos);
+  t("plano SQL das conexões usa índice composto",
+    planoIndices.caminhos.includes("world_routes_campaign_archive_id_idx"),
+    planoIndices.caminhos);
+  t("plano SQL das imagens aprovadas usa índice composto",
+    planoIndices.imagens.includes("files_campaign_status_created_idx"),
+    planoIndices.imagens);
+
+  t("plano SQL do histórico de pedidos usa índice por personagem e data",
+    planoIndices.pedidos.includes("shop_orders_character_created_idx"),
+    planoIndices.pedidos);
+  t("plano SQL do histórico filtrado por direção usa índice dedicado",
+    planoIndices.pedidosDirecao.includes("shop_orders_character_direction_created_idx"),
+    planoIndices.pedidosDirecao);
+  t("plano SQL do inventário usa índice por personagem, nome e ID",
+    planoIndices.inventario.includes("inventory_entries_character_name_id_idx"),
+    planoIndices.inventario);
+  t("plano SQL do catálogo da loja usa índice por campanha, ativo e nome",
+    planoIndices.catalogo.includes("item_templates_campaign_active_name_id_idx"),
+    planoIndices.catalogo);
+  t("plano SQL do seletor de participantes usa índice de campanha e status",
+    planoIndices.membros.includes("memberships_campaign_status_joined_id_idx"),
+    planoIndices.membros);
+
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
     cookie: cookieMestre,
     body: { nome: "Manhattan UI", slug: "manhattan-ui", tipo: "borough" },
@@ -86,6 +164,52 @@ try {
   });
   t("fixture inicial criado", lugarInicial.status === 201, JSON.stringify(lugarInicial.json));
 
+  const lugarInicialId = lugarInicial.json?.lugar?.id;
+  const lugaresPorIds = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?ids=${encodeURIComponent(lugarInicialId)}&incluirArquivados=true&limite=100`,
+    { cookie: cookieMestre });
+  t("consulta pontual de lugares resolve somente IDs da conexão",
+    !!lugarInicialId && lugaresPorIds.status === 200
+      && lugaresPorIds.json?.lugares?.length === 1
+      && lugaresPorIds.json.lugares[0].id === lugarInicialId,
+    JSON.stringify(lugaresPorIds.json?.lugares?.map((lugar) => lugar.id)));
+
+  const lugaresSemPosicao = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?semPosicao=true&limite=50`, { cookie: cookieMestre });
+  const lugaresComPosicaoVazios = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?comPosicao=true&limite=50`, { cookie: cookieMestre });
+  t("filtro de pendentes retorna só lugares sem coordenadas",
+    lugaresSemPosicao.status === 200
+      && lugaresSemPosicao.json?.lugares?.some((lugar) => lugar.id === lugarInicialId)
+      && !lugaresSemPosicao.json?.lugares?.some((lugar) => lugar.posX !== null || lugar.posY !== null),
+    JSON.stringify(lugaresSemPosicao.json?.lugares?.map((lugar) => lugar.nome)));
+  t("filtro de posições não inclui lugar sem coordenadas",
+    lugaresComPosicaoVazios.status === 200
+      && !lugaresComPosicaoVazios.json?.lugares?.some((lugar) => lugar.id === lugarInicialId),
+    JSON.stringify(lugaresComPosicaoVazios.json?.lugares?.map((lugar) => lugar.nome)));
+
+  const imagensMapaVazias = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?limite=20`, { cookie: cookieMestre });
+  t("catálogo enxuto de imagens do mapa responde sem biblioteca integral",
+    imagensMapaVazias.status === 200 && Array.isArray(imagensMapaVazias.json?.arquivos)
+      && imagensMapaVazias.json?.nextCursor === null,
+    JSON.stringify(imagensMapaVazias.json));
+  const imagensMapaLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?limite=51`, { cookie: cookieMestre });
+  t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,
+    JSON.stringify(imagensMapaLimiteInvalido.json));
+
+  const caminhosPaginaVazia = await req(BASE, "GET",
+    `/campaigns/${campId}/caminhos?limite=50`, { cookie: cookieMestre });
+  t("conexões físicas aceitam consulta paginada de 50", caminhosPaginaVazia.status === 200
+    && Array.isArray(caminhosPaginaVazia.json?.caminhos)
+    && caminhosPaginaVazia.json?.nextCursor == null,
+    JSON.stringify(caminhosPaginaVazia.json));
+  const caminhosLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/caminhos?limite=501`, { cookie: cookieMestre });
+  t("conexões físicas rejeitam limite acima de 500", caminhosLimiteInvalido.status === 400,
+    JSON.stringify(caminhosLimiteInvalido.json));
+
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   const errors = [];
@@ -94,6 +218,8 @@ try {
 
   let liberarSegundaPagina;
   let avisarSegundaPagina;
+  let segundaPaginaSolicitadaFlag = false;
+  let lugarDaSegundaPagina = null;
   const segundaPaginaSolicitada = new Promise((resolve) => { avisarSegundaPagina = resolve; });
   const segundaPaginaBloqueada = new Promise((resolve) => { liberarSegundaPagina = resolve; });
   const cursorTeste = "cursor-teste-progressivo";
@@ -102,18 +228,24 @@ try {
     const url = new URL(route.request().url());
     const cursor = url.searchParams.get("cursor");
     if (cursor === cursorTeste) {
+      segundaPaginaSolicitadaFlag = true;
       avisarSegundaPagina();
       await segundaPaginaBloqueada;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ lugares: [], nextCursor: null }),
+        body: JSON.stringify({ lugares: [lugarDaSegundaPagina], nextCursor: null }),
       });
       return;
     }
     if (!cursor) {
       const resposta = await route.fetch();
       const dados = await resposta.json();
+      lugarDaSegundaPagina = {
+        ...dados.lugares[0],
+        id: "lugar-segunda-pagina-teste",
+        nome: "Lugar da segunda página",
+      };
       await route.fulfill({
         response: resposta,
         json: { ...dados, nextCursor: cursorTeste },
@@ -124,16 +256,41 @@ try {
   });
 
   await abrirCampanha(page);
+  await page.getByText("Lugar inicial para carga progressiva", { exact: true }).waitFor({ state: "visible" });
+  t("primeira página fica visível imediatamente", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
+  t("diretório NÃO solicita páginas seguintes automaticamente", !segundaPaginaSolicitadaFlag);
+  t("botão de carregar mais aparece só quando existe cursor", await page.getByRole("button", { name: "Carregar mais lugares" }).isVisible());
+  await page.getByRole("button", { name: "Carregar mais lugares" }).click();
   await segundaPaginaSolicitada;
-  t("primeira página fica visível sem esperar a segunda", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
-  t("tela informa que existem páginas sendo carregadas", await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).isVisible());
+  t("primeira página permanece visível durante a próxima consulta", await page.getByText("Lugar inicial para carga progressiva", { exact: true }).isVisible());
+  t("botão sinaliza o carregamento sob demanda", await page.getByRole("button", { name: "Carregando mais lugares…" }).isVisible());
   liberarSegundaPagina();
-  await page.getByRole("status").filter({ hasText: "Carregando mais lugares" }).waitFor({ state: "detached", timeout: 5000 });
+  await page.getByText("Lugar da segunda página", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  t("segunda página é anexada após solicitação explícita", await page.getByText("Lugar da segunda página", { exact: true }).isVisible());
+  t("botão some quando o cursor termina", await page.getByRole("button", { name: "Carregar mais lugares" }).count() === 0);
   await page.unroute(rotaLugares);
 
   await cadastrar(page, { nome: "Casa da Avenida", tipo: casa.id, territorio: territoryId, x: 0.12, y: 0.24 });
   t("casa cadastrada pela interface", await page.getByText("Casa da Avenida", { exact: true }).isVisible());
   t("casa mostra posição para estimativa de distância", await page.getByText(/X 0\.120 · Y 0\.240/).count() === 1);
+
+  const lugaresSemMapaPosicionados = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?semMapa=true&comPosicao=true&limite=50`, { cookie: cookieMestre });
+  t("filtro do canvas sem imagem retorna só pontos posicionados sem mapa",
+    lugaresSemMapaPosicionados.status === 200
+      && lugaresSemMapaPosicionados.json?.lugares?.some((lugar) => lugar.nome === "Casa da Avenida")
+      && !lugaresSemMapaPosicionados.json?.lugares?.some((lugar) => lugar.nome === "Lugar inicial para carga progressiva"),
+    JSON.stringify(lugaresSemMapaPosicionados.json?.lugares?.map((lugar) => lugar.nome)));
+
+  const pinosLeves = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?projecao=mapa&semMapa=true&comPosicao=true&limite=50`,
+    { cookie: cookieMestre });
+  const pinoCasa = pinosLeves.json?.lugares?.find((lugar) => lugar.nome === "Casa da Avenida");
+  t("canvas recebe projeção leve sem dados privados do lugar",
+    pinosLeves.status === 200 && !!pinoCasa
+      && !("data" in pinoCasa) && !("acessoRegra" in pinoCasa)
+      && !("territoryId" in pinoCasa) && typeof pinoCasa.posX === "number",
+    JSON.stringify(pinoCasa && Object.keys(pinoCasa)));
 
   await cadastrar(page, { nome: "Igreja da Praça", tipo: templo.id, territorio: territoryId, x: 0.2, y: 0.3 });
   t("igreja/templo cadastrado pela interface", await page.getByText("Igreja da Praça", { exact: true }).isVisible());
@@ -157,8 +314,92 @@ try {
     cookie: cookieMestre, body: { titulo: "Pista anterior", expectedUpdatedAt: criado.json.updatedAt },
   });
   t("marcador alterado após exportação", alterado.status === 200);
+  const requisicoesEditor = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (url.pathname === `/campaigns/${campId}/arquivos`
+      || url.pathname === `/campaigns/${campId}/arquivos/mapas`
+      || url.pathname === `/campaigns/${campId}/characters`
+      || url.pathname === `/campaigns/${campId}/lugares`
+      || url.pathname === `/campaigns/${campId}/caminhos`) {
+      requisicoesEditor.push({ path: url.pathname, query: url.searchParams.toString() });
+    }
+  });
   await page.getByRole("button", { name: "Editor do mapa" }).click();
+  await page.getByLabel("Buscar imagem de mapa").waitFor({ state: "visible", timeout: 5000 });
+  t("abrir Editor não busca lugares antes de abrir o formulário de conexão",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`),
+    JSON.stringify(requisicoesEditor));
+  await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
+  await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
+  await page.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname === `/campaigns/${campId}/lugares`
+      && url.searchParams.get("busca") === "Casa da Avenida";
+  }, { timeout: 5000 });
+  await page.getByLabel("Origem").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
+  t("Editor pesquisa endpoints por nome sem carregar toda a árvore",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`
+      && item.query.includes("busca=Casa+Avenida") && item.query.includes("limite=50")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor busca somente imagens aprovadas pelo endpoint dedicado",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos/mapas`
+      && item.query.includes("limite=50")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor busca somente a primeira página de conexões ao abrir",
+    requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/caminhos`
+      && item.query.includes("limite=50") && !item.query.includes("cursor=")),
+    JSON.stringify(requisicoesEditor));
+  t("Editor não solicita a biblioteca de arquivos inteira",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos`),
+    JSON.stringify(requisicoesEditor));
+  t("Editor não varre todos os personagens ao abrir",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/characters`),
+    JSON.stringify(requisicoesEditor));
+  await page.locator(".editor-form-caminho").getByRole("button", { name: "Cancelar", exact: true }).click();
   const item = page.locator(".editor-marcador-item");
+  const requisicoesPersonagens = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (url.pathname === `/campaigns/${campId}/characters`) {
+      requisicoesPersonagens.push(url.searchParams.toString());
+    }
+  });
+  const requisicoesLugaresMarcador = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (url.pathname === `/campaigns/${campId}/lugares`) {
+      requisicoesLugaresMarcador.push(url.searchParams.toString());
+    }
+  });
+  await page.getByRole("button", { name: "Novo marcador", exact: true }).click();
+  await page.getByLabel("Buscar lugar associado").fill("Casa da Avenida");
+  await page.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname === `/campaigns/${campId}/lugares`
+      && url.searchParams.get("busca") === "Casa da Avenida";
+  }, { timeout: 5000 });
+  t("seletor de lugar associado pesquisa sob demanda em páginas de 50",
+    requisicoesLugaresMarcador.some((query) => query.includes("busca=Casa+Avenida") && query.includes("limite=50")),
+    JSON.stringify(requisicoesLugaresMarcador));
+  await page.getByLabel("Lugar associado").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
+  await page.getByLabel("Visibilidade").selectOption("descoberta");
+  await page.getByLabel("Buscar personagens que descobriram").fill("nome-sem-resultados-teste");
+  await page.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname === `/campaigns/${campId}/characters`
+      && url.searchParams.get("q") === "nome-sem-resultados-teste";
+  }, { timeout: 5000 });
+  t("seletor de descobridores pesquisa personagens sob demanda em páginas de 50",
+    requisicoesPersonagens.some((query) => query.includes("q=nome-sem-resultados-teste") && query.includes("limite=50")),
+    JSON.stringify(requisicoesPersonagens));
+  await page.locator(".editor-marcador-form").getByRole("button", { name: "Cancelar", exact: true }).click();
   await item.filter({ hasText: "Pista anterior" }).getByRole("button", { name: "Editar" }).click();
   const form = page.locator(".editor-marcador-form");
   await form.getByLabel("Título").fill("Rascunho antigo");

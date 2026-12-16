@@ -143,6 +143,7 @@ export const memberships = sqliteTable("memberships", {
 }, (t) => [
   uniqueIndex("memberships_campaign_user_idx").on(t.campaignId, t.userId),
   index("memberships_user_idx").on(t.userId),
+  index("memberships_campaign_status_joined_id_idx").on(t.campaignId, t.status, t.joinedAt, t.id),
 ]);
 
 // Convites por link/código (spec §4)
@@ -332,7 +333,10 @@ export const inventoryEntries = sqliteTable("inventory_entries", {
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("inventory_entries_char_idx").on(t.characterId)]);
+}, (t) => [
+  index("inventory_entries_char_idx").on(t.characterId),
+  index("inventory_entries_character_name_id_idx").on(t.characterId, t.name, t.id),
+]);
 
 // Equipamentos na ficha (spec §9.2)
 export const equipmentEntries = sqliteTable("equipment_entries", {
@@ -360,7 +364,10 @@ export const itemTemplates = sqliteTable("item_templates", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("item_templates_camp_idx").on(t.campaignId)]);
+}, (t) => [
+  index("item_templates_camp_idx").on(t.campaignId),
+  index("item_templates_campaign_active_name_id_idx").on(t.campaignId, t.isActive, t.name, t.id),
+]);
 
 // Contas financeiras fictícias do personagem (Etapa 6, spec §7):
 // especie | banco | cartao_debito | cartao_credito | pre_pago | pix | outro
@@ -730,7 +737,10 @@ export const files = sqliteTable("files", {
   recipients: text("recipients", { mode: "json" }),
   createdAt: createdAt(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
-}, (t) => [index("files_campaign_idx").on(t.campaignId)]);
+}, (t) => [
+  index("files_campaign_idx").on(t.campaignId),
+  index("files_campaign_status_created_idx").on(t.campaignId, t.status, t.createdAt, t.id),
+]);
 
 // Anexos de anotações do diário/mestre (Etapa 11) — vínculo nota ↔ arquivo da biblioteca
 export const noteAttachments = sqliteTable("note_attachments", {
@@ -1104,6 +1114,8 @@ export const shopOrders = sqliteTable("shop_orders", {
   // E1-b: exatamente um comprador (personagem XOR empresa) — compra
   // institucional nunca mistura os dois titulares.
   check("shop_order_buyer_xor", sql`(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1`),
+  index("shop_orders_character_created_idx").on(t.campaignId, t.buyerCharacterId, t.createdAt, t.id),
+  index("shop_orders_character_direction_created_idx").on(t.campaignId, t.buyerCharacterId, t.direction, t.createdAt, t.id),
 ]);
 
 // ---------- Internet diegética — contas e mensagens (Issue #349/#350, v1.1.1) ----------
@@ -1842,6 +1854,10 @@ export const worldPlaces = sqliteTable("world_places", {
   updatedAt: updatedAt(),
 }, (t) => [
   index("world_places_campaign_idx").on(t.campaignId),
+  index("world_places_campaign_archive_created_idx").on(t.campaignId, t.arquivado, t.createdAt, t.id),
+  index("world_places_campaign_created_idx").on(t.campaignId, t.createdAt, t.id),
+  index("world_places_campaign_archive_map_created_idx").on(t.campaignId, t.arquivado, t.mapaFileId, t.createdAt, t.id),
+  index("world_places_campaign_archive_pos_created_idx").on(t.campaignId, t.arquivado, t.posX, t.createdAt, t.id),
   index("world_places_parent_idx").on(t.parentId),
   index("world_places_territory_idx").on(t.territoryId),
   index("world_places_tipo_idx").on(t.tipo),
@@ -1871,6 +1887,7 @@ export const worldRoutes = sqliteTable("world_routes", {
   updatedAt: updatedAt(),
 }, (t) => [
   index("world_routes_campaign_archive_idx").on(t.campaignId, t.arquivado),
+  index("world_routes_campaign_archive_id_idx").on(t.campaignId, t.arquivado, t.id),
   index("world_routes_origin_active_idx").on(t.campaignId, t.origemPlaceId, t.arquivado),
   index("world_routes_dest_active_idx").on(t.campaignId, t.destinoPlaceId, t.arquivado),
   uniqueIndex("world_routes_request_idx").on(t.campaignId, t.requestId)
