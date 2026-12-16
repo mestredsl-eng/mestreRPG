@@ -1133,27 +1133,14 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [fin, setFin] = useState<Financeiro | null>(null);
-  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
   const [estornando, setEstornando] = useState<TransacaoFinanceira | null>(null);
   const [ocupadoEstorno, setOcupadoEstorno] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
-      const f = await api.obterFinanceiro(characterId);
-      setFin(f);
-      const { personagens } = await api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] }));
-      // contas de outros personagens para PIX fictício
-      const outros = personagens.filter((p) => p.id !== characterId);
-      const todas: { conta: ContaFinanceira; personagem: string }[] = [];
-      for (const p of outros.slice(0, 10)) {
-        try {
-          const pf = await api.obterFinanceiro(p.id);
-          for (const c of pf.contas) todas.push({ conta: c, personagem: p.name });
-        } catch { /* sem acesso */ }
-      }
-      setContasOutros(todas);
+      setFin(await api.obterFinanceiro(characterId));
     } catch (e) { aoErro(e); }
-  }, [characterId, campaignId, aoErro]);
+  }, [characterId, aoErro]);
   useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
 
   if (!fin) return <p className="meta">Carregando…</p>;
@@ -1167,7 +1154,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const podeDefinirValor = souMestre || permissoes?.compraVenda === true;
   const mostrarTransferir = souMestre ||
     (podeMesmaConta && fin.contas.length > 0) ||
-    (podePix && contasOutros.length > 0);
+    podePix;
   // O backend escala os inteiros financeiros por 10 ** casasDecimais (não sempre por 100).
   const fmt = (unidades: number | null | undefined) =>
     unidades === null || unidades === undefined ? "—" : (unidades / 10 ** cfg.casasDecimais).toFixed(cfg.casasDecimais);
@@ -1225,7 +1212,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
       {!somenteLeitura && <>
       {podeCriarConta && <NovaConta characterId={characterId} cfg={cfg} podeDefinirValor={podeDefinirValor} aoErro={aoErro} aoOk={carregar} />}
       {podeMovimentar && <Movimentar characterId={characterId} contas={fin.contas} souMestre={souMestre} aoErro={aoErro} aoOk={carregar} />}
-      {mostrarTransferir && <Transferir characterId={characterId} contas={fin.contas} contasOutros={contasOutros} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
+      {mostrarTransferir && <Transferir characterId={characterId} campaignId={campaignId} contas={fin.contas} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
       </>}
 
       <h4>Histórico financeiro</h4>
@@ -1365,20 +1352,52 @@ function Movimentar({ characterId, contas, souMestre, aoErro, aoOk }: {
   );
 }
 
-function Transferir({ characterId, contas, contasOutros, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
-  characterId: string; contas: ContaFinanceira[]; contasOutros: { conta: ContaFinanceira; personagem: string }[];
+function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
+  characterId: string; campaignId: string; contas: ContaFinanceira[];
   souMestre: boolean; podePix: boolean; podeMesmaConta: boolean;
   aoErro: (e: unknown) => void; aoOk: () => Promise<void>;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
+  const [destinosCarregados, setDestinosCarregados] = useState(false);
+  const [carregandoDestinos, setCarregandoDestinos] = useState(false);
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [valor, setValor] = useState(0);
   const [descricao, setDescricao] = useState("");
   const destinoEhOutro = contasOutros.some((o) => o.conta.id === destino);
+
+  const alternar = async () => {
+    const abrir = !aberto;
+    setAberto(abrir);
+    if (!abrir || !podePix || destinosCarregados || carregandoDestinos) return;
+    setCarregandoDestinos(true);
+    try {
+      // Só consulta destinos quando o usuário realmente abre a transferência.
+      // A primeira página preserva o limite histórico de até 10 personagens,
+      // sem carregar a campanha inteira; os financeiros são buscados em paralelo.
+      const { personagens } = await api.listarPersonagens(campaignId, false, { limite: 10 });
+      const outros = personagens.filter((p) => p.id !== characterId);
+      const resultados = await Promise.all(outros.map(async (p) => {
+        try {
+          const financeiro = await api.obterFinanceiro(p.id);
+          return financeiro.contas.map((conta) => ({ conta, personagem: p.name }));
+        } catch {
+          return [];
+        }
+      }));
+      setContasOutros(resultados.flat());
+      setDestinosCarregados(true);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoDestinos(false);
+    }
+  };
+
   return (
     <div className="linha">
-      <button className="secundario" onClick={() => setAberto(!aberto)}>Transferir (PIX fictício)</button>
+      <button type="button" className="secundario" aria-expanded={aberto} onClick={() => void alternar()}>Transferir (PIX fictício)</button>
       {aberto && (
         <form className="formulario linha" onSubmit={async (e: FormEvent) => {
           e.preventDefault();
