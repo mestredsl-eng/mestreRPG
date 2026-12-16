@@ -196,7 +196,7 @@ orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res
   let limite = 500;
   if (pediuPaginacao) {
     const limiteRaw = req.query.limite ?? "50";
-    if (!/^\\d+$/.test(limiteRaw)) return erro(res, 400, "paginacao_invalida");
+    if (!/^\d+$/.test(limiteRaw)) return erro(res, 400, "paginacao_invalida");
     limite = Number(limiteRaw);
     if (!Number.isSafeInteger(limite) || limite < 1 || limite > 100) {
       return erro(res, 400, "paginacao_invalida");
