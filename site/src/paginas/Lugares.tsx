@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarMapaCanvas, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
@@ -117,11 +117,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [carregandoPaginasLugares, setCarregandoPaginasLugares] = useState(false);
   const [erroPaginasLugares, setErroPaginasLugares] = useState<string | null>(null);
   const [cursorProximaPaginaLugares, setCursorProximaPaginaLugares] = useState<string | null>(null);
-  const [lugaresMapa, setLugaresMapa] = useState<LugarCampanha[]>([]);
+  const [lugaresMapa, setLugaresMapa] = useState<LugarMapaCanvas[]>([]);
   const [cursorLugaresMapa, setCursorLugaresMapa] = useState<string | null>(null);
   const [carregandoLugaresMapa, setCarregandoLugaresMapa] = useState(false);
   const geracaoLugaresMapa = useRef(0);
-  const [lugaresPendentesMapa, setLugaresPendentesMapa] = useState<LugarCampanha[]>([]);
+  const [lugaresPendentesMapa, setLugaresPendentesMapa] = useState<LugarMapaCanvas[]>([]);
   const [cursorLugaresPendentesMapa, setCursorLugaresPendentesMapa] = useState<string | null>(null);
   const [carregandoLugaresPendentesMapa, setCarregandoLugaresPendentesMapa] = useState(false);
   const geracaoLugaresPendentesMapa = useRef(0);
@@ -742,7 +742,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     const geracao = acumular ? geracaoLugaresMapa.current : ++geracaoLugaresMapa.current;
     setCarregandoLugaresMapa(true);
     try {
-      const resposta = await api.lugares(campaignId, {
+      const resposta = await api.listarLugaresMapa(campaignId, {
         mapaFileId: mapaArquivoId ?? undefined,
         semMapa: !mapaArquivoId,
         comPosicao: true,
@@ -783,7 +783,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     const geracao = acumular ? geracaoLugaresPendentesMapa.current : ++geracaoLugaresPendentesMapa.current;
     setCarregandoLugaresPendentesMapa(true);
     try {
-      const resposta = await api.lugares(campaignId, {
+      const resposta = await api.listarLugaresMapa(campaignId, {
         semPosicao: true,
         limite: 50,
         cursor,
@@ -855,19 +855,29 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
   const sincronizarLugarAtualizado = (lugar: LugarCampanha) => {
+    const resumoMapa: LugarMapaCanvas = {
+      id: lugar.id,
+      nome: lugar.nome,
+      tipo: lugar.tipo,
+      placeTypeId: lugar.placeTypeId,
+      mapaFileId: lugar.mapaFileId ?? null,
+      posX: lugar.posX,
+      posY: lugar.posY,
+      arquivado: lugar.arquivado ?? false,
+    };
     setLugares((prev) => prev?.map((l) => l.id === lugar.id ? lugar : l) ?? null);
     setLugaresMapa((anteriores) => {
       const semLugar = anteriores.filter((item) => item.id !== lugar.id);
       const pertenceAoMapa = mapaArquivoId
-        ? lugar.mapaFileId === mapaArquivoId
-        : !lugar.mapaFileId;
-      return lugar.posX != null && lugar.posY != null && pertenceAoMapa
-        ? [...semLugar, lugar]
+        ? resumoMapa.mapaFileId === mapaArquivoId
+        : !resumoMapa.mapaFileId;
+      return resumoMapa.posX != null && resumoMapa.posY != null && pertenceAoMapa
+        ? [...semLugar, resumoMapa]
         : semLugar;
     });
     setLugaresPendentesMapa((anteriores) => {
       const semLugar = anteriores.filter((item) => item.id !== lugar.id);
-      return lugar.posX == null || lugar.posY == null ? [...semLugar, lugar] : semLugar;
+      return resumoMapa.posX == null || resumoMapa.posY == null ? [...semLugar, resumoMapa] : semLugar;
     });
     setLugaresMarcadores((anteriores) => anteriores.map((item) => item.id === lugar.id ? lugar : item));
     // Um formulário já aberto mantém os campos editados pelo Mestre, mas recebe
