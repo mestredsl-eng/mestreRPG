@@ -1592,7 +1592,16 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
               <input
                 aria-label="Buscar item no catálogo"
                 value={catalogoBusca}
-                onChange={(e) => setCatalogoBusca(e.target.value)}
+                onChange={(e) => {
+                  // Invalida imediatamente qualquer consulta da busca anterior.
+                  // A próxima consulta só começa após o debounce do useEffect.
+                  catalogoGeracao.current += 1;
+                  setCatalogoCarregando(false);
+                  setCatalogoErro(null);
+                  setCatalog([]);
+                  setCatalogoPaginacao({ limite: 30, offset: 0, temMais: false });
+                  setCatalogoBusca(e.target.value);
+                }}
                 maxLength={120}
                 placeholder="Nome ou categoria do item"
               />
@@ -1683,7 +1692,17 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
           ) : (
             <div className="cartao">
               <label>Buscar participante
-                <input value={buscaMembros} onChange={(e) => setBuscaMembros(e.target.value)}
+                <input value={buscaMembros} onChange={(e) => {
+                  // Não permita que resposta de uma busca anterior apareça
+                  // ou seja selecionada durante a janela do debounce.
+                  membrosGeracao.current += 1;
+                  setCarregandoMembros(false);
+                  setErroMembros(null);
+                  setMembers([]);
+                  setPaginacaoMembros({ limite: 30, offset: 0, temMais: false });
+                  setMembershipId("");
+                  setBuscaMembros(e.target.value);
+                }}
                   maxLength={120} placeholder="Nome ou usuário" aria-label="Buscar participante da campanha" />
               </label>
               <div className="linha">
