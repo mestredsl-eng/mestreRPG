@@ -188,6 +188,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [carregandoMarcadoresNarrativos, setCarregandoMarcadoresNarrativos] = useState(false);
   const [erroMarcadoresNarrativos, setErroMarcadoresNarrativos] = useState<string | null>(null);
   const [personagensMarcadores, setPersonagensMarcadores] = useState<PersonagemResumo[]>([]);
+  const [lugaresMarcadores, setLugaresMarcadores] = useState<LugarCampanha[]>([]);
+  const [buscaLugaresMarcadores, setBuscaLugaresMarcadores] = useState("");
+  const [buscaLugaresMarcadoresAplicada, setBuscaLugaresMarcadoresAplicada] = useState("");
+  const [cursorLugaresMarcadores, setCursorLugaresMarcadores] = useState<string | null>(null);
+  const [carregandoLugaresMarcadores, setCarregandoLugaresMarcadores] = useState(false);
+  const [erroLugaresMarcadores, setErroLugaresMarcadores] = useState<string | null>(null);
+  const geracaoLugaresMarcadores = useRef(0);
+  const detalhesLugaresMarcadoresSolicitados = useRef(new Set<string>());
+  const lugarMarcadorSelecionado = useRef<string | null>(null);
   const [buscaPersonagensMarcadores, setBuscaPersonagensMarcadores] = useState("");
   const [buscaPersonagensMarcadoresAplicada, setBuscaPersonagensMarcadoresAplicada] = useState("");
   const [cursorPersonagensMarcadores, setCursorPersonagensMarcadores] = useState<string | null>(null);
@@ -196,6 +205,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const geracaoPersonagensMarcadores = useRef(0);
   const descobridoresSelecionados = useRef<string[]>([]);
   const [formMarcador, setFormMarcador] = useState<FormMarcadorMapa | null>(null);
+  useEffect(() => {
+    lugarMarcadorSelecionado.current = formMarcador?.placeId || null;
+  }, [formMarcador?.placeId]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaLugaresMarcadoresAplicada(buscaLugaresMarcadores.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaLugaresMarcadores]);
+
   const [erroFormMarcador, setErroFormMarcador] = useState<string | null>(null);
   const [marcadorConflitoId, setMarcadorConflitoId] = useState<string | null>(null);
   const [marcadorVersaoAtual, setMarcadorVersaoAtual] = useState<MarcadorMapa | null>(null);
@@ -446,6 +467,62 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (!cursorPersonagensMarcadores || carregandoPersonagensMarcadores) return;
     void carregarPaginaPersonagensMarcadores(cursorPersonagensMarcadores, true);
   }, [cursorPersonagensMarcadores, carregandoPersonagensMarcadores, carregarPaginaPersonagensMarcadores]);
+
+  const carregarPaginaLugaresMarcadores = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre || !formMarcador) return;
+    const geracao = acumular ? geracaoLugaresMarcadores.current : ++geracaoLugaresMarcadores.current;
+    setCarregandoLugaresMarcadores(true);
+    setErroLugaresMarcadores(null);
+    try {
+      const resposta = await api.lugares(campaignId, {
+        busca: buscaLugaresMarcadoresAplicada || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresMarcadores.current) return;
+      setLugaresMarcadores((anteriores) => {
+        const selecionado = lugarMarcadorSelecionado.current;
+        const base = acumular
+          ? anteriores
+          : anteriores.filter((lugar) => lugar.id === selecionado);
+        const porId = new Map(base.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresMarcadores(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresMarcadores.current) {
+        setErroLugaresMarcadores(e instanceof Error ? e.message : "Não foi possível consultar os lugares.");
+      }
+    } finally {
+      if (geracao === geracaoLugaresMarcadores.current) setCarregandoLugaresMarcadores(false);
+    }
+  }, [campaignId, editorAberto, souMestre, !!formMarcador, buscaLugaresMarcadoresAplicada]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre || !formMarcador) return;
+    setCursorLugaresMarcadores(null);
+    void carregarPaginaLugaresMarcadores(undefined, false);
+  }, [editorAberto, souMestre, !!formMarcador, carregarPaginaLugaresMarcadores]);
+
+  useEffect(() => {
+    const id = formMarcador?.placeId;
+    if (!id || lugaresMarcadores.some((lugar) => lugar.id === id)
+      || detalhesLugaresMarcadoresSolicitados.current.has(id)) return;
+    detalhesLugaresMarcadoresSolicitados.current.add(id);
+    void api.lugarDetalhe(campaignId, id).then(({ lugar }) => {
+      setLugaresMarcadores((anteriores) => anteriores.some((item) => item.id === lugar.id)
+        ? anteriores
+        : [...anteriores, lugar]);
+    }).catch(() => {
+      // O ID selecionado continua preservado mesmo se o lugar foi removido.
+    });
+  }, [campaignId, formMarcador?.placeId, lugaresMarcadores]);
+
+  const carregarMaisLugaresMarcadores = useCallback(() => {
+    if (!cursorLugaresMarcadores || carregandoLugaresMarcadores) return;
+    void carregarPaginaLugaresMarcadores(cursorLugaresMarcadores, true);
+  }, [cursorLugaresMarcadores, carregandoLugaresMarcadores, carregarPaginaLugaresMarcadores]);
 
   const mapaEscolhidoAtual = useRef<string | null | undefined>(undefined);
   useEffect(() => { mapaEscolhidoAtual.current = mapaEscolhido; }, [mapaEscolhido]);
