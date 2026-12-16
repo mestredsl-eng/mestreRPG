@@ -193,7 +193,7 @@ test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page
     expect(await lerLugar()).toMatchObject({ mapaFileId: mapas[1] });
     // Mesmo com uma única imagem e todos os pontos nela, é possível trocar
     // para a superfície sem imagem.
-    await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+    await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas`, async (route) => {
       const resposta = await route.fetch();
       const dados = await resposta.json();
       dados.arquivos = dados.arquivos.filter((arquivo: { id: string }) => arquivo.id === mapas[1]);
@@ -235,7 +235,7 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   await abrirLugares(page);
   let liberarListagem!: () => void;
   const listagem = new Promise<void>((resolve) => { liberarListagem = resolve; });
-  await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos`, async (route) => {
+  await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas`, async (route) => {
     await listagem;
     await route.fulfill({ status: 500, json: { erro: "Falha simulada" } });
   }, { times: 1 });
@@ -512,20 +512,20 @@ test("editor cartográfico desenha geometria sem confundir traçado com endpoint
 });
 
 
-test("diretório de lugares percorre todas as páginas além do limite de 200", async ({ page }, testInfo) => {
+test("diretório de lugares percorre todas as páginas além da primeira página", async ({ page }, testInfo) => {
   if (testInfo.project.name !== "chromium") testInfo.skip();
   await login(page, MESTRE_USERNAME);
 
   const sufixo = [testInfo.workerIndex, testInfo.retry, Date.now()].join("-");
   const nomePrimeiraPagina = "Lugar página inicial " + sufixo;
-  const nomeSegundaPagina = "Lugar além de 200 " + sufixo;
+  const nomeSegundaPagina = "Lugar além da primeira página " + sufixo;
   const lugarId = await criarLugarViaAPI(page, CAMPAIGN_ID, nomePrimeiraPagina);
   let lugarSegundaPagina: any;
   const rotaLugares = "**/api/campaigns/" + CAMPAIGN_ID + "/lugares*";
 
   await page.route(rotaLugares, async (route) => {
     const url = new URL(route.request().url());
-    if (route.request().method() !== "GET" || url.searchParams.get("limite") !== "200") {
+    if (route.request().method() !== "GET" || url.searchParams.get("limite") !== "50") {
       await route.continue();
       return;
     }
