@@ -87,6 +87,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
   // Evita que uma resposta da campanha/página anterior sobrescreva a atual.
   const geracaoCarregamento = useRef(0);
+  const geracaoOfertas = useRef(0);
   const montado = useRef(true);
 
   const personagensJogaveis = useMemo(() => personagens.filter((p) =>
@@ -100,7 +101,10 @@ export default function Corridas({ campaignId, souMestre }: Props) {
 
   const carregar = useCallback(async () => {
     const minhaGeracao = ++geracaoCarregamento.current;
+    const minhaGeracaoOfertas = ++geracaoOfertas.current;
     const vigente = () => montado.current && geracaoCarregamento.current === minhaGeracao;
+    const ofertasVigentes = () => montado.current && geracaoOfertas.current === minhaGeracaoOfertas;
+    setCarregandoMaisAbertas(false);
     setErro(null); setCarregando(true);
     try {
       const chavePersonagens = `${campaignId}:${souMestre ? "mestre" : "jogador"}`;
@@ -139,7 +143,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
           setPlataforma(null); setDetalheEmpresa(null);
         }
         const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
-        if (!vigente()) return;
+        if (!vigente() || !ofertasVigentes()) return;
         setAbertas(fila.corridas);
         setPaginacaoAbertas(fila.paginacao);
       }
@@ -151,26 +155,37 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   }, [campaignId, souMestre, offsetCorridas]);
 
   const carregarOfertas = useCallback(async () => {
+    const minhaGeracao = ++geracaoOfertas.current;
+    const vigente = () => montado.current && geracaoOfertas.current === minhaGeracao;
+    setCarregandoMaisAbertas(false);
     try {
       const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
+      if (!vigente()) return;
       setAbertas(fila.corridas);
       setPaginacaoAbertas(fila.paginacao);
-    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas."); }
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas.");
+    }
   }, [campaignId]);
 
   const carregarMaisOfertas = async () => {
     if (!paginacaoAbertas.temMais || carregandoMaisAbertas) return;
+    const minhaGeracao = ++geracaoOfertas.current;
+    const vigente = () => montado.current && geracaoOfertas.current === minhaGeracao;
     setCarregandoMaisAbertas(true);
     try {
-      const pagina = await api.corridasAbertas(campaignId, { limite: paginacaoAbertas.limite, offset: abertas.length });
+      const pagina = await api.corridasAbertas(campaignId, { limite: 50, offset: abertas.length });
+      if (!vigente()) return;
       setAbertas((atuais) => {
         const ids = new Set(atuais.map((corrida) => corrida.id));
         return [...atuais, ...pagina.corridas.filter((corrida) => !ids.has(corrida.id))];
       });
       setPaginacaoAbertas(pagina.paginacao);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais chamadas abertas.");
-    } finally { setCarregandoMaisAbertas(false); }
+      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais chamadas abertas.");
+    } finally {
+      if (vigente()) setCarregandoMaisAbertas(false);
+    }
   };
 
   useEffect(() => {
@@ -178,6 +193,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     return () => {
       montado.current = false;
       geracaoCarregamento.current += 1;
+      geracaoOfertas.current += 1;
     };
   }, []);
 
