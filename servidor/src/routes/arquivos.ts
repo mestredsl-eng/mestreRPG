@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import { config } from "../config.js";
@@ -182,21 +182,144 @@ arquivosRouter.delete("/pastas/:id", requirePapel("mestre"), async (req, res) =>
 
 // ---------- arquivos ----------
 
-/** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante */
+/** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante.
+ * Paginação keyset (createdAt,id); as condições de visibilidade são aplicadas
+ * no SQL antes do LIMIT, sem materializar a biblioteca inteira em memória. */
 arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
+  const usuarioId = req.usuario!.id;
+  const membershipId = req.membership!.id;
   const ehMestre = req.membership!.role === "mestre";
   const ehEspectador = req.membership!.role === "espectador";
-  const membershipIds = new Set([req.usuario!.id, req.membership!.id]);
   const regras = await carregarConfigRegras(cid);
   if (ehEspectador && (!regras.arquivos.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
     res.status(403).json({ erro: "Espectador sem acesso à biblioteca" }); return;
   }
-  const todos = await db.select().from(files).where(eq(files.campaignId, cid)).orderBy(desc(files.createdAt));
-  const visiveis = todos.filter((f) => arquivoVisivel(f, req.usuario!.id, ehMestre, membershipIds));
-  const mapa = await mapaUsuarios([...new Set(visiveis.map((f) => f.uploadedBy))]);
+
+  const limiteRaw = req.query.limite;
+  const pediuPaginacao = limiteRaw !== undefined || req.query.cursor !== undefined;
+  let limite = 50;
+  if (limiteRaw !== undefined && limiteRaw !== "") {
+    const valorLimite = typeof limiteRaw === "string" ? Number(limiteRaw) : Number.NaN;
+    if (!Number.isSafeInteger(valorLimite)) {
+      res.status(400).json({ erro: "limite_invalido" }); return;
+    }
+    limite = Math.min(Math.max(valorLimite, 1), 200);
+  }
+  const busca = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const pasta = typeof req.query.pasta === "string" ? req.query.pasta : "";
+  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
+  let cursor: { ms: number; id: string } | null = null;
+  if (req.query.cursor !== undefined) {
+    const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    if (!cursorRaw || cursorRaw.length > 300) {
+      res.status(400).json({ erro: "cursor_invalido" }); return;
+    }
+    try {
+      const valor = JSON.parse(Buffer.from(cursorRaw, "base64url").toString("utf8"));
+      if (typeof valor.ms === "number"
+        && Number.isSafeInteger(valor.ms)
+        && Number.isFinite(new Date(valor.ms).getTime())
+        && typeof valor.id === "string"
+        && valor.id.length > 0
+        && valor.id.length <= 128) cursor = valor;
+    } catch { /* cursor inválido tratado abaixo */ }
+    if (!cursor) { res.status(400).json({ erro: "cursor_invalido" }); return; }
+  }
+  if (status && !["aprovado", "pendente", "rejeitado"].includes(status)) {
+    res.status(400).json({ erro: "status_invalido" }); return;
+  }
+
+  // Equivalente SQL exato de arquivoVisivel: pendente/rejeitado só para
+  // o remetente ou Mestre; os demais respeitam mestre/pública/selecionada.
+  const pendenteOuRejeitado = inArray(files.status, ["pendente", "rejeitado"]);
+  const destinatario = sql`EXISTS (
+    SELECT 1
+    FROM json_each(
+      CASE
+        WHEN json_valid(${files.recipients}) = 1 THEN
+          CASE
+            WHEN json_type(${files.recipients}) = 'array'
+              THEN ${files.recipients}
+            ELSE '[]'
+          END
+        ELSE '[]'
+      END
+    ) AS recipient
+    WHERE recipient.value IN (${usuarioId}, ${membershipId})
+  )`;
+  const visibilidade = or(
+    and(pendenteOuRejeitado, ehMestre ? sql`1 = 1` : eq(files.uploadedBy, usuarioId)),
+    and(
+      notInArray(files.status, ["pendente", "rejeitado"]),
+      or(
+        ...(ehMestre ? [eq(files.visibility, "mestre")] : []),
+        eq(files.visibility, "publica"),
+        and(eq(files.visibility, "selecionada"), destinatario),
+      )!,
+    ),
+  )!;
+  const conds = [eq(files.campaignId, cid), visibilidade];
+  if (status) conds.push(eq(files.status, status));
+  if (pasta === "raiz") conds.push(isNull(files.folderId));
+  else if (pasta && pasta !== "todos") conds.push(eq(files.folderId, pasta));
+  if (categoria) conds.push(eq(files.category, categoria));
+  if (busca) {
+    const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const padrao = `%${q}%`;
+    conds.push(sql`(
+      COALESCE(${files.displayName}, ${files.fileName}) LIKE ${padrao} ESCAPE '\\'
+      OR ${files.fileName} LIKE ${padrao} ESCAPE '\\'
+      OR COALESCE(${files.description}, '') LIKE ${padrao} ESCAPE '\\'
+    )`);
+  }
+  if (cursor) {
+    conds.push(or(
+      lt(files.createdAt, new Date(cursor.ms)),
+      and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
+    )!);
+  }
+
+  // recipients usa mode=json no schema. Projete-o como texto validado para
+  // que uma linha legada corrompida não seja desserializada por Drizzle antes
+  // da normalização fail-closed; mantém arrays válidos e converte o restante em [].
+  const { recipients: _colunaRecipientsIgnorada, ...colunasSemRecipients } = getTableColumns(files);
+  void _colunaRecipientsIgnorada;
+  const consulta = db.select({
+    ...colunasSemRecipients,
+    recipients: sql<string>`CASE
+      WHEN json_valid(${files.recipients}) = 1 THEN
+        CASE
+          WHEN json_type(${files.recipients}) = 'array'
+            THEN ${files.recipients}
+          ELSE '[]'
+        END
+      ELSE '[]'
+    END`,
+  }).from(files)
+    .where(and(...conds))
+    .orderBy(desc(files.createdAt), desc(files.id));
+  // Sem limite/cursor explícito, preserva a resposta histórica completa.
+  // As telas otimizadas sempre pedem limite e percorrem as páginas por cursor.
+  const rows = pediuPaginacao ? await consulta.limit(limite + 1) : await consulta;
+  const paginaBruta = pediuPaginacao ? rows.slice(0, limite) : rows;
+  const pagina: Arquivo[] = paginaBruta.map((f) => {
+    let recipients: string[] = [];
+    try {
+      const valor = JSON.parse(f.recipients ?? "[]") as unknown;
+      if (Array.isArray(valor)) recipients = valor.filter((item): item is string => typeof item === "string");
+    } catch { /* SQL já falha fechado; proteção adicional para qualquer driver */ }
+    return { ...f, recipients };
+  });
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = pediuPaginacao && rows.length > limite && ultimo
+    ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
+    : null;
+  const mapa = await mapaUsuarios([...new Set(pagina.map((f) => f.uploadedBy))]);
   res.json({
-    arquivos: visiveis.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === req.usuario!.id })),
+    arquivos: pagina.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === usuarioId })),
+    nextCursor,
     limites: { tamanhoMaxMb: config.arquivos.tamanhoMaxMb },
     config: { jogadoresEnviam: regras.arquivos.jogadoresEnviam ?? true, espectadorVe: regras.arquivos.espectadorVe ?? true },
   });
@@ -334,6 +457,91 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
 });
 
 /** GET /api/campaigns/:cid/arquivos/:fileId — download/visualização (permissão revalidada) */
+/** GET /mapas — catálogo enxuto de imagens aprovadas para o Editor cartográfico.
+ *  Não carrega documentos, anexos nem arquivos invisíveis; páginas por cursor.
+ *  `ids` resolve referências já usadas por caminhos/lugares, sem varrer a biblioteca. */
+arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
+  const cid = req.params.campaignId;
+  const idsRaw = req.query.ids;
+  const limiteRaw = req.query.limite;
+  const cursorRaw = req.query.cursor;
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const ids = typeof idsRaw === "string"
+    ? [...new Set(idsRaw.split(",").map((id) => id.trim()))]
+    : null;
+  if (idsRaw !== undefined && (typeof idsRaw !== "string" || !ids || ids.length < 1
+    || ids.length > 100 || ids.some((id) => !id || id.length > 128))
+    || (buscaRaw !== undefined && typeof buscaRaw !== "string") || busca.length > 120) {
+    res.status(400).json({ erro: "filtro_invalido", limiteMaximo: 100 });
+    return;
+  }
+
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || ! /^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50) {
+    res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  let cursor: { ms: number; id: string } | null = null;
+  if (cursorRaw !== undefined) {
+    if (typeof cursorRaw !== "string" || cursorRaw.length > 300) {
+      res.status(400).json({ erro: "cursor_invalido" });
+      return;
+    }
+    try {
+      const dec = JSON.parse(Buffer.from(cursorRaw, "base64url").toString());
+      const data = new Date(dec?.ms);
+      if (!Number.isSafeInteger(dec?.ms) || !Number.isFinite(data.getTime())
+        || typeof dec?.id !== "string" || !dec.id || dec.id.length > 128) throw new Error("cursor");
+      cursor = { ms: dec.ms, id: dec.id };
+    } catch {
+      res.status(400).json({ erro: "cursor_invalido" });
+      return;
+    }
+  }
+
+  const filtros = [
+    eq(files.campaignId, cid),
+    // A vitrine normal mostra apenas imagens aprovadas. A consulta pontual
+    // por IDs serve para resolver mapas já vinculados, inclusive legado pendente/rejeitado.
+    ...(!ids ? [eq(files.status, "aprovado")] : []),
+    sql`${files.mimeType} LIKE 'image/%'`,
+    ...(ids ? [inArray(files.id, ids)] : []),
+    ...(!ids && busca ? [or(
+      sql`${files.displayName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+      sql`${files.fileName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+    )!] : []),
+    ...(!ids && cursor ? [or(
+      lt(files.createdAt, new Date(cursor.ms)),
+      and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
+    )!] : []),
+  ];
+  const rows = await db.select({
+    id: files.id,
+    displayName: files.displayName,
+    fileName: files.fileName,
+    mimeType: files.mimeType,
+    status: files.status,
+    createdAt: files.createdAt,
+  }).from(files).where(and(...filtros))
+    .orderBy(desc(files.createdAt), desc(files.id))
+    .limit(ids ? 100 : limite + 1)
+    .all();
+  const pagina = ids ? rows : rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = !ids && rows.length > limite && ultimo
+    ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
+    : null;
+  res.json({
+    arquivos: pagina.map(({ createdAt: _createdAt, ...arquivo }) => ({
+      ...arquivo,
+    })),
+    nextCursor,
+  });
+});
+
 arquivosRouter.get("/:fileId", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
   const [f] = await db.select().from(files).where(and(eq(files.id, req.params.fileId), eq(files.campaignId, cid))).limit(1);

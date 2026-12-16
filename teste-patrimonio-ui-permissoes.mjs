@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 
 const src = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
+const diario = readFileSync("site/src/paginas/Diario.tsx", "utf8");
 const checks = [
   ["permissoes inicia null (fail-closed no carregamento)", /useState<PermissoesPatrimonio \| null>\(null\)/],
   ["escuta regras:atualizadas", /socket\.on\("regras:atualizadas", aoRegras\)/],
@@ -23,6 +24,14 @@ const checks = [
   ["criar contas gateado", /permissoes\?\.criaContas === true/],
   ["pix gateado", /permissoes\?\.pix === true/],
   ["transferência item filtra destino por adicionaItens (ehEu)", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/],
+  ["não carrega população completa ao abrir Inventário", !/api\.listarPersonagens\(campaignId\)\.catch/.test(src)],
+  ["destinos de transferência são buscados por página limitada", /limite: 50/.test(src) && /cursorDestinos/.test(src)],
+  ["destinos de transferência aceitam busca server-side", /q: buscaDestino\.trim\(\)/.test(src)],
+  ["PIX não corta destinos após filtrar o personagem atual", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src)],
+  ["consulta auxiliar de PIX usa páginas limitadas com cursor", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /setCursorContasOutros\(pagina\.nextCursor\)/.test(src) && /carregarMaisContasOutros/.test(src)],
+  ["PIX oferece continuação de destinatários sem consulta global", /Carregar mais destinatários PIX/.test(src) && /cursorOutros=\{cursorContasOutros\}/.test(src)],
+  ["Diário consulta apenas personagens jogadores para não-Mestre", /tipo: "jogador"/.test(diario) && /limite: 100/.test(diario)],
+  ["Diário oferece continuação paginada de personagens", /carregarMaisPersonagens/.test(diario) && /cursorPersonagens/.test(diario)],
   ["NovaConta esconde saldo/limite sem compraVenda", /podeDefinirValor && \(\s*<input placeholder="Saldo inicial"/],
   ["nenhum acesso direto a permissoes sem optional chaining", !/permissoes\.(adicionaItens|removeItens|editaEquipamentos|editaVeiculos|criaContas|compraVenda|pix)\b/.test(src)],
   ["inventário inicial limita a 50 itens", /listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\)/.test(src)],

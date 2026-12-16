@@ -558,98 +558,114 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
   aoErro: (e: unknown) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [busca, setBusca] = useState("");
-  const [consultado, setConsultado] = useState(false);
-  const [carregando, setCarregando] = useState(false);
-  // Invalida respostas em trânsito quando o usuário altera a busca.
-  const geracaoBusca = useRef(0);
   const [destino, setDestino] = useState("");
   const [qtd, setQtd] = useState<number | undefined>(undefined);
+  const [buscaDestino, setBuscaDestino] = useState("");
+  const [destinos, setDestinos] = useState<PersonagemResumo[]>([]);
+  const [cursorDestinos, setCursorDestinos] = useState<string | null>(null);
+  const [carregandoDestinos, setCarregandoDestinos] = useState(false);
+  const [erroDestinos, setErroDestinos] = useState<string | null>(null);
+  const geracaoDestinos = useRef(0);
+  // Invalida imediatamente buscas em trânsito ao mudar o texto, abrir ou
+  // fechar o modal; não deixe seleção/cursor antigos sobreviverem ao debounce.
+  const invalidarBuscaDestinos = () => {
+    geracaoDestinos.current += 1;
+    setCarregandoDestinos(false);
+    setErroDestinos(null);
+    setDestinos([]);
+    setCursorDestinos(null);
+    setDestino("");
+  };
 
-  const outros = personagens.filter((p) => p.id !== proprioId && (podeReceberDeOutros || p.ehEu));
-  if (!souMestre && (item.data?.transferable === false)) return null;
-
-  const carregarPersonagens = async (reiniciar: boolean) => {
-    if (carregando) return;
-    const geracao = reiniciar ? ++geracaoBusca.current : geracaoBusca.current;
-    setCarregando(true);
+  // Busca somente quando o Mestre/jogador abre a transferência; a pesquisa
+  // e a continuação usam keyset no servidor. Não carrega a população inteira
+  // ao abrir Patrimônio ou ao listar cada item do inventário.
+  const buscarDestinos = useCallback(async (cursor?: string, substituir = false) => {
+    const geracao = substituir ? ++geracaoDestinos.current : geracaoDestinos.current;
+    setCarregandoDestinos(true);
+    setErroDestinos(null);
     try {
       const pagina = await api.listarPersonagens(campaignId, false, {
-        ...(busca.trim() ? { q: busca.trim() } : {}),
-        ...(!reiniciar && cursor ? { cursor } : {}),
+        q: buscaDestino.trim() || undefined,
+        tipo: !souMestre && !podeReceberDeOutros ? "jogador" : undefined,
         limite: 50,
+        ...(cursor ? { cursor } : {}),
       });
-      // Uma busca mais nova pode ter começado enquanto esta página estava
-      // em trânsito. Nunca deixe a resposta antiga repor opções/cursor.
-      if (geracao !== geracaoBusca.current) return;
-      setPersonagens((atuais) => {
-        const base = reiniciar ? [] : atuais;
-        const ids = new Set(base.map((p) => p.id));
-        return [...base, ...pagina.personagens.filter((p) => !ids.has(p.id))];
+      if (geracao !== geracaoDestinos.current) return;
+      const elegiveis = pagina.personagens.filter((p) =>
+        p.id !== proprioId && (podeReceberDeOutros || p.ehEu));
+      setDestinos((atuais) => {
+        if (substituir) return elegiveis;
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...elegiveis.filter((p) => !ids.has(p.id))];
       });
-      setCursor(pagina.nextCursor);
-      setConsultado(true);
-      if (reiniciar) setDestino("");
+      setCursorDestinos(pagina.nextCursor);
     } catch (e) {
-      if (geracao === geracaoBusca.current) aoErro(e);
+      if (geracao === geracaoDestinos.current) {
+        setErroDestinos(e instanceof Error ? e.message : "Não foi possível buscar os personagens.");
+      }
     } finally {
-      if (geracao === geracaoBusca.current) setCarregando(false);
+      if (geracao === geracaoDestinos.current) setCarregandoDestinos(false);
     }
-  };
+  }, [campaignId, buscaDestino, souMestre, podeReceberDeOutros, proprioId]);
 
-  const abrir = () => {
-    setAberto(true);
-    if (!consultado && !carregando) void carregarPersonagens(true);
-  };
+  useEffect(() => {
+    if (!aberto) return;
+    const timer = window.setTimeout(() => {
+      setDestino("");
+      setCursorDestinos(null);
+      void buscarDestinos(undefined, true);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [aberto, buscaDestino, buscarDestinos]);
 
+  if (!souMestre && item.data?.transferable === false) return null;
   return (
     <>
-      <button type="button" className="secundario" onClick={abrir}>Transferir</button>
+      <button className="secundario" onClick={() => {
+        invalidarBuscaDestinos();
+        setBuscaDestino("");
+        setAberto(true);
+      }}>Transferir</button>
       {aberto && (
-        <div className="modal-fundo" onClick={() => setAberto(false)}>
+        <div className="modal-fundo" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>
           <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
             <h4>Transferir "{item.name}"</h4>
-            <div className="linha">
-              <input
-                type="search"
-                placeholder="Buscar personagem…"
-                aria-label="Buscar personagem para transferência"
-                value={busca}
-                onChange={(e) => {
-                  geracaoBusca.current += 1;
-                  setCarregando(false);
-                  setBusca(e.target.value);
-                  setPersonagens([]);
-                  setCursor(null);
-                  setConsultado(false);
-                  setDestino("");
-                }}
-              />
-              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(true)}>Buscar</button>
-            </div>
-            {carregando && <p className="meta">Carregando personagens…</p>}
-            {!carregando && consultado && outros.length === 0 && <p className="meta">Nenhum personagem disponível para transferência.</p>}
+            <label>Buscar personagem
+              <input type="search" value={buscaDestino} onChange={(e) => {
+                invalidarBuscaDestinos();
+                setBuscaDestino(e.target.value);
+              }} placeholder="Nome do personagem…" />
+            </label>
             <label>Para
               <select value={destino} onChange={(e) => setDestino(e.target.value)}>
                 <option value="">Escolher personagem…</option>
-                {outros.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
+                {destinos.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
               </select>
             </label>
-            {cursor && (
-              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(false)}>
-                {carregando ? "Carregando…" : "Carregar mais personagens"}
+            {carregandoDestinos && <p className="meta" role="status">Buscando personagens…</p>}
+            {erroDestinos && <p role="alert">{erroDestinos}</p>}
+            {!carregandoDestinos && destinos.length === 0 && !erroDestinos && (
+              <p className="meta">Nenhum destino corresponde à busca.</p>
+            )}
+            {cursorDestinos && (
+              <button type="button" className="secundario" disabled={carregandoDestinos}
+                onClick={() => void buscarDestinos(cursorDestinos, false)}>
+                {carregandoDestinos ? "Carregando…" : "Carregar mais personagens"}
               </button>
             )}
             <label>Quantidade (vazio = tudo)
               <input type="number" min="0.01" step="any" max={item.quantity} value={qtd ?? ""} onChange={(e) => setQtd(e.target.value === "" ? undefined : Number(e.target.value))} />
             </label>
             <div className="linha">
-              <button disabled={!destino} onClick={async () => {
-                try { await onTransfer(destino, qtd); setAberto(false); } catch (e) { aoErro(e); }
+              <button disabled={!destino || carregandoDestinos} onClick={async () => {
+                try {
+                  await onTransfer(destino, qtd);
+                  invalidarBuscaDestinos();
+                  setAberto(false);
+                } catch (e) { aoErro(e); }
               }}>Confirmar</button>
-              <button className="secundario" onClick={() => setAberto(false)}>Cancelar</button>
+              <button className="secundario" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>Cancelar</button>
             </div>
           </div>
         </div>
@@ -1466,26 +1482,20 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
 }) {
   const [aberto, setAberto] = useState(false);
   const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
+  const [cursorOutros, setCursorOutros] = useState<string | null>(null);
   const [destinosCarregados, setDestinosCarregados] = useState(false);
   const [carregandoDestinos, setCarregandoDestinos] = useState(false);
+  const geracaoDestinos = useRef(0);
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [valor, setValor] = useState(0);
   const [descricao, setDescricao] = useState("");
   const destinoEhOutro = contasOutros.some((o) => o.conta.id === destino);
 
-  const alternar = async () => {
-    const abrir = !aberto;
-    setAberto(abrir);
-    if (!abrir || !podePix || destinosCarregados || carregandoDestinos) return;
-    setCarregandoDestinos(true);
-    try {
-      // Só consulta destinos quando o usuário realmente abre a transferência.
-      // A primeira página preserva o limite histórico de até 10 personagens,
-      // sem carregar a campanha inteira; os financeiros são buscados em paralelo.
-      const { personagens } = await api.listarPersonagens(campaignId, false, { limite: 11 });
-      const outros = personagens.filter((p) => p.id !== characterId).slice(0, 10);
-      const resultados = await Promise.all(outros.map(async (p) => {
+  const buscarContasDaPagina = async (personagens: PersonagemResumo[], geracao: number) => {
+    const resultados = await Promise.all(personagens
+      .filter((p) => p.id !== characterId)
+      .map(async (p) => {
         try {
           const financeiro = await api.obterFinanceiro(p.id);
           return financeiro.contas.map((conta) => ({ conta, personagem: p.name }));
@@ -1493,12 +1503,58 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
           return [];
         }
       }));
-      setContasOutros(resultados.flat());
+    if (geracao !== geracaoDestinos.current) return null;
+    return resultados.flat();
+  };
+
+  const alternar = async () => {
+    const abrir = !aberto;
+    setAberto(abrir);
+    if (!abrir) {
+      geracaoDestinos.current += 1;
+      setCarregandoDestinos(false);
+      return;
+    }
+    if (!podePix || destinosCarregados || carregandoDestinos) return;
+    const geracao = ++geracaoDestinos.current;
+    setCarregandoDestinos(true);
+    try {
+      // A primeira página é consultada somente quando o modal PIX é aberto.
+      // O limite 11 permite remover a ficha atual sem perder a continuação.
+      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11 });
+      if (geracao !== geracaoDestinos.current) return;
+      const contasPagina = await buscarContasDaPagina(pagina.personagens, geracao);
+      if (contasPagina === null || geracao !== geracaoDestinos.current) return;
+      setContasOutros(contasPagina);
+      setCursorOutros(pagina.nextCursor);
       setDestinosCarregados(true);
     } catch (e) {
-      aoErro(e);
+      if (geracao === geracaoDestinos.current) aoErro(e);
     } finally {
-      setCarregandoDestinos(false);
+      if (geracao === geracaoDestinos.current) setCarregandoDestinos(false);
+    }
+  };
+
+  const carregarMaisDestinos = async () => {
+    if (!cursorOutros || carregandoDestinos) return;
+    const geracao = geracaoDestinos.current;
+    const cursor = cursorOutros;
+    setCarregandoDestinos(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11, cursor });
+      if (geracao !== geracaoDestinos.current) return;
+      const contasPagina = await buscarContasDaPagina(pagina.personagens, geracao);
+      if (contasPagina === null || geracao !== geracaoDestinos.current) return;
+      setContasOutros((atuais) => {
+        const ids = new Set(atuais.map((item) => item.conta.id));
+        return [...atuais, ...contasPagina.filter((item) => !ids.has(item.conta.id))];
+      });
+      setCursorOutros(pagina.nextCursor);
+      setDestinosCarregados(true);
+    } catch (e) {
+      if (geracao === geracaoDestinos.current) aoErro(e);
+    } finally {
+      if (geracao === geracaoDestinos.current) setCarregandoDestinos(false);
     }
   };
 
@@ -1521,21 +1577,27 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
           <select aria-label="Conta de destino" value={destino} onChange={(e) => setDestino(e.target.value)} required>
             <option value="">Para…</option>
             {podeMesmaConta && (
-            <optgroup label="Minhas contas">
-              {contas.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.currency})</option>)}
-            </optgroup>
+              <optgroup label="Minhas contas">
+                {contas.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.currency})</option>)}
+              </optgroup>
             )}
             {podePix && (
-            <optgroup label="Outros personagens">
-              {carregandoDestinos && <option value="" disabled>Carregando contas…</option>}
-              {!carregandoDestinos && destinosCarregados && contasOutros.length === 0 && <option value="" disabled>Nenhuma conta disponível</option>}
-              {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
-            </optgroup>
+              <optgroup label="Outros personagens">
+                {carregandoDestinos && <option value="" disabled>Carregando contas…</option>}
+                {!carregandoDestinos && destinosCarregados && contasOutros.length === 0 && cursorOutros === null && <option value="" disabled>Nenhuma conta disponível</option>}
+                {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
+              </optgroup>
             )}
           </select>
+          {podePix && cursorOutros && (
+            <button type="button" className="secundario" disabled={carregandoDestinos}
+              onClick={() => void carregarMaisDestinos()}>
+              {carregandoDestinos ? "Carregando…" : "Carregar mais destinatários PIX"}
+            </button>
+          )}
           <input placeholder="Valor" type="number" min="0.01" step="0.01" value={valor || ""} onChange={(e) => setValor(Number(e.target.value))} required style={{ width: 100 }} />
           <input placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
-          <button type="submit">Enviar</button>
+          <button type="submit" disabled={!origem || !destino || carregandoDestinos}>Enviar</button>
         </form>
       )}
       {destinoEhOutro && !souMestre && <span className="meta">(transferência para outro personagem)</span>}
@@ -1543,7 +1605,6 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
   );
 }
 
-// ================= CATÁLOGO (mestre) =================
 
 function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recarregarRef }: {
   campaignId: string; souMestre: boolean; somenteLeitura?: boolean; aoErro: (e: unknown) => void;

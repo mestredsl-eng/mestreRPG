@@ -30,6 +30,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
+  const [cursorArquivos, setCursorArquivos] = useState<string | null>(null);
   const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
   const [carregandoMembros, setCarregandoMembros] = useState(false);
   const [carregandoArquivos, setCarregandoArquivos] = useState(false);
@@ -121,9 +124,13 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     const g = recursosGeracaoRef.current;
     setCarregandoPersonagens(true);
     try {
-      const r = await api.listarPersonagens(campaignId);
+      const r = await api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+      });
       if (g !== recursosGeracaoRef.current) return;
       setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre));
+      setCursorPersonagens(r.nextCursor);
       personagensCarregadosRef.current = true;
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os personagens.");
@@ -134,6 +141,30 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       }
     }
   }, [campaignId, papel, souMestre]);
+
+  const carregarMaisPersonagens = useCallback(async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens || papel === "espectador") return;
+    const g = recursosGeracaoRef.current;
+    const cursor = cursorPersonagens;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+        cursor,
+      });
+      if (g !== recursosGeracaoRef.current) return;
+      setPersonagens((atuais) => {
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...pagina.personagens.filter((p) => (p.ehEu || souMestre) && !ids.has(p.id))];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens.");
+    } finally {
+      if (g === recursosGeracaoRef.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, cursorPersonagens, carregandoMaisPersonagens, papel, souMestre]);
 
   const carregarMembros = useCallback(async () => {
     if (membrosCarregadosRef.current || membrosCarregandoRef.current) return;
@@ -161,9 +192,10 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     const g = recursosGeracaoRef.current;
     setCarregandoArquivos(true);
     try {
-      const r = await api.listarArquivos(campaignId);
+      const pagina = await api.listarArquivos(campaignId, { status: "aprovado", limite: 50 });
       if (g !== recursosGeracaoRef.current) return;
-      setArquivos(r.arquivos.filter((a) => a.status === "aprovado"));
+      setArquivos(pagina.arquivos.filter((a) => a.status === "aprovado"));
+      setCursorArquivos(pagina.nextCursor);
       arquivosCarregadosRef.current = true;
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
@@ -174,6 +206,29 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       }
     }
   }, [campaignId]);
+
+  const carregarMaisArquivos = useCallback(async () => {
+    if (!cursorArquivos || arquivosCarregandoRef.current) return;
+    const g = recursosGeracaoRef.current;
+    arquivosCarregandoRef.current = true;
+    setCarregandoArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, { status: "aprovado", limite: 50, cursor: cursorArquivos });
+      if (g !== recursosGeracaoRef.current) return;
+      setArquivos((atuais) => {
+        const ids = new Set(atuais.map((a) => a.id));
+        return [...atuais, ...pagina.arquivos.filter((a) => a.status === "aprovado" && !ids.has(a.id))];
+      });
+      setCursorArquivos(pagina.nextCursor);
+    } catch (e) {
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
+    } finally {
+      if (g === recursosGeracaoRef.current) {
+        arquivosCarregandoRef.current = false;
+        setCarregandoArquivos(false);
+      }
+    }
+  }, [campaignId, cursorArquivos]);
 
   useEffect(() => {
     recursosGeracaoRef.current += 1;
@@ -188,8 +243,11 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     membrosCarregandoRef.current = false;
     arquivosCarregandoRef.current = false;
     setPersonagens([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
     setMembros([]);
     setArquivos([]);
+    setCursorArquivos(null);
     setCarregandoPersonagens(false);
     setCarregandoMembros(false);
     setCarregandoArquivos(false);
@@ -316,8 +374,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                 })()}
                 <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })} disabled={carregandoPersonagens}>
                   <option value="">{carregandoPersonagens ? "Carregando personagens…" : "Sem personagem vinculado"}</option>
+                  {form.characterId && !personagens.some((p) => p.id === form.characterId) && (
+                    <option value={form.characterId}>Personagem vinculado (fora das páginas carregadas)</option>
+                  )}
                   {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
+                {cursorPersonagens && (
+                  <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                    onClick={() => void carregarMaisPersonagens()}>
+                    {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais personagens"}
+                  </button>
+                )}
               </span>
             )}
             <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => {
@@ -403,6 +470,13 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   {!carregandoArquivos && arquivos.length === 0 && <option value="" disabled>Nenhum arquivo aprovado.</option>}
                   {arquivos.map((a) => <option key={a.id} value={a.id}>{a.displayName}</option>)}
                 </select>
+                {cursorArquivos && (
+                  <button type="button" className="secundario" disabled={carregandoArquivos}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void carregarMaisArquivos()}>
+                    {carregandoArquivos ? "Carregando…" : "Carregar mais arquivos"}
+                  </button>
+                )}
               </div>
             )}
             <div className="linha">
