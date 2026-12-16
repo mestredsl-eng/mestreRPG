@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 const src = readFileSync("site/src/paginas/Diario.tsx", "utf8");
 const apiSrc = readFileSync("site/src/api.ts", "utf8");
 const regrasSrc = readFileSync("servidor/src/routes/regras.ts", "utf8");
+const notasRouteSrc = readFileSync("servidor/src/routes/anotacoes.ts", "utf8");
+const regrasLibSrc = readFileSync("servidor/src/lib/regras.ts", "utf8");
 const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
 const mesaSrc = readFileSync("site/src/paginas/Mesa.tsx", "utf8");
 const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
@@ -29,6 +31,8 @@ const checks = [
   ["client consulta GET /regras/config com a configuração tipada", apiSrc.includes("obterConfigRegras: (cid: string) =>") && apiSrc.includes("ConfigRegrasLeitura") && apiSrc.includes("/campaigns/${cid}/regras/config")],
   ["GET /regras/config lê só config do ruleset ativo", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return bloco.includes(".select({ config: ruleSets.config })") && bloco.includes("eq(ruleSets.isActive, true)") && bloco.includes("configRegrasSchema.parse(") && bloco.includes("res.json({ config });"); })()],
   ["GET /regras/config não carrega rule_definitions nem cria ruleset", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return !!bloco && !bloco.includes("carregarRegras(") && !bloco.includes("ruleDefinitions"); })()],
+  ["carregador leve compartilha normalização da config completa", regrasLibSrc.includes("export function normalizarConfigRegras(") && regrasLibSrc.includes("return normalizarConfigRegras(rs?.config);") && regrasLibSrc.includes("const config = normalizarConfigRegras(rs.config);")],
+  ["GET de anotações do espectador não carrega catálogo de regras", notasRouteSrc.includes("carregarConfigRegras(cid)") && !notasRouteSrc.includes("carregarRegras(cid)")],
   ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
   ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
