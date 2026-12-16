@@ -26,6 +26,11 @@ on:
       - ".github/workflows/ci-preferencias-visual.yml"
   workflow_dispatch:
 
+# Mantém somente a execução mais recente desta PR neste workflow.
+concurrency:
+  group: preferencias-visual-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
