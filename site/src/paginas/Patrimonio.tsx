@@ -574,6 +574,8 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
   const [busca, setBusca] = useState("");
   const [consultado, setConsultado] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  // Invalida respostas em trânsito quando o usuário altera a busca.
+  const geracaoBusca = useRef(0);
   const [destino, setDestino] = useState("");
   const [qtd, setQtd] = useState<number | undefined>(undefined);
 
@@ -582,6 +584,7 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
 
   const carregarPersonagens = async (reiniciar: boolean) => {
     if (carregando) return;
+    const geracao = reiniciar ? ++geracaoBusca.current : geracaoBusca.current;
     setCarregando(true);
     try {
       const pagina = await api.listarPersonagens(campaignId, false, {
@@ -589,6 +592,9 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
         ...(!reiniciar && cursor ? { cursor } : {}),
         limite: 50,
       });
+      // Uma busca mais nova pode ter começado enquanto esta página estava
+      // em trânsito. Nunca deixe a resposta antiga repor opções/cursor.
+      if (geracao !== geracaoBusca.current) return;
       setPersonagens((atuais) => {
         const base = reiniciar ? [] : atuais;
         const ids = new Set(base.map((p) => p.id));
@@ -598,9 +604,9 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
       setConsultado(true);
       if (reiniciar) setDestino("");
     } catch (e) {
-      aoErro(e);
+      if (geracao === geracaoBusca.current) aoErro(e);
     } finally {
-      setCarregando(false);
+      if (geracao === geracaoBusca.current) setCarregando(false);
     }
   };
 
@@ -623,6 +629,8 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
                 aria-label="Buscar personagem para transferência"
                 value={busca}
                 onChange={(e) => {
+                  geracaoBusca.current += 1;
+                  setCarregando(false);
                   setBusca(e.target.value);
                   setPersonagens([]);
                   setCursor(null);
