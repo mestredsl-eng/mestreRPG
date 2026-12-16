@@ -406,12 +406,13 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    if (url.pathname === `/campaigns/${campId}/arquivos`
-      || url.pathname === `/campaigns/${campId}/arquivos/mapas`
-      || url.pathname === `/campaigns/${campId}/characters`
-      || url.pathname === `/campaigns/${campId}/lugares`
-      || url.pathname === `/campaigns/${campId}/caminhos`) {
-      requisicoesEditor.push({ path: url.pathname, query: url.searchParams.toString() });
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    if (caminhoApi === `/campaigns/${campId}/arquivos`
+      || caminhoApi === `/campaigns/${campId}/arquivos/mapas`
+      || caminhoApi === `/campaigns/${campId}/characters`
+      || caminhoApi === `/campaigns/${campId}/lugares`
+      || caminhoApi === `/campaigns/${campId}/caminhos`) {
+      requisicoesEditor.push({ path: caminhoApi, query: url.searchParams.toString() });
     }
   });
   await page.getByRole("button", { name: "Editor do mapa" }).click();
@@ -422,8 +423,9 @@ try {
   await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
   const respostaBuscaEndpoints = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
     return resposta.request().method() === "GET"
-      && url.pathname === `/campaigns/${campId}/lugares`
+      && caminhoApi === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
   }, { timeout: 10000 });
   await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
@@ -468,8 +470,9 @@ try {
   await page.getByRole("button", { name: "Novo marcador", exact: true }).click();
   const respostaBuscaMarcador = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
     return resposta.request().method() === "GET"
-      && url.pathname === `/campaigns/${campId}/lugares`
+      && caminhoApi === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
   }, { timeout: 10000 });
   await page.getByLabel("Buscar lugar associado").fill("Casa da Avenida");
