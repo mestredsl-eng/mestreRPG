@@ -8564,6 +8564,15 @@
             "character_id"
           ],
           "isUnique": false
+        },
+        "inventory_entries_character_name_id_idx": {
+          "name": "inventory_entries_character_name_id_idx",
+          "columns": [
+            "character_id",
+            "name",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -8791,6 +8800,16 @@
           "name": "item_templates_camp_idx",
           "columns": [
             "campaign_id"
+          ],
+          "isUnique": false
+        },
+        "item_templates_campaign_active_name_id_idx": {
+          "name": "item_templates_campaign_active_name_id_idx",
+          "columns": [
+            "campaign_id",
+            "is_active",
+            "name",
+            "id"
           ],
           "isUnique": false
         }
@@ -9616,6 +9635,16 @@
           "name": "memberships_user_idx",
           "columns": [
             "user_id"
+          ],
+          "isUnique": false
+        },
+        "memberships_campaign_status_joined_id_idx": {
+          "name": "memberships_campaign_status_joined_id_idx",
+          "columns": [
+            "campaign_id",
+            "status",
+            "joined_at",
+            "id"
           ],
           "isUnique": false
         }
@@ -15089,6 +15118,27 @@
           "name": "shop_orders_buyer_company_idx",
           "columns": [
             "buyer_company_id"
+          ],
+          "isUnique": false
+        },
+        "shop_orders_character_created_idx": {
+          "name": "shop_orders_character_created_idx",
+          "columns": [
+            "campaign_id",
+            "buyer_character_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "shop_orders_character_direction_created_idx": {
+          "name": "shop_orders_character_direction_created_idx",
+          "columns": [
+            "campaign_id",
+            "buyer_character_id",
+            "direction",
+            "created_at",
+            "id"
           ],
           "isUnique": false
         }
