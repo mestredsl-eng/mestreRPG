@@ -27,6 +27,7 @@ const checks = [
   ["não carrega população completa ao abrir Inventário", !/api\.listarPersonagens\(campaignId\)\.catch/.test(src)],
   ["destinos de transferência são buscados por página limitada", /limite: 50/.test(src) && /cursorDestinos/.test(src)],
   ["destinos de transferência aceitam busca server-side", /q: buscaDestino\.trim\(\)/.test(src)],
+  ["PIX não corta destinos após filtrar o personagem atual", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src)],
   ["consulta auxiliar de PIX usa páginas limitadas com cursor", /listarPersonagens\\(campaignId, false, \\{ limite: 11 \\}\\)/.test(src) && /setCursorContasOutros\\(pagina\\.nextCursor\\)/.test(src) && /carregarMaisContasOutros/.test(src)],
   ["PIX oferece continuação de destinatários sem consulta global", /Carregar mais destinatários PIX/.test(src) && /cursorOutros=\\{cursorContasOutros\\}/.test(src)],
   ["Diário consulta apenas personagens jogadores para não-Mestre", /tipo: "jogador"/.test(diario) && /limite: 100/.test(diario)],
