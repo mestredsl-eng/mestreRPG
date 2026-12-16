@@ -333,7 +333,7 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
       "Vou acompanhar o assunto antes de formar uma opinião.",
     ] as const;
     const digest = crypto.createHash("sha256")
-      .update(campaignId + ":" + characterId + ":" + fonte.id)
+      .update(campaignId + ":" + characterId + ":" + fonteId)
       .digest();
     const id = crypto.randomUUID();
     const insercao = tx.insert(internetPublicacoes).values({
