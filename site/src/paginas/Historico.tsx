@@ -46,6 +46,9 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
   const contextoAnteriorRef = useRef({ campaignId, souMestre });
+  // Ref atualizada durante render para fechar a janela entre mudança de props e useEffect.
+  const contextoAtualRef = useRef({ campaignId, souMestre });
+  contextoAtualRef.current = { campaignId, souMestre };
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId
@@ -157,10 +160,20 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
   const abrirHistorico = async (sid: string) => {
     if (historicos[sid]) return;
+    const contexto = contextoAtualRef.current;
+    // Callback antigo não pode iniciar consulta com campanha/papel ultrapassados.
+    if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;
+    const g = geracao.current;
+    const contextoVigente = () => g === geracao.current
+      && contextoAtualRef.current.campaignId === contexto.campaignId
+      && contextoAtualRef.current.souMestre === contexto.souMestre;
     try {
       const h = await api.historicoSessao(campaignId, sid);
+      if (!contextoVigente()) return;
       setHistoricos((p) => ({ ...p, [sid]: h }));
-    } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao carregar histórico"); }
+    } catch (e) {
+      if (contextoVigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
+    }
   };
 
   const salvarResumo = async () => {
