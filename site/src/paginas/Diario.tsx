@@ -93,12 +93,21 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const carregarRegrasNotas = useCallback(async () => {
     if (papel !== "jogador" || regrasNotasCarregadasRef.current) return;
     const g = recursosGeracaoRef.current;
-    const r = await api.obterRegras(campaignId);
-    if (g !== recursosGeracaoRef.current) return;
-    const permitido = r.config.notas?.jogadorCompartilha !== false;
-    jogadorCompartilhaRef.current = permitido;
-    setJogadorCompartilha(permitido);
-    regrasNotasCarregadasRef.current = true;
+    try {
+      const r = await api.obterRegras(campaignId);
+      if (g !== recursosGeracaoRef.current) return;
+      const permitido = r.config.notas?.jogadorCompartilha !== false;
+      jogadorCompartilhaRef.current = permitido;
+      setJogadorCompartilha(permitido);
+      regrasNotasCarregadasRef.current = true;
+    } catch {
+      // Mantém o comportamento anterior: falha de leitura não bloqueia o
+      // formulário. O backend continua validando qualquer compartilhamento.
+      if (g === recursosGeracaoRef.current) {
+        jogadorCompartilhaRef.current = true;
+        setJogadorCompartilha(true);
+      }
+    }
   }, [campaignId, papel]);
 
   const carregarPersonagens = useCallback(async () => {
