@@ -1304,6 +1304,9 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   // (traversal completo, mesma campanha — Dono P2-6).
   corrigePublicacaoId: text("corrige_publicacao_id")
     .references((): any => internetPublicacoes.id, { onDelete: "set null" }),
+  // N-SOCIAL-2: conversa; não é retificação editorial nem fonte factual.
+  respondePublicacaoId: text("responde_publicacao_id")
+    .references((): any => internetPublicacoes.id, { onDelete: "set null" }),
   publicadoEm: integer("publicado_em", { mode: "timestamp_ms" }),
   // D11 (W6/W7): validade opcional de anuncio/classificado — estado
   // expirado é derivado na leitura, nunca por job/cron.
@@ -1325,6 +1328,7 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   index("internet_publicacoes_autor_idx").on(t.autorContaId, t.status),
   index("internet_publicacoes_personagem_idx").on(t.personagemId),
   index("internet_publicacoes_orgao_idx").on(t.orgaoEmissorId),
+  index("internet_publicacoes_responde_idx").on(t.campaignId, t.respondePublicacaoId),
   // Idempotência do executor NPC no BANCO (Dono P1-3/TG E3): uma
   // publicação por (campanha, fonteRef) entre as de origem='npc' —
   // replay devolve a existente, nunca duplica.

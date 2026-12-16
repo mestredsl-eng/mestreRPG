@@ -1,8 +1,11 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
-import { characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
+import crypto from "node:crypto";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { campaigns, characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 import { registrarMemoriaNpc, type ConfiancaMemoria } from "./npc-memoria.js";
+import { npcExpostoPublicamente } from "./npc-visibility.js";
+import { publicarOpiniaoNpcNaTx } from "./internet-npc.js";
 import type { Tx } from "./titularidade.js";
 
 const STATUS_NPC_ELEGIVEL = ["aprovada", "reaberta"] as const;
@@ -212,4 +215,194 @@ export function lerNoticiasPublicasNpcNaTx(
     cursor,
     motivo: lidas > 0 ? "noticias_publicas_lidas" : "sem_noticias_publicas",
   };
+}
+
+/** Intervalo mínimo entre comentários automáticos do mesmo NPC no tick. */
+export const NPC_INTERNET_INTERACAO_INTERVALO_MUNDO_MS = 24 * 60 * 60 * 1000;
+
+export type ResultadoInteracaoInternetNpc =
+  | { ok: true; publicacaoId: string; respondePublicacaoId: string; replay?: boolean }
+  | { ok: false; codigo: string };
+
+/** Só uma publicação inédita consome a janela de 24h; replay não é nova reação. */
+export function deveConsumirCooldownInteracaoInternetNpc(
+  resultado: ResultadoInteracaoInternetNpc,
+): boolean {
+  return resultado.ok && resultado.replay !== true;
+}
+
+/**
+ * Resposta social mínima e segura a uma notícia que ESTE NPC já leu.
+ * respondePublicacaoId representa contexto/conversa, não fonte factual.
+ * O texto é cauteloso e não recebe conteúdo livre de chamador externo.
+ */
+export function interagirNpcComNoticiaMemorizadaNaTx(
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  agora: Date,
+): ResultadoInteracaoInternetNpc {
+  const [campanha] = tx.select({ status: campaigns.status })
+    .from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).all();
+  if (!campanha || campanha.status !== "andamento") {
+    return { ok: false, codigo: "campanha_inativa" };
+  }
+
+  const [personagem] = tx.select().from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, true),
+    inArray(characters.status, [...STATUS_NPC_ELEGIVEL]),
+  )).limit(1).all();
+  if (!personagem || morteVigente((personagem.data ?? {}) as Record<string, unknown>)) {
+    return { ok: false, codigo: "personagem_inapto" };
+  }
+  // Publicar comentário identificado expõe o nome do autor. Um NPC ainda
+  // oculto pode ler notícias e formar memória, mas não deve falar no feed.
+  if (!npcExpostoPublicamente(personagem)) {
+    return { ok: false, codigo: "personagem_nao_publico" };
+  }
+
+  const gate = gateInternetDoNpcNaTx(tx, personagem);
+  if (!gate.elegivel) return { ok: false, codigo: "gate_internet_nao_atendido" };
+
+  // Só memórias adquiridas pelo próprio NPC e ainda vigentes.
+  // Filtra a elegibilidade da fonte ANTES do LIMIT. Se o limite fosse
+  // aplicado apenas às memórias, 30 notícias expiradas/retiradas recentes
+  // poderiam ocultar indefinidamente uma notícia antiga ainda válida.
+  const filtrosMemoriaElegivel = and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, characterId),
+    eq(npcMemoria.fonteTipo, "internet_publicacao"),
+    eq(npcMemoria.canal, "informado"),
+    isNull(npcMemoria.desatualizadoEm),
+    lte(npcMemoria.adquiridoEm, agora),
+    eq(internetPublicacoes.campaignId, campaignId),
+    eq(internetPublicacoes.tipo, "noticia"),
+    eq(internetPublicacoes.status, "publicado"),
+    eq(internetPublicacoes.visibilidade, "campanha"),
+    isNotNull(internetPublicacoes.publicadoEm),
+    isNull(internetPublicacoes.retiradoEm),
+    or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
+    or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
+  );
+  const existeRespostaDaFonte = sql`EXISTS (
+    SELECT 1
+    FROM internet_publicacoes AS resposta
+    WHERE resposta.campaign_id = ${campaignId}
+      AND resposta.origem = 'npc'
+      AND resposta.fonte_ref =
+        ('npc_resposta_publicacao:' || ${characterId} || ':' || ${npcMemoria.fonteId})
+  )`;
+  const naoExisteRespostaDaFonte = sql`NOT (${existeRespostaDaFonte})`;
+
+  // Remove fontes já respondidas ANTES do LIMIT 30. Assim, trinta memórias
+  // recentes com replay não escondem a 31ª memória ainda sem interação.
+  const memorias = tx.select({
+    fonteId: npcMemoria.fonteId,
+    adquiridoEm: npcMemoria.adquiridoEm,
+  }).from(npcMemoria)
+    .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
+    .where(and(filtrosMemoriaElegivel, naoExisteRespostaDaFonte))
+    .orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+    .limit(30).all();
+
+  // Se não há fonte inédita, preserve o contrato idempotente: devolva a
+  // resposta mais recente já persistida, sem publicar novamente.
+  if (memorias.length === 0) {
+    const [memoriaComResposta] = tx.select({
+      fonteId: npcMemoria.fonteId,
+    }).from(npcMemoria)
+      .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
+      .where(and(filtrosMemoriaElegivel, existeRespostaDaFonte))
+      .orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+      .limit(1).all();
+    if (memoriaComResposta) {
+      const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + memoriaComResposta.fonteId;
+      const [resposta] = tx.select({ id: internetPublicacoes.id }).from(internetPublicacoes)
+        .where(and(
+          eq(internetPublicacoes.campaignId, campaignId),
+          eq(internetPublicacoes.origem, "npc"),
+          eq(internetPublicacoes.fonteRef, fonteRef),
+        )).limit(1).all();
+      if (resposta) {
+        return {
+          ok: true,
+          publicacaoId: resposta.id,
+          respondePublicacaoId: memoriaComResposta.fonteId,
+          replay: true,
+        };
+      }
+    }
+  }
+
+  // A fonte já foi validada no JOIN acima, na mesma transação. A consulta
+  // em lote abaixo continua protegendo a corrida entre a seleção e o INSERT.
+  const fontesRefs = memorias.map(
+    (memoria) => "npc_resposta_publicacao:" + characterId + ":" + memoria.fonteId,
+  );
+  const respostasExistentes = fontesRefs.length
+    ? tx.select({
+        id: internetPublicacoes.id,
+        fonteRef: internetPublicacoes.fonteRef,
+      }).from(internetPublicacoes).where(and(
+        eq(internetPublicacoes.campaignId, campaignId),
+        eq(internetPublicacoes.origem, "npc"),
+        inArray(internetPublicacoes.fonteRef, fontesRefs),
+      )).all()
+    : [];
+  const respostaPorFonteRef = new Map<string, string>(
+    respostasExistentes.map((resposta) => [resposta.fonteRef!, resposta.id] as const),
+  );
+
+  // Guarda o replay mais recente como fallback, mas continua procurando
+  // uma fonte elegível ainda sem resposta. Um replay não pode monopolizar
+  // o NPC e deixar memórias antigas sem interação para sempre.
+  let respostaExistente: {
+    publicacaoId: string;
+    respondePublicacaoId: string;
+  } | null = null;
+
+  for (const memoria of memorias) {
+    const fonteId = memoria.fonteId;
+    const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonteId;
+    const existenteId = respostaPorFonteRef.get(fonteRef);
+    if (existenteId) {
+      respostaExistente ??= {
+        publicacaoId: existenteId,
+        respondePublicacaoId: fonteId,
+      };
+      continue;
+    }
+
+    // Reações cautelosas: não inventam fatos nem copiam conteúdo privado.
+    const respostas = [
+      "Li esta publicação e gostaria de entender melhor o contexto antes de formar uma opinião.",
+      "Ainda tenho dúvidas sobre o que foi publicado. Prefiro aguardar mais informações antes de concluir algo.",
+      "Esse assunto me preocupa. Espero que apareçam esclarecimentos confiáveis.",
+      "Vou acompanhar o assunto antes de formar uma opinião.",
+    ] as const;
+    const digest = crypto.createHash("sha256")
+      .update(campaignId + ":" + characterId + ":" + fonteId)
+      .digest();
+    const publicacao = publicarOpiniaoNpcNaTx(tx, {
+      campaignId,
+      characterId,
+      fonteLida: memoria,
+      corpo: respostas[digest[0] % respostas.length],
+      agora,
+    });
+    if (!publicacao.ok) return publicacao;
+    return {
+      ok: true,
+      publicacaoId: publicacao.publicacaoId,
+      respondePublicacaoId: fonteId,
+      replay: publicacao.replay,
+    };
+  }
+
+  if (respostaExistente) {
+    return { ok: true, ...respostaExistente, replay: true };
+  }
+  return { ok: false, codigo: "sem_publicacao_elegivel" };
 }
