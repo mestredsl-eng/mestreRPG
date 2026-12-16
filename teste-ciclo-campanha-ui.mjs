@@ -51,19 +51,22 @@ try {
     : "";
   ok("troca de campanha/papel limpa sessões, snapshots, restaurações, estado e detalhes anteriores",
     blocoCargaHistorico.includes("const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId")
-      && /if \\(contextoMudou\\) \\{[\\s\\S]*setSessoes\\(\\[\\]\\);[\\s\\S]*setSnapshots\\(\\[\\]\\);[\\s\\S]*setRestauracoes\\(\\[\\]\\);[\\s\\S]*setEstado\\(null\\);[\\s\\S]*setHistoricos\\(\\{\\}\\);[\\s\\S]*setConfirmando\\(null\\);/.test(blocoCargaHistorico));
+      && /if \(contextoMudou\) \{[\s\S]*setSessoes\(\[\]\);[\s\S]*setSnapshots\(\[\]\);[\s\S]*setRestauracoes\(\[\]\);[\s\S]*setEstado\(null\);[\s\S]*setHistoricos\(\{\}\);[\s\S]*setConfirmando\(null\);/.test(blocoCargaHistorico));
 
   const abrirHistoricoInicio = historicoUiSrc.indexOf("const abrirHistorico = async (sid: string) => {");
   const abrirHistoricoFim = historicoUiSrc.indexOf("\n  };", abrirHistoricoInicio);
   const blocoAbrirHistorico = abrirHistoricoInicio >= 0 && abrirHistoricoFim > abrirHistoricoInicio
     ? historicoUiSrc.slice(abrirHistoricoInicio, abrirHistoricoFim)
     : "";
+  const inicioConsultaHistorico = blocoAbrirHistorico.indexOf("const h = await api.historicoSessao(");
+  const guardaRespostaHistorico = blocoAbrirHistorico.indexOf("if (!contextoAtualVigente(g)) return;", inicioConsultaHistorico);
   ok("resposta de detalhes é descartada ao trocar campanha ou papel",
     historicoUiSrc.includes("contextoAtualRef.current = { campaignId, souMestre };")
-      && blocoAbrirHistorico.includes("const contexto = contextoAtualRef.current;")
-      && blocoAbrirHistorico.includes("if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;")
-      && blocoAbrirHistorico.includes("if (!contextoVigente()) return;")
-      && blocoAbrirHistorico.includes("if (contextoVigente()) setErro("));
+      && blocoAbrirHistorico.includes("const g = geracao.current;")
+      && blocoAbrirHistorico.includes("if (!contextoAtualVigente(g)) return;")
+      && inicioConsultaHistorico >= 0
+      && guardaRespostaHistorico > inicioConsultaHistorico
+      && blocoAbrirHistorico.includes("if (contextoAtualVigente(g)) setErro("));
 
   const blocoFuncao = (inicio, fim) => {
     const a = historicoUiSrc.indexOf(inicio);
