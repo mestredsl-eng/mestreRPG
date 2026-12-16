@@ -439,15 +439,18 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       .where(and(inArray(characters.id, npcIds), eq(characters.campaignId, cid)))
     : [];
   const npcPublicos = new Set(npcs.filter(npcExpostoPublicamente).map((n) => n.id));
+  // A mesma pessoa pode ser Mestre e também ter conta de Internet. O
+  // privilégio deve refletir o papel na campanha, não o caminho usado no gate.
+  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
   // O Mestre pode inspecionar publicações de NPCs ainda ocultos; no feed
   // comum, omita a publicação inteira, não apenas o nome do autor.
-  const publicacoesProjetaveis = leitor.viaMestre
+  const publicacoesProjetaveis = ehMestre
     ? publicacoesDisponiveis
     : publicacoesDisponiveis.filter((p) =>
         p.origem !== "npc" || (!!p.personagemId && npcPublicos.has(p.personagemId)),
       );
   const npcNomePorId = new Map(npcs
-    .filter((n) => leitor.viaMestre || npcExpostoPublicamente(n))
+    .filter((n) => ehMestre || npcExpostoPublicamente(n))
     .map((n) => [n.id, n.name]));
   // #411 editorial: selo institucional do comunicado + fontes tipadas
   // como metadado seguro (tipo+rótulo+data — nunca conteúdo do ato).
