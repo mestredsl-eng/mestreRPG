@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import { config } from "../config.js";
@@ -334,6 +334,91 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
 });
 
 /** GET /api/campaigns/:cid/arquivos/:fileId — download/visualização (permissão revalidada) */
+/** GET /mapas — catálogo enxuto de imagens aprovadas para o Editor cartográfico.
+ *  Não carrega documentos, anexos nem arquivos invisíveis; páginas por cursor.
+ *  `ids` resolve referências já usadas por caminhos/lugares, sem varrer a biblioteca. */
+arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
+  const cid = req.params.campaignId;
+  const idsRaw = req.query.ids;
+  const limiteRaw = req.query.limite;
+  const cursorRaw = req.query.cursor;
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const ids = typeof idsRaw === "string"
+    ? [...new Set(idsRaw.split(",").map((id) => id.trim()))]
+    : null;
+  if (idsRaw !== undefined && (typeof idsRaw !== "string" || !ids || ids.length < 1
+    || ids.length > 100 || ids.some((id) => !id || id.length > 128))
+    || (buscaRaw !== undefined && typeof buscaRaw !== "string") || busca.length > 120) {
+    res.status(400).json({ erro: "filtro_invalido", limiteMaximo: 100 });
+    return;
+  }
+
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || ! /^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50) {
+    res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  let cursor: { ms: number; id: string } | null = null;
+  if (cursorRaw !== undefined) {
+    if (typeof cursorRaw !== "string" || cursorRaw.length > 300) {
+      res.status(400).json({ erro: "cursor_invalido" });
+      return;
+    }
+    try {
+      const dec = JSON.parse(Buffer.from(cursorRaw, "base64url").toString());
+      const data = new Date(dec?.ms);
+      if (!Number.isSafeInteger(dec?.ms) || !Number.isFinite(data.getTime())
+        || typeof dec?.id !== "string" || !dec.id || dec.id.length > 128) throw new Error("cursor");
+      cursor = { ms: dec.ms, id: dec.id };
+    } catch {
+      res.status(400).json({ erro: "cursor_invalido" });
+      return;
+    }
+  }
+
+  const filtros = [
+    eq(files.campaignId, cid),
+    // A vitrine normal mostra apenas imagens aprovadas. A consulta pontual
+    // por IDs serve para resolver mapas já vinculados, inclusive legado pendente/rejeitado.
+    ...(!ids ? [eq(files.status, "aprovado")] : []),
+    sql`${files.mimeType} LIKE 'image/%'`,
+    ...(ids ? [inArray(files.id, ids)] : []),
+    ...(!ids && busca ? [or(
+      sql`${files.displayName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+      sql`${files.fileName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
+    )!] : []),
+    ...(!ids && cursor ? [or(
+      lt(files.createdAt, new Date(cursor.ms)),
+      and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
+    )!] : []),
+  ];
+  const rows = await db.select({
+    id: files.id,
+    displayName: files.displayName,
+    fileName: files.fileName,
+    mimeType: files.mimeType,
+    status: files.status,
+    createdAt: files.createdAt,
+  }).from(files).where(and(...filtros))
+    .orderBy(desc(files.createdAt), desc(files.id))
+    .limit(ids ? 100 : limite + 1)
+    .all();
+  const pagina = ids ? rows : rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = !ids && rows.length > limite && ultimo
+    ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
+    : null;
+  res.json({
+    arquivos: pagina.map(({ createdAt: _createdAt, ...arquivo }) => ({
+      ...arquivo,
+    })),
+    nextCursor,
+  });
+});
+
 arquivosRouter.get("/:fileId", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
   const [f] = await db.select().from(files).where(and(eq(files.id, req.params.fileId), eq(files.campaignId, cid))).limit(1);

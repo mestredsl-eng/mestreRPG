@@ -5,7 +5,7 @@
 // Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -342,6 +342,9 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
 navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const cid = campanhaId(req);
   const mestre = isMestre(req);
+  const projecaoMapa = req.query.projecao === "mapa";
+  if (req.query.projecao !== undefined && !projecaoMapa) return erro(res, 400, "projecao_invalida");
+  if (projecaoMapa && !mestre) return erro(res, 403, "projecao_mapa_exclusiva_mestre");
   const limite = Math.min(Math.max(parseInt(String(req.query.limite ?? "50"), 10) || 50, 1), 200);
   const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
   const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
@@ -349,17 +352,47 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const placeTypeId = typeof req.query.placeTypeId === "string" ? parseInt(req.query.placeTypeId, 10) : NaN;
   const fonte = typeof req.query.fonte === "string" ? req.query.fonte.trim() : "";
   const incluirArq = mestre && req.query.incluirArquivados === "true";
-  // keyset (createdAt,id): cursor = base64url("<ms>_<id>")
+  const mapaFileId = typeof req.query.mapaFileId === "string" ? req.query.mapaFileId.trim() : "";
+  const semMapa = req.query.semMapa === "true";
+  const comPosicao = req.query.comPosicao === "true";
+  const semPosicao = req.query.semPosicao === "true";
+  if ((mapaFileId && semMapa) || (comPosicao && semPosicao)) {
+    return erro(res, 400, "filtros_lugares_incompativeis");
+  }
+  const idsRaw = req.query.ids;
+  const ids = typeof idsRaw === "string"
+    ? [...new Set(idsRaw.split(",").map((id) => id.trim()))]
+    : null;
+  if (idsRaw !== undefined && (typeof idsRaw !== "string" || !ids
+    || ids.length < 1 || ids.length > 100 || ids.some((id) => !id || id.length > 128))) {
+    return erro(res, 400, "ids_invalidos", { limiteMaximo: 100 });
+  }
+  // keyset (createdAt,id): cursor = base64url(JSON.stringify({ ms, id })).
+  // Cursor inválido é erro explícito; nunca reinicia silenciosamente a página 1
+  // nem permite que timestamp fora do intervalo de Date chegue ao SQLite.
   let cursor: { ms: number; id: string } | null = null;
-  const curRaw = typeof req.query.cursor === "string" ? req.query.cursor : null;
-  if (curRaw) {
+  if (req.query.cursor !== undefined) {
+    const curRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    if (!curRaw || curRaw.length > 300) return erro(res, 400, "cursor_invalido");
     try {
       const dec = JSON.parse(Buffer.from(curRaw, "base64url").toString());
-      if (typeof dec.ms === "number" && typeof dec.id === "string") cursor = dec;
-    } catch { /* cursor inválido → primeira página */ }
+      const data = new Date(dec?.ms);
+      if (!Number.isSafeInteger(dec?.ms) || !Number.isFinite(data.getTime())
+        || typeof dec?.id !== "string" || !dec.id || dec.id.length > 128) {
+        throw new Error("cursor");
+      }
+      cursor = { ms: dec.ms, id: dec.id };
+    } catch {
+      return erro(res, 400, "cursor_invalido");
+    }
   }
   const conds: SQL[] = [eq(worldPlaces.campaignId, cid)];
+  if (ids) conds.push(inArray(worldPlaces.id, ids));
   if (!incluirArq) conds.push(eq(worldPlaces.arquivado, false));
+  if (mapaFileId) conds.push(eq(worldPlaces.mapaFileId, mapaFileId));
+  else if (semMapa) conds.push(isNull(worldPlaces.mapaFileId));
+  if (comPosicao) conds.push(isNotNull(worldPlaces.posX));
+  if (semPosicao) conds.push(isNull(worldPlaces.posX));
   if (busca) conds.push(sql`${worldPlaces.nome} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"} ESCAPE '\\'`);
   if (territorio) conds.push(eq(worldPlaces.territoryId, territorio));
   if (tipo) conds.push(eq(worldPlaces.tipo, tipo));
@@ -371,13 +404,42 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
       and(eq(worldPlaces.createdAt, new Date(cursor.ms)), gt(worldPlaces.id, cursor.id)),
     )!);
   }
+  if (projecaoMapa) {
+    const linhasMapa = await db.select({
+      id: worldPlaces.id,
+      nome: worldPlaces.nome,
+      tipo: worldPlaces.tipo,
+      placeTypeId: worldPlaces.placeTypeId,
+      mapaFileId: worldPlaces.mapaFileId,
+      posX: worldPlaces.posX,
+      posY: worldPlaces.posY,
+      arquivado: worldPlaces.arquivado,
+      createdAt: worldPlaces.createdAt,
+    }).from(worldPlaces)
+      .where(and(...conds))
+      .orderBy(asc(worldPlaces.createdAt), asc(worldPlaces.id))
+      .limit(limite + 1)
+      .all();
+    const paginaMapa = linhasMapa.slice(0, limite);
+    const nextCursorMapa = linhasMapa.length > limite && paginaMapa.length
+      ? Buffer.from(JSON.stringify({
+          ms: paginaMapa[paginaMapa.length - 1].createdAt.getTime(),
+          id: paginaMapa[paginaMapa.length - 1].id,
+        })).toString("base64url")
+      : null;
+    return res.json({
+      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => lugar),
+      nextCursor: nextCursorMapa,
+    });
+  }
+
   const rows = await db.select().from(worldPlaces)
     .where(and(...conds))
     .orderBy(asc(worldPlaces.createdAt), asc(worldPlaces.id))
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  const arquivos = await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  const arquivos = mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
@@ -385,7 +447,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   res.json({
     lugares: pagina.map((l) => mestre
       ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
     nextCursor,
   });
 });
@@ -559,7 +621,12 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
       : null;
   if (cursorValido === null) return erro(res, 400, "cursor_invalido");
   const cursor = cursorValido || undefined;
-  const limite = 500;
+  const limiteRaw = req.query.limite;
+  const limite = limiteRaw === undefined ? 500 : Number(limiteRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || ! /^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 500) {
+    return erro(res, 400, "limite_invalido", { limiteMaximo: 500 });
+  }
   // Para jogadores, cursor é offset numérico: nunca exponha o ID bruto de
   // uma rota que pode ter sido removida da página pelo ACL do mapa.
   const offsetJogador = !mestre && cursor !== undefined ? Number(cursor) : 0;

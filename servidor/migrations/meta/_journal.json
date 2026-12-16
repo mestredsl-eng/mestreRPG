@@ -722,6 +722,13 @@
       "when": 1797357346226,
       "tag": "0104_n_social_2_respostas",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797378843562,
+      "tag": "0105_cartographic_list_indexes",
+      "breakpoints": true
     }
   ]
 }
