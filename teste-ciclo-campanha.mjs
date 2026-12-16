@@ -5,6 +5,9 @@
 // (admin/guilda sem membership) nem homologacao-convites-guilda — aqui o
 // ciclo completo campanha↔convite↔papel↔personagem↔remoção↔reentrada.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+const historicoUiSrc = readFileSync("site/src/paginas/Historico.tsx", "utf8");
+const sessoesRouteSrc = readFileSync("servidor/src/routes/sessoes.ts", "utf8");
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   encerrarServidor, limparDir, req, sessao, criarCenario, comDb, abrirDb,
@@ -135,6 +138,239 @@ try {
   t("jogador cria personagem (201)", ficha.status === 201 || ficha.status === 200, `status=${ficha.status} ${JSON.stringify(ficha.json)?.slice(0, 150)}`);
   const personagens = await req(BASE, "GET", `/campaigns/${campId}/characters`, { cookie: u1.cookie });
   t("jogador lista personagens da campanha", personagens.status === 200, `status=${personagens.status}`);
+
+  sec("S3b — histórico da sessão filtra visibilidade e período no banco");
+  // Reaproveita o personagem sintético do Mestre criado pelo cenário base;
+  // a regressão não depende do fluxo de criação de fichas da interface.
+  const sessaoHistorico = await req(BASE, "POST", `/campaigns/${campId}/sessoes`, {
+    cookie: cookieMestre, body: { name: "Sessão — regressão de visibilidade" },
+  });
+  const sessaoIdHistorico = sessaoHistorico.json?.sessao?.id;
+  t("sessão de teste criada", (sessaoHistorico.status === 201 || sessaoHistorico.status === 200) && !!sessaoIdHistorico,
+    `status=${sessaoHistorico.status}`);
+
+  const idsHistorico = comDb(BANCO, (db) => {
+    const jogador = db.prepare(
+      "select id from characters where campaign_id=? and membership_id=? order by created_at desc limit 1",
+    ).get(campId, m1.id)?.id;
+    const startedAt = db.prepare("select started_at from sessions where id=?").get(sessaoIdHistorico)?.started_at;
+    return { jogador, mestre: c.personagemMestre, startedAt };
+  });
+  t("personagens do jogador e do mestre localizados", !!idsHistorico.jogador && !!idsHistorico.mestre,
+    JSON.stringify({ jogador: !!idsHistorico.jogador, mestre: !!idsHistorico.mestre }));
+  const agoraHistorico = Date.now();
+  const inicioHistorico = Number(idsHistorico.startedAt ?? agoraHistorico);
+  const planosHistorico = comDb(BANCO, (db) => {
+    const plano = (sql, ...params) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params)
+      .map((linha) => linha.detail).join(" | ");
+    return {
+      mensagens: plano(
+        "SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      testes: plano(
+        "SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      rolagens: plano(
+        "SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      auditorias: plano(
+        "SELECT id FROM audit_logs WHERE campaign_id=? AND created_at>=? AND created_at<=? ORDER BY created_at,id LIMIT 101",
+        campId, inicioHistorico, agoraHistorico + 10_000,
+      ),
+    };
+  });
+  t("plano SQL das mensagens usa índice de campanha/data",
+    planosHistorico.mensagens.includes("chat_campaign_idx"), planosHistorico.mensagens);
+  t("plano SQL dos testes usa índice de campanha/data",
+    planosHistorico.testes.includes("tests_campaign_idx"), planosHistorico.testes);
+  t("plano SQL das rolagens usa índice de campanha/data",
+    planosHistorico.rolagens.includes("rolls_campaign_idx"), planosHistorico.rolagens);
+  t("plano SQL das auditorias usa índice de campanha/data",
+    planosHistorico.auditorias.includes("audit_campaign_idx"), planosHistorico.auditorias);
+
+  const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
+  const privadoDestinado = JSON.stringify([m1.id]);
+  const privadoDestinatariosEscalar = JSON.stringify(m1.id);
+  const privadoDestinatariosObjeto = JSON.stringify({ destinatario: m1.id });
+  const inserirHistorico = abrirDb(BANCO);
+  const semearEventos = inserirHistorico.transaction(() => {
+    const mensagem = inserirHistorico.prepare(
+      "insert into chat_messages (id,campaign_id,session_id,author_id,kind,content,visibility,recipients,created_at) values (?,?,?,?,?,?,?,?,?)",
+    );
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PUBLICA_TESTE", "publica", null, agoraHistorico);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_SISTEMA_TESTE", "sistema", null, agoraHistorico + 1);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, u1.id, "texto", "MSG_PRIVADA_AUTOR_TESTE", "privada", null, agoraHistorico + 2);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PRIVADA_DESTINATARIO_TESTE", "privada", privadoDestinado, agoraHistorico + 3);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PRIVADA_ALHEIA_TESTE", "privada", privadoNaoDestinado, agoraHistorico + 4);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_SECRETA_TESTE", "secreta", null, agoraHistorico + 5);
+    // recipients legado/corrompido nunca pode tornar a consulta inteira
+    // inválida nem transformar a mensagem privada em pública.
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
+      "MSG_PRIVADA_JSON_INVALIDO_TESTE", "privada", "{json-invalido", agoraHistorico + 6);
+    // JSON válido, mas com tipo errado, também precisa falhar fechado:
+    // json_each percorre escalares e objetos, não apenas arrays.
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
+      "MSG_PRIVADA_JSON_ESCALAR_TESTE", "privada", privadoDestinatariosEscalar, agoraHistorico + 7);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
+      "MSG_PRIVADA_JSON_OBJETO_TESTE", "privada", privadoDestinatariosObjeto, agoraHistorico + 8);
+
+    const teste = inserirHistorico.prepare(
+      "insert into tests (id,campaign_id,session_id,character_id,requested_by,modifiers,dice_count,dice_sides,status,visibility,created_at,updated_at) values (?,?,?,?,?,'{}',1,10,'rolado',?,?,?)",
+    );
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "publica", agoraHistorico, agoraHistorico);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "privada", agoraHistorico + 1, agoraHistorico + 1);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "privada", agoraHistorico + 2, agoraHistorico + 2);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "mestre", agoraHistorico + 3, agoraHistorico + 3);
+
+    const rolagem = inserirHistorico.prepare(
+      "insert into rolls (id,campaign_id,session_id,character_id,user_id,dice,results,reason,visibility,created_at) values (?,?,?,?,?,'[]','{}',?,?,?)",
+    );
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "ROLAGEM_PUBLICA_TESTE", "publica", agoraHistorico);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "ROLAGEM_PRIVADA_DONO_TESTE", "privada", agoraHistorico + 1);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "ROLAGEM_PRIVADA_ALHEIA_TESTE", "privada", agoraHistorico + 2);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, null, u1.id, "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE", "privada", agoraHistorico + 3);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, null, c.adminId, "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "privada", agoraHistorico + 4);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "ROLAGEM_SECRETA_TESTE", "secreta", agoraHistorico + 5);
+
+    inserirHistorico.prepare("update sessions set vtt_state=? where id=?")
+      .run(JSON.stringify({ mapa: { fileId: "vtt-historico-nao-usado" }, tokens: [{ id: "token-oculto" }] }), sessaoIdHistorico);
+    const auditoria = inserirHistorico.prepare(
+      "insert into audit_logs (id,actor_id,campaign_id,action,detail,created_at) values (?,?,?,?,?,?)",
+    );
+    auditoria.run(randomUUID(), c.adminId, campId, "historico.evento_publico_teste", "{}", agoraHistorico);
+    auditoria.run(randomUUID(), c.adminId, campId, "npc.atividade", "{}", agoraHistorico + 1);
+    auditoria.run(randomUUID(), c.adminId, campId, "necessidade.satisfazer", JSON.stringify({ origemPrivadaNpc: true }), agoraHistorico + 2);
+    auditoria.run(randomUUID(), c.adminId, campId, "mapa.marcador.criado", "{}", agoraHistorico + 3);
+    auditoria.run(randomUUID(), c.adminId, campId, "historico.fora_da_sessao_teste", "{}", inicioHistorico - 60_000);
+  });
+  semearEventos();
+  inserirHistorico.close();
+
+  const historicoJogador = await req(BASE, "GET", `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico`, { cookie: u1.cookie });
+  const historicoJogadorTexto = JSON.stringify(historicoJogador.json ?? {});
+  t("histórico do jogador carrega com sucesso", historicoJogador.status === 200, `status=${historicoJogador.status}`);
+  for (const visivel of [
+    "MSG_PUBLICA_TESTE", "MSG_SISTEMA_TESTE", "MSG_PRIVADA_AUTOR_TESTE", "MSG_PRIVADA_DESTINATARIO_TESTE",
+    "ROLAGEM_PUBLICA_TESTE", "ROLAGEM_PRIVADA_DONO_TESTE", "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE",
+    "historico.evento_publico_teste",
+  ]) {
+    t(`jogador recebe registro autorizado: ${visivel}`, historicoJogadorTexto.includes(visivel));
+  }
+  for (const oculto of [
+    "MSG_PRIVADA_ALHEIA_TESTE", "MSG_SECRETA_TESTE", "MSG_PRIVADA_JSON_INVALIDO_TESTE",
+    "MSG_PRIVADA_JSON_ESCALAR_TESTE", "MSG_PRIVADA_JSON_OBJETO_TESTE",
+    "ROLAGEM_PRIVADA_ALHEIA_TESTE", "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "ROLAGEM_SECRETA_TESTE",
+    "npc.atividade", "origemPrivadaNpc", "mapa.marcador.criado", "historico.fora_da_sessao_teste",
+  ]) {
+    t(`jogador não recebe registro restrito: ${oculto}`, !historicoJogadorTexto.includes(oculto));
+  }
+  const historicoMestre = await req(BASE, "GET", `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico`, { cookie: cookieMestre });
+  const historicoMestreTexto = JSON.stringify(historicoMestre.json ?? {});
+  t("mestre conserva leitura integral das mensagens privadas e secretas, inclusive recipients legados",
+    historicoMestre.status === 200 && historicoMestreTexto.includes("MSG_PRIVADA_ALHEIA_TESTE")
+      && historicoMestreTexto.includes("MSG_SECRETA_TESTE")
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_INVALIDO_TESTE")
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_ESCALAR_TESTE")
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_OBJETO_TESTE"));
+  t("mestre recebe também os eventos privados de NPC e marcadores",
+    historicoMestreTexto.includes("npc.atividade") && historicoMestreTexto.includes("origemPrivadaNpc")
+      && historicoMestreTexto.includes("mapa.marcador.criado"));
+  t("SQL retorna só os 4 registros de chat autorizados ao jogador",
+    historicoJogador.json?.eventos?.length === 4, `eventos=${historicoJogador.json?.eventos?.length}`);
+  t("SQL conserva os 9 registros de chat para o mestre",
+    historicoMestre.json?.eventos?.length === 9, `eventos=${historicoMestre.json?.eventos?.length}`);
+  t("SQL retorna 2 testes autorizados ao jogador e todos os 4 ao mestre",
+    historicoJogador.json?.testes?.length === 2 && historicoMestre.json?.testes?.length === 4,
+    `jogador=${historicoJogador.json?.testes?.length} mestre=${historicoMestre.json?.testes?.length}`);
+  t("SQL retorna 3 rolagens autorizadas ao jogador e todas as 6 ao mestre",
+    historicoJogador.json?.rolagens?.length === 3 && historicoMestre.json?.rolagens?.length === 6,
+    `jogador=${historicoJogador.json?.rolagens?.length} mestre=${historicoMestre.json?.rolagens?.length}`);
+  t("registros anteriores ao início da sessão ficam fora do histórico",
+    !historicoMestreTexto.includes("historico.fora_da_sessao_teste"));
+
+  t("detalhe do histórico não carrega nem serializa estado VTT", historicoJogador.json?.sessao?.vttState === null
+    && !historicoJogadorTexto.includes("vtt-historico-nao-usado"));
+  const helperSessaoHistorico = (() => {
+    const i = sessoesRouteSrc.indexOf("async function sessoesComVttSeguro(");
+    const f = sessoesRouteSrc.indexOf("async function sessaoDaCampanha", i);
+    return i >= 0 && f > i ? sessoesRouteSrc.slice(i, f) : "";
+  })();
+  t("consulta pontual do histórico seleciona colunas sem vtt_state no SQLite",
+    helperSessaoHistorico.includes("pagina?: { limite: number; offset: number }")
+      && helperSessaoHistorico.includes("db.select(COLS_SEM_VTT)")
+      && helperSessaoHistorico.includes(".limit(pagina.limite).offset(pagina.offset)")
+      && sessoesRouteSrc.includes("sessaoDaCampanha(req.params.sessionId, req.params.campaignId, true)"),
+    helperSessaoHistorico);
+
+  t("UI abre o detalhe do histórico com página inicial de 100", historicoUiSrc.includes("api.historicoSessao(campaignId, sid, { limite: 100 })"));
+  t("UI oferece continuação independente para mensagens, testes, rolagens e alterações",
+    ["Carregar mais mensagens", "Carregar mais testes", "Carregar mais rolagens", "Carregar mais alterações"]
+      .every((rotulo) => historicoUiSrc.includes(rotulo)));
+  t("UI avança o cursor pelo offset SQL consumido, mesmo quando deduplica sobreposição",
+    historicoUiSrc.includes("const offset = pagina.offset + atual.paginacao!.limite")
+      && historicoUiSrc.includes("IDs únicos")
+      && historicoUiSrc.includes("inserções concorrentes"));
+  const historicoPaginado1 = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: u1.cookie });
+  const histPag1 = historicoPaginado1.json;
+  t("histórico paginado limita cada coleção e devolve contagens SQL",
+    historicoPaginado1.status === 200
+      && histPag1?.eventos?.length === 2 && histPag1?.paginacao?.eventos?.total === 4
+      && histPag1?.paginacao?.eventos?.temMais === true
+      && histPag1?.testes?.length === 2 && histPag1?.paginacao?.testes?.total === 2
+      && histPag1?.paginacao?.testes?.temMais === false
+      && histPag1?.rolagens?.length === 2 && histPag1?.paginacao?.rolagens?.total === 3
+      && histPag1?.paginacao?.rolagens?.temMais === true
+      // A sessão registra também sua própria criação em audit_logs,
+      // dentro do período iniciado em startedAt. As duas auditorias são legítimas.
+      && histPag1?.alteracoes?.length === 2 && histPag1?.paginacao?.alteracoes?.total === 2
+      && histPag1?.alteracoes?.some((a) => a.action === "sessao.criada")
+      && histPag1?.alteracoes?.some((a) => a.action === "historico.evento_publico_teste")
+      && histPag1?.paginacao?.alteracoes?.temMais === false,
+    JSON.stringify(histPag1?.paginacao));
+
+  const historicoPaginado2 = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2&eventosOffset=2&rolagensOffset=2`,
+    { cookie: u1.cookie });
+  const histPag2 = historicoPaginado2.json;
+  t("continuação consulta apenas mensagens e rolagens solicitadas, sem reenviar outras coleções",
+    historicoPaginado2.status === 200
+      && histPag2?.eventos?.length === 2
+      && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_AUTOR_TESTE")
+      && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_DESTINATARIO_TESTE")
+      && histPag2.rolagens?.length === 1
+      && histPag2.rolagens.some((r) => r.reason === "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE")
+      && histPag2.testes?.length === 0
+      && histPag2.alteracoes?.length === 0
+      && histPag2.paginacao?.colecoesCarregadas?.length === 2
+      && histPag2.paginacao.colecoesCarregadas.includes("eventos")
+      && histPag2.paginacao.colecoesCarregadas.includes("rolagens")
+      && histPag2.paginacao.testes.total === 2
+      && histPag2.paginacao.testes.temMais === true,
+    JSON.stringify({
+      eventos: histPag2?.eventos?.map((e) => e.content),
+      rolagens: histPag2?.rolagens?.map((r) => r.reason),
+      testesRetornados: histPag2?.testes?.length,
+      alteracoesRetornadas: histPag2?.alteracoes?.length,
+      carregadas: histPag2?.paginacao?.colecoesCarregadas,
+    }));
+
+  const historicoMestrePaginado = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: cookieMestre });
+  t("mestre mantém detalhes de auditoria na página, sem carregar VTT",
+    historicoMestrePaginado.status === 200
+      && historicoMestrePaginado.json?.paginacao?.alteracoes?.temMais === true
+      && historicoMestrePaginado.json?.alteracoes?.some((a) => a.detalhe && typeof a.detalhe === "object")
+      && historicoMestrePaginado.json?.sessao?.vttState === null);
+
+  const historicoLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=101`, { cookie: u1.cookie });
+  t("histórico rejeita página acima de 100", historicoLimiteInvalido.status === 400);
+
+
   const listaJogador = await req(BASE, "GET", "/campaigns", { cookie: u1.cookie });
   const campsVisiveis = JSON.stringify(listaJogador.json);
   t("jogador vê a campanha autorizada", campsVisiveis.includes(campId));
