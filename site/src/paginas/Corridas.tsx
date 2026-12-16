@@ -119,7 +119,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
           Object.values(personagensSelecionadosRef.current).filter(Boolean),
         );
         const porId = new Map(
-          atuais.filter((p) => selecionados.has(p.id)).map((p) => [p.id, p]),
+          atuais.filter((p) => selecionados.has(p.id)).map((p) => [p.id, p] as const),
         );
         for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
         return [...porId.values()];
@@ -146,7 +146,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       });
       if (geracao !== geracaoPersonagens.current) return;
       setPersonagens((atuais) => {
-        const porId = new Map(atuais.map((p) => [p.id, p]));
+        const porId = new Map(atuais.map((p) => [p.id, p] as const));
         for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
         return [...porId.values()];
       });
