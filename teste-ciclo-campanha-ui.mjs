@@ -65,6 +65,8 @@ try {
     }
   });
   semearHistorico();
+  // Deixe as sessões 6–55 ativas: a última encerrada fica fora da página inicial.
+  dbHistorico.prepare("update sessions set status='ativa' where campaign_id=? and number between 6 and 55").run(campId);
   // A tela Histórico não precisa receber nem materializar VTT de sessões.
   // Este marcador torna a regressão observável na resposta paginada.
   dbHistorico.prepare("update sessions set vtt_state=? where campaign_id=? and number=?")
@@ -146,9 +148,13 @@ try {
     const linhasSnapshots = secaoSnapshots.locator("ul.lista-anotacoes > li");
     await linhasSessoes.first().waitFor({ timeout: 15000 });
     await linhasSnapshots.first().waitFor({ timeout: 15000 });
+    const resumoCampanha = p.locator("section.cartao").filter({ has: p.locator("h3", { hasText: "Resumo da campanha" }) });
+    ok("resumo preserva a última sessão encerrada quando ela está fora da primeira página",
+      await resumoCampanha.getByText(/Sessão teste 5/).count() === 1);
     ok("Histórico retorna somente 50 sessões e total real no SQLite",
       dadosSessoes1.sessoes?.length === 50 && dadosSessoes1.paginacao?.temMais === true
-        && dadosSessoes1.paginacao?.total === 55 && dadosSessoes1.paginacao?.encerradas === 55
+        && dadosSessoes1.paginacao?.total === 55 && dadosSessoes1.paginacao?.encerradas === 5
+        && dadosSessoes1.paginacao?.ultimaEncerrada?.number === 5
         && dadosSessoes1.sessoes.every((sessao) => sessao.vttState === null)
         && !JSON.stringify(dadosSessoes1.sessoes).includes("vtt-que-nao-deve-ser-carregado")
         && await linhasSessoes.count() === 50);
