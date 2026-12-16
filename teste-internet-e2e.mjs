@@ -454,9 +454,15 @@ try {
   t("recibo de compra exibido", await pgJ1.getByText("Recibo — Compra").count() > 0);
   await pgJ1.getByRole("button", { name: "Fechar recibo" }).click();
   await abaInternet(pgJ1, "Histórico");
-  await page_await(pgJ1, "Poção de Cura");
-  t("histórico mostra compra", await pgJ1.locator(".badge", { hasText: "Compra" }).count() > 0);
+  const pedidoNoHistorico = pgJ1.locator("li.cartao-campanha", { hasText: "Compra" }).first();
+  await pedidoNoHistorico.waitFor({ timeout: 15000 });
+  t("histórico mostra o resumo da compra sem carregar seus itens antecipadamente",
+    await pedidoNoHistorico.getByText("Compra", { exact: true }).count() > 0);
   t("pedidos são consultados ao abrir Histórico", chamadasComercioInternet.some((url) => url.includes("/comercio/pedidos")));
+  // Os itens detalhados são buscados apenas quando o jogador abre o pedido.
+  await pedidoNoHistorico.click();
+  await page_await(pgJ1, "Poção de Cura");
+  t("detalhe sob demanda mostra os itens do pedido", await pgJ1.getByText("Poção de Cura").count() > 0);
 
   sec("LOJA-B — venda pela UI (aba Vender)");
   await abaInternet(pgJ1, "Vender");
