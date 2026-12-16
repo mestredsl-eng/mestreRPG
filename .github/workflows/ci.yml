@@ -354,8 +354,6 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
-      - name: F9g — histórico de corridas com filtro SQL e paginação
-        run: node teste-411-f9g-corridas.mjs
       - name: C-T2 — fretes com autorização SQL e paginação (#411)
         run: node teste-411-ct2-transporte.mjs
       - name: F6c — API de vagas e candidaturas (#411)
