@@ -11,7 +11,7 @@ const checks = [
   ["Diário restringe jogador a personagens do tipo jogador", /tipo: "jogador"/.test(diario)],
   ["Diário oferece cursor e botão de continuação", /cursorPersonagens/.test(diario) && /carregarMaisPersonagens/.test(diario)],
   ["Diário não lista arquivos no carregamento inicial", !/api\.listarArquivos\(campaignId\)/.test(diario)],
-  ["Diário busca anexos aprovados somente ao abrir seletor", /if \(!anexando\)/.test(diario) && /status: "aprovado", limite: 50/.test(diario)],
+  ["Diário busca anexos aprovados somente ao abrir seletor", /if \(proximo\) void carregarArquivos\(\)/.test(diario) && /arquivosCarregadosRef\.current \|\| arquivosCarregandoRef\.current/.test(diario) && /status: "aprovado", limite: 50/.test(diario)],
   ["Diário permite continuar a paginação de anexos", /carregarMaisArquivos/.test(diario) && /cursorArquivos/.test(diario)],
   ["Diário preserva anotação ligada a personagem fora da página atual", /Personagem vinculado \(fora das páginas carregadas\)/.test(diario)],
   ["Inventário não carrega personagens ao abrir a página", !/api\.listarPersonagens\(campaignId\)\.catch/.test(patrimonio)],
@@ -24,10 +24,10 @@ const checks = [
   ["Transferência mantém o gate ehEu/adicionaItens", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/.test(patrimonio)],
   ["PIX não descarta destinos quando o personagem atual não está nesta página", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(patrimonio)],
   ["PIX consulta candidatos em páginas pequenas", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(patrimonio)],
-  ["PIX preserva cursor após a primeira página", /setCursorContasOutros\(pagina\.nextCursor\)/.test(patrimonio)],
-  ["PIX carrega páginas seguintes sob demanda", /const carregarMaisContasOutros = useCallback/.test(patrimonio) && /listarPersonagens\(campaignId, false, \{ limite: 11, cursor \}\)/.test(patrimonio)],
-  ["UI permite continuar a lista de destinatários PIX", /Carregar mais destinatários PIX/.test(patrimonio) && /cursorOutros=\{cursorContasOutros\}/.test(patrimonio)],
-  ["PIX descarta respostas antigas ao recarregar ou desmontar", /geracaoContasOutros\.current \+= 1/.test(patrimonio) && /if \(geracao !== geracaoContasOutros\.current\) return;/.test(patrimonio)],
+  ["PIX preserva cursor da primeira página e busca lazy", /setCursorOutros\(pagina\.nextCursor\)/.test(patrimonio) && /if \(!podePix \|\| destinosCarregados/.test(patrimonio)],
+  ["PIX carrega páginas seguintes sob demanda", /const carregarMaisDestinos = async/.test(patrimonio) && /listarPersonagens\(campaignId, false, \{ limite: 11, cursor \}\)/.test(patrimonio)],
+  ["UI permite continuar a lista de destinatários PIX", /Carregar mais destinatários PIX/.test(patrimonio) && /cursorOutros/.test(patrimonio)],
+  ["PIX descarta respostas antigas ao fechar modal", /geracaoDestinos\.current \+= 1/.test(patrimonio) && /if \(geracao !== geracaoDestinos\.current\) return;/.test(patrimonio)],
 ];
 
 let falhas = 0;
