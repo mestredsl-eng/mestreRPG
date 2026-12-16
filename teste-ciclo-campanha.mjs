@@ -309,9 +309,10 @@ try {
   t("UI oferece continuação independente para mensagens, testes, rolagens e alterações",
     ["Carregar mais mensagens", "Carregar mais testes", "Carregar mais rolagens", "Carregar mais alterações"]
       .every((rotulo) => historicoUiSrc.includes(rotulo)));
-  t("UI calcula cada próximo offset pelo total acumulado da coleção", historicoUiSrc.includes("atual.eventos.length")
-    && historicoUiSrc.includes("atual.testes.length") && historicoUiSrc.includes("atual.rolagens.length")
-    && historicoUiSrc.includes("atual.alteracoes?.length"));
+  t("UI avança o cursor pelo offset SQL consumido, mesmo quando deduplica sobreposição",
+    historicoUiSrc.includes("const offset = pagina.offset + atual.paginacao!.limite")
+      && historicoUiSrc.includes("IDs únicos")
+      && historicoUiSrc.includes("inserções concorrentes"));
   const historicoPaginado1 = await req(BASE, "GET",
     `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: u1.cookie });
   const histPag1 = historicoPaginado1.json;
