@@ -381,7 +381,9 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
 
   const filtros = [
     eq(files.campaignId, cid),
-    eq(files.status, "aprovado"),
+    // A vitrine normal mostra apenas imagens aprovadas. A consulta pontual
+    // por IDs serve para resolver mapas já vinculados, inclusive legado pendente/rejeitado.
+    ...(!ids ? [eq(files.status, "aprovado")] : []),
     sql`${files.mimeType} LIKE 'image/%'`,
     ...(ids ? [inArray(files.id, ids)] : []),
     ...(!ids && busca ? [or(
@@ -411,7 +413,6 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
   res.json({
     arquivos: pagina.map(({ createdAt: _createdAt, ...arquivo }) => ({
       ...arquivo,
-      status: "aprovado" as const,
     })),
     nextCursor,
   });

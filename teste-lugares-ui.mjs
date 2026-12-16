@@ -242,6 +242,28 @@ try {
     imagensMapaVazias.status === 200 && Array.isArray(imagensMapaVazias.json?.arquivos)
       && imagensMapaVazias.json?.nextCursor === null,
     JSON.stringify(imagensMapaVazias.json));
+  const imagemPendenteId = "mapa-pendente-legado-teste";
+  comDb(BANCO, (db) => {
+    const mestre = db.prepare("select id from users where username=?").get("mestre_teste");
+    if (!mestre?.id) throw new Error("Usuário mestre do cenário não encontrado");
+    db.prepare(
+      "insert into files (id,campaign_id,file_name,mime_type,status,uploaded_by,visibility,created_at) values (?,?,?,?,?,?,?,?)",
+    ).run(imagemPendenteId, campId, "mapa-pendente.png", "image/png", "pendente", mestre.id, "mestre", Date.now());
+  });
+  const imagemPendentePorId = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?ids=${encodeURIComponent(imagemPendenteId)}`, { cookie: cookieMestre });
+  t("consulta por ID preserva mapa legado pendente com status real",
+    imagemPendentePorId.status === 200
+      && imagemPendentePorId.json?.arquivos?.length === 1
+      && imagemPendentePorId.json.arquivos[0].id === imagemPendenteId
+      && imagemPendentePorId.json.arquivos[0].status === "pendente",
+    JSON.stringify(imagemPendentePorId.json));
+  const catalogoSemId = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?limite=20`, { cookie: cookieMestre });
+  t("catálogo de seleção normal continua ocultando imagens pendentes",
+    catalogoSemId.status === 200
+      && !catalogoSemId.json?.arquivos?.some((arquivo) => arquivo.id === imagemPendenteId),
+    JSON.stringify(catalogoSemId.json?.arquivos?.map((arquivo) => arquivo.id)));
   const imagensMapaLimiteInvalido = await req(BASE, "GET",
     `/campaigns/${campId}/arquivos/mapas?limite=51`, { cookie: cookieMestre });
   t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,

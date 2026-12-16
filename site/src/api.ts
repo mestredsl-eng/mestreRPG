@@ -1920,7 +1920,7 @@ export interface ImagemMapaBiblioteca {
   displayName: string | null;
   fileName: string;
   mimeType: string | null;
-  status: "aprovado";
+  status: "aprovado" | "pendente" | "rejeitado";
 }
 export interface ArquivoBiblioteca {
   id: string;
