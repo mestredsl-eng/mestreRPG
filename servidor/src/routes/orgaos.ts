@@ -5,7 +5,7 @@
 // tx com 2 eventos (orgao.exonerar + orgao.sucessao).
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   characters, civilRecords, memberships, orgMemberAvaliacoes, orgMembers, publicOrgans, territories,
@@ -270,6 +270,29 @@ orgaosRouter.get("/:id/membros", requirePapel("mestre", "jogador", "espectador")
       ? membros
       : membros.filter(ocupanteVisivelPublico).map(membroPublico),
     nextCursor,
+  });
+});
+
+/** Contagem compacta de órgãos por território — não transfira até 500 linhas
+ *  apenas para exibir os totais da árvore territorial. Conta todos os estados,
+ *  preservando o significado anterior do contador da UI. */
+orgaosRouter.get("/resumo-territorios", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
+  const cid = campanhaId(req);
+  const rows = db.select({
+    territoryId: publicOrgans.territoryId,
+    total: count(),
+  }).from(publicOrgans)
+    .where(and(
+      eq(publicOrgans.campaignId, cid),
+      isNotNull(publicOrgans.territoryId),
+    ))
+    .groupBy(publicOrgans.territoryId)
+    .all();
+  res.json({
+    contagens: rows.map((row) => ({
+      territoryId: row.territoryId!,
+      total: Number(row.total),
+    })),
   });
 });
 
