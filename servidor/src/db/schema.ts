@@ -2321,6 +2321,8 @@ export const civilRegistryEvents = sqliteTable("civil_registry_events", {
 }, (t) => [
   index("civil_events_campaign_idx").on(t.campaignId, t.createdAt),
   index("civil_events_organ_idx").on(t.organId, t.createdAt),
+  index("civil_events_campaign_organ_created_id_idx").on(t.campaignId, t.organId, t.createdAt, t.id),
+  index("civil_events_campaign_character_created_id_idx").on(t.campaignId, t.characterId, t.createdAt, t.id),
 ]);
 
 // Singleton de controle do bypass append-only (P1-2): bypass=1 existe
