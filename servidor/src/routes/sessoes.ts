@@ -294,8 +294,12 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
             SELECT 1
             FROM json_each(
               CASE
-                WHEN json_valid(${chatMessages.recipients}) = 1
-                  THEN ${chatMessages.recipients}
+                WHEN json_valid(${chatMessages.recipients}) = 1 THEN
+                  CASE
+                    WHEN json_type(${chatMessages.recipients}) = 'array'
+                      THEN ${chatMessages.recipients}
+                    ELSE '[]'
+                  END
                 ELSE '[]'
               END
             ) AS destinatario
