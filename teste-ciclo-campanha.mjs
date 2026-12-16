@@ -158,6 +158,36 @@ try {
   });
   t("personagens do jogador e do mestre localizados", !!idsHistorico.jogador && !!idsHistorico.mestre,
     JSON.stringify({ jogador: !!idsHistorico.jogador, mestre: !!idsHistorico.mestre }));
+  const planosHistorico = comDb(BANCO, (db) => {
+    const plano = (sql, ...params) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params)
+      .map((linha) => linha.detail).join(" | ");
+    return {
+      mensagens: plano(
+        "SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      testes: plano(
+        "SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      rolagens: plano(
+        "SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at,id LIMIT 101",
+        campId, sessaoIdHistorico,
+      ),
+      auditorias: plano(
+        "SELECT id FROM audit_logs WHERE campaign_id=? AND created_at>=? AND created_at<=? ORDER BY created_at,id LIMIT 101",
+        campId, new Date(inicioHistorico), new Date(agoraHistorico + 10_000),
+      ),
+    };
+  });
+  t("plano SQL das mensagens usa índice de campanha/data",
+    planosHistorico.mensagens.includes("chat_campaign_idx"), planosHistorico.mensagens);
+  t("plano SQL dos testes usa índice de campanha/data",
+    planosHistorico.testes.includes("tests_campaign_idx"), planosHistorico.testes);
+  t("plano SQL das rolagens usa índice de campanha/data",
+    planosHistorico.rolagens.includes("rolls_campaign_idx"), planosHistorico.rolagens);
+  t("plano SQL das auditorias usa índice de campanha/data",
+    planosHistorico.auditorias.includes("audit_campaign_idx"), planosHistorico.auditorias);
 
   const agoraHistorico = Date.now();
   const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
