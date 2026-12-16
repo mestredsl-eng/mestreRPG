@@ -89,7 +89,10 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     const g = geracao.current;
     setCarregandoMaisHistorico((estado) => ({ ...estado, [chave]: true }));
     try {
-      const offset = pagina.offset + atual[colecao].length;
+      const offset = colecao === "eventos" ? atual.eventos.length
+        : colecao === "testes" ? atual.testes.length
+        : colecao === "rolagens" ? atual.rolagens.length
+        : atual.alteracoes?.length ?? 0;
       const opcoes = {
         limite: atual.paginacao!.limite,
         ...(colecao === "eventos" ? { eventosOffset: offset } : {}),
