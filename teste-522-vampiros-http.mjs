@@ -149,6 +149,19 @@ try {
   assert.equal(destruirRaiz.json.morteDefinitiva, true);
   assert.equal(morte(raizHpPrimeiro), 1, "HP→caixão cria uma única epoch");
   assert.equal(ocorrencias(raizHpPrimeiro), 1, "ocorrência canônica única do progenitor");
+
+  // A causa sobrenatural fica preservada no estado/auditoria privada, mas a
+  // notícia pública da campanha não pode revelar o caixão nem sua destruição.
+  const noticiaRaiz = dbGet(
+    "select titulo, corpo from internet_publicacoes where campaign_id=? and fonte_ref=?",
+    c.campId,
+    "morte:" + raizHpPrimeiro,
+  );
+  assert.ok(noticiaRaiz, "morte definitiva publica uma notícia de sistema");
+  assert.equal(noticiaRaiz.corpo, "Vampiro HP primeiro morreu.",
+    "a notícia pública não divulga a destruição do caixão pessoal");
+  assert.equal(dados(raizHpPrimeiro).__morte.at(-1)?.causa, "Destruição do caixão pessoal",
+    "a causa detalhada permanece na epoch privada");
   assert.equal(morte(descendente), 1, "morte definitiva do progenitor encerra descendente");
   assert.equal(ocorrencias(descendente), 1, "cascata cria uma ocorrência canônica no descendente");
 
