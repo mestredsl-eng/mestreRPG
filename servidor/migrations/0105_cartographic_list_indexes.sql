@@ -33,3 +33,15 @@ CREATE INDEX `item_templates_campaign_active_name_id_idx`
 --> statement-breakpoint
 CREATE INDEX `memberships_campaign_status_joined_id_idx`
   ON `memberships` (`campaign_id`, `status`, `joined_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `chat_messages_campaign_session_created_idx`
+  ON `chat_messages` (`campaign_id`, `session_id`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `tests_campaign_session_created_idx`
+  ON `tests` (`campaign_id`, `session_id`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `rolls_campaign_session_created_idx`
+  ON `rolls` (`campaign_id`, `session_id`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `audit_logs_campaign_created_id_idx`
+  ON `audit_logs` (`campaign_id`, `created_at`, `id`);
