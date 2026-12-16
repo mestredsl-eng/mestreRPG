@@ -27,13 +27,13 @@ const conta = (texto, trecho) => texto.split(trecho).length - 1;
 for (const [nome, corpo] of [["atualizar", atualizarBody], ["pós-ação", executarBody]]) {
   t(`fila aberta usa fallback sem GET duplicado no fluxo ${nome}`,
     corpo.includes("const filaAtualizada = await carregar();")
-      && corpo.includes("if (!filaAtualizada) await carregarOfertas();")
+      && corpo.includes("if (filaAtualizada === false) await carregarOfertas();")
       && conta(corpo, "carregarOfertas()") === 1);
 }
 t("carga geral informa sucesso somente depois de preencher a fila do Mestre",
   carregarBody.includes("filaAtualizada = true;") && carregarBody.includes("return filaAtualizada;"));
 t("falha da carga geral preserva fallback de atualização da fila",
-  carregarBody.includes("return false;") && atualizarBody.includes("if (!filaAtualizada) await carregarOfertas();"));
+  carregarBody.includes("return false;") && atualizarBody.includes("if (filaAtualizada === false) await carregarOfertas();"));
 t("carga geral do Mestre busca primeira página da fila aberta",
   carregarBody.includes("if (souMestre) {") && carregarBody.includes("api.corridasAbertas(campaignId, { limite: 50, offset: 0 })"));
 
