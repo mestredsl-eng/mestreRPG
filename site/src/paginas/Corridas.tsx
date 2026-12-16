@@ -151,7 +151,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       }
       return filaAtualizada;
     } catch (e) {
-      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
+      if (!vigente()) return null;
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
       return false;
     } finally {
       if (vigente()) setCarregando(false);
@@ -231,7 +232,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       const filaAtualizada = await carregar();
       // A carga geral do Mestre inclui a fila. Em falha, usa o fallback;
       // jogadores-motoristas sempre consultam a fila separadamente.
-      if (!filaAtualizada) await carregarOfertas();
+      if (filaAtualizada === false) await carregarOfertas();
     } finally { setOcupado(false); }
   };
 
@@ -240,7 +241,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     try {
       await acao();
       const filaAtualizada = await carregar();
-      if (!filaAtualizada) await carregarOfertas();
+      if (filaAtualizada === false) await carregarOfertas();
     } catch (e) {
       const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
       setErro(mensagem);
