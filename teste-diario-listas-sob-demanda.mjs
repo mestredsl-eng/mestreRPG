@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 const src = readFileSync("site/src/paginas/Diario.tsx", "utf8");
 const apiSrc = readFileSync("site/src/api.ts", "utf8");
 const regrasSrc = readFileSync("servidor/src/routes/regras.ts", "utf8");
+const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
+const mesaSrc = readFileSync("site/src/paginas/Mesa.tsx", "utf8");
 const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
 const fimMarcador = "  }, [campaignId, papel]);";
 const fim = inicio >= 0 ? src.indexOf(fimMarcador, inicio) : -1;
@@ -23,10 +25,12 @@ const checks = [
   ["participantes são carregados ao abrir anotação com destinatários selecionados", /if \(visibilidade === "selecionada"\) void carregarMembros\(\)/.test(src)],
   ["selecionar visibilidade individual busca participantes sob demanda", /if \(visibility === "selecionada"\) void carregarMembros\(\)/.test(src)],
   ["regra de compartilhamento do jogador é consultada só ao abrir formulário", /if \(papel === "jogador"\) await carregarRegrasNotas\(\)/.test(src)],
-  ["Diário usa a projeção de configuração em vez do catálogo completo", src.includes("api.obterConfigNotas(campaignId)") && !src.includes("api.obterRegras(campaignId)")],
-  ["client consulta GET /regras/config com resposta mínima", apiSrc.includes("obterConfigNotas: (cid: string) =>") && apiSrc.includes("/campaigns/${cid}/regras/config")],
-  ["GET /regras/config lê só config do ruleset ativo", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return bloco.includes(".select({ config: ruleSets.config })") && bloco.includes("eq(ruleSets.isActive, true)"); })()],
+  ["Diário usa a projeção de configuração em vez do catálogo completo", src.includes("api.obterConfigRegras(campaignId)") && !src.includes("api.obterRegras(campaignId)")],
+  ["client consulta GET /regras/config com a configuração tipada", apiSrc.includes("obterConfigRegras: (cid: string) =>") && apiSrc.includes("ConfigRegrasLeitura") && apiSrc.includes("/campaigns/${cid}/regras/config")],
+  ["GET /regras/config lê só config do ruleset ativo", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return bloco.includes(".select({ config: ruleSets.config })") && bloco.includes("eq(ruleSets.isActive, true)") && bloco.includes("configRegrasSchema.parse(") && bloco.includes("res.json({ config });"); })()],
   ["GET /regras/config não carrega rule_definitions nem cria ruleset", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return !!bloco && !bloco.includes("carregarRegras(") && !bloco.includes("ruleDefinitions"); })()],
+  ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
+  ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
   ["resposta de regras de campanha anterior é descartada", /if \(g !== recursosGeracaoRef\.current\) return;/.test(src)],
   ["abertura de formulário antigo é descartada após troca de campanha", /const g = recursosGeracaoRef\.current;[\s\S]*if \(g !== recursosGeracaoRef\.current\) return;/.test(src) && /preparandoFormularioRef\.current = false;\s*setPreparandoFormulario\(false\);/.test(src)],
