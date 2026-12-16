@@ -1619,6 +1619,8 @@ export const territories = sqliteTable("territories", {
   uniqueIndex("territories_campaign_slug_idx").on(t.campaignId, t.slug),
   index("territories_campaign_idx").on(t.campaignId),
   index("territories_parent_idx").on(t.parentId),
+  index("territories_campaign_nome_id_idx").on(t.campaignId, t.nome, t.id),
+  index("territories_campaign_parent_nome_id_idx").on(t.campaignId, t.parentId, t.nome, t.id),
 ]);
 
 // I1 (#286): utilidades de território (energia/água/esgoto/resíduos/
