@@ -392,12 +392,21 @@ try {
   {
     const cx = await ctx(cookieMestre);
     const p = await cx.newPage();
-    await p.route("**/api/campaigns/*/members", (r) => r.abort());
+    let membersRequestIntercepted = false;
+    await p.route(
+      (url) => url.pathname === \`/api/campaigns/\${campId}/members\`,
+      async (route) => {
+        membersRequestIntercepted = true;
+        await route.abort();
+      },
+    );
     await abrirCampanha(p);
     await p.getByRole("tab", { name: /Participantes/ }).click();
     await p.waitForSelector(".estado-feedback-erro", { timeout: 15000 });
     const erroTxt = await p.locator(".estado-feedback-erro .estado-feedback-texto").first().textContent();
-    ok("U6. falha em /members exibe erro na tela", !!erroTxt && erroTxt.length > 0, (erroTxt ?? "").slice(0, 60));
+    ok("U6. falha em /members exibe erro na tela",
+      membersRequestIntercepted && !!erroTxt && erroTxt.length > 0,
+      (erroTxt ?? "").slice(0, 60));
     // sem estado falso: tabela vazia não deve ser apresentada como "sem membros"
     const linhas = await p.locator(".tabela-responsiva tbody tr").count();
     ok("U6. falha não renderiza membros falsos", linhas === 0, `linhas=${linhas}`);
