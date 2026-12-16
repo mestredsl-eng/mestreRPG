@@ -965,6 +965,7 @@ export async function listarTodosPersonagens(
   },
 ): Promise<PersonagemResumo[]> {
   const todos: PersonagemResumo[] = [];
+  const ids = new Set<string>();
   const cursoresVisitados = new Set<string>();
   let cursor: string | undefined;
 
@@ -974,7 +975,13 @@ export async function listarTodosPersonagens(
       limite: 500,
       ...(cursor ? { cursor } : {}),
     });
-    todos.push(...pagina.personagens);
+    for (const personagem of pagina.personagens) {
+      // Um registro atualizado durante a varredura pode cruzar a fronteira
+      // entre páginas; não exibir nem processar o mesmo ID duas vezes.
+      if (ids.has(personagem.id)) continue;
+      ids.add(personagem.id);
+      todos.push(personagem);
+    }
 
     const proximo = pagina.nextCursor ?? undefined;
     if (!proximo) return todos;
