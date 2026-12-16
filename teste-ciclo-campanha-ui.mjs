@@ -43,6 +43,30 @@ try {
   const { campId, cookieMestre, jogadores } = c;
   ok("cenário criado (admin + campanha + 2 jogadores)", !!cookieMestre && !!campId && !!jogadores.j1 && !!jogadores.j2);
 
+  // Histórico volumoso sintético: 55 sessões encerradas e 55 snapshots.
+  // Os registros são inseridos somente no banco temporário desta suíte.
+  const mestreId = comDb(BANCO, (db) => db.prepare(
+    "select user_id from memberships where campaign_id=? and role='mestre' and status='ativo'",
+  ).get(campId)?.user_id);
+  const dbHistorico = abrirDb(BANCO);
+  const agoraHistorico = Date.now();
+  const inserirSessao = dbHistorico.prepare(
+    "insert into sessions (id,campaign_id,number,name,status,started_at,ended_at,created_by,created_at,updated_at) values (?,?,?,?,'encerrada',?,?,?,?,?)",
+  );
+  const inserirSnapshot = dbHistorico.prepare(
+    "insert into snapshots (id,campaign_id,kind,description,data,created_by,created_at) values (?,?,'manual',?,'{}',?,?)",
+  );
+  const semearHistorico = dbHistorico.transaction(() => {
+    for (let i = 1; i <= 55; i += 1) {
+      const criado = agoraHistorico - 120_000 + i;
+      inserirSessao.run(randomUUID(), campId, i, `Sessão teste ${i}`,
+        criado, criado + 60_000, mestreId, criado, criado);
+      inserirSnapshot.run(randomUUID(), campId, `Snapshot teste ${i}`, mestreId, criado);
+    }
+  });
+  semearHistorico();
+  dbHistorico.close();
+
   const cookieDe = (cookie) => cookie.split("=").slice(1).join("=");
   // usuário novo SEM membership (só existe na campanha se aceitar convite)
   const novoUsuario = async (username) => {
@@ -96,6 +120,58 @@ try {
       nomesGlobais);
 
     await abrirCampanha(p);
+
+    // Histórico: sessões e snapshots carregam 50 por página, com continuação.
+    const respostaSessoes1 = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}/sessoes`
+        && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "0";
+    });
+    const respostaSnapshots1 = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}/snapshots`
+        && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "0";
+    });
+    await p.getByRole("tab", { name: /Histórico/ }).click();
+    const [sessoesResp1, snapshotsResp1] = await Promise.all([respostaSessoes1, respostaSnapshots1]);
+    const dadosSessoes1 = await sessoesResp1.json();
+    const dadosSnapshots1 = await snapshotsResp1.json();
+    const secaoSessoes = p.locator("section.cartao").filter({ has: p.locator("h3", { hasText: "Histórico de sessões" }) });
+    const secaoSnapshots = p.locator("section.cartao").filter({ has: p.locator("h3", { hasText: "Recuperação e snapshots" }) });
+    const linhasSessoes = secaoSessoes.locator("ul.lista-anotacoes > li");
+    const linhasSnapshots = secaoSnapshots.locator("ul.lista-anotacoes > li");
+    await linhasSessoes.first().waitFor({ timeout: 15000 });
+    await linhasSnapshots.first().waitFor({ timeout: 15000 });
+    ok("Histórico retorna somente 50 sessões e total real no SQLite",
+      dadosSessoes1.sessoes?.length === 50 && dadosSessoes1.paginacao?.temMais === true
+        && dadosSessoes1.paginacao?.total === 55 && dadosSessoes1.paginacao?.encerradas === 55
+        && await linhasSessoes.count() === 50);
+    ok("Snapshots retorna somente 50 registros na primeira página",
+      dadosSnapshots1.snapshots?.length === 50 && dadosSnapshots1.paginacao?.temMais === true
+        && dadosSnapshots1.paginacao?.total === 55 && await linhasSnapshots.count() === 50);
+
+    const respostaSessoes2 = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}/sessoes`
+        && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "50";
+    });
+    await p.getByRole("button", { name: "Carregar mais sessões" }).click();
+    await respostaSessoes2;
+    await secaoSessoes.getByText("Sessão teste 1", { exact: true }).waitFor({ timeout: 10000 });
+    ok("segunda página completa a lista de sessões sem duplicar", await linhasSessoes.count() === 55);
+
+    const respostaSnapshots2 = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}/snapshots`
+        && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "50";
+    });
+    await p.getByRole("button", { name: "Carregar mais snapshots" }).click();
+    await respostaSnapshots2;
+    await secaoSnapshots.getByText("Snapshot teste 1", { exact: true }).waitFor({ timeout: 10000 });
+    const idsSnapshots = await linhasSnapshots.allTextContents();
+    ok("segunda página completa snapshots sem duplicar", idsSnapshots.length === 55
+      && new Set(idsSnapshots).size === idsSnapshots.length);
+
     const navCampanha = p.locator("header.topo .topo-nav-primaria");
     const nomesCampanha = (await navCampanha.locator("button").allInnerTexts()).join(" | ");
     ok("SHELL dentro da campanha substitui o menu global pelas seções da campanha",
