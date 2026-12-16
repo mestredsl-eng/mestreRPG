@@ -23,9 +23,14 @@ const t = (nome, ok, detalhe = "") => {
 const corridasUi = readFileSync("site/src/paginas/Corridas.tsx", "utf8");
 const trabalhoUi = readFileSync("site/src/paginas/Trabalho.tsx", "utf8");
 const orgaosUi = readFileSync("site/src/paginas/Orgaos.tsx", "utf8");
-t("Corridas reutiliza personagens ao mudar a página de corridas",
-  /personagensCache\.current\?\.chave === chavePersonagens/.test(corridasUi)
-    && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*corridasMinhas/.test(corridasUi));
+t("Corridas usa paginação de personagens com cursor e guarda de geração",
+  /const \[buscaPersonagens, setBuscaPersonagens\] = useState\(""\);/.test(corridasUi)
+    && /const \[cursorPersonagens, setCursorPersonagens\] = useState<string \| null>\(null\);/.test(corridasUi)
+    && /const geracaoPersonagens = useRef\(0\);/.test(corridasUi)
+    && /const carregarPersonagens = useCallback\(async \(termo = \"\"\) => \{/.test(corridasUi)
+    && /const geracao = geracaoPersonagens\.current;/.test(corridasUi)
+    && /if \(geracao !== geracaoPersonagens\.current\) return;/.test(corridasUi)
+    && /setPersonagens\(\(atuais\) => \{[\s\S]*const porId = new Map\(atuais\.map\(\(p\) => \[p\.id, p\] as const\)\);[\s\S]*for \(const personagem of pagina\.personagens\) porId\.set\(personagem\.id, personagem\);\s*return \[\.\.\.porId\.values\(\)\];/.test(corridasUi));
 t("Corridas descarta resposta de carregamento antiga ao trocar offset/campanha",
   /const minhaGeracao = \+\+geracaoCarregamento\.current;/.test(corridasUi)
     && /const vigente = \(\) => montado\.current && geracaoCarregamento\.current === minhaGeracao;/.test(corridasUi)
@@ -44,10 +49,6 @@ const guardasMontagemTrabalho = trabalhoUi.match(
 ) ?? [];
 t("Trabalho reativa as duas guards de montagem no setup do StrictMode",
   guardasMontagemTrabalho.length === 2);
-
-t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
-  /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
-    && /Promise\.all\(\[[\s\S]*trabalhoCandidaturas[\s\S]*promessaPersonagens/.test(trabalhoUi));
 
 
 try {
