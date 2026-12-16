@@ -189,26 +189,68 @@ function membrosAtivos(
  *  side — órgãos são entidades de configuração, teto 500. */
 orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
-  const { territoryId, tipo, q } = req.query as Record<string, string | undefined>;
-  const limite = Math.min(500, Math.max(1, Number(req.query.limite) || 500));
+  const { territoryId, tipo, q, status } = req.query as Record<string, string | undefined>;
+  const pediuPaginacao = req.query.limite !== undefined || req.query.cursor !== undefined;
+  // Chamadas antigas sem parâmetros preservam o limite/contrato de 500;
+  // a UI usa keyset de 50 e só consulta a página seguinte sob demanda.
+  let limite = 500;
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "50";
+    if (!/^\\d+$/.test(limiteRaw)) return erro(res, 400, "paginacao_invalida");
+    limite = Number(limiteRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 100) {
+      return erro(res, 400, "paginacao_invalida");
+    }
+  }
+  if (status && status !== "ativo" && status !== "extinto") return erro(res, 400, "status_invalido");
+
+  let cursor: { nome: string; id: string } | null = null;
+  if (pediuPaginacao && req.query.cursor !== undefined) {
+    const raw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    if (!raw || raw.length > 600) return erro(res, 400, "cursor_invalido");
+    try {
+      const decoded = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+      if (!decoded || typeof decoded.nome !== "string" || !decoded.nome
+        || decoded.nome.length > 200 || typeof decoded.id !== "string"
+        || !decoded.id || decoded.id.length > 128) throw new Error("cursor");
+      cursor = { nome: decoded.nome, id: decoded.id };
+    } catch {
+      return erro(res, 400, "cursor_invalido");
+    }
+  }
+
   const qEsc = typeof q === "string" && q.trim()
     ? `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
     : null;
-  const rows = db.select().from(publicOrgans)
-    .where(and(
-      eq(publicOrgans.campaignId, cid),
-      territoryId ? eq(publicOrgans.territoryId, territoryId) : undefined,
-      tipo ? eq(publicOrgans.tipo, tipo) : undefined,
-      qEsc ? or(
-        sql`${publicOrgans.nome} LIKE ${qEsc} ESCAPE '\\'`,
-        sql`${publicOrgans.sigla} LIKE ${qEsc} ESCAPE '\\'`,
-      ) : undefined,
-    ))
-    .orderBy(publicOrgans.nome)
-    .limit(limite)
+  const filtros = [
+    eq(publicOrgans.campaignId, cid),
+    territoryId ? eq(publicOrgans.territoryId, territoryId) : undefined,
+    tipo ? eq(publicOrgans.tipo, tipo) : undefined,
+    status ? eq(publicOrgans.status, status) : undefined,
+    qEsc ? or(
+      sql`${publicOrgans.nome} LIKE ${qEsc} ESCAPE '\\'`,
+      sql`${publicOrgans.sigla} LIKE ${qEsc} ESCAPE '\\'`,
+    ) : undefined,
+    cursor ? or(
+      gt(publicOrgans.nome, cursor.nome),
+      and(eq(publicOrgans.nome, cursor.nome), gt(publicOrgans.id, cursor.id)),
+    ) : undefined,
+  ];
+  const linhas = db.select().from(publicOrgans)
+    .where(and(...filtros))
+    .orderBy(asc(publicOrgans.nome), asc(publicOrgans.id))
+    .limit(pediuPaginacao ? limite + 1 : limite)
     .all();
+  const rows = pediuPaginacao ? linhas.slice(0, limite) : linhas;
+  const ultimo = rows[rows.length - 1];
+  const nextCursor = pediuPaginacao && linhas.length > limite && ultimo
+    ? Buffer.from(JSON.stringify({ nome: ultimo.nome, id: ultimo.id }), "utf8").toString("base64url")
+    : null;
   const mestre = isMestre(req);
-  res.json({ orgaos: rows.map((o) => (mestre ? o : orgaoPublico(o))) });
+  res.json({
+    orgaos: rows.map((o) => (mestre ? o : orgaoPublico(o))),
+    ...(pediuPaginacao ? { nextCursor } : {}),
+  });
 });
 
 // GET /orgaos/:id/membros — páginas seguintes do quadro de ocupantes
