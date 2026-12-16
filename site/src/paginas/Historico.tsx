@@ -111,10 +111,13 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
         if (!base) return estado;
         const participantesMap = new Map(base.participantes.map((p) => [p.id, p]));
         for (const participante of resposta.participantes) participantesMap.set(participante.id, participante);
+        const paginacaoAtualizada = base.paginacao && resposta.paginacao
+          ? { ...base.paginacao, [colecao]: resposta.paginacao[colecao] }
+          : resposta.paginacao ?? base.paginacao;
         const comum = {
           ...base,
           participantes: [...participantesMap.values()],
-          paginacao: resposta.paginacao ?? base.paginacao,
+          paginacao: paginacaoAtualizada,
         };
         switch (colecao) {
           case "eventos":
