@@ -301,8 +301,8 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
         inArray(internetPublicacoes.fonteRef, fontesRefs),
       )).all()
     : [];
-  const respostaPorFonteRef = new Map(
-    respostasExistentes.map((resposta) => [resposta.fonteRef, resposta.id]),
+  const respostaPorFonteRef = new Map<string, string>(
+    respostasExistentes.map((resposta) => [resposta.fonteRef!, resposta.id] as const),
   );
 
   // Guarda o replay mais recente como fallback, mas continua procurando
