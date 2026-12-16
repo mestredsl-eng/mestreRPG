@@ -359,6 +359,8 @@ jobs:
           done
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
+      - name: F9g — API de corridas, visibilidade e paginação (#411)
+        run: node teste-411-f9g-corridas.mjs
       - name: Round-trip e anti-injeção da ficha (Issue #292)
         if: github.event_name != 'workflow_dispatch' || hashFiles('teste-ficha-roundtrip-292.mjs') != ''
         shell: bash
