@@ -338,6 +338,8 @@ jobs:
           done
       - name: Anúncios de venda vinculados ao estoque real
         run: node teste-anuncio-produto-estoque.mjs
+      - name: Regressão estática de permissões e carregamento sob demanda do Patrimônio
+        run: node teste-patrimonio-ui-permissoes.mjs
       - name: Suítes 1.1.0 — comércio sem navegador
         shell: bash
         run: |
