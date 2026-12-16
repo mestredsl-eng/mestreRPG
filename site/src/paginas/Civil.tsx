@@ -8,7 +8,7 @@
 //    edita nomeSocial + dados restritos; campos formais são do Mestre;
 //  - falecido/arquivado ⇒ somente leitura;
 //  - histórico lazy (sem socket) via GET /civil/eventos?characterId=.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api, ApiError,
   type CivilEvento, type CivilRegistro, type CivilRegistroInput, type SituacaoCivil,
@@ -130,6 +130,9 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
   const [msg, setMsg] = useState<string | null>(null);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [eventos, setEventos] = useState<CivilEvento[] | null>(null);
+  const [eventosCursor, setEventosCursor] = useState<string | null>(null);
+  const [carregandoMaisEventos, setCarregandoMaisEventos] = useState(false);
+  const eventosGeracaoRef = useRef(0);
   const [eventosErro, setEventosErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -153,15 +156,56 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  useEffect(() => {
+    // Nunca reaproveitar eventos/cursor da ficha anterior ao trocar de alvo.
+    eventosGeracaoRef.current += 1;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
+    setEventosErro(null);
+  }, [campaignId, characterId]);
+
   const carregarEventos = useCallback(async () => {
+    const geracao = ++eventosGeracaoRef.current;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
     setEventosErro(null);
     try {
-      const r = await api.civilEventos(campaignId, { characterId });
+      const r = await api.civilEventos(campaignId, { characterId, limite: 50 });
+      if (geracao !== eventosGeracaoRef.current) return;
       setEventos(r.eventos);
+      setEventosCursor(r.proximoCursor ?? null);
     } catch (e) {
-      setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      }
     }
   }, [campaignId, characterId]);
+
+  const carregarMaisEventos = async () => {
+    const cursor = eventosCursor;
+    if (!cursor || carregandoMaisEventos) return;
+    const geracao = eventosGeracaoRef.current;
+    setCarregandoMaisEventos(true);
+    setEventosErro(null);
+    try {
+      const r = await api.civilEventos(campaignId, { characterId, limite: 50, cursor });
+      if (geracao !== eventosGeracaoRef.current) return;
+      setEventos((atuais) => {
+        const base = atuais ?? [];
+        const ids = new Set(base.map((evento) => evento.id));
+        return [...base, ...r.eventos.filter((evento) => !ids.has(evento.id))];
+      });
+      setEventosCursor(r.proximoCursor ?? null);
+    } catch (e) {
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar mais eventos.");
+      }
+    } finally {
+      if (geracao === eventosGeracaoRef.current) setCarregandoMaisEventos(false);
+    }
+  };
 
   useEffect(() => {
     if (historicoAberto && eventos === null && !eventosErro) void carregarEventos();
@@ -328,10 +372,10 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
             <div>
               {eventosErro && <EstadoErro aoTentarNovamente={() => void carregarEventos()}>{eventosErro}</EstadoErro>}
               {!eventosErro && eventos === null && <EstadoCarregando>Carregando histórico…</EstadoCarregando>}
-              {!eventosErro && eventos !== null && eventos.length === 0 && (
+              {eventos !== null && eventos.length === 0 && (
                 <EstadoVazio icone="vazio-lista">Nenhum evento registrado.</EstadoVazio>
               )}
-              {!eventosErro && eventos !== null && eventos.length > 0 && (
+              {eventos !== null && eventos.length > 0 && (
                 <ul className="lista-eventos">
                   {eventos.map((ev) => (
                     <li key={ev.id}>
@@ -340,6 +384,16 @@ export default function Civil({ characterId, campaignId, souMestre, ehEu, soment
                     </li>
                   ))}
                 </ul>
+              )}
+              {eventos !== null && eventosCursor && (
+                <button
+                  type="button"
+                  className="secundario"
+                  disabled={carregandoMaisEventos}
+                  onClick={() => void carregarMaisEventos()}
+                >
+                  {carregandoMaisEventos ? "Carregando mais eventos…" : "Carregar mais eventos"}
+                </button>
               )}
             </div>
           )}
