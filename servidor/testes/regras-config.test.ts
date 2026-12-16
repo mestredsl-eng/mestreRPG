@@ -66,4 +66,16 @@ test("projeção leve devolve somente os grupos usados pelas telas", () => {
   assert.equal(config.financeiro.jogadorCompraVenda, true);
   assert.equal("pontos" in config, false);
   assert.equal("internet" in config, false);
+  assert.equal(config.arquivos.espectadorVe, true);
+  assert.equal(config.arquivos.jogadoresEnviam, true);
+  assert.deepEqual(config.arquivos.formatosExtras, []);
+});
+
+test("projeção leve preserva configuração de arquivos e formatos adicionais", () => {
+  const config = projetarConfigRegrasLeitura({
+    arquivos: { jogadoresEnviam: false, espectadorVe: false, formatosExtras: ["xyz", "foo"] },
+  });
+  assert.equal(config.arquivos.jogadoresEnviam, false);
+  assert.equal(config.arquivos.espectadorVe, false);
+  assert.deepEqual(config.arquivos.formatosExtras, ["xyz", "foo"]);
 });
