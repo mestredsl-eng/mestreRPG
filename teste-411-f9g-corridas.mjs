@@ -284,6 +284,32 @@ try {
   const listaJ1 = await R("GET", "/corridas", { cookie: j1.cookie });
   const idsJ1 = (listaJ1.json?.corridas ?? []).map((c) => c.id);
   t("j1 vê a própria corrida na lista", idsJ1.includes(rideGet), JSON.stringify(idsJ1).slice(0, 200));
+  t("GET legado de corridas mantém coleção completa sem metadados de paginação",
+    listaJ1.status === 200 && listaJ1.json?.paginacao === undefined && idsJ1.includes(rideGet),
+    JSON.stringify(listaJ1.json?.paginacao));
+
+  const corridasJ1Pagina1 = await R("GET", "/corridas?limite=1&offset=0", { cookie: j1.cookie });
+  const corridasJ1Pagina2 = await R("GET", "/corridas?limite=1&offset=1", { cookie: j1.cookie });
+  const idsJ1Pagina1 = new Set(corridasJ1Pagina1.json?.corridas?.map((c) => c.id) ?? []);
+  const idsJ1Pagina2 = new Set(corridasJ1Pagina2.json?.corridas?.map((c) => c.id) ?? []);
+  t("histórico de corridas pagina no SQLite e informa continuação",
+    corridasJ1Pagina1.status === 200 && corridasJ1Pagina1.json?.corridas?.length === 1
+      && corridasJ1Pagina1.json?.paginacao?.limite === 1
+      && corridasJ1Pagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(corridasJ1Pagina1.json?.paginacao));
+  t("páginas do histórico não repetem corridas",
+    corridasJ1Pagina2.status === 200 && corridasJ1Pagina2.json?.corridas?.length === 1
+      && [...idsJ1Pagina1].every((id) => !idsJ1Pagina2.has(id)),
+    JSON.stringify(corridasJ1Pagina2.json?.paginacao));
+  const corridasMestrePagina = await R("GET", "/corridas?limite=1&offset=0", { cookie: mestre });
+  t("Mestre também recebe histórico completo por páginas",
+    corridasMestrePagina.status === 200 && corridasMestrePagina.json?.corridas?.length === 1
+      && corridasMestrePagina.json?.paginacao?.temMais === true,
+    JSON.stringify(corridasMestrePagina.json?.paginacao));
+  const limiteCorridasInvalido = await R("GET", "/corridas?limite=51", { cookie: mestre });
+  t("histórico rejeita limite acima de 50", limiteCorridasInvalido.status === 400,
+    JSON.stringify(limiteCorridasInvalido.json));
+
   const listaJ2 = await R("GET", "/corridas", { cookie: j2.cookie });
   const idsJ2 = (listaJ2.json?.corridas ?? []).map((c) => c.id);
   t("j2 NÃO vê corrida alheia", !idsJ2.includes(rideGet), JSON.stringify(idsJ2).slice(0, 200));

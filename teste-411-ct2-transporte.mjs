@@ -124,6 +124,9 @@ try {
   // GET público
   r = await R("GET", "/transporte/rotas", { cookie: j1.cookie });
   t("jogador lista rotas → 200", r.status === 200 && r.json?.rotas?.some((x) => x.id === rotaId), `${r.status}`);
+  r = await R("GET", "/transporte/rotas?tipo=onibus", { cookie: j1.cookie });
+  t("filtro de tipo da rota é aplicado no servidor",
+    r.status === 200 && r.json?.rotas?.every((x) => x.tipo === "onibus") && r.json?.rotas?.some((x) => x.id === rotaId));
   r = await R("GET", `/transporte/rotas/${rotaId}`, { cookie: j1.cookie });
   t("GET rota detalhe", r.json?.rota?.tarifaCents === 800);
 
@@ -262,6 +265,22 @@ try {
   const conta2DepoisEntrega = sql1("select balance_cents from financial_accounts where id=?", conta2)?.balance_cents;
   t("contratante debitado 30000", conta1DepoisEntrega === conta1AntesEntrega - 30000, `${conta1AntesEntrega}→${conta1DepoisEntrega}`);
   t("motorista creditado 30000", conta2DepoisEntrega === conta2AntesEntrega + 30000, `${conta2AntesEntrega}→${conta2DepoisEntrega}`);
+
+  // GET /fretes: a mesma carga entregue deve aparecer apenas para
+  // contratante, motorista e Mestre; o terceiro não pode vê-la.
+  const fretesEntreguesContratante = await R("GET", "/transporte/fretes?status=entregue", { cookie: j1.cookie });
+  const fretesEntreguesMotorista = await R("GET", "/transporte/fretes?status=entregue", { cookie: j2.cookie });
+  const fretesEntreguesTerceiro = await R("GET", "/transporte/fretes?status=entregue", { cookie: j3.cookie });
+  const fretesEntreguesMestre = await R("GET", "/transporte/fretes?status=entregue", { cookie: mestre });
+  t("contratante vê frete entregue no histórico",
+    fretesEntreguesContratante.status === 200 && fretesEntreguesContratante.json?.fretes?.some((f) => f.id === fr1));
+  t("motorista vê frete entregue no histórico",
+    fretesEntreguesMotorista.status === 200 && fretesEntreguesMotorista.json?.fretes?.some((f) => f.id === fr1));
+  t("terceiro não vê frete fechado de outros participantes",
+    fretesEntreguesTerceiro.status === 200 && !fretesEntreguesTerceiro.json?.fretes?.some((f) => f.id === fr1));
+  t("Mestre conserva acesso ao histórico integral de fretes",
+    fretesEntreguesMestre.status === 200 && fretesEntreguesMestre.json?.fretes?.some((f) => f.id === fr1));
+
   const pernas = sql("select kind, amount_cents from money_transactions where campaign_id=? and kind='frete' order by created_at", campId);
   const valores = pernas.map((x) => x.amount_cents).sort((a, b) => a - b);
   t("pernas frete registradas", pernas.length === 2 && valores[0] === -30000 && valores[1] === 30000, JSON.stringify(pernas));
