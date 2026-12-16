@@ -23,6 +23,41 @@ function slugDe(nome: string) {
     .slice(0, 100);
 }
 
+type RegraZoneamento = { tipo: string; valor: string | number; descricao?: string };
+
+function usoDoZoneamento(valor: unknown): string {
+  // Compatibilidade de leitura: territórios legados ainda podem ter texto.
+  if (typeof valor === "string") return valor;
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return "";
+  const regras = (valor as { zone_rules?: unknown }).zone_rules;
+  if (!Array.isArray(regras)) return "";
+  const regraUso = regras.find((regra): regra is RegraZoneamento =>
+    !!regra && typeof regra === "object"
+      && (regra as RegraZoneamento).tipo === "uso"
+      && typeof (regra as RegraZoneamento).valor === "string");
+  return regraUso?.valor as string ?? "";
+}
+
+/** Atualiza somente a regra de uso; preserva altura, recuo e max_lotes. */
+function zoneamentoComUso(valor: string, atual: unknown): Record<string, unknown> | undefined {
+  const original = atual && typeof atual === "object" && !Array.isArray(atual)
+    ? atual as Record<string, unknown>
+    : {};
+  const regrasAnteriores = Array.isArray(original.zone_rules)
+    ? original.zone_rules.filter((regra): regra is RegraZoneamento =>
+        !!regra && typeof regra === "object"
+          && typeof (regra as RegraZoneamento).tipo === "string"
+          && (regra as RegraZoneamento).tipo !== "uso"
+          && (typeof (regra as RegraZoneamento).valor === "string"
+            || typeof (regra as RegraZoneamento).valor === "number"))
+    : [];
+  const uso = valor.trim();
+  const regras = uso
+    ? [...regrasAnteriores, { tipo: "uso", valor: uso }]
+    : regrasAnteriores;
+  return regras.length ? { ...original, zone_rules: regras } : undefined;
+}
+
 interface FormTerritorio {
   modo: "criar" | "editar";
   alvo: Territorio | null;
@@ -128,7 +163,7 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
       modo: "editar", alvo: t, parentFixo: null,
       nome: t.nome, slug: t.slug, tipo: t.tipo ?? "",
       parentId: t.parentId ?? "",
-      zoneamento: typeof t.data?.zoneamento === "string" ? t.data.zoneamento : "",
+      zoneamento: usoDoZoneamento(t.data?.zoneamento),
       urbanismo: typeof t.data?.urbanismo === "string" ? t.data.urbanismo : "",
     });
   };
@@ -145,7 +180,9 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
           parentId: form.parentFixo ?? (form.parentId || null),
           tipo: form.tipo || null,
           data: {
-            ...(form.zoneamento ? { zoneamento: form.zoneamento } : {}),
+            ...(zoneamentoComUso(form.zoneamento, undefined)
+              ? { zoneamento: zoneamentoComUso(form.zoneamento, undefined) }
+              : {}),
             ...(form.urbanismo ? { urbanismo: form.urbanismo } : {}),
           },
         };
@@ -154,7 +191,8 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
         const alvo = form.alvo;
         // data substituída inteira no PATCH → mescla SEMPRE
         const dataMesclado: Record<string, unknown> = { ...(alvo.data ?? {}) };
-        if (form.zoneamento) dataMesclado.zoneamento = form.zoneamento;
+        const zoneamentoAtualizado = zoneamentoComUso(form.zoneamento, alvo.data?.zoneamento);
+        if (zoneamentoAtualizado) dataMesclado.zoneamento = zoneamentoAtualizado;
         else delete dataMesclado.zoneamento;
         if (form.urbanismo) dataMesclado.urbanismo = form.urbanismo;
         else delete dataMesclado.urbanismo;
@@ -341,12 +379,12 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
                 {parentOptions.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
               </select>
             </label>
-            <label>Zoneamento
+            <label>Uso do solo (regra de zoneamento)
               <textarea
                 value={form.zoneamento}
                 onChange={(e) => setForm((f) => f ? { ...f, zoneamento: e.target.value } : f)}
                 rows={2}
-                placeholder="Uso do solo, restrições, zonas…"
+                placeholder="Ex.: residencial, comercial, industrial…"
               />
             </label>
             <label>Urbanismo
