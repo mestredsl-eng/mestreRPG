@@ -733,9 +733,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
   const primeiroMapa = lugaresDoDiretorioComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean)
     ?? caminhos.map((caminho) => mapaDisponivel(caminho.mapaFileId)).find(Boolean)
+    ?? [...mapas.keys()][0]
     ?? null;
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
+
+  useEffect(() => {
+    if (editorAberto && mapaEscolhido === undefined && primeiroMapa) setMapaEscolhido(primeiroMapa);
+  }, [editorAberto, mapaEscolhido, primeiroMapa]);
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
   const carregarPaginaLugaresMapa = useCallback(async (cursor?: string, acumular = false) => {
     if (!editorAberto || !souMestre) return;
