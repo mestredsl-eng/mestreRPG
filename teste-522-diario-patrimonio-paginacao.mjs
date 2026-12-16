@@ -22,6 +22,7 @@ const checks = [
   ["abrir ou fechar modal invalida resultados e cursor anteriores", /onClick=\{\(\) => \{\s*invalidarBuscaDestinos\(\);\s*setBuscaDestino\(""\);\s*setAberto\(true\);/.test(patrimonio) && /modal-fundo" onClick=\{\(\) => \{ invalidarBuscaDestinos\(\); setAberto\(false\); \}\}/.test(patrimonio)],
   ["confirmação de transferência não usa destino enquanto a busca carrega", /button disabled=\{!destino \|\| carregandoDestinos\}/.test(patrimonio)],
   ["Transferência mantém o gate ehEu/adicionaItens", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/.test(patrimonio)],
+  ["PIX não descarta destinos quando o personagem atual não está nesta página", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(patrimonio)],
   ["PIX consulta candidatos em páginas pequenas", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(patrimonio)],
   ["PIX preserva cursor após a primeira página", /setCursorContasOutros\(pagina\.nextCursor\)/.test(patrimonio)],
   ["PIX carrega páginas seguintes sob demanda", /const carregarMaisContasOutros = useCallback/.test(patrimonio) && /listarPersonagens\(campaignId, false, \{ limite: 11, cursor \}\)/.test(patrimonio)],
