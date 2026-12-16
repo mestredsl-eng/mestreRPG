@@ -51,7 +51,8 @@ try {
   t("leitura pública seleciona apenas campos de árvore permitidos",
     filhosPublicos.status === 200 && filhosPublicos.json?.territorios?.length === 1
       && filhoPublico?.id === filho
-      && !("createdAt" in filhoPublico) && !("updatedAt" in filhoPublico),
+      && !("createdAt" in filhoPublico) && !("updatedAt" in filhoPublico)
+      && !("data" in filhoPublico),
     JSON.stringify(filhoPublico && Object.keys(filhoPublico)));
 
 
