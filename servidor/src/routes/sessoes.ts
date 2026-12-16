@@ -112,16 +112,32 @@ sessoesRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (r
 
   // Metadados de contagem são calculados no SQLite; a tela não precisa
   // baixar todas as sessões só para exibir o total do histórico.
-  let paginacao: { limite: number; offset: number; temMais: boolean; total: number; encerradas: number } | undefined;
+  type ResumoUltimaSessao = Pick<typeof sessions.$inferSelect, "id" | "number" | "name" | "startedAt">;
+  let paginacao: {
+    limite: number; offset: number; temMais: boolean; total: number; encerradas: number;
+    ultimaEncerrada: ResumoUltimaSessao | null;
+  } | undefined;
   if (pagina) {
     const [totalGeral] = await db.select({ total: count() }).from(sessions).where(filtro);
     const [totalEncerradas] = await db.select({ total: count() }).from(sessions)
       .where(and(filtro, eq(sessions.status, "encerrada")));
+    // A primeira página pode conter apenas sessões ativas. Preserve a
+    // referência à sessão encerrada mais recente sem carregar o histórico todo.
+    const [ultimaEncerrada] = await db.select({
+      id: sessions.id,
+      number: sessions.number,
+      name: sessions.name,
+      startedAt: sessions.startedAt,
+    }).from(sessions)
+      .where(and(filtro, eq(sessions.status, "encerrada")))
+      .orderBy(desc(sessions.number))
+      .limit(1);
     paginacao = {
       ...pagina,
       temMais,
       total: Number(totalGeral?.total ?? 0),
       encerradas: Number(totalEncerradas?.total ?? 0),
+      ultimaEncerrada: ultimaEncerrada ?? null,
     };
   }
 
