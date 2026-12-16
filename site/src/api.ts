@@ -1247,6 +1247,7 @@ export interface ConfigRegrasLeitura {
     jogadorCriaContas: boolean;
   };
   financeiro: { jogadorCompraVenda: boolean; jogadorPix: boolean };
+  arquivos: { jogadoresEnviam: boolean; espectadorVe: boolean; formatosExtras: string[] };
 }
 
 // ---------- Pontos de Sangue (Issue #186, C1) ----------
