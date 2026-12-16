@@ -78,6 +78,11 @@ try {
   }
 
   const R = (cookie, query = "") => req(BASE, "GET", `/campaigns/${c.campId}/arquivos${query}`, { cookie });
+  const limiteFracionado = await R(c.cookieMestre, "?limite=1.5");
+  t("limite fracionário é rejeitado como 400 sem erro interno",
+    limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
+    JSON.stringify(limiteFracionado.json));
+
   const primeira = await R(c.cookieMestre, "?categoria=paginacao&limite=20&pasta=raiz");
   t("primeira página limita arquivos sem varrer a biblioteca inteira", primeira.status === 200 && primeira.json?.arquivos?.length === 20,
     JSON.stringify(primeira.json?.arquivos?.length));
