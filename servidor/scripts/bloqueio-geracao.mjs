@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-const NOME_BLOQUEIO = ".generate-lock";
 const VERSAO_BLOQUEIO = 1;
 
 function processoAtivo(pid) {
@@ -38,11 +37,10 @@ function lerProprietario(arquivo) {
  * Serializa TODA a operação db:generate, inclusive recuperação do manifesto.
  * O diretório é criado atomicamente; execuções concorrentes falham fechadas.
  * Bloqueios órfãos não são removidos automaticamente: após confirmar que o
- * PID terminou, o operador remove meta/.generate-lock e a recuperação do
+ * PID terminou, o operador remove .drizzle-generate.lock e a recuperação do
  * manifesto pendente pode prosseguir sem risco de interromper outro processo.
  */
-export function adquirirBloqueioGeracao(migrationsDir) {
-  const diretorio = path.join(migrationsDir, "meta", NOME_BLOQUEIO);
+export function adquirirBloqueioGeracao(diretorio) {
   const arquivoDono = path.join(diretorio, "owner.json");
   fs.mkdirSync(path.dirname(diretorio), { recursive: true });
 
