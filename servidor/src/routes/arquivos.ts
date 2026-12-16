@@ -196,7 +196,15 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     res.status(403).json({ erro: "Espectador sem acesso à biblioteca" }); return;
   }
 
-  const limite = Math.min(Math.max(Number(req.query.limite) || 50, 1), 200);
+  const limiteRaw = req.query.limite;
+  let limite = 50;
+  if (limiteRaw !== undefined && limiteRaw !== "") {
+    const valorLimite = typeof limiteRaw === "string" ? Number(limiteRaw) : Number.NaN;
+    if (!Number.isSafeInteger(valorLimite)) {
+      res.status(400).json({ erro: "limite_invalido" }); return;
+    }
+    limite = Math.min(Math.max(valorLimite, 1), 200);
+  }
   const busca = typeof req.query.q === "string" ? req.query.q.trim() : "";
   const pasta = typeof req.query.pasta === "string" ? req.query.pasta : "";
   const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
