@@ -235,7 +235,6 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const s = await sessaoDaCampanha(req.params.sessionId, req.params.campaignId);
   if (!s) { res.status(404).json({ erro: "Sessão não encontrada" }); return; }
   const ehMestre = req.membership!.role === "mestre";
-  const meusIds = new Set([req.usuario!.id, req.membership!.id]);
 
   // Aplique campanha, sessão e visibilidade no SQLite. A versão anterior
   // baixava todos os registros da sessão e depois descartava os privados
