@@ -562,7 +562,7 @@ export const api = {
     });
     if (opcoes.direcao) params.set("direcao", opcoes.direcao);
     return requisicao<{
-      pedidos: PedidoComercio[];
+      pedidos: PedidoComercioResumo[];
       paginacao: { limite: number; offset: number; temMais: boolean };
     }>(`/characters/${charId}/comercio/pedidos?${params.toString()}`);
   },
@@ -1611,6 +1611,17 @@ export interface PedidoComercioItem {
   name: string;
   qty: number;
   unitCents: number;
+}
+
+export interface PedidoComercioResumo {
+  id: string;
+  shopId: string;
+  totalCents: number;
+  currency: string;
+  status: string;
+  direction: string;
+  direcao: string;
+  createdAt: string;
 }
 
 export interface PedidoComercio {
