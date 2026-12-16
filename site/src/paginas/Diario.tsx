@@ -177,6 +177,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
 
   useEffect(() => {
     recursosGeracaoRef.current += 1;
+    preparandoFormularioRef.current = false;
+    setPreparandoFormulario(false);
     // Dados auxiliares pertencem à campanha atual e só são buscados quando
     // o formulário ou o seletor de anexos realmente precisa deles.
     personagensCarregadosRef.current = papel === "espectador";
@@ -198,10 +200,12 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
 
   const abrirEdicao = async (n: Anotacao | null) => {
     if (preparandoFormularioRef.current) return;
+    const g = recursosGeracaoRef.current;
     preparandoFormularioRef.current = true;
     setPreparandoFormulario(true);
     try {
       if (papel === "jogador") await carregarRegrasNotas();
+      if (g !== recursosGeracaoRef.current) return;
       if (aba === "diario") void carregarPersonagens();
       const visibilidade = n
         ? (papel === "jogador" && !jogadorCompartilhaRef.current ? "privada" : n.visibility)
@@ -213,10 +217,12 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
       if (visibilidade === "selecionada") void carregarMembros();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível preparar o formulário.");
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível preparar o formulário.");
     } finally {
-      preparandoFormularioRef.current = false;
-      setPreparandoFormulario(false);
+      if (g === recursosGeracaoRef.current) {
+        preparandoFormularioRef.current = false;
+        setPreparandoFormulario(false);
+      }
     }
   };
 
