@@ -197,6 +197,7 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   }
 
   const limiteRaw = req.query.limite;
+  const pediuPaginacao = limiteRaw !== undefined || req.query.cursor !== undefined;
   let limite = 50;
   if (limiteRaw !== undefined && limiteRaw !== "") {
     const valorLimite = typeof limiteRaw === "string" ? Number(limiteRaw) : Number.NaN;
@@ -269,13 +270,15 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     )!);
   }
 
-  const rows = await db.select().from(files)
+  const consulta = db.select().from(files)
     .where(and(...conds))
-    .orderBy(desc(files.createdAt), desc(files.id))
-    .limit(limite + 1);
-  const pagina = rows.slice(0, limite);
+    .orderBy(desc(files.createdAt), desc(files.id));
+  // Sem limite/cursor explícito, preserva a resposta histórica completa.
+  // As telas otimizadas sempre pedem limite e percorrem as páginas por cursor.
+  const rows = pediuPaginacao ? await consulta.limit(limite + 1) : await consulta;
+  const pagina = pediuPaginacao ? rows.slice(0, limite) : rows;
   const ultimo = pagina[pagina.length - 1];
-  const nextCursor = rows.length > limite && ultimo
+  const nextCursor = pediuPaginacao && rows.length > limite && ultimo
     ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
     : null;
   const mapa = await mapaUsuarios([...new Set(pagina.map((f) => f.uploadedBy))]);
