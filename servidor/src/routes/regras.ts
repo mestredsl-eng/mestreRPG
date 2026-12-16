@@ -473,8 +473,8 @@ regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), asy
   const configBruta = ruleset?.config && typeof ruleset.config === "object" && !Array.isArray(ruleset.config)
     ? ruleset.config as Record<string, unknown>
     : {};
-  const notas = configRegrasSchema.shape.notas.parse(configBruta.notas);
-  res.json({ notas: { jogadorCompartilha: notas.jogadorCompartilha } });
+  const config = configRegrasSchema.parse({ ...configBruta, pontos: configBruta.pontos ?? {} });
+  res.json({ config });
 });
 
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
