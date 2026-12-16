@@ -946,15 +946,17 @@ empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
   const vaga = await vagaDaEmpresa(req.params.vid, ac.empresa.id);
   if (!vaga) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
-  const pagina = lerPaginacao(req, res);
-  if (!pagina) return;
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
   const filtro = and(
     eq(jobApplications.openingId, vaga.id),
     eq(jobApplications.companyId, ac.empresa.id),
   );
-  const [contagem] = await db.select({ total: sql<number>`count(*)` })
-    .from(jobApplications).where(filtro);
-  const lista = await db.select({
+  const contagem = pagina
+    ? await db.select({ total: sql<number>`count(*)` }).from(jobApplications).where(filtro)
+    : undefined;
+  let consulta = db.select({
     id: jobApplications.id, status: jobApplications.status,
     motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
     decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
@@ -963,9 +965,12 @@ empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
   }).from(jobApplications)
     .innerJoin(characters, eq(characters.id, jobApplications.characterId))
     .where(filtro)
-    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id))
-    .limit(pagina.limite).offset(pagina.offset);
-  const total = contagem?.total ?? 0;
+    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id));
+  const lista = pagina
+    ? await consulta.limit(pagina.limite).offset(pagina.offset)
+    : await consulta;
+  if (!pagina) { res.json({ candidaturas: lista }); return; }
+  const total = contagem?.[0]?.total ?? 0;
   res.json({
     candidaturas: lista,
     paginacao: {
@@ -978,12 +983,14 @@ empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
 /** GET /:id/candidaturas — candidaturas da empresa, paginadas. */
 empresasRouter.get("/:id/candidaturas", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
-  const pagina = lerPaginacao(req, res);
-  if (!pagina) return;
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
   const filtro = eq(jobApplications.companyId, ac.empresa.id);
-  const [contagem] = await db.select({ total: sql<number>`count(*)` })
-    .from(jobApplications).where(filtro);
-  const lista = await db.select({
+  const contagem = pagina
+    ? await db.select({ total: sql<number>`count(*)` }).from(jobApplications).where(filtro)
+    : undefined;
+  let consulta = db.select({
     id: jobApplications.id, status: jobApplications.status,
     motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
     decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
@@ -994,9 +1001,12 @@ empresasRouter.get("/:id/candidaturas", async (req, res) => {
     .innerJoin(characters, eq(characters.id, jobApplications.characterId))
     .innerJoin(jobOpenings, eq(jobOpenings.id, jobApplications.openingId))
     .where(filtro)
-    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id))
-    .limit(pagina.limite).offset(pagina.offset);
-  const total = contagem?.total ?? 0;
+    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id));
+  const lista = pagina
+    ? await consulta.limit(pagina.limite).offset(pagina.offset)
+    : await consulta;
+  if (!pagina) { res.json({ candidaturas: lista }); return; }
+  const total = contagem?.[0]?.total ?? 0;
   res.json({
     candidaturas: lista,
     paginacao: {
