@@ -71,7 +71,8 @@ try {
       banco.prepare(`insert into characters
         (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at)
         values (?,?,?,?,?,?,?,?,?,?,?)`).run(
-        id, c.campId, c.membMestre, null, nome, JSON.stringify({}), JSON.stringify({}),
+        id, c.campId, c.membMestre, null, nome,
+        JSON.stringify({ __npcVisivel: { visivel: true } }), JSON.stringify({}),
         "aprovada", 1, agora, agora,
       );
       ids.push(id);
@@ -141,6 +142,22 @@ try {
   t("busca server-side também encontra o titular pelo username",
     buscaTitular.status === 200 && buscaTitular.json?.personagens?.some((p) => p.id === idJogador),
     JSON.stringify(buscaTitular.json?.personagens?.map((p) => p.name)));
+
+  const buscaNpcPublico = await req(
+    BASE, "GET", `/campaigns/${c.campId}/characters?limite=100&q=NPC%20Beta`,
+    { cookie: c.jogadores.leitor.cookie },
+  );
+  t("jogador encontra NPC público pelo nome", buscaNpcPublico.status === 200
+    && buscaNpcPublico.json?.personagens?.length === 1
+    && buscaNpcPublico.json.personagens[0].id === ids[1]);
+
+  const buscaContaMestreEmNpc = await req(
+    BASE, "GET", `/campaigns/${c.campId}/characters?limite=100&q=mestre_teste`,
+    { cookie: c.jogadores.leitor.cookie },
+  );
+  t("busca de jogador não revela NPCs pela identidade mascarada do Mestre",
+    buscaContaMestreEmNpc.status === 200 && buscaContaMestreEmNpc.json?.personagens?.length === 0,
+    JSON.stringify(buscaContaMestreEmNpc.json?.personagens?.map((p) => p.name)));
 
   const filtroJogador = await listar("?limite=100&tipo=jogador");
   t("filtro por jogador não mistura NPCs",

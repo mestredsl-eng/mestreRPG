@@ -635,14 +635,23 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
     ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, valorLimite || PERSONAGENS_LIMITE_PADRAO))
     : null;
 
+  // A busca por titular só pode participar quando o requisitante já tem
+  // direito de ver essa identidade. NPC público de outro membro mascara
+  // username/displayName; buscar por esses campos revelaria indiretamente
+  // quais NPCs pertencem à conta do Mestre.
+  const termoNome = sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`;
+  const termoTitular = or(
+    sql`${users.username} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+    sql`${users.displayName} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+  )!;
+  const buscaSql = ehMestre
+    ? or(termoNome, termoTitular)
+    : or(termoNome, and(eq(characters.membershipId, req.membership!.id), termoTitular));
+
   const conds = [
     eq(characters.campaignId, campaignId),
     filtroStatus,
-    q ? or(
-      sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
-      sql`${users.username} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
-      sql`${users.displayName} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
-    ) : undefined,
+    q ? buscaSql : undefined,
     tipo === "npc" ? eq(characters.isNpc, true) : undefined,
     tipo === "jogador" ? eq(characters.isNpc, false) : undefined,
     status ? eq(characters.status, status) : undefined,
