@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
+import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
+import { copiarArtefatoNovo } from "../scripts/copiar-artefato-novo.mjs";
+import { adquirirBloqueioGeracao } from "../scripts/bloqueio-geracao.mjs";
+import {
+  marcarPublicacaoPendente,
+  recuperarPublicacaoPendente,
+} from "../scripts/recuperar-publicacao-migrations.mjs";
+
+test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  let liberar;
+  try {
+    liberar = adquirirBloqueioGeracao(lock);
+    const dono = JSON.parse(fs.readFileSync(path.join(lock, "owner.json"), "utf8"));
+    assert.equal(dono.pid, process.pid);
+    assert.throws(() => adquirirBloqueioGeracao(lock), /já está em execução/);
+    assert.equal(fs.existsSync(path.join(lock, "owner.json")), true);
+
+    liberar();
+    liberar(); // liberação idempotente
+    assert.equal(fs.existsSync(lock), false);
+
+    const liberarNovamente = adquirirBloqueioGeracao(lock);
+    liberarNovamente();
+  } finally {
+    liberar?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("bloqueio órfão falha fechado sem remover o manifesto do proprietário anterior", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-stale-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  const ownerPath = path.join(lock, "owner.json");
+  const owner = { version: 1, pid: 2_000_000_000, token: "token-anterior" };
+  try {
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(ownerPath, JSON.stringify(owner));
+    assert.throws(() => adquirirBloqueioGeracao(lock, { processoAtivo: () => false }), /Bloqueio órfão de db:generate/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(ownerPath, "utf8")), owner,
+      "não remover um lock antigo automaticamente evita corrida com PID/processo ainda ativo");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migrations-"));
+  fs.mkdirSync(path.join(root, "meta"), { recursive: true });
+  const entries = [];
+  const snapshots = [];
+  function add(idx, tag, id, prevId, version = "7") {
+    entries.push({ idx, version, when: 1000 + idx, tag, breakpoints: true });
+    snapshots.push({ idx, value: { version, dialect: "sqlite", id, prevId, tables: {} } });
+    fs.writeFileSync(path.join(root, `${tag}.sql`), `-- migration ${tag}\nSELECT 1;\n`);
+    fs.writeFileSync(
+      path.join(root, "meta", `${String(idx).padStart(4, "0")}_snapshot.json`),
+      JSON.stringify(snapshots.at(-1).value, null, 2),
+    );
+  }
+  function saveJournal() {
+    fs.writeFileSync(
+      path.join(root, "meta", "_journal.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", entries }, null, 2),
+    );
+  }
+  add(0, "0000_initial", "id-0", "00000000-0000-0000-0000-000000000000", "6");
+  add(54, "0054_gap-historico", "id-54", "id-0", "7");
+  saveJournal();
+  return { root, entries, saveJournal, close: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test("aceita cadeia linear com snapshots v6/v7 e lacunas históricas de idx", () => {
+  const f = fixture();
+  try {
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, true, r.erros.join("\n"));
+    assert.equal(r.total, 2);
+    assert.equal(r.ultimoIdx, 54);
+    assert.equal(r.snapshotsV6, 1);
+    assert.equal(r.snapshotsV7, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita idx e tag duplicados no journal", () => {
+  const f = fixture();
+  try {
+    f.entries.push({ ...f.entries[1] });
+    f.saveJournal();
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("idx duplicado")));
+    assert.ok(r.erros.some((x) => x.includes("tag duplicada")));
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita SQL órfão que colidiria com o próximo idx do journal", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "0055_nao_registrada.sql"), "SELECT 2;");
+    fs.writeFileSync(
+      path.join(f.root, "meta", "0055_snapshot.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {} }),
+    );
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("SQL órfão/não registrado")));
+    assert.ok(r.erros.some((x) => x.includes("Snapshot órfão/não registrado")));
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita snapshot ausente e cadeia prevId quebrada", () => {
+  const f = fixture();
+  try {
+    fs.rmSync(path.join(f.root, "meta", "0054_snapshot.json"));
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Snapshot ausente")));
+  } finally {
+    f.close();
+  }
+
+  const g = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(g.root, "meta", "0054_snapshot.json"),
+      JSON.stringify({ version: "7", dialect: "sqlite", id: "id-54", prevId: "wrong-parent", tables: {} }),
+    );
+    const r = validarPastaMigracoes(g.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Cadeia prevId quebrada")));
+  } finally {
+    g.close();
+  }
+});
+
+test("rejeita divergência entre versão declarada no journal e no snapshot", () => {
+  const f = fixture();
+  try {
+    const snapshotPath = path.join(f.root, "meta", "0054_snapshot.json");
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+    snapshot.version = "6";
+    fs.writeFileSync(snapshotPath, JSON.stringify(snapshot, null, 2));
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Versão do journal diverge do snapshot")));
+  } finally {
+    f.close();
+  }
+});
+
+test("rejeita JSON malformado e formato de snapshot desconhecido", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "meta", "_journal.json"), "{");
+    assert.equal(validarPastaMigracoes(f.root).ok, false);
+  } finally {
+    f.close();
+  }
+
+  const g = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(g.root, "meta", "0054_snapshot.json"),
+      JSON.stringify({ version: "9", dialect: "sqlite", id: "id-54", prevId: "id-0", tables: {} }),
+    );
+    const r = validarPastaMigracoes(g.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes("Versão de snapshot não suportada")));
+  } finally {
+    g.close();
+  }
+});
+
+
+test("publica o journal completo por substituição atômica", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-journal-atomic-"));
+  const destino = path.join(root, "_journal.json");
+  const anterior = Buffer.from('{"version":"7","entries":[{"idx":1}]}\\n');
+  const novo = Buffer.from('{"version":"7","entries":[{"idx":1},{"idx":2}]}\\n');
+  try {
+    fs.writeFileSync(destino, anterior);
+    substituirArquivoAtomico(destino, novo);
+    assert.deepEqual(fs.readFileSync(destino), novo);
+    assert.deepEqual(fs.readdirSync(root), ["_journal.json"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("falha antes do rename preserva o journal anterior e remove o temporário", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-journal-atomic-fail-"));
+  const destino = path.join(root, "_journal.json");
+  const anterior = Buffer.from('{"version":"7","entries":[{"idx":1}]}\\n');
+  try {
+    fs.writeFileSync(destino, anterior);
+    assert.throws(() => substituirArquivoAtomico(destino, { nao: "bytes" }));
+    assert.deepEqual(fs.readFileSync(destino), anterior);
+    assert.deepEqual(fs.readdirSync(root), ["_journal.json"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+
+test("rollback conhece e remove destino criado parcialmente durante cópia", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-partial-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "migrations", "0055_tentativa.sql");
+  const registrados = [];
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados, (fd, conteudo) => {
+      assert.equal(typeof fd, "number");
+      assert.equal(conteudo.toString("utf8"), "SELECT 1;\\n");
+      fs.writeSync(fd, "conteúdo parcial");
+      throw new Error("falha simulada durante a cópia");
+    }), /falha simulada durante a cópia/);
+
+    assert.deepEqual(registrados, [destino]);
+    for (const arquivo of registrados) fs.rmSync(arquivo, { force: true });
+    assert.equal(fs.existsSync(destino), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("criação exclusiva preserva arquivo concorrente surgido após o preflight", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-race-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "concorrente.sql");
+  const registrados = [];
+  const openOriginal = fs.openSync;
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    fs.openSync = function (alvo, flags, ...args) {
+      if (alvo === destino && flags === "wx") {
+        // Simula outro processo criando o destino depois do existsSync
+        // inicial e antes do open exclusivo desta execução.
+        fs.writeFileSync(destino, "arquivo do outro processo");
+      }
+      return openOriginal.call(fs, alvo, flags, ...args);
+    };
+    assert.throws(
+      () => copiarArtefatoNovo(origem, destino, registrados),
+      /Recusando sobrescrever artefato existente/,
+    );
+    assert.deepEqual(registrados, []);
+    assert.equal(fs.readFileSync(destino, "utf8"), "arquivo do outro processo");
+  } finally {
+    fs.openSync = openOriginal;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cópia protegida recusa sobrescrever artefato histórico", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-existing-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "existente.sql");
+  const registrados = [];
+  try {
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    fs.writeFileSync(destino, "histórico íntegro");
+    assert.throws(() => copiarArtefatoNovo(origem, destino, registrados), /Recusando sobrescrever/);
+    assert.deepEqual(registrados, []);
+    assert.equal(fs.readFileSync(destino, "utf8"), "histórico íntegro");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("recupera SQL/snapshot órfãos quando a queda ocorreu antes do commit do journal", () => {
+  const f = fixture();
+  try {
+    const journalAntes = fs.readFileSync(path.join(f.root, "meta", "_journal.json"));
+    const sql = path.join(f.root, "0055_tentativa_interrompida.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-pendente", prevId: "id-54", tables: {},
+    }));
+    marcarPublicacaoPendente(f.root, ["0055_tentativa_interrompida"]);
+
+    const recuperacao = recuperarPublicacaoPendente(f.root);
+    assert.deepEqual(recuperacao, { encontrada: true, recuperada: true, confirmada: false });
+    assert.equal(fs.existsSync(sql), false);
+    assert.equal(fs.existsSync(snapshot), false);
+    assert.deepEqual(fs.readFileSync(path.join(f.root, "meta", "_journal.json")), journalAntes);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), false);
+    assert.equal(validarPastaMigracoes(f.root).ok, true);
+  } finally {
+    f.close();
+  }
+});
+
+test("preserva artefatos quando o journal já confirmou a nova migration", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_confirmada.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {},
+    }));
+    f.entries.push({
+      idx: 55, version: "7", when: 1055, tag: "0055_confirmada", breakpoints: true,
+    });
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0055_confirmada"]);
+
+    const recuperacao = recuperarPublicacaoPendente(f.root);
+    assert.deepEqual(recuperacao, { encontrada: true, recuperada: false, confirmada: true });
+    assert.equal(fs.existsSync(sql), true);
+    assert.equal(fs.existsSync(snapshot), true);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), false);
+  } finally {
+    f.close();
+  }
+});
+
+test("falha fechado diante de manifesto pendente com tag inválida", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(f.root, "meta", ".generate-pending.json"),
+      JSON.stringify({ version: 1, tags: ["../../journal"] }),
+    );
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /tag Drizzle fora do formato permitido/,
+    );
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true);
+  } finally {
+    f.close();
+  }
+});

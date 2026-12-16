@@ -1,4 +1,7 @@
 name: CI
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.ref }}
+  cancel-in-progress: true
 
 on:
   pull_request:
@@ -135,6 +138,12 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
+        run: |
+          npm run test:db-migrations --workspace servidor
+          npm run db:check --workspace servidor
+          npm run db:verify-generate --workspace servidor
+          npm run db:generate --workspace servidor
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
       - name: Testes da validação de Poder por natureza na ficha (#522)
