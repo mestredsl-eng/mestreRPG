@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   api, ApiError,
-  type OrgaoResumo, type Territorio, type TerritorioInput,
+  type Territorio, type TerritorioInput,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -42,7 +42,7 @@ interface Props {
 
 export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   const [territorios, setTerritorios] = useState<Territorio[] | null>(null);
-  const [orgaos, setOrgaos] = useState<OrgaoResumo[]>([]);
+  const [orgaosPorTerritorio, setOrgaosPorTerritorio] = useState<Map<string, number>>(() => new Map());
   const [erro, setErro] = useState<string | null>(null);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<FormTerritorio | null>(null);
@@ -53,9 +53,12 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   const carregar = useCallback(async () => {
     setErro(null);
     try {
-      const [t, o] = await Promise.all([api.territorios(campaignId), api.orgaos(campaignId)]);
+      const [t, resumo] = await Promise.all([
+        api.territorios(campaignId),
+        api.orgaosResumoTerritorios(campaignId),
+      ]);
       setTerritorios(t.territorios);
-      setOrgaos(o.orgaos);
+      setOrgaosPorTerritorio(new Map(resumo.contagens.map((item) => [item.territoryId, item.total])));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao carregar territórios.");
     }
@@ -76,13 +79,6 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   }, [territorios]);
 
   const raizes = filhosDe.get(null) ?? [];
-  const orgaosPorTerritorio = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const o of orgaos) {
-      if (o.territoryId) m.set(o.territoryId, (m.get(o.territoryId) ?? 0) + 1);
-    }
-    return m;
-  }, [orgaos]);
 
   // descendentes de um nó (para excluir do select de parentId)
   const descendentesDe = useCallback((id: string): Set<string> => {
@@ -204,7 +200,7 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   // (que passa a ser raiz). Órgãos da sede perdem territoryId.
   const impactoExclusao = (t: Territorio) => {
     const filhosDiretos = (filhosDe.get(t.id) ?? []).length;
-    const nOrgaos = orgaos.filter((o) => o.territoryId === t.id).length;
+    const nOrgaos = orgaosPorTerritorio.get(t.id) ?? 0;
     return { filhosDiretos, orgaos: nOrgaos };
   };
 
