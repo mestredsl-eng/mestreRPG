@@ -31,7 +31,8 @@ const checks = [
   ["catálogo completo só é carregado no fluxo de compra sob demanda", /const abrirCompra = useCallback\(async \(\) =>/.test(src) && /onClick=\{\(\) => void abrirCompra\(\)\}/.test(src)],
   ["transferência de item pesquisa personagens sob demanda em páginas de 50", /function TransferirButton\(\{ item, campaignId/.test(src) && /limite: 50/.test(src) && /Buscar personagem/.test(src)],
   ["PIX não busca personagens na carga inicial de Dinheiro", /const carregar = useCallback\(async \(\) => \{\s*try \{\s*setFin\(await api\.obterFinanceiro\(characterId\)\);/.test(src)],
-  ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /api\.listarPersonagens\(campaignId, false, \{ limite: 10 \}\)/.test(src) && /Promise\.all\(outros\.map\(async \(p\)/.test(src)],
+  ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src) && /Promise\.all\(outros\.map\(async \(p\)/.test(src)],
+  ["busca de destinatários invalida opções e cursor antigos", /setBusca\(e\.target\.value\);\s*setPersonagens\(\[\]\);\s*setCursor\(null\);\s*setConsultado\(false\)/.test(src)],
 ];
 let falhas = 0;
 for (const [nome, ok] of checks) {
