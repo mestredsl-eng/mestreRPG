@@ -22,7 +22,11 @@ const checks = [
   ["abrir ou fechar modal invalida resultados e cursor anteriores", /onClick=\{\(\) => \{\s*invalidarBuscaDestinos\(\);\s*setBuscaDestino\(""\);\s*setAberto\(true\);/.test(patrimonio) && /modal-fundo" onClick=\{\(\) => \{ invalidarBuscaDestinos\(\); setAberto\(false\); \}\}/.test(patrimonio)],
   ["confirmação de transferência não usa destino enquanto a busca carrega", /button disabled=\{!destino \|\| carregandoDestinos\}/.test(patrimonio)],
   ["Transferência mantém o gate ehEu/adicionaItens", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/.test(patrimonio)],
-  ["PIX limita a consulta aos 11 primeiros candidatos", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(patrimonio)],
+  ["PIX consulta candidatos em páginas pequenas", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(patrimonio)],
+  ["PIX preserva cursor após a primeira página", /setCursorContasOutros\(pagina\.nextCursor\)/.test(patrimonio)],
+  ["PIX carrega páginas seguintes sob demanda", /const carregarMaisContasOutros = useCallback/.test(patrimonio) && /listarPersonagens\(campaignId, false, \{ limite: 11, cursor \}\)/.test(patrimonio)],
+  ["UI permite continuar a lista de destinatários PIX", /Carregar mais destinatários PIX/.test(patrimonio) && /cursorOutros=\{cursorContasOutros\}/.test(patrimonio)],
+  ["PIX descarta respostas antigas ao recarregar ou desmontar", /geracaoContasOutros\.current \+= 1/.test(patrimonio) && /if \(geracao !== geracaoContasOutros\.current\) return;/.test(patrimonio)],
 ];
 
 let falhas = 0;
