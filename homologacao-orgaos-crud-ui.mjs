@@ -118,7 +118,7 @@ try {
       await cartao.locator(".cartao-detalhe-orgao").getByText("PNYC").count() === 1);
 
     // Editar: alterar sigla e manter a sede.
-    await cartao.getByRole("button", { name: "Editar" }).click();
+    await item.locator("..").getByRole("button", { name: "Editar" }).click();
     const formEd = cartao.locator("form.formulario");
     t("Mestre consegue abrir edição", await formEd.count() === 1);
     await formEd.locator("label").filter({ hasText: "Sigla" }).locator("input").fill("NYC-PUB");
