@@ -200,6 +200,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.resolucoesContadas, 1);
     assert.equal(resumo.resolucoesInvalidas, 0);
     assert.equal(jogador?.ataquesRegistrados, 1);
+    assert.equal(jogador?.ataquesBemSucedidos, 0, "esquiva bem-sucedida não é acerto do atacante");
     assert.equal(jogador?.danoAplicado, 0);
     assert.equal(boss?.defesasTentadas, 1);
     assert.equal(boss?.esquivasBemSucedidas, 1);
