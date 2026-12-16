@@ -108,6 +108,14 @@ try {
     cookie: j2.cookie, body: { characterId: charJ2 },
   });
   t("segunda vaga recebe candidatura do mesmo personagem", candidaturaPagina.status === 201, String(candidaturaPagina.status));
+  const filaEmpresaLegada = await RC("GET", `/${empA}/candidaturas`, { cookie: j1.cookie });
+  t("GET legado da empresa preserva todas as candidaturas sem metadados", filaEmpresaLegada.status === 200
+    && filaEmpresaLegada.json?.candidaturas?.length === 2
+    && filaEmpresaLegada.json?.paginacao === undefined);
+  const filaVagaLegada = await RC("GET", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: j1.cookie });
+  t("GET legado da vaga preserva coleção sem metadados", filaVagaLegada.status === 200
+    && filaVagaLegada.json?.candidaturas?.length === 1
+    && filaVagaLegada.json?.paginacao === undefined);
   const candidaturasEmpresa1 = await RC("GET", `/${empA}/candidaturas?limite=1&offset=0`, { cookie: j1.cookie });
   t("fila da empresa entrega primeira página limitada", candidaturasEmpresa1.status === 200
     && candidaturasEmpresa1.json?.candidaturas?.length === 1
