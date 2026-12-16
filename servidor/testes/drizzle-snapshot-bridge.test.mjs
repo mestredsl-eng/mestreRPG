@@ -161,6 +161,25 @@ test("ponte preserva recursos SQLite v6 válidos ausentes do snapshot de referê
   }
 });
 
+test("ponte rejeita alteração de metadados em entrada histórica do journal", () => {
+  const f = fixture();
+  try {
+    const ponte = prepararSnapshotsV7ParaKitLegado(f.root);
+    const journal = JSON.parse(fs.readFileSync(f.journalPath, "utf8"));
+    // Simula mudança silenciosa feita pelo CLI na cópia: não é uma nova
+    // migration, mas altera metadado de uma entrada já publicada.
+    journal.entries[0].when += 1;
+    fs.writeFileSync(f.journalPath, `${JSON.stringify(journal, null, 2)}\\n`);
+
+    assert.throws(
+      () => restaurarSnapshotsV7AposKitLegado(f.root, ponte),
+      /alterou entradas históricas do journal/,
+    );
+  } finally {
+    f.fechar();
+  }
+});
+
 test("ponte injeta mapa vazio de PK composta apenas na cópia v6 e restaura v7 byte a byte", () => {
   const f = fixture();
   try {
