@@ -218,7 +218,9 @@ export function registrarMorteAposDestruicaoCaixaoNaTx(
     if (necessidades) dadosFinais = necessidades.dados;
   }
 
-  const noticia = noticiaMorteTexto(personagem.name, morte.morteNova.causa ?? null);
+  // A causa detalhada fica na epoch privada/auditoria. A notícia é pública
+  // para a campanha e não pode revelar a existência ou destruição do caixão.
+  const noticia = noticiaMorteTexto(personagem.name, null);
   const publicacaoId = crypto.randomUUID();
   const data = new Date(em);
   tx.insert(internetPublicacoes).values({
