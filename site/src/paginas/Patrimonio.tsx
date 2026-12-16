@@ -165,7 +165,6 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [pesoMax, setPesoMax] = useState<number | null>(null);
   const [pesoExcedido, setPesoExcedido] = useState(false);
   const [catalogo, setCatalogo] = useState<{ id: string; name: string; category: string | null; data: Record<string, unknown> }[]>([]);
-  const [catalogoCarregado, setCatalogoCarregado] = useState(false);
   const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
   const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
@@ -233,23 +232,20 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
 
   const abrirCompra = useCallback(async () => {
-    if (catalogoCarregado) {
-      setComprando(true);
-      return;
-    }
     if (carregandoCatalogo) return;
     setCarregandoCatalogo(true);
     try {
+      // O catálogo continua sob demanda, mas é atualizado a cada abertura:
+      // mudanças do Mestre não podem deixar preços/overrides antigos no modal.
       const r = await api.listarCatalogo(campaignId);
       setCatalogo(r.itens);
-      setCatalogoCarregado(true);
       setComprando(true);
     } catch (e) {
       aoErro(e);
     } finally {
       setCarregandoCatalogo(false);
     }
-  }, [campaignId, catalogoCarregado, carregandoCatalogo, aoErro]);
+  }, [campaignId, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
     try { setFin(await api.obterFinanceiro(characterId)); }
