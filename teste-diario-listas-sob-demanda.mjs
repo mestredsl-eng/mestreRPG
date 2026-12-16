@@ -7,6 +7,7 @@ const src = readFileSync("site/src/paginas/Diario.tsx", "utf8");
 const apiSrc = readFileSync("site/src/api.ts", "utf8");
 const regrasSrc = readFileSync("servidor/src/routes/regras.ts", "utf8");
 const notasRouteSrc = readFileSync("servidor/src/routes/anotacoes.ts", "utf8");
+const arquivosRouteSrc = readFileSync("servidor/src/routes/arquivos.ts", "utf8");
 const regrasLibSrc = readFileSync("servidor/src/lib/regras.ts", "utf8");
 const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
 const mesaSrc = readFileSync("site/src/paginas/Mesa.tsx", "utf8");
@@ -35,6 +36,7 @@ const checks = [
   ["carregador completo e projeção leve compartilham a mesma normalização", regrasLibSrc.includes("export function normalizarConfigRegras(") && regrasLibSrc.includes("return projetarConfigRegrasLeitura(rs?.config);") && regrasLibSrc.includes("const config = normalizarConfigRegras(rs.config);")],
   ["projeção HTTP retorna só os grupos consumidos pelas três telas", regrasLibSrc.includes("export function projetarConfigRegrasLeitura(") && regrasLibSrc.includes("return projetarConfigRegrasLeitura(rs?.config);") && !regrasLibSrc.includes("return normalizarConfigRegras(rs?.config);")],
   ["rotas do Diário não carregam catálogo completo para regras de compartilhamento", notasRouteSrc.includes("carregarConfigRegras(cid)") && !notasRouteSrc.includes("carregarRegras(")],
+  ["rotas de Arquivos usam configuração leve e não carregam catálogo completo", arquivosRouteSrc.includes("carregarConfigRegras(cid)") && !arquivosRouteSrc.includes("carregarRegras(")],
   ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
   ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
   ["suite unitária testa defaults, flags explícitas e compatibilidade dos dispositivos", readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("normalizarConfigRegras") && readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("telefone_rugged")],
