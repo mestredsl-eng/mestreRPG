@@ -150,7 +150,7 @@ try {
     await linhasSnapshots.first().waitFor({ timeout: 15000 });
     const resumoCampanha = p.locator("section.cartao").filter({ has: p.locator("h3", { hasText: "Resumo da campanha" }) });
     ok("resumo preserva a última sessão encerrada quando ela está fora da primeira página",
-      await resumoCampanha.getByText(/Sessão teste 5 \\(/).count() === 1);
+      await resumoCampanha.getByText(/Sessão teste 5 \(/).count() === 1);
     ok("Histórico retorna somente 50 sessões e total real no SQLite",
       dadosSessoes1.sessoes?.length === 50 && dadosSessoes1.paginacao?.temMais === true
         && dadosSessoes1.paginacao?.total === 55 && dadosSessoes1.paginacao?.encerradas === 5
