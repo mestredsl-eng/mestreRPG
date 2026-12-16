@@ -29,6 +29,11 @@ on:
 permissions:
   contents: read
 
+# Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
+concurrency:
+  group: preferencias-visual-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   preferencias-visual:
     name: Preferências Visuais — suíte da Issue #132
