@@ -32,6 +32,11 @@ on:
 permissions:
   contents: read
 
+# Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
+concurrency:
+  group: progressao-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   progressao:
     name: Progressão XP — suítes da Issue #124

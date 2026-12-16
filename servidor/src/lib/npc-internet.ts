@@ -4,6 +4,7 @@ import { auditLogs, campaigns, characters, internetPublicacoes, npcMemoria } fro
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 import { registrarMemoriaNpc, type ConfiancaMemoria } from "./npc-memoria.js";
+import { npcExpostoPublicamente } from "./npc-visibility.js";
 import type { Tx } from "./titularidade.js";
 
 const STATUS_NPC_ELEGIVEL = ["aprovada", "reaberta"] as const;
@@ -222,6 +223,13 @@ export type ResultadoInteracaoInternetNpc =
   | { ok: true; publicacaoId: string; respondePublicacaoId: string; replay?: boolean }
   | { ok: false; codigo: string };
 
+/** Só uma publicação inédita consome a janela de 24h; replay não é nova reação. */
+export function deveConsumirCooldownInteracaoInternetNpc(
+  resultado: ResultadoInteracaoInternetNpc,
+): boolean {
+  return resultado.ok && resultado.replay !== true;
+}
+
 /**
  * Resposta social mínima e segura a uma notícia que ESTE NPC já leu.
  * respondePublicacaoId representa contexto/conversa, não fonte factual.
@@ -247,6 +255,11 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
   )).limit(1).all();
   if (!personagem || morteVigente((personagem.data ?? {}) as Record<string, unknown>)) {
     return { ok: false, codigo: "personagem_inapto" };
+  }
+  // Publicar comentário identificado expõe o nome do autor. Um NPC ainda
+  // oculto pode ler notícias e formar memória, mas não deve falar no feed.
+  if (!npcExpostoPublicamente(personagem)) {
+    return { ok: false, codigo: "personagem_nao_publico" };
   }
 
   const gate = gateInternetDoNpcNaTx(tx, personagem);
@@ -279,6 +292,26 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
     .limit(30).all();
 
+  // A fonte já foi validada no JOIN acima, na mesma transação. Busque
+  // as respostas existentes em uma única consulta para evitar duas leituras
+  // adicionais por memória no tick do Mundo Vivo (N+1 por NPC).
+  const fontesRefs = memorias.map(
+    (memoria) => "npc_resposta_publicacao:" + characterId + ":" + memoria.fonteId,
+  );
+  const respostasExistentes = fontesRefs.length
+    ? tx.select({
+        id: internetPublicacoes.id,
+        fonteRef: internetPublicacoes.fonteRef,
+      }).from(internetPublicacoes).where(and(
+        eq(internetPublicacoes.campaignId, campaignId),
+        eq(internetPublicacoes.origem, "npc"),
+        inArray(internetPublicacoes.fonteRef, fontesRefs),
+      )).all()
+    : [];
+  const respostaPorFonteRef = new Map<string, string>(
+    respostasExistentes.map((resposta) => [resposta.fonteRef!, resposta.id] as const),
+  );
+
   // Guarda o replay mais recente como fallback, mas continua procurando
   // uma fonte elegível ainda sem resposta. Um replay não pode monopolizar
   // o NPC e deixar memórias antigas sem interação para sempre.
@@ -288,26 +321,13 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
   } | null = null;
 
   for (const memoria of memorias) {
-    // A fonte já foi validada no JOIN, dentro desta mesma transação.
-    const [fonte] = tx.select({
-      id: internetPublicacoes.id,
-    }).from(internetPublicacoes).where(and(
-      eq(internetPublicacoes.id, memoria.fonteId),
-      eq(internetPublicacoes.campaignId, campaignId),
-    )).limit(1).all();
-    if (!fonte) continue;
-
-    const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonte.id;
-    const [existente] = tx.select({ id: internetPublicacoes.id })
-      .from(internetPublicacoes).where(and(
-        eq(internetPublicacoes.campaignId, campaignId),
-        eq(internetPublicacoes.origem, "npc"),
-        eq(internetPublicacoes.fonteRef, fonteRef),
-      )).limit(1).all();
-    if (existente) {
+    const fonteId = memoria.fonteId;
+    const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonteId;
+    const existenteId = respostaPorFonteRef.get(fonteRef);
+    if (existenteId) {
       respostaExistente ??= {
-        publicacaoId: existente.id,
-        respondePublicacaoId: fonte.id,
+        publicacaoId: existenteId,
+        respondePublicacaoId: fonteId,
       };
       continue;
     }
@@ -320,7 +340,7 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
       "Vou acompanhar o assunto antes de formar uma opinião.",
     ] as const;
     const digest = crypto.createHash("sha256")
-      .update(campaignId + ":" + characterId + ":" + fonte.id)
+      .update(campaignId + ":" + characterId + ":" + fonteId)
       .digest();
     const id = crypto.randomUUID();
     const insercao = tx.insert(internetPublicacoes).values({
@@ -342,7 +362,7 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
       personagemId: characterId,
       orgaoEmissorId: null,
       corrigePublicacaoId: null,
-      respondePublicacaoId: fonte.id,
+      respondePublicacaoId: fonteId,
       publicadoEm: agora,
       expiresAt: null,
       retiradoEm: null,
@@ -351,15 +371,21 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
       updatedAt: agora,
     }).onConflictDoNothing().run();
 
-    const [publicacao] = tx.select({ id: internetPublicacoes.id })
-      .from(internetPublicacoes).where(and(
-        eq(internetPublicacoes.campaignId, campaignId),
-        eq(internetPublicacoes.origem, "npc"),
-        eq(internetPublicacoes.fonteRef, fonteRef),
-      )).limit(1).all();
-    if (!publicacao) return { ok: false, codigo: "conflito_idempotencia" };
-
     const replay = (insercao.changes ?? 0) === 0;
+    // Inserção bem-sucedida já conhece o ID; só consulta no conflito de
+    // idempotência para recuperar a publicação concorrente.
+    let publicacaoId: string = id;
+    if (replay) {
+      const [publicacaoExistente] = tx.select({ id: internetPublicacoes.id })
+        .from(internetPublicacoes).where(and(
+          eq(internetPublicacoes.campaignId, campaignId),
+          eq(internetPublicacoes.origem, "npc"),
+          eq(internetPublicacoes.fonteRef, fonteRef),
+        )).limit(1).all();
+      if (!publicacaoExistente) return { ok: false, codigo: "conflito_idempotencia" };
+      publicacaoId = publicacaoExistente.id;
+    }
+
     if (!replay) {
       tx.insert(auditLogs).values({
         id: crypto.randomUUID(),
@@ -368,20 +394,20 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
         guildId: null,
         action: "internet.interacao_npc",
         detail: {
-          publicacaoId: publicacao.id,
+          publicacaoId,
           personagemId: characterId,
-          respondePublicacaoId: fonte.id,
+          respondePublicacaoId: fonteId,
           natureza: "opiniao",
           fonteTipo: "internet_publicacao",
-          fonteId: fonte.id,
+          fonteId,
         },
         createdAt: agora,
       }).run();
     }
     return {
       ok: true,
-      publicacaoId: publicacao.id,
-      respondePublicacaoId: fonte.id,
+      publicacaoId,
+      respondePublicacaoId: fonteId,
       replay,
     };
   }

@@ -14,10 +14,24 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
   process.env.MESTRE_ARQUIVOS = join(pasta, "arquivos");
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
-    const { lerNoticiasPublicasNpcNaTx, interagirNpcComNoticiaMemorizadaNaTx } = await import("../src/lib/npc-internet.js");
+    const {
+      lerNoticiasPublicasNpcNaTx,
+      interagirNpcComNoticiaMemorizadaNaTx,
+      deveConsumirCooldownInteracaoInternetNpc,
+    } = await import("../src/lib/npc-internet.js");
     const { projetarDataNpcPorNivel } = await import("../src/lib/npc-detalhe.js");
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "nova", respondePublicacaoId: "fonte",
+    }), true, "publicação inédita consome a janela de 24h");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "existente", respondePublicacaoId: "fonte", replay: true,
+    }), false, "replay idempotente não consome a janela");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: false, codigo: "sem_publicacao_elegivel",
+    }), false, "ausência de notícia elegível não consome a janela");
 
     const agora = new Date("2026-01-01T12:00:00Z");
     const campaignId = "campanha";
@@ -49,7 +63,10 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     db.insert(schema.characters).values({
       id: characterId, name: "NPC", campaignId, membershipId: "membro",
       templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
-      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
       createdAt: agora, updatedAt: agora,
     }).run();
     db.insert(schema.ruleSets).values({
@@ -369,6 +386,22 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
         adquiridoEm: new Date(+agora - 1000), createdAt: noticiaValidaAntiga.createdAt,
       },
     ]).run();
+    const tentativaNpcOculto = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.deepEqual(tentativaNpcOculto, { ok: false, codigo: "personagem_nao_publico" });
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.personagemId, "npc-interacao"),
+      eq(schema.internetPublicacoes.origem, "npc"),
+    )).all().length, 0, "NPC oculto não deve criar publicação identificada");
+
+    db.update(schema.characters).set({
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
+    }).where(eq(schema.characters.id, "npc-interacao")).run();
+
     const respostaAposExpiradas = db.transaction((tx) =>
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
     assert.equal(respostaAposExpiradas.ok, true);
@@ -435,8 +468,20 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       },
     ]).run();
 
+    const consultasInteracao: string[] = [];
+    const prepararOriginal = db.$client.prepare.bind(db.$client);
+    db.$client.prepare = ((sql: string) => {
+      consultasInteracao.push(sql);
+      return prepararOriginal(sql);
+    }) as typeof db.$client.prepare;
     const respostaPendente = db.transaction((tx) =>
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    db.$client.prepare = prepararOriginal;
+    const selectsPublicacoes = consultasInteracao.filter((consulta) =>
+      /^\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
+    );
+    assert.ok(selectsPublicacoes.length <= 2,
+      `a interação deve ler a página de memórias e as respostas em lote, não consultar por memória: ${selectsPublicacoes.length}`);
     assert.equal(respostaPendente.ok, true);
     if (respostaPendente.ok) {
       assert.equal(respostaPendente.respondePublicacaoId, noticiaSemResposta.id,

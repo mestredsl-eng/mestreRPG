@@ -25,6 +25,7 @@ import { morteVigente } from "./morte.js";
 import {
   interagirNpcComNoticiaMemorizadaNaTx,
   lerNoticiasPublicasNpcNaTx,
+  deveConsumirCooldownInteracaoInternetNpc,
   NPC_INTERNET_INTERACAO_INTERVALO_MUNDO_MS,
   type CursorNoticiasNpc,
 } from "./npc-internet.js";
@@ -722,7 +723,7 @@ export function materializarSimulacaoNpcNaTx(
           const interacao = interagirNpcComNoticiaMemorizadaNaTx(
             tx, campaignId, p.id, new Date(),
           );
-          if (interacao.ok || interacao.codigo === "sem_publicacao_elegivel") {
+          if (deveConsumirCooldownInteracaoInternetNpc(interacao)) {
             ultimaInteracaoInternetMundoMs = mundoMs;
           }
         }

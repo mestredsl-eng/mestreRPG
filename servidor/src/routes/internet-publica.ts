@@ -28,6 +28,7 @@ import {
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { fontesSegurasDasPublicacoes, orgaosEmissores } from "../lib/internet-fontes.js";
 import { mundoAgoraCampanha, ofertaVencidaEmMundo } from "../lib/estoque-lojas.js";
+import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 
 const db = getDb();
 export const internetPublicaRouter = Router({ mergeParams: true });
@@ -376,6 +377,9 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   const cid = campanhaId(req);
   const leitor = await exigirLeitorPublico(req, res, cid);
   if (!leitor) return;
+  // Resolva o papel real da campanha antes do LIMIT: contas Internet de um
+  // Mestre não podem transformar sua leitura privilegiada em leitura comum.
+  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
 
   const query = queryPublicacoesSchema.safeParse(req.query);
   if (!query.success) { erroHttp(res, 400, "Parâmetros inválidos"); return; }
@@ -395,6 +399,26 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   if (tipo) conds.push(eq(internetPublicacoes.tipo, tipo));
   if (origem) conds.push(eq(internetPublicacoes.origem, origem));
   if (natureza) conds.push(eq(internetPublicacoes.natureza, natureza));
+  if (!ehMestre) {
+    // A exposição precisa ser aplicada ANTES do LIMIT/keyset. Filtrar NPC
+    // oculto só após montar a página pode deixar uma página vazia e até
+    // esconder posts públicos que ficaram logo atrás dos ocultos.
+    conds.push(sql`(
+      ${internetPublicacoes.origem} <> 'npc'
+      OR EXISTS (
+        SELECT 1 FROM characters AS npc
+        WHERE npc.id = ${internetPublicacoes.personagemId}
+          AND npc.campaign_id = ${cid}
+          AND npc.is_npc = 1
+          AND npc.status IN ('aprovada', 'reaberta')
+          AND CASE
+            WHEN json_valid(npc.data) = 1
+              THEN json_type(npc.data, '$.__npcVisivel.visivel')
+            ELSE NULL
+          END = 'true'
+      )
+    )`);
+  }
   if (cursor) {
     conds.push(or(
       lt(internetPublicacoes.publicadoEm, cursor.createdAt),
@@ -431,19 +455,32 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   // #411: nomes dos NPCs autores (lote único — sem N+1).
   const npcIds = [...new Set(publicacoesDisponiveis.filter((p) => p.origem === "npc" && p.personagemId).map((p) => p.personagemId!))];
   const npcs = npcIds.length
-    ? await db.select({ id: characters.id, name: characters.name }).from(characters)
+    ? await db.select({
+        id: characters.id, name: characters.name, isNpc: characters.isNpc,
+        status: characters.status, data: characters.data,
+      }).from(characters)
       .where(and(inArray(characters.id, npcIds), eq(characters.campaignId, cid)))
     : [];
-  const npcNomePorId = new Map(npcs.map((n) => [n.id, n.name]));
+  const npcPublicos = new Set(npcs.filter(npcExpostoPublicamente).map((n) => n.id));
+  // O Mestre pode inspecionar publicações de NPCs ainda ocultos; no feed
+  // comum, omita a publicação inteira, não apenas o nome do autor.
+  const publicacoesProjetaveis = ehMestre
+    ? publicacoesDisponiveis
+    : publicacoesDisponiveis.filter((p) =>
+        p.origem !== "npc" || (!!p.personagemId && npcPublicos.has(p.personagemId)),
+      );
+  const npcNomePorId = new Map(npcs
+    .filter((n) => ehMestre || npcExpostoPublicamente(n))
+    .map((n) => [n.id, n.name]));
   // #411 editorial: selo institucional do comunicado + fontes tipadas
   // como metadado seguro (tipo+rótulo+data — nunca conteúdo do ato).
   const [fontesPorPub, orgaosPorId] = await Promise.all([
-    fontesSegurasDasPublicacoes(cid, publicacoesDisponiveis.map((p) => p.id)),
-    orgaosEmissores(cid, publicacoesDisponiveis.map((p) => p.orgaoEmissorId).filter((x): x is string => !!x)),
+    fontesSegurasDasPublicacoes(cid, publicacoesProjetaveis.map((p) => p.id)),
+    orgaosEmissores(cid, publicacoesProjetaveis.map((p) => p.orgaoEmissorId).filter((x): x is string => !!x)),
   ]);
 
   res.json({
-    publicacoes: publicacoesDisponiveis.map((p) => ({
+    publicacoes: publicacoesProjetaveis.map((p) => ({
       id: p.id, tipo: p.tipo, titulo: produtos.get(p.id)?.nome ?? p.titulo,
       anuncioProduto: produtos.get(p.id) ?? null,
       autor: autorPublico(p, p.autorContaId ? contaPorId.get(p.autorContaId) : undefined,
@@ -522,9 +559,15 @@ internetPublicaRouter.get("/publicacoes/:id", requirePapel("mestre", "jogador"),
     : [undefined];
   // #411: nome do NPC autor (sem conta) — uma consulta pontual.
   const [npcAutor] = pub.origem === "npc" && pub.personagemId
-    ? await db.select({ name: characters.name }).from(characters)
+    ? await db.select({
+        name: characters.name, isNpc: characters.isNpc,
+        status: characters.status, data: characters.data,
+      }).from(characters)
       .where(and(eq(characters.id, pub.personagemId), eq(characters.campaignId, cid))).limit(1)
     : [undefined];
+  if (pub.origem === "npc" && !ehMestre && (!npcAutor || !npcExpostoPublicamente(npcAutor))) {
+    erroHttp(res, 404, "Publicação não encontrada"); return;
+  }
 
   // D11: estado derivado na leitura — nunca persistido nem job.
   const expirado = !!pub.expiresAt && pub.expiresAt.getTime() <= Date.now();
