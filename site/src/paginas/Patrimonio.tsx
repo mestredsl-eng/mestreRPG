@@ -165,6 +165,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
+  const [offsetInventario, setOffsetInventario] = useState(0);
+  const [temMaisInventario, setTemMaisInventario] = useState(false);
+  const [carregandoMaisInventario, setCarregandoMaisInventario] = useState(false);
   const [pesoTotal, setPesoTotal] = useState<number | null>(null);
   const [pesoMax, setPesoMax] = useState<number | null>(null);
   const [pesoExcedido, setPesoExcedido] = useState(false);
@@ -200,16 +203,39 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const carregar = useCallback(async () => {
     try {
       const [inv, cat, pers, reqs] = await Promise.all([
-        api.listarInventario(characterId),
+        api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
         api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
         api.listarPersonagens(campaignId).catch(() => ({ personagens: [] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
-      setItens(inv.itens); setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
+      setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
+      setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
       setCatalogo(cat.itens); setAcervo(cat.acervo ?? []); setPersonagens(pers.personagens);
       setRequisitos(reqs.requisitos);
     } catch (e) { aoErro(e); }
   }, [characterId, campaignId, aoErro]);
+
+  const carregarMaisInventario = useCallback(async () => {
+    if (!temMaisInventario || carregandoMaisInventario) return;
+    setCarregandoMaisInventario(true);
+    try {
+      const pagina = await api.listarInventarioPagina(characterId, {
+        limite: 50,
+        offset: offsetInventario,
+      });
+      setItens((atuais) => {
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...pagina.itens.filter((item) => !ids.has(item.id))];
+      });
+      setOffsetInventario(offsetInventario + pagina.itens.length);
+      setTemMaisInventario(pagina.paginacao.temMais);
+      setPesoTotal(pagina.pesoTotal); setPesoMax(pagina.pesoMaximo); setPesoExcedido(pagina.pesoExcedido);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoMaisInventario(false);
+    }
+  }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
 
   const carregarFin = useCallback(async () => {
     try { setFin(await api.obterFinanceiro(characterId)); }
@@ -452,6 +478,14 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         ))}
         {visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
       </div>
+      {temMaisInventario && (
+        <div className="linha" style={{ marginTop: 12 }}>
+          <span className="meta">Exibindo {itens.length} itens carregados.</span>
+          <button type="button" className="secundario" disabled={carregandoMaisInventario} onClick={() => void carregarMaisInventario()}>
+            {carregandoMaisInventario ? "Carregando…" : "Carregar mais 50 itens"}
+          </button>
+        </div>
+      )}
       {confirmandoItem && (
         <ModalConfirmar
           titulo="Remover item"
