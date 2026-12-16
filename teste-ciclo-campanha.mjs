@@ -176,7 +176,7 @@ try {
       ),
       auditorias: plano(
         "SELECT id FROM audit_logs WHERE campaign_id=? AND created_at>=? AND created_at<=? ORDER BY created_at,id LIMIT 101",
-        campId, new Date(inicioHistorico), new Date(agoraHistorico + 10_000),
+        campId, inicioHistorico, agoraHistorico + 10_000,
       ),
     };
   });
