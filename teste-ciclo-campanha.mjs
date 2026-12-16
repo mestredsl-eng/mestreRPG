@@ -158,6 +158,8 @@ try {
   });
   t("personagens do jogador e do mestre localizados", !!idsHistorico.jogador && !!idsHistorico.mestre,
     JSON.stringify({ jogador: !!idsHistorico.jogador, mestre: !!idsHistorico.mestre }));
+  const agoraHistorico = Date.now();
+  const inicioHistorico = Number(idsHistorico.startedAt ?? agoraHistorico);
   const planosHistorico = comDb(BANCO, (db) => {
     const plano = (sql, ...params) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params)
       .map((linha) => linha.detail).join(" | ");
@@ -189,12 +191,10 @@ try {
   t("plano SQL das auditorias usa índice de campanha/data",
     planosHistorico.auditorias.includes("audit_campaign_idx"), planosHistorico.auditorias);
 
-  const agoraHistorico = Date.now();
   const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
   const privadoDestinado = JSON.stringify([m1.id]);
   const privadoDestinatariosEscalar = JSON.stringify(m1.id);
   const privadoDestinatariosObjeto = JSON.stringify({ destinatario: m1.id });
-  const inicioHistorico = Number(idsHistorico.startedAt ?? agoraHistorico);
   const inserirHistorico = abrirDb(BANCO);
   const semearEventos = inserirHistorico.transaction(() => {
     const mensagem = inserirHistorico.prepare(
