@@ -420,13 +420,14 @@ try {
     !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`),
     JSON.stringify(requisicoesEditor));
   await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
-  await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
-  await page.waitForResponse((resposta) => {
+  const respostaBuscaEndpoints = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
     return resposta.request().method() === "GET"
       && url.pathname === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
-  }, { timeout: 5000 });
+  }, { timeout: 10000 });
+  await page.getByLabel("Buscar lugar para conexão").fill("Casa da Avenida");
+  await respostaBuscaEndpoints;
   await page.getByLabel("Origem").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
   t("Editor pesquisa endpoints por nome sem carregar toda a árvore",
     requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`
