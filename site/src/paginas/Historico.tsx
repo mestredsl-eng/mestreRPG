@@ -128,6 +128,8 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
             return { ...estado, [sid]: { ...comum, rolagens: semDuplicatas(base.rolagens, resposta.rolagens) } };
           case "alteracoes":
             return { ...estado, [sid]: { ...comum, alteracoes: semDuplicatas(base.alteracoes ?? [], resposta.alteracoes ?? []) } };
+          default:
+            return estado;
         }
       });
     } catch (e) {
