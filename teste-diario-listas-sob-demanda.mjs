@@ -12,9 +12,11 @@ const regrasLibSrc = readFileSync("servidor/src/lib/regras.ts", "utf8");
 const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
 const mesaSrc = readFileSync("site/src/paginas/Mesa.tsx", "utf8");
 const ciSrc = readFileSync(".github/workflows/ci.yml", "utf8");
-const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
+const marcadorEfeito = "// Dados auxiliares pertencem à campanha atual";
+const posMarcador = src.indexOf(marcadorEfeito);
+const inicio = posMarcador >= 0 ? src.lastIndexOf("  useEffect(() => {", posMarcador) : -1;
 const fimMarcador = "  }, [campaignId, papel]);";
-const fim = inicio >= 0 ? src.indexOf(fimMarcador, inicio) : -1;
+const fim = posMarcador >= 0 ? src.indexOf(fimMarcador, posMarcador) : -1;
 if (inicio < 0 || fim < 0) {
   console.error("FALHOU: não foi possível localizar o efeito de inicialização do Diário");
   process.exit(1);
