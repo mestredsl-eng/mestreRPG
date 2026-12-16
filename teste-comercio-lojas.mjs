@@ -201,6 +201,12 @@ try {
       && Array.isArray(catalogoLegado.json?.acervo),
     `itens=${catalogoLegado.json?.itens?.length} acervo=${Array.isArray(catalogoLegado.json?.acervo)}`);
 
+  const acervoSeparado = await req(BASE, "GET", `/campaigns/${campId}/inventario/acervo`, { cookie: mestre });
+  t("GET separado do Acervo retorna apenas a coleção de regras de aquisição",
+    acervoSeparado.status === 200 && Array.isArray(acervoSeparado.json?.acervo)
+      && acervoSeparado.json?.itens === undefined,
+    JSON.stringify({ status: acervoSeparado.status, itens: acervoSeparado.json?.itens }));
+
   // Volume controlado: força múltiplas páginas sem depender de dados preexistentes.
   const lojasVolume = [];
   for (let i = 0; i < 21; i++) {
