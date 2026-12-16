@@ -400,6 +400,7 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     displayName: files.displayName,
     fileName: files.fileName,
     mimeType: files.mimeType,
+    status: files.status,
     createdAt: files.createdAt,
   }).from(files).where(and(...filtros))
     .orderBy(desc(files.createdAt), desc(files.id))
