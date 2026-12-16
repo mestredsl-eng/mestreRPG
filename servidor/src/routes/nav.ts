@@ -342,6 +342,9 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
 navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const cid = campanhaId(req);
   const mestre = isMestre(req);
+  const projecaoMapa = req.query.projecao === "mapa";
+  if (req.query.projecao !== undefined && !projecaoMapa) return erro(res, 400, "projecao_invalida");
+  if (projecaoMapa && !mestre) return erro(res, 403, "projecao_mapa_exclusiva_mestre");
   const limite = Math.min(Math.max(parseInt(String(req.query.limite ?? "50"), 10) || 50, 1), 200);
   const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
   const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
@@ -403,9 +406,20 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
     : null;
   res.json({
-    lugares: pagina.map((l) => mestre
-      ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+    lugares: pagina.map((l) => projecaoMapa
+      ? {
+          id: l.id,
+          nome: l.nome,
+          tipo: l.tipo,
+          placeTypeId: l.placeTypeId,
+          mapaFileId: l.mapaFileId,
+          posX: l.posX,
+          posY: l.posY,
+          arquivado: l.arquivado,
+        }
+      : mestre
+        ? lugarMestre(l)
+        : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
     nextCursor,
   });
 });
