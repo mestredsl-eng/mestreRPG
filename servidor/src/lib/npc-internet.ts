@@ -4,6 +4,7 @@ import { auditLogs, campaigns, characters, internetPublicacoes, npcMemoria } fro
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 import { registrarMemoriaNpc, type ConfiancaMemoria } from "./npc-memoria.js";
+import { npcExpostoPublicamente } from "./npc-visibility.js";
 import type { Tx } from "./titularidade.js";
 
 const STATUS_NPC_ELEGIVEL = ["aprovada", "reaberta"] as const;
@@ -247,6 +248,11 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
   )).limit(1).all();
   if (!personagem || morteVigente((personagem.data ?? {}) as Record<string, unknown>)) {
     return { ok: false, codigo: "personagem_inapto" };
+  }
+  // Publicar comentário identificado expõe o nome do autor. Um NPC ainda
+  // oculto pode ler notícias e formar memória, mas não deve falar no feed.
+  if (!npcExpostoPublicamente(personagem)) {
+    return { ok: false, codigo: "personagem_nao_publico" };
   }
 
   const gate = gateInternetDoNpcNaTx(tx, personagem);
