@@ -392,20 +392,25 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
       and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
     )!] : []),
   ];
-  const rows = await db.select().from(files).where(and(...filtros))
+  const rows = await db.select({
+    id: files.id,
+    displayName: files.displayName,
+    fileName: files.fileName,
+    mimeType: files.mimeType,
+    createdAt: files.createdAt,
+  }).from(files).where(and(...filtros))
     .orderBy(desc(files.createdAt), desc(files.id))
     .limit(ids ? 100 : limite + 1)
     .all();
   const pagina = ids ? rows : rows.slice(0, limite);
-  const mapaUsers = await mapaUsuarios([...new Set(pagina.map((arquivo) => arquivo.uploadedBy))]);
   const ultimo = pagina[pagina.length - 1];
   const nextCursor = !ids && rows.length > limite && ultimo
     ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
     : null;
   res.json({
-    arquivos: pagina.map((arquivo) => ({
-      ...arquivoSerializavel(arquivo, mapaUsers),
-      ehMeu: arquivo.uploadedBy === req.usuario!.id,
+    arquivos: pagina.map(({ createdAt: _createdAt, ...arquivo }) => ({
+      ...arquivo,
+      status: "aprovado" as const,
     })),
     nextCursor,
   });
