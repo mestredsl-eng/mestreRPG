@@ -570,6 +570,8 @@ export const api = {
   // Catálogo de itens (Etapa 6)
   listarAcervoItens: (cid: string) =>
     requisicao<{ acervo: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario/acervo`),
+  listarCategoriasCatalogo: (cid: string) =>
+    requisicao<{ categorias: string[] }>(`/campaigns/${cid}/inventario/categorias`),
   listarCatalogo: (cid: string) =>
     requisicao<{ itens: ItemCatalogo[]; categorias: string[]; acervo?: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario`),
   buscarItensCatalogo: (cid: string, opcoes: { busca?: string; limite?: number; offset?: number } = {}) => {
