@@ -7,10 +7,20 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { readFileSync } from "node:fs";
+
+const corridaUiSrc = readFileSync(new URL("./site/src/paginas/Corridas.tsx", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " =");
+
+const atualizarBody = corridaUiSrc.match(/const atualizar = async \\(\\) => \\{([\\s\\S]*?)\\n  \\};/)?.[1] ?? "";
+const executarBody = corridaUiSrc.match(/const executar = async \\(acao: \\(\\) => Promise<unknown>\\) => \\{([\\s\\S]*?)\\n  \\};/)?.[1] ?? "";
+const carregarBody = corridaUiSrc.match(/const carregar = useCallback\\(async \\(\\) => \\{([\\s\\S]*?)\\n  \\}, \\[campaignId, souMestre, offsetCorridas\\]\\);/)?.[1] ?? "";
+t("Mestre não faz GET duplicado da fila ao atualizar corridas", atualizarBody.includes("if (!souMestre) await carregarOfertas();") && (atualizarBody.match(/carregarOfertas\\(\\)/g) ?? []).length === 1);
+t("Mestre não faz GET duplicado da fila após ações", executarBody.includes("if (!souMestre) await carregarOfertas();") && (executarBody.match(/carregarOfertas\\(\\)/g) ?? []).length === 1);
+t("carga geral do Mestre já busca primeira página da fila", /if \\(souMestre\\) \\{[\\s\\S]*?api\\.corridasAbertas\\(campaignId, \\{ limite: 50, offset: 0 \\}\\)/.test(carregarBody));
 
 const DIR = dirTeste("411-f9g-corridas");
 const BANCO = `${DIR}/teste.db`;
