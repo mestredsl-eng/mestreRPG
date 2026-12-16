@@ -970,6 +970,11 @@ export interface ConfigRegrasLeitura {
     jogadorCompraVenda: boolean;
     jogadorPix: boolean;
   };
+  arquivos: {
+    jogadoresEnviam: boolean;
+    espectadorVe: boolean;
+    formatosExtras: string[];
+  };
 }
 
 /** Projeta somente as preferências consumidas por Diário, Patrimônio e Mesa. */
