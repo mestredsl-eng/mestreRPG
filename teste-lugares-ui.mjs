@@ -406,7 +406,7 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     if (caminhoApi === `/campaigns/${campId}/arquivos`
       || caminhoApi === `/campaigns/${campId}/arquivos/mapas`
       || caminhoApi === `/campaigns/${campId}/characters`
@@ -423,7 +423,7 @@ try {
   await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
   const respostaBuscaEndpoints = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     return resposta.request().method() === "GET"
       && caminhoApi === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
@@ -470,7 +470,7 @@ try {
   await page.getByRole("button", { name: "Novo marcador", exact: true }).click();
   const respostaBuscaMarcador = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     return resposta.request().method() === "GET"
       && caminhoApi === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
