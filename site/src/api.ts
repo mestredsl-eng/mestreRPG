@@ -568,6 +568,8 @@ export const api = {
     requisicao<{ pedido: PedidoComercio }>(`/characters/${charId}/comercio/pedidos/${orderId}`),
 
   // Catálogo de itens (Etapa 6)
+  listarAcervoItens: (cid: string) =>
+    requisicao<{ acervo: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario/acervo`),
   listarCatalogo: (cid: string) =>
     requisicao<{ itens: ItemCatalogo[]; categorias: string[]; acervo?: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario`),
   buscarItensCatalogo: (cid: string, opcoes: { busca?: string; limite?: number; offset?: number } = {}) => {
