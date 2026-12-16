@@ -34,6 +34,10 @@ try {
   const filho = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Duchy E2E", slug: "duchy-e2e", parentId: pais, tipo: "estado" } })).json?.territorio?.id;
   const neto = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Cidade E2E", slug: "cidade-e2e", parentId: filho } })).json?.territorio?.id;
   await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Prefeitura E2E", tipo: "prefeitura", territoryId: pais } });
+  const resumoArvore = await req(BASE, "GET", `/campaigns/${CID}/orgaos/resumo-territorios`, { cookie: M });
+  t("agregação territorial informa um órgão na sede", resumoArvore.status === 200
+    && resumoArvore.json?.contagens?.find((x) => x.territoryId === pais)?.total === 1,
+    JSON.stringify(resumoArvore.json?.contagens));
   t("seeds territoriais", !!pais && !!filho && !!neto);
 
   const filhosDiretos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${pais}`, { cookie: M });
