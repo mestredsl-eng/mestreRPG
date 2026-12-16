@@ -245,6 +245,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
   // Busca e filtro de status — somente sobre a lista já autorizada
   // (ativos OU arquivados, nunca misturados: o backend já separa).
   const q = busca.trim().toLowerCase();
+  const temFiltrosAtivos = Boolean(q || filtroStatus || filtroTipo);
   const visiveis = personagens.filter((p) =>
     (!filtroStatus || p.status === filtroStatus) &&
     (!filtroTipo || (filtroTipo === "npc" ? p.isNpc === true : p.isNpc !== true)) &&
@@ -362,10 +363,10 @@ export default function Personagens({ campaignId, campanha }: Props) {
           )}
         </div>
         {visiveis.length === 0 ? (
-          <EstadoVazio icone={personagens.length === 0 ? "vazio-lista" : "vazio-busca"}>
-            {personagens.length === 0
-              ? (verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda.")
-              : "Nenhum personagem corresponde à busca."}
+          <EstadoVazio icone={temFiltrosAtivos ? "vazio-busca" : "vazio-lista"}>
+            {temFiltrosAtivos
+              ? "Nenhum personagem corresponde à busca."
+              : (verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda.")}
           </EstadoVazio>
         ) : (
           <table className="tabela">
