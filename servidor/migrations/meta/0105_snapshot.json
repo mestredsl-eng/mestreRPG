@@ -103,6 +103,15 @@
             "created_at"
           ],
           "isUnique": false
+        },
+        "audit_logs_campaign_created_id_idx": {
+          "name": "audit_logs_campaign_created_id_idx",
+          "columns": [
+            "campaign_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -1991,6 +2000,16 @@
           "columns": [
             "campaign_id",
             "created_at"
+          ],
+          "isUnique": false
+        },
+        "chat_messages_campaign_session_created_idx": {
+          "name": "chat_messages_campaign_session_created_idx",
+          "columns": [
+            "campaign_id",
+            "session_id",
+            "created_at",
+            "id"
           ],
           "isUnique": false
         }
@@ -13772,6 +13791,16 @@
             "request_id"
           ],
           "isUnique": true
+        },
+        "rolls_campaign_session_created_idx": {
+          "name": "rolls_campaign_session_created_idx",
+          "columns": [
+            "campaign_id",
+            "session_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -15984,6 +16013,16 @@
             "request_id"
           ],
           "isUnique": true
+        },
+        "tests_campaign_session_created_idx": {
+          "name": "tests_campaign_session_created_idx",
+          "columns": [
+            "campaign_id",
+            "session_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
