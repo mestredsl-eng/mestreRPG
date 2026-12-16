@@ -394,15 +394,42 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
       and(eq(worldPlaces.createdAt, new Date(cursor.ms)), gt(worldPlaces.id, cursor.id)),
     )!);
   }
+  if (projecaoMapa) {
+    const linhasMapa = await db.select({
+      id: worldPlaces.id,
+      nome: worldPlaces.nome,
+      tipo: worldPlaces.tipo,
+      placeTypeId: worldPlaces.placeTypeId,
+      mapaFileId: worldPlaces.mapaFileId,
+      posX: worldPlaces.posX,
+      posY: worldPlaces.posY,
+      arquivado: worldPlaces.arquivado,
+      createdAt: worldPlaces.createdAt,
+    }).from(worldPlaces)
+      .where(and(...conds))
+      .orderBy(asc(worldPlaces.createdAt), asc(worldPlaces.id))
+      .limit(limite + 1)
+      .all();
+    const paginaMapa = linhasMapa.slice(0, limite);
+    const nextCursorMapa = linhasMapa.length > limite && paginaMapa.length
+      ? Buffer.from(JSON.stringify({
+          ms: paginaMapa[paginaMapa.length - 1].createdAt.getTime(),
+          id: paginaMapa[paginaMapa.length - 1].id,
+        })).toString("base64url")
+      : null;
+    return res.json({
+      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => lugar),
+      nextCursor: nextCursorMapa,
+    });
+  }
+
   const rows = await db.select().from(worldPlaces)
     .where(and(...conds))
     .orderBy(asc(worldPlaces.createdAt), asc(worldPlaces.id))
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  // A projeção leve do canvas é exclusiva do Mestre e não precisa consultar
-  // visibilidade da biblioteca nem materializar dados dos arquivos vinculados.
-  const arquivos = projecaoMapa || mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  const arquivos = mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
