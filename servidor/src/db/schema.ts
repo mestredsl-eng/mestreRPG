@@ -142,7 +142,7 @@ export const memberships = sqliteTable("memberships", {
   updatedAt: updatedAt(),
 }, (t) => [
   uniqueIndex("memberships_campaign_user_idx").on(t.campaignId, t.userId),
-  index("memberships_user_idx").on(t.userId),,
+  index("memberships_user_idx").on(t.userId),
   index("memberships_campaign_status_joined_id_idx").on(t.campaignId, t.status, t.joinedAt, t.id),
 ]);
 
@@ -333,7 +333,10 @@ export const inventoryEntries = sqliteTable("inventory_entries", {
   data: text("data", { mode: "json" }).notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("inventory_entries_char_idx").on(t.characterId)]);
+}, (t) => [
+  index("inventory_entries_char_idx").on(t.characterId),
+  index("inventory_entries_character_name_id_idx").on(t.characterId, t.name, t.id),
+]);
 
 // Equipamentos na ficha (spec §9.2)
 export const equipmentEntries = sqliteTable("equipment_entries", {
@@ -361,7 +364,10 @@ export const itemTemplates = sqliteTable("item_templates", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index("item_templates_camp_idx").on(t.campaignId)]);
+}, (t) => [
+  index("item_templates_camp_idx").on(t.campaignId),
+  index("item_templates_campaign_active_name_id_idx").on(t.campaignId, t.isActive, t.name, t.id),
+]);
 
 // Contas financeiras fictícias do personagem (Etapa 6, spec §7):
 // especie | banco | cartao_debito | cartao_credito | pre_pago | pix | outro
@@ -407,9 +413,7 @@ export const financialAccounts = sqliteTable("financial_accounts", {
   // F6 0071: exatamente um titular entre os 4 — CHECK DB-level
   // (adjudicação 7322603366: só em financial_accounts; pernas de
   // money_transactions podem ter character_id+shop_id históricos).
-  check("fin_accounts_titular_unico", sql`(character_id IS NOT NULL)+(shop_id IS NOT NULL)+(company_id IS NOT NULL)+(territory_id IS NOT NULL) = 1`),,
-  index("inventory_entries_character_name_id_idx").on(t.characterId, t.name, t.id),,
-  index("item_templates_campaign_active_name_id_idx").on(t.campaignId, t.isActive, t.name, t.id),
+  check("fin_accounts_titular_unico", sql`(character_id IS NOT NULL)+(shop_id IS NOT NULL)+(company_id IS NOT NULL)+(territory_id IS NOT NULL) = 1`),
 ]);
 
 // Veículos do personagem (Etapa 6, spec §6)
@@ -1109,7 +1113,7 @@ export const shopOrders = sqliteTable("shop_orders", {
   index("shop_orders_buyer_company_idx").on(t.buyerCompanyId),
   // E1-b: exatamente um comprador (personagem XOR empresa) — compra
   // institucional nunca mistura os dois titulares.
-  check("shop_order_buyer_xor", sql`(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1`),,
+  check("shop_order_buyer_xor", sql`(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1`),
   index("shop_orders_character_created_idx").on(t.campaignId, t.buyerCharacterId, t.createdAt, t.id),
   index("shop_orders_character_direction_created_idx").on(t.campaignId, t.buyerCharacterId, t.direction, t.createdAt, t.id),
 ]);
