@@ -32,7 +32,7 @@ const TERRITORIO_DATA_PUBLICO: ReadonlySet<string> = new Set([]);
  *  (invariante TG: nenhuma rota paralela monta território público).
  *  {id,parentId,nome,slug,tipo}; `data` só aparece com chaves
  *  explicitamente allowlisted (hoje nenhuma → chave ausente). */
-function territorioPublico(t: typeof territories.$inferSelect) {
+function territorioPublico(t: Pick<typeof territories.$inferSelect, "id" | "parentId" | "nome" | "slug" | "tipo" | "data">) {
   const dados = (t.data ?? {}) as Record<string, unknown>;
   const dataPublico: Record<string, unknown> = {};
   for (const k of TERRITORIO_DATA_PUBLICO) {
@@ -48,18 +48,35 @@ function territorioPublico(t: typeof territories.$inferSelect) {
 territoriosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const parentId = typeof req.query.parentId === "string" ? req.query.parentId : undefined;
-  // P2 (auditoria SELECT *): a árvore é renderizada inteira pela UI —
-  // teto defensivo 500 (configuração patológica acima disso) + ordem
-  // determinística por nome para paginação futura estável.
-  const rows = db.select().from(territories)
-    .where(eq(territories.campaignId, cid))
-    .orderBy(asc(territories.nome), asc(territories.id))
-    .limit(500)
-    .all();
-  // parentId filtra filhos diretos; ausente = lista plana completa
-  const filtrado = parentId === undefined ? rows : rows.filter((r) => r.parentId === parentId);
   const mestre = isMestre(req);
-  res.json({ territorios: mestre ? filtrado : filtrado.map(territorioPublico) });
+  // A árvore completa ainda é necessária para a UI hierárquica (e para os
+  // seletores de pai). Mesmo assim, filtro de filhos diretos vai ao SQLite,
+  // antes do teto defensivo; não carregue 500 linhas para depois descartar.
+  // Para não-Mestre, nem SELECT *: projeto apenas os campos usados pela
+  // árvore pública, sem data/configuração interna do território.
+  const filtros = and(
+    eq(territories.campaignId, cid),
+    parentId !== undefined ? eq(territories.parentId, parentId) : undefined,
+  );
+  const rows = mestre
+    ? db.select().from(territories)
+      .where(filtros)
+      .orderBy(asc(territories.nome), asc(territories.id))
+      .limit(500)
+      .all()
+    : db.select({
+        id: territories.id,
+        parentId: territories.parentId,
+        nome: territories.nome,
+        slug: territories.slug,
+        tipo: territories.tipo,
+        data: territories.data,
+      }).from(territories)
+      .where(filtros)
+      .orderBy(asc(territories.nome), asc(territories.id))
+      .limit(500)
+      .all();
+  res.json({ territorios: mestre ? rows : rows.map(territorioPublico) });
 });
 
 territoriosRouter.post("/", requirePapel("mestre"), (req, res) => {
