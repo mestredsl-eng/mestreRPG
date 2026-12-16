@@ -26,10 +26,14 @@ t("Corridas reutiliza personagens ao mudar a página de corridas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(corridasUi)
     && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*corridasMinhas/.test(corridasUi));
 t("Corridas descarta resposta de carregamento antiga ao trocar offset/campanha",
-  /const minhaGeracao = \\+\\+geracaoCarregamento\\.current;/.test(corridasUi)
-    && /const vigente = \\(\\) => montado\\.current && geracaoCarregamento\\.current === minhaGeracao;/.test(corridasUi)
-    && /if \\(!vigente\\(\\)\\) return;[\\s\\S]{0,180}setLugares\\(l\\.lugares\\);[\\s\\S]{0,250}setCorridas\\(r\\.corridas\\);/.test(corridasUi)
-    && /if \\(vigente\\(\\)\\) setCarregando\\(false\\);/.test(corridasUi));
+  /const minhaGeracao = \+\+geracaoCarregamento\.current;/.test(corridasUi)
+    && /const vigente = \(\) => montado\.current && geracaoCarregamento\.current === minhaGeracao;/.test(corridasUi)
+    && /if \(!vigente\(\)\) return;[\s\S]{0,180}setLugares\(l\.lugares\);[\s\S]{0,250}setCorridas\(r\.corridas\);/.test(corridasUi)
+    && /if \(vigente\(\)\) setCarregando\(false\);/.test(corridasUi));
+t("fila de chamadas descarta resposta antiga após recarga ou troca de campanha",
+  /const minhaGeracaoOfertas = \+\+geracaoOfertas\.current;/.test(corridasUi)
+    && /if \(!vigente\(\)\) return;[\s\S]{0,180}setAbertas\(fila\.corridas\);/.test(corridasUi)
+    && /if \(vigente\(\)\) setCarregandoMaisAbertas\(false\);/.test(corridasUi));
 t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
     && /Promise\.all\(\[[\s\S]*trabalhoCandidaturas[\s\S]*promessaPersonagens/.test(trabalhoUi));
