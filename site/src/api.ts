@@ -1869,6 +1869,7 @@ export interface HistoricoSessao {
   alteracoes?: { id: string; action: string; createdAt: string; autor: { id: string; username: string; displayName: string | null } | null; detalhe?: unknown }[];
   paginacao?: {
     limite: number;
+    colecoesCarregadas: ("eventos" | "testes" | "rolagens" | "alteracoes")[];
     eventos: { offset: number; total: number; temMais: boolean };
     testes: { offset: number; total: number; temMais: boolean };
     rolagens: { offset: number; total: number; temMais: boolean };
