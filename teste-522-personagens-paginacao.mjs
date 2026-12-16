@@ -40,7 +40,7 @@ t("Órgãos reativa a guarda de montagem no setup do StrictMode",
     && orgaosUi.includes("return () => { montado.current = false; };"));
 
 const guardasMontagemTrabalho = trabalhoUi.match(
-  /useEffect\(\(\) => \{[\s\S]*?montado\.current = true;[\s\S]*?return \(\) => \{ montado\.current = false; \};[\s\S]*?\}, \[\]\);/g,
+  /useEffect\(\(\) => \{(?:(?!useEffect\(|}, \[\]\);)[\s\S])*?montado\.current = true;(?:(?!useEffect\(|}, \[\]\);)[\s\S])*?return \(\) => \{ montado\.current = false; \};(?:(?!useEffect\(|}, \[\]\);)[\s\S])*?\}, \[\]\);/g,
 ) ?? [];
 t("Trabalho reativa as duas guards de montagem no setup do StrictMode",
   guardasMontagemTrabalho.length === 2);
