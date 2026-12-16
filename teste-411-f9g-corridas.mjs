@@ -296,6 +296,12 @@ try {
   const limiteCorridas = await R("GET", "/corridas?limite=101", { cookie: j1.cookie });
   t("corridas rejeitam limite acima de 100", limiteCorridas.status === 400);
   const listaJ1 = await R("GET", "/corridas", { cookie: j1.cookie });
+  t("GET legado de corridas preserva coleção completa sem metadados", listaJ1.status === 200
+    && Array.isArray(listaJ1.json?.corridas) && listaJ1.json?.paginacao === undefined
+    && listaJ1.json.corridas.some((c) => c.id === rideGet));
+  const filaLegada = await R("GET", "/corridas?fila=abertas", { cookie: mestre });
+  t("GET legado da fila aberta preserva resposta sem paginação", filaLegada.status === 200
+    && Array.isArray(filaLegada.json?.corridas) && filaLegada.json?.paginacao === undefined);
   const idsJ1 = (listaJ1.json?.corridas ?? []).map((c) => c.id);
   t("j1 vê a própria corrida na lista", idsJ1.includes(rideGet), JSON.stringify(idsJ1).slice(0, 200));
   const listaJ2 = await R("GET", "/corridas", { cookie: j2.cookie });
