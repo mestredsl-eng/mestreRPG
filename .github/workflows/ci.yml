@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/522-arquivos-lista-paginada-sync # base da PR #585 (Diário/Patrimônio)
       - perf/historico-listas-paginadas # base empilhada da PR #591 (histórico detalhado SQL)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
@@ -286,6 +287,7 @@ jobs:
             teste-522-personagens-paginacao.mjs
             teste-522-pol-1b.mjs
             teste-411-pol1b-filho.mjs
+            teste-522-diario-patrimonio-paginacao.mjs
             teste-mesa-virtual.mjs
             teste-autorizacao-negativa.mjs
             teste-autorizacao-eventos-passivos.mjs
