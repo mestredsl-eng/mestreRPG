@@ -129,8 +129,8 @@ anotacoesRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =>
   }
   // Compartilhamento pelo jogador depende da config da campanha
   if (papel !== "mestre" && d.visibility !== "privada") {
-    const regras = await carregarRegras(cid);
-    if (!regras.config.notas?.jogadorCompartilha) {
+    const config = await carregarConfigRegras(cid);
+    if (!config.notas?.jogadorCompartilha) {
       res.status(403).json({ erro: "O mestre não permite compartilhamento de anotações nesta campanha" }); return;
     }
   }
@@ -176,8 +176,8 @@ anotacoesRouter.patch("/:noteId", requirePapel("mestre", "jogador"), async (req,
   if (!ehMestre) {
     const visEfetiva = d.visibility ?? n.visibility;
     if (visEfetiva !== "privada") {
-      const regras = await carregarRegras(req.params.campaignId);
-      if (!regras.config.notas?.jogadorCompartilha) {
+      const config = await carregarConfigRegras(req.params.campaignId);
+      if (!config.notas?.jogadorCompartilha) {
         res.status(403).json({ erro: "Compartilhamento não permitido nesta campanha" }); return;
       }
     }
