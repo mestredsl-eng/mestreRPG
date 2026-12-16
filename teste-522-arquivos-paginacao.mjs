@@ -101,7 +101,8 @@ try {
     `total=${todos.length}; páginas=${paginaCount}`);
 
   const cursorComDataForaDoIntervalo = Buffer.from(JSON.stringify({
-    ms: Number.MAX_VALUE, id: "cursor-forjado",
+    // Inteiro seguro, porém fora do intervalo temporal de Date.
+    ms: Number.MAX_SAFE_INTEGER, id: "cursor-forjado",
   })).toString("base64url");
   const cursorInvalido = await R(c.cookieMestre, `?cursor=${encodeURIComponent(cursorComDataForaDoIntervalo)}`);
   t("cursor com timestamp fora do intervalo é rejeitado como 400, sem erro interno",
