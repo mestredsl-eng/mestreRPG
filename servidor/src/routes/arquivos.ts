@@ -210,9 +210,13 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
   const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
   let cursor: { ms: number; id: string } | null = null;
-  if (typeof req.query.cursor === "string" && req.query.cursor) {
+  if (req.query.cursor !== undefined) {
+    const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    if (!cursorRaw || cursorRaw.length > 300) {
+      res.status(400).json({ erro: "cursor_invalido" }); return;
+    }
     try {
-      const valor = JSON.parse(Buffer.from(req.query.cursor, "base64url").toString("utf8"));
+      const valor = JSON.parse(Buffer.from(cursorRaw, "base64url").toString("utf8"));
       if (typeof valor.ms === "number"
         && Number.isSafeInteger(valor.ms)
         && Number.isFinite(new Date(valor.ms).getTime())

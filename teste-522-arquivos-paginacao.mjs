@@ -114,6 +114,19 @@ try {
     cursorInvalido.status === 400 && cursorInvalido.json?.erro === "cursor_invalido",
     JSON.stringify(cursorInvalido.json));
 
+  const cursorVazio = await R(c.cookieMestre, "?cursor=");
+  t("cursor vazio é rejeitado como 400 sem reiniciar a primeira página",
+    cursorVazio.status === 400 && cursorVazio.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorVazio.json));
+  const cursorDuplicado = await R(c.cookieMestre, "?cursor=abc&cursor=def");
+  t("parâmetros cursor repetidos são rejeitados como 400",
+    cursorDuplicado.status === 400 && cursorDuplicado.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorDuplicado.json));
+  const cursorExcessivo = await R(c.cookieMestre, `?cursor=${"a".repeat(301)}`);
+  t("cursor acima de 300 caracteres é rejeitado como 400",
+    cursorExcessivo.status === 400 && cursorExcessivo.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorExcessivo.json));
+
   const busca = await R(c.cookieMestre, "?q=Arquivo%20público%20042&limite=50");
   t("busca no servidor encontra arquivo fora da primeira página", busca.status === 200
     && busca.json?.arquivos?.length === 1
