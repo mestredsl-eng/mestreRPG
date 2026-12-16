@@ -653,8 +653,25 @@ export const api = {
     requisicao<{ ok: boolean }>(`/admin/novidades/${id}`, { method: "DELETE" }),
 
   // ---- Etapa 9: biblioteca de arquivos ----
-  listarArquivos: (cid: string) =>
-    requisicao<{ arquivos: ArquivoBiblioteca[]; limites: { tamanhoMaxMb: number }; config: { jogadoresEnviam: boolean; espectadorVe: boolean } }>(`/campaigns/${cid}/arquivos`),
+  listarArquivos: (cid: string, opcoes: {
+    q?: string; pasta?: string; categoria?: string; status?: "aprovado" | "pendente" | "rejeitado";
+    cursor?: string; limite?: number;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.q) params.set("q", opcoes.q);
+    if (opcoes.pasta) params.set("pasta", opcoes.pasta);
+    if (opcoes.categoria) params.set("categoria", opcoes.categoria);
+    if (opcoes.status) params.set("status", opcoes.status);
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    const query = params.toString();
+    return requisicao<{
+      arquivos: ArquivoBiblioteca[];
+      nextCursor: string | null;
+      limites: { tamanhoMaxMb: number };
+      config: { jogadoresEnviam: boolean; espectadorVe: boolean };
+    }>(`/campaigns/${cid}/arquivos${query ? `?${query}` : ""}`);
+  },
   listarPastas: (cid: string) =>
     requisicao<{ pastas: PastaBiblioteca[] }>(`/campaigns/${cid}/arquivos/pastas`),
   criarPasta: (cid: string, dados: { name: string; parentId?: string | null }) =>
