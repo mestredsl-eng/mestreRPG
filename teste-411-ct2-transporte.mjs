@@ -218,6 +218,42 @@ try {
   r = await R("GET", "/transporte/fretes", { cookie: j3.cookie });
   t("j3 lista → vê abertas", r.status === 200 && r.json?.fretes?.every((f) => f.status === "aberta"), `${r.status}`);
 
+  // Sem parâmetros, a resposta antiga continua integral.
+  const fretesLegado = await R("GET", "/transporte/fretes?status=aberta", { cookie: mestre });
+  const totalAbertosFixture = sql1("select count(*) as total from freight_jobs where campaign_id=? and status='aberta'", campId)?.total ?? 0;
+  t("GET legado de fretes mantém coleção completa sem metadados", fretesLegado.status === 200
+    && fretesLegado.json?.fretes?.length === totalAbertosFixture
+    && fretesLegado.json?.paginacao === undefined);
+
+  const fretesPagina1 = await R("GET", "/transporte/fretes?status=aberta&limite=2&offset=0", { cookie: mestre });
+  const fretesPagina2 = await R("GET", "/transporte/fretes?status=aberta&limite=2&offset=2", { cookie: mestre });
+  const fretesPagina3 = await R("GET", "/transporte/fretes?status=aberta&limite=2&offset=4", { cookie: mestre });
+  const idsFretes = [
+    ...(fretesPagina1.json?.fretes ?? []),
+    ...(fretesPagina2.json?.fretes ?? []),
+    ...(fretesPagina3.json?.fretes ?? []),
+  ].map((frete) => frete.id);
+  t("histórico de fretes limita cada página e calcula contagem no SQLite",
+    fretesPagina1.status === 200 && fretesPagina1.json?.fretes?.length === 2
+      && fretesPagina1.json?.paginacao?.limite === 2
+      && fretesPagina1.json?.paginacao?.total === totalAbertosFixture
+      && fretesPagina1.json?.paginacao?.temMais === true);
+  t("páginas de fretes não repetem registros e terminam corretamente",
+    fretesPagina2.status === 200 && fretesPagina2.json?.fretes?.length === 2
+      && fretesPagina2.json?.paginacao?.temMais === true
+      && fretesPagina3.status === 200 && fretesPagina3.json?.paginacao?.temMais === false
+      && idsFretes.length === totalAbertosFixture
+      && new Set(idsFretes).size === idsFretes.length);
+  const paginaTerceiro = await R("GET", "/transporte/fretes?limite=2&offset=0", { cookie: j3.cookie });
+  t("paginação mantém filtro de visibilidade por participante", paginaTerceiro.status === 200
+    && paginaTerceiro.json?.fretes?.every((frete) => frete.status === "aberta")
+    && paginaTerceiro.json?.fretes?.length === totalAbertosFixture);
+  const limiteFretesInvalido = await R("GET", "/transporte/fretes?limite=51", { cookie: mestre });
+  const offsetFretesInvalido = await R("GET", "/transporte/fretes?limite=2&offset=100001", { cookie: mestre });
+  t("paginação rejeita limite e offset acima do máximo", limiteFretesInvalido.status === 400
+    && offsetFretesInvalido.status === 400);
+
+
   sec("D — aceite frete: régua F9g-2 (titularidade+veículo+ocupação)");
   // self_frete: contratante j1 tenta aceitar o próprio → 409
   r = await R("POST", `/transporte/fretes/${fr1}/aceitar`, { cookie: j1.cookie, body: {} });
