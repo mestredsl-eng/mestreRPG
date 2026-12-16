@@ -239,6 +239,27 @@ test("rollback conhece e remove destino criado parcialmente durante cópia", () 
   }
 });
 
+test("cópia sincroniza o diretório após gravar integralmente o artefato", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-fsync-"));
+  const origem = path.join(root, "origem.sql");
+  const destino = path.join(root, "migrations", "0055_duravel.sql");
+  const registrados = [];
+  const diretoriosSincronizados = [];
+  try {
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.writeFileSync(origem, "SELECT 1;\\n");
+    copiarArtefatoNovo(origem, destino, registrados, undefined, (diretorio) => {
+      diretoriosSincronizados.push(diretorio);
+      assert.equal(fs.readFileSync(destino, "utf8"), "SELECT 1;\\n",
+        "o arquivo precisa estar completo antes do fsync do diretório");
+    });
+    assert.deepEqual(registrados, [destino]);
+    assert.deepEqual(diretoriosSincronizados, [path.dirname(destino)]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("criação exclusiva preserva arquivo concorrente surgido após o preflight", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-race-"));
   const origem = path.join(root, "origem.sql");
@@ -327,6 +348,32 @@ test("preserva artefatos quando o journal já confirmou a nova migration", () =>
     assert.equal(fs.existsSync(sql), true);
     assert.equal(fs.existsSync(snapshot), true);
     assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), false);
+  } finally {
+    f.close();
+  }
+});
+
+test("não limpa manifesto quando journal confirma migration mas SQL/snapshot sumiram", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_confirmada.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {},
+    }));
+    f.entries.push({ idx: 55, version: "7", when: 1055, tag: "0055_confirmada", breakpoints: true });
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0055_confirmada"]);
+    fs.rmSync(sql);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /Journal confirma 0055_confirmada, mas o artefato 0055_confirmada\\.sql está ausente/,
+    );
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
+      "não apagar o manifesto: ele é a pista de recuperação para o operador");
+    assert.equal(fs.existsSync(snapshot), true);
   } finally {
     f.close();
   }
