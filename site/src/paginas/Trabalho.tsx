@@ -66,6 +66,8 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
   const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const geracao = useRef(0);
+  // Paginar candidaturas/vagas não exige refazer a lista do seletor do jogador.
+  const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
   const montado = useRef(true);
   useEffect(() => () => { montado.current = false; }, []);
 
@@ -74,6 +76,20 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
     try {
+      let promessaPersonagens: Promise<PersonagemResumo[]>;
+      if (ehJogador) {
+        const chavePersonagens = `${campaignId}:jogador`;
+        if (personagensCache.current?.chave !== chavePersonagens) {
+          const novaPromessa = listarTodosPersonagens(campaignId, false, { tipo: "jogador" });
+          personagensCache.current = { chave: chavePersonagens, promise: novaPromessa };
+          void novaPromessa.catch(() => {
+            if (personagensCache.current?.promise === novaPromessa) personagensCache.current = null;
+          });
+        }
+        promessaPersonagens = personagensCache.current.promise;
+      } else {
+        promessaPersonagens = Promise.resolve([]);
+      }
       const [v, cands, pers, gest] = await Promise.all([
         api.trabalhoVagas(campaignId, {
           categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
@@ -84,12 +100,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
             candidaturas: [] as CandidaturaMinha[],
             paginacao: { total: 0, limite: 50, offset: 0, temMais: false },
           }),
-        // Só jogadores precisam selecionar os próprios personagens para
-        // candidatar-se. Mestre não usa essa lista; não carregar a população
-        // inteira de NPCs nesta aba.
-        ehJogador
-          ? listarTodosPersonagens(campaignId, false, { tipo: "jogador" }).then((personagens) => ({ personagens }))
-          : Promise.resolve({ personagens: [] as PersonagemResumo[] }),
+        promessaPersonagens,
         api.trabalhoEmpresas(campaignId),
       ]);
       let empresas: { id: string; nome: string; origem: "gestor" | "mestre" }[] =
@@ -107,7 +118,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       setPaginacaoVagas(v.paginacao);
       setCandidaturas(cands.candidaturas);
       setPaginacaoCandidaturas(cands.paginacao);
-      setPersonagens(pers.personagens);
+      setPersonagens(pers);
       setEmpresasGestao(empresas);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
