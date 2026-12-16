@@ -539,6 +539,19 @@ export const api = {
   // Sessões / mesa (Etapa 7)
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
+  listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      sessoes: Sessao[];
+      paginacao: {
+        limite: number; offset: number; temMais: boolean; total: number; encerradas: number;
+        ultimaEncerrada: Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null;
+      };
+    }>(`/campaigns/${cid}/sessoes?${params.toString()}`);
+  },
   criarSessao: (cid: string, name?: string) =>
     requisicao<{ sessao: Sessao }>(`/campaigns/${cid}/sessoes`, { method: "POST", body: JSON.stringify({ name }) }),
   atualizarSessao: (cid: string, sid: string, dados: { name?: string; summary?: string; status?: "ativa" | "pausada" | "encerrada" }) =>
@@ -569,6 +582,16 @@ export const api = {
     requisicao<HistoricoSessao>(`/campaigns/${cid}/sessoes/${sid}/historico`),
   listarSnapshots: (cid: string) =>
     requisicao<{ snapshots: Snapshot[] }>(`/campaigns/${cid}/snapshots`),
+  listarSnapshotsPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      snapshots: Snapshot[];
+      paginacao: { limite: number; offset: number; temMais: boolean; total: number };
+    }>(`/campaigns/${cid}/snapshots?${params.toString()}`);
+  },
   criarSnapshot: (cid: string, description?: string) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/snapshots`, { method: "POST", body: JSON.stringify({ description }) }),
   restaurarSnapshot: (cid: string, sid: string) =>
