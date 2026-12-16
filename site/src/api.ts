@@ -806,6 +806,21 @@ export const api = {
   },
   lugarDetalhe: (cid: string, id: string) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}`),
+  listarLugaresMapa: (cid: string, filtro: {
+    mapaFileId?: string; semMapa?: boolean; comPosicao?: boolean; semPosicao?: boolean;
+    limite?: number; cursor?: string;
+  } = {}) => {
+    const qs = new URLSearchParams({ projecao: "mapa" });
+    if (filtro.mapaFileId) qs.set("mapaFileId", filtro.mapaFileId);
+    if (filtro.semMapa) qs.set("semMapa", "true");
+    if (filtro.comPosicao) qs.set("comPosicao", "true");
+    if (filtro.semPosicao) qs.set("semPosicao", "true");
+    if (filtro.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro.cursor) qs.set("cursor", filtro.cursor);
+    return requisicao<{ lugares: LugarMapaCanvas[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/lugares?${qs.toString()}`,
+    );
+  },
   lugarCriar: (cid: string, dados: LugarInput) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares`, { method: "POST", body: JSON.stringify(dados) }),
   lugarAtualizar: (cid: string, id: string, dados: Partial<LugarInput>) =>
@@ -2278,6 +2293,16 @@ export interface LugarCampanha {
   mapaFileId?: string | null;
   data?: Record<string, unknown>;
   arquivado?: boolean;
+}
+export interface LugarMapaCanvas {
+  id: string;
+  nome: string;
+  tipo: string;
+  placeTypeId: number | null;
+  mapaFileId: string | null;
+  posX: number | null;
+  posY: number | null;
+  arquivado: boolean;
 }
 export interface LugarInput {
   nome: string;
