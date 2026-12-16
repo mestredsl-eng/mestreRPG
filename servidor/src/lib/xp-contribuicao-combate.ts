@@ -253,7 +253,9 @@ export function resumirContribuicaoCombate(
     const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
 
     metricaAtacante.ataquesRegistrados++;
-    if (resultado.sucesso === true) metricaAtacante.ataquesBemSucedidos++;
+    // sucesso=true também é usado pelo resolvedor quando a cadeia do
+    // atacante passou, mas a defesa esquivou. Isso não é golpe bem-sucedido.
+    if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
     metricaAtacante.etapasD10 += testes.length;
     metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
 
