@@ -464,8 +464,9 @@ function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean
 
 /** GET /api/campaigns/:campaignId/regras/config — projeção leve para telas que precisam só da configuração. */
 regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  // Não usa carregarRegras: esse fluxo também lê todas as rule_definitions e
-  // cria um ruleset vazio quando não existe. O Diário só precisa deste booleano.
+  // Não usa carregarRegras: esse fluxo lê todas as rule_definitions e pode
+  // criar um ruleset vazio. As telas precisam apenas de grupos selecionados
+  // da configuração; o helper compartilha defaults sem consultar o catálogo.
   const config = await carregarConfigRegras(req.params.campaignId);
   res.json({ config });
 });
