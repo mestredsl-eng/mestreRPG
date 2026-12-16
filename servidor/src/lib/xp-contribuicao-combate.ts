@@ -220,7 +220,7 @@ export function resumirContribuicaoCombate(
     const danoHp = objeto(danoHpBruto);
     const hpAntes = danoHp?.antes;
     const hpDepois = danoHp?.depois;
-    const danoHpValido = danoFinal === 0
+    const danoHpValido = danoFinal === 0 || (danoBruto == null && resultado.sucesso === false)
       ? danoHpBruto == null
       : typeof danoFinal === "number" && danoFinal > 0
         && !!danoHp
