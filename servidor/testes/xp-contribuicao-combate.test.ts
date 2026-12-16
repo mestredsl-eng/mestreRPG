@@ -170,9 +170,43 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
     assert.equal(resumo.resolucoesInvalidas, 1);
-    assert.equal(resumo.resolucoesContadas, 1);
-    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
-    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(resumo.resolucoesContadas, 0,
+      "resolução sem delta confirmado de HP não pode entrar no conjunto de evidências válidas");
+    assert.deepEqual(resumo.participantes, []);
+  });
+
+  it("falha fechada para rodada, instante e etapas D10 malformados", () => {
+    const original = ataque();
+    const resultadoComEtapaInvalida = {
+      ...original,
+      resultado: {
+        ...original.resultado,
+        testes: [{ etapa: "armas_de_fogo", passou: "sim" }],
+      },
+    };
+    for (const resolucao of [
+      ataque({ rodada: 0 }),
+      ataque({ em: "ontem" }),
+      resultadoComEtapaInvalida,
+    ]) {
+      const resumo = resumirContribuicaoCombate(participantes, [resolucao]);
+      assert.equal(resumo.completa, false);
+      assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+      assert.equal(resumo.resolucoesInvalidas, 1);
+      assert.equal(resumo.resolucoesContadas, 0);
+      assert.deepEqual(resumo.participantes, []);
+    }
+  });
+
+  it("rejeita delta de HP que não corresponde ao dano final gravado", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ danoHp: { antes: 30, depois: 25, morte: false } }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, []);
   });
 
   it("não inventa contribuição sem resoluções válidas", () => {
