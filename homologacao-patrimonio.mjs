@@ -273,9 +273,18 @@ try {
     await btnTransf.click();
     await pgM2.locator(".modal").waitFor({ timeout: 5000 });
     const selDest = pgM2.locator(".modal select");
+    // A busca de destinos agora é sob demanda e server-side. O primeiro
+    // carregamento pode não conter o personagem de destino; pesquise-o.
+    await pgM2.locator('.modal input[type="search"]').fill("Heroína Um");
+    await pgM2.waitForFunction(
+      () => [...document.querySelectorAll(".modal select option")]
+        .some((opcao) => opcao.textContent?.includes("Heroína Um")),
+      undefined,
+      { timeout: 15000 },
+    );
     const ops = await selDest.locator("option").allTextContents();
     const idx = ops.findIndex((o) => o.includes("Heroína Um"));
-    t("destino da transferência listado", idx > 0, ops.join(" | "));
+    t("busca sob demanda lista o destino da transferência", idx > 0, ops.join(" | "));
     await selDest.selectOption({ index: idx });
     await pgM2.locator(".modal").getByRole("button", { name: "Confirmar" }).click();
     await pgM2.waitForTimeout(1500);
