@@ -9,7 +9,7 @@ import { files, folders, memberships, users, notes, noteAttachments, sessions, w
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, permissoesDe } from "../lib/permissoes.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { classificarConteudoArquivo, inicioDoArquivo } from "../lib/conteudo-arquivo.js";
@@ -188,8 +188,8 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   const ehMestre = req.membership!.role === "mestre";
   const ehEspectador = req.membership!.role === "espectador";
   const membershipIds = new Set([req.usuario!.id, req.membership!.id]);
-  const regras = await carregarRegras(cid);
-  if (ehEspectador && (!regras.config.arquivos?.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
+  const regras = await carregarConfigRegras(cid);
+  if (ehEspectador && (!regras.arquivos.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
     res.status(403).json({ erro: "Espectador sem acesso à biblioteca" }); return;
   }
   const todos = await db.select().from(files).where(eq(files.campaignId, cid)).orderBy(desc(files.createdAt));
@@ -198,7 +198,7 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   res.json({
     arquivos: visiveis.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === req.usuario!.id })),
     limites: { tamanhoMaxMb: config.arquivos.tamanhoMaxMb },
-    config: { jogadoresEnviam: regras.config.arquivos?.jogadoresEnviam ?? true, espectadorVe: regras.config.arquivos?.espectadorVe ?? true },
+    config: { jogadoresEnviam: regras.arquivos.jogadoresEnviam ?? true, espectadorVe: regras.arquivos.espectadorVe ?? true },
   });
 });
 
@@ -219,9 +219,9 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
   const ext = extensaoSegura(fileName);
   const buffer = req.body as Buffer;
 
-  const regras = await carregarRegras(cid);
+  const regras = await carregarConfigRegras(cid);
   const maxMb = config.arquivos.tamanhoMaxMb;
-  const extras = [...(regras.config.arquivos?.formatosExtras ?? []), ...(config.arquivos.formatosExtras ?? [])];
+  const extras = [...(regras.arquivos.formatosExtras ?? []), ...(config.arquivos.formatosExtras ?? [])];
   if (!formatoPermitido(ext, extras)) { res.status(415).json({ erro: `Formato .${ext || "?"} não permitido` }); return; }
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) { res.status(400).json({ erro: "Arquivo vazio" }); return; }
   if (buffer.length > maxMb * 1024 * 1024) { res.status(413).json({ erro: `Arquivo excede o limite de ${maxMb} MB` }); return; }
@@ -246,7 +246,7 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
   let visibility = "mestre";
   let recipients: string[] | null = null;
   if (papel !== "mestre") {
-    if (!regras.config.arquivos?.jogadoresEnviam) { res.status(403).json({ erro: "Envio de arquivos bloqueado nesta campanha" }); return; }
+    if (!regras.arquivos.jogadoresEnviam) { res.status(403).json({ erro: "Envio de arquivos bloqueado nesta campanha" }); return; }
     status = "pendente";
     visibility = "mestre"; // jogador envia p/ aprovação do mestre
   } else {
@@ -340,8 +340,8 @@ arquivosRouter.get("/:fileId", requirePapel("mestre", "jogador", "espectador"), 
   if (!f) { res.status(404).json({ erro: "Arquivo não encontrado" }); return; }
   const ehMestre = req.membership!.role === "mestre";
   if (req.membership!.role === "espectador") {
-    const regras = await carregarRegras(cid);
-    if (!regras.config.arquivos?.espectadorVe || permissoesDe(req.membership).verBiblioteca === false) {
+    const regras = await carregarConfigRegras(cid);
+    if (!regras.arquivos.espectadorVe || permissoesDe(req.membership).verBiblioteca === false) {
       res.status(403).json({ erro: "Sem permissão" }); return;
     }
   }
