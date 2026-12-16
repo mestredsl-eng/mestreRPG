@@ -145,6 +145,8 @@ jobs:
           node teste-npc-lotes.mjs
       - name: Teste da auditoria de vínculos de NPC (#552)
         run: node --test teste-auditar-lote-npc.mjs
+      - name: Regressão da paginação do histórico civil (#411)
+        run: node teste-civil-historico-paginado.mjs
       - name: Regressão EOL do reconhecedor de migrations (#380)
         run: node teste-schema-reconhecedor-eol-380.mjs
       - name: Testes do pacote digital de NPC (#527)
