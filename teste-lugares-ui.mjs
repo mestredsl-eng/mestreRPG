@@ -199,7 +199,9 @@ try {
   t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,
     JSON.stringify(imagensMapaLimiteInvalido.json));
 
-  const cursorDataForaDaFaixa = Buffer.from(JSON.stringify({ ms: 1e100, id: "cursor-invalido" })).toString("base64url");
+  // Number.MAX_SAFE_INTEGER passa no teste de inteiro seguro, mas excede
+  // o intervalo temporal aceito por Date; validação só numérica não basta.
+  const cursorDataForaDaFaixa = Buffer.from(JSON.stringify({ ms: Number.MAX_SAFE_INTEGER, id: "cursor-invalido" })).toString("base64url");
   const lugaresCursorInvalido = await req(BASE, "GET",
     `/campaigns/${campId}/lugares?cursor=${cursorDataForaDaFaixa}`, { cookie: cookieMestre });
   t("diretório rejeita cursor com timestamp fora do intervalo de Date",
