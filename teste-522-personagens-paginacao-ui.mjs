@@ -71,6 +71,25 @@ try {
   const botaoMais = page.getByRole("button", { name: "Carregar mais personagens" });
   t("há ação explícita para carregar a próxima página", await botaoMais.count() === 1);
 
+  // XP em lote precisa buscar todas as páginas independentemente da página
+  // visível do diretório; o botão também deve manter o foco enquanto prepara.
+  const botaoXp = page.getByRole("button", { name: "XP em lote" });
+  t("ação XP em lote disponível", await botaoXp.count() === 1);
+  await botaoXp.click();
+  const modalXp = page.getByRole("dialog", { name: "Conceder XP em lote" });
+  await modalXp.waitFor({ timeout: 15000 });
+  const itensXp = page.locator(".xp-lote-item");
+  await page.waitForFunction(() => document.querySelectorAll(".xp-lote-item").length === 105, null, { timeout: 15000 });
+  t("XP em lote inclui personagens além da primeira página", await itensXp.count() === 105,
+    `itens=${await itensXp.count()}`);
+  const textoXp = await itensXp.allTextContents();
+  t("XP em lote inclui o primeiro e o último registro da população", 
+    textoXp.some((x) => x.includes("Habitante de teste 001"))
+      && textoXp.some((x) => x.includes("Habitante de teste 105")));
+  await page.keyboard.press("Escape");
+  await modalXp.waitFor({ state: "detached", timeout: 5000 });
+  t("foco retorna ao botão que abriu XP em lote", await botaoXp.evaluate((el) => el === document.activeElement));
+
   await botaoMais.click();
   await page.waitForFunction(() => document.querySelectorAll("table.tabela tbody tr").length === 105, null, { timeout: 15000 });
   t("segunda página é anexada sem repetir os 100 primeiros", await linhas.count() === 105);
