@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api, ApiError,
   type ContaFinanceira, type Equipamento, type ItemInventario,
-  type LojaComercio, type OfertaComercio, type PedidoComercio,
+  type LojaComercio, type OfertaComercio, type PedidoComercio, type PedidoComercioResumo,
   type ContaLoja, type ItemCatalogo, type Membro,
 } from "../api";
 import { getSocket } from "../socket";
@@ -96,7 +96,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [appAberto, setAppAberto] = useState<"uber" | "911" | null>(null);
   const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
-  const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
+  const [pedidos, setPedidos] = useState<PedidoComercioResumo[] | null>(null);
   const [paginacaoPedidos, setPaginacaoPedidos] = useState({ limite: 30, offset: 0, temMais: false });
   const [carregandoMaisPedidos, setCarregandoMaisPedidos] = useState(false);
   const pedidosGeracao = useRef(0);
@@ -110,6 +110,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [vendendoItem, setVendendoItem] = useState<ItemInventario | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [recibo, setRecibo] = useState<PedidoComercio | null>(null);
+  const [reciboCarregando, setReciboCarregando] = useState(false);
+  const reciboGeracao = useRef(0);
   const [lojaGestao, setLojaGestao] = useState<LojaComercio | null>(null);
   const [criarLojaAberto, setCriarLojaAberto] = useState(false);
   const [conexaoRede, setConexaoRede] = useState<ConexaoRealtime>("conectado");
@@ -229,6 +231,28 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       if (geracao === pedidosGeracao.current) setCarregandoMaisPedidos(false);
     }
   }, [characterId, tratarErroLeitura]);
+
+  const abrirRecibo = async (orderId: string) => {
+    const geracao = ++reciboGeracao.current;
+    setRecibo(null);
+    setReciboCarregando(true);
+    try {
+      const resposta = await api.comercioPedido(characterId, orderId);
+      if (geracao === reciboGeracao.current) setRecibo(resposta.pedido);
+    } catch (e) {
+      if (geracao === reciboGeracao.current) {
+        setErro(e instanceof Error ? e.message : "Erro ao carregar recibo");
+      }
+    } finally {
+      if (geracao === reciboGeracao.current) setReciboCarregando(false);
+    }
+  };
+
+  const fecharRecibo = () => {
+    reciboGeracao.current += 1;
+    setRecibo(null);
+    setReciboCarregando(false);
+  };
 
   const carregarContasCheckout = useCallback(async () => {
     if (contasCarregadas) return contas;
@@ -580,19 +604,19 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         ) : (
           <ul className="lista-lojas">
             {pedidos.map((p) => (
-              <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => setRecibo(p)}>
+              <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => void abrirRecibo(p.id)}>
                 <div className="linha-entre">
                   <strong>{lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
                   <span className="meta">{new Date(p.createdAt).toLocaleString("pt-BR")}</span>
                 </div>
                 <p className="meta">
-                  {p.items.map((i) => `${i.qty}× ${i.name}`).join(", ")} — {fmtMoeda(p.totalCents, p.currency)}
+                  {p.direcao === "venda_para_loja" ? "Venda para loja" : "Compra"} — {fmtMoeda(p.totalCents, p.currency)}
                 </p>
                 <span className={`badge ${p.status === "concluido" ? "badge-ativa" : "badge-bloqueada"}`}>{p.status}</span>{" "}
                 {/* LOJA-B também aparece em /pedidos (buyerCharacterId = vendedor);
                     data.direction distingue — nunca exibir venda como compra. */}
                 <span className="badge badge-npc">
-                  {(p.direcao ?? p.data?.direction) === "venda_para_loja" ? "Venda p/ loja" : "Compra"}
+                  {p.direcao === "venda_para_loja" ? "Venda p/ loja" : "Compra"}
                 </span>
               </li>
             ))}
@@ -647,7 +671,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         </div>
       )}
 
-      {recibo && <Recibo pedido={recibo} nomeLoja={lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={() => setRecibo(null)} />}
+      {reciboCarregando && <p className="meta" role="status">Carregando recibo…</p>}
+      {recibo && <Recibo pedido={recibo} nomeLoja={lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={fecharRecibo} />}
     </section>
   );
 }
