@@ -43,7 +43,7 @@ test("bloqueio órfão falha fechado sem remover o manifesto do proprietário an
   try {
     fs.mkdirSync(lock, { recursive: true });
     fs.writeFileSync(ownerPath, JSON.stringify(owner));
-    assert.throws(() => adquirirBloqueioGeracao(lock), /Bloqueio órfão de db:generate/);
+    assert.throws(() => adquirirBloqueioGeracao(lock, { processoAtivo: () => false }), /Bloqueio órfão de db:generate/);
     assert.deepEqual(JSON.parse(fs.readFileSync(ownerPath, "utf8")), owner,
       "não remover um lock antigo automaticamente evita corrida com PID/processo ainda ativo");
   } finally {
