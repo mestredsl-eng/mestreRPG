@@ -47,12 +47,24 @@ type Objeto = Record<string, unknown>;
 const objeto = (v: unknown): Objeto | null =>
   v && typeof v === "object" && !Array.isArray(v) ? v as Objeto : null;
 const texto = (v: unknown): string | null => typeof v === "string" && v.length ? v : null;
-const inteiroNaoNegativo = (v: unknown): number =>
-  typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-
 function chaveResolucao(r: Objeto): string | null {
   const requestId = texto(r.requestId);
   return requestId ? "request:" + requestId : null;
+}
+
+/** Teste D10 persistido precisa manter ao menos etapa e resultado booleano. */
+function testeObservavel(value: unknown): boolean {
+  const teste = objeto(value);
+  return !!teste && texto(teste.etapa) !== null && typeof teste.passou === "boolean";
+}
+
+/** A rota grava toISOString(); rejeita datas ausentes ou não canônicas. */
+function instanteIsoCanonico(value: unknown): string | null {
+  const bruto = texto(value);
+  if (!bruto) return null;
+  const instante = new Date(bruto);
+  if (!Number.isFinite(instante.getTime())) return null;
+  return instante.toISOString() === bruto ? bruto : null;
 }
 
 function adicionarMapa(
@@ -173,6 +185,58 @@ export function resumirContribuicaoCombate(
       resolucoesInvalidas++;
       continue;
     }
+
+    // A evidência só é completa se os campos usados na explicação existem
+    // e são coerentes com o shape emitido pela rota de combate. Não converta
+    // rodada/data inválida em zero nem conte etapas D10 malformadas como falhas.
+    const testesBrutos = resultado.testes;
+    const testes = Array.isArray(testesBrutos)
+      ? testesBrutos.map(objeto).filter((x): x is Objeto => !!x)
+      : [];
+    const testesValidos = Array.isArray(testesBrutos)
+      && testesBrutos.every(testeObservavel)
+      && (resultado.sucesso !== true || testesBrutos.length > 0);
+
+    const defesa = objeto(resultado.defesa);
+    const testeDefesaBruto = defesa?.teste;
+    const defesaValida = !!defesa
+      && typeof defesa.esquivou === "boolean"
+      && (testeDefesaBruto === null || testeObservavel(testeDefesaBruto));
+    const testeDefesa = defesa && testeDefesaBruto !== null
+      ? objeto(testeDefesaBruto)
+      : null;
+
+    const danoBruto = resultado.dano;
+    const dano = objeto(danoBruto);
+    const danoFinal = dano?.final;
+    const danoValido = danoBruto == null
+      ? resultado.sucesso === false
+      : dano !== null
+        && Number.isSafeInteger(danoFinal)
+        && (danoFinal as number) >= 0
+        && (resultado.sucesso === true || danoFinal === 0);
+
+    const danoHpBruto = resolucao.danoHp;
+    const danoHp = objeto(danoHpBruto);
+    const hpAntes = danoHp?.antes;
+    const hpDepois = danoHp?.depois;
+    const danoHpValido = danoFinal === 0
+      ? danoHpBruto == null
+      : typeof danoFinal === "number" && danoFinal > 0
+        && !!danoHp
+        && Number.isSafeInteger(hpAntes) && (hpAntes as number) >= 0
+        && Number.isSafeInteger(hpDepois) && (hpDepois as number) >= 0
+        && danoHp.morte !== undefined && typeof danoHp.morte === "boolean"
+        && hpDepois === Math.max(0, (hpAntes as number) - danoFinal);
+
+    const rodada = resolucao.rodada;
+    const em = instanteIsoCanonico(resolucao.em);
+    if (!testesValidos || !defesaValida || !danoValido || !danoHpValido
+      || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em) {
+      resolucoesInvalidas++;
+      continue;
+    }
+
     resolucoesContadas++;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
@@ -181,30 +245,17 @@ export function resumirContribuicaoCombate(
 
     metricaAtacante.ataquesRegistrados++;
     if (resultado.sucesso === true) metricaAtacante.ataquesBemSucedidos++;
-    const testes = Array.isArray(resultado.testes) ? resultado.testes.map(objeto).filter((x): x is Objeto => !!x) : [];
     metricaAtacante.etapasD10 += testes.length;
     metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
 
-    const danoHp = objeto(resolucao.danoHp);
-    const hpAntes = danoHp?.antes;
-    const hpDepois = danoHp?.depois;
-    const hpObservado = typeof hpAntes === "number" && Number.isFinite(hpAntes)
-      && typeof hpDepois === "number" && Number.isFinite(hpDepois);
-    const dano = objeto(resultado.dano);
-    const danoFinal = dano?.final;
-    if (hpObservado) {
-      const efetivo = Math.max(0, Math.floor((hpAntes as number) - (hpDepois as number)));
+    if ((danoFinal as number) > 0) {
+      // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
+      // menos HP restante do que o dano rolado.
+      const efetivo = (hpAntes as number) - (hpDepois as number);
       metricaAtacante.danoAplicado += efetivo;
       metricaAlvo.danoRecebido += efetivo;
-    } else if (resultado.sucesso === true && typeof danoFinal === "number"
-      && Number.isFinite(danoFinal) && danoFinal > 0) {
-      // Um acerto com dano declarado, mas sem delta de HP, não prova dano
-      // zero: a evidência é incompleta e não deve habilitar proposta de XP.
-      resolucoesInvalidas++;
     }
 
-    const defesa = objeto(resultado?.defesa);
-    const testeDefesa = objeto(defesa?.teste);
     if (testeDefesa) {
       metricaAlvo.defesasTentadas++;
       metricaAlvo.etapasD10Defesa++;
@@ -212,19 +263,14 @@ export function resumirContribuicaoCombate(
       if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
     }
 
-    const rodada = inteiroNaoNegativo(resolucao.rodada);
-    if (!metricaAtacante.rodadas.includes(rodada)) metricaAtacante.rodadas.push(rodada);
-    const em = texto(resolucao.em);
-    if (em) {
-      if (!metricaAtacante.primeiraAcaoEm || em < metricaAtacante.primeiraAcaoEm) metricaAtacante.primeiraAcaoEm = em;
-      if (!metricaAtacante.ultimaAcaoEm || em > metricaAtacante.ultimaAcaoEm) metricaAtacante.ultimaAcaoEm = em;
-    }
-    if (defesa?.teste) {
-      if (!metricaAlvo.rodadas.includes(rodada)) metricaAlvo.rodadas.push(rodada);
-      if (em) {
-        if (!metricaAlvo.primeiraAcaoEm || em < metricaAlvo.primeiraAcaoEm) metricaAlvo.primeiraAcaoEm = em;
-        if (!metricaAlvo.ultimaAcaoEm || em > metricaAlvo.ultimaAcaoEm) metricaAlvo.ultimaAcaoEm = em;
-      }
+    const rodadaValida = rodada as number;
+    if (!metricaAtacante.rodadas.includes(rodadaValida)) metricaAtacante.rodadas.push(rodadaValida);
+    if (!metricaAtacante.primeiraAcaoEm || em < metricaAtacante.primeiraAcaoEm) metricaAtacante.primeiraAcaoEm = em;
+    if (!metricaAtacante.ultimaAcaoEm || em > metricaAtacante.ultimaAcaoEm) metricaAtacante.ultimaAcaoEm = em;
+    if (testeDefesa) {
+      if (!metricaAlvo.rodadas.includes(rodadaValida)) metricaAlvo.rodadas.push(rodadaValida);
+      if (!metricaAlvo.primeiraAcaoEm || em < metricaAlvo.primeiraAcaoEm) metricaAlvo.primeiraAcaoEm = em;
+      if (!metricaAlvo.ultimaAcaoEm || em > metricaAlvo.ultimaAcaoEm) metricaAlvo.ultimaAcaoEm = em;
     }
   }
 
