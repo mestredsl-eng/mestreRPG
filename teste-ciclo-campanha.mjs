@@ -137,11 +137,8 @@ try {
   t("jogador lista personagens da campanha", personagens.status === 200, `status=${personagens.status}`);
 
   sec("S3b — histórico da sessão filtra visibilidade e período no banco");
-  const fichaMestreHistorico = await req(BASE, "POST", `/campaigns/${campId}/characters`, {
-    cookie: cookieMestre, body: { name: "Personagem do Mestre no Histórico", data: {} },
-  });
-  t("personagem de controle do mestre criado", fichaMestreHistorico.status === 201 || fichaMestreHistorico.status === 200,
-    `status=${fichaMestreHistorico.status}`);
+  // Reaproveita o personagem sintético do Mestre criado pelo cenário base;
+  // a regressão não depende do fluxo de criação de fichas da interface.
   const sessaoHistorico = await req(BASE, "POST", `/campaigns/${campId}/sessoes`, {
     cookie: cookieMestre, body: { name: "Sessão — regressão de visibilidade" },
   });
@@ -153,11 +150,8 @@ try {
     const jogador = db.prepare(
       "select id from characters where campaign_id=? and membership_id=? order by created_at desc limit 1",
     ).get(campId, m1.id)?.id;
-    const mestre = db.prepare(
-      "select id from characters where campaign_id=? and membership_id=(select id from memberships where campaign_id=? and user_id=?) order by created_at desc limit 1",
-    ).get(campId, campId, c.adminId)?.id;
     const startedAt = db.prepare("select started_at from sessions where id=?").get(sessaoIdHistorico)?.started_at;
-    return { jogador, mestre, startedAt };
+    return { jogador, mestre: c.personagemMestre, startedAt };
   });
   t("personagens do jogador e do mestre localizados", !!idsHistorico.jogador && !!idsHistorico.mestre,
     JSON.stringify({ jogador: !!idsHistorico.jogador, mestre: !!idsHistorico.mestre }));
