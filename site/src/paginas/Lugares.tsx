@@ -1399,7 +1399,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               if (pos) { setPontosIntermediarios((pontos) => [...pontos, pos].slice(0, 254)); return; }
             }
             if (formMarcador && !salvandoMarcadorNarrativo) {
-              const lugarAssociado = lugaresComPos.find((l) => l.id === formMarcador.placeId);
+              const lugarAssociado = [...lugaresComPos, ...lugaresMarcadores, ...lugaresEndpoints]
+                .find((l) => l.id === formMarcador.placeId);
               if (lugarAssociado?.mapaFileId && lugarAssociado.mapaFileId !== mapaArquivoId) {
                 setErroFormMarcador("O lugar selecionado usa outro mapa. Selecione o mapa associado ao lugar antes de posicionar a pista.");
                 return;
@@ -1790,10 +1791,25 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               <textarea aria-labelledby={rotuloDescricaoMarcadorId} value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} />
             </label>
             <label>Lugar associado
+              <input aria-label="Buscar lugar associado" value={buscaLugaresMarcadores}
+                onChange={(e) => setBuscaLugaresMarcadores(e.target.value)} maxLength={120}
+                placeholder="Buscar por nome" />
+              {carregandoLugaresMarcadores && <span className="meta" role="status">Buscando lugares…</span>}
+              {erroLugaresMarcadores && <span className="erro" role="alert">{erroLugaresMarcadores}</span>}
               <select value={formMarcador.placeId} onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
                 <option value="">Sem lugar</option>
-                {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                {formMarcador.placeId && !lugaresMarcadores.some((lugar) => lugar.id === formMarcador.placeId) && (
+                  <option value={formMarcador.placeId}>Lugar já vinculado ({formMarcador.placeId.slice(0, 8)})</option>
+                )}
+                {lugaresMarcadores.filter((lugar) => !lugar.arquivado || lugar.id === formMarcador.placeId)
+                  .map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
               </select>
+              {cursorLugaresMarcadores && (
+                <button type="button" className="mini secundario" disabled={carregandoLugaresMarcadores}
+                  onClick={carregarMaisLugaresMarcadores}>
+                  {carregandoLugaresMarcadores ? "Carregando…" : "Carregar mais lugares"}
+                </button>
+              )}
             </label>
             <label>Ocorrência relacionada (opcional)
               <input value={formMarcador.deathOccurrenceId} maxLength={128} onChange={(e) => setFormMarcador({ ...formMarcador, deathOccurrenceId: e.target.value })} />
