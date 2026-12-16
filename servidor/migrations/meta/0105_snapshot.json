@@ -2316,6 +2316,26 @@
             "created_at"
           ],
           "isUnique": false
+        },
+        "civil_events_campaign_organ_created_id_idx": {
+          "name": "civil_events_campaign_organ_created_id_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "civil_events_campaign_character_created_id_idx": {
+          "name": "civil_events_campaign_character_created_id_idx",
+          "columns": [
+            "campaign_id",
+            "character_id",
+            "created_at",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
