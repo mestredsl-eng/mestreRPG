@@ -355,6 +355,77 @@ try {
   await pgJ1.getByRole("button", { name: "Criar conta na Internet" }).click();
   await pgJ1.getByText("@conectado.e2e", { exact: true }).waitFor({ timeout: 10000 });
   t("personagem elegível cria conta pela UI", await pgJ1.getByText("@conectado.e2e", { exact: true }).isVisible());
+  // Regressão #564: autoria NPC só é pública enquanto a exposição da ficha
+  // estiver ativa. O Mestre também possui uma conta Internet válida aqui;
+  // isso garante que a exceção derive do papel da campanha, não de viaMestre.
+  const contaMestreInternet = await req(BASE, "POST", `/campaigns/${campId}/internet/account`, {
+    cookie: mestre,
+    body: { characterId: charMestre, handle: "mestre.conectado.e2e", displayName: "Mestre Conectado E2E" },
+  });
+  t("mestre cria conta Internet válida para testar leitura com conta e papel Mestre",
+    contaMestreInternet.status === 201 && !!contaMestreInternet.json?.conta?.id,
+    `${contaMestreInternet.status} ${JSON.stringify(contaMestreInternet.json)}`);
+
+  const npcOcultoInternetId = crypto.randomUUID();
+  const npcVisivelInternetId = crypto.randomUUID();
+  const publicacaoOcultaNpcId = crypto.randomUUID();
+  const publicacaoVisivelNpcId = crypto.randomUUID();
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserirNpc = db.prepare(
+      "insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    inserirNpc.run(npcOcultoInternetId, campId, c.membMestre, null, "NPC Oculto E2E",
+      JSON.stringify({ __npcVisivel: { visivel: false } }), "{}", "aprovada", 1, agora, agora);
+    inserirNpc.run(npcVisivelInternetId, campId, c.membMestre, null, "NPC Público E2E",
+      JSON.stringify({ __npcVisivel: { visivel: true } }), "{}", "aprovada", 1, agora, agora);
+    const inserirPublicacao = db.prepare(
+      "insert into internet_publicacoes (id,campaign_id,tipo,titulo,corpo,formato,status,visibilidade,autor_modo,origem,natureza,personagem_id,publicado_em,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    inserirPublicacao.run(publicacaoOcultaNpcId, campId, "post_perfil", "Post NPC Oculto", "Conteúdo privado de teste.",
+      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcOcultoInternetId, agora, agora, agora);
+    inserirPublicacao.run(publicacaoVisivelNpcId, campId, "post_perfil", "Post NPC Público", "Conteúdo público de teste.",
+      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcVisivelInternetId, agora + 1, agora, agora);
+    db.close();
+  }
+  const filtroNpc = "?tipo=post_perfil&origem=npc&limit=20";
+  const feedJogadorNpc = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes${filtroNpc}`, { cookie: j1.cookie });
+  const postsJogadorNpc = feedJogadorNpc.json?.publicacoes ?? [];
+  t("feed do jogador omite publicação de NPC oculto e mantém a pública",
+    feedJogadorNpc.status === 200
+      && postsJogadorNpc.some((p) => p.id === publicacaoVisivelNpcId)
+      && !postsJogadorNpc.some((p) => p.id === publicacaoOcultaNpcId),
+    JSON.stringify(postsJogadorNpc.map((p) => ({ id: p.id, autor: p.autor }))));
+  const detalheOcultoJogador = await req(BASE, "GET",
+    `/campaigns/${campId}/internet/publicacoes/${publicacaoOcultaNpcId}`, { cookie: j1.cookie });
+  t("detalhe de publicação histórica de NPC oculto responde 404 ao jogador",
+    detalheOcultoJogador.status === 404, `${detalheOcultoJogador.status} ${JSON.stringify(detalheOcultoJogador.json)}`);
+  const detalheVisivelJogador = await req(BASE, "GET",
+    `/campaigns/${campId}/internet/publicacoes/${publicacaoVisivelNpcId}`, { cookie: j1.cookie });
+  t("detalhe público mostra apenas o nome diegético do NPC",
+    detalheVisivelJogador.status === 200
+      && detalheVisivelJogador.json?.publicacao?.autor?.modo === "npc"
+      && detalheVisivelJogador.json?.publicacao?.autor?.nome === "NPC Público E2E"
+      && !("personagemId" in (detalheVisivelJogador.json?.publicacao ?? {})),
+    JSON.stringify(detalheVisivelJogador.json?.publicacao?.autor));
+
+  // A conta do Mestre foi autorizada pelo mesmo gate cumulativo do jogador.
+  // Mesmo assim, a leitura privilegiada da campanha preserva o post oculto.
+  const feedMestreNpc = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes${filtroNpc}`, { cookie: mestre });
+  const postsMestreNpc = feedMestreNpc.json?.publicacoes ?? [];
+  t("Mestre com conta Internet válida continua vendo NPC oculto na leitura privilegiada",
+    feedMestreNpc.status === 200
+      && postsMestreNpc.some((p) => p.id === publicacaoOcultaNpcId)
+      && postsMestreNpc.some((p) => p.id === publicacaoVisivelNpcId),
+    JSON.stringify(postsMestreNpc.map((p) => ({ id: p.id, autor: p.autor }))));
+  const detalheOcultoMestre = await req(BASE, "GET",
+    `/campaigns/${campId}/internet/publicacoes/${publicacaoOcultaNpcId}`, { cookie: mestre });
+  t("Mestre mantém acesso ao detalhe da publicação de NPC oculto",
+    detalheOcultoMestre.status === 200
+      && detalheOcultoMestre.json?.publicacao?.autor?.nome === "NPC Oculto E2E",
+    `${detalheOcultoMestre.status} ${JSON.stringify(detalheOcultoMestre.json?.publicacao?.autor)}`);
+
   await pgJ1.getByRole("button", { name: "Criar perfil público", exact: true }).click();
   await pgJ1.getByRole("tab", { name: "Perfis", exact: true }).waitFor({ timeout: 10000 });
   t("atalho da Conta abre diretamente a seção Perfis",
