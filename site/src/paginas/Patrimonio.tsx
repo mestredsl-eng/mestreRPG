@@ -520,6 +520,16 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
   const [carregandoDestinos, setCarregandoDestinos] = useState(false);
   const [erroDestinos, setErroDestinos] = useState<string | null>(null);
   const geracaoDestinos = useRef(0);
+  // Invalida imediatamente buscas em trânsito ao mudar o texto, abrir ou
+  // fechar o modal; não deixe seleção/cursor antigos sobreviverem ao debounce.
+  const invalidarBuscaDestinos = () => {
+    geracaoDestinos.current += 1;
+    setCarregandoDestinos(false);
+    setErroDestinos(null);
+    setDestinos([]);
+    setCursorDestinos(null);
+    setDestino("");
+  };
 
   // Busca somente quando o Mestre/jogador abre a transferência; a pesquisa
   // e a continuação usam keyset no servidor. Não carrega a população inteira
@@ -566,13 +576,20 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
   if (!souMestre && item.data?.transferable === false) return null;
   return (
     <>
-      <button className="secundario" onClick={() => { setDestino(""); setBuscaDestino(""); setAberto(true); }}>Transferir</button>
+      <button className="secundario" onClick={() => {
+        invalidarBuscaDestinos();
+        setBuscaDestino("");
+        setAberto(true);
+      }}>Transferir</button>
       {aberto && (
-        <div className="modal-fundo" onClick={() => setAberto(false)}>
+        <div className="modal-fundo" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>
           <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
             <h4>Transferir "{item.name}"</h4>
             <label>Buscar personagem
-              <input type="search" value={buscaDestino} onChange={(e) => setBuscaDestino(e.target.value)} placeholder="Nome do personagem…" />
+              <input type="search" value={buscaDestino} onChange={(e) => {
+                invalidarBuscaDestinos();
+                setBuscaDestino(e.target.value);
+              }} placeholder="Nome do personagem…" />
             </label>
             <label>Para
               <select value={destino} onChange={(e) => setDestino(e.target.value)}>
@@ -595,10 +612,14 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
               <input type="number" min="0.01" step="any" max={item.quantity} value={qtd ?? ""} onChange={(e) => setQtd(e.target.value === "" ? undefined : Number(e.target.value))} />
             </label>
             <div className="linha">
-              <button disabled={!destino} onClick={async () => {
-                try { await onTransfer(destino, qtd); setAberto(false); } catch (e) { aoErro(e); }
+              <button disabled={!destino || carregandoDestinos} onClick={async () => {
+                try {
+                  await onTransfer(destino, qtd);
+                  invalidarBuscaDestinos();
+                  setAberto(false);
+                } catch (e) { aoErro(e); }
               }}>Confirmar</button>
-              <button className="secundario" onClick={() => setAberto(false)}>Cancelar</button>
+              <button className="secundario" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>Cancelar</button>
             </div>
           </div>
         </div>
