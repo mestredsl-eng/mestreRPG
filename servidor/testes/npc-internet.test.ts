@@ -377,6 +377,87 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
         "a consulta precisa ignorar fontes expiradas antes de aplicar o limite");
     }
 
+    // Uma resposta recente já existente não pode bloquear outra memória
+    // válida que ainda não recebeu interação.
+    const noticiaComResposta = noticia("interacao-nova-recente", 600);
+    const noticiaSemResposta = noticia("interacao-nova-antiga", 700);
+    db.insert(schema.internetPublicacoes).values([
+      noticiaComResposta,
+      noticiaSemResposta,
+      {
+        id: "resposta-existente-recente",
+        campaignId,
+        tipo: "post_perfil",
+        titulo: "Comentário",
+        corpo: "Resposta já persistida",
+        formato: "markdown-subset",
+        status: "publicado",
+        visibilidade: "campanha",
+        autorModo: "identificado",
+        pseudoNome: null,
+        autorContaId: null,
+        autorAnonRef: null,
+        origem: "npc",
+        natureza: "opiniao",
+        fonteRef: "npc_resposta_publicacao:npc-interacao:interacao-nova-recente",
+        personagemId: "npc-interacao",
+        orgaoEmissorId: null,
+        corrigePublicacaoId: null,
+        respondePublicacaoId: noticiaComResposta.id,
+        publicadoEm: agora,
+        expiresAt: null,
+        retiradoEm: null,
+        retiradoMotivo: null,
+        createdAt: agora,
+        updatedAt: agora,
+      },
+    ]).run();
+    db.insert(schema.npcMemoria).values([
+      {
+        id: "memoria-interacao-nova-recente",
+        campaignId,
+        characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao",
+        fonteId: noticiaComResposta.id,
+        canal: "informado",
+        adquiridoEm: new Date(+agora - 100),
+        createdAt: new Date(+agora - 100),
+      },
+      {
+        id: "memoria-interacao-nova-antiga",
+        campaignId,
+        characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao",
+        fonteId: noticiaSemResposta.id,
+        canal: "informado",
+        adquiridoEm: new Date(+agora - 200),
+        createdAt: new Date(+agora - 200),
+      },
+    ]).run();
+
+    const respostaPendente = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.equal(respostaPendente.ok, true);
+    if (respostaPendente.ok) {
+      assert.equal(respostaPendente.respondePublicacaoId, noticiaSemResposta.id,
+        "o replay da notícia recente não pode impedir a resposta à notícia antiga");
+      assert.notEqual(respostaPendente.publicacaoId, "resposta-existente-recente");
+    }
+    const replaySemDuplicar = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.equal(replaySemDuplicar.ok, true);
+    if (replaySemDuplicar.ok) {
+      assert.equal(replaySemDuplicar.replay, true);
+      assert.equal(replaySemDuplicar.publicacaoId, "resposta-existente-recente",
+        "quando todas as memórias elegíveis já têm resposta, retorna o replay sem duplicar");
+    }
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.origem, "npc"),
+      eq(schema.internetPublicacoes.personagemId, "npc-interacao"),
+      eq(schema.internetPublicacoes.fonteRef, "npc_resposta_publicacao:npc-interacao:interacao-nova-antiga"),
+    )).all().length, 1, "a fonte antiga recebe exatamente uma resposta");
+
     // O gate humano não pode herdar o teto defensivo do tick NPC:
     // patrimônios grandes continuam válidos quando competência e dispositivo
     // estão presentes, inclusive depois de uma operação elevar a contagem a 501.
