@@ -455,11 +455,14 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     ]).run();
 
     const consultasInteracao: string[] = [];
-    const rastrearConsulta = (consulta: string) => consultasInteracao.push(consulta);
-    db.$client.on("trace", rastrearConsulta);
+    const prepararOriginal = db.$client.prepare.bind(db.$client);
+    db.$client.prepare = ((sql: string) => {
+      consultasInteracao.push(sql);
+      return prepararOriginal(sql);
+    }) as typeof db.$client.prepare;
     const respostaPendente = db.transaction((tx) =>
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
-    db.$client.off("trace", rastrearConsulta);
+    db.$client.prepare = prepararOriginal;
     const selectsPublicacoes = consultasInteracao.filter((consulta) =>
       /^\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
     );
