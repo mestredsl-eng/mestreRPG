@@ -1236,18 +1236,17 @@ export interface ConfigRegras {
   };
 }
 
-export interface ConfigRegrasLeitura extends ConfigRegras {
-  patrimonio?: Partial<{
+export interface ConfigRegrasLeitura {
+  notas: { jogadorCompartilha: boolean; espectadorLeCompartilhadas: boolean };
+  dados: { d10SucessoMinimo: number };
+  patrimonio: {
     jogadorAdicionaItens: boolean;
     jogadorRemoveItens: boolean;
     jogadorEditaEquipamentos: boolean;
     jogadorEditaVeiculos: boolean;
     jogadorCriaContas: boolean;
-  }>;
-  financeiro?: Partial<{
-    jogadorCompraVenda: boolean;
-    jogadorPix: boolean;
-  }>;
+  };
+  financeiro: { jogadorCompraVenda: boolean; jogadorPix: boolean };
 }
 
 // ---------- Pontos de Sangue (Issue #186, C1) ----------
