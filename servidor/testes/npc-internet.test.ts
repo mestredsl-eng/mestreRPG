@@ -461,7 +461,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
     db.$client.off("trace", rastrearConsulta);
     const selectsPublicacoes = consultasInteracao.filter((consulta) =>
-      /^\\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
+      /^\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
     );
     assert.ok(selectsPublicacoes.length <= 2,
       `a interação deve ler a página de memórias e as respostas em lote, não consultar por memória: ${selectsPublicacoes.length}`);
