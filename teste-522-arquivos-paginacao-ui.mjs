@@ -69,19 +69,28 @@ try {
   await page.getByRole("tab", { name: "Arquivos" }).click();
 
   const itens = page.locator(".biblioteca-lista > ul.lista-anotacoes > li");
-  await page.getByText("Arquivo da UI 001", { exact: true }).waitFor({ timeout: 15000 });
+  // A lista é DESC por createdAt/id: o registro 105 abre a primeira página,
+  // enquanto o 001 fica para a terceira página (não é item perdido).
+  await page.getByText("Arquivo da UI 105", { exact: true }).waitFor({ timeout: 15000 });
   t("primeira carga renderiza só 50 arquivos", await itens.count() === 50, `itens=${await itens.count()}`);
+  t("ordenação DESC começa pelo registro mais recente",
+    await page.getByText("Arquivo da UI 105", { exact: true }).count() === 1
+      && await page.getByText("Arquivo da UI 001", { exact: true }).count() === 0);
   const mais = page.getByRole("button", { name: "Carregar mais arquivos" });
   t("botão de continuar aparece quando há cursor", await mais.count() === 1);
 
   await mais.click();
   await page.waitForFunction(() => document.querySelectorAll(".biblioteca-lista > ul.lista-anotacoes > li").length === 100, null, { timeout: 10000 });
   t("segunda página anexa 50 arquivos sem duplicar", await itens.count() === 100);
+  t("registro 001 permanece fora das duas primeiras páginas",
+    await page.getByText("Arquivo da UI 001", { exact: true }).count() === 0);
 
   await page.getByRole("button", { name: "Carregar mais arquivos" }).click();
   await page.waitForFunction(() => document.querySelectorAll(".biblioteca-lista > ul.lista-anotacoes > li").length === 105, null, { timeout: 10000 });
   t("última página conclui em 105 itens e remove o botão",
     await itens.count() === 105 && await page.getByRole("button", { name: "Carregar mais arquivos" }).count() === 0);
+  t("registro 001 aparece ao concluir a paginação",
+    await page.getByText("Arquivo da UI 001", { exact: true }).count() === 1);
   t("nenhum erro de renderização", errors.length === 0, errors.join(" | "));
   await cx.close();
 } finally {
