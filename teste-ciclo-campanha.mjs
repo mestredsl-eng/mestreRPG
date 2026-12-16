@@ -162,6 +162,8 @@ try {
   const agoraHistorico = Date.now();
   const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
   const privadoDestinado = JSON.stringify([m1.id]);
+  const privadoDestinatariosEscalar = JSON.stringify(m1.id);
+  const privadoDestinatariosObjeto = JSON.stringify({ destinatario: m1.id });
   const inicioHistorico = Number(idsHistorico.startedAt ?? agoraHistorico);
   const inserirHistorico = abrirDb(BANCO);
   const semearEventos = inserirHistorico.transaction(() => {
@@ -178,6 +180,12 @@ try {
     // inválida nem transformar a mensagem privada em pública.
     mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
       "MSG_PRIVADA_JSON_INVALIDO_TESTE", "privada", "{json-invalido", agoraHistorico + 6);
+    // JSON válido, mas com tipo errado, também precisa falhar fechado:
+    // json_each percorre escalares e objetos, não apenas arrays.
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
+      "MSG_PRIVADA_JSON_ESCALAR_TESTE", "privada", privadoDestinatariosEscalar, agoraHistorico + 7);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto",
+      "MSG_PRIVADA_JSON_OBJETO_TESTE", "privada", privadoDestinatariosObjeto, agoraHistorico + 8);
 
     const teste = inserirHistorico.prepare(
       "insert into tests (id,campaign_id,session_id,character_id,requested_by,modifiers,dice_count,dice_sides,status,visibility,created_at,updated_at) values (?,?,?,?,?,'{}',1,10,'rolado',?,?,?)",
@@ -223,6 +231,7 @@ try {
   }
   for (const oculto of [
     "MSG_PRIVADA_ALHEIA_TESTE", "MSG_SECRETA_TESTE", "MSG_PRIVADA_JSON_INVALIDO_TESTE",
+    "MSG_PRIVADA_JSON_ESCALAR_TESTE", "MSG_PRIVADA_JSON_OBJETO_TESTE",
     "ROLAGEM_PRIVADA_ALHEIA_TESTE", "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "ROLAGEM_SECRETA_TESTE",
     "npc.atividade", "origemPrivadaNpc", "mapa.marcador.criado", "historico.fora_da_sessao_teste",
   ]) {
@@ -230,17 +239,19 @@ try {
   }
   const historicoMestre = await req(BASE, "GET", `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico`, { cookie: cookieMestre });
   const historicoMestreTexto = JSON.stringify(historicoMestre.json ?? {});
-  t("mestre conserva leitura integral das mensagens privadas e secretas, inclusive legado corrompido",
+  t("mestre conserva leitura integral das mensagens privadas e secretas, inclusive recipients legados",
     historicoMestre.status === 200 && historicoMestreTexto.includes("MSG_PRIVADA_ALHEIA_TESTE")
       && historicoMestreTexto.includes("MSG_SECRETA_TESTE")
-      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_INVALIDO_TESTE"));
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_INVALIDO_TESTE")
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_ESCALAR_TESTE")
+      && historicoMestreTexto.includes("MSG_PRIVADA_JSON_OBJETO_TESTE"));
   t("mestre recebe também os eventos privados de NPC e marcadores",
     historicoMestreTexto.includes("npc.atividade") && historicoMestreTexto.includes("origemPrivadaNpc")
       && historicoMestreTexto.includes("mapa.marcador.criado"));
   t("SQL retorna só os 4 registros de chat autorizados ao jogador",
     historicoJogador.json?.eventos?.length === 4, `eventos=${historicoJogador.json?.eventos?.length}`);
-  t("SQL conserva os 7 registros de chat para o mestre",
-    historicoMestre.json?.eventos?.length === 7, `eventos=${historicoMestre.json?.eventos?.length}`);
+  t("SQL conserva os 9 registros de chat para o mestre",
+    historicoMestre.json?.eventos?.length === 9, `eventos=${historicoMestre.json?.eventos?.length}`);
   t("SQL retorna 2 testes autorizados ao jogador e todos os 4 ao mestre",
     historicoJogador.json?.testes?.length === 2 && historicoMestre.json?.testes?.length === 4,
     `jogador=${historicoJogador.json?.testes?.length} mestre=${historicoMestre.json?.testes?.length}`);
