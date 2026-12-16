@@ -54,7 +54,12 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     } catch (e) { if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
   }, [campaignId, souMestre]);
 
-  useEffect(() => { void carregar(); setResumoEdit(campanha.summary ?? ""); }, [carregar, campanha.summary]);
+  useEffect(() => {
+    setHistoricos({});
+    setCarregandoMaisHistorico({});
+    void carregar();
+    setResumoEdit(campanha.summary ?? "");
+  }, [carregar, campanha.summary]);
 
   // Issue #67: sessão criada/encerrada, novo snapshot e restauração da
   // campanha invalidam as listas. Histórico já aberto de uma sessão é
@@ -64,6 +69,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   // descarta todos os históricos abertos (são poucos e recarregam sob demanda).
   useSincronizacaoCampanha(["sessao:atualizada", "snapshots:atualizados", "campanha:restaurada"], (evento) => {
     setHistoricos({});
+    setCarregandoMaisHistorico({});
     if (evento === "campanha:restaurada") aoAtualizar();
     void carregar();
   });
