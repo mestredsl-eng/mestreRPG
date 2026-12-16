@@ -16,6 +16,11 @@ on:
       - "site/src/estilos.css"
   workflow_dispatch:
 
+# Mantém somente a execução mais recente desta PR neste workflow.
+concurrency:
+  group: mestre-voice-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
