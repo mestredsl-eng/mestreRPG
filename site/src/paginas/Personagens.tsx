@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, type CampanhaResumo, type ElementoVinculavel, type ItemInventario, type MetadadoPoder, type ModeloResumo, type PersonagemDetalhe, type PersonagemResumo } from "../api";
+import { api, ApiError, listarTodosPersonagens, type CampanhaResumo, type ElementoVinculavel, type ItemInventario, type MetadadoPoder, type ModeloResumo, type PersonagemDetalhe, type PersonagemResumo } from "../api";
 import { getSocket } from "../socket";
 import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
 import FichaForm, { useFichaValores } from "../FichaForm";
@@ -171,22 +171,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
     setCarregandoXpLote(true);
     setErro(null);
     try {
-      const todos: PersonagemResumo[] = [];
-      let cursor: string | undefined;
-      const cursoresVisitados = new Set<string>();
-      while (true) {
-        const pagina = await api.listarPersonagens(campaignId, false, {
-          limite: 500, ...(cursor ? { cursor } : {}),
-        });
-        todos.push(...pagina.personagens);
-        const proximo = pagina.nextCursor ?? undefined;
-        if (!proximo) break;
-        if (cursoresVisitados.has(proximo) || proximo === cursor) {
-          throw new Error("Paginação de personagens repetiu um cursor.");
-        }
-        cursoresVisitados.add(proximo);
-        cursor = proximo;
-      }
+      const todos = await listarTodosPersonagens(campaignId);
       setPersonagensXpLote(todos);
       setXpLoteAberto(true);
     } catch (e) {
