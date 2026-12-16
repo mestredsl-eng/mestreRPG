@@ -26,8 +26,8 @@ t("Corridas reutiliza personagens ao mudar a página de corridas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(corridasUi)
     && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*corridasMinhas/.test(corridasUi));
 t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
-  /personagensCache\.current\?\.chave !== chavePersonagens/.test(trabalhoUi)
-    && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*trabalhoCandidaturas/.test(trabalhoUi));
+  /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
+    && /Promise\.all\(\[[\s\S]*trabalhoCandidaturas[\s\S]*promessaPersonagens/.test(trabalhoUi));
 
 
 try {
