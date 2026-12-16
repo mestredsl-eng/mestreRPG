@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// Regressão estática do Diário: a leitura de anotações não deve baixar
+// personagens, participantes e arquivos da campanha até o fluxo que usa cada lista.
+import { readFileSync } from "node:fs";
+
+const src = readFileSync("site/src/paginas/Diario.tsx", "utf8");
+const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
+const fimMarcador = "  }, [campaignId, papel]);";
+const fim = inicio >= 0 ? src.indexOf(fimMarcador, inicio) : -1;
+if (inicio < 0 || fim < 0) {
+  console.error("FALHOU: não foi possível localizar o efeito de inicialização do Diário");
+  process.exit(1);
+}
+const efeitoInicial = src.slice(inicio, fim);
+
+const checks = [
+  ["abertura do Diário não busca personagens", !efeitoInicial.includes("listarPersonagens")],
+  ["abertura do Diário não busca participantes", !efeitoInicial.includes("listarMembros")],
+  ["abertura do Diário não busca arquivos", !efeitoInicial.includes("listarArquivos")],
+  ["personagens só são carregados ao abrir o editor do Diário", /if \(aba === "diario"\) void carregarPersonagens\(\)/.test(src)],
+  ["participantes são carregados ao abrir anotação com destinatários selecionados", /if \(visibilidade === "selecionada"\) void carregarMembros\(\)/.test(src)],
+  ["selecionar visibilidade individual busca participantes sob demanda", /if \(visibility === "selecionada"\) void carregarMembros\(\)/.test(src)],
+  ["arquivos só são carregados ao acionar Anexar", /if \(proximo\) void carregarArquivos\(\)/.test(src)],
+  ["seletor de anexo fica bloqueado durante o carregamento", /<select autoFocus value="" disabled=\{carregandoArquivos\}/.test(src)],
+  ["carregamentos auxiliares são protegidos contra chamadas concorrentes", /personagensCarregandoRef\.current/.test(src) && /membrosCarregandoRef\.current/.test(src) && /arquivosCarregandoRef\.current/.test(src)],
+];
+
+let falhas = 0;
+for (const [nome, ok] of checks) {
+  if (ok) console.log("  ok", nome);
+  else { console.log("  FALHOU", nome); falhas++; }
+}
+console.log(`Diário sob demanda: ${checks.length - falhas} aprovadas; ${falhas} falhas.`);
+if (falhas) process.exitCode = 1;
