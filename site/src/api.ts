@@ -735,13 +735,19 @@ export const api = {
   // F3 — diretório de órgãos (leitura; escrita continua só mestre).
   territorios: (cid: string) =>
     requisicao<{ territorios: Territorio[] }>(`/campaigns/${cid}/territorios`),
-  orgaos: (cid: string, filtro?: { territoryId?: string; tipo?: string; q?: string }) => {
+  orgaos: (cid: string, filtro?: {
+    territoryId?: string; tipo?: string; q?: string; status?: string;
+    limite?: number; cursor?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (filtro?.territoryId) qs.set("territoryId", filtro.territoryId);
     if (filtro?.tipo) qs.set("tipo", filtro.tipo);
     if (filtro?.q) qs.set("q", filtro.q);
+    if (filtro?.status) qs.set("status", filtro.status);
+    if (filtro?.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro?.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
-    return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
+    return requisicao<{ orgaos: OrgaoResumo[]; nextCursor?: string | null }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
   criarOrgao: (cid: string, dados: OrgaoInput) =>
     requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, {
