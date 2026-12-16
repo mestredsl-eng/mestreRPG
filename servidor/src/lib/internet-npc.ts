@@ -25,11 +25,11 @@
 //  - corrige_publicacao_id: mesma campanha + aciclicidade por
 //    traversal completo da cadeia (Dono P2-6 — 1 salto não basta).
 import crypto from "node:crypto";
-import { and, eq, isNull, or, gt } from "drizzle-orm";
+import { and, eq, isNull, or, gt, lte } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, internetPublicacaoFontes, internetPublicacoes,
-  orgMembers, publicOrgans,
+  npcMemoria, orgMembers, publicOrgans,
 } from "../db/schema.js";
 import { ehJornalistaD8NaTx } from "./jornalista.js";
 import { mandatoVigenteSql, mundoAgoraNaTx } from "./relogio-mundo.js";
@@ -202,7 +202,10 @@ export function validarCorrecaoSemCicloNaTx(
 }
 
 function publicacaoNpcExistenteNaTx(tx: Tx, cid: string, fonteRef: string) {
-  const [row] = tx.select({ id: internetPublicacoes.id })
+  const [row] = tx.select({
+    id: internetPublicacoes.id,
+    respondePublicacaoId: internetPublicacoes.respondePublicacaoId,
+  })
     .from(internetPublicacoes)
     .where(and(
       eq(internetPublicacoes.campaignId, cid),
@@ -290,6 +293,113 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
       // NPC é autor da publicação, mas o conhecimento não é atribuído
       // a ele quando o texto não veio da composição da fonte.
       edicaoEditorialMestre: !!input.textoFornecidoPeloMestre,
+    },
+    createdAt: agora,
+  }).run();
+  return { ok: true, publicacaoId: id };
+}
+
+/**
+ * Publica uma opinião/resposta social de NPC sobre uma notícia que ele já leu.
+ *
+ * Caminho irmão do publicador editorial, no MESMO serviço canônico: não usa
+ * publicarComoNpcNaTx porque aquela API publica reportagem/comunicado e exige
+ * fonte factual tipada. Uma resposta social é post_perfil/opiniao e aponta para
+ * a notícia em respondePublicacaoId; ela NÃO transforma a notícia em fonte
+ * factual nem grava internet_publicacao_fontes.
+ *
+ * O chamador só pode fornecer a memória retornada pela consulta JOIN que já
+ * validou notícia publicada, pública, vigente e pertencente à mesma campanha.
+ */
+export interface PublicarOpiniaoNpcNaTxInput {
+  campaignId: string;
+  characterId: string;
+  fonteLida: { fonteId: string };
+  corpo: string;
+  agora: Date;
+}
+
+export function publicarOpiniaoNpcNaTx(
+  tx: Tx,
+  input: PublicarOpiniaoNpcNaTxInput,
+): ResultadoPublicacaoNpc {
+  const { campaignId, characterId, fonteLida, agora } = input;
+  const titulo = "Comentário";
+  const corpo = input.corpo;
+  const fonteId = fonteLida?.fonteId;
+  if (!fonteId || fonteId.length > 128) {
+    return { ok: false, codigo: "fonte_nao_memorizada" };
+  }
+  // Defesa em profundidade: o ID recebido precisa corresponder a uma memória
+  // persistida deste NPC, adquirida até agora e ainda vigente.
+  const [memoria] = tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, characterId),
+    eq(npcMemoria.fonteTipo, "internet_publicacao"),
+    eq(npcMemoria.fonteId, fonteId),
+    eq(npcMemoria.canal, "informado"),
+    isNull(npcMemoria.desatualizadoEm),
+    lte(npcMemoria.adquiridoEm, agora),
+  )).limit(1).all();
+  if (!memoria) return { ok: false, codigo: "fonte_nao_memorizada" };
+  if (!corpo || corpo.length > 50_000) return { ok: false, codigo: "corpo_invalido" };
+  const invalido = formatoInvalido(corpo);
+  if (invalido) return { ok: false, codigo: invalido };
+
+  // A consulta em lote do chamador já excluiu respostas existentes para
+  // todas as fontes candidatas; o índice UNIQUE resolve concorrência/replay.
+  // Só consultamos novamente se o INSERT detectar conflito.
+  const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonteId;
+  const id = crypto.randomUUID();
+  const insercao = tx.insert(internetPublicacoes).values({
+    id,
+    campaignId,
+    tipo: "post_perfil",
+    titulo,
+    corpo,
+    formato: "markdown-subset",
+    status: "publicado",
+    visibilidade: "campanha",
+    autorModo: "identificado",
+    pseudoNome: null,
+    autorContaId: null,
+    autorAnonRef: null,
+    origem: "npc",
+    natureza: "opiniao",
+    fonteRef,
+    personagemId: characterId,
+    orgaoEmissorId: null,
+    corrigePublicacaoId: null,
+    respondePublicacaoId: fonteId,
+    publicadoEm: agora,
+    expiresAt: null,
+    retiradoEm: null,
+    retiradoMotivo: null,
+    createdAt: agora,
+    updatedAt: agora,
+  }).onConflictDoNothing().run();
+
+  if ((insercao.changes ?? 0) === 0) {
+    const replay = publicacaoNpcExistenteNaTx(tx, campaignId, fonteRef);
+    if (!replay || replay.respondePublicacaoId !== fonteId) {
+      return { ok: false, codigo: "conflito_idempotencia" };
+    }
+    return { ok: true, publicacaoId: replay.id, replay: true };
+  }
+
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId: null,
+    campaignId,
+    guildId: null,
+    action: "internet.interacao_npc",
+    detail: {
+      publicacaoId: id,
+      personagemId: characterId,
+      respondePublicacaoId: fonteId,
+      natureza: "opiniao",
+      fonteTipo: "internet_publicacao",
+      fonteId,
     },
     createdAt: agora,
   }).run();
