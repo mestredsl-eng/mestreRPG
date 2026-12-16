@@ -110,7 +110,11 @@ try {
     // verifica zoneamento persistido via API (data mesclada preserva notaLivre? — criação é nó novo)
     const todos = (await req(BASE, "GET", `/campaigns/${CID}/territorios`, { cookie: M })).json?.territorios ?? [];
     const bairro = todos.find((x) => x.nome === "Bairro Novo E2E");
-    t("zoneamento salvo em data", bairro?.data?.zoneamento === "Zona residencial densa" && bairro?.parentId === filho, JSON.stringify(bairro?.data));
+    t("zoneamento salvo no contrato estruturado como regra de uso",
+      bairro?.data?.zoneamento?.zone_rules?.some((regra) =>
+        regra.tipo === "uso" && regra.valor === "Zona residencial densa") === true
+        && bairro?.parentId === filho,
+      JSON.stringify(bairro?.data));
 
     // editar Reino: adiciona urbanismo — data.notaLivre deve ser PRESERVADA (merge)
     await reino.getByRole("button", { name: "Editar" }).click();
