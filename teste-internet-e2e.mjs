@@ -367,8 +367,10 @@ try {
     `${contaMestreInternet.status} ${JSON.stringify(contaMestreInternet.json)}`);
 
   const npcOcultoInternetId = crypto.randomUUID();
+  const npcOcultoInternet2Id = crypto.randomUUID();
   const npcVisivelInternetId = crypto.randomUUID();
   const publicacaoOcultaNpcId = crypto.randomUUID();
+  const publicacaoOcultaNpc2Id = crypto.randomUUID();
   const publicacaoVisivelNpcId = crypto.randomUUID();
   {
     const db = abrirDb(BANCO);
@@ -378,18 +380,23 @@ try {
     );
     inserirNpc.run(npcOcultoInternetId, campId, c.membMestre, null, "NPC Oculto E2E",
       JSON.stringify({ __npcVisivel: { visivel: false } }), "{}", "aprovada", 1, agora, agora);
+    inserirNpc.run(npcOcultoInternet2Id, campId, c.membMestre, null, "NPC Oculto 2 E2E",
+      JSON.stringify({ __npcVisivel: { visivel: false } }), "{}", "aprovada", 1, agora, agora);
     inserirNpc.run(npcVisivelInternetId, campId, c.membMestre, null, "NPC Público E2E",
       JSON.stringify({ __npcVisivel: { visivel: true } }), "{}", "aprovada", 1, agora, agora);
     const inserirPublicacao = db.prepare(
       "insert into internet_publicacoes (id,campaign_id,tipo,titulo,corpo,formato,status,visibilidade,autor_modo,origem,natureza,personagem_id,publicado_em,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     );
     inserirPublicacao.run(publicacaoOcultaNpcId, campId, "post_perfil", "Post NPC Oculto", "Conteúdo privado de teste.",
-      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcOcultoInternetId, agora, agora, agora);
+      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcOcultoInternetId, agora + 2, agora, agora);
+    inserirPublicacao.run(publicacaoOcultaNpc2Id, campId, "post_perfil", "Post NPC Oculto 2", "Conteúdo privado de teste.",
+      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcOcultoInternet2Id, agora + 1, agora, agora);
     inserirPublicacao.run(publicacaoVisivelNpcId, campId, "post_perfil", "Post NPC Público", "Conteúdo público de teste.",
-      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcVisivelInternetId, agora + 1, agora, agora);
+      "markdown-subset", "publicado", "campanha", "identificado", "npc", "opiniao", npcVisivelInternetId, agora, agora, agora);
     db.close();
   }
-  const filtroNpc = "?tipo=post_perfil&origem=npc&limit=20";
+  const filtroNpc = "?tipo=post_perfil&origem=npc&limit=1";
+  const filtroNpcMestre = "?tipo=post_perfil&origem=npc&limit=20";
   const feedJogadorNpc = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes${filtroNpc}`, { cookie: j1.cookie });
   const postsJogadorNpc = feedJogadorNpc.json?.publicacoes ?? [];
   t("feed do jogador omite publicação de NPC oculto e mantém a pública",
@@ -412,11 +419,12 @@ try {
 
   // A conta do Mestre foi autorizada pelo mesmo gate cumulativo do jogador.
   // Mesmo assim, a leitura privilegiada da campanha preserva o post oculto.
-  const feedMestreNpc = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes${filtroNpc}`, { cookie: mestre });
+  const feedMestreNpc = await req(BASE, "GET", `/campaigns/${campId}/internet/publicacoes${filtroNpcMestre}`, { cookie: mestre });
   const postsMestreNpc = feedMestreNpc.json?.publicacoes ?? [];
   t("Mestre com conta Internet válida continua vendo NPC oculto na leitura privilegiada",
     feedMestreNpc.status === 200
       && postsMestreNpc.some((p) => p.id === publicacaoOcultaNpcId)
+      && postsMestreNpc.some((p) => p.id === publicacaoOcultaNpc2Id)
       && postsMestreNpc.some((p) => p.id === publicacaoVisivelNpcId),
     JSON.stringify(postsMestreNpc.map((p) => ({ id: p.id, autor: p.autor }))));
   const detalheOcultoMestre = await req(BASE, "GET",
