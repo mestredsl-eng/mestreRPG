@@ -70,10 +70,10 @@ try {
     const b = a >= 0 ? historicoUiSrc.indexOf(fim, a) : -1;
     return a >= 0 && b > a ? historicoUiSrc.slice(a, b) : "";
   };
-  const cargaInicialSrc = blocoFuncao("const carregar = useCallback(async () => {", "\\n  }, [campaignId, souMestre]);");
-  const maisSessoesSrc = blocoFuncao("const carregarMaisSessoes = async () => {", "\\n  };");
-  const maisSnapshotsSrc = blocoFuncao("const carregarMaisSnapshots = async () => {", "\\n  };");
-  const maisHistoricoSrc = blocoFuncao("const carregarMaisHistorico = async (sid: string, colecao: ColecaoHistorico) => {", "\\n  };");
+  const cargaInicialSrc = blocoFuncao("const carregar = useCallback(async () => {", "\n  }, [campaignId, souMestre]);");
+  const maisSessoesSrc = blocoFuncao("const carregarMaisSessoes = async () => {", "\n  };");
+  const maisSnapshotsSrc = blocoFuncao("const carregarMaisSnapshots = async () => {", "\n  };");
+  const maisHistoricoSrc = blocoFuncao("const carregarMaisHistorico = async (sid: string, colecao: ColecaoHistorico) => {", "\n  };");
   ok("todas as cargas do Histórico descartam respostas de papel/campanha obsoletos",
     historicoUiSrc.includes("const contextoAtualVigente = (g: number) =>")
       && historicoUiSrc.includes("contextoAtualRef.current.campaignId === campaignId")
