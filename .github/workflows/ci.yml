@@ -475,11 +475,13 @@ jobs:
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
+        working-directory: node_modules/better-sqlite3
         shell: bash
         run: |
-          # npm ci rodou sob Node 22 (ABI 127); sem rebuild, better-sqlite3
-          # falha ao carregar nos passos Node 20 abaixo (ex.: teste-bat-adocao-legado).
-          npm rebuild better-sqlite3
+          # npm ci rodou sob Node 22 (ABI 127); a CI usa Node 20 abaixo.
+          # O npm bundled node-gyp 10.1 não reconhece Visual Studio 18 (runner 2026).
+          # node-gyp 12.1.0 adiciona suporte ao VS 18 mantendo Node 20.
+          npx --yes node-gyp@12.1.0 rebuild --release
       - name: Boot lock — Node 20 (versão mínima declarada)
         shell: bash
         run: |
