@@ -3,10 +3,13 @@
 // motorista NPC determinístico, máquina de estados, cobrança atômica,
 // hook do relógio (expirada/no_show), cancelamento c/ taxa, disputa→
 // resolução, idempotência requestId, projeção sanitizada, restore.
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+
+const corridasUiSrc = readFileSync(new URL("./site/src/paginas/Corridas.tsx", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -323,6 +326,31 @@ try {
   t("eventos civis corrida.* emitidos", evs.length >= 5, `${evs.length}`);
   const temValor = evs.some((e) => { const d = e.depois ?? ""; return /tarifa|comiss|cents|conta/i.test(d); });
   t("depois sanitizado (sem valores)", !temValor, evs.map((e) => e.depois).join("|").slice(0, 300));
+
+  sec("I.1 — UI: respostas antigas não contaminam a campanha atual");
+  const inicioCarregarUi = corridasUiSrc.indexOf("  const carregar = useCallback(async () => {");
+  const fimCarregarUi = corridasUiSrc.indexOf("  }, [campaignId, souMestre]);", inicioCarregarUi);
+  const blocoCarregarUi = inicioCarregarUi >= 0 && fimCarregarUi > inicioCarregarUi
+    ? corridasUiSrc.slice(inicioCarregarUi, fimCarregarUi)
+    : "";
+  t("carga inicial invalida respostas de gerações anteriores após cada await",
+    blocoCarregarUi.includes("const geracao = ++geracaoCargaRef.current;")
+      && (blocoCarregarUi.match(/if \(geracao !== geracaoCargaRef\.current\) return;/g) ?? []).length >= 4);
+  
+  const inicioMaisUi = corridasUiSrc.indexOf("  const carregarMaisCorridas = useCallback(async () => {");
+  const fimMaisUi = corridasUiSrc.indexOf("  }, [campaignId, corridasOffset, corridasTemMais, carregandoMaisCorridas]);", inicioMaisUi);
+  const blocoMaisUi = inicioMaisUi >= 0 && fimMaisUi > inicioMaisUi
+    ? corridasUiSrc.slice(inicioMaisUi, fimMaisUi)
+    : "";
+  t("paginação descarta a resposta quando a campanha muda durante a consulta",
+    blocoMaisUi.includes("const geracao = geracaoCargaRef.current;")
+      && blocoMaisUi.includes("if (geracao !== geracaoCargaRef.current) return;")
+      && /catch \(e\) \{\s*if \(geracao === geracaoCargaRef\.current\)/.test(blocoMaisUi)
+      && /finally \{\s*if \(geracao === geracaoCargaRef\.current\)/.test(blocoMaisUi));
+  t("cleanup do effect invalida consultas quando a campanha muda ou a tela desmonta",
+    /useEffect\(\(\) => \{\s*void carregar\(\);\s*return \(\) => \{\s*geracaoCargaRef\.current \+= 1;\s*\};\s*\}, \[carregar\]\);/.test(corridasUiSrc));
+  t("fila de corridas abertas também descarta resposta de campanha anterior",
+    /const carregarOfertas = useCallback\(async \(\) => \{\s*const geracao = geracaoCargaRef\.current;[\s\S]*?if \(geracao !== geracaoCargaRef\.current\) return;/.test(corridasUiSrc));
 
   sec("J — habilitacao_conducao (mestre only)");
   r = await req(BASE, "PATCH", `/campaigns/${campId}/characters/${charP}/habilitacao-conducao`, { cookie: mestre, body: { habilitado: true, motivo: "cnh" } });
