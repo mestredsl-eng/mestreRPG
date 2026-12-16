@@ -2,8 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fsyncDiretorio } from "./fsync-diretorio.mjs";
 
-
-
 /**
  * Cria um artefato novo sem sobrescrever arquivos concorrentes/históricos.
  * A abertura "wx" adquire a posse do destino atomicamente; só depois o
