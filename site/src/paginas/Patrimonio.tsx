@@ -439,7 +439,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
               {podeOperar && compraSemPagamento(item) && (
                 <button className="secundario" onClick={() => setEstornandoItem(item)}>Estornar compra</button>
               )}
-              {podeTransferir && <TransferirButton item={item} personagens={personagens} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
+              {podeTransferir && <TransferirButton item={item} campaignId={campaignId} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
                 await api.transferirItem(characterId, item.id, dest, q);
                 await carregar();
               }} aoErro={aoErro} />}
