@@ -50,6 +50,10 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   // Ref atualizada durante render para fechar a janela entre mudança de props e useEffect.
   const contextoAtualRef = useRef({ campaignId, souMestre });
   contextoAtualRef.current = { campaignId, souMestre };
+  const contextoAtualVigente = (g: number) =>
+    g === geracao.current
+    && contextoAtualRef.current.campaignId === campaignId
+    && contextoAtualRef.current.souMestre === souMestre;
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId
@@ -79,7 +83,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     setSnapshotsTemMais(false);
     try {
       const { sessoes: s, paginacao: pagSessoes } = await api.listarSessoesPagina(campaignId, { limite: 50, offset: 0 });
-      if (g !== geracao.current) return;
+      if (!contextoAtualVigente(g)) return;
       setSessoes(s);
       setSessoesOffset(pagSessoes.offset + s.length);
       setSessoesTemMais(pagSessoes.temMais);
@@ -91,7 +95,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
           api.estadoCampanha(campaignId),
           api.listarRestauracoes(campaignId),
         ]);
-        if (g !== geracao.current) return;
+        if (!contextoAtualVigente(g)) return;
         setSnapshots(sn.snapshots);
         setSnapshotsOffset(sn.paginacao.offset + sn.snapshots.length);
         setSnapshotsTemMais(sn.paginacao.temMais);
@@ -100,7 +104,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       }
       setErro(null);
       registrarSyncOk(campaignId, "historico");
-    } catch (e) { if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
+    } catch (e) { if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
   }, [campaignId, souMestre]);
 
   useEffect(() => {
@@ -129,7 +133,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     setCarregandoSessoesMais(true);
     try {
       const resposta = await api.listarSessoesPagina(campaignId, { limite: 50, offset: sessoesOffset });
-      if (g !== geracao.current) return;
+      if (!contextoAtualVigente(g)) return;
       setSessoes((atuais) => {
         const idsExistentes = new Set(atuais.map((sessao) => sessao.id));
         return [...atuais, ...resposta.sessoes.filter((sessao) => !idsExistentes.has(sessao.id))];
@@ -139,9 +143,9 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       setSessoesEncerradasTotal(resposta.paginacao.encerradas);
       setUltimaEncerrada(resposta.paginacao.ultimaEncerrada);
     } catch (e) {
-      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
     } finally {
-      if (g === geracao.current) setCarregandoSessoesMais(false);
+      if (contextoAtualVigente(g)) setCarregandoSessoesMais(false);
     }
   };
 
@@ -151,7 +155,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     setCarregandoSnapshotsMais(true);
     try {
       const resposta = await api.listarSnapshotsPagina(campaignId, { limite: 50, offset: snapshotsOffset });
-      if (g !== geracao.current) return;
+      if (!contextoAtualVigente(g)) return;
       setSnapshots((atuais) => {
         const idsExistentes = new Set(atuais.map((snapshot) => snapshot.id));
         return [...atuais, ...resposta.snapshots.filter((snapshot) => !idsExistentes.has(snapshot.id))];
@@ -159,28 +163,25 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       setSnapshotsOffset(resposta.paginacao.offset + resposta.snapshots.length);
       setSnapshotsTemMais(resposta.paginacao.temMais);
     } catch (e) {
-      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais snapshots");
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais snapshots");
     } finally {
-      if (g === geracao.current) setCarregandoSnapshotsMais(false);
+      if (contextoAtualVigente(g)) setCarregandoSnapshotsMais(false);
     }
   };
 
   const abrirHistorico = async (sid: string) => {
     if (historicos[sid]) return;
-    const contexto = contextoAtualRef.current;
-    // Callback antigo não pode iniciar consulta para campanha/papel anterior.
-    if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;
     const g = geracao.current;
-    const contextoVigente = () => g === geracao.current
-      && contextoAtualRef.current.campaignId === contexto.campaignId
-      && contextoAtualRef.current.souMestre === contexto.souMestre;
+    // Não inicia uma consulta através de um callback de campanha/papel anterior.
+    if (!contextoAtualVigente(g)) return;
     try {
       const h = await api.historicoSessao(campaignId, sid, { limite: 100 });
-      if (!contextoVigente()) return;
+      if (!contextoAtualVigente(g)) return;
       setHistoricos((p) => ({ ...p, [sid]: h }));
     } catch (e) {
-      if (contextoVigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
     }
+  };
   };
 
   type ColecaoHistorico = "eventos" | "testes" | "rolagens" | "alteracoes";
@@ -204,7 +205,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
         ...(colecao === "alteracoes" ? { alteracoesOffset: offset } : {}),
       };
       const resposta = await api.historicoSessao(campaignId, sid, opcoes);
-      if (g !== geracao.current) return;
+      if (!contextoAtualVigente(g)) return;
       const semDuplicatas = <T extends { id: string }>(anteriores: T[], novos: T[]) => {
         const ids = new Set(anteriores.map((item) => item.id));
         return [...anteriores, ...novos.filter((item) => !ids.has(item.id))];
@@ -236,9 +237,9 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
         }
       });
     } catch (e) {
-      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais registros do histórico");
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais registros do histórico");
     } finally {
-      if (g === geracao.current) {
+      if (contextoAtualVigente(g)) {
         setCarregandoMaisHistorico((estado) => ({ ...estado, [chave]: false }));
       }
     }
