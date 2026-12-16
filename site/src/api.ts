@@ -624,7 +624,7 @@ export const api = {
     if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
     if (opcoes.busca) params.set("busca", opcoes.busca);
     const qs = params.toString();
-    return requisicao<{ arquivos: ArquivoBiblioteca[]; nextCursor: string | null }>(
+    return requisicao<{ arquivos: ImagemMapaBiblioteca[]; nextCursor: string | null }>(
       `/campaigns/${cid}/arquivos/mapas${qs ? `?${qs}` : ""}`,
     );
   },
@@ -1915,6 +1915,13 @@ export interface PastaBiblioteca {
   createdAt: string;
 }
 
+export interface ImagemMapaBiblioteca {
+  id: string;
+  displayName: string | null;
+  fileName: string;
+  mimeType: string | null;
+  status: "aprovado";
+}
 export interface ArquivoBiblioteca {
   id: string;
   folderId: string | null;
