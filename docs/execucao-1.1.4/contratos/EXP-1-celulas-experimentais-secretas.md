@@ -19,6 +19,15 @@ SOC-1 e organizações/empresas existentes, lugares, propriedades, gestores, emp
 
 **Conclusão:** reusar empresas/órgãos para fachada e propriedade para local físico; SOC-1/#558 precisa definir filiação e conhecimento por função antes de qualquer implementação. Não presumir que cargo, emprego, propriedade ou participação financeira concedam acesso. Sem regra e autorização explícitas, nenhuma operação, instalação ou equipamento é criado automaticamente.
 
+## Segurança e persistência obrigatórias
+
+- **Negação por padrão:** acesso a finalidade, localização, pessoas, equipamentos e recursos secretos exige vínculo explícito de campanha e permissão/escopo de conhecimento. Ausência de regra, papel desconhecido ou falha ao resolver a permissão não pode virar acesso público.
+- **Projeção no servidor:** a compartimentação deve ser aplicada em cada endpoint REST, busca, lista, mapa, feed/Internet, notificação e evento Socket.IO. Ocultar campos apenas na interface não é controle de acesso.
+- **Canais indiretos:** exportação, backup, download, importação, restauração e serialização também precisam preservar a projeção autorizada. Dados secretos não podem aparecer em payloads gerais, logs ou metadados visíveis a quem não tem permissão; auditoria integral permanece restrita ao Mestre.
+- **Persistência:** não colocar segredo em companies.data ou public_organs.data enquanto existir leitura sem projeção por campo. SOC-1/#558 deve indicar a fonte de verdade para vínculos, função e conhecimento, evitando cópias divergentes entre empresa, emprego, propriedade e célula.
+- **Isolamento:** toda referência a organização, pessoa, instalação, propriedade, recurso ou conhecimento deve pertencer à mesma campanha; IDs cruzados devem ser rejeitados tanto na escrita quanto na importação/restauração.
+- **Auditoria e replay:** criação, alteração, concessão/revogação de acesso, movimentação de recurso e arquivamento precisam ser auditáveis e idempotentes. Eventos públicos devem conter apenas a informação que cada destinatário pode conhecer.
+
 ## Escopo
 1. Auditar se uma facção/empresa oculta existente pode representar financiadores, dirigentes, pesquisadores, médicos, seguranças, informantes e instalações.
 2. Registrar objetivo da célula, cadeia de comando, membros, instalações, recursos e cobertura legal, sem publicar a finalidade secreta.
@@ -31,10 +40,13 @@ SOC-1 e organizações/empresas existentes, lugares, propriedades, gestores, emp
 Não ensinar procedimentos biomédicos reais nem criar conteúdo técnico executável fora do jogo. Não inventar laboratório, moeda, equipamento, pessoa ou instalação. Não revelar grupos ou prisioneiros sem descoberta legítima.
 
 ## Aceite
-- Célula pode existir oculta com membros de conhecimento parcial.
-- Busca/lista/mapa/notícia não revela finalidade nem instalação secreta.
-- Custos e ativos usam domínios existentes; mudança é auditada.
-- Testes de permissão, compartimentação, export/import/restore e cross-campaign.
+- Célula pode existir oculta com membros de conhecimento parcial; desconhecido ou sem permissão resulta em negação por padrão.
+- Funcionário conhece somente a tarefa autorizada; emprego, cargo, propriedade e pagamento não ampliam conhecimento implicitamente.
+- Busca, lista, mapa, feed/Internet, notificação, REST e Socket.IO não revelam finalidade, instalação, pessoas ou recursos a destinatários não autorizados.
+- Exportação, backup, download, importação e restauração mantêm a compartimentação; Mestre continua com visão administrativa completa.
+- IDs e vínculos de outra campanha são rejeitados; tentativa repetida não duplica operações nem lançamentos.
+- Custos e ativos usam domínios existentes; mudanças e concessões/revogações são auditadas sem vazar detalhes em projeções comuns.
+- Testes negativos por função, canal, campanha, replay, export/import e restore.
 - CI e homologação FILHO/INTER/TG.
 
 Dependências: SOC-1 e sigilo #558. Estado inicial: contrato, sem organização experimental funcional.
