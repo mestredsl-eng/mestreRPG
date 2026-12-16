@@ -309,7 +309,7 @@ export default function Personagens({ campaignId, campanha }: Props) {
                 }}>
                   {verArquivados ? "Ver ativos" : "Ver arquivados"}
                 </button>
-                {!verArquivados && personagens.length > 0 && (
+                {!verArquivados && (
                   <button className="secundario" aria-busy={carregandoXpLote}
                     onClick={() => void abrirXpLote()}>
                     {carregandoXpLote ? "Preparando XP…" : "XP em lote"}
