@@ -725,12 +725,16 @@ export const api = {
     requisicao<{ registro: { id: string; situacao: string } }>(`/campaigns/${cid}/civil`, { method: "POST", body: JSON.stringify(dados) }),
   civilAtualizar: (cid: string, id: string, dados: Partial<CivilRegistroInput> & { nomeSocial?: string | null; dadosRestritos?: Record<string, unknown> }) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/civil/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
-  civilEventos: (cid: string, filtro: { organId?: string; characterId?: string }) => {
+  civilEventos: (cid: string, filtro: {
+    organId?: string; characterId?: string; limite?: number; cursor?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (filtro.organId) qs.set("organId", filtro.organId);
     if (filtro.characterId) qs.set("characterId", filtro.characterId);
+    if (filtro.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
-    return requisicao<{ eventos: CivilEvento[] }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
+    return requisicao<{ eventos: CivilEvento[]; proximoCursor: string | null }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
   },
   // F3 — diretório de órgãos (leitura; escrita continua só mestre).
   territorios: (cid: string) =>
