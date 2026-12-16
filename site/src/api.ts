@@ -877,16 +877,8 @@ export const api = {
   // ---- Transporte por aplicativo (F9g) ----
   corridasLugares: (cid: string) =>
     requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
-  corridasMinhas: (cid: string, opcoes?: { limite?: number; offset?: number }) => {
-    const params = new URLSearchParams();
-    if (opcoes?.limite !== undefined) params.set("limite", String(opcoes.limite));
-    if (opcoes?.offset !== undefined) params.set("offset", String(opcoes.offset));
-    const query = params.toString();
-    return requisicao<{
-      corridas: CorridaResumo[];
-      paginacao?: { limite: number; offset: number; temMais: boolean };
-    }>(`/campaigns/${cid}/corridas${query ? `?${query}` : ""}`);
-  },
+  corridasMinhas: (cid: string) =>
+    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas`),
   corridasAbertas: (cid: string) =>
     requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
   corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
