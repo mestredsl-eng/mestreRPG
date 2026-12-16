@@ -129,7 +129,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   // ---------- Editor cartográfico ----------
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
   const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
+  const [cursorImagensMapa, setCursorImagensMapa] = useState<string | null>(null);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
+  const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
+  const [erroParcialImagensMapa, setErroParcialImagensMapa] = useState<string | null>(null);
+  const geracaoArquivosMapa = useRef(0);
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -636,12 +640,28 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     let ativo = true;
     lugaresEndpointsAlterados.current.clear();
     setLugaresEndpoints([]);
+    const geracaoImagens = ++geracaoArquivosMapa.current;
+    setArquivosMapa([]);
+    setCursorImagensMapa(null);
     setEstadoArquivosMapa("carregando");
-    void api.listarArquivos(campaignId).then(({ arquivos }) => {
-      if (!ativo) return;
-      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
-      setEstadoArquivosMapa("pronto");
-    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
+    setCarregandoMaisImagensMapa(false);
+    setErroParcialImagensMapa(null);
+    // Abre o editor com a primeira página; as demais só são consultadas
+    // quando o Mestre pede explicitamente para carregar mais imagens.
+    void api.listarArquivos(campaignId, { status: "aprovado", limite: 200 })
+      .then((pagina) => {
+        if (!ativo || geracaoImagens !== geracaoArquivosMapa.current) return;
+        const imagens = pagina.arquivos.filter((arquivo) =>
+          arquivo.status === "aprovado" && arquivo.mimeType?.startsWith("image/"));
+        setArquivosMapa(imagens);
+        setCursorImagensMapa(pagina.nextCursor);
+        setEstadoArquivosMapa("pronto");
+      })
+      .catch((erro) => {
+        if (!ativo || geracaoImagens !== geracaoArquivosMapa.current) return;
+        setEstadoArquivosMapa("erro");
+        setErroParcialImagensMapa(erro instanceof Error ? erro.message : "Não foi possível carregar as imagens.");
+      });
     void api.caminhos(campaignId).then(({ caminhos: lista }) => {
       if (ativo) setCaminhos(lista);
     }).catch((e) => {
@@ -682,8 +702,41 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     })().catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
     });
-    return () => { ativo = false; };
+    return () => {
+      ativo = false;
+      geracaoArquivosMapa.current += 1;
+    };
   }, [campaignId, editorAberto, souMestre]);
+
+  const carregarMaisImagensMapa = useCallback(async () => {
+    if (!editorAberto || !souMestre || !cursorImagensMapa || carregandoMaisImagensMapa) return;
+    const geracao = geracaoArquivosMapa.current;
+    const cursor = cursorImagensMapa;
+    setCarregandoMaisImagensMapa(true);
+    setErroParcialImagensMapa(null);
+    try {
+      const pagina = await api.listarArquivos(campaignId, {
+        status: "aprovado", limite: 200, cursor,
+      });
+      if (geracao !== geracaoArquivosMapa.current) return;
+      if (pagina.nextCursor === cursor) {
+        throw new Error("Paginação de imagens do mapa não avançou o cursor.");
+      }
+      const imagens = pagina.arquivos.filter((arquivo) =>
+        arquivo.status === "aprovado" && arquivo.mimeType?.startsWith("image/"));
+      setArquivosMapa((atuais) => {
+        const ids = new Set(atuais.map((arquivo) => arquivo.id));
+        return [...atuais, ...imagens.filter((arquivo) => !ids.has(arquivo.id))];
+      });
+      setCursorImagensMapa(pagina.nextCursor);
+    } catch (erro) {
+      if (geracao === geracaoArquivosMapa.current) {
+        setErroParcialImagensMapa(erro instanceof Error ? erro.message : "Não foi possível carregar mais imagens.");
+      }
+    } finally {
+      if (geracao === geracaoArquivosMapa.current) setCarregandoMaisImagensMapa(false);
+    }
+  }, [campaignId, editorAberto, souMestre, cursorImagensMapa, carregandoMaisImagensMapa]);
 
   const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); cancelarCaminho(); };
 
@@ -918,6 +971,24 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
+      {carregandoMaisImagensMapa && (
+        <p className="meta" role="status" aria-live="polite">
+          Carregando mais imagens… {arquivosMapa.length} disponíveis.
+        </p>
+      )}
+      {erroParcialImagensMapa && (
+        <p role="alert">A primeira página do catálogo está disponível, mas não foi possível carregar todas as imagens: {erroParcialImagensMapa}</p>
+      )}
+      {cursorImagensMapa && (
+        <div className="linha-entre" aria-live="polite">
+          <span className="meta">Mostrando {arquivosMapa.length} imagens aprovadas.</span>
+          <button type="button" className="secundario"
+            disabled={carregandoMaisImagensMapa || salvandoEditor}
+            onClick={() => void carregarMaisImagensMapa()}>
+            {carregandoMaisImagensMapa ? "Carregando…" : "Carregar mais imagens"}
+          </button>
+        </div>
+      )}
       {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
