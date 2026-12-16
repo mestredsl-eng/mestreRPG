@@ -172,11 +172,13 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [pesoMax, setPesoMax] = useState<number | null>(null);
   const [pesoExcedido, setPesoExcedido] = useState(false);
   const [catalogo, setCatalogo] = useState<{ id: string; name: string; category: string | null; data: Record<string, unknown> }[]>([]);
+  const [catalogoCarregado, setCatalogoCarregado] = useState(false);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
+  const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
-  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [novo, setNovo] = useState<ItemInventarioInput>({ name: "", quantity: 1 });
   const [editando, setEditando] = useState<string | null>(null);
   const [slots, setSlots] = useState<string[]>([]);
@@ -202,15 +204,15 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
 
   const carregar = useCallback(async () => {
     try {
-      const [inv, cat, pers, reqs] = await Promise.all([
+      const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
         api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
-        api.listarPersonagens(campaignId).catch(() => ({ personagens: [] })),
+        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
+        api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
       setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
       setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
-      setCatalogo(cat.itens); setAcervo(cat.acervo ?? []); setPersonagens(pers.personagens);
+      setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
       setRequisitos(reqs.requisitos);
     } catch (e) { aoErro(e); }
   }, [characterId, campaignId, aoErro]);
@@ -236,6 +238,25 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       setCarregandoMaisInventario(false);
     }
   }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
+
+  const abrirCompra = useCallback(async () => {
+    if (catalogoCarregado) {
+      setComprando(true);
+      return;
+    }
+    if (carregandoCatalogo) return;
+    setCarregandoCatalogo(true);
+    try {
+      const r = await api.listarCatalogo(campaignId);
+      setCatalogo(r.itens);
+      setCatalogoCarregado(true);
+      setComprando(true);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoCatalogo(false);
+    }
+  }, [campaignId, catalogoCarregado, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
     try { setFin(await api.obterFinanceiro(characterId)); }
@@ -275,7 +296,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       .map((p) => `${p.nome} nível ${p.minLevel} — personagem: ${p.nivelAtual}${p.atendido ? "" : " ✗"}`)
       .join(" + ");
   };
-  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...catalogo.map((c) => c.category).filter(Boolean) as string[]])].sort();
+  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...categoriasCatalogo])].sort();
   const visiveis = itens.filter((i) =>
     (!filtroCat || i.category === filtroCat) &&
     (!busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.description ?? "").toLowerCase().includes(busca.toLowerCase()))
@@ -359,7 +380,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         <input placeholder="Peso (kg)" type="number" min="0" step="any" value={novo.weight ?? ""} onChange={(e) => setNovo({ ...novo, weight: e.target.value === "" ? undefined : Number(e.target.value) })} style={{ width: 110 }} />
         <input placeholder="Local" value={novo.location ?? ""} onChange={(e) => setNovo({ ...novo, location: e.target.value })} />
         <button type="submit" disabled={!podeAdicionar || !!(novo.regra && dispDe(novo.regra) && !dispDe(novo.regra)!.ok)}>Adicionar</button>
-        {podeOperar && <button type="button" className="secundario" onClick={() => setComprando(true)}>Comprar…</button>}
+        {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
       )}
       {novo.regra && (() => {
@@ -413,7 +434,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
                 {podeOperar && compraSemPagamento(item) && (
                   <button className="secundario" onClick={() => setEstornandoItem(item)}>Estornar compra</button>
                 )}
-                {podeTransferir && <TransferirButton item={item} personagens={personagens} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
+                {podeTransferir && <TransferirButton item={item} campaignId={campaignId} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
                   await api.transferirItem(characterId, item.id, dest, q);
                   await carregar();
                 }} aoErro={aoErro} />}
@@ -467,7 +488,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
               {podeOperar && compraSemPagamento(item) && (
                 <button className="secundario" onClick={() => setEstornandoItem(item)}>Estornar compra</button>
               )}
-              {podeTransferir && <TransferirButton item={item} personagens={personagens} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
+              {podeTransferir && <TransferirButton item={item} campaignId={campaignId} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
                 await api.transferirItem(characterId, item.id, dest, q);
                 await carregar();
               }} aoErro={aoErro} />}
