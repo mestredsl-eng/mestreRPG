@@ -558,8 +558,8 @@ function escaparLike(q: string): string {
 
 /** GET /api/campaigns/:campaignId/characters — mestre vê todos; jogador só os seus.
  *  Arquivados ficam fora da listagem ativa; `?arquivados=1` lista só eles.
- *  Filtros server-side (Dono 7264481680): `q` (nome, LIKE escapado),
- *  `tipo` (jogador|npc), `status`, `territorio` (habitantes via
+ *  Filtros server-side (Dono 7264481680): `q` (nome, username ou displayName,
+ *  LIKE escapado), `tipo` (jogador|npc), `status`, `territorio` (habitantes via
  *  data.__npc.territorioId — único vínculo íntegro personagem↔território;
  *  filtro valida território da campanha). Jogador: consulta ÚNICA —
  *  próprios OU NPCs com exposição pública canônica
