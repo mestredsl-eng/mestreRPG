@@ -548,9 +548,16 @@ function codificarCursorPersonagens(ms: number, id: string): string {
   return Buffer.from(`${ms}|${id}`, "utf8").toString("base64");
 }
 function decodificarCursorPersonagens(raw: string): { ms: number; id: string } | null {
+  // Buffer.from(..., "base64") é permissivo; exija codificação canônica
+  // e tamanho limitado para não aceitar lixo como um cursor parcial.
+  if (!raw || raw.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return null;
   const dec = Buffer.from(raw, "base64").toString("utf8");
-  const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
-  return m ? { ms: Number(m[1]), id: m[2] } : null;
+  if (Buffer.from(dec, "utf8").toString("base64") !== raw) return null;
+  const m = /^(\d{1,15})\|([^\r\n]{1,128})$/.exec(dec);
+  if (!m) return null;
+  const ms = Number(m[1]);
+  if (!Number.isSafeInteger(ms) || !Number.isFinite(new Date(ms).getTime())) return null;
+  return { ms, id: m[2] };
 }
 function escaparLike(q: string): string {
   return q.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -584,8 +591,13 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
   const tipo = typeof req.query.tipo === "string" ? req.query.tipo : "";
   const status = typeof req.query.status === "string" ? req.query.status : "";
   const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
-  const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
-  const paginado = cursorRaw !== "" || req.query.limite !== undefined;
+  const cursorFoiInformado = req.query.cursor !== undefined;
+  const cursorRaw = cursorFoiInformado && typeof req.query.cursor === "string" ? req.query.cursor : "";
+  const paginado = cursorFoiInformado || req.query.limite !== undefined;
+  if (cursorFoiInformado && (!cursorRaw || cursorRaw.length > 256)) {
+    res.status(400).json({ erro: "cursor_invalido" });
+    return;
+  }
 
   if (tipo && tipo !== "jogador" && tipo !== "npc") {
     res.status(400).json({ erro: "tipo_invalido" });
@@ -604,16 +616,20 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
       return;
     }
   }
-  const cursor = cursorRaw ? decodificarCursorPersonagens(cursorRaw) : null;
-  if (cursorRaw && !cursor) {
+  const cursor = cursorFoiInformado ? decodificarCursorPersonagens(cursorRaw) : null;
+  if (cursorFoiInformado && !cursor) {
     res.status(400).json({ erro: "cursor_invalido" });
     return;
   }
-  const valorLimite = Number(req.query.limite);
-  if (paginado && req.query.limite !== undefined
-    && Number.isFinite(valorLimite) && !Number.isInteger(valorLimite)) {
-    res.status(400).json({ erro: "limite_invalido" });
-    return;
+  let valorLimite = PERSONAGENS_LIMITE_PADRAO;
+  if (req.query.limite !== undefined) {
+    const limiteRaw = req.query.limite;
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || !Number.isSafeInteger(Number(limiteRaw))) {
+      res.status(400).json({ erro: "limite_invalido" });
+      return;
+    }
+    valorLimite = Number(limiteRaw);
   }
   const limite = paginado
     ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, valorLimite || PERSONAGENS_LIMITE_PADRAO))

@@ -89,6 +89,31 @@ try {
     limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
     JSON.stringify(limiteFracionado.json));
 
+  const limiteTexto = await listar("?limite=abc");
+  t("limite não numérico é rejeitado como 400 em vez de abrir lista legada",
+    limiteTexto.status === 400 && limiteTexto.json?.erro === "limite_invalido",
+    JSON.stringify(limiteTexto.json));
+  const limiteRepetido = await listar("?limite=2&limite=3");
+  t("parâmetros limite repetidos são rejeitados como 400",
+    limiteRepetido.status === 400 && limiteRepetido.json?.erro === "limite_invalido",
+    JSON.stringify(limiteRepetido.json));
+  const cursorVazio = await listar("?cursor=");
+  t("cursor vazio é rejeitado como 400 sem devolver lista integral",
+    cursorVazio.status === 400 && cursorVazio.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorVazio.json));
+  const cursorRepetido = await listar("?cursor=abc&cursor=def");
+  t("parâmetros cursor repetidos são rejeitados como 400",
+    cursorRepetido.status === 400 && cursorRepetido.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorRepetido.json));
+  const cursorLongo = await listar(`?cursor=${"A".repeat(257)}`);
+  t("cursor acima de 256 caracteres é rejeitado como 400",
+    cursorLongo.status === 400 && cursorLongo.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorLongo.json));
+  const cursorMalformado = await listar(`?cursor=${encodeURIComponent(Buffer.from("cursor-adulterado").toString("base64"))}`);
+  t("cursor base64 sem payload válido é rejeitado como 400",
+    cursorMalformado.status === 400 && cursorMalformado.json?.erro === "cursor_invalido",
+    JSON.stringify(cursorMalformado.json));
+
   const primeira = await listar("?limite=2");
   t("primeira página respeita limite 2", primeira.status === 200 && primeira.json?.personagens?.length === 2,
     JSON.stringify(primeira.json));
