@@ -11,7 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, freightJobs,
@@ -145,9 +145,10 @@ function ehEnvolvidoNaTx(tx: Tx, campaignId: string, frete: FreteRow, userId: st
 transporteRouter.get("/rotas", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
   const tipo = typeof req.query.tipo === "string" ? req.query.tipo : null;
-  const rows = db.select().from(transitRoutes).where(eq(transitRoutes.campaignId, campaignId)).all()
-    .filter((r) => !tipo || r.tipo === tipo)
-    .sort((a, b) => a.origemPlaceId.localeCompare(b.origemPlaceId));
+  const filtros = [eq(transitRoutes.campaignId, campaignId)];
+  if (tipo) filtros.push(eq(transitRoutes.tipo, tipo));
+  const rows = db.select().from(transitRoutes).where(and(...filtros))
+    .orderBy(asc(transitRoutes.origemPlaceId), asc(transitRoutes.id)).all();
   res.json({ rotas: rows.map(rotaJson) });
 });
 
@@ -226,10 +227,41 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
   const campaignId = cid(req);
   const status = typeof req.query.status === "string" ? req.query.status : null;
   const mestre = isMestre(req);
-  const rows = db.select().from(freightJobs).where(eq(freightJobs.campaignId, campaignId)).all()
-    .filter((f) => !status || f.status === status)
-    .filter((f) => mestre || f.status === "aberta" || ehEnvolvidoNaTx(db as never, campaignId, f, req.usuario!.id))
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const filtros = [eq(freightJobs.campaignId, campaignId)];
+  if (status) filtros.push(eq(freightJobs.status, status));
+  if (!mestre) {
+    const freteContratadoPeloUsuario = sql`EXISTS (
+      SELECT 1
+      FROM characters AS personagem_contratante
+      INNER JOIN memberships AS membro_contratante
+        ON membro_contratante.id = personagem_contratante.membership_id
+      WHERE personagem_contratante.id = freight_jobs.contratante_character_id
+        AND personagem_contratante.campaign_id = ${campaignId}
+        AND membro_contratante.user_id = ${req.usuario!.id}
+        AND membro_contratante.status = 'ativo'
+    )`;
+    const freteDirigidoPeloUsuario = sql`EXISTS (
+      SELECT 1
+      FROM characters AS personagem_motorista
+      INNER JOIN memberships AS membro_motorista
+        ON membro_motorista.id = personagem_motorista.membership_id
+      WHERE personagem_motorista.id = freight_jobs.driver_character_id
+        AND personagem_motorista.campaign_id = ${campaignId}
+        AND membro_motorista.user_id = ${req.usuario!.id}
+        AND membro_motorista.status = 'ativo'
+    )`;
+    filtros.push(or(
+      eq(freightJobs.status, "aberta"),
+      freteContratadoPeloUsuario,
+      freteDirigidoPeloUsuario,
+    )!);
+  }
+  // A autorização por vínculo é resolvida no mesmo SELECT. Antes, cada
+  // frete fechado disparava uma consulta independente em ehEnvolvidoNaTx,
+  // gerando N+1 à medida que o histórico de cargas crescia.
+  const rows = db.select().from(freightJobs)
+    .where(and(...filtros))
+    .orderBy(desc(freightJobs.createdAt), desc(freightJobs.id)).all();
   res.json({ fretes: rows.map(freteJson) });
 });
 
