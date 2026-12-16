@@ -85,6 +85,9 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   // A navegação entre páginas de corridas não altera a lista de personagens
   // usada nos seletores. Reutiliza a varredura até mudar campanha/papel.
   const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
+  // Evita que uma resposta da campanha/página anterior sobrescreva a atual.
+  const geracaoCarregamento = useRef(0);
+  const montado = useRef(true);
 
   const personagensJogaveis = useMemo(() => personagens.filter((p) =>
     !p.isNpc && (souMestre || p.ehEu) && ["aprovada", "reaberta"].includes(p.status)
@@ -96,6 +99,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const plataformaDetectada = useMemo(() => empresas.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
 
   const carregar = useCallback(async () => {
+    const minhaGeracao = ++geracaoCarregamento.current;
+    const vigente = () => montado.current && geracaoCarregamento.current === minhaGeracao;
     setErro(null); setCarregando(true);
     try {
       const chavePersonagens = `${campaignId}:${souMestre ? "mestre" : "jogador"}`;
@@ -115,28 +120,34 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         promessaPersonagens,
         api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
+      if (!vigente()) return;
       setLugares(l.lugares);
       setPersonagens(p.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
       setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
+        if (!vigente()) return;
         setEmpresas(lista);
         const marcadas = lista.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
         if (marcadas.length === 1) {
           setPlataforma(marcadas[0]);
           const d = await api.empresaObter(campaignId, marcadas[0].id);
+          if (!vigente()) return;
           setDetalheEmpresa({ contas: d.contas ?? [] });
         } else {
           setPlataforma(null); setDetalheEmpresa(null);
         }
         const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
+        if (!vigente()) return;
         setAbertas(fila.corridas);
         setPaginacaoAbertas(fila.paginacao);
       }
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
-    } finally { setCarregando(false); }
+      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
+    } finally {
+      if (vigente()) setCarregando(false);
+    }
   }, [campaignId, souMestre, offsetCorridas]);
 
   const carregarOfertas = useCallback(async () => {
@@ -161,6 +172,14 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar mais chamadas abertas.");
     } finally { setCarregandoMaisAbertas(false); }
   };
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      geracaoCarregamento.current += 1;
+    };
+  }, []);
 
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => {
