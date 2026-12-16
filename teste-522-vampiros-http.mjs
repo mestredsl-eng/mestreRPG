@@ -141,6 +141,9 @@ try {
   const danoAntes = await danoLetal(c, raizHpPrimeiro);
   assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
   assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
+  const torporHpPrimeiro = dados(raizHpPrimeiro).__vampiro.torporIniciadoEm;
+  assert.ok(typeof torporHpPrimeiro === "string" && Number.isFinite(Date.parse(torporHpPrimeiro)),
+    "HP zero com caixão intacto persiste o instante de torpor");
   assert.equal(morte(descendente), 0, "descendente ainda não morre antes da morte definitiva do progenitor");
 
   const destruirRaiz = await req(BASE, "DELETE", `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}`, { cookie: c.cookieMestre });
