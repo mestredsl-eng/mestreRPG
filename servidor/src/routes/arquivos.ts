@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import { config } from "../config.js";
@@ -182,21 +182,94 @@ arquivosRouter.delete("/pastas/:id", requirePapel("mestre"), async (req, res) =>
 
 // ---------- arquivos ----------
 
-/** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante */
+/** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante.
+ * Paginação keyset (createdAt,id); as condições de visibilidade são aplicadas
+ * no SQL antes do LIMIT, sem materializar a biblioteca inteira em memória. */
 arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
+  const usuarioId = req.usuario!.id;
+  const membershipId = req.membership!.id;
   const ehMestre = req.membership!.role === "mestre";
   const ehEspectador = req.membership!.role === "espectador";
-  const membershipIds = new Set([req.usuario!.id, req.membership!.id]);
   const regras = await carregarRegras(cid);
   if (ehEspectador && (!regras.config.arquivos?.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
     res.status(403).json({ erro: "Espectador sem acesso à biblioteca" }); return;
   }
-  const todos = await db.select().from(files).where(eq(files.campaignId, cid)).orderBy(desc(files.createdAt));
-  const visiveis = todos.filter((f) => arquivoVisivel(f, req.usuario!.id, ehMestre, membershipIds));
-  const mapa = await mapaUsuarios([...new Set(visiveis.map((f) => f.uploadedBy))]);
+
+  const limite = Math.min(Math.max(Number(req.query.limite) || 50, 1), 200);
+  const busca = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const pasta = typeof req.query.pasta === "string" ? req.query.pasta : "";
+  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
+  let cursor: { ms: number; id: string } | null = null;
+  if (typeof req.query.cursor === "string" && req.query.cursor) {
+    try {
+      const valor = JSON.parse(Buffer.from(req.query.cursor, "base64url").toString("utf8"));
+      if (typeof valor.ms === "number"
+        && Number.isSafeInteger(valor.ms)
+        && Number.isFinite(new Date(valor.ms).getTime())
+        && typeof valor.id === "string"
+        && valor.id.length > 0
+        && valor.id.length <= 128) cursor = valor;
+    } catch { /* cursor inválido tratado abaixo */ }
+    if (!cursor) { res.status(400).json({ erro: "cursor_invalido" }); return; }
+  }
+  if (status && !["aprovado", "pendente", "rejeitado"].includes(status)) {
+    res.status(400).json({ erro: "status_invalido" }); return;
+  }
+
+  // Equivalente SQL exato de arquivoVisivel: pendente/rejeitado só para
+  // o remetente ou Mestre; os demais respeitam mestre/pública/selecionada.
+  const pendenteOuRejeitado = inArray(files.status, ["pendente", "rejeitado"]);
+  const destinatario = sql`EXISTS (
+    SELECT 1 FROM json_each(${files.recipients}) AS recipient
+    WHERE recipient.value IN (${usuarioId}, ${membershipId})
+  )`;
+  const visibilidade = or(
+    and(pendenteOuRejeitado, ehMestre ? sql`1 = 1` : eq(files.uploadedBy, usuarioId)),
+    and(
+      notInArray(files.status, ["pendente", "rejeitado"]),
+      or(
+        ...(ehMestre ? [eq(files.visibility, "mestre")] : []),
+        eq(files.visibility, "publica"),
+        and(eq(files.visibility, "selecionada"), destinatario),
+      )!,
+    ),
+  )!;
+  const conds = [eq(files.campaignId, cid), visibilidade];
+  if (status) conds.push(eq(files.status, status));
+  if (pasta === "raiz") conds.push(isNull(files.folderId));
+  else if (pasta && pasta !== "todos") conds.push(eq(files.folderId, pasta));
+  if (categoria) conds.push(eq(files.category, categoria));
+  if (busca) {
+    const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const padrao = `%${q}%`;
+    conds.push(sql`(
+      COALESCE(${files.displayName}, ${files.fileName}) LIKE ${padrao} ESCAPE '\\'
+      OR ${files.fileName} LIKE ${padrao} ESCAPE '\\'
+      OR COALESCE(${files.description}, '') LIKE ${padrao} ESCAPE '\\'
+    )`);
+  }
+  if (cursor) {
+    conds.push(or(
+      lt(files.createdAt, new Date(cursor.ms)),
+      and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
+    )!);
+  }
+
+  const rows = await db.select().from(files)
+    .where(and(...conds))
+    .orderBy(desc(files.createdAt), desc(files.id))
+    .limit(limite + 1);
+  const pagina = rows.slice(0, limite);
+  const ultimo = pagina[pagina.length - 1];
+  const nextCursor = rows.length > limite && ultimo
+    ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
+    : null;
+  const mapa = await mapaUsuarios([...new Set(pagina.map((f) => f.uploadedBy))]);
   res.json({
-    arquivos: visiveis.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === req.usuario!.id })),
+    arquivos: pagina.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === usuarioId })),
+    nextCursor,
     limites: { tamanhoMaxMb: config.arquivos.tamanhoMaxMb },
     config: { jogadoresEnviam: regras.config.arquivos?.jogadoresEnviam ?? true, espectadorVe: regras.config.arquivos?.espectadorVe ?? true },
   });
