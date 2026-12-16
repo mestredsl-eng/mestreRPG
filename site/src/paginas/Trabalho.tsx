@@ -69,7 +69,12 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   // Paginar candidaturas/vagas não exige refazer a lista do seletor do jogador.
   const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  useEffect(() => {
+    // React StrictMode executa setup → cleanup → setup em desenvolvimento.
+    // Reativar a guarda no setup impede descartar as respostas da segunda montagem.
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
@@ -319,7 +324,12 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
   const [motivoRecusa, setMotivoRecusa] = useState<Record<string, string>>({});
   const geracao = useRef(0);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  useEffect(() => {
+    // React StrictMode executa setup → cleanup → setup em desenvolvimento.
+    // Reativar a guarda no setup impede descartar as respostas da segunda montagem.
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
