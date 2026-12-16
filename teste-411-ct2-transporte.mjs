@@ -10,6 +10,8 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { readFileSync } from "node:fs";
+const transporteRouteSrc = readFileSync(new URL("./servidor/src/routes/transporte.ts", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -278,6 +280,9 @@ try {
     fretesEntreguesMotorista.status === 200 && fretesEntreguesMotorista.json?.fretes?.some((f) => f.id === fr1));
   t("terceiro não vê frete fechado de outros participantes",
     fretesEntreguesTerceiro.status === 200 && !fretesEntreguesTerceiro.json?.fretes?.some((f) => f.id === fr1));
+  t("EXISTS de contratante e motorista respeitam também a campanha do vínculo",
+    transporteRouteSrc.includes("AND membro_contratante.campaign_id = ${campaignId}")
+      && transporteRouteSrc.includes("AND membro_motorista.campaign_id = ${campaignId}"));
   t("Mestre conserva acesso ao histórico integral de fretes",
     fretesEntreguesMestre.status === 200 && fretesEntreguesMestre.json?.fretes?.some((f) => f.id === fr1));
 

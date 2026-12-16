@@ -237,6 +237,7 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
         ON membro_contratante.id = personagem_contratante.membership_id
       WHERE personagem_contratante.id = freight_jobs.contratante_character_id
         AND personagem_contratante.campaign_id = ${campaignId}
+        AND membro_contratante.campaign_id = ${campaignId}
         AND membro_contratante.user_id = ${req.usuario!.id}
         AND membro_contratante.status = 'ativo'
     )`;
@@ -247,6 +248,7 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
         ON membro_motorista.id = personagem_motorista.membership_id
       WHERE personagem_motorista.id = freight_jobs.driver_character_id
         AND personagem_motorista.campaign_id = ${campaignId}
+        AND membro_motorista.campaign_id = ${campaignId}
         AND membro_motorista.user_id = ${req.usuario!.id}
         AND membro_motorista.status = 'ativo'
     )`;
