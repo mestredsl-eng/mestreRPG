@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 
 const src = readFileSync("site/src/paginas/Diario.tsx", "utf8");
+const apiSrc = readFileSync("site/src/api.ts", "utf8");
+const regrasSrc = readFileSync("servidor/src/routes/regras.ts", "utf8");
 const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
 const fimMarcador = "  }, [campaignId, papel]);";
 const fim = inicio >= 0 ? src.indexOf(fimMarcador, inicio) : -1;
@@ -21,6 +23,10 @@ const checks = [
   ["participantes são carregados ao abrir anotação com destinatários selecionados", /if \(visibilidade === "selecionada"\) void carregarMembros\(\)/.test(src)],
   ["selecionar visibilidade individual busca participantes sob demanda", /if \(visibility === "selecionada"\) void carregarMembros\(\)/.test(src)],
   ["regra de compartilhamento do jogador é consultada só ao abrir formulário", /if \(papel === "jogador"\) await carregarRegrasNotas\(\)/.test(src)],
+  ["Diário usa a projeção de configuração em vez do catálogo completo", /api\\.obterConfigNotas\\(campaignId\\)/.test(src) && !/api\\.obterRegras\\(campaignId\\)/.test(src)],
+  ["client consulta GET /regras/config com resposta mínima", /obterConfigNotas: \\(cid: string\\)[\\s\\S]*?\\/campaigns\\/\\$\\{cid\\}\\/regras\\/config/.test(apiSrc)],
+  ["GET /regras/config lê só config do ruleset ativo", /regrasRouter\\.get\\\("\\/config"[\\s\\S]*?select\\(\\{ config: ruleSets\\.config \\}\\)/.test(regrasSrc)],
+  ["GET /regras/config não carrega rule_definitions nem cria ruleset", (() => { const i = regrasSrc.indexOf('regrasRouter.get("/config"'); const j = regrasSrc.indexOf('regrasRouter.put("/config"', i); const bloco = i >= 0 && j > i ? regrasSrc.slice(i, j) : ""; return !!bloco && !bloco.includes("carregarRegras(") && !bloco.includes("ruleDefinitions"); })()],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
   ["resposta de regras de campanha anterior é descartada", /if \(g !== recursosGeracaoRef\.current\) return;/.test(src)],
   ["abertura de formulário antigo é descartada após troca de campanha", /const g = recursosGeracaoRef\.current;[\s\S]*if \(g !== recursosGeracaoRef\.current\) return;/.test(src) && /preparandoFormularioRef\.current = false;\s*setPreparandoFormulario\(false\);/.test(src)],
