@@ -79,14 +79,18 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       let promessaPersonagens: Promise<PersonagemResumo[]>;
       if (ehJogador) {
         const chavePersonagens = `${campaignId}:jogador`;
-        if (personagensCache.current?.chave !== chavePersonagens) {
+        let cachePersonagens = personagensCache.current?.chave === chavePersonagens
+          ? personagensCache.current.promise
+          : undefined;
+        if (!cachePersonagens) {
           const novaPromessa = listarTodosPersonagens(campaignId, false, { tipo: "jogador" });
           personagensCache.current = { chave: chavePersonagens, promise: novaPromessa };
           void novaPromessa.catch(() => {
             if (personagensCache.current?.promise === novaPromessa) personagensCache.current = null;
           });
+          cachePersonagens = novaPromessa;
         }
-        promessaPersonagens = personagensCache.current.promise;
+        promessaPersonagens = cachePersonagens;
       } else {
         promessaPersonagens = Promise.resolve([]);
       }
