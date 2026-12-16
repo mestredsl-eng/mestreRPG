@@ -45,8 +45,28 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
+  const contextoAnteriorRef = useRef({ campaignId, souMestre });
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId
+      || contextoAnteriorRef.current.souMestre !== souMestre;
+    contextoAnteriorRef.current = { campaignId, souMestre };
+    if (contextoMudou) {
+      // Não mostre sessões/snapshots da campanha anterior enquanto a nova
+      // consulta está em andamento; remove também detalhes/modal privilegiado.
+      setSessoes([]);
+      setSnapshots([]);
+      setRestauracoes([]);
+      setEstado(null);
+      setSessoesEncerradasTotal(0);
+      setUltimaEncerrada(null);
+      setHistoricos({});
+      setConfirmando(null);
+      setDescSnap("");
+      setErro(null);
+      setMsg(null);
+      setOcupado(false);
+    }
     setCarregandoSessoesMais(false);
     setCarregandoSnapshotsMais(false);
     setSessoesOffset(0);
