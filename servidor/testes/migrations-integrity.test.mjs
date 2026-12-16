@@ -379,6 +379,32 @@ test("não limpa manifesto quando journal confirma migration mas SQL/snapshot su
   }
 });
 
+test("não limpa manifesto quando journal confirma migration mas snapshot sumiu", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_confirmada.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-55", prevId: "id-54", tables: {},
+    }));
+    f.entries.push({ idx: 55, version: "7", when: 1055, tag: "0055_confirmada", breakpoints: true });
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0055_confirmada"]);
+    fs.rmSync(snapshot);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /Journal confirma 0055_confirmada, mas o artefato meta\\/0055_snapshot\\.json está ausente/,
+    );
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
+      "não apagar o manifesto: ele é a pista de recuperação para o operador");
+    assert.equal(fs.existsSync(sql), true);
+  } finally {
+    f.close();
+  }
+});
+
 test("falha fechado diante de manifesto pendente com tag inválida", () => {
   const f = fixture();
   try {
