@@ -8,6 +8,8 @@
 // escrita em campanha encerrada é achado de produto pendente (#307 S8),
 // não contrato desta suíte.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+const historicoUiSrc = readFileSync(new URL("./site/src/paginas/Historico.tsx", import.meta.url), "utf8");
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -42,6 +44,15 @@ try {
   });
   const { campId, cookieMestre, jogadores } = c;
   ok("cenário criado (admin + campanha + 2 jogadores)", !!cookieMestre && !!campId && !!jogadores.j1 && !!jogadores.j2);
+  const inicioCargaHistorico = historicoUiSrc.indexOf("const carregar = useCallback(async () => {");
+  const fimCargaHistorico = historicoUiSrc.indexOf("  }, [campaignId, souMestre]);", inicioCargaHistorico);
+  const blocoCargaHistorico = inicioCargaHistorico >= 0 && fimCargaHistorico > inicioCargaHistorico
+    ? historicoUiSrc.slice(inicioCargaHistorico, fimCargaHistorico)
+    : "";
+  ok("troca de campanha/papel limpa sessões, snapshots, restaurações, estado e detalhes anteriores",
+    blocoCargaHistorico.includes("const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId")
+      && /if \\(contextoMudou\\) \\{[\\s\\S]*setSessoes\\(\\[\\]\\);[\\s\\S]*setSnapshots\\(\\[\\]\\);[\\s\\S]*setRestauracoes\\(\\[\\]\\);[\\s\\S]*setEstado\\(null\\);[\\s\\S]*setHistoricos\\(\\{\\}\\);[\\s\\S]*setConfirmando\\(null\\);/.test(blocoCargaHistorico));
+
 
   // Histórico volumoso sintético: 55 sessões encerradas e 55 snapshots.
   // Os registros são inseridos somente no banco temporário desta suíte.
