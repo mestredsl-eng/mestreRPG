@@ -32,9 +32,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
   const membroAtivo = campanha.meuStatus === "ativo";
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
   const [pastas, setPastas] = useState<PastaBiblioteca[]>([]);
+  const [pendentes, setPendentes] = useState<ArquivoBiblioteca[]>([]);
   const [pastaAtual, setPastaAtual] = useState<string | null>(null); // null = raiz, "__todos" = todas
   const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
+  const [cursorArquivos, setCursorArquivos] = useState<string | null>(null);
+  const [carregandoMaisArquivos, setCarregandoMaisArquivos] = useState(false);
+  const [cursorPendentes, setCursorPendentes] = useState<string | null>(null);
+  const [carregandoMaisPendentes, setCarregandoMaisPendentes] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   // Issue #239 — loading só na primeira carga; recargas por socket silenciosas.
   const [carregando, setCarregando] = useState(true);
@@ -50,22 +56,95 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
   const [confirmando, setConfirmando] = useState<{ tipo: "pasta"; p: PastaBiblioteca } | { tipo: "arquivo"; a: ArquivoBiblioteca } | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 300);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
+
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     const inicial = primeiraCarga.current;
     if (inicial) setCarregando(true);
+    setCursorArquivos(null);
+    setCarregandoMaisArquivos(false);
+    setCursorPendentes(null);
+    setCarregandoMaisPendentes(false);
+    const pasta = pastaAtual === null ? "raiz" : pastaAtual === "__todos" ? "todos" : pastaAtual;
     try {
-      const [a, p] = await Promise.all([api.listarArquivos(campaignId), api.listarPastas(campaignId)]);
+      const [a, p, filaPendentes] = await Promise.all([
+        api.listarArquivos(campaignId, {
+          q: buscaAplicada || undefined,
+          pasta,
+          categoria: filtroCat || undefined,
+          limite: 50,
+        }),
+        api.listarPastas(campaignId),
+        souMestre
+          ? api.listarArquivos(campaignId, { status: "pendente", limite: 50 })
+          : Promise.resolve({ arquivos: [] as ArquivoBiblioteca[], nextCursor: null }),
+      ]);
       if (g !== geracao.current) return;
-      setArquivos(a.arquivos); setPastas(p.pastas);
+      setArquivos(a.arquivos);
+      setCursorArquivos(a.nextCursor);
+      setPastas(p.pastas);
+      setPendentes(filaPendentes.arquivos);
+      setCursorPendentes(filaPendentes.nextCursor);
       setJogadoresEnviam(a.config.jogadoresEnviam);
       setErro(null);
       registrarSyncOk(campaignId, "arquivos");
-    } catch (e) { if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
-    finally { if (g === geracao.current) { primeiraCarga.current = false; setCarregando(false); } }
-  }, [campaignId]);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar");
+    } finally {
+      if (g === geracao.current) { primeiraCarga.current = false; setCarregando(false); }
+    }
+  }, [campaignId, souMestre, pastaAtual, buscaAplicada, filtroCat]);
+
+  const carregarMaisArquivos = useCallback(async () => {
+    if (!cursorArquivos || carregandoMaisArquivos) return;
+    const g = geracao.current;
+    const cursor = cursorArquivos;
+    const pasta = pastaAtual === null ? "raiz" : pastaAtual === "__todos" ? "todos" : pastaAtual;
+    setCarregandoMaisArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, {
+        q: buscaAplicada || undefined, pasta, categoria: filtroCat || undefined,
+        limite: 50, cursor,
+      });
+      if (g !== geracao.current) return;
+      setArquivos((atuais) => {
+        const ids = new Set(atuais.map((arquivo) => arquivo.id));
+        return [...atuais, ...pagina.arquivos.filter((arquivo) => !ids.has(arquivo.id))];
+      });
+      setCursorArquivos(pagina.nextCursor);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais arquivos");
+    } finally {
+      if (g === geracao.current) setCarregandoMaisArquivos(false);
+    }
+  }, [campaignId, pastaAtual, buscaAplicada, filtroCat, cursorArquivos, carregandoMaisArquivos]);
+
+  const carregarMaisPendentes = useCallback(async () => {
+    if (!souMestre || !cursorPendentes || carregandoMaisPendentes) return;
+    const g = geracao.current;
+    const cursor = cursorPendentes;
+    setCarregandoMaisPendentes(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, { status: "pendente", limite: 50, cursor });
+      if (g !== geracao.current) return;
+      setPendentes((atuais) => {
+        const ids = new Set(atuais.map((arquivo) => arquivo.id));
+        return [...atuais, ...pagina.arquivos.filter((arquivo) => !ids.has(arquivo.id))];
+      });
+      setCursorPendentes(pagina.nextCursor);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais envios pendentes");
+    } finally {
+      if (g === geracao.current) setCarregandoMaisPendentes(false);
+    }
+  }, [campaignId, souMestre, cursorPendentes, carregandoMaisPendentes]);
+
   useEffect(() => { void carregar(); }, [carregar]);
   // Issue #67: upload/moderação/edição/exclusão de outro membro atualiza a lista.
   useSincronizacaoCampanha(["arquivos:atualizados"], () => void carregar());
@@ -90,8 +169,6 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     if (filtroCat && a.category !== filtroCat) return false;
     return true;
   }), [arquivos, pastaAtual, busca, filtroCat]);
-
-  const pendentes = arquivos.filter((a) => a.status === "pendente");
 
   const enviar = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -189,6 +266,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
               </li>
             ))}
           </ul>
+          {cursorPendentes && (
+            <div className="linha-entre" aria-live="polite">
+              <span className="dica">Mostrando {pendentes.length} envios pendentes.</span>
+              <button type="button" className="secundario" disabled={carregandoMaisPendentes}
+                onClick={() => void carregarMaisPendentes()}>
+                {carregandoMaisPendentes ? "Carregando pendentes…" : "Carregar mais pendentes"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -264,6 +350,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
             ))}
             {!filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
           </ul>
+          {cursorArquivos && (
+            <div className="linha-entre" aria-live="polite">
+              <span className="dica">Mostrando {arquivos.length} arquivos carregados.</span>
+              <button type="button" className="secundario" disabled={carregandoMaisArquivos}
+                onClick={() => void carregarMaisArquivos()}>
+                {carregandoMaisArquivos ? "Carregando arquivos…" : "Carregar mais arquivos"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
