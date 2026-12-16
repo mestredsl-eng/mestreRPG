@@ -15,6 +15,7 @@ const raiz = (): EstadoVampiro => ({
   caixaoInventoryEntryId: "caixao-raiz",
   caixaoDestruidoEm: null,
   caixaoDestruidoPor: null,
+  torporIniciadoEm: null,
 });
 
 const txSemConsulta = {} as never;
@@ -40,6 +41,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { ...raiz(), caixaoInventoryEntryId: "" },
       { ...raiz(), caixaoDestruidoEm: "ontem" },
       { ...raiz(), caixaoDestruidoPor: "" },
+      { ...raiz(), torporIniciadoEm: "ontem" },
     ];
     for (const estado of invalido) {
       assert.equal(lerEstadoVampiro({ [CHAVE_VAMPIRO]: estado }), null);
@@ -89,7 +91,16 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { hpAtual: 0, em: "2026-12-14T12:00:00.000Z", causa: "Dano letal" },
     );
     assert.equal(morte.morteNova, null);
-    assert.equal(morte.dados, dados);
+    assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, "2026-12-14T12:00:00.000Z");
+    const retry = avaliarMorteComRegraDoCaixaoNaTx(
+      txSemConsulta,
+      { campaignId: "campanha-1", templateVersionId: null },
+      morte.dados,
+      { hpAtual: 0, em: "2026-12-14T12:05:00.000Z", causa: "Dano repetido" },
+    );
+    assert.equal(retry.morteNova, null);
+    assert.equal((retry.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, "2026-12-14T12:00:00.000Z",
+      "retry preserva o instante original do início do torpor");
   });
 
   it("HP zero após destruição explícita do caixão usa o avaliador canônico", () => {
