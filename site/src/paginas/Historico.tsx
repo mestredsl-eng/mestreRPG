@@ -22,7 +22,14 @@ function fmtDuracao(ms: number | null) {
 export default function Historico({ campaignId, campanha, aoAtualizar }: { campaignId: string; campanha: CampanhaResumo; aoAtualizar: () => void }) {
   const souMestre = campanha.meuPapel === "mestre";
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
+  const [sessoesOffset, setSessoesOffset] = useState(0);
+  const [sessoesTemMais, setSessoesTemMais] = useState(false);
+  const [sessoesEncerradasTotal, setSessoesEncerradasTotal] = useState(0);
+  const [carregandoSessoesMais, setCarregandoSessoesMais] = useState(false);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [snapshotsOffset, setSnapshotsOffset] = useState(0);
+  const [snapshotsTemMais, setSnapshotsTemMais] = useState(false);
+  const [carregandoSnapshotsMais, setCarregandoSnapshotsMais] = useState(false);
   const [restauracoes, setRestauracoes] = useState<Restauracao[]>([]);
   const [estado, setEstado] = useState<EstadoAtualCampanha | null>(null);
   const [historicos, setHistoricos] = useState<Record<string, HistoricoSessao>>({});
@@ -37,16 +44,31 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   const geracao = useRef(0);
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    setCarregandoSessoesMais(false);
+    setCarregandoSnapshotsMais(false);
+    setSessoesOffset(0);
+    setSessoesTemMais(false);
+    setSnapshotsOffset(0);
+    setSnapshotsTemMais(false);
     try {
-      const { sessoes: s } = await api.listarSessoes(campaignId);
+      const { sessoes: s, paginacao: pagSessoes } = await api.listarSessoesPagina(campaignId, { limite: 50, offset: 0 });
       if (g !== geracao.current) return;
       setSessoes(s);
+      setSessoesOffset(pagSessoes.offset + s.length);
+      setSessoesTemMais(pagSessoes.temMais);
+      setSessoesEncerradasTotal(pagSessoes.encerradas);
       if (souMestre) {
-        const { snapshots: sn } = await api.listarSnapshots(campaignId);
-        const [est, rests] = await Promise.all([api.estadoCampanha(campaignId), api.listarRestauracoes(campaignId)]);
+        const [sn, est, rests] = await Promise.all([
+          api.listarSnapshotsPagina(campaignId, { limite: 50, offset: 0 }),
+          api.estadoCampanha(campaignId),
+          api.listarRestauracoes(campaignId),
+        ]);
         if (g !== geracao.current) return;
-        setSnapshots(sn);
-        setEstado(est); setRestauracoes(rests.restauracoes);
+        setSnapshots(sn.snapshots);
+        setSnapshotsOffset(sn.paginacao.offset + sn.snapshots.length);
+        setSnapshotsTemMais(sn.paginacao.temMais);
+        setEstado(est);
+        setRestauracoes(rests.restauracoes);
       }
       setErro(null);
       registrarSyncOk(campaignId, "historico");
@@ -66,6 +88,41 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     if (evento === "campanha:restaurada") aoAtualizar();
     void carregar();
   });
+
+  const carregarMaisSessoes = async () => {
+    if (!sessoesTemMais || carregandoSessoesMais) return;
+    const g = geracao.current;
+    setCarregandoSessoesMais(true);
+    try {
+      const resposta = await api.listarSessoesPagina(campaignId, { limite: 50, offset: sessoesOffset });
+      if (g !== geracao.current) return;
+      setSessoes((atuais) => [...atuais, ...resposta.sessoes]);
+      setSessoesOffset(resposta.paginacao.offset + resposta.sessoes.length);
+      setSessoesTemMais(resposta.paginacao.temMais);
+      setSessoesEncerradasTotal(resposta.paginacao.encerradas);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
+    } finally {
+      if (g === geracao.current) setCarregandoSessoesMais(false);
+    }
+  };
+
+  const carregarMaisSnapshots = async () => {
+    if (!souMestre || !snapshotsTemMais || carregandoSnapshotsMais) return;
+    const g = geracao.current;
+    setCarregandoSnapshotsMais(true);
+    try {
+      const resposta = await api.listarSnapshotsPagina(campaignId, { limite: 50, offset: snapshotsOffset });
+      if (g !== geracao.current) return;
+      setSnapshots((atuais) => [...atuais, ...resposta.snapshots]);
+      setSnapshotsOffset(resposta.paginacao.offset + resposta.snapshots.length);
+      setSnapshotsTemMais(resposta.paginacao.temMais);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais snapshots");
+    } finally {
+      if (g === geracao.current) setCarregandoSnapshotsMais(false);
+    }
+  };
 
   const abrirHistorico = async (sid: string) => {
     if (historicos[sid]) return;
@@ -128,7 +185,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
       <section className="cartao">
         <h3>Resumo da campanha</h3>
-        <p><strong>Sessões realizadas:</strong> {encerradas.length}</p>
+        <p><strong>Sessões realizadas:</strong> {sessoesEncerradasTotal}</p>
         <p><strong>Última sessão:</strong> {ultima ? `${ultima.name ?? `Sessão ${ultima.number}`} (${ultima.startedAt ? new Date(ultima.startedAt).toLocaleDateString("pt-BR") : "—"})` : "—"}</p>
         {souMestre ? (
           <>
@@ -239,6 +296,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
           })}
           {!sessoes.length && <li className="dica">Nenhuma sessão registrada.</li>}
         </ul>
+        {sessoesTemMais && (
+          <button className="secundario" disabled={carregandoSessoesMais} onClick={() => void carregarMaisSessoes()}>
+            {carregandoSessoesMais ? "Carregando…" : "Carregar mais sessões"}
+          </button>
+        )}
       </section>
 
       {souMestre && estado && (
@@ -274,6 +336,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
             ))}
             {!snapshots.length && <li className="dica">Nenhum ponto de recuperação criado.</li>}
           </ul>
+          {snapshotsTemMais && (
+            <button className="secundario" disabled={carregandoSnapshotsMais} onClick={() => void carregarMaisSnapshots()}>
+              {carregandoSnapshotsMais ? "Carregando…" : "Carregar mais snapshots"}
+            </button>
+          )}
         </section>
       )}
 
