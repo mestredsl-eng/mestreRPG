@@ -72,6 +72,7 @@ try {
       catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
       membros: db.pragma("index_list(memberships)").map((i) => i.name),
       orgaos: db.pragma("index_list(public_organs)").map((i) => i.name),
+      territorios: db.pragma("index_list(territories)").map((i) => i.name),
       historicoCivil: db.pragma("index_list(civil_registry_events)").map((i) => i.name),
       historicoMensagens: db.pragma("index_list(chat_messages)").map((i) => i.name),
       historicoTestes: db.pragma("index_list(tests)").map((i) => i.name),
@@ -94,6 +95,8 @@ try {
       catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
       membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
       orgaos: plano("SELECT id FROM public_organs WHERE campaign_id=? ORDER BY nome ASC,id ASC LIMIT 51", campId),
+      territorios: plano("SELECT id FROM territories WHERE campaign_id=? ORDER BY nome ASC,id ASC LIMIT 501", campId),
+      filhosTerritorios: plano("SELECT id FROM territories WHERE campaign_id=? AND parent_id=? ORDER BY nome ASC,id ASC LIMIT 501", campId, "pai-teste"),
       historicoMensagens: plano("SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoTestes: plano("SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoRolagens: plano("SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
@@ -120,7 +123,9 @@ try {
       && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx")
       && planoIndices.nomes.orgaos.includes("organs_campaign_name_id_idx")
       && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_organ_created_id_idx")
-      && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_character_created_id_idx"),
+      && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_character_created_id_idx")
+      && planoIndices.nomes.territorios.includes("territories_campaign_nome_id_idx")
+      && planoIndices.nomes.territorios.includes("territories_campaign_parent_nome_id_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
@@ -170,6 +175,10 @@ try {
     planoIndices.historicoCivilOrgao.includes("civil_events_campaign_organ_created_id_idx"), planoIndices.historicoCivilOrgao);
   t("plano SQL do histórico civil por personagem usa índice de campanha/personagem/data/ID",
     planoIndices.historicoCivilPersonagem.includes("civil_events_campaign_character_created_id_idx"), planoIndices.historicoCivilPersonagem);
+  t("plano SQL da árvore territorial usa índice por campanha/nome/ID",
+    planoIndices.territorios.includes("territories_campaign_nome_id_idx"), planoIndices.territorios);
+  t("plano SQL dos filhos territoriais usa índice por campanha/pai/nome/ID",
+    planoIndices.filhosTerritorios.includes("territories_campaign_parent_nome_id_idx"), planoIndices.filhosTerritorios);
 
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
