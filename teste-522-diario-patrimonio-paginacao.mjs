@@ -18,6 +18,9 @@ const checks = [
   ["Transferência consulta destinos somente sob demanda", /const buscarDestinos = useCallback/.test(patrimonio)],
   ["Transferência usa páginas de 50 personagens", /limite: 50/.test(patrimonio) && /cursorDestinos/.test(patrimonio)],
   ["Transferência pesquisa destinos no servidor", /q: buscaDestino\.trim\(\)/.test(patrimonio)],
+  ["mudança de busca invalida respostas e seleção antigas imediatamente", /onChange=\{\(e\) => \{\s*invalidarBuscaDestinos\(\);\s*setBuscaDestino\(e\.target\.value\);/.test(patrimonio) && /const invalidarBuscaDestinos = \(\) => \{[\s\S]*?setDestino\(""\);/.test(patrimonio)],
+  ["abrir ou fechar modal invalida resultados e cursor anteriores", /onClick=\{\(\) => \{\s*invalidarBuscaDestinos\(\);\s*setBuscaDestino\(""\);\s*setAberto\(true\);/.test(patrimonio) && /modal-fundo" onClick=\{\(\) => \{ invalidarBuscaDestinos\(\); setAberto\(false\); \}\}/.test(patrimonio)],
+  ["confirmação de transferência não usa destino enquanto a busca carrega", /button disabled=\{!destino \|\| carregandoDestinos\}/.test(patrimonio)],
   ["Transferência mantém o gate ehEu/adicionaItens", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/.test(patrimonio)],
   ["PIX limita a consulta aos 11 primeiros candidatos", /listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(patrimonio)],
 ];
