@@ -1694,6 +1694,7 @@ export const publicOrgans = sqliteTable("public_organs", {
   index("organs_campaign_idx").on(t.campaignId),
   index("organs_campaign_name_id_idx").on(t.campaignId, t.nome, t.id),
   index("organs_territory_idx").on(t.territoryId),
+  index("organs_campaign_territory_idx").on(t.campaignId, t.territoryId),
   index("organs_tipo_idx").on(t.campaignId, t.tipo),
 ]);
 
