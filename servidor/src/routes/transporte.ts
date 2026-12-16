@@ -11,7 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, freightJobs,
@@ -261,10 +261,45 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
   // A autorização por vínculo é resolvida no mesmo SELECT. Antes, cada
   // frete fechado disparava uma consulta independente em ehEnvolvidoNaTx,
   // gerando N+1 à medida que o histórico de cargas crescia.
-  const rows = db.select().from(freightJobs)
+  // Paginação é opt-in para preservar o contrato dos clientes legados.
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  let limite: number | null = null;
+  let offset = 0;
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "50";
+    const offsetRaw = req.query.offset ?? "0";
+    if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)) {
+      return erro(res, 400, "paginacao_invalida");
+    }
+    limite = Number(limiteRaw);
+    offset = Number(offsetRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 50
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      return erro(res, 400, "paginacao_invalida", { limiteMaximo: 50 });
+    }
+  }
+  let consulta = db.select().from(freightJobs)
     .where(and(...filtros))
-    .orderBy(desc(freightJobs.createdAt), desc(freightJobs.id)).all();
-  res.json({ fretes: rows.map(freteJson) });
+    .orderBy(desc(freightJobs.createdAt), desc(freightJobs.id));
+  const rows = pediuPaginacao
+    ? consulta.limit(limite! + 1).offset(offset).all()
+    : consulta.all();
+  const fretes = pediuPaginacao ? rows.slice(0, limite!) : rows;
+  if (!pediuPaginacao) {
+    res.json({ fretes: fretes.map(freteJson) });
+    return;
+  }
+  const [contagem] = db.select({ total: count() }).from(freightJobs).where(and(...filtros)).all();
+  res.json({
+    fretes: fretes.map(freteJson),
+    paginacao: {
+      limite,
+      offset,
+      total: Number(contagem?.total ?? 0),
+      temMais: rows.length > limite!,
+    },
+  });
 });
 
 transporteRouter.get("/fretes/:freteId", requirePapel("mestre", "jogador"), async (req, res) => {
