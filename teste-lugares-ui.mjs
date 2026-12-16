@@ -71,6 +71,10 @@ try {
       inventario: db.pragma("index_list(inventory_entries)").map((i) => i.name),
       catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
       membros: db.pragma("index_list(memberships)").map((i) => i.name),
+      historicoMensagens: db.pragma("index_list(chat_messages)").map((i) => i.name),
+      historicoTestes: db.pragma("index_list(tests)").map((i) => i.name),
+      historicoRolagens: db.pragma("index_list(rolls)").map((i) => i.name),
+      historicoAuditorias: db.pragma("index_list(audit_logs)").map((i) => i.name),
     };
     const plano = (sql, ...params) => db.prepare("EXPLAIN QUERY PLAN " + sql)
       .all(...params).map((linha) => linha.detail).join(" | ");
@@ -87,6 +91,10 @@ try {
       inventario: plano("SELECT id FROM inventory_entries WHERE character_id=? ORDER BY name ASC,id ASC LIMIT 51", "personagem-teste"),
       catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
       membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
+      historicoMensagens: plano("SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
+      historicoTestes: plano("SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
+      historicoRolagens: plano("SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
+      historicoAuditorias: plano("SELECT id FROM audit_logs WHERE campaign_id=? AND created_at>=? AND created_at<=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, 1, 9999999999999),
     };
   });
   t("SQLite mantém índices compostos para diretório, pinos, pendentes, caminhos e imagens",
@@ -100,7 +108,11 @@ try {
       && planoIndices.nomes.pedidos.includes("shop_orders_character_direction_created_idx")
       && planoIndices.nomes.inventario.includes("inventory_entries_character_name_id_idx")
       && planoIndices.nomes.catalogo.includes("item_templates_campaign_active_name_id_idx")
-      && planoIndices.nomes.membros.includes("memberships_campaign_status_joined_id_idx"),
+      && planoIndices.nomes.membros.includes("memberships_campaign_status_joined_id_idx")
+      && planoIndices.nomes.historicoMensagens.includes("chat_messages_campaign_session_created_idx")
+      && planoIndices.nomes.historicoTestes.includes("tests_campaign_session_created_idx")
+      && planoIndices.nomes.historicoRolagens.includes("rolls_campaign_session_created_idx")
+      && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
@@ -136,6 +148,14 @@ try {
   t("plano SQL do seletor de participantes usa índice de campanha e status",
     planoIndices.membros.includes("memberships_campaign_status_joined_id_idx"),
     planoIndices.membros);
+  t("plano SQL do histórico de mensagens usa índice por campanha/sessão/data",
+    planoIndices.historicoMensagens.includes("chat_messages_campaign_session_created_idx"), planoIndices.historicoMensagens);
+  t("plano SQL dos testes usa índice por campanha/sessão/data",
+    planoIndices.historicoTestes.includes("tests_campaign_session_created_idx"), planoIndices.historicoTestes);
+  t("plano SQL das rolagens usa índice por campanha/sessão/data",
+    planoIndices.historicoRolagens.includes("rolls_campaign_session_created_idx"), planoIndices.historicoRolagens);
+  t("plano SQL das auditorias usa índice por campanha/data/ID",
+    planoIndices.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"), planoIndices.historicoAuditorias);
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
     cookie: cookieMestre,
