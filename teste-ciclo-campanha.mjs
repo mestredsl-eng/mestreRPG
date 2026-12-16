@@ -233,6 +233,16 @@ try {
   t("mestre recebe também os eventos privados de NPC e marcadores",
     historicoMestreTexto.includes("npc.atividade") && historicoMestreTexto.includes("origemPrivadaNpc")
       && historicoMestreTexto.includes("mapa.marcador.criado"));
+  t("SQL retorna só os 4 registros de chat autorizados ao jogador",
+    historicoJogador.json?.eventos?.length === 4, `eventos=${historicoJogador.json?.eventos?.length}`);
+  t("SQL conserva os 6 registros de chat para o mestre",
+    historicoMestre.json?.eventos?.length === 6, `eventos=${historicoMestre.json?.eventos?.length}`);
+  t("SQL retorna 2 testes autorizados ao jogador e todos os 4 ao mestre",
+    historicoJogador.json?.testes?.length === 2 && historicoMestre.json?.testes?.length === 4,
+    `jogador=${historicoJogador.json?.testes?.length} mestre=${historicoMestre.json?.testes?.length}`);
+  t("SQL retorna 3 rolagens autorizadas ao jogador e todas as 6 ao mestre",
+    historicoJogador.json?.rolagens?.length === 3 && historicoMestre.json?.rolagens?.length === 6,
+    `jogador=${historicoJogador.json?.rolagens?.length} mestre=${historicoMestre.json?.rolagens?.length}`);
   t("registros anteriores ao início da sessão ficam fora do histórico",
     !historicoMestreTexto.includes("historico.fora_da_sessao_teste"));
 
