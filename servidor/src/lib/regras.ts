@@ -992,6 +992,11 @@ export function projetarConfigRegrasLeitura(configPersistida: unknown): ConfigRe
       jogadorCompraVenda: config.financeiro.jogadorCompraVenda,
       jogadorPix: config.financeiro.jogadorPix,
     },
+    arquivos: {
+      jogadoresEnviam: config.arquivos.jogadoresEnviam,
+      espectadorVe: config.arquivos.espectadorVe,
+      formatosExtras: [...config.arquivos.formatosExtras],
+    },
   };
 }
 
