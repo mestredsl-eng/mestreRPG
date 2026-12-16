@@ -30,8 +30,9 @@ async function sessoesComVttSeguro(where: ReturnType<typeof eq> | ReturnType<typ
   }
 }
 
-async function sessaoDaCampanha(sessionId: string, campaignId: string) {
-  const [s] = await sessoesComVttSeguro(and(eq(sessions.id, sessionId), eq(sessions.campaignId, campaignId)));
+async function sessaoDaCampanha(sessionId: string, campaignId: string, semVtt = false) {
+  const filtro = and(eq(sessions.id, sessionId), eq(sessions.campaignId, campaignId));
+  const [s] = await sessoesComVttSeguro(filtro, semVtt ? { limite: 1, offset: 0 } : undefined);
   return s ?? null;
 }
 
@@ -232,7 +233,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   if (req.membership!.role === "espectador" && permissoesDe(req.membership).verHistorico === false) {
     res.status(403).json({ erro: "Sem permissão para consultar o histórico" }); return;
   }
-  const s = await sessaoDaCampanha(req.params.sessionId, req.params.campaignId);
+  const s = await sessaoDaCampanha(req.params.sessionId, req.params.campaignId, true);
   if (!s) { res.status(404).json({ erro: "Sessão não encontrada" }); return; }
   const ehMestre = req.membership!.role === "mestre";
 
@@ -386,15 +387,20 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   }
   const filtroAuditorias = and(...filtrosAuditorias);
   const auditoriasBrutas = ehMestre
-    ? await db.select().from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id)
-      .then((q) => pediuPaginacao ? q.slice(0, limite + 1 + offsets.alteracoes).slice(offsets.alteracoes) : q)
-    : await db.select({
-        id: auditLogs.id,
-        actorId: auditLogs.actorId,
-        action: auditLogs.action,
-        createdAt: auditLogs.createdAt,
-      }).from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id)
-      .then((q) => pediuPaginacao ? q.slice(0, limite + 1 + offsets.alteracoes).slice(offsets.alteracoes) : q);
+    ? await (async () => {
+        const q = db.select().from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
+        return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
+      })()
+    : await (async () => {
+        // Jogadores não precisam de detail; não desserialize o JSON administrativo.
+        const q = db.select({
+          id: auditLogs.id,
+          actorId: auditLogs.actorId,
+          action: auditLogs.action,
+          createdAt: auditLogs.createdAt,
+        }).from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
+        return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
+      })();
   const alteracoesBrutas = auditoriasBrutas;
   const alteracoesPagina = pediuPaginacao ? alteracoesBrutas.slice(0, limite) : alteracoesBrutas;
   const temMais = {
