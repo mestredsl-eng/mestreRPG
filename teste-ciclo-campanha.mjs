@@ -254,7 +254,7 @@ try {
     && !historicoJogadorTexto.includes("vtt-historico-nao-usado"));
   const helperSessaoHistorico = (() => {
     const i = sessoesRouteSrc.indexOf("async function sessoesComVttSeguro(");
-    const f = sessoesRouteSrc.indexOf("\\nasync function sessaoDaCampanha", i);
+    const f = sessoesRouteSrc.indexOf("async function sessaoDaCampanha", i);
     return i >= 0 && f > i ? sessoesRouteSrc.slice(i, f) : "";
   })();
   t("consulta pontual do histórico seleciona colunas sem vtt_state no SQLite",
