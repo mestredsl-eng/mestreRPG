@@ -5,7 +5,7 @@ import { getDb } from "../db/index.js";
 import { notes, memberships, users, characters, files, noteAttachments } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { arquivoVisivel } from "./arquivos.js";
@@ -85,7 +85,7 @@ anotacoesRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async 
   // nao recebe notas publicas nem selecionadas — bloqueio adicional
   // somente de leitura; escrita e demais papeis nao mudam.
   const leCompartilhadas = !ehEspectador
-    || (await carregarRegras(cid)).config.notas?.espectadorLeCompartilhadas !== false;
+    || (await carregarConfigRegras(cid)).notas?.espectadorLeCompartilhadas !== false;
   const todas = await db.select().from(notes).where(eq(notes.campaignId, cid)).orderBy(desc(notes.updatedAt));
   const visiveis = todas.filter((n) => {
     if (tipo === "diario" && n.kind !== "diario") return false;
