@@ -7,7 +7,7 @@ import path from "node:path";
  * caminho é registrado para rollback. Se a gravação falhar parcialmente,
  * o chamador sabe que esse arquivo foi criado por esta execução.
  */
-export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.writeFileSync) {
+export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.writeFileSync, sincronizar = sincronizarDiretorio) {
   if (fs.existsSync(destino)) {
     throw new Error(`Recusando sobrescrever artefato existente: ${destino}`);
   }
@@ -33,4 +33,8 @@ export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.w
   } finally {
     fs.closeSync(fd);
   }
+
+  // O conteúdo do arquivo e sua entrada de diretório precisam estar duráveis
+  // antes que db-generate publique o journal (o commit lógico da migration).
+  sincronizar(path.dirname(destino));
 }
