@@ -236,10 +236,19 @@ try {
   for (const [nome, path, cookies] of httpChecks) {
     const [jE, jA, jB, jM] = await Promise.all(cookies.map((ck) => getHttp(path, ck)));
     const txtE = JSON.stringify(jE ?? {}), txtA = JSON.stringify(jA ?? {}), txtB = JSON.stringify(jB ?? {}), txtM = JSON.stringify(jM ?? {});
-    t(`${nome}: espectador sem tokens ocultos`, !txtE.includes("tkocultoA1") && !txtE.includes("tkocultoB1"), nome);
-    t(`${nome}: Ana sem token de Bruno`, !txtA.includes("tkocultoB1"));
-    t(`${nome}: Bruno sem token de Ana`, !txtB.includes("tkocultoA1"));
-    t(`${nome}: mestre recebe estado completo`, txtM.includes("tkocultoA1") && txtM.includes("tkocultoB1"));
+    if (nome.endsWith("/historico")) {
+      // O histórico não renderiza mapa/tokens e agora omite o snapshot VTT
+      // deliberadamente; o endpoint /estado continua sendo a fonte do VTT.
+      const semVtt = [jE, jA, jB, jM].every((payload) => payload?.sessao?.vttState === null)
+        && [txtE, txtA, txtB, txtM].every((txt) =>
+          !txt.includes("tkocultoA1") && !txt.includes("tkocultoB1"));
+      t(`${nome}: todos os papéis recebem histórico sem snapshot VTT`, semVtt);
+    } else {
+      t(`${nome}: espectador sem tokens ocultos`, !txtE.includes("tkocultoA1") && !txtE.includes("tkocultoB1"), nome);
+      t(`${nome}: Ana sem token de Bruno`, !txtA.includes("tkocultoB1"));
+      t(`${nome}: Bruno sem token de Ana`, !txtB.includes("tkocultoA1"));
+      t(`${nome}: mestre recebe estado completo`, txtM.includes("tkocultoA1") && txtM.includes("tkocultoB1"));
+    }
   }
 
   // ---------- F. revalidação de autorização ----------

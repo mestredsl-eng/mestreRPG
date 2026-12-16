@@ -7,7 +7,7 @@
 // decide sozinha, sempre chama a API e recarrega.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  api,
+  api, listarTodosPersonagens,
   type CandidaturaEmpresaTodas, type CandidaturaMinha, type EmpresaGestao,
   type EmpresaResumo, type PersonagemResumo, type PeriodicidadeVaga,
   type StatusCandidatura, type VagaBoard, type VagaEmpresa, type VagaInput,
@@ -61,23 +61,55 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [offsetVagas, setOffsetVagas] = useState(0);
+  const [offsetCandidaturas, setOffsetCandidaturas] = useState(0);
+  const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
   const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
   const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const geracao = useRef(0);
+  // Paginar candidaturas/vagas não exige refazer a lista do seletor do jogador.
+  const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  useEffect(() => {
+    // React StrictMode executa setup → cleanup → setup em desenvolvimento.
+    // Reativar a guarda no setup impede descartar as respostas da segunda montagem.
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
     try {
+      let promessaPersonagens: Promise<PersonagemResumo[]>;
+      if (ehJogador) {
+        const chavePersonagens = `${campaignId}:jogador`;
+        let cachePersonagens = personagensCache.current?.chave === chavePersonagens
+          ? personagensCache.current.promise
+          : undefined;
+        if (!cachePersonagens) {
+          const novaPromessa = listarTodosPersonagens(campaignId, false, { tipo: "jogador" });
+          personagensCache.current = { chave: chavePersonagens, promise: novaPromessa };
+          void novaPromessa.catch(() => {
+            if (personagensCache.current?.promise === novaPromessa) personagensCache.current = null;
+          });
+          cachePersonagens = novaPromessa;
+        }
+        promessaPersonagens = cachePersonagens;
+      } else {
+        promessaPersonagens = Promise.resolve([]);
+      }
       const [v, cands, pers, gest] = await Promise.all([
         api.trabalhoVagas(campaignId, {
           categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
         }),
-        ehJogador ? api.trabalhoCandidaturas(campaignId) : Promise.resolve({ candidaturas: [] as CandidaturaMinha[] }),
-        api.listarPersonagens(campaignId),
+        ehJogador
+          ? api.trabalhoCandidaturas(campaignId, { limite: 50, offset: offsetCandidaturas })
+          : Promise.resolve({
+            candidaturas: [] as CandidaturaMinha[],
+            paginacao: { total: 0, limite: 50, offset: 0, temMais: false },
+          }),
+        promessaPersonagens,
         api.trabalhoEmpresas(campaignId),
       ]);
       let empresas: { id: string; nome: string; origem: "gestor" | "mestre" }[] =
@@ -94,12 +126,13 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       setCategoriasServidor(v.categorias);
       setPaginacaoVagas(v.paginacao);
       setCandidaturas(cands.candidaturas);
-      setPersonagens(pers.personagens);
+      setPaginacaoCandidaturas(cands.paginacao);
+      setPersonagens(pers);
       setEmpresasGestao(empresas);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
     }
-  }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas]);
+  }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas, offsetCandidaturas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -248,6 +281,15 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
               ))}
             </ul>
           )}
+          <div className="linha-entre">
+            <span className="meta">{paginacaoCandidaturas.total} candidatura(s) · mostrando {candidaturas.length} nesta página</span>
+            <div className="linha">
+              <button className="secundario" disabled={offsetCandidaturas === 0}
+                onClick={() => setOffsetCandidaturas(Math.max(0, offsetCandidaturas - paginacaoCandidaturas.limite))}>Anterior</button>
+              <button className="secundario" disabled={!paginacaoCandidaturas.temMais}
+                onClick={() => setOffsetCandidaturas(offsetCandidaturas + paginacaoCandidaturas.limite)}>Próxima</button>
+            </div>
+          </div>
         </section>
       )}
 
@@ -271,6 +313,8 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
 }) {
   const [vagas, setVagas] = useState<VagaEmpresa[] | null>(null);
   const [candidaturas, setCandidaturas] = useState<CandidaturaEmpresaTodas[]>([]);
+  const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisCandidaturas, setCarregandoMaisCandidaturas] = useState(false);
   const [formAberto, setFormAberto] = useState(false);
   const [editando, setEditando] = useState<VagaEmpresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -280,7 +324,12 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
   const [motivoRecusa, setMotivoRecusa] = useState<Record<string, string>>({});
   const geracao = useRef(0);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  useEffect(() => {
+    // React StrictMode executa setup → cleanup → setup em desenvolvimento.
+    // Reativar a guarda no setup impede descartar as respostas da segunda montagem.
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
@@ -288,17 +337,43 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     try {
       const [v, todas] = await Promise.all([
         api.empresaVagas(campaignId, empresaId),
-        api.empresaCandidaturas(campaignId, empresaId),
+        api.empresaCandidaturas(campaignId, empresaId, { limite: 50, offset: 0 }),
       ]);
       if (!vigente()) return;
       setVagas(v.vagas);
       setCandidaturas(todas.candidaturas);
+      setPaginacaoCandidaturas(todas.paginacao);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar vagas");
     }
   }, [campaignId, empresaId]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  const carregarMaisCandidaturas = async () => {
+    if (!paginacaoCandidaturas.temMais || carregandoMaisCandidaturas) return;
+    const minhaGeracao = geracao.current;
+    const vigente = () => montado.current && geracao.current === minhaGeracao;
+    setCarregandoMaisCandidaturas(true);
+    setErro(null);
+    try {
+      const proximoOffset = candidaturas.length;
+      const pagina = await api.empresaCandidaturas(campaignId, empresaId, {
+        limite: paginacaoCandidaturas.limite,
+        offset: proximoOffset,
+      });
+      if (!vigente()) return;
+      setCandidaturas((atuais) => {
+        const ids = new Set(atuais.map((c) => c.id));
+        return [...atuais, ...pagina.candidaturas.filter((c) => !ids.has(c.id))];
+      });
+      setPaginacaoCandidaturas(pagina.paginacao);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar mais candidaturas");
+    } finally {
+      if (vigente()) setCarregandoMaisCandidaturas(false);
+    }
+  };
 
   const candidaturasDaVaga = (vagaId: string) =>
     candidaturas.filter((c) => c.openingId === vagaId);
@@ -481,6 +556,17 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
             );
           })}
         </ul>
+      )}
+      {paginacaoCandidaturas.total > 0 && (
+        <div className="linha-entre">
+          <span className="meta">{candidaturas.length} de {paginacaoCandidaturas.total} candidatura(s) carregada(s).</span>
+          {paginacaoCandidaturas.temMais && (
+            <button type="button" className="secundario" disabled={carregandoMaisCandidaturas}
+              onClick={() => void carregarMaisCandidaturas()}>
+              {carregandoMaisCandidaturas ? "Carregando candidaturas…" : "Carregar mais candidaturas"}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -2,7 +2,7 @@
 // Passageiro solicita uma corrida; motorista-jogador ativa presença e aceita
 // chamadas; Mestre acompanha/despacha motoristas NPC. Tarifas e transições
 // são sempre calculadas/validadas pelo servidor.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
 
 interface Props { campaignId: string; souMestre: boolean; }
@@ -60,8 +60,17 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [aba, setAba] = useState<"passageiro" | "motorista">("passageiro");
   const [lugares, setLugares] = useState<LugarCampanha[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [buscaPersonagens, setBuscaPersonagens] = useState("");
+  const [buscaAtivaPersonagens, setBuscaAtivaPersonagens] = useState("");
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
   const [corridas, setCorridas] = useState<CorridaResumo[]>([]);
+  const [paginacaoCorridas, setPaginacaoCorridas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [offsetCorridas, setOffsetCorridas] = useState(0);
   const [abertas, setAbertas] = useState<CorridaResumo[]>([]);
+  const [paginacaoAbertas, setPaginacaoAbertas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisAbertas, setCarregandoMaisAbertas] = useState(false);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
   const [plataforma, setPlataforma] = useState<EmpresaResumo | null>(null);
@@ -78,52 +87,186 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [erroConfig, setErroConfig] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [carregando, setCarregando] = useState(true);
+  // Busca de personagens usada pelos seletores: primeira página de 50,
+  // busca SQL por nome e cursor para não baixar a campanha inteira ao abrir.
+  const geracaoPersonagens = useRef(0);
+  const personagensSelecionadosRef = useRef({ passageiro: "", motorista: "" });
+  personagensSelecionadosRef.current = { passageiro: personagemPassageiro, motorista: personagemMotorista };
+  // Evita que uma resposta da campanha/página anterior sobrescreva a atual.
+  const geracaoCarregamento = useRef(0);
+  const geracaoOfertas = useRef(0);
+  const montado = useRef(true);
 
   const personagensJogaveis = useMemo(() => personagens.filter((p) =>
     !p.isNpc && (souMestre || p.ehEu) && ["aprovada", "reaberta"].includes(p.status)
   ), [personagens, souMestre]);
+  const carregarPersonagens = useCallback(async (termo = "") => {
+    const geracao = ++geracaoPersonagens.current;
+    const busca = termo.trim();
+    setCarregandoPersonagens(true);
+    setCarregandoMaisPersonagens(false);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        tipo: "jogador",
+        limite: 50,
+        ...(busca ? { q: busca } : {}),
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setBuscaAtivaPersonagens(busca);
+      setCursorPersonagens(pagina.nextCursor);
+      setPersonagens((atuais) => {
+        const selecionados = new Set(
+          Object.values(personagensSelecionadosRef.current).filter(Boolean),
+        );
+        const porId = new Map(
+          atuais.filter((p) => selecionados.has(p.id)).map((p) => [p.id, p] as const),
+        );
+        for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
+        return [...porId.values()];
+      });
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível buscar personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoPersonagens(false);
+    }
+  }, [campaignId]);
+
+  const carregarMaisPersonagens = async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens || carregandoPersonagens) return;
+    const geracao = geracaoPersonagens.current;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        tipo: "jogador",
+        limite: 50,
+        cursor: cursorPersonagens,
+        ...(buscaAtivaPersonagens ? { q: buscaAtivaPersonagens } : {}),
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setPersonagens((atuais) => {
+        const porId = new Map(atuais.map((p) => [p.id, p] as const));
+        for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
+        return [...porId.values()];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoMaisPersonagens(false);
+    }
+  };
+
+  useEffect(() => {
+    geracaoPersonagens.current += 1;
+    personagensSelecionadosRef.current = { passageiro: "", motorista: "" };
+    setPersonagens([]);
+    setPersonagemPassageiro("");
+    setPersonagemMotorista("");
+    setBuscaPersonagens("");
+    setBuscaAtivaPersonagens("");
+    setCursorPersonagens(null);
+    void carregarPersonagens("");
+    return () => { geracaoPersonagens.current += 1; };
+  }, [campaignId, souMestre, carregarPersonagens]);
+
   const lugaresComCoordenadas = useMemo(() => lugares.filter((l) =>
     typeof l.posX === "number" && typeof l.posY === "number" && !l.arquivado
   ), [lugares]);
   const nomesLugar = useMemo(() => mapaNomes(lugares), [lugares]);
   const plataformaDetectada = useMemo(() => empresas.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (): Promise<boolean | null> => {
+    let filaAtualizada = false;
+    const minhaGeracao = ++geracaoCarregamento.current;
+    const minhaGeracaoOfertas = ++geracaoOfertas.current;
+    const vigente = () => montado.current && geracaoCarregamento.current === minhaGeracao;
+    const ofertasVigentes = () => montado.current && geracaoOfertas.current === minhaGeracaoOfertas;
+    setCarregandoMaisAbertas(false);
     setErro(null); setCarregando(true);
     try {
-      const [l, p, r] = await Promise.all([
+      const [l, r] = await Promise.all([
         api.corridasLugares(campaignId),
-        api.listarPersonagens(campaignId, false, { limite: 200 }),
-        api.corridasMinhas(campaignId),
+        api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
+      if (!vigente()) return null;
       setLugares(l.lugares);
-      setPersonagens(p.personagens.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
+      setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
+        if (!vigente()) return null;
         setEmpresas(lista);
         const marcadas = lista.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
         if (marcadas.length === 1) {
           setPlataforma(marcadas[0]);
           const d = await api.empresaObter(campaignId, marcadas[0].id);
+          if (!vigente()) return null;
           setDetalheEmpresa({ contas: d.contas ?? [] });
         } else {
           setPlataforma(null); setDetalheEmpresa(null);
         }
-        const fila = await api.corridasAbertas(campaignId);
+        const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
+        if (!vigente() || !ofertasVigentes()) return null;
         setAbertas(fila.corridas);
+        setPaginacaoAbertas(fila.paginacao);
+        filaAtualizada = true;
       }
+      return filaAtualizada;
     } catch (e) {
+      if (!vigente()) return null;
       setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
-    } finally { setCarregando(false); }
-  }, [campaignId, souMestre]);
+      return false;
+    } finally {
+      if (vigente()) setCarregando(false);
+    }
+  }, [campaignId, souMestre, offsetCorridas]);
 
   const carregarOfertas = useCallback(async () => {
+    const minhaGeracao = ++geracaoOfertas.current;
+    const vigente = () => montado.current && geracaoOfertas.current === minhaGeracao;
+    setCarregandoMaisAbertas(false);
     try {
-      const { corridas: fila } = await api.corridasAbertas(campaignId);
-      setAbertas(fila);
-    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas."); }
+      const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
+      if (!vigente()) return;
+      setAbertas(fila.corridas);
+      setPaginacaoAbertas(fila.paginacao);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar as chamadas abertas.");
+    }
   }, [campaignId]);
+
+  const carregarMaisOfertas = async () => {
+    if (!paginacaoAbertas.temMais || carregandoMaisAbertas) return;
+    const minhaGeracao = ++geracaoOfertas.current;
+    const vigente = () => montado.current && geracaoOfertas.current === minhaGeracao;
+    setCarregandoMaisAbertas(true);
+    try {
+      const pagina = await api.corridasAbertas(campaignId, { limite: 50, offset: abertas.length });
+      if (!vigente()) return;
+      setAbertas((atuais) => {
+        const ids = new Set(atuais.map((corrida) => corrida.id));
+        return [...atuais, ...pagina.corridas.filter((corrida) => !ids.has(corrida.id))];
+      });
+      setPaginacaoAbertas(pagina.paginacao);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais chamadas abertas.");
+    } finally {
+      if (vigente()) setCarregandoMaisAbertas(false);
+    }
+  };
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      geracaoCarregamento.current += 1;
+      geracaoOfertas.current += 1;
+    };
+  }, []);
 
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => {
@@ -152,8 +295,10 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const atualizar = async () => {
     setOcupado(true);
     try {
-      await carregar();
-      await carregarOfertas();
+      const filaAtualizada = await carregar();
+      // A carga geral do Mestre inclui a fila. Em falha, usa o fallback;
+      // jogadores-motoristas sempre consultam a fila separadamente.
+      if (filaAtualizada === false) await carregarOfertas();
     } finally { setOcupado(false); }
   };
 
@@ -161,8 +306,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     setOcupado(true); setErro(null);
     try {
       await acao();
-      await carregar();
-      await carregarOfertas();
+      const filaAtualizada = await carregar();
+      if (filaAtualizada === false) await carregarOfertas();
     } catch (e) {
       const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
       setErro(mensagem);
@@ -279,6 +424,24 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               <button type="button" className={aba === "passageiro" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "passageiro"} onClick={() => setAba("passageiro")}>Passageiro</button>
               <button type="button" className={aba === "motorista" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "motorista"} onClick={() => setAba("motorista")}>Motorista</button>
             </div>
+            {(!souMestre || aba === "passageiro") && (
+            <form className="linha" onSubmit={(e) => { e.preventDefault(); void carregarPersonagens(buscaPersonagens); }}>
+              <label htmlFor="corrida-busca-personagem">Buscar personagem</label>
+              <input id="corrida-busca-personagem" value={buscaPersonagens}
+                onChange={(e) => setBuscaPersonagens(e.target.value)} maxLength={120}
+                placeholder="Nome do personagem" />
+              <button type="submit" className="secundario" disabled={carregandoPersonagens}>Buscar</button>
+              <button type="button" className="secundario" disabled={carregandoPersonagens || (!buscaPersonagens && !buscaAtivaPersonagens)}
+                onClick={() => { setBuscaPersonagens(""); void carregarPersonagens(""); }}>Limpar</button>
+              {cursorPersonagens && (
+                <button type="button" className="secundario" disabled={carregandoMaisPersonagens || carregandoPersonagens}
+                  onClick={() => void carregarMaisPersonagens()}>
+                  {carregandoMaisPersonagens ? "Carregando personagens…" : "Carregar mais personagens"}
+                </button>
+              )}
+              {carregandoPersonagens && <span className="meta" role="status">Buscando personagens…</span>}
+            </form>
+            )}
           </>
         )}
       </section>
@@ -323,6 +486,15 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                 {souMestre && r.status === "em_andamento" && <button type="button" onClick={() => void concluir(r.id)} disabled={ocupado}>Concluir e cobrar corrida</button>}
               </article>
             ))}
+            <div className="linha-entre">
+              <span className="meta">{paginacaoCorridas.total} corrida(s) · mostrando {corridas.length} nesta página</span>
+              <div className="linha">
+                <button type="button" className="secundario" disabled={offsetCorridas === 0}
+                  onClick={() => setOffsetCorridas(Math.max(0, offsetCorridas - paginacaoCorridas.limite))}>Anterior</button>
+                <button type="button" className="secundario" disabled={!paginacaoCorridas.temMais}
+                  onClick={() => setOffsetCorridas(offsetCorridas + paginacaoCorridas.limite)}>Próxima</button>
+              </div>
+            </div>
           </section>
         </>
       )}
@@ -342,6 +514,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                     <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado}>Aceitar e despachar motorista NPC</button>
                   </article>
                 ))}
+                {paginacaoAbertas.temMais && (
+                  <button type="button" className="secundario" disabled={carregandoMaisAbertas}
+                    onClick={() => void carregarMaisOfertas()}>
+                    {carregandoMaisAbertas ? "Carregando chamadas…" : "Carregar mais chamadas"}
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -370,6 +548,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                     <button type="button" onClick={() => void aceitar(r.id)} disabled={ocupado || !personagemMotorista || !veiculos.length || (veiculos.length > 1 && !veiculoId)}>Aceitar chamada</button>
                   </article>
                 ))}
+                {paginacaoAbertas.temMais && (
+                  <button type="button" className="secundario" disabled={carregandoMaisAbertas}
+                    onClick={() => void carregarMaisOfertas()}>
+                    {carregandoMaisAbertas ? "Carregando chamadas…" : "Carregar mais chamadas"}
+                  </button>
+                )}
               </>
             )}
               </>
