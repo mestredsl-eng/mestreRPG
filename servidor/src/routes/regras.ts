@@ -461,6 +461,22 @@ function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean
   return !!campo && temValorPersistidoNoCampo({ [campoId]: campo.padrao }, campoId);
 }
 
+/** GET /api/campaigns/:campaignId/regras/config — projeção leve para telas que precisam só da configuração. */
+regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  // Não usa carregarRegras: esse fluxo também lê todas as rule_definitions e
+  // cria um ruleset vazio quando não existe. O Diário só precisa deste booleano.
+  const [ruleset] = await db
+    .select({ config: ruleSets.config })
+    .from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, req.params.campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  const configBruta = ruleset?.config && typeof ruleset.config === "object" && !Array.isArray(ruleset.config)
+    ? ruleset.config as Record<string, unknown>
+    : {};
+  const notas = configRegrasSchema.shape.notas.parse(configBruta.notas);
+  res.json({ notas: { jogadorCompartilha: notas.jogadorCompartilha } });
+});
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
