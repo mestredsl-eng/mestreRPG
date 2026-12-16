@@ -3,7 +3,7 @@
 // chamadas; Mestre acompanha/despacha motoristas NPC. Tarifas e transições
 // são sempre calculadas/validadas pelo servidor.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
+import { api, listarTodosPersonagens, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
 
 interface Props { campaignId: string; souMestre: boolean; }
 
@@ -97,7 +97,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     try {
       const [l, p, r] = await Promise.all([
         api.corridasLugares(campaignId),
-        api.listarPersonagens(campaignId, false, { limite: 200 }),
+        listarTodosPersonagens(campaignId, false, { tipo: "jogador" }),
         api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
       setLugares(l.lugares);
