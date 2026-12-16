@@ -622,7 +622,13 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
                 placeholder="Buscar personagem…"
                 aria-label="Buscar personagem para transferência"
                 value={busca}
-                onChange={(e) => setBusca(e.target.value)}
+                onChange={(e) => {
+                  setBusca(e.target.value);
+                  setPersonagens([]);
+                  setCursor(null);
+                  setConsultado(false);
+                  setDestino("");
+                }}
               />
               <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(true)}>Buscar</button>
             </div>
@@ -1480,8 +1486,8 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
       // Só consulta destinos quando o usuário realmente abre a transferência.
       // A primeira página preserva o limite histórico de até 10 personagens,
       // sem carregar a campanha inteira; os financeiros são buscados em paralelo.
-      const { personagens } = await api.listarPersonagens(campaignId, false, { limite: 10 });
-      const outros = personagens.filter((p) => p.id !== characterId);
+      const { personagens } = await api.listarPersonagens(campaignId, false, { limite: 11 });
+      const outros = personagens.filter((p) => p.id !== characterId).slice(0, 10);
       const resultados = await Promise.all(outros.map(async (p) => {
         try {
           const financeiro = await api.obterFinanceiro(p.id);
