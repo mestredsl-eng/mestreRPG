@@ -36,6 +36,25 @@ try {
   await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Prefeitura E2E", tipo: "prefeitura", territoryId: pais } });
   t("seeds territoriais", !!pais && !!filho && !!neto);
 
+  const filhosDiretos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${pais}`, { cookie: M });
+  t("filtro parentId retorna só filhos diretos no servidor",
+    filhosDiretos.status === 200 && filhosDiretos.json?.territorios?.length === 1
+      && filhosDiretos.json.territorios[0].id === filho && filhosDiretos.json.territorios[0].parentId === pais,
+    JSON.stringify(filhosDiretos.json?.territorios?.map((x) => ({ nome: x.nome, parentId: x.parentId }))));
+  const netosDiretos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${filho}`, { cookie: M });
+  t("filtro parentId preserva o segundo nível da hierarquia",
+    netosDiretos.status === 200 && netosDiretos.json?.territorios?.length === 1
+      && netosDiretos.json.territorios[0].id === neto,
+    JSON.stringify(netosDiretos.json?.territorios?.map((x) => x.nome)));
+  const filhosPublicos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${pais}`, { cookie: J1 });
+  const filhoPublico = filhosPublicos.json?.territorios?.[0];
+  t("leitura pública seleciona apenas campos de árvore permitidos",
+    filhosPublicos.status === 200 && filhosPublicos.json?.territorios?.length === 1
+      && filhoPublico?.id === filho
+      && !("createdAt" in filhoPublico) && !("updatedAt" in filhoPublico),
+    JSON.stringify(filhoPublico && Object.keys(filhoPublico)));
+
+
   async function abrirAbaTerritorio(p) {
     await p.goto(BASE, { waitUntil: "networkidle" });
     await p.getByRole("button", { name: "Campanhas" }).click();
