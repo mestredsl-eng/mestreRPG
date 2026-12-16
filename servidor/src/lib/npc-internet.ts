@@ -279,6 +279,14 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
     .limit(30).all();
 
+  // Guarda o replay mais recente como fallback, mas continua procurando
+  // uma fonte elegível ainda sem resposta. Um replay não pode monopolizar
+  // o NPC e deixar memórias antigas sem interação para sempre.
+  let respostaExistente: {
+    publicacaoId: string;
+    respondePublicacaoId: string;
+  } | null = null;
+
   for (const memoria of memorias) {
     // A fonte já foi validada no JOIN, dentro desta mesma transação.
     const [fonte] = tx.select({
@@ -297,12 +305,11 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
         eq(internetPublicacoes.fonteRef, fonteRef),
       )).limit(1).all();
     if (existente) {
-      return {
-        ok: true,
+      respostaExistente ??= {
         publicacaoId: existente.id,
         respondePublicacaoId: fonte.id,
-        replay: true,
       };
+      continue;
     }
 
     // Reações cautelosas: não inventam fatos nem copiam conteúdo privado.
@@ -379,5 +386,8 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     };
   }
 
+  if (respostaExistente) {
+    return { ok: true, ...respostaExistente, replay: true };
+  }
   return { ok: false, codigo: "sem_publicacao_elegivel" };
 }
