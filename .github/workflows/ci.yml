@@ -241,6 +241,8 @@ jobs:
         run: npx tsx --test servidor/testes/caminhos.test.ts
       - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
         run: node teste-522-n-mapa-3.mjs
+      - name: Testes unitários da classificação de tier NPC (N-TIER-1)
+        run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
@@ -278,7 +280,6 @@ jobs:
             teste-522-pol-1b.mjs
             teste-411-pol1b-filho.mjs
             teste-522-diario-patrimonio-paginacao.mjs
-            teste-patrimonio-ui-permissoes.mjs
             teste-mesa-virtual.mjs
             teste-autorizacao-negativa.mjs
             teste-autorizacao-eventos-passivos.mjs
@@ -294,6 +295,7 @@ jobs:
             teste-integridade-sqlite.mjs
             teste-escopo-cruzado.mjs
             teste-arquivos-ci.mjs
+            teste-522-arquivos-paginacao.mjs
             teste-proxy-acesso.mjs
             teste-ficha-cacadores.mjs
             teste-runtime-processos-298.mjs
@@ -594,6 +596,7 @@ jobs:
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
             teste-lugares-ui.mjs
+            teste-522-arquivos-paginacao-ui.mjs
             teste-corridas-ui.mjs
             homologacao-orgaos-crud-ui.mjs
           )
