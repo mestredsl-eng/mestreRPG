@@ -1,23 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fsyncDiretorio } from "./fsync-diretorio.mjs";
 
-const ERROS_FSYNC_DIRETORIO_NAO_SUPORTADO = new Set(["EINVAL", "ENOTSUP", "EISDIR", "EPERM", "EACCES"]);
 
-/**
- * Persiste a entrada criada no diretório quando o sistema de arquivos oferece
- * fsync de diretório. Mantém a mesma política multiplataforma de arquivo-atomico.
- */
-function sincronizarDiretorio(diretorio) {
-  let fd;
-  try {
-    fd = fs.openSync(diretorio, "r");
-    fs.fsyncSync(fd);
-  } catch (erro) {
-    if (!ERROS_FSYNC_DIRETORIO_NAO_SUPORTADO.has(erro?.code)) throw erro;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
 
 /**
  * Cria um artefato novo sem sobrescrever arquivos concorrentes/históricos.
@@ -25,7 +10,7 @@ function sincronizarDiretorio(diretorio) {
  * caminho é registrado para rollback. Se a gravação falhar parcialmente,
  * o chamador sabe que esse arquivo foi criado por esta execução.
  */
-export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.writeFileSync, sincronizar = sincronizarDiretorio) {
+export function copiarArtefatoNovo(origem, destino, registrados, escrever = fs.writeFileSync, sincronizar = fsyncDiretorio) {
   if (fs.existsSync(destino)) {
     throw new Error(`Recusando sobrescrever artefato existente: ${destino}`);
   }
