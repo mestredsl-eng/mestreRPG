@@ -217,6 +217,9 @@ try {
   // GET lista: j3 (não envolvido) vê só abertas
   r = await R("GET", "/transporte/fretes", { cookie: j3.cookie });
   t("j3 lista → vê abertas", r.status === 200 && r.json?.fretes?.every((f) => f.status === "aberta"), `${r.status}`);
+  t("validação de paginação reconhece números sem escape duplicado",
+    transporteRouteSrc.includes("/^\\d+$/")
+      && !transporteRouteSrc.includes("/^\\\\d+$/"));
 
   // Sem parâmetros, a resposta antiga continua integral.
   const fretesLegado = await R("GET", "/transporte/fretes?status=aberta", { cookie: mestre });
@@ -229,28 +232,34 @@ try {
   const fretesPagina2 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=1", { cookie: mestre });
   const fretesPagina3 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=2", { cookie: mestre });
   const fretesPagina4 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=3", { cookie: mestre });
+  const fretesPagina5 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=4", { cookie: mestre });
   const idsFretes = [
     ...(fretesPagina1.json?.fretes ?? []),
     ...(fretesPagina2.json?.fretes ?? []),
     ...(fretesPagina3.json?.fretes ?? []),
     ...(fretesPagina4.json?.fretes ?? []),
+    ...(fretesPagina5.json?.fretes ?? []),
   ].map((frete) => frete.id);
   t("histórico de fretes limita cada página e calcula contagem no SQLite",
     fretesPagina1.status === 200 && fretesPagina1.json?.fretes?.length === 1
       && fretesPagina1.json?.paginacao?.limite === 1
       && fretesPagina1.json?.paginacao?.total === totalAbertosFixture
       && fretesPagina1.json?.paginacao?.temMais === (totalAbertosFixture > 1));
-  t("páginas de fretes não repetem registros e terminam corretamente",
+  t("cinco páginas de fretes não repetem registros e terminam corretamente",
     fretesPagina2.status === 200 && fretesPagina2.json?.fretes?.length === 1
       && fretesPagina3.status === 200 && fretesPagina3.json?.fretes?.length === 1
       && fretesPagina4.status === 200 && fretesPagina4.json?.fretes?.length === 1
-      && fretesPagina4.json?.paginacao?.temMais === false
+      && fretesPagina4.json?.paginacao?.temMais === (totalAbertosFixture > 4)
+      && fretesPagina5.status === 200 && fretesPagina5.json?.fretes?.length === 1
+      && fretesPagina5.json?.paginacao?.temMais === false
       && idsFretes.length === totalAbertosFixture
       && new Set(idsFretes).size === idsFretes.length);
   const paginaTerceiro = await R("GET", "/transporte/fretes?limite=2&offset=0", { cookie: j3.cookie });
-  t("paginação mantém filtro de visibilidade por participante", paginaTerceiro.status === 200
-    && paginaTerceiro.json?.fretes?.every((frete) => frete.status === "aberta")
-    && paginaTerceiro.json?.fretes?.length === totalAbertosFixture);
+  t("paginação mantém filtro de visibilidade e total por participante",
+    paginaTerceiro.status === 200
+      && paginaTerceiro.json?.fretes?.length === Math.min(2, totalAbertosFixture)
+      && paginaTerceiro.json?.paginacao?.total === totalAbertosFixture
+      && paginaTerceiro.json?.fretes?.every((frete) => frete.status === "aberta"));
   const limiteFretesInvalido = await R("GET", "/transporte/fretes?limite=51", { cookie: mestre });
   const offsetFretesInvalido = await R("GET", "/transporte/fretes?limite=2&offset=100001", { cookie: mestre });
   t("paginação rejeita limite e offset acima do máximo", limiteFretesInvalido.status === 400
