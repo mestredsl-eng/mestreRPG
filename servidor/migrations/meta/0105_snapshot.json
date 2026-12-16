@@ -13189,6 +13189,15 @@
             "tipo"
           ],
           "isUnique": false
+        },
+        "organs_campaign_name_id_idx": {
+          "name": "organs_campaign_name_id_idx",
+          "columns": [
+            "campaign_id",
+            "nome",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
