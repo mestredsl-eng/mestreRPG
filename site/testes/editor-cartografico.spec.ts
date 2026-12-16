@@ -193,12 +193,19 @@ test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page
     expect(await lerLugar()).toMatchObject({ mapaFileId: mapas[1] });
     // Mesmo com uma única imagem e todos os pontos nela, é possível trocar
     // para a superfície sem imagem.
-    await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas`, async (route) => {
+    await page.route(`**/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas**`, async (route) => {
+      const url = new URL(route.request().url());
+      // O componente também busca imagens já vinculadas por IDs. A fixture
+      // limita apenas a listagem paginada (limite=50), não essas consultas.
+      if (!url.searchParams.has("limite")) {
+        await route.continue();
+        return;
+      }
       const resposta = await route.fetch();
       const dados = await resposta.json();
       dados.arquivos = dados.arquivos.filter((arquivo: { id: string }) => arquivo.id === mapas[1]);
       await route.fulfill({ response: resposta, json: dados });
-    }, { times: 1 });
+    });
     const fecharEditor = page.getByRole("button", { name: "Fechar editor" });
     const abrirEditor = page.getByRole("button", { name: "Editor do mapa" });
     await fecharEditor.click();
@@ -235,10 +242,15 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   await abrirLugares(page);
   let liberarListagem!: () => void;
   const listagem = new Promise<void>((resolve) => { liberarListagem = resolve; });
-  await page.route(`/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas`, async (route) => {
+  await page.route(`**/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (!url.searchParams.has("limite")) {
+      await route.continue();
+      return;
+    }
     await listagem;
     await route.fulfill({ status: 500, json: { erro: "Falha simulada" } });
-  }, { times: 1 });
+  });
 
   const abrir = page.getByRole("button", { name: "Editor do mapa" });
   const pendente = page.locator(".pendente-item").filter({ hasText: nomeLugar });
@@ -552,6 +564,9 @@ test("diretório de lugares percorre todas as páginas além da primeira página
   await abrirLugares(page);
   const lista = page.locator(".lista-lugares");
   await expect(lista).toContainText(nomePrimeiraPagina);
+  await expect(lista).not.toContainText(nomeSegundaPagina);
+  // A lista é incremental: a página seguinte só é buscada quando solicitada.
+  await page.getByRole("button", { name: "Carregar mais lugares", exact: true }).click();
   await expect(lista).toContainText(nomeSegundaPagina);
 });
 
@@ -633,7 +648,7 @@ test("editor cartográfico permite criar, editar e arquivar pistas com visibilid
   await formulario.getByLabel("Tipo").selectOption("evidencia");
   await formulario.getByLabel("Título", { exact: true }).fill(titulo);
   await formulario.getByLabel("Descrição", { exact: true }).fill("Fragmento encontrado junto à entrada.");
-  await formulario.getByLabel("Lugar associado").selectOption(lugarId);
+  await formulario.getByLabel("Lugar associado", { exact: true }).selectOption(lugarId);
   await formulario.getByLabel("X", { exact: true }).fill("0.42");
   await formulario.getByLabel("Y", { exact: true }).fill("0.38");
   await formulario.getByLabel("Visibilidade").selectOption("publica");
