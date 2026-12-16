@@ -199,6 +199,16 @@ try {
   t("catálogo de imagens rejeita página acima de 50", imagensMapaLimiteInvalido.status === 400,
     JSON.stringify(imagensMapaLimiteInvalido.json));
 
+  const cursorDataForaDaFaixa = Buffer.from(JSON.stringify({ ms: 1e100, id: "cursor-invalido" })).toString("base64url");
+  const lugaresCursorInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?cursor=${cursorDataForaDaFaixa}`, { cookie: cookieMestre });
+  t("diretório rejeita cursor com timestamp fora do intervalo de Date",
+    lugaresCursorInvalido.status === 400, JSON.stringify(lugaresCursorInvalido.json));
+  const mapasCursorInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/arquivos/mapas?cursor=${cursorDataForaDaFaixa}`, { cookie: cookieMestre });
+  t("catálogo de imagens rejeita cursor com timestamp fora do intervalo de Date",
+    mapasCursorInvalido.status === 400, JSON.stringify(mapasCursorInvalido.json));
+
   const caminhosPaginaVazia = await req(BASE, "GET",
     `/campaigns/${campId}/caminhos?limite=50`, { cookie: cookieMestre });
   t("conexões físicas aceitam consulta paginada de 50", caminhosPaginaVazia.status === 200
