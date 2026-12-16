@@ -25,11 +25,11 @@
 //  - corrige_publicacao_id: mesma campanha + aciclicidade por
 //    traversal completo da cadeia (Dono P2-6 — 1 salto não basta).
 import crypto from "node:crypto";
-import { and, eq, isNull, or, gt } from "drizzle-orm";
+import { and, eq, isNull, or, gt, lte } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, internetPublicacaoFontes, internetPublicacoes,
-  orgMembers, publicOrgans,
+  npcMemoria, orgMembers, publicOrgans,
 } from "../db/schema.js";
 import { ehJornalistaD8NaTx } from "./jornalista.js";
 import { mandatoVigenteSql, mundoAgoraNaTx } from "./relogio-mundo.js";
@@ -314,7 +314,7 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
 export interface PublicarOpiniaoNpcNaTxInput {
   campaignId: string;
   characterId: string;
-  fonteLida: { fonteId: string; adquiridoEm: Date };
+  fonteLida: { fonteId: string };
   corpo: string;
   agora: Date;
 }
@@ -327,12 +327,21 @@ export function publicarOpiniaoNpcNaTx(
   const titulo = "Comentário";
   const corpo = input.corpo;
   const fonteId = fonteLida?.fonteId;
-  if (!fonteId || fonteId.length > 128
-    || !(fonteLida.adquiridoEm instanceof Date)
-    || !Number.isFinite(fonteLida.adquiridoEm.getTime())
-    || fonteLida.adquiridoEm.getTime() > agora.getTime()) {
+  if (!fonteId || fonteId.length > 128) {
     return { ok: false, codigo: "fonte_nao_memorizada" };
   }
+  // Defesa em profundidade: o ID recebido precisa corresponder a uma memória
+  // persistida deste NPC, adquirida até agora e ainda vigente.
+  const [memoria] = tx.select({ id: npcMemoria.id }).from(npcMemoria).where(and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, characterId),
+    eq(npcMemoria.fonteTipo, "internet_publicacao"),
+    eq(npcMemoria.fonteId, fonteId),
+    eq(npcMemoria.canal, "informado"),
+    isNull(npcMemoria.desatualizadoEm),
+    lte(npcMemoria.adquiridoEm, agora),
+  )).limit(1).all();
+  if (!memoria) return { ok: false, codigo: "fonte_nao_memorizada" };
   if (!corpo || corpo.length > 50_000) return { ok: false, codigo: "corpo_invalido" };
   const invalido = formatoInvalido(corpo);
   if (invalido) return { ok: false, codigo: invalido };
