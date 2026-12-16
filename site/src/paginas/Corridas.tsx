@@ -424,13 +424,14 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               <button type="button" className={aba === "passageiro" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "passageiro"} onClick={() => setAba("passageiro")}>Passageiro</button>
               <button type="button" className={aba === "motorista" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "motorista"} onClick={() => setAba("motorista")}>Motorista</button>
             </div>
+            {(!souMestre || aba === "passageiro") && (
             <form className="linha" onSubmit={(e) => { e.preventDefault(); void carregarPersonagens(buscaPersonagens); }}>
               <label htmlFor="corrida-busca-personagem">Buscar personagem</label>
               <input id="corrida-busca-personagem" value={buscaPersonagens}
                 onChange={(e) => setBuscaPersonagens(e.target.value)} maxLength={120}
                 placeholder="Nome do personagem" />
               <button type="submit" className="secundario" disabled={carregandoPersonagens}>Buscar</button>
-              <button type="button" className="secundario" disabled={carregandoPersonagens || !buscaAtivaPersonagens}
+              <button type="button" className="secundario" disabled={carregandoPersonagens || (!buscaPersonagens && !buscaAtivaPersonagens)}
                 onClick={() => { setBuscaPersonagens(""); void carregarPersonagens(""); }}>Limpar</button>
               {cursorPersonagens && (
                 <button type="button" className="secundario" disabled={carregandoMaisPersonagens || carregandoPersonagens}
@@ -440,6 +441,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               )}
               {carregandoPersonagens && <span className="meta" role="status">Buscando personagens…</span>}
             </form>
+            )}
           </>
         )}
       </section>
