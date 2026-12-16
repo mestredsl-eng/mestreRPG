@@ -1073,12 +1073,12 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   const carregar = useCallback(async () => {
     try {
-      const [v, cat, reqs] = await Promise.all([
+      const [v, acervoResp, reqs] = await Promise.all([
         api.listarVeiculos(characterId),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
+        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
-      setLista(v.veiculos); setAcervo((cat.acervo ?? []).filter((e) => e.regra.kind === "veiculo"));
+      setLista(v.veiculos); setAcervo(acervoResp.acervo.filter((e) => e.regra.kind === "veiculo"));
       setRequisitos(reqs.requisitos);
     } catch (e) { aoErro(e); }
   }, [characterId, campaignId, aoErro]);
