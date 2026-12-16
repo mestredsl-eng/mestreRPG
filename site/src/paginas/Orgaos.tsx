@@ -66,7 +66,12 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   // escreve após unmount/troca de campanha.
   const geracao = useRef(0);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  // React StrictMode executa setup -> cleanup -> setup no desenvolvimento.
+  // Reativar a guarda no setup evita descartar todas as respostas após esse ciclo.
+  useEffect(() => {
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
