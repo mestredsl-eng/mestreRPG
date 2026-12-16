@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, encerrarServidor, limparDir, comDb,
+  criarCenario, req, encerrarServidor, limparDir, comDb, abrirDb,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("lugares-ui");
@@ -243,13 +243,19 @@ try {
       && imagensMapaVazias.json?.nextCursor === null,
     JSON.stringify(imagensMapaVazias.json));
   const imagemPendenteId = "mapa-pendente-legado-teste";
-  comDb(BANCO, (db) => {
-    const mestre = db.prepare("select id from users where username=?").get("mestre_teste");
+  // Esta fixture precisa gravar uma imagem pendente para provar que a
+  // consulta pontual por ID preserva itens legados fora do catálogo normal.
+  // comDb é intencionalmente somente leitura; use abrirDb apenas neste INSERT.
+  const dbFixture = abrirDb(BANCO);
+  try {
+    const mestre = dbFixture.prepare("select id from users where username=?").get("mestre_teste");
     if (!mestre?.id) throw new Error("Usuário mestre do cenário não encontrado");
-    db.prepare(
+    dbFixture.prepare(
       "insert into files (id,campaign_id,file_name,mime_type,status,uploaded_by,visibility,created_at) values (?,?,?,?,?,?,?,?)",
     ).run(imagemPendenteId, campId, "mapa-pendente.png", "image/png", "pendente", mestre.id, "mestre", Date.now());
-  });
+  } finally {
+    dbFixture.close();
+  }
   const imagemPendentePorId = await req(BASE, "GET",
     `/campaigns/${campId}/arquivos/mapas?ids=${encodeURIComponent(imagemPendenteId)}`, { cookie: cookieMestre });
   t("consulta por ID preserva mapa legado pendente com status real",
