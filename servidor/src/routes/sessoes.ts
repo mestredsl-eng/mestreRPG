@@ -26,8 +26,12 @@ async function sessoesComVttSeguro(
 ) {
   try {
     if (pagina) {
-      return await db.select().from(sessions).where(where)
+      // A listagem paginada é consumida pela tela de Histórico, que não usa
+      // mapa/tokens. Selecione as demais colunas diretamente para não ler nem
+      // desserializar até 50 blobs VTT por página.
+      const rows = await db.select(COLS_SEM_VTT).from(sessions).where(where)
         .orderBy(desc(sessions.number)).limit(pagina.limite + 1).offset(pagina.offset);
+      return rows.map((r) => ({ ...r, vttState: null }));
     }
     return await db.select().from(sessions).where(where);
   } catch (e) {
@@ -124,9 +128,11 @@ sessoesRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (r
   // névoa: vttState filtrado por destinatário (jogador não recebe tokens ocultos)
   const papel = req.membership!.role as "mestre" | "jogador" | "espectador";
   const uid = req.usuario!.id;
-  const filtrada = await Promise.all(lista.map(async (s) => ({
-    ...s, vttState: await vttStateFiltradoHttp(s, papel, uid, req.membership?.id),
-  })));
+  const filtrada = pagina
+    ? lista
+    : await Promise.all(lista.map(async (s) => ({
+        ...s, vttState: await vttStateFiltradoHttp(s, papel, uid, req.membership?.id),
+      })));
   res.json({ sessoes: filtrada, ...(paginacao ? { paginacao } : {}) });
 });
 
