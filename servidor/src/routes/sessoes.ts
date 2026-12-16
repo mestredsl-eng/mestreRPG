@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, inArray, getTableColumns } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql, getTableColumns } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { sessions, turns, chatMessages, tests, memberships, users, characters, rolls, auditLogs } from "../db/schema.js";
@@ -235,33 +235,94 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const s = await sessaoDaCampanha(req.params.sessionId, req.params.campaignId);
   if (!s) { res.status(404).json({ erro: "Sessão não encontrada" }); return; }
   const ehMestre = req.membership!.role === "mestre";
-  const meusIds = new Set([req.usuario!.id, req.membership!.id]);
 
-  const todosMsgs = await db.select().from(chatMessages).where(eq(chatMessages.sessionId, s.id)).orderBy(chatMessages.createdAt);
-  const eventos = todosMsgs.filter((m) => mensagemVisivel(m, req.usuario!.id, ehMestre, meusIds));
-  const todosTestes = await db.select().from(tests).where(eq(tests.sessionId, s.id));
-  const minhas = await db.select().from(memberships)
+  // Aplique campanha, sessão e visibilidade no SQLite. A versão anterior
+  // baixava todos os registros da sessão e depois descartava os privados
+  // em memória; para jogadores isso também transferia dados que nem seriam
+  // serializados na resposta.
+  const filtroMensagens = and(
+    eq(chatMessages.campaignId, req.params.campaignId),
+    eq(chatMessages.sessionId, s.id),
+    ...(ehMestre ? [] : [or(
+      eq(chatMessages.visibility, "publica"),
+      eq(chatMessages.visibility, "sistema"),
+      and(
+        eq(chatMessages.visibility, "privada"),
+        or(
+          eq(chatMessages.authorId, req.usuario!.id),
+          sql`EXISTS (
+            SELECT 1
+            FROM json_each(
+              CASE
+                WHEN json_valid(${chatMessages.recipients}) = 1
+                  THEN ${chatMessages.recipients}
+                ELSE '[]'
+              END
+            ) AS destinatario
+            WHERE destinatario.value = ${req.usuario!.id}
+               OR destinatario.value = ${req.membership!.id}
+          )`,
+        ),
+      ),
+    )!]),
+  );
+  // recipients só é usado no predicado SQL acima. Não o desserialize
+  // de novo em JavaScript: JSON legado/corrompido deve falhar fechado para
+  // destinatários sem derrubar o histórico nem expor o conteúdo privado.
+  const eventos = await db.select({
+    id: chatMessages.id,
+    authorId: chatMessages.authorId,
+    kind: chatMessages.kind,
+    content: chatMessages.content,
+    createdAt: chatMessages.createdAt,
+  }).from(chatMessages)
+    .where(filtroMensagens)
+    .orderBy(chatMessages.createdAt, chatMessages.id);
+
+  const minhas = await db.select({ id: memberships.id }).from(memberships)
     .where(and(eq(memberships.campaignId, req.params.campaignId), eq(memberships.userId, req.usuario!.id)));
+  const meusMembershipIds = minhas.map((m) => m.id);
   const meusChars = new Set(
-    (await db.select({ id: characters.id, membershipId: characters.membershipId }).from(characters)
-      .where(eq(characters.campaignId, req.params.campaignId)))
-      .filter((c) => minhas.some((m) => m.id === c.membershipId)).map((c) => c.id)
+    meusMembershipIds.length
+      ? (await db.select({ id: characters.id }).from(characters)
+        .where(and(
+          eq(characters.campaignId, req.params.campaignId),
+          inArray(characters.membershipId, meusMembershipIds),
+        ))).map((personagem) => personagem.id)
+      : [],
   );
-  const testesVisiveis = todosTestes.filter((t) =>
-    ehMestre || t.visibility === "publica" || (t.visibility === "privada" && meusChars.has(t.characterId))
-  );
-  const rollsIds = testesVisiveis.map((t) => t.rollId).filter(Boolean) as string[];
-  const rollsSessao = await db.select().from(rolls).where(eq(rolls.sessionId, s.id));
-  const rolagensVisiveis = rollsSessao.filter((r) => {
-    if (ehMestre) return true;
-    if (r.visibility === "publica") return true;
-    if (r.visibility !== "privada") return false; // secreta/desconhecida: fail-closed
-    // privada DE PERSONAGEM: só o dono atual daquele personagem —
-    // possuir outro personagem na campanha NÃO autoriza
-    if (r.characterId) return meusChars.has(r.characterId);
-    // privada LIVRE: somente o próprio autor da rolagem
-    return r.userId === req.usuario!.id;
-  });
+  const meusCharsIds = [...meusChars];
+
+  const filtrosTestes = [
+    eq(tests.campaignId, req.params.campaignId),
+    eq(tests.sessionId, s.id),
+  ];
+  if (!ehMestre) {
+    const visibilidadesTeste = [eq(tests.visibility, "publica")];
+    if (meusCharsIds.length) {
+      visibilidadesTeste.push(and(eq(tests.visibility, "privada"), inArray(tests.characterId, meusCharsIds))!);
+    }
+    filtrosTestes.push(or(...visibilidadesTeste)!);
+  }
+  const testesVisiveis = await db.select().from(tests).where(and(...filtrosTestes));
+
+  const filtrosRolagens = [
+    eq(rolls.campaignId, req.params.campaignId),
+    eq(rolls.sessionId, s.id),
+  ];
+  if (!ehMestre) {
+    const visibilidadesRolagem = [eq(rolls.visibility, "publica")];
+    if (meusCharsIds.length) {
+      visibilidadesRolagem.push(and(eq(rolls.visibility, "privada"), inArray(rolls.characterId, meusCharsIds))!);
+    }
+    visibilidadesRolagem.push(and(
+      eq(rolls.visibility, "privada"),
+      isNull(rolls.characterId),
+      eq(rolls.userId, req.usuario!.id),
+    )!);
+    filtrosRolagens.push(or(...visibilidadesRolagem)!);
+  }
+  const rolagensVisiveis = await db.select().from(rolls).where(and(...filtrosRolagens));
 
   // participantes: autores de mensagens + donos de testes + quem estava online não é persistido;
   // usamos membros ativos da campanha + autores presentes no chat
@@ -276,8 +337,32 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   // alterações relevantes da campanha no período da sessão (audit_logs)
   const limiteInicio = s.startedAt ?? new Date(0);
   const limiteFim = s.endedAt ?? new Date();
+  const filtrosAuditorias = [
+    eq(auditLogs.campaignId, req.params.campaignId),
+    gte(auditLogs.createdAt, limiteInicio),
+    lte(auditLogs.createdAt, limiteFim),
+  ];
+  if (!ehMestre) {
+    // Não traga eventos administrativos/privados para depois descartá-los
+    // em JavaScript. JSON inválido em evento de origem privada também falha
+    // fechado; para os demais eventos, o comportamento histórico é mantido.
+    filtrosAuditorias.push(sql`CASE
+      WHEN ${auditLogs.action} LIKE 'mapa.marcador.%' THEN 0
+      WHEN ${auditLogs.action} = 'npc.atividade' THEN 0
+      WHEN ${auditLogs.action} = 'necessidade.satisfazer' THEN
+        CASE
+          WHEN json_valid(${auditLogs.detail}) = 1
+            THEN CASE
+              WHEN json_type(${auditLogs.detail}, '$.origemPrivadaNpc') = 'true' THEN 0
+              ELSE 1
+            END
+          ELSE 0
+        END
+      ELSE 1
+    END = 1`);
+  }
   const auditorias = await db.select().from(auditLogs)
-    .where(and(eq(auditLogs.campaignId, req.params.campaignId)))
+    .where(and(...filtrosAuditorias))
     .orderBy(auditLogs.createdAt);
   // A origem privada é persistida no evento; não dependa de characters
   // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
