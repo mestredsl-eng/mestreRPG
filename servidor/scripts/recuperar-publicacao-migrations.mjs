@@ -75,7 +75,32 @@ export function recuperarPublicacaoPendente(migrationsDir) {
   }
 
   const confirmada = journal.entries.some((entry) => entry?.tag === tag);
-  if (!confirmada) {
+  if (confirmada) {
+    // O journal só pode ser tratado como commit se ambos os artefatos ainda
+    // estiverem presentes. Se o sistema de arquivos perdeu uma entrada após
+    // queda de energia, preserve o manifesto para intervenção explícita.
+    for (const relativo of arquivosDaTag(tag)) {
+      const caminho = path.join(migrationsDir, relativo);
+      let stat;
+      try {
+        stat = fs.statSync(caminho);
+      } catch (erro) {
+        if (erro?.code === "ENOENT") {
+          throw new Error(
+            `Journal confirma ${tag}, mas o artefato ${relativo} está ausente; `
+            + "manifesto preservado para intervenção manual.",
+          );
+        }
+        throw erro;
+      }
+      if (!stat.isFile() || stat.size === 0) {
+        throw new Error(
+          `Journal confirma ${tag}, mas o artefato ${relativo} está inválido; `
+          + "manifesto preservado para intervenção manual.",
+        );
+      }
+    }
+  } else {
     for (const relativo of arquivosDaTag(tag)) {
       fs.rmSync(path.join(migrationsDir, relativo), { force: true });
     }
