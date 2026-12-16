@@ -454,8 +454,17 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       },
     ]).run();
 
+    const consultasInteracao: string[] = [];
+    const rastrearConsulta = (consulta: string) => consultasInteracao.push(consulta);
+    db.$client.on("trace", rastrearConsulta);
     const respostaPendente = db.transaction((tx) =>
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    db.$client.off("trace", rastrearConsulta);
+    const selectsPublicacoes = consultasInteracao.filter((consulta) =>
+      /^\\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
+    );
+    assert.ok(selectsPublicacoes.length <= 2,
+      `a interação deve ler a página de memórias e as respostas em lote, não consultar por memória: ${selectsPublicacoes.length}`);
     assert.equal(respostaPendente.ok, true);
     if (respostaPendente.ok) {
       assert.equal(respostaPendente.respondePublicacaoId, noticiaSemResposta.id,
