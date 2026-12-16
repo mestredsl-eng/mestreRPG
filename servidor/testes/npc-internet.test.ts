@@ -503,6 +503,92 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       eq(schema.internetPublicacoes.fonteRef, "npc_resposta_publicacao:npc-interacao:interacao-nova-antiga"),
     )).all().length, 1, "a fonte antiga recebe exatamente uma resposta");
 
+    // Mais de uma página de memórias respondidas não pode esconder a 31ª
+    // fonte elegível ainda sem resposta.
+    const npcStarvationId = "npc-starvation-31";
+    db.insert(schema.characters).values({
+      id: npcStarvationId,
+      name: "NPC Starvation 31",
+      campaignId,
+      membershipId: "membro",
+      templateVersionId: "modelo-1",
+      isNpc: true,
+      status: "aprovada",
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+    db.insert(schema.inventoryEntries).values({
+      id: "celular-starvation-31",
+      characterId: npcStarvationId,
+      name: "Celular",
+      data: { regra: { kind: "item", key: "celular" } },
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+
+    const noticiasStarvation = Array.from({ length: 31 }, (_, indice) =>
+      noticia(\`starvation-31-\${String(indice + 1).padStart(2, "0")}\`, 800 + indice));
+    db.insert(schema.internetPublicacoes).values(noticiasStarvation).run();
+    db.insert(schema.npcMemoria).values(noticiasStarvation.map((fonte, indice) => {
+      const adquiridoEm = new Date(+agora - (indice + 1) * 1000);
+      return {
+        id: \`memoria-starvation-31-\${String(indice + 1).padStart(2, "0")}\`,
+        campaignId,
+        characterId: npcStarvationId,
+        fonteTipo: "internet_publicacao",
+        fonteId: fonte.id,
+        canal: "informado",
+        adquiridoEm,
+        createdAt: adquiridoEm,
+      };
+    })).run();
+    db.insert(schema.internetPublicacoes).values(noticiasStarvation.slice(0, 30).map((fonte, indice) => ({
+      id: \`resposta-starvation-31-\${String(indice + 1).padStart(2, "0")}\`,
+      campaignId,
+      tipo: "post_perfil",
+      titulo: "Comentário",
+      corpo: "Resposta já persistida",
+      formato: "markdown-subset",
+      status: "publicado",
+      visibilidade: "campanha",
+      autorModo: "identificado",
+      pseudoNome: null,
+      autorContaId: null,
+      autorAnonRef: null,
+      origem: "npc",
+      natureza: "opiniao",
+      fonteRef: \`npc_resposta_publicacao:\${npcStarvationId}:\${fonte.id}\`,
+      personagemId: npcStarvationId,
+      orgaoEmissorId: null,
+      corrigePublicacaoId: null,
+      respondePublicacaoId: fonte.id,
+      publicadoEm: agora,
+      expiresAt: null,
+      retiradoEm: null,
+      retiradoMotivo: null,
+      createdAt: agora,
+      updatedAt: agora,
+    }))).run();
+
+    const resposta31 = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, npcStarvationId, agora));
+    assert.equal(resposta31.ok, true);
+    if (resposta31.ok) {
+      assert.equal(resposta31.respondePublicacaoId, noticiasStarvation[30].id,
+        "deve ignorar as 30 memórias mais recentes já respondidas e alcançar a 31ª");
+    }
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.origem, "npc"),
+      eq(schema.internetPublicacoes.personagemId, npcStarvationId),
+      eq(schema.internetPublicacoes.fonteRef,
+        \`npc_resposta_publicacao:\${npcStarvationId}:\${noticiasStarvation[30].id}\`),
+    )).all().length, 1, "a 31ª fonte recebe exatamente uma resposta");
+
     // O gate humano não pode herdar o teto defensivo do tick NPC:
     // patrimônios grandes continuam válidos quando competência e dispositivo
     // estão presentes, inclusive depois de uma operação elevar a contagem a 501.
