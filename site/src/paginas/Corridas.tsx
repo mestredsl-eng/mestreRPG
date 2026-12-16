@@ -225,7 +225,9 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     setOcupado(true);
     try {
       await carregar();
-      await carregarOfertas();
+      // A carga do Mestre já inclui a primeira página da fila aberta.
+      // Jogadores-motoristas não recebem a fila no carregamento geral.
+      if (!souMestre) await carregarOfertas();
     } finally { setOcupado(false); }
   };
 
