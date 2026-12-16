@@ -60,7 +60,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const abaRef = useRef<Aba>("info");
   abaRef.current = aba;
   const [erro, setErro] = useState<string | null>(null);
-remove eager extras states  const [editando, setEditando] = useState(false);
+  const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", system: "", status: "preparacao" });
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
   const [conviteForm, setConviteForm] = useState({ role: "jogador", maxUses: "", expiresInHours: "", requiresApproval: false });
