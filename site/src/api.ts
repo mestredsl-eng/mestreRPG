@@ -753,6 +753,8 @@ export const api = {
     const sufixo = qs.size ? `?${qs}` : "";
     return requisicao<{ orgaos: OrgaoResumo[]; nextCursor?: string | null }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
+  orgaosResumoTerritorios: (cid: string) =>
+    requisicao<{ contagens: { territoryId: string; total: number }[] }>(`/campaigns/${cid}/orgaos/resumo-territorios`),
   criarOrgao: (cid: string, dados: OrgaoInput) =>
     requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, {
       method: "POST", body: JSON.stringify(dados),
