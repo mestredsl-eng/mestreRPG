@@ -74,6 +74,22 @@ try {
       && membrosIds.json.membros[0].membershipId === j1.membershipId
       && membrosIds.json?.paginacao === undefined,
     JSON.stringify(membrosIds.json?.membros?.map((m) => m.membershipId)));
+  const dbMembros = abrirDb(BANCO);
+  const membershipMestre = dbMembros.prepare(
+    "select id from memberships where campaign_id=? and role='mestre' limit 1",
+  ).get(campId)?.id;
+  dbMembros.close();
+  const membrosIdsElegiveis = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent([j1.membershipId, membershipMestre].join(","))}&somenteElegiveis=1`,
+    { cookie: mestre });
+  t("filtro de elegibilidade continua ativo quando combinado com IDs",
+    membrosIdsElegiveis.status === 200
+      && membrosIdsElegiveis.json?.membros?.length === 1
+      && membrosIdsElegiveis.json.membros[0].membershipId === j1.membershipId
+      && membrosIdsElegiveis.json.membros[0].role !== "mestre"
+      && membrosIdsElegiveis.json.membros[0].status === "ativo",
+    JSON.stringify(membrosIdsElegiveis.json?.membros?.map((m) => ({ id: m.membershipId, role: m.role, status: m.status }))));
+
   const membrosLimiteInvalido = await req(BASE, "GET",
     `/campaigns/${campId}/members?limite=51`, { cookie: mestre });
   t("busca de participantes rejeita página acima de 50", membrosLimiteInvalido.status === 400,
