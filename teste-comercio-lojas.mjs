@@ -37,6 +37,25 @@ t("digitar novo participante invalida a geração anterior e limpa opção obsol
     && blocoBuscaMembros.includes('setMembershipId("")'),
   blocoBuscaMembros);
 
+const blocoBuscaOfertas = (() => {
+  const i = internetUiSrc.indexOf("const carregarOfertas = useCallback");
+  const f = internetUiSrc.indexOf("\n  }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);", i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("vitrine descarta resposta atrasada após trocar categoria",
+  blocoBuscaOfertas.includes("const geracao = ++ofertasGeracao.current")
+    && blocoBuscaOfertas.indexOf("if (geracao !== ofertasGeracao.current) return;")
+      < blocoBuscaOfertas.indexOf("setOfertas((atuais)"),
+  blocoBuscaOfertas);
+t("resposta obsoleta não altera erro nem estado de carregamento",
+  /catch \(e\) \{\s*if \(geracao === ofertasGeracao\.current\)/.test(blocoBuscaOfertas)
+    && /finally \{\s*if \(geracao === ofertasGeracao\.current\) setCarregandoOfertas\(false\);/.test(blocoBuscaOfertas),
+  blocoBuscaOfertas);
+t("paginação da vitrine elimina ofertas repetidas por ID",
+  blocoBuscaOfertas.includes("new Set(atuais.map((oferta) => oferta.id))")
+    && blocoBuscaOfertas.includes("r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))"),
+  blocoBuscaOfertas);
+
 const DIR = dirTeste("comercio-lojas");
 const BANCO = `${DIR}/teste.db`;
 const ARQ = `${DIR}/arq`, BKS = `${DIR}/bks`;

@@ -673,23 +673,39 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
   const [paginacao, setPaginacao] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoOfertas, setCarregandoOfertas] = useState(true);
   const [erroOfertas, setErroOfertas] = useState<string | null>(null);
+  // Cada consulta invalida respostas anteriores (ex.: troca rápida de categoria).
+  const ofertasGeracao = useRef(0);
 
   const carregarOfertas = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = ++ofertasGeracao.current;
     setCarregandoOfertas(true);
     setErroOfertas(null);
+    // Uma nova consulta de primeira página (por exemplo, outra categoria)
+    // não pode continuar exibindo resultados da consulta anterior.
+    if (offset === 0 && !anexar) {
+      setOfertas([]);
+      setPaginacao({ total: 0, limite: 20, offset: 0, temMais: false });
+    }
     try {
       const r = await api.comercioOfertasLoja(loja.campaignId, characterId, loja.id, {
         categoria: categoriaFiltro === "todas" ? undefined : categoriaFiltro,
         limite: 20,
         offset,
       });
-      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      if (geracao !== ofertasGeracao.current) return;
+      setOfertas((atuais) => {
+        if (!anexar) return r.ofertas;
+        const idsExistentes = new Set(atuais.map((oferta) => oferta.id));
+        return [...atuais, ...r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))];
+      });
       setCategoriasServidor(r.categorias);
       setPaginacao(r.paginacao);
     } catch (e) {
-      setErroOfertas(e instanceof Error ? e.message : "Não foi possível carregar as ofertas.");
+      if (geracao === ofertasGeracao.current) {
+        setErroOfertas(e instanceof Error ? e.message : "Não foi possível carregar as ofertas.");
+      }
     } finally {
-      setCarregandoOfertas(false);
+      if (geracao === ofertasGeracao.current) setCarregandoOfertas(false);
     }
   }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);
 
