@@ -28,9 +28,15 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     : papel === "mestre" || papel === "jogador");
   const [anotacoes, setAnotacoes] = useState<Anotacao[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
+  const geracaoPersonagens = useRef(0);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
+  const [cursorArquivos, setCursorArquivos] = useState<string | null>(null);
+  const [carregandoArquivos, setCarregandoArquivos] = useState(false);
   const [anexando, setAnexando] = useState<string | null>(null);
+  const geracaoArquivos = useRef(0);
   const [editando, setEditando] = useState<Anotacao | null>(null);
   const [novo, setNovo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -77,14 +83,105 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
   useEffect(() => {
-    // UX-1 (#132): espectador não consulta /characters — o servidor
-    // responde 403 sempre; mesmo padrão do Mesa.tsx (lista esvaziada).
-    if (papel === "espectador") setPersonagens([]);
-    else api.listarPersonagens(campaignId).then((r) => setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre))).catch(() => {});
+    // UX-1 (#132): espectador não consulta /characters. Para jogador,
+    // o servidor limita a consulta aos próprios personagens; o Mestre
+    // carrega a população em páginas de 100 sob demanda.
+    const geracao = ++geracaoPersonagens.current;
+    setPersonagens([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    if (papel === "espectador") {
+    } else {
+      void api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+      }).then((pagina) => {
+        if (geracao !== geracaoPersonagens.current) return;
+        setPersonagens(pagina.personagens.filter((p) => p.ehEu || souMestre));
+        setCursorPersonagens(pagina.nextCursor);
+      }).catch(() => {
+        if (geracao === geracaoPersonagens.current) setPersonagens([]);
+      });
+    }
     api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
-    api.listarArquivos(campaignId).then((r) => setArquivos(r.arquivos.filter((a) => a.status === "aprovado"))).catch(() => {});
     api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
   }, [campaignId, souMestre, papel]);
+
+  // Biblioteca só é consultada quando o usuário abre o seletor de anexo.
+  // A API já aplica visibilidade e paginação keyset antes de enviar dados.
+  useEffect(() => {
+    const geracao = ++geracaoArquivos.current;
+    setArquivos([]);
+    setCursorArquivos(null);
+    if (!anexando) {
+      setCarregandoArquivos(false);
+      return;
+    }
+    setCarregandoArquivos(true);
+    void api.listarArquivos(campaignId, { status: "aprovado", limite: 50 })
+      .then((pagina) => {
+        if (geracao !== geracaoArquivos.current) return;
+        setArquivos(pagina.arquivos);
+        setCursorArquivos(pagina.nextCursor);
+      })
+      .catch((e) => {
+        if (geracao === geracaoArquivos.current) {
+          setErro(e instanceof Error ? e.message : "Não foi possível carregar a biblioteca.");
+        }
+      })
+      .finally(() => {
+        if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
+      });
+  }, [campaignId, anexando]);
+
+  const carregarMaisArquivos = useCallback(async () => {
+    if (!anexando || !cursorArquivos || carregandoArquivos) return;
+    const geracao = geracaoArquivos.current;
+    setCarregandoArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, {
+        status: "aprovado", limite: 50, cursor: cursorArquivos,
+      });
+      if (geracao !== geracaoArquivos.current) return;
+      setArquivos((atuais) => {
+        const ids = new Set(atuais.map((arquivo) => arquivo.id));
+        return [...atuais, ...pagina.arquivos.filter((arquivo) => !ids.has(arquivo.id))];
+      });
+      setCursorArquivos(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoArquivos.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
+      }
+    } finally {
+      if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
+    }
+  }, [campaignId, anexando, cursorArquivos, carregandoArquivos]);
+
+  const carregarMaisPersonagens = useCallback(async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens || papel === "espectador") return;
+    const geracao = geracaoPersonagens.current;
+    const cursor = cursorPersonagens;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
+        cursor,
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setPersonagens((atuais) => {
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...pagina.personagens.filter((p) => (p.ehEu || souMestre) && !ids.has(p.id))];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Erro ao carregar mais personagens");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, souMestre, papel, cursorPersonagens, carregandoMaisPersonagens]);
 
   const abrirEdicao = (n: Anotacao | null) => {
     setEditando(n);
@@ -184,8 +281,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                 })()}
                 <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })}>
                   <option value="">Sem personagem vinculado</option>
+                  {form.characterId && !personagens.some((p) => p.id === form.characterId) && (
+                    <option value={form.characterId}>Personagem vinculado (fora das páginas carregadas)</option>
+                  )}
                   {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
+                {cursorPersonagens && (
+                  <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                    onClick={() => void carregarMaisPersonagens()}>
+                    {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais personagens"}
+                  </button>
+                )}
               </span>
             )}
             <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value as Anotacao["visibility"] })}>
@@ -259,10 +365,18 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
             )}
             {n.ehMinha && anexando === n.id && (
               <div className="linha">
-                <select autoFocus value="" onChange={(e) => void anexar(n.id, e.target.value)} onBlur={() => setAnexando(null)}>
+                <select autoFocus value="" onChange={(e) => void anexar(n.id, e.target.value)}>
                   <option value="">Escolher arquivo da biblioteca…</option>
                   {arquivos.map((a) => <option key={a.id} value={a.id}>{a.displayName}</option>)}
                 </select>
+                {carregandoArquivos && <span className="meta" role="status">Carregando arquivos…</span>}
+                {cursorArquivos && (
+                  <button type="button" className="secundario" disabled={carregandoArquivos}
+                    onClick={() => void carregarMaisArquivos()}>
+                    {carregandoArquivos ? "Carregando…" : "Carregar mais arquivos"}
+                  </button>
+                )}
+                <button type="button" className="secundario" onClick={() => setAnexando(null)}>Fechar</button>
               </div>
             )}
             <div className="linha">
