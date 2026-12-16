@@ -6,6 +6,7 @@ import test from "node:test";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
 import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
 import { copiarArtefatoNovo } from "../scripts/copiar-artefato-novo.mjs";
+import { fsyncDiretorio } from "../scripts/fsync-diretorio.mjs";
 import { adquirirBloqueioGeracao } from "../scripts/bloqueio-geracao.mjs";
 import {
   marcarPublicacaoPendente,
@@ -237,6 +238,33 @@ test("rollback conhece e remove destino criado parcialmente durante cópia", () 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("fsync de diretório ignora só suporte ausente, nunca erro real de permissão", () => {
+  const erro = (code) => Object.assign(new Error(code), { code });
+  const win32OpenNaoSuportado = {
+    openSync() { throw erro("EPERM"); },
+    fsyncSync() { assert.fail("não deve tentar fsync sem fd"); },
+    closeSync() { assert.fail("não há fd a fechar"); },
+  };
+  assert.equal(fsyncDiretorio("C:\\\\migrations", win32OpenNaoSuportado, "win32"), false);
+  assert.throws(() => fsyncDiretorio("/migrations", win32OpenNaoSuportado, "linux"), /EPERM/);
+
+  let fechado = false;
+  const permissaoNegadaNoFsync = {
+    openSync() { return 17; },
+    fsyncSync() { throw erro("EACCES"); },
+    closeSync(fd) { assert.equal(fd, 17); fechado = true; },
+  };
+  assert.throws(() => fsyncDiretorio("/migrations", permissaoNegadaNoFsync, "linux"), /EACCES/);
+  assert.equal(fechado, true, "fd precisa ser fechado mesmo quando fsync falha");
+
+  const semSuporteNoFsync = {
+    openSync() { return 18; },
+    fsyncSync() { throw erro("EINVAL"); },
+    closeSync(fd) { assert.equal(fd, 18); },
+  };
+  assert.equal(fsyncDiretorio("/migrations", semSuporteNoFsync, "linux"), false);
 });
 
 test("cópia sincroniza o diretório após gravar integralmente o artefato", () => {
