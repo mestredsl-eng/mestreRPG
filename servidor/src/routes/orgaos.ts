@@ -185,8 +185,8 @@ function membrosAtivos(
 
 /** GET /orgaos — filtros territoryId/tipo/q; ordenado por nome.
  *  P2 (TG 7260852877, auditoria SELECT *): q é LIKE escapado no SQL
- *  (nunca filtro em memória sobre a tabela inteira) e limite server-
- *  side — órgãos são entidades de configuração, teto 500. */
+ *  (nunca filtro em memória sobre a tabela inteira). Chamadas legadas
+ *  preservam teto 500; o diretório moderno usa keyset sob demanda. */
 orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res) => {
   const cid = campanhaId(req);
   const { territoryId, tipo, q, status } = req.query as Record<string, string | undefined>;
@@ -196,7 +196,9 @@ orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res
   let limite = 500;
   if (pediuPaginacao) {
     const limiteRaw = req.query.limite ?? "50";
-    if (!/^\d+$/.test(limiteRaw)) return erro(res, 400, "paginacao_invalida");
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)) {
+      return erro(res, 400, "paginacao_invalida");
+    }
     limite = Number(limiteRaw);
     if (!Number.isSafeInteger(limite) || limite < 1 || limite > 100) {
       return erro(res, 400, "paginacao_invalida");
