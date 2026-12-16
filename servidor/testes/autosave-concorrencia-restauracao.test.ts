@@ -20,6 +20,7 @@ import * as assert from "node:assert";
 import { test, describe, before, after } from "node:test";
 import * as schema from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
+import { criarExecutorAutosaveComFila } from "../src/lib/autosave-fila.js";
 import { criarBancoTemporario, fecharBanco, getDb } from "./_banco-temporario.js";
 
 async function inserirCampanha(db: ReturnType<typeof getDb>, id: string, nome: string) {
@@ -57,6 +58,36 @@ describe("Autosave vs restauração — barreira de geração (corrida real)", (
 
   after(async () => {
     await fecharBanco();
+  });
+
+  test("debounce vencido durante exportação ativa é drenado com a geração mais recente", async () => {
+    const chamadas: Array<{ campaignId: string; geracao: number }> = [];
+    let liberarPrimeira!: () => void;
+    let avisarPrimeira!: () => void;
+    const primeiraIniciada = new Promise<void>((resolve) => { avisarPrimeira = resolve; });
+    const bloqueioPrimeira = new Promise<void>((resolve) => { liberarPrimeira = resolve; });
+
+    const executar = criarExecutorAutosaveComFila(async (campaignId, geracao) => {
+      chamadas.push({ campaignId, geracao });
+      if (geracao === 1) {
+        avisarPrimeira();
+        await bloqueioPrimeira;
+      }
+    });
+
+    const primeira = executar("camp-fila", 1);
+    await primeiraIniciada;
+    await executar("camp-fila", 2);
+    await executar("camp-fila", 3);
+    assert.deepEqual(chamadas, [{ campaignId: "camp-fila", geracao: 1 }],
+      "não iniciar duas exportações simultâneas da mesma campanha");
+
+    liberarPrimeira();
+    await primeira;
+    assert.deepEqual(chamadas, [
+      { campaignId: "camp-fila", geracao: 1 },
+      { campaignId: "camp-fila", geracao: 3 },
+    ], "executar a geração mais recente pendente após a exportação ativa");
   });
 
   test("exportação antiga é descartada após restauração avançar a geração; novo autosave grava", async () => {

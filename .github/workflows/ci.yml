@@ -237,6 +237,8 @@ jobs:
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
         run: npx tsx --test servidor/testes/caminhos.test.ts
+      - name: Testes de concorrência e debounce do autosave (EXP-3)
+        run: npx tsx --test servidor/testes/autosave-concorrencia-restauracao.test.ts servidor/testes/autosave-debounce.test.ts
       - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
         run: node teste-522-n-mapa-3.mjs
       - name: Testes unitários da classificação de tier NPC (N-TIER-1)
