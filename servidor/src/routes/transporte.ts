@@ -11,7 +11,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, freightJobs,
@@ -145,9 +145,10 @@ function ehEnvolvidoNaTx(tx: Tx, campaignId: string, frete: FreteRow, userId: st
 transporteRouter.get("/rotas", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
   const tipo = typeof req.query.tipo === "string" ? req.query.tipo : null;
-  const rows = db.select().from(transitRoutes).where(eq(transitRoutes.campaignId, campaignId)).all()
-    .filter((r) => !tipo || r.tipo === tipo)
-    .sort((a, b) => a.origemPlaceId.localeCompare(b.origemPlaceId));
+  const filtros = [eq(transitRoutes.campaignId, campaignId)];
+  if (tipo) filtros.push(eq(transitRoutes.tipo, tipo));
+  const rows = db.select().from(transitRoutes).where(and(...filtros))
+    .orderBy(asc(transitRoutes.origemPlaceId), asc(transitRoutes.id)).all();
   res.json({ rotas: rows.map(rotaJson) });
 });
 
@@ -226,11 +227,79 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
   const campaignId = cid(req);
   const status = typeof req.query.status === "string" ? req.query.status : null;
   const mestre = isMestre(req);
-  const rows = db.select().from(freightJobs).where(eq(freightJobs.campaignId, campaignId)).all()
-    .filter((f) => !status || f.status === status)
-    .filter((f) => mestre || f.status === "aberta" || ehEnvolvidoNaTx(db as never, campaignId, f, req.usuario!.id))
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  res.json({ fretes: rows.map(freteJson) });
+  const filtros = [eq(freightJobs.campaignId, campaignId)];
+  if (status) filtros.push(eq(freightJobs.status, status));
+  if (!mestre) {
+    const freteContratadoPeloUsuario = sql`EXISTS (
+      SELECT 1
+      FROM characters AS personagem_contratante
+      INNER JOIN memberships AS membro_contratante
+        ON membro_contratante.id = personagem_contratante.membership_id
+      WHERE personagem_contratante.id = freight_jobs.contratante_character_id
+        AND personagem_contratante.campaign_id = ${campaignId}
+        AND membro_contratante.campaign_id = ${campaignId}
+        AND membro_contratante.user_id = ${req.usuario!.id}
+        AND membro_contratante.status = 'ativo'
+    )`;
+    const freteDirigidoPeloUsuario = sql`EXISTS (
+      SELECT 1
+      FROM characters AS personagem_motorista
+      INNER JOIN memberships AS membro_motorista
+        ON membro_motorista.id = personagem_motorista.membership_id
+      WHERE personagem_motorista.id = freight_jobs.driver_character_id
+        AND personagem_motorista.campaign_id = ${campaignId}
+        AND membro_motorista.campaign_id = ${campaignId}
+        AND membro_motorista.user_id = ${req.usuario!.id}
+        AND membro_motorista.status = 'ativo'
+    )`;
+    filtros.push(or(
+      eq(freightJobs.status, "aberta"),
+      freteContratadoPeloUsuario,
+      freteDirigidoPeloUsuario,
+    )!);
+  }
+  // A autorização por vínculo é resolvida no mesmo SELECT. Antes, cada
+  // frete fechado disparava uma consulta independente em ehEnvolvidoNaTx,
+  // gerando N+1 à medida que o histórico de cargas crescia.
+  // Paginação é opt-in para preservar o contrato dos clientes legados.
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  let limite: number | null = null;
+  let offset = 0;
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "50";
+    const offsetRaw = req.query.offset ?? "0";
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
+      return erro(res, 400, "paginacao_invalida");
+    }
+    limite = Number(limiteRaw);
+    offset = Number(offsetRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 50
+      || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      return erro(res, 400, "paginacao_invalida");
+    }
+  }
+  let consulta = db.select().from(freightJobs)
+    .where(and(...filtros))
+    .orderBy(desc(freightJobs.createdAt), desc(freightJobs.id));
+  const rows = pediuPaginacao
+    ? consulta.limit(limite! + 1).offset(offset).all()
+    : consulta.all();
+  const fretes = pediuPaginacao ? rows.slice(0, limite!) : rows;
+  if (!pediuPaginacao) {
+    res.json({ fretes: fretes.map(freteJson) });
+    return;
+  }
+  const [contagem] = db.select({ total: count() }).from(freightJobs).where(and(...filtros)).all();
+  res.json({
+    fretes: fretes.map(freteJson),
+    paginacao: {
+      limite,
+      offset,
+      total: Number(contagem?.total ?? 0),
+      temMais: rows.length > limite!,
+    },
+  });
 });
 
 transporteRouter.get("/fretes/:freteId", requirePapel("mestre", "jogador"), async (req, res) => {

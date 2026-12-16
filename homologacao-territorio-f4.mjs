@@ -30,11 +30,48 @@ try {
   const NOME = "Campanha Territorio E2E";
 
   // seed: pai→filho→neto + órgão na sede do pai (impacto de exclusão)
-  const pais = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Reino E2E", slug: "reino-e2e", tipo: "pais", data: { notaLivre: "preservar" } } })).json?.territorio?.id;
+  const pais = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, {
+    cookie: M,
+    body: {
+      nome: "Reino E2E", slug: "reino-e2e", tipo: "pais",
+      data: {
+        notaLivre: "preservar",
+        zoneamento: { zone_rules: [
+          { tipo: "altura", valor: 12 },
+          { tipo: "recuo", valor: 3 },
+          { tipo: "max_lotes", valor: 10 },
+        ] },
+      },
+    },
+  })).json?.territorio?.id;
   const filho = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Duchy E2E", slug: "duchy-e2e", parentId: pais, tipo: "estado" } })).json?.territorio?.id;
   const neto = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Cidade E2E", slug: "cidade-e2e", parentId: filho } })).json?.territorio?.id;
   await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Prefeitura E2E", tipo: "prefeitura", territoryId: pais } });
+  const resumoArvore = await req(BASE, "GET", `/campaigns/${CID}/orgaos/resumo-territorios`, { cookie: M });
+  t("agregação territorial informa um órgão na sede", resumoArvore.status === 200
+    && resumoArvore.json?.contagens?.find((x) => x.territoryId === pais)?.total === 1,
+    JSON.stringify(resumoArvore.json?.contagens));
   t("seeds territoriais", !!pais && !!filho && !!neto);
+
+  const filhosDiretos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${pais}`, { cookie: M });
+  t("filtro parentId retorna só filhos diretos no servidor",
+    filhosDiretos.status === 200 && filhosDiretos.json?.territorios?.length === 1
+      && filhosDiretos.json.territorios[0].id === filho && filhosDiretos.json.territorios[0].parentId === pais,
+    JSON.stringify(filhosDiretos.json?.territorios?.map((x) => ({ nome: x.nome, parentId: x.parentId }))));
+  const netosDiretos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${filho}`, { cookie: M });
+  t("filtro parentId preserva o segundo nível da hierarquia",
+    netosDiretos.status === 200 && netosDiretos.json?.territorios?.length === 1
+      && netosDiretos.json.territorios[0].id === neto,
+    JSON.stringify(netosDiretos.json?.territorios?.map((x) => x.nome)));
+  const filhosPublicos = await req(BASE, "GET", `/campaigns/${CID}/territorios?parentId=${pais}`, { cookie: J1 });
+  const filhoPublico = filhosPublicos.json?.territorios?.[0];
+  t("leitura pública seleciona apenas campos de árvore permitidos",
+    filhosPublicos.status === 200 && filhosPublicos.json?.territorios?.length === 1
+      && filhoPublico?.id === filho
+      && !("createdAt" in filhoPublico) && !("updatedAt" in filhoPublico)
+      && !("data" in filhoPublico),
+    JSON.stringify(filhoPublico && Object.keys(filhoPublico)));
+
 
   async function abrirAbaTerritorio(p) {
     await p.goto(BASE, { waitUntil: "networkidle" });
@@ -86,7 +123,11 @@ try {
     // verifica zoneamento persistido via API (data mesclada preserva notaLivre? — criação é nó novo)
     const todos = (await req(BASE, "GET", `/campaigns/${CID}/territorios`, { cookie: M })).json?.territorios ?? [];
     const bairro = todos.find((x) => x.nome === "Bairro Novo E2E");
-    t("zoneamento salvo em data", bairro?.data?.zoneamento === "Zona residencial densa" && bairro?.parentId === filho, JSON.stringify(bairro?.data));
+    t("zoneamento salvo no contrato estruturado como regra de uso",
+      bairro?.data?.zoneamento?.zone_rules?.some((regra) =>
+        regra.tipo === "uso" && regra.valor === "Zona residencial densa") === true
+        && bairro?.parentId === filho,
+      JSON.stringify(bairro?.data));
 
     // editar Reino: adiciona urbanismo — data.notaLivre deve ser PRESERVADA (merge)
     await reino.getByRole("button", { name: "Editar" }).click();
@@ -98,6 +139,12 @@ try {
     const reinoDep = (await req(BASE, "GET", `/campaigns/${CID}/territorios`, { cookie: M })).json?.territorios?.find((x) => x.id === pais);
     t("urbanismo salvo", reinoDep?.data?.urbanismo === "Gabarito baixo; preservação de fachadas", JSON.stringify(reinoDep?.data));
     t("chave extra data.notaLivre preservada (merge)", reinoDep?.data?.notaLivre === "preservar", JSON.stringify(reinoDep?.data));
+    const regrasPreservadas = reinoDep?.data?.zoneamento?.zone_rules ?? [];
+    t("editar urbanismo preserva regras estruturadas de altura, recuo e lotes",
+      regrasPreservadas.some((r) => r.tipo === "altura" && r.valor === 12)
+        && regrasPreservadas.some((r) => r.tipo === "recuo" && r.valor === 3)
+        && regrasPreservadas.some((r) => r.tipo === "max_lotes" && r.valor === 10),
+      JSON.stringify(regrasPreservadas));
 
     // excluir Cidade E2E (folha) — confirmação lista impacto
     const cidadeNo = cartao.locator(".territorio-no", { hasText: "Cidade E2E" });

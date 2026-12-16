@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   api, ApiError,
-  type OrgaoResumo, type Territorio, type TerritorioInput,
+  type Territorio, type TerritorioInput,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -21,6 +21,41 @@ function slugDe(nome: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 100);
+}
+
+type RegraZoneamento = { tipo: string; valor: string | number; descricao?: string };
+
+function usoDoZoneamento(valor: unknown): string {
+  // Compatibilidade de leitura: territórios legados ainda podem ter texto.
+  if (typeof valor === "string") return valor;
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return "";
+  const regras = (valor as { zone_rules?: unknown }).zone_rules;
+  if (!Array.isArray(regras)) return "";
+  const regraUso = regras.find((regra): regra is RegraZoneamento =>
+    !!regra && typeof regra === "object"
+      && (regra as RegraZoneamento).tipo === "uso"
+      && typeof (regra as RegraZoneamento).valor === "string");
+  return typeof regraUso?.valor === "string" ? regraUso.valor : "";
+}
+
+/** Atualiza somente a regra de uso; preserva altura, recuo e max_lotes. */
+function zoneamentoComUso(valor: string, atual: unknown): Record<string, unknown> | undefined {
+  const original = atual && typeof atual === "object" && !Array.isArray(atual)
+    ? atual as Record<string, unknown>
+    : {};
+  const regrasAnteriores = Array.isArray(original.zone_rules)
+    ? original.zone_rules.filter((regra): regra is RegraZoneamento =>
+        !!regra && typeof regra === "object"
+          && typeof (regra as RegraZoneamento).tipo === "string"
+          && (regra as RegraZoneamento).tipo !== "uso"
+          && (typeof (regra as RegraZoneamento).valor === "string"
+            || typeof (regra as RegraZoneamento).valor === "number"))
+    : [];
+  const uso = valor.trim();
+  const regras = uso
+    ? [...regrasAnteriores, { tipo: "uso", valor: uso }]
+    : regrasAnteriores;
+  return regras.length ? { ...original, zone_rules: regras } : undefined;
 }
 
 interface FormTerritorio {
@@ -42,7 +77,7 @@ interface Props {
 
 export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   const [territorios, setTerritorios] = useState<Territorio[] | null>(null);
-  const [orgaos, setOrgaos] = useState<OrgaoResumo[]>([]);
+  const [orgaosPorTerritorio, setOrgaosPorTerritorio] = useState<Map<string, number>>(() => new Map());
   const [erro, setErro] = useState<string | null>(null);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<FormTerritorio | null>(null);
@@ -53,9 +88,12 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   const carregar = useCallback(async () => {
     setErro(null);
     try {
-      const [t, o] = await Promise.all([api.territorios(campaignId), api.orgaos(campaignId)]);
+      const [t, resumo] = await Promise.all([
+        api.territorios(campaignId),
+        api.orgaosResumoTerritorios(campaignId),
+      ]);
       setTerritorios(t.territorios);
-      setOrgaos(o.orgaos);
+      setOrgaosPorTerritorio(new Map(resumo.contagens.map((item) => [item.territoryId, item.total])));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao carregar territórios.");
     }
@@ -76,13 +114,6 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   }, [territorios]);
 
   const raizes = filhosDe.get(null) ?? [];
-  const orgaosPorTerritorio = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const o of orgaos) {
-      if (o.territoryId) m.set(o.territoryId, (m.get(o.territoryId) ?? 0) + 1);
-    }
-    return m;
-  }, [orgaos]);
 
   // descendentes de um nó (para excluir do select de parentId)
   const descendentesDe = useCallback((id: string): Set<string> => {
@@ -132,7 +163,7 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
       modo: "editar", alvo: t, parentFixo: null,
       nome: t.nome, slug: t.slug, tipo: t.tipo ?? "",
       parentId: t.parentId ?? "",
-      zoneamento: typeof t.data?.zoneamento === "string" ? t.data.zoneamento : "",
+      zoneamento: usoDoZoneamento(t.data?.zoneamento),
       urbanismo: typeof t.data?.urbanismo === "string" ? t.data.urbanismo : "",
     });
   };
@@ -144,12 +175,13 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
     setErroForm(null);
     try {
       if (form.modo === "criar") {
+        const zoneamento = zoneamentoComUso(form.zoneamento, undefined);
         const dados: TerritorioInput = {
           nome: form.nome, slug: form.slug || slugDe(form.nome),
           parentId: form.parentFixo ?? (form.parentId || null),
           tipo: form.tipo || null,
           data: {
-            ...(form.zoneamento ? { zoneamento: form.zoneamento } : {}),
+            ...(zoneamento ? { zoneamento } : {}),
             ...(form.urbanismo ? { urbanismo: form.urbanismo } : {}),
           },
         };
@@ -158,7 +190,8 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
         const alvo = form.alvo;
         // data substituída inteira no PATCH → mescla SEMPRE
         const dataMesclado: Record<string, unknown> = { ...(alvo.data ?? {}) };
-        if (form.zoneamento) dataMesclado.zoneamento = form.zoneamento;
+        const zoneamentoAtualizado = zoneamentoComUso(form.zoneamento, alvo.data?.zoneamento);
+        if (zoneamentoAtualizado) dataMesclado.zoneamento = zoneamentoAtualizado;
         else delete dataMesclado.zoneamento;
         if (form.urbanismo) dataMesclado.urbanismo = form.urbanismo;
         else delete dataMesclado.urbanismo;
@@ -204,7 +237,7 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
   // (que passa a ser raiz). Órgãos da sede perdem territoryId.
   const impactoExclusao = (t: Territorio) => {
     const filhosDiretos = (filhosDe.get(t.id) ?? []).length;
-    const nOrgaos = orgaos.filter((o) => o.territoryId === t.id).length;
+    const nOrgaos = orgaosPorTerritorio.get(t.id) ?? 0;
     return { filhosDiretos, orgaos: nOrgaos };
   };
 
@@ -345,12 +378,12 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
                 {parentOptions.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
               </select>
             </label>
-            <label>Zoneamento
+            <label>Uso do solo (regra de zoneamento)
               <textarea
                 value={form.zoneamento}
                 onChange={(e) => setForm((f) => f ? { ...f, zoneamento: e.target.value } : f)}
                 rows={2}
-                placeholder="Uso do solo, restrições, zonas…"
+                placeholder="Ex.: residencial, comercial, industrial…"
               />
             </label>
             <label>Urbanismo

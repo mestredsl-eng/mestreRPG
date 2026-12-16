@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
-import { auditLogs, campaigns, characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
+import { campaigns, characters, internetPublicacoes, npcMemoria } from "../db/schema.js";
 import { morteVigente } from "./morte.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 import { registrarMemoriaNpc, type ConfiancaMemoria } from "./npc-memoria.js";
 import { npcExpostoPublicamente } from "./npc-visibility.js";
+import { publicarOpiniaoNpcNaTx } from "./internet-npc.js";
 import type { Tx } from "./titularidade.js";
 
 const STATUS_NPC_ELEGIVEL = ["aprovada", "reaberta"] as const;
@@ -342,73 +343,19 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     const digest = crypto.createHash("sha256")
       .update(campaignId + ":" + characterId + ":" + fonteId)
       .digest();
-    const id = crypto.randomUUID();
-    const insercao = tx.insert(internetPublicacoes).values({
-      id,
+    const publicacao = publicarOpiniaoNpcNaTx(tx, {
       campaignId,
-      tipo: "post_perfil",
-      titulo: "Comentário",
+      characterId,
+      fonteLida: memoria,
       corpo: respostas[digest[0] % respostas.length],
-      formato: "markdown-subset",
-      status: "publicado",
-      visibilidade: "campanha",
-      autorModo: "identificado",
-      pseudoNome: null,
-      autorContaId: null,
-      autorAnonRef: null,
-      origem: "npc",
-      natureza: "opiniao",
-      fonteRef,
-      personagemId: characterId,
-      orgaoEmissorId: null,
-      corrigePublicacaoId: null,
-      respondePublicacaoId: fonteId,
-      publicadoEm: agora,
-      expiresAt: null,
-      retiradoEm: null,
-      retiradoMotivo: null,
-      createdAt: agora,
-      updatedAt: agora,
-    }).onConflictDoNothing().run();
-
-    const replay = (insercao.changes ?? 0) === 0;
-    // Inserção bem-sucedida já conhece o ID; só consulta no conflito de
-    // idempotência para recuperar a publicação concorrente.
-    let publicacaoId: string = id;
-    if (replay) {
-      const [publicacaoExistente] = tx.select({ id: internetPublicacoes.id })
-        .from(internetPublicacoes).where(and(
-          eq(internetPublicacoes.campaignId, campaignId),
-          eq(internetPublicacoes.origem, "npc"),
-          eq(internetPublicacoes.fonteRef, fonteRef),
-        )).limit(1).all();
-      if (!publicacaoExistente) return { ok: false, codigo: "conflito_idempotencia" };
-      publicacaoId = publicacaoExistente.id;
-    }
-
-    if (!replay) {
-      tx.insert(auditLogs).values({
-        id: crypto.randomUUID(),
-        actorId: null,
-        campaignId,
-        guildId: null,
-        action: "internet.interacao_npc",
-        detail: {
-          publicacaoId,
-          personagemId: characterId,
-          respondePublicacaoId: fonteId,
-          natureza: "opiniao",
-          fonteTipo: "internet_publicacao",
-          fonteId,
-        },
-        createdAt: agora,
-      }).run();
-    }
+      agora,
+    });
+    if (!publicacao.ok) return publicacao;
     return {
       ok: true,
-      publicacaoId,
+      publicacaoId: publicacao.publicacaoId,
       respondePublicacaoId: fonteId,
-      replay,
+      replay: publicacao.replay,
     };
   }
 
