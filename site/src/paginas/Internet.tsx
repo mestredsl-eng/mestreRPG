@@ -1101,14 +1101,23 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
   const concluir = async (r: { id: string; replay?: boolean; totalCents?: number }, requestId: string, unitCents: number) => {
     const { pedido } = await api.comercioPedido(characterId, r.id)
       .catch(() => ({ pedido: null as PedidoComercio | null }));
-    aoConcluido(pedido ?? {
+    // Esta jornada é sempre LOJA-B. Reforça o discriminador após ler o
+    // recibo persistido para que campos legados inconsistentes não o rotulem
+    // como compra na apresentação.
+    const reciboVenda = pedido ? {
+      ...pedido,
+      direction: "venda_para_loja",
+      direcao: "venda_para_loja",
+      data: { ...pedido.data, direction: "venda_para_loja" },
+    } : {
       id: r.id, campaignId, shopId: shopIdEfetivo, requestId, buyerCharacterId: characterId,
       items: [{ inventoryEntryId: item.id, name: item.name, qty, unitCents }],
       totalCents: r.totalCents ?? total, currency: "BRL",
-      status: "concluido", moneyTransactionIds: [], direcao: "venda_para_loja",
+      status: "concluido", moneyTransactionIds: [], direction: "venda_para_loja", direcao: "venda_para_loja",
       data: { direction: "venda_para_loja" },
       createdAt: new Date().toISOString(),
-    });
+    };
+    aoConcluido(reciboVenda);
   };
 
   const submit = async (unitCents: number) => {
