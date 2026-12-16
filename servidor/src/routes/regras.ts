@@ -8,6 +8,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
 import {
   carregarRegras,
+  carregarConfigRegras,
   configRegrasSchema,
   errosConversaoFerimento,
   errosVinculosSangueConfig,
@@ -465,15 +466,7 @@ function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean
 regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   // Não usa carregarRegras: esse fluxo também lê todas as rule_definitions e
   // cria um ruleset vazio quando não existe. O Diário só precisa deste booleano.
-  const [ruleset] = await db
-    .select({ config: ruleSets.config })
-    .from(ruleSets)
-    .where(and(eq(ruleSets.campaignId, req.params.campaignId), eq(ruleSets.isActive, true)))
-    .limit(1);
-  const configBruta = ruleset?.config && typeof ruleset.config === "object" && !Array.isArray(ruleset.config)
-    ? ruleset.config as Record<string, unknown>
-    : {};
-  const config = configRegrasSchema.parse({ ...configBruta, pontos: configBruta.pontos ?? {} });
+  const config = await carregarConfigRegras(req.params.campaignId);
   res.json({ config });
 });
 
