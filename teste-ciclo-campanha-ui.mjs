@@ -49,9 +49,25 @@ try {
   const blocoCargaHistorico = inicioCargaHistorico >= 0 && fimCargaHistorico > inicioCargaHistorico
     ? historicoUiSrc.slice(inicioCargaHistorico, fimCargaHistorico)
     : "";
+  const limpezaContexto = [
+    "if (contextoMudou) {",
+    "setSessoes([]);",
+    "setSnapshots([]);",
+    "setRestauracoes([]);",
+    "setEstado(null);",
+    "setHistoricos({});",
+    "setConfirmando(null);",
+  ];
+  let posicaoLimpeza = -1;
+  const limpaNaOrdem = limpezaContexto.every((trecho) => {
+    const posicao = blocoCargaHistorico.indexOf(trecho, posicaoLimpeza + 1);
+    if (posicao <= posicaoLimpeza) return false;
+    posicaoLimpeza = posicao;
+    return true;
+  });
   ok("troca de campanha/papel limpa sessões, snapshots, restaurações, estado e detalhes anteriores",
     blocoCargaHistorico.includes("const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId")
-      && /if \\(contextoMudou\\) \\{[\\s\\S]*setSessoes\\(\\[\\]\\);[\\s\\S]*setSnapshots\\(\\[\\]\\);[\\s\\S]*setRestauracoes\\(\\[\\]\\);[\\s\\S]*setEstado\\(null\\);[\\s\\S]*setHistoricos\\(\\{\\}\\);[\\s\\S]*setConfirmando\\(null\\);/.test(blocoCargaHistorico));
+      && limpaNaOrdem);
 
   const abrirHistoricoInicio = historicoUiSrc.indexOf("const abrirHistorico = async (sid: string) => {");
   const abrirHistoricoFim = historicoUiSrc.indexOf("\n  };", abrirHistoricoInicio);
