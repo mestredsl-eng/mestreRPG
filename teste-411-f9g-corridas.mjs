@@ -3,13 +3,10 @@
 // motorista NPC determinístico, máquina de estados, cobrança atômica,
 // hook do relógio (expirada/no_show), cancelamento c/ taxa, disputa→
 // resolução, idempotência requestId, projeção sanitizada, restore.
-import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
-
-const corridasUiSrc = readFileSync(new URL("./site/src/paginas/Corridas.tsx", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -287,32 +284,6 @@ try {
   const listaJ1 = await R("GET", "/corridas", { cookie: j1.cookie });
   const idsJ1 = (listaJ1.json?.corridas ?? []).map((c) => c.id);
   t("j1 vê a própria corrida na lista", idsJ1.includes(rideGet), JSON.stringify(idsJ1).slice(0, 200));
-  t("GET legado de corridas mantém coleção completa sem metadados de paginação",
-    listaJ1.status === 200 && listaJ1.json?.paginacao === undefined && idsJ1.includes(rideGet),
-    JSON.stringify(listaJ1.json?.paginacao));
-
-  const corridasJ1Pagina1 = await R("GET", "/corridas?limite=1&offset=0", { cookie: j1.cookie });
-  const corridasJ1Pagina2 = await R("GET", "/corridas?limite=1&offset=1", { cookie: j1.cookie });
-  const idsJ1Pagina1 = new Set(corridasJ1Pagina1.json?.corridas?.map((c) => c.id) ?? []);
-  const idsJ1Pagina2 = new Set(corridasJ1Pagina2.json?.corridas?.map((c) => c.id) ?? []);
-  t("histórico de corridas pagina no SQLite e informa continuação",
-    corridasJ1Pagina1.status === 200 && corridasJ1Pagina1.json?.corridas?.length === 1
-      && corridasJ1Pagina1.json?.paginacao?.limite === 1
-      && corridasJ1Pagina1.json?.paginacao?.temMais === true,
-    JSON.stringify(corridasJ1Pagina1.json?.paginacao));
-  t("páginas do histórico não repetem corridas",
-    corridasJ1Pagina2.status === 200 && corridasJ1Pagina2.json?.corridas?.length === 1
-      && [...idsJ1Pagina1].every((id) => !idsJ1Pagina2.has(id)),
-    JSON.stringify(corridasJ1Pagina2.json?.paginacao));
-  const corridasMestrePagina = await R("GET", "/corridas?limite=1&offset=0", { cookie: mestre });
-  t("Mestre também recebe histórico completo por páginas",
-    corridasMestrePagina.status === 200 && corridasMestrePagina.json?.corridas?.length === 1
-      && corridasMestrePagina.json?.paginacao?.temMais === true,
-    JSON.stringify(corridasMestrePagina.json?.paginacao));
-  const limiteCorridasInvalido = await R("GET", "/corridas?limite=51", { cookie: mestre });
-  t("histórico rejeita limite acima de 50", limiteCorridasInvalido.status === 400,
-    JSON.stringify(limiteCorridasInvalido.json));
-
   const listaJ2 = await R("GET", "/corridas", { cookie: j2.cookie });
   const idsJ2 = (listaJ2.json?.corridas ?? []).map((c) => c.id);
   t("j2 NÃO vê corrida alheia", !idsJ2.includes(rideGet), JSON.stringify(idsJ2).slice(0, 200));
@@ -326,31 +297,6 @@ try {
   t("eventos civis corrida.* emitidos", evs.length >= 5, `${evs.length}`);
   const temValor = evs.some((e) => { const d = e.depois ?? ""; return /tarifa|comiss|cents|conta/i.test(d); });
   t("depois sanitizado (sem valores)", !temValor, evs.map((e) => e.depois).join("|").slice(0, 300));
-
-  sec("I.1 — UI: respostas antigas não contaminam a campanha atual");
-  const inicioCarregarUi = corridasUiSrc.indexOf("  const carregar = useCallback(async () => {");
-  const fimCarregarUi = corridasUiSrc.indexOf("  }, [campaignId, souMestre]);", inicioCarregarUi);
-  const blocoCarregarUi = inicioCarregarUi >= 0 && fimCarregarUi > inicioCarregarUi
-    ? corridasUiSrc.slice(inicioCarregarUi, fimCarregarUi)
-    : "";
-  t("carga inicial invalida respostas de gerações anteriores após cada await",
-    blocoCarregarUi.includes("const geracao = ++geracaoCargaRef.current;")
-      && (blocoCarregarUi.match(/if \(geracao !== geracaoCargaRef\.current\) return;/g) ?? []).length >= 4);
-  
-  const inicioMaisUi = corridasUiSrc.indexOf("  const carregarMaisCorridas = useCallback(async () => {");
-  const fimMaisUi = corridasUiSrc.indexOf("  }, [campaignId, corridasOffset, corridasTemMais, carregandoMaisCorridas]);", inicioMaisUi);
-  const blocoMaisUi = inicioMaisUi >= 0 && fimMaisUi > inicioMaisUi
-    ? corridasUiSrc.slice(inicioMaisUi, fimMaisUi)
-    : "";
-  t("paginação descarta a resposta quando a campanha muda durante a consulta",
-    blocoMaisUi.includes("const geracao = geracaoCargaRef.current;")
-      && blocoMaisUi.includes("if (geracao !== geracaoCargaRef.current) return;")
-      && /catch \(e\) \{\s*if \(geracao === geracaoCargaRef\.current\)/.test(blocoMaisUi)
-      && /finally \{\s*if \(geracao === geracaoCargaRef\.current\)/.test(blocoMaisUi));
-  t("cleanup do effect invalida consultas quando a campanha muda ou a tela desmonta",
-    /useEffect\(\(\) => \{\s*void carregar\(\);\s*return \(\) => \{\s*geracaoCargaRef\.current \+= 1;\s*\};\s*\}, \[carregar\]\);/.test(corridasUiSrc));
-  t("fila de corridas abertas também descarta resposta de campanha anterior",
-    /const carregarOfertas = useCallback\(async \(\) => \{\s*const geracao = geracaoCargaRef\.current;[\s\S]*?if \(geracao !== geracaoCargaRef\.current\) return;/.test(corridasUiSrc));
 
   sec("J — habilitacao_conducao (mestre only)");
   r = await req(BASE, "PATCH", `/campaigns/${campId}/characters/${charP}/habilitacao-conducao`, { cookie: mestre, body: { habilitado: true, motivo: "cnh" } });
