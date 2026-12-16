@@ -31,7 +31,7 @@ try {
     personagemMestre: false,
   });
   const db = abrirDb(BANCO);
-  const ids = { publicos: [], privados: [], pendentes: [] };
+  const ids = { publicos: [], privados: [], pendentes: [], rejeitados: [] };
   try {
     const agora = Date.now();
     const insert = db.prepare(`insert into files
@@ -66,6 +66,10 @@ try {
       ids.pendentes.push(
         inserir({ displayName: "Pendente jogador um", uploadedBy: c.jogadores.um.id, status: "pendente", visibility: "publica", category: "pendente" }),
         inserir({ displayName: "Pendente jogador dois", uploadedBy: c.jogadores.dois.id, status: "pendente", visibility: "publica", category: "pendente" }),
+      );
+      ids.rejeitados.push(
+        inserir({ displayName: "Rejeitado jogador um", uploadedBy: c.jogadores.um.id, status: "rejeitado", visibility: "publica", category: "rejeitado" }),
+        inserir({ displayName: "Rejeitado jogador dois", uploadedBy: c.jogadores.dois.id, status: "rejeitado", visibility: "publica", category: "rejeitado" }),
       );
     });
     transacao();
@@ -128,6 +132,22 @@ try {
   t("Mestre vê pendentes de todos os remetentes e recebe cursor",
     filaMestre.status === 200 && filaMestre.json?.arquivos?.length === 1
       && typeof filaMestre.json?.nextCursor === "string");
+
+  const rejeitadosUm = await R(c.jogadores.um.cookie, "?status=rejeitado&limite=50");
+  const rejeitadosDois = await R(c.jogadores.dois.cookie, "?status=rejeitado&limite=50");
+  const rejeitadosMestre = await R(c.cookieMestre, "?status=rejeitado&limite=50");
+  t("rejeitados permanecem privados para o remetente e Mestre",
+    rejeitadosUm.status === 200 && rejeitadosUm.json?.arquivos?.length === 1
+      && rejeitadosUm.json.arquivos[0].id === ids.rejeitados[0]
+      && rejeitadosDois.status === 200 && rejeitadosDois.json?.arquivos?.length === 1
+      && rejeitadosDois.json.arquivos[0].id === ids.rejeitados[1]
+      && rejeitadosMestre.status === 200 && rejeitadosMestre.json?.arquivos?.length === 2);
+
+  const downloadAlheio = await req(BASE, "GET",
+    `/campaigns/${c.campId}/arquivos/${ids.privados[3]}`,
+    { cookie: c.jogadores.um.cookie });
+  t("download continua negado mesmo fora da listagem paginada",
+    downloadAlheio.status === 403);
 
   console.log(`Arquivos paginados: ${pass} aprovadas; ${fail} falhas.`);
 } finally {
