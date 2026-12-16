@@ -396,7 +396,7 @@ try {
     const p = await cx.newPage();
     let membersRequestIntercepted = false;
     await p.route(
-      (url) => url.pathname === \`/api/campaigns/\${campId}/members\`,
+      (url) => url.pathname === `/api/campaigns/${campId}/members`,
       async (route) => {
         membersRequestIntercepted = true;
         await route.abort();
