@@ -50,11 +50,12 @@ try {
     await cx.addCookies([{ name: "mestre_rpg_session", value: cookieDe(cookie), url: BASE }]);
     return cx;
   };
-  const abrirTrabalho = async (page) => {
+  const abrirTrabalho = async (page, antesDeAbrirAba) => {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Trabalho UI" }).first().click();
     await page.locator(".abas").waitFor({ timeout: 15000 });
+    if (antesDeAbrirAba) await antesDeAbrirAba();
     await page.getByRole("tab", { name: "Trabalho" }).click();
     await page.waitForTimeout(1000);
   };
@@ -63,7 +64,15 @@ try {
   {
     const cx = await ctx(cookieMestre);
     const p = await cx.newPage();
-    await abrirTrabalho(p);
+    const chamadasPersonagens = [];
+    await abrirTrabalho(p, async () => {
+      await p.route(`**/campaigns/${campId}/characters**`, async (route) => {
+        chamadasPersonagens.push(route.request().url());
+        await route.continue();
+      });
+    });
+    ok("M1. Mestre não baixa a população de personagens ao abrir Trabalho", chamadasPersonagens.length === 0, chamadasPersonagens.join(" | "));
+    await p.unroute(`**/campaigns/${campId}/characters**`);
     const board = p.locator('section[aria-label="Vagas de emprego"]');
     await board.waitFor({ timeout: 15000 });
     const filtroVazio = board.getByRole("combobox", { name: "Filtrar vagas por categoria profissional" });
@@ -108,7 +117,16 @@ try {
   {
     const cx = await ctx(j2.cookie);
     const p = await cx.newPage();
-    await abrirTrabalho(p);
+    const consultasPersonagens = [];
+    await abrirTrabalho(p, async () => {
+      await p.route(`**/campaigns/${campId}/characters**`, async (route) => {
+        consultasPersonagens.push(new URL(route.request().url()).searchParams);
+        await route.continue();
+      });
+    });
+    const consultaElegiveis = consultasPersonagens.find((params) => params.get("tipo") === "jogador");
+    ok("M2. jogador consulta somente os próprios personagens por tipo e com limite", !!consultaElegiveis && consultaElegiveis.get("limite") === "100");
+    await p.unroute(`**/campaigns/${campId}/characters**`);
     const board = p.locator('section[aria-label="Vagas de emprego"]');
     await board.waitFor({ timeout: 15000 });
     ok("M2. jogador vê a vaga no board", await board.getByText("Padeiro").count() >= 1);
