@@ -1635,8 +1635,9 @@ export interface PedidoComercio {
   currency: string;
   status: string;
   moneyTransactionIds: string[];
-  /** Direção canônica do pedido (contrato #329 @ 858aeab+):
-   *  "compra" | "venda_para_loja" — fallback data.direction em versões antigas. */
+  /** Direção canônica do pedido (contrato #329 @ 858aeab+). */
+  direction?: string;
+  /** Alias serializado pelo servidor; data.direction mantém compatibilidade legada. */
   direcao?: string;
   data: { fingerprint?: string; direction?: string } & Record<string, unknown>;
   createdAt: string;
