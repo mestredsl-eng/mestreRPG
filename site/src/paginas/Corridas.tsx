@@ -99,7 +99,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const nomesLugar = useMemo(() => mapaNomes(lugares), [lugares]);
   const plataformaDetectada = useMemo(() => empresas.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true), [empresas]);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (): Promise<boolean | null> => {
+    let filaAtualizada = false;
     const minhaGeracao = ++geracaoCarregamento.current;
     const minhaGeracaoOfertas = ++geracaoOfertas.current;
     const vigente = () => montado.current && geracaoCarregamento.current === minhaGeracao;
@@ -124,20 +125,20 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         promessaPersonagens,
         api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
-      if (!vigente()) return;
+      if (!vigente()) return null;
       setLugares(l.lugares);
       setPersonagens(p.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
       setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
-        if (!vigente()) return;
+        if (!vigente()) return null;
         setEmpresas(lista);
         const marcadas = lista.filter((e) => e.status === "ativo" && (e.data as Record<string, unknown> | undefined)?.app_transporte === true);
         if (marcadas.length === 1) {
           setPlataforma(marcadas[0]);
           const d = await api.empresaObter(campaignId, marcadas[0].id);
-          if (!vigente()) return;
+          if (!vigente()) return null;
           setDetalheEmpresa({ contas: d.contas ?? [] });
         } else {
           setPlataforma(null); setDetalheEmpresa(null);
@@ -146,9 +147,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
         if (!vigente() || !ofertasVigentes()) return;
         setAbertas(fila.corridas);
         setPaginacaoAbertas(fila.paginacao);
+        filaAtualizada = true;
       }
+      return filaAtualizada;
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
+      return false;
     } finally {
       if (vigente()) setCarregando(false);
     }
@@ -224,10 +228,10 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const atualizar = async () => {
     setOcupado(true);
     try {
-      await carregar();
-      // A carga do Mestre já inclui a primeira página da fila aberta.
-      // Jogadores-motoristas não recebem a fila no carregamento geral.
-      if (!souMestre) await carregarOfertas();
+      const filaAtualizada = await carregar();
+      // A carga geral do Mestre inclui a fila. Em falha, usa o fallback;
+      // jogadores-motoristas sempre consultam a fila separadamente.
+      if (!filaAtualizada) await carregarOfertas();
     } finally { setOcupado(false); }
   };
 
@@ -235,8 +239,8 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     setOcupado(true); setErro(null);
     try {
       await acao();
-      await carregar();
-      if (!souMestre) await carregarOfertas();
+      const filaAtualizada = await carregar();
+      if (!filaAtualizada) await carregarOfertas();
     } catch (e) {
       const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
       setErro(mensagem);
