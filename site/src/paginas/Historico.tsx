@@ -182,7 +182,6 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
     }
   };
-  };
 
   type ColecaoHistorico = "eventos" | "testes" | "rolagens" | "alteracoes";
   const carregarMaisHistorico = async (sid: string, colecao: ColecaoHistorico) => {
