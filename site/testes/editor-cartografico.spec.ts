@@ -215,6 +215,9 @@ test("mestre posiciona e remove um lugar sem apagar seu registro", async ({ page
     await seletor.selectOption({ label: "Sem imagem" });
     await expect(remover).toHaveCount(0);
     await fecharEditor.click();
+    // A fixture anterior simula uma única imagem paginada; remove o mock
+    // para a etapa seguinte, que valida a troca entre os dois arquivos reais.
+    await page.unroute(`**/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas**`);
     await abrirEditor.click();
 
     await seletor.selectOption(mapas[0]);
@@ -242,12 +245,14 @@ test("editor cartográfico permite posicionar pendente por teclado", async ({ pa
   await abrirLugares(page);
   let liberarListagem!: () => void;
   const listagem = new Promise<void>((resolve) => { liberarListagem = resolve; });
+  let falharListagemUmaVez = true;
   await page.route(`**/api/campaigns/${CAMPAIGN_ID}/arquivos/mapas**`, async (route) => {
     const url = new URL(route.request().url());
-    if (!url.searchParams.has("limite")) {
+    if (!url.searchParams.has("limite") || !falharListagemUmaVez) {
       await route.continue();
       return;
     }
+    falharListagemUmaVez = false;
     await listagem;
     await route.fulfill({ status: 500, json: { erro: "Falha simulada" } });
   });
