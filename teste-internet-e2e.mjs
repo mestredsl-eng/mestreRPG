@@ -479,13 +479,26 @@ try {
   await linhaEspada.getByRole("button", { name: "Vender", exact: true }).click();
   await pgJ1.locator("section[aria-label='Venda para loja']").waitFor({ timeout: 10000 });
   t("confirmação LOJA-B com valor autoritativo", await pgJ1.getByText(/A loja oferece/).count() > 0);
+  const respostaPostVenda = pgJ1.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "POST"
+      && url.pathname === `/api/characters/${charOk}/comercio/vender`;
+  }, { timeout: 15000 });
   const respostaDetalheVenda = pgJ1.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
     return resposta.request().method() === "GET"
       && url.pathname.startsWith(`/api/characters/${charOk}/comercio/pedidos/`)
       && !url.pathname.endsWith("/pedidos");
-  }, { timeout: 10000 });
+  }, { timeout: 15000 });
   await pgJ1.getByRole("button", { name: /Confirmar venda — R\\$ 8,00/ }).click();
+  const respostaPost = await respostaPostVenda;
+  const corpoPost = await respostaPost.json().catch(() => ({}));
+  t("POST LOJA-B conclui a venda e retorna o pedido",
+    respostaPost.ok() && typeof corpoPost.id === "string" && corpoPost.id.length > 0,
+    JSON.stringify({ status: respostaPost.status(), body: corpoPost }));
+  if (!respostaPost.ok() || typeof corpoPost.id !== "string") {
+    throw new Error("POST LOJA-B falhou: HTTP " + respostaPost.status() + " " + JSON.stringify(corpoPost));
+  }
   const respostaVenda = await respostaDetalheVenda;
   const corpoReciboVenda = await respostaVenda.json().catch(() => ({}));
   t("API do recibo preserva a direção de venda",
