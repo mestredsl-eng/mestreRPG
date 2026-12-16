@@ -1,6 +1,7 @@
 // Regressão de performance — diretório de Personagens usa paginação keyset
 // e busca no servidor, sem transferir toda a população NPC na primeira carga.
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
@@ -19,6 +20,15 @@ const t = (nome, ok, detalhe = "") => {
   if (ok) { pass++; console.log("  ok", nome); }
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
+const corridasUi = readFileSync("site/src/paginas/Corridas.tsx", "utf8");
+const trabalhoUi = readFileSync("site/src/paginas/Trabalho.tsx", "utf8");
+t("Corridas reutiliza personagens ao mudar a página de corridas",
+  /personagensCache\.current\?\.chave === chavePersonagens/.test(corridasUi)
+    && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*corridasMinhas/.test(corridasUi));
+t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
+  /personagensCache\.current\?\.chave !== chavePersonagens/.test(trabalhoUi)
+    && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*trabalhoCandidaturas/.test(trabalhoUi));
+
 
 try {
   await prepararBanco(BANCO);
