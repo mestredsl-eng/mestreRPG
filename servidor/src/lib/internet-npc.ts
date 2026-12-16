@@ -346,15 +346,10 @@ export function publicarOpiniaoNpcNaTx(
   const invalido = formatoInvalido(corpo);
   if (invalido) return { ok: false, codigo: invalido };
 
+  // A consulta em lote do chamador já excluiu respostas existentes para
+  // todas as fontes candidatas; o índice UNIQUE resolve concorrência/replay.
+  // Só consultamos novamente se o INSERT detectar conflito.
   const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonteId;
-  const existente = publicacaoNpcExistenteNaTx(tx, campaignId, fonteRef);
-  if (existente) {
-    if (existente.respondePublicacaoId !== fonteId) {
-      return { ok: false, codigo: "conflito_idempotencia" };
-    }
-    return { ok: true, publicacaoId: existente.id, replay: true };
-  }
-
   const id = crypto.randomUUID();
   const insercao = tx.insert(internetPublicacoes).values({
     id,
