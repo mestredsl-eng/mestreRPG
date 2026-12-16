@@ -235,7 +235,18 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   // o remetente ou Mestre; os demais respeitam mestre/pública/selecionada.
   const pendenteOuRejeitado = inArray(files.status, ["pendente", "rejeitado"]);
   const destinatario = sql`EXISTS (
-    SELECT 1 FROM json_each(${files.recipients}) AS recipient
+    SELECT 1
+    FROM json_each(
+      CASE
+        WHEN json_valid(${files.recipients}) = 1 THEN
+          CASE
+            WHEN json_type(${files.recipients}) = 'array'
+              THEN ${files.recipients}
+            ELSE '[]'
+          END
+        ELSE '[]'
+      END
+    ) AS recipient
     WHERE recipient.value IN (${usuarioId}, ${membershipId})
   )`;
   const visibilidade = or(
