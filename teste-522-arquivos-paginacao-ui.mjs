@@ -1,6 +1,7 @@
 // Homologação UI — Biblioteca de Arquivos carrega 50 itens por página
 // e oferece continuação explícita em vez de aguardar todos os registros.
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
@@ -19,6 +20,28 @@ const t = (nome, ok, detalhe = "") => {
   if (ok) { pass++; console.log("  ok", nome); }
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
+
+const lugaresSrc = readFileSync(new URL("./site/src/paginas/Lugares.tsx", import.meta.url), "utf8");
+const inicioCargaImagens = lugaresSrc.indexOf("const geracaoImagens = ++geracaoArquivosMapa.current;");
+const fimCargaImagens = lugaresSrc.indexOf("void api.caminhos(campaignId)", inicioCargaImagens);
+const cargaInicialImagens = inicioCargaImagens >= 0 && fimCargaImagens > inicioCargaImagens
+  ? lugaresSrc.slice(inicioCargaImagens, fimCargaImagens)
+  : "";
+t("Editor cartográfico busca somente a primeira página ao abrir",
+  /api\\.listarArquivos\\(campaignId, \\{ status: "aprovado", limite: 200 \\} \\)/.test(cargaInicialImagens)
+    && !/\\bdo\\s*\\{|\\bwhile\\s*\\(/.test(cargaInicialImagens));
+t("Editor cartográfico guarda o cursor da próxima página",
+  /setCursorImagensMapa\\(pagina\\.nextCursor\\)/.test(cargaInicialImagens));
+t("páginas adicionais são buscadas por callback separado",
+  /const carregarMaisImagensMapa = useCallback/.test(lugaresSrc)
+    && /status: "aprovado", limite: 200, cursor/.test(lugaresSrc));
+t("Editor cartográfico mostra botão explícito para carregar mais imagens",
+  /Carregar mais imagens/.test(lugaresSrc)
+    && /onClick=\\{\\(\\) => void carregarMaisImagensMapa\\(\\)\\}/.test(lugaresSrc));
+t("respostas de imagens atrasadas são invalidadas ao fechar o editor",
+  /geracaoArquivosMapa\\.current \\+= 1/.test(lugaresSrc)
+    && /if \\(geracao !== geracaoArquivosMapa\\.current\\) return;/.test(lugaresSrc));
+
 
 try {
   await prepararBanco(BANCO);
