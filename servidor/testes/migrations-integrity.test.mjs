@@ -247,8 +247,14 @@ test("fsync de diretório ignora só suporte ausente, nunca erro real de permiss
     fsyncSync() { assert.fail("não deve tentar fsync sem fd"); },
     closeSync() { assert.fail("não há fd a fechar"); },
   };
-  assert.equal(fsyncDiretorio("C:\\\\migrations", win32OpenNaoSuportado, "win32"), false);
+  assert.equal(fsyncDiretorio("C:\\migrations", win32OpenNaoSuportado, "win32"), false);
   assert.throws(() => fsyncDiretorio("/migrations", win32OpenNaoSuportado, "linux"), /EPERM/);
+  const semPermissaoNaAbertura = {
+    openSync() { throw erro("EACCES"); },
+    fsyncSync() { assert.fail("não deve tentar fsync sem fd"); },
+    closeSync() { assert.fail("não há fd a fechar"); },
+  };
+  assert.throws(() => fsyncDiretorio("/migrations", semPermissaoNaAbertura, "win32"), /EACCES/);
 
   let fechado = false;
   const permissaoNegadaNoFsync = {
@@ -265,6 +271,13 @@ test("fsync de diretório ignora só suporte ausente, nunca erro real de permiss
     closeSync(fd) { assert.equal(fd, 18); },
   };
   assert.equal(fsyncDiretorio("/migrations", semSuporteNoFsync, "linux"), false);
+
+  const epermNoFsyncWindows = {
+    openSync() { return 19; },
+    fsyncSync() { throw erro("EPERM"); },
+    closeSync(fd) { assert.equal(fd, 19); },
+  };
+  assert.equal(fsyncDiretorio("C:\\migrations", epermNoFsyncWindows, "win32"), false);
 });
 
 test("cópia sincroniza o diretório após gravar integralmente o artefato", () => {
