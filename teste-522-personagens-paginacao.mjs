@@ -84,6 +84,11 @@ try {
     BASE, "GET", `/campaigns/${c.campId}/characters${query}`, { cookie: c.cookieMestre },
   );
 
+  const limiteFracionado = await listar("?limite=1.5");
+  t("limite fracionário é rejeitado como 400 sem erro interno",
+    limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
+    JSON.stringify(limiteFracionado.json));
+
   const primeira = await listar("?limite=2");
   t("primeira página respeita limite 2", primeira.status === 200 && primeira.json?.personagens?.length === 2,
     JSON.stringify(primeira.json));
