@@ -223,6 +223,13 @@ export type ResultadoInteracaoInternetNpc =
   | { ok: true; publicacaoId: string; respondePublicacaoId: string; replay?: boolean }
   | { ok: false; codigo: string };
 
+/** Só uma publicação inédita consome a janela de 24h; replay não é nova reação. */
+export function deveConsumirCooldownInteracaoInternetNpc(
+  resultado: ResultadoInteracaoInternetNpc,
+): boolean {
+  return resultado.ok && resultado.replay !== true;
+}
+
 /**
  * Resposta social mínima e segura a uma notícia que ESTE NPC já leu.
  * respondePublicacaoId representa contexto/conversa, não fonte factual.

@@ -14,10 +14,24 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
   process.env.MESTRE_ARQUIVOS = join(pasta, "arquivos");
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
-    const { lerNoticiasPublicasNpcNaTx, interagirNpcComNoticiaMemorizadaNaTx } = await import("../src/lib/npc-internet.js");
+    const {
+      lerNoticiasPublicasNpcNaTx,
+      interagirNpcComNoticiaMemorizadaNaTx,
+      deveConsumirCooldownInteracaoInternetNpc,
+    } = await import("../src/lib/npc-internet.js");
     const { projetarDataNpcPorNivel } = await import("../src/lib/npc-detalhe.js");
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "nova", respondePublicacaoId: "fonte",
+    }), true, "publicação inédita consome a janela de 24h");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "existente", respondePublicacaoId: "fonte", replay: true,
+    }), false, "replay idempotente não consome a janela");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: false, codigo: "sem_publicacao_elegivel",
+    }), false, "ausência de notícia elegível não consome a janela");
 
     const agora = new Date("2026-01-01T12:00:00Z");
     const campaignId = "campanha";
