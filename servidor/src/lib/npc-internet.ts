@@ -270,32 +270,74 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
   // Filtra a elegibilidade da fonte ANTES do LIMIT. Se o limite fosse
   // aplicado apenas às memórias, 30 notícias expiradas/retiradas recentes
   // poderiam ocultar indefinidamente uma notícia antiga ainda válida.
+  const filtrosMemoriaElegivel = and(
+    eq(npcMemoria.campaignId, campaignId),
+    eq(npcMemoria.characterId, characterId),
+    eq(npcMemoria.fonteTipo, "internet_publicacao"),
+    eq(npcMemoria.canal, "informado"),
+    isNull(npcMemoria.desatualizadoEm),
+    lte(npcMemoria.adquiridoEm, agora),
+    eq(internetPublicacoes.campaignId, campaignId),
+    eq(internetPublicacoes.tipo, "noticia"),
+    eq(internetPublicacoes.status, "publicado"),
+    eq(internetPublicacoes.visibilidade, "campanha"),
+    isNotNull(internetPublicacoes.publicadoEm),
+    isNull(internetPublicacoes.retiradoEm),
+    or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
+    or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
+  );
+  const existeRespostaDaFonte = sql\`EXISTS (
+    SELECT 1
+    FROM internet_publicacoes AS resposta
+    WHERE resposta.campaign_id = \${campaignId}
+      AND resposta.origem = 'npc'
+      AND resposta.fonte_ref =
+        ('npc_resposta_publicacao:' || \${characterId} || ':' || \${npcMemoria.fonteId})
+  )\`;
+  const naoExisteRespostaDaFonte = sql\`NOT (\${existeRespostaDaFonte})\`;
+
+  // Remove fontes já respondidas ANTES do LIMIT 30. Assim, trinta memórias
+  // recentes com replay não escondem a 31ª memória ainda sem interação.
   const memorias = tx.select({
     fonteId: npcMemoria.fonteId,
     adquiridoEm: npcMemoria.adquiridoEm,
   }).from(npcMemoria)
     .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
-    .where(and(
-      eq(npcMemoria.campaignId, campaignId),
-      eq(npcMemoria.characterId, characterId),
-      eq(npcMemoria.fonteTipo, "internet_publicacao"),
-      eq(npcMemoria.canal, "informado"),
-      isNull(npcMemoria.desatualizadoEm),
-      lte(npcMemoria.adquiridoEm, agora),
-      eq(internetPublicacoes.campaignId, campaignId),
-      eq(internetPublicacoes.tipo, "noticia"),
-      eq(internetPublicacoes.status, "publicado"),
-      eq(internetPublicacoes.visibilidade, "campanha"),
-      isNotNull(internetPublicacoes.publicadoEm),
-      isNull(internetPublicacoes.retiradoEm),
-      or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
-      or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
-    )).orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+    .where(and(filtrosMemoriaElegivel, naoExisteRespostaDaFonte))
+    .orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
     .limit(30).all();
 
-  // A fonte já foi validada no JOIN acima, na mesma transação. Busque
-  // as respostas existentes em uma única consulta para evitar duas leituras
-  // adicionais por memória no tick do Mundo Vivo (N+1 por NPC).
+  // Se não há fonte inédita, preserve o contrato idempotente: devolva a
+  // resposta mais recente já persistida, sem publicar novamente.
+  if (memorias.length === 0) {
+    const [memoriaComResposta] = tx.select({
+      fonteId: npcMemoria.fonteId,
+    }).from(npcMemoria)
+      .innerJoin(internetPublicacoes, eq(npcMemoria.fonteId, internetPublicacoes.id))
+      .where(and(filtrosMemoriaElegivel, existeRespostaDaFonte))
+      .orderBy(desc(npcMemoria.adquiridoEm), desc(npcMemoria.createdAt))
+      .limit(1).all();
+    if (memoriaComResposta) {
+      const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + memoriaComResposta.fonteId;
+      const [resposta] = tx.select({ id: internetPublicacoes.id }).from(internetPublicacoes)
+        .where(and(
+          eq(internetPublicacoes.campaignId, campaignId),
+          eq(internetPublicacoes.origem, "npc"),
+          eq(internetPublicacoes.fonteRef, fonteRef),
+        )).limit(1).all();
+      if (resposta) {
+        return {
+          ok: true,
+          publicacaoId: resposta.id,
+          respondePublicacaoId: memoriaComResposta.fonteId,
+          replay: true,
+        };
+      }
+    }
+  }
+
+  // A fonte já foi validada no JOIN acima, na mesma transação. A consulta
+  // em lote abaixo continua protegendo a corrida entre a seleção e o INSERT.
   const fontesRefs = memorias.map(
     (memoria) => "npc_resposta_publicacao:" + characterId + ":" + memoria.fonteId,
   );
