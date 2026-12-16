@@ -70,6 +70,12 @@ try {
     && segundaPagina.json?.orgaos?.length === 5 && new Set(idsPaginados).size === 55
     && segundaPagina.json?.nextCursor === null,
     `página2=${segundaPagina.json?.orgaos?.length} idsÚnicos=${new Set(idsPaginados).size}`);
+  const statusSemRegistros = await req(BASE, "GET", `/campaigns/${CID}/orgaos?status=extinto&limite=50`, { cookie: M });
+  t("filtro de status é aplicado no servidor", statusSemRegistros.status === 200
+    && statusSemRegistros.json?.orgaos?.length === 0 && statusSemRegistros.json?.nextCursor === null);
+  const limiteInvalido = await req(BASE, "GET", `/campaigns/${CID}/orgaos?limite=101`, { cookie: M });
+  t("diretório rejeita limite acima de 100", limiteInvalido.status === 400);
+
   const cursorInvalido = await req(BASE, "GET", `/campaigns/${CID}/orgaos?limite=50&cursor=%%%cursor`, { cookie: M });
   t("diretório rejeita cursor adulterado", cursorInvalido.status === 400);
 
