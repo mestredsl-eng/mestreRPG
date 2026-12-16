@@ -210,8 +210,16 @@ export function resumirContribuicaoCombate(
     const dano = objeto(danoBruto);
     const danoFinal = dano?.final;
     const danoAusente = danoBruto === null || danoBruto === undefined;
+    // resolverAtaque registra esquiva como sucesso da cadeia, mas não há
+    // rolagem de dano nem delta de HP. Só aceite essa ausência quando os três
+    // sinais canônicos concordarem; sucesso sem dano por outro motivo segue
+    // inválido para não mascarar resolução truncada/corrompida.
+    const esquivaSemDano = resultado.sucesso === true
+      && resultado.motivo === "defesa_bem_sucedida"
+      && defesa?.esquivou === true;
+    const semDanoLegitimo = resultado.sucesso === false || esquivaSemDano;
     const danoValido = danoAusente
-      ? resultado.sucesso === false
+      ? semDanoLegitimo
       : dano !== null
         && Number.isSafeInteger(danoFinal)
         && (danoFinal as number) >= 0
@@ -221,7 +229,7 @@ export function resumirContribuicaoCombate(
     const danoHp = objeto(danoHpBruto);
     const hpAntes = danoHp?.antes;
     const hpDepois = danoHp?.depois;
-    const danoHpValido = danoFinal === 0 || (danoAusente && resultado.sucesso === false)
+    const danoHpValido = danoFinal === 0 || (danoAusente && semDanoLegitimo)
       ? danoHpBruto === null || danoHpBruto === undefined
       : typeof danoFinal === "number" && danoFinal > 0
         && !!danoHp
