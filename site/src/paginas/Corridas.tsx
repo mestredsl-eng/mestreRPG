@@ -2,7 +2,7 @@
 // Passageiro solicita uma corrida; motorista-jogador ativa presença e aceita
 // chamadas; Mestre acompanha/despacha motoristas NPC. Tarifas e transições
 // são sempre calculadas/validadas pelo servidor.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, listarTodosPersonagens, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
 
 interface Props { campaignId: string; souMestre: boolean; }
@@ -82,6 +82,9 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [erroConfig, setErroConfig] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [carregando, setCarregando] = useState(true);
+  // A navegação entre páginas de corridas não altera a lista de personagens
+  // usada nos seletores. Reutiliza a varredura até mudar campanha/papel.
+  const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
 
   const personagensJogaveis = useMemo(() => personagens.filter((p) =>
     !p.isNpc && (souMestre || p.ehEu) && ["aprovada", "reaberta"].includes(p.status)
@@ -95,13 +98,25 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const carregar = useCallback(async () => {
     setErro(null); setCarregando(true);
     try {
+      const chavePersonagens = `${campaignId}:${souMestre ? "mestre" : "jogador"}`;
+      let promessaPersonagens = personagensCache.current?.chave === chavePersonagens
+        ? personagensCache.current.promise
+        : undefined;
+      if (!promessaPersonagens) {
+        const novaPromessa = listarTodosPersonagens(campaignId, false, { tipo: "jogador" });
+        personagensCache.current = { chave: chavePersonagens, promise: novaPromessa };
+        void novaPromessa.catch(() => {
+          if (personagensCache.current?.promise === novaPromessa) personagensCache.current = null;
+        });
+        promessaPersonagens = novaPromessa;
+      }
       const [l, p, r] = await Promise.all([
         api.corridasLugares(campaignId),
-        listarTodosPersonagens(campaignId, false, { tipo: "jogador" }),
+        promessaPersonagens,
         api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
       setLugares(l.lugares);
-      setPersonagens(p.personagens.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
+      setPersonagens(p.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
       setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
