@@ -346,9 +346,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   useEffect(() => {
     if (!editorAberto || !souMestre || caminhos.length === 0) return;
-    const ids = [...new Set(caminhos.flatMap((caminho) => [
-      caminho.origemPlaceId, caminho.destinoPlaceId,
-    ]).filter(Boolean))].filter((id) =>
+    const referencias = [
+      ...caminhos.flatMap((caminho) => [caminho.origemPlaceId, caminho.destinoPlaceId]),
+      ...marcadoresNarrativos.map((marcador) => marcador.placeId),
+    ].filter((id): id is string => !!id);
+    const ids = [...new Set(referencias)].filter((id) =>
       !lugaresEndpoints.some((lugar) => lugar.id === id)
       && !lugaresDosCaminhosConsultados.current.has(id));
     for (let inicio = 0; inicio < ids.length; inicio += 100) {
@@ -371,7 +373,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         // não repetir consulta automaticamente em todo render.
       });
     }
-  }, [campaignId, editorAberto, souMestre, caminhos, lugaresEndpoints]);
+  }, [campaignId, editorAberto, souMestre, caminhos, marcadoresNarrativos, lugaresEndpoints]);
 
   const carregarMaisCaminhos = useCallback(async () => {
     if (!cursorCaminhos || carregandoMaisCaminhos) return;
