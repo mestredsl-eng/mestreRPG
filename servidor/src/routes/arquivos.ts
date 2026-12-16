@@ -369,9 +369,10 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     }
     try {
       const dec = JSON.parse(Buffer.from(cursorRaw, "base64url").toString());
-      if (typeof dec.ms !== "number" || !Number.isFinite(dec.ms)
-        || typeof dec.id !== "string" || !dec.id) throw new Error("cursor");
-      cursor = dec;
+      const data = new Date(dec?.ms);
+      if (!Number.isSafeInteger(dec?.ms) || !Number.isFinite(data.getTime())
+        || typeof dec?.id !== "string" || !dec.id || dec.id.length > 128) throw new Error("cursor");
+      cursor = { ms: dec.ms, id: dec.id };
     } catch {
       res.status(400).json({ erro: "cursor_invalido" });
       return;
