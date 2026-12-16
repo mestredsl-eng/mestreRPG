@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarMapaCanvas, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ImagemMapaBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarMapaCanvas, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
@@ -138,7 +138,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   // ---------- Editor cartográfico ----------
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
-  const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
+  const [arquivosMapa, setArquivosMapa] = useState<ImagemMapaBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
   const [buscaImagensMapa, setBuscaImagensMapa] = useState("");
   const [cursorImagensMapa, setCursorImagensMapa] = useState<string | null>(null);
