@@ -65,6 +65,10 @@ try {
     }
   });
   semearHistorico();
+  // A tela Histórico não precisa receber nem materializar VTT de sessões.
+  // Este marcador torna a regressão observável na resposta paginada.
+  dbHistorico.prepare("update sessions set vtt_state=? where campaign_id=? and number=?")
+    .run(JSON.stringify({ mapa: { fileId: "vtt-que-nao-deve-ser-carregado", nome: "Mapa de teste" }, tokens: [] }), campId, 55);
   dbHistorico.close();
 
   const cookieDe = (cookie) => cookie.split("=").slice(1).join("=");
@@ -145,6 +149,8 @@ try {
     ok("Histórico retorna somente 50 sessões e total real no SQLite",
       dadosSessoes1.sessoes?.length === 50 && dadosSessoes1.paginacao?.temMais === true
         && dadosSessoes1.paginacao?.total === 55 && dadosSessoes1.paginacao?.encerradas === 55
+        && dadosSessoes1.sessoes.every((sessao) => sessao.vttState === null)
+        && !JSON.stringify(dadosSessoes1.sessoes).includes("vtt-que-nao-deve-ser-carregado")
         && await linhasSessoes.count() === 50);
     ok("Snapshots retorna somente 50 registros na primeira página",
       dadosSnapshots1.snapshots?.length === 50 && dadosSnapshots1.paginacao?.temMais === true
