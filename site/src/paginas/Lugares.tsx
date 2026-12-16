@@ -767,16 +767,29 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     !r.arquivado && r.mapaFileId === mapaArquivoId && (r.geometria?.length ?? 0) >= 2);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
   const marcadoresNarrativosNoMapa = useMemo(() => {
-    const lugarPorId = new Map((lugares ?? []).map((lugar) => [lugar.id, lugar]));
+    const lugarPorId = new Map([...lugaresMapa, ...lugaresEndpoints].map((lugar) => [lugar.id, lugar]));
     return marcadoresNarrativos.filter((marcador) => {
       if (marcador.arquivado || marcador.posX === null || marcador.posY === null || !marcador.placeId) return false;
       return lugarPorId.get(marcador.placeId)?.mapaFileId === mapaArquivoId;
     });
-  }, [lugares, mapaArquivoId, marcadoresNarrativos]);
+  }, [lugaresMapa, lugaresEndpoints, mapaArquivoId, marcadoresNarrativos]);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
   const sincronizarLugarAtualizado = (lugar: LugarCampanha) => {
     setLugares((prev) => prev?.map((l) => l.id === lugar.id ? lugar : l) ?? null);
+    setLugaresMapa((anteriores) => {
+      const semLugar = anteriores.filter((item) => item.id !== lugar.id);
+      const pertenceAoMapa = mapaArquivoId
+        ? lugar.mapaFileId === mapaArquivoId
+        : !lugar.mapaFileId;
+      return lugar.posX != null && lugar.posY != null && pertenceAoMapa
+        ? [...semLugar, lugar]
+        : semLugar;
+    });
+    setLugaresPendentesMapa((anteriores) => {
+      const semLugar = anteriores.filter((item) => item.id !== lugar.id);
+      return lugar.posX == null || lugar.posY == null ? [...semLugar, lugar] : semLugar;
+    });
     // Um formulário já aberto mantém os campos editados pelo Mestre, mas recebe
     // as coordenadas confirmadas pelo servidor para não desfazer o arraste.
     setForm((atual) => atual?.alvo?.id === lugar.id
@@ -1411,6 +1424,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
         {/* Lista de pendentes (sem posição) */}
         <div className="editor-painel-lado">
+          <div className="linha-entre">
+            <span className="meta">{lugaresMapa.length} pontos carregados neste mapa</span>
+            {cursorLugaresMapa && (
+              <button type="button" className="mini secundario" disabled={carregandoLugaresMapa}
+                onClick={() => void carregarMaisLugaresMapa()}>
+                {carregandoLugaresMapa ? "Carregando…" : "Carregar mais pontos"}
+              </button>
+            )}
+          </div>
           <h4>Lugares sem posição no mapa</h4>
           <p className="meta">Arraste para o mapa para posicionar.</p>
           {lugaresSemPos.length === 0 && <p className="meta sutil">Todos os lugares ativos já têm posição.</p>}
@@ -1431,6 +1453,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               </button>
             ))}
           </div>
+          {cursorLugaresPendentesMapa && (
+            <button type="button" className="mini secundario" disabled={carregandoLugaresPendentesMapa}
+              onClick={() => void carregarMaisPendentesMapa()}>
+              {carregandoLugaresPendentesMapa ? "Carregando…" : "Carregar mais lugares pendentes"}
+            </button>
+          )}
           {posicaoTeclado && <form className="editor-posicao-teclado" onSubmit={(e) => {
             e.preventDefault();
             const x = Number(posicaoTeclado.x), y = Number(posicaoTeclado.y);
