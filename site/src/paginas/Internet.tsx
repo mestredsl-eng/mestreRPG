@@ -1030,7 +1030,11 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
 function Recibo({ pedido, nomeLoja, aoFechar }: { pedido: PedidoComercio; nomeLoja?: string; aoFechar: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
-  const direcao = (pedido.direction ?? pedido.direcao ?? pedido.data?.direction) === "venda_para_loja" ? "Venda para loja" : "Compra";
+  // A coluna direction é a fonte atual; data.direction e direcao mantêm
+  // compatibilidade com recibos legados/respostas parcialmente projetadas.
+  // Qualquer marcador explícito de LOJA-B deve preservar o rótulo da venda.
+  const direcao = [pedido.direction, pedido.direcao, pedido.data?.direction]
+    .some((valor) => valor === "venda_para_loja") ? "Venda para loja" : "Compra";
   return (
     <div className="cartao cartao-destaque" role="dialog" aria-modal="true" aria-label="Recibo da operação">
       <div ref={ref} tabIndex={-1}>
