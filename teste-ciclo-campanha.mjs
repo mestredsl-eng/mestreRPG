@@ -194,6 +194,8 @@ try {
     rolagem.run(randomUUID(), campId, sessaoIdHistorico, null, c.adminId, "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "privada", agoraHistorico + 4);
     rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "ROLAGEM_SECRETA_TESTE", "secreta", agoraHistorico + 5);
 
+    inserirHistorico.prepare("update sessions set vtt_state=? where id=?")
+      .run(JSON.stringify({ mapa: { fileId: "vtt-historico-nao-usado" }, tokens: [{ id: "token-oculto" }] }), sessaoIdHistorico);
     const auditoria = inserirHistorico.prepare(
       "insert into audit_logs (id,actor_id,campaign_id,action,detail,created_at) values (?,?,?,?,?,?)",
     );
@@ -244,6 +246,50 @@ try {
     `jogador=${historicoJogador.json?.rolagens?.length} mestre=${historicoMestre.json?.rolagens?.length}`);
   t("registros anteriores ao início da sessão ficam fora do histórico",
     !historicoMestreTexto.includes("historico.fora_da_sessao_teste"));
+
+  t("detalhe do histórico não carrega nem serializa estado VTT", historicoJogador.json?.sessao?.vttState === null
+    && !historicoJogadorTexto.includes("vtt-historico-nao-usado"));
+
+  const historicoPaginado1 = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: u1.cookie });
+  const histPag1 = historicoPaginado1.json;
+  t("histórico paginado limita cada coleção e devolve contagens SQL",
+    historicoPaginado1.status === 200
+      && histPag1?.eventos?.length === 2 && histPag1?.paginacao?.eventos?.total === 4
+      && histPag1?.paginacao?.eventos?.temMais === true
+      && histPag1?.testes?.length === 2 && histPag1?.paginacao?.testes?.total === 2
+      && histPag1?.paginacao?.testes?.temMais === false
+      && histPag1?.rolagens?.length === 2 && histPag1?.paginacao?.rolagens?.total === 3
+      && histPag1?.paginacao?.rolagens?.temMais === true
+      && histPag1?.alteracoes?.length === 1 && histPag1?.paginacao?.alteracoes?.total === 1
+      && histPag1?.paginacao?.alteracoes?.temMais === false,
+    JSON.stringify(histPag1?.paginacao));
+
+  const historicoPaginado2 = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2&eventosOffset=2&rolagensOffset=2`,
+    { cookie: u1.cookie });
+  const histPag2 = historicoPaginado2.json;
+  t("offsets independentes carregam o restante sem repetir registros",
+    historicoPaginado2.status === 200
+      && histPag2?.eventos?.length === 2
+      && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_AUTOR_TESTE")
+      && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_DESTINATARIO_TESTE")
+      && histPag2.rolagens?.length === 1
+      && histPag2.rolagens.some((r) => r.reason === "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE"),
+    JSON.stringify({ eventos: histPag2?.eventos?.map((e) => e.content), rolagens: histPag2?.rolagens?.map((r) => r.reason) }));
+
+  const historicoMestrePaginado = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: cookieMestre });
+  t("mestre mantém detalhes de auditoria na página, sem carregar VTT",
+    historicoMestrePaginado.status === 200
+      && historicoMestrePaginado.json?.paginacao?.alteracoes?.temMais === true
+      && historicoMestrePaginado.json?.alteracoes?.some((a) => a.detalhe && typeof a.detalhe === "object")
+      && historicoMestrePaginado.json?.sessao?.vttState === null);
+
+  const historicoLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=101`, { cookie: u1.cookie });
+  t("histórico rejeita página acima de 100", historicoLimiteInvalido.status === 400);
+
 
   const listaJogador = await req(BASE, "GET", "/campaigns", { cookie: u1.cookie });
   const campsVisiveis = JSON.stringify(listaJogador.json);
