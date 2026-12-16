@@ -311,13 +311,19 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
   }
 
   const mundo = mundoAgoraCampanha(campaignId);
+  // Deve reproduzir ofertaVencidaEmMundo: só um valor JSON numérico é
+  // uma validade. Strings, booleanos, null e chaves ausentes são legado
+  // não tipado e não podem ser convertidos implicitamente pelo SQLite.
+  const ofertaAindaVigente = sql`CASE
+    WHEN json_type(${shopOffers.data}, '$.validade_mundo_ms') IN ('integer', 'real')
+      THEN CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS REAL) > ${mundo}
+    ELSE 1
+  END`;
   const filtros = [
     eq(shopOffers.campaignId, campaignId),
     eq(shopOffers.shopId, shopId),
     ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
-    ...(!podeGerenciar ? [
-      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
-    ] : []),
+    ...(!podeGerenciar ? [ofertaAindaVigente] : []),
   ];
   const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
   if (categoria === "__sem_categoria__") {
@@ -336,9 +342,7 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
     eq(shopOffers.campaignId, campaignId),
     eq(shopOffers.shopId, shopId),
     ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
-    ...(!podeGerenciar ? [
-      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
-    ] : []),
+    ...(!podeGerenciar ? [ofertaAindaVigente] : []),
   ];
   const categorias = await db.select({ categoria: shopOffers.category }).from(shopOffers)
     .where(and(...filtrosCategorias)).groupBy(shopOffers.category).all();
