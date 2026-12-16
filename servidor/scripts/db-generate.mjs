@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { substituirArquivoAtomico } from "./arquivo-atomico.mjs";
+import { adquirirBloqueioGeracao } from "./bloqueio-geracao.mjs";
 import {
   limparPublicacaoPendente,
   marcarPublicacaoPendente,
@@ -15,6 +16,10 @@ import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } f
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsDir = path.join(serverDir, "migrations");
+
+// O lock fica fora de migrations/ para nunca entrar em staging nem no journal.
+const liberarBloqueioGeracao = adquirirBloqueioGeracao(path.join(serverDir, ".drizzle-generate.lock"));
+process.once("exit", liberarBloqueioGeracao);
 const require = createRequire(import.meta.url);
 
 function localizarDrizzleBin() {
@@ -188,5 +193,9 @@ export default defineConfig({
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
-  limparStage();
+  try {
+    limparStage();
+  } finally {
+    liberarBloqueioGeracao();
+  }
 }
