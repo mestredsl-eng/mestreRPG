@@ -17,11 +17,17 @@ const checks = [
   ["Registro Civil deduplica eventos por ID", civil.includes("new Set(base.map((evento) => evento.id))")],
   ["Registro Civil invalida respostas após troca de personagem/campanha", civil.includes("eventosGeracaoRef.current !== geracao") && civil.includes("[campaignId, characterId]")],
   ["Registro Civil exibe continuação quando existe cursor", civil.includes("eventosCursor &&") && civil.includes("Carregar mais eventos")],
+  ["Registro Civil impede duas cargas iniciais/retry concorrentes", civil.includes("if (eventosCarregandoRef.current) return;") && civil.includes("eventosCarregandoRef.current = false;")],
+  ["Registro Civil impede clique duplo ao carregar mais", civil.includes("eventosMaisCarregandoRef.current")],
+
   ["Detalhe do Órgão abre histórico com 50 eventos", orgaos.includes("api.civilEventos(campaignId, { organId: orgaoId, limite: 50 })")],
   ["Detalhe do Órgão envia cursor ao carregar mais", orgaos.includes("organId: orgaoId, limite: 50, cursor")],
   ["Detalhe do Órgão deduplica eventos por ID", orgaos.includes("new Set(base.map((evento) => evento.id))")],
   ["Detalhe do Órgão invalida respostas após troca de órgão/campanha", orgaos.includes("eventosGeracaoRef.current !== geracao") && orgaos.includes("[campaignId, orgaoId]")],
   ["Detalhe do Órgão exibe continuação quando existe cursor", orgaos.includes("eventosCursor &&") && orgaos.includes("Carregar mais eventos")],
+  ["Detalhe do Órgão impede duas cargas iniciais/retry concorrentes", orgaos.includes("if (eventosCarregandoRef.current) return;") && orgaos.includes("eventosCarregandoRef.current = false;")],
+  ["Detalhe do Órgão impede clique duplo ao carregar mais", orgaos.includes("eventosMaisCarregandoRef.current")],
+
 ];
 
 let falhas = 0;
