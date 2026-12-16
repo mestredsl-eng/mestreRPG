@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizarConfigRegras } from "../src/lib/regras.js";
+import { normalizarConfigRegras, projetarConfigRegrasLeitura } from "../src/lib/regras.js";
 
 test("config ausente usa os mesmos defaults do ruleset completo", () => {
   const config = normalizarConfigRegras(undefined);
@@ -46,4 +46,24 @@ test("configuração customizada de dispositivos não recebe defaults histórico
     internet: { dispositivoChaves: ["radio_amador"] },
   });
   assert.deepEqual(config.internet.dispositivoChaves, ["radio_amador"]);
+});
+
+test("projeção leve devolve somente os grupos usados pelas telas", () => {
+  const config = projetarConfigRegrasLeitura({
+    notas: { jogadorCompartilha: false },
+    dados: { d10SucessoMinimo: 8 },
+    patrimonio: { jogadorRemoveItens: true },
+    financeiro: { jogadorPix: false },
+    pontos: { habilitado: true, pontosIniciais: 999 },
+    internet: { grupoPericiasA: ["custom"] },
+  });
+  assert.equal(config.notas.jogadorCompartilha, false);
+  assert.equal(config.notas.espectadorLeCompartilhadas, true);
+  assert.equal(config.dados.d10SucessoMinimo, 8);
+  assert.equal(config.patrimonio.jogadorRemoveItens, true);
+  assert.equal(config.patrimonio.jogadorAdicionaItens, true);
+  assert.equal(config.financeiro.jogadorPix, false);
+  assert.equal(config.financeiro.jogadorCompraVenda, true);
+  assert.equal("pontos" in config, false);
+  assert.equal("internet" in config, false);
 });
