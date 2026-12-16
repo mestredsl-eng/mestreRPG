@@ -24,8 +24,8 @@ snapshotsRouter.get("/", requirePapel("mestre"), async (req, res) => {
   if (pediuPaginacao) {
     const limiteRaw = req.query.limite ?? "50";
     const offsetRaw = req.query.offset ?? "0";
-    if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)
-      || typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)) {
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
       res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 50 });
       return;
     }
