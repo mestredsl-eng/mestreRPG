@@ -60,3 +60,6 @@ CREATE INDEX `territories_campaign_nome_id_idx`
 --> statement-breakpoint
 CREATE INDEX `territories_campaign_parent_nome_id_idx`
   ON `territories` (`campaign_id`, `parent_id`, `nome`, `id`);
+--> statement-breakpoint
+CREATE INDEX `organs_campaign_territory_idx`
+  ON `public_organs` (`campaign_id`, `territory_id`);
