@@ -341,7 +341,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
             )}
             {n.ehMinha && anexando === n.id && (
               <div className="linha">
-                <select autoFocus value="" onChange={(e) => void anexar(n.id, e.target.value)} onBlur={() => setAnexando(null)}>
+                <select autoFocus value="" disabled={carregandoArquivos} onChange={(e) => void anexar(n.id, e.target.value)} onBlur={() => setAnexando(null)}>
                   <option value="">Escolher arquivo da biblioteca…</option>
                   {carregandoArquivos && <option value="" disabled>Carregando arquivos…</option>}
                   {!carregandoArquivos && arquivos.length === 0 && <option value="" disabled>Nenhum arquivo aprovado.</option>}
