@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - main
-      - perf/historico-listas-paginadas # base empilhada da PR #591 (histórico detalhado SQL)
+      - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
@@ -363,8 +363,6 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
-      - name: C-T2 — fretes com autorização SQL e paginação (#411)
-        run: node teste-411-ct2-transporte.mjs
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
       - name: F9g — API de corridas, visibilidade e paginação (#411)

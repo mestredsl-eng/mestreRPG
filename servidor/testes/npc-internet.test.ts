@@ -14,10 +14,24 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
   process.env.MESTRE_ARQUIVOS = join(pasta, "arquivos");
   const { fecharBanco, getDb } = await import("../src/db/index.js");
   try {
-    const { lerNoticiasPublicasNpcNaTx } = await import("../src/lib/npc-internet.js");
+    const {
+      lerNoticiasPublicasNpcNaTx,
+      interagirNpcComNoticiaMemorizadaNaTx,
+      deveConsumirCooldownInteracaoInternetNpc,
+    } = await import("../src/lib/npc-internet.js");
     const { projetarDataNpcPorNivel } = await import("../src/lib/npc-detalhe.js");
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
+
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "nova", respondePublicacaoId: "fonte",
+    }), true, "publicação inédita consome a janela de 24h");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: true, publicacaoId: "existente", respondePublicacaoId: "fonte", replay: true,
+    }), false, "replay idempotente não consome a janela");
+    assert.equal(deveConsumirCooldownInteracaoInternetNpc({
+      ok: false, codigo: "sem_publicacao_elegivel",
+    }), false, "ausência de notícia elegível não consome a janela");
 
     const agora = new Date("2026-01-01T12:00:00Z");
     const campaignId = "campanha";
@@ -49,7 +63,10 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     db.insert(schema.characters).values({
       id: characterId, name: "NPC", campaignId, membershipId: "membro",
       templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
-      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
       createdAt: agora, updatedAt: agora,
     }).run();
     db.insert(schema.ruleSets).values({
@@ -251,12 +268,18 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       db.insert(schema.worldPlaces).values({
         id: "local", campaignId, nome: "Local", tipo: "poi", createdAt: agora, updatedAt: agora,
       }).run();
+      db.update(schema.campaigns).set({ status: "andamento" })
+        .where(eq(schema.campaigns.id, campaignId)).run();
       db.update(schema.characters).set({ currentPlaceId: "local" }).where(eq(schema.characters.id, characterId)).run();
       db.insert(schema.internetPublicacoes).values([
         noticia("recente", -10), noticia("recente-2", -11), noticia("antiga", 60),
       ]).run();
       const avancar = (tempo: number) => db.transaction((tx) => materializarSimulacaoNpcNaTx(tx, campaignId, tempo));
-      type Simulacao = { cursorNoticiasInternet: { modo: string }; ultimaLeituraInternetMundoMs: number };
+      type Simulacao = {
+        cursorNoticiasInternet: { modo: string };
+        ultimaLeituraInternetMundoMs: number;
+        ultimaInteracaoInternetMundoMs: number;
+      };
       const simulacao = () => {
         const { data } = db.select().from(schema.characters).where(eq(schema.characters.id, characterId)).get()!;
         return (data as { __simulacao: Simulacao }).__simulacao;
@@ -281,6 +304,19 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       assert.equal(salva.cursorNoticiasInternet.modo, "historico");
       assert.equal(salva.ultimaLeituraInternetMundoMs, intervalo);
       assert.equal(memorias().length, iniciais.length + 2);
+      assert.equal(salva.ultimaInteracaoInternetMundoMs, intervalo);
+      const respostasNpc = () => db.select().from(schema.internetPublicacoes).where(and(
+        eq(schema.internetPublicacoes.campaignId, campaignId),
+        eq(schema.internetPublicacoes.personagemId, characterId),
+        eq(schema.internetPublicacoes.origem, "npc"),
+        eq(schema.internetPublicacoes.tipo, "post_perfil"),
+      )).all();
+      assert.equal(respostasNpc().length, 1, "NPC publica uma única reação após ler");
+      assert.ok(["recente", "recente-2"].includes(respostasNpc()[0].respondePublicacaoId ?? ""),
+        "resposta aponta somente para uma notícia lida pelo próprio NPC");
+      assert.equal(respostasNpc()[0].natureza, "opiniao");
+      assert.equal(respostasNpc()[0].visibilidade, "campanha");
+      assert.equal(respostasNpc()[0].autorContaId, null, "NPC não ganha conta humana");
       const snapshot = JSON.parse(JSON.stringify(await exportarCampanha(campaignId)));
       assert.equal(avancar(2 * intervalo).processados, 1);
       const posterior = simulacao();
@@ -290,6 +326,7 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       const preservadas = memorias();
       assert.equal(preservadas.length, iniciais.length + 3);
       assert.ok(preservadas.some((memoria) => memoria.fonteId === "antiga"));
+      assert.equal(respostasNpc().length, 1, "cooldown evita spam no mesmo dia de mundo");
 
       const restaurar = () => restaurarEstado(campaignId, structuredClone(snapshot), { origem: "interna" });
       db.run(sql`CREATE TEMP TRIGGER falha_memoria BEFORE INSERT ON npc_memoria
@@ -303,11 +340,168 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
       assert.deepEqual(simulacao(), salva);
       assert.deepEqual(cursorCampanha(), cursorSalvo);
       assert.deepEqual(memorias(), preservadas);
+      assert.equal(respostasNpc().length, 1, "restore preserva a resposta sem duplicar");
       assert.equal(avancar(intervalo).pulados, 1);
       assert.equal(avancar(2 * intervalo).processados, 1);
       assert.deepEqual(simulacao().cursorNoticiasInternet, posterior.cursorNoticiasInternet);
       assert.deepEqual(memorias(), preservadas);
     });
+
+    // 30 fontes expiradas mais recentes não podem esconder uma notícia antiga
+    // ainda pública e vigente da qual este NPC já tem memória.
+    db.insert(schema.characters).values({
+      id: "npc-interacao", name: "NPC Interação", campaignId, membershipId: "membro",
+      templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
+      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.inventoryEntries).values({
+      id: "celular-interacao", characterId: "npc-interacao", name: "Celular",
+      data: { regra: { kind: "item", key: "celular" } }, createdAt: agora, updatedAt: agora,
+    }).run();
+    const expiradasInteracao = Array.from({ length: 31 }, (_, indice) => ({
+      ...noticia(`interacao-expirada-${indice}`, indice + 1),
+      expiresAt: agora,
+      createdAt: new Date(+agora + indice + 1),
+      updatedAt: new Date(+agora + indice + 1),
+    }));
+    const noticiaValidaAntiga = {
+      ...noticia("interacao-valida-antiga", 500),
+      expiresAt: null,
+      createdAt: new Date(+agora - 5000),
+      updatedAt: new Date(+agora - 5000),
+    };
+    db.insert(schema.internetPublicacoes).values([
+      ...expiradasInteracao, noticiaValidaAntiga,
+    ]).run();
+    db.insert(schema.npcMemoria).values([
+      ...expiradasInteracao.map((n, indice) => ({
+        id: `memoria-interacao-expirada-${indice}`, campaignId, characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao", fonteId: n.id, canal: "informado",
+        adquiridoEm: agora, createdAt: n.createdAt,
+      })),
+      {
+        id: "memoria-interacao-valida", campaignId, characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao", fonteId: noticiaValidaAntiga.id, canal: "informado",
+        adquiridoEm: new Date(+agora - 1000), createdAt: noticiaValidaAntiga.createdAt,
+      },
+    ]).run();
+    const tentativaNpcOculto = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.deepEqual(tentativaNpcOculto, { ok: false, codigo: "personagem_nao_publico" });
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.personagemId, "npc-interacao"),
+      eq(schema.internetPublicacoes.origem, "npc"),
+    )).all().length, 0, "NPC oculto não deve criar publicação identificada");
+
+    db.update(schema.characters).set({
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
+    }).where(eq(schema.characters.id, "npc-interacao")).run();
+
+    const respostaAposExpiradas = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.equal(respostaAposExpiradas.ok, true);
+    if (respostaAposExpiradas.ok) {
+      assert.equal(respostaAposExpiradas.respondePublicacaoId, "interacao-valida-antiga",
+        "a consulta precisa ignorar fontes expiradas antes de aplicar o limite");
+    }
+
+    // Uma resposta recente já existente não pode bloquear outra memória
+    // válida que ainda não recebeu interação.
+    const noticiaComResposta = noticia("interacao-nova-recente", 600);
+    const noticiaSemResposta = noticia("interacao-nova-antiga", 700);
+    db.insert(schema.internetPublicacoes).values([
+      noticiaComResposta,
+      noticiaSemResposta,
+      {
+        id: "resposta-existente-recente",
+        campaignId,
+        tipo: "post_perfil",
+        titulo: "Comentário",
+        corpo: "Resposta já persistida",
+        formato: "markdown-subset",
+        status: "publicado",
+        visibilidade: "campanha",
+        autorModo: "identificado",
+        pseudoNome: null,
+        autorContaId: null,
+        autorAnonRef: null,
+        origem: "npc",
+        natureza: "opiniao",
+        fonteRef: "npc_resposta_publicacao:npc-interacao:interacao-nova-recente",
+        personagemId: "npc-interacao",
+        orgaoEmissorId: null,
+        corrigePublicacaoId: null,
+        respondePublicacaoId: noticiaComResposta.id,
+        publicadoEm: agora,
+        expiresAt: null,
+        retiradoEm: null,
+        retiradoMotivo: null,
+        createdAt: agora,
+        updatedAt: agora,
+      },
+    ]).run();
+    db.insert(schema.npcMemoria).values([
+      {
+        id: "memoria-interacao-nova-recente",
+        campaignId,
+        characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao",
+        fonteId: noticiaComResposta.id,
+        canal: "informado",
+        adquiridoEm: new Date(+agora - 100),
+        createdAt: new Date(+agora - 100),
+      },
+      {
+        id: "memoria-interacao-nova-antiga",
+        campaignId,
+        characterId: "npc-interacao",
+        fonteTipo: "internet_publicacao",
+        fonteId: noticiaSemResposta.id,
+        canal: "informado",
+        adquiridoEm: new Date(+agora - 200),
+        createdAt: new Date(+agora - 200),
+      },
+    ]).run();
+
+    const consultasInteracao: string[] = [];
+    const prepararOriginal = db.$client.prepare.bind(db.$client);
+    db.$client.prepare = ((sql: string) => {
+      consultasInteracao.push(sql);
+      return prepararOriginal(sql);
+    }) as typeof db.$client.prepare;
+    const respostaPendente = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    db.$client.prepare = prepararOriginal;
+    const selectsPublicacoes = consultasInteracao.filter((consulta) =>
+      /^\s*SELECT/i.test(consulta) && /internet_publicacoes/i.test(consulta),
+    );
+    assert.ok(selectsPublicacoes.length <= 2,
+      `a interação deve ler a página de memórias e as respostas em lote, não consultar por memória: ${selectsPublicacoes.length}`);
+    assert.equal(respostaPendente.ok, true);
+    if (respostaPendente.ok) {
+      assert.equal(respostaPendente.respondePublicacaoId, noticiaSemResposta.id,
+        "o replay da notícia recente não pode impedir a resposta à notícia antiga");
+      assert.notEqual(respostaPendente.publicacaoId, "resposta-existente-recente");
+    }
+    const replaySemDuplicar = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.equal(replaySemDuplicar.ok, true);
+    if (replaySemDuplicar.ok) {
+      assert.equal(replaySemDuplicar.replay, true);
+      assert.equal(replaySemDuplicar.publicacaoId, "resposta-existente-recente",
+        "quando todas as memórias elegíveis já têm resposta, retorna o replay sem duplicar");
+    }
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.origem, "npc"),
+      eq(schema.internetPublicacoes.personagemId, "npc-interacao"),
+      eq(schema.internetPublicacoes.fonteRef, "npc_resposta_publicacao:npc-interacao:interacao-nova-antiga"),
+    )).all().length, 1, "a fonte antiga recebe exatamente uma resposta");
 
     // O gate humano não pode herdar o teto defensivo do tick NPC:
     // patrimônios grandes continuam válidos quando competência e dispositivo
