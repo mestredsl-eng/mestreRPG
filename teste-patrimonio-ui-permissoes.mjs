@@ -25,6 +25,13 @@ const checks = [
   ["transferência item filtra destino por adicionaItens (ehEu)", /p\.id !== proprioId && \(podeReceberDeOutros \|\| p\.ehEu\)/],
   ["NovaConta esconde saldo/limite sem compraVenda", /podeDefinirValor && \(\s*<input placeholder="Saldo inicial"/],
   ["nenhum acesso direto a permissoes sem optional chaining", !/permissoes\.(adicionaItens|removeItens|editaEquipamentos|editaVeiculos|criaContas|compraVenda|pix)\b/.test(src)],
+  ["inventário inicial limita a 50 itens", /listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\)/.test(src)],
+  ["inventário mantém continuação paginada", /Carregar mais 50 itens/.test(src) && /pagina\.paginacao\.temMais/.test(src)],
+  ["inventário inicial consulta Acervo sem catálogo completo", /listarAcervoItens\(campaignId\)/.test(src) && /listarCategoriasCatalogo\(campaignId\)/.test(src)],
+  ["catálogo completo só é carregado no fluxo de compra sob demanda", /const abrirCompra = useCallback\(async \(\) =>/.test(src) && /onClick=\{\(\) => void abrirCompra\(\)\}/.test(src)],
+  ["transferência de item pesquisa personagens sob demanda em páginas de 50", /function TransferirButton\(\{ item, campaignId/.test(src) && /limite: 50/.test(src) && /Buscar personagem/.test(src)],
+  ["PIX não busca personagens na carga inicial de Dinheiro", /const carregar = useCallback\(async \(\) => \{\s*try \{\s*setFin\(await api\.obterFinanceiro\(characterId\)\);/.test(src)],
+  ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /api\.listarPersonagens\(campaignId, false, \{ limite: 10 \}\)/.test(src) && /Promise\.all\(outros\.map\(async \(p\)/.test(src)],
 ];
 let falhas = 0;
 for (const [nome, ok] of checks) {
