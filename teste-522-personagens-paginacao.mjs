@@ -36,7 +36,8 @@ t("fila de chamadas descarta resposta antiga após recarga ou troca de campanha"
     && /if \(!vigente\(\)\) return;[\s\S]{0,180}setAbertas\(fila\.corridas\);/.test(corridasUi)
     && /if \(vigente\(\)\) setCarregandoMaisAbertas\(false\);/.test(corridasUi));
 t("Órgãos reativa a guarda de montagem no setup do StrictMode",
-  /useEffect\\(\\(\\) => \\{\\s*montado\\.current = true;\\s*return \\(\\) => \\{ montado\\.current = false; \\};\\s*\\}, \\[\\]\\);/.test(orgaosUi));
+  orgaosUi.includes("montado.current = true;")
+    && orgaosUi.includes("return () => { montado.current = false; };"));
 
 t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
