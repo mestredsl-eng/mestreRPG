@@ -2,7 +2,7 @@
 // campanha; criação/edição exclusiva do Mestre, com sede em território
 // da mesma campanha. Detalhe com cargos e histórico lazy; o servidor
 // projeta/revalida e a UI nunca exibe JSON bruto nem ids internos.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api,
   type AvaliacaoOrgao, type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
@@ -45,6 +45,8 @@ interface Props {
 export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
   const [orgaos, setOrgaos] = useState<OrgaoResumo[] | null>(null);
+  const [orgaosCursor, setOrgaosCursor] = useState<string | null>(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("");
@@ -70,6 +72,8 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
+    setOrgaosCursor(null);
+    setCarregandoMais(false);
     try {
       const [t, o] = await Promise.all([
         api.territorios(campaignId),
@@ -77,15 +81,18 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           q: busca.trim() || undefined,
           tipo: tipo || undefined,
           territoryId: territoryId || undefined,
+          status: status || undefined,
+          limite: 50,
         }),
       ]);
       if (!vigente()) return;
       setTerritorios(t.territorios);
       setOrgaos(o.orgaos);
+      setOrgaosCursor(o.nextCursor ?? null);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar órgãos.");
     }
-  }, [campaignId, busca, tipo, territoryId]);
+  }, [campaignId, busca, tipo, territoryId, status]);
 
   // debounce da busca textual — evita um GET por tecla
   const primeiro = useRef(true);
@@ -94,6 +101,35 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     const t = setTimeout(() => void carregar(), 300);
     return () => clearTimeout(t);
   }, [carregar]);
+
+  const carregarMais = async () => {
+    const cursor = orgaosCursor;
+    if (!cursor || carregandoMais) return;
+    const minha = geracao.current;
+    const vigente = () => montado.current && geracao.current === minha;
+    setCarregandoMais(true);
+    try {
+      const pagina = await api.orgaos(campaignId, {
+        q: busca.trim() || undefined,
+        tipo: tipo || undefined,
+        territoryId: territoryId || undefined,
+        status: status || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (!vigente()) return;
+      setOrgaos((atuais) => {
+        const base = atuais ?? [];
+        const ids = new Set(base.map((o) => o.id));
+        return [...base, ...pagina.orgaos.filter((o) => !ids.has(o.id))];
+      });
+      setOrgaosCursor(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar mais órgãos.");
+    } finally {
+      if (vigente()) setCarregandoMais(false);
+    }
+  };
 
   // Trilha territorial (Dono 7264205135 item 1): cadeia parentId em
   // memória — sem chamada extra; guarda contra parent ausente e ciclo
@@ -112,10 +148,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     return partes.length ? partes.join(" › ") : porId.get(id)?.nome ?? "—";
   }, [territorios]);
 
-  const orgaosFiltrados = useMemo(
-    () => (orgaos ?? []).filter((o) => !status || o.status === status),
-    [orgaos, status],
-  );
+  const orgaosFiltrados = orgaos ?? [];
 
   const abrirNovo = () => {
     setEditandoId(null);
@@ -307,6 +340,16 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
             </li>
           ))}
         </ul>
+      )}
+      {!erro && orgaosCursor && (
+        <button
+          type="button"
+          className="secundario"
+          disabled={carregandoMais}
+          onClick={() => void carregarMais()}
+        >
+          {carregandoMais ? "Carregando mais órgãos…" : "Carregar mais órgãos"}
+        </button>
       )}
 
       {selecionado && (
