@@ -8,7 +8,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, employments, financialAccounts, memberships, rideRequests,
@@ -408,11 +408,50 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
         : corridaOfertaJson(r, nomes)),
     });
   }
-  const rows = db.select().from(rideRequests)
-    .where(eq(rideRequests.campaignId, campaignId)).all()
-    .filter((r) => isMestre(req) || meus.includes(r.passageiroCharacterId) ||
-      (r.motoristaCharacterId != null && meus.includes(r.motoristaCharacterId)));
-  res.json({ corridas: rows.map((r) => (isMestre(req) || envolvidoNaTx(db, campaignId, r, req.usuario!.id) ? corridaDetalheJson(r) : corridaPublicaJson(r))) });
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const paginado = limiteRaw !== undefined || offsetRaw !== undefined;
+  const limite = paginado ? (limiteRaw === undefined ? 50 : Number(limiteRaw)) : null;
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if (paginado && (
+    (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite! < 1 || limite! > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
+  )) {
+    return erro(res, 400, "paginacao_corridas_invalida");
+  }
+
+  // O filtro de envolvimento é aplicado pelo SQLite: não percorre todas as
+  // corridas da campanha para descartar as que pertencem a outros jogadores.
+  // Para não-mestre, os personagens são os mesmos IDs ativos usados pelo
+  // helper de titularidade; um conjunto vazio resulta em uma lista vazia.
+  if (!isMestre(req) && meus.length === 0) {
+    return res.json({
+      corridas: [],
+      ...(paginado ? { paginacao: { limite, offset, temMais: false } } : {}),
+    });
+  }
+  const filtro = isMestre(req)
+    ? eq(rideRequests.campaignId, campaignId)
+    : and(
+        eq(rideRequests.campaignId, campaignId),
+        or(
+          inArray(rideRequests.passageiroCharacterId, meus),
+          inArray(rideRequests.motoristaCharacterId, meus),
+        ),
+      );
+  const consulta = db.select().from(rideRequests)
+    .where(filtro)
+    .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id));
+  const rows = paginado
+    ? consulta.limit(limite! + 1).offset(offset).all()
+    : consulta.all();
+  const pagina = paginado ? rows.slice(0, limite!) : rows;
+  res.json({
+    corridas: pagina.map((r) => corridaDetalheJson(r)),
+    ...(paginado ? { paginacao: { limite, offset, temMais: rows.length > limite! } } : {}),
+  });
 });
 
 corridasRouter.get("/:rideId", requirePapel("mestre", "jogador"), async (req, res) => {
