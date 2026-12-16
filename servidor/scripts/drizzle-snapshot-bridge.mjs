@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 function falhar(pathname, esperado) {
   throw new Error(`Snapshot SQLite v7 incompatível com o formato aceito pelo Drizzle Kit 0.31.11 em ${pathname}: esperado ${esperado}.`);
@@ -184,6 +185,10 @@ export function prepararSnapshotsV7ParaKitLegado(migrationsDir) {
   if (!Array.isArray(journal?.entries)) throw new Error("Journal sem entries.");
 
   const versoesOriginais = new Map();
+  // Preserva todo o prefixo autoritativo, não apenas as versões v6/v7.
+  // O Drizzle Kit pode operar somente na cópia, mas qualquer alteração
+  // de tag/idx/when/breakpoints em entrada histórica deve falhar fechada.
+  const journalEntriesOriginais = JSON.parse(JSON.stringify(journal.entries));
   const bytesSnapshotsV7 = new Map();
   const snapshotsV7 = [];
 
@@ -212,6 +217,7 @@ export function prepararSnapshotsV7ParaKitLegado(migrationsDir) {
   return {
     journalEntriesAntes: journal.entries.length,
     journalBytes,
+    journalEntriesOriginais,
     versoesOriginais,
     bytesSnapshotsV7,
     snapshotsV7,
@@ -266,6 +272,11 @@ export function restaurarSnapshotsV7AposKitLegado(migrationsDir, ponte) {
     }
 
     throw new Error(`Versão histórica inesperada em idx ${idx}: ${original}.`);
+  }
+
+  const prefixoJournal = journal.entries.slice(0, ponte.journalEntriesAntes);
+  if (!isDeepStrictEqual(prefixoJournal, ponte.journalEntriesOriginais)) {
+    throw new Error("O Kit legado alterou entradas históricas do journal durante a ponte.");
   }
 
   if (novas === 0) {
