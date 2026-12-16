@@ -53,6 +53,18 @@ try {
     blocoCargaHistorico.includes("const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId")
       && /if \\(contextoMudou\\) \\{[\\s\\S]*setSessoes\\(\\[\\]\\);[\\s\\S]*setSnapshots\\(\\[\\]\\);[\\s\\S]*setRestauracoes\\(\\[\\]\\);[\\s\\S]*setEstado\\(null\\);[\\s\\S]*setHistoricos\\(\\{\\}\\);[\\s\\S]*setConfirmando\\(null\\);/.test(blocoCargaHistorico));
 
+  const abrirHistoricoInicio = historicoUiSrc.indexOf("const abrirHistorico = async (sid: string) => {");
+  const abrirHistoricoFim = historicoUiSrc.indexOf("\n  };", abrirHistoricoInicio);
+  const blocoAbrirHistorico = abrirHistoricoInicio >= 0 && abrirHistoricoFim > abrirHistoricoInicio
+    ? historicoUiSrc.slice(abrirHistoricoInicio, abrirHistoricoFim)
+    : "";
+  ok("resposta de detalhes é descartada ao trocar campanha ou papel",
+    historicoUiSrc.includes("contextoAtualRef.current = { campaignId, souMestre };")
+      && blocoAbrirHistorico.includes("const contexto = contextoAtualRef.current;")
+      && blocoAbrirHistorico.includes("if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;")
+      && blocoAbrirHistorico.includes("if (!contextoVigente()) return;")
+      && blocoAbrirHistorico.includes("if (contextoVigente()) setErro("));
+
 
   // Histórico volumoso sintético: 55 sessões encerradas e 55 snapshots.
   // Os registros são inseridos somente no banco temporário desta suíte.
