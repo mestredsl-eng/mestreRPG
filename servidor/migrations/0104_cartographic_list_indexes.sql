@@ -1,5 +1,5 @@
--- Índices compostos para as consultas keyset do diretório de Lugares,
--- conexões do mapa e seleção de imagens aprovadas. Somente estrutura;
+-- Índices compostos para diretório/mapa, catálogo de loja, histórico de pedidos,
+-- inventário e seletores de participantes. Somente estrutura;
 -- nenhum registro da campanha é atualizado ou reescrito.
 CREATE INDEX `world_places_campaign_archive_created_idx`
   ON `world_places` (`campaign_id`, `arquivado`, `created_at`, `id`);
@@ -18,3 +18,18 @@ CREATE INDEX `world_places_campaign_archive_map_created_idx`
 --> statement-breakpoint
 CREATE INDEX `world_places_campaign_archive_pos_created_idx`
   ON `world_places` (`campaign_id`, `arquivado`, `pos_x`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `shop_orders_character_created_idx`
+  ON `shop_orders` (`campaign_id`, `buyer_character_id`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `shop_orders_character_direction_created_idx`
+  ON `shop_orders` (`campaign_id`, `buyer_character_id`, `direction`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `inventory_entries_character_name_id_idx`
+  ON `inventory_entries` (`character_id`, `name`, `id`);
+--> statement-breakpoint
+CREATE INDEX `item_templates_campaign_active_name_id_idx`
+  ON `item_templates` (`campaign_id`, `is_active`, `name`, `id`);
+--> statement-breakpoint
+CREATE INDEX `memberships_campaign_status_joined_id_idx`
+  ON `memberships` (`campaign_id`, `status`, `joined_at`, `id`);
