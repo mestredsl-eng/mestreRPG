@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { fsyncDiretorio } from "./fsync-diretorio.mjs";
 
 /**
  * Substitui um arquivo usando temp sibling + fsync + rename.
@@ -29,15 +30,7 @@ export function substituirArquivoAtomico(destino, conteudo) {
     fs.renameSync(temporario, destino);
 
     // Persiste a entrada do diretório quando o SO oferece fsync de diretório.
-    let dirFd;
-    try {
-      dirFd = fs.openSync(diretorio, "r");
-      fs.fsyncSync(dirFd);
-    } catch (erro) {
-      if (!["EINVAL", "ENOTSUP", "EISDIR", "EPERM", "EACCES"].includes(erro?.code)) throw erro;
-    } finally {
-      if (dirFd !== undefined) fs.closeSync(dirFd);
-    }
+    fsyncDiretorio(diretorio);
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
     fs.rmSync(temporario, { force: true });
