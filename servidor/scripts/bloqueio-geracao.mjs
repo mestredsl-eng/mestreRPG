@@ -40,7 +40,10 @@ function lerProprietario(arquivo) {
  * PID terminou, o operador remove .drizzle-generate.lock e a recuperação do
  * manifesto pendente pode prosseguir sem risco de interromper outro processo.
  */
-export function adquirirBloqueioGeracao(diretorio) {
+export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
+  const verificarProcessoAtivo = typeof opcoes.processoAtivo === "function"
+    ? opcoes.processoAtivo
+    : processoAtivo;
   const arquivoDono = path.join(diretorio, "owner.json");
   fs.mkdirSync(path.dirname(diretorio), { recursive: true });
 
@@ -50,7 +53,7 @@ export function adquirirBloqueioGeracao(diretorio) {
     if (erro?.code !== "EEXIST") throw erro;
 
     const dono = lerProprietario(arquivoDono);
-    if (processoAtivo(dono.pid)) {
+    if (verificarProcessoAtivo(dono.pid)) {
       throw new Error(
         `db:generate já está em execução (PID ${dono.pid}); nenhuma migration foi alterada.`,
       );
