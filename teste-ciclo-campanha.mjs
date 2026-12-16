@@ -135,6 +135,107 @@ try {
   t("jogador cria personagem (201)", ficha.status === 201 || ficha.status === 200, `status=${ficha.status} ${JSON.stringify(ficha.json)?.slice(0, 150)}`);
   const personagens = await req(BASE, "GET", `/campaigns/${campId}/characters`, { cookie: u1.cookie });
   t("jogador lista personagens da campanha", personagens.status === 200, `status=${personagens.status}`);
+
+  sec("S3b — histórico da sessão filtra visibilidade e período no banco");
+  const fichaMestreHistorico = await req(BASE, "POST", `/campaigns/${campId}/characters`, {
+    cookie: cookieMestre, body: { name: "Personagem do Mestre no Histórico", data: {} },
+  });
+  t("personagem de controle do mestre criado", fichaMestreHistorico.status === 201 || fichaMestreHistorico.status === 200,
+    `status=${fichaMestreHistorico.status}`);
+  const sessaoHistorico = await req(BASE, "POST", `/campaigns/${campId}/sessoes`, {
+    cookie: cookieMestre, body: { name: "Sessão — regressão de visibilidade" },
+  });
+  const sessaoIdHistorico = sessaoHistorico.json?.sessao?.id;
+  t("sessão de teste criada", (sessaoHistorico.status === 201 || sessaoHistorico.status === 200) && !!sessaoIdHistorico,
+    `status=${sessaoHistorico.status}`);
+
+  const idsHistorico = comDb(BANCO, (db) => {
+    const jogador = db.prepare(
+      "select id from characters where campaign_id=? and membership_id=? order by created_at desc limit 1",
+    ).get(campId, m1.id)?.id;
+    const mestre = db.prepare(
+      "select id from characters where campaign_id=? and membership_id=(select id from memberships where campaign_id=? and user_id=?) order by created_at desc limit 1",
+    ).get(campId, campId, c.adminId)?.id;
+    const startedAt = db.prepare("select started_at from sessions where id=?").get(sessaoIdHistorico)?.started_at;
+    return { jogador, mestre, startedAt };
+  });
+  t("personagens do jogador e do mestre localizados", !!idsHistorico.jogador && !!idsHistorico.mestre,
+    JSON.stringify({ jogador: !!idsHistorico.jogador, mestre: !!idsHistorico.mestre }));
+
+  const agoraHistorico = Date.now();
+  const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
+  const privadoDestinado = JSON.stringify([m1.id]);
+  const inicioHistorico = Number(idsHistorico.startedAt ?? agoraHistorico);
+  const inserirHistorico = abrirDb(BANCO);
+  const semearEventos = inserirHistorico.transaction(() => {
+    const mensagem = inserirHistorico.prepare(
+      "insert into chat_messages (id,campaign_id,session_id,author_id,kind,content,visibility,recipients,created_at) values (?,?,?,?,?,?,?,?,?)",
+    );
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PUBLICA_TESTE", "publica", null, agoraHistorico);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_SISTEMA_TESTE", "sistema", null, agoraHistorico + 1);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, u1.id, "texto", "MSG_PRIVADA_AUTOR_TESTE", "privada", null, agoraHistorico + 2);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PRIVADA_DESTINATARIO_TESTE", "privada", privadoDestinado, agoraHistorico + 3);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_PRIVADA_ALHEIA_TESTE", "privada", privadoNaoDestinado, agoraHistorico + 4);
+    mensagem.run(randomUUID(), campId, sessaoIdHistorico, c.adminId, "texto", "MSG_SECRETA_TESTE", "secreta", null, agoraHistorico + 5);
+
+    const teste = inserirHistorico.prepare(
+      "insert into tests (id,campaign_id,session_id,character_id,requested_by,modifiers,dice_count,dice_sides,status,visibility,created_at,updated_at) values (?,?,?,?,?,'{}',1,10,'rolado',?,?,?)",
+    );
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "publica", agoraHistorico, agoraHistorico);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "privada", agoraHistorico + 1, agoraHistorico + 1);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "privada", agoraHistorico + 2, agoraHistorico + 2);
+    teste.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "mestre", agoraHistorico + 3, agoraHistorico + 3);
+
+    const rolagem = inserirHistorico.prepare(
+      "insert into rolls (id,campaign_id,session_id,character_id,user_id,dice,results,reason,visibility,created_at) values (?,?,?,?,?,'[]','{}',?,?,?)",
+    );
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "ROLAGEM_PUBLICA_TESTE", "publica", agoraHistorico);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "ROLAGEM_PRIVADA_DONO_TESTE", "privada", agoraHistorico + 1);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.mestre, c.adminId, "ROLAGEM_PRIVADA_ALHEIA_TESTE", "privada", agoraHistorico + 2);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, null, u1.id, "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE", "privada", agoraHistorico + 3);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, null, c.adminId, "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "privada", agoraHistorico + 4);
+    rolagem.run(randomUUID(), campId, sessaoIdHistorico, idsHistorico.jogador, u1.id, "ROLAGEM_SECRETA_TESTE", "secreta", agoraHistorico + 5);
+
+    const auditoria = inserirHistorico.prepare(
+      "insert into audit_logs (id,actor_id,campaign_id,action,detail,created_at) values (?,?,?,?,?,?)",
+    );
+    auditoria.run(randomUUID(), c.adminId, campId, "historico.evento_publico_teste", "{}", agoraHistorico);
+    auditoria.run(randomUUID(), c.adminId, campId, "npc.atividade", "{}", agoraHistorico + 1);
+    auditoria.run(randomUUID(), c.adminId, campId, "necessidade.satisfazer", JSON.stringify({ origemPrivadaNpc: true }), agoraHistorico + 2);
+    auditoria.run(randomUUID(), c.adminId, campId, "mapa.marcador.criado", "{}", agoraHistorico + 3);
+    auditoria.run(randomUUID(), c.adminId, campId, "historico.fora_da_sessao_teste", "{}", inicioHistorico - 60_000);
+  });
+  semearEventos();
+  inserirHistorico.close();
+
+  const historicoJogador = await req(BASE, "GET", `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico`, { cookie: u1.cookie });
+  const historicoJogadorTexto = JSON.stringify(historicoJogador.json ?? {});
+  t("histórico do jogador carrega com sucesso", historicoJogador.status === 200, `status=${historicoJogador.status}`);
+  for (const visivel of [
+    "MSG_PUBLICA_TESTE", "MSG_SISTEMA_TESTE", "MSG_PRIVADA_AUTOR_TESTE", "MSG_PRIVADA_DESTINATARIO_TESTE",
+    "ROLAGEM_PUBLICA_TESTE", "ROLAGEM_PRIVADA_DONO_TESTE", "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE",
+    "historico.evento_publico_teste",
+  ]) {
+    t(`jogador recebe registro autorizado: ${visivel}`, historicoJogadorTexto.includes(visivel));
+  }
+  for (const oculto of [
+    "MSG_PRIVADA_ALHEIA_TESTE", "MSG_SECRETA_TESTE",
+    "ROLAGEM_PRIVADA_ALHEIA_TESTE", "ROLAGEM_PRIVADA_LIVRE_ALHEIA_TESTE", "ROLAGEM_SECRETA_TESTE",
+    "npc.atividade", "origemPrivadaNpc", "mapa.marcador.criado", "historico.fora_da_sessao_teste",
+  ]) {
+    t(`jogador não recebe registro restrito: ${oculto}`, !historicoJogadorTexto.includes(oculto));
+  }
+  const historicoMestre = await req(BASE, "GET", `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico`, { cookie: cookieMestre });
+  const historicoMestreTexto = JSON.stringify(historicoMestre.json ?? {});
+  t("mestre conserva leitura integral das mensagens privadas e secretas",
+    historicoMestre.status === 200 && historicoMestreTexto.includes("MSG_PRIVADA_ALHEIA_TESTE")
+      && historicoMestreTexto.includes("MSG_SECRETA_TESTE"));
+  t("mestre recebe também os eventos privados de NPC e marcadores",
+    historicoMestreTexto.includes("npc.atividade") && historicoMestreTexto.includes("origemPrivadaNpc")
+      && historicoMestreTexto.includes("mapa.marcador.criado"));
+  t("registros anteriores ao início da sessão ficam fora do histórico",
+    !historicoMestreTexto.includes("historico.fora_da_sessao_teste"));
+
   const listaJogador = await req(BASE, "GET", "/campaigns", { cookie: u1.cookie });
   const campsVisiveis = JSON.stringify(listaJogador.json);
   t("jogador vê a campanha autorizada", campsVisiveis.includes(campId));
