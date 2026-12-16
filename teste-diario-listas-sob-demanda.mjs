@@ -23,6 +23,7 @@ const checks = [
   ["regra de compartilhamento do jogador é consultada só ao abrir formulário", /if \(papel === "jogador"\) await carregarRegrasNotas\(\)/.test(src)],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
   ["resposta de regras de campanha anterior é descartada", /if \(g !== recursosGeracaoRef\.current\) return;/.test(src)],
+  ["falha ao ler configuração não bloqueia abrir o formulário", /catch \{\s*\/\/ Mantém o comportamento anterior:[\s\S]*jogadorCompartilhaRef\.current = true;/.test(src)],
   ["arquivos só são carregados ao acionar Anexar", /if \(proximo\) void carregarArquivos\(\)/.test(src)],
   ["seletor de anexo fica bloqueado durante o carregamento", /<select autoFocus value="" disabled=\{carregandoArquivos\}/.test(src)],
   ["carregamentos auxiliares são protegidos contra chamadas concorrentes", /personagensCarregandoRef\.current/.test(src) && /membrosCarregandoRef\.current/.test(src) && /arquivosCarregandoRef\.current/.test(src)],
