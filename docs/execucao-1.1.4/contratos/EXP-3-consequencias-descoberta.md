@@ -31,7 +31,7 @@ Não criar prontuário, HP, condição, inventário ou medicina paralelos; não 
 
 ## Aceite
 - Histórico permanece íntegro e isolado por campanha.
-- Efeitos usam health_records/ficha/vida existentes e são auditáveis.
+- Efeitos usam `bookings.dados.saude`/C-V1 e os fluxos existentes de ficha/vida; são auditáveis.
 - Vítima pode resistir, fugir ou ser resgatada.
 - Descoberta ocorre por evidência; notícia e memória respeitam o conhecimento de cada personagem.
 - Testes de privacidade, efeitos oficiais, replay, restore e integração POL.
