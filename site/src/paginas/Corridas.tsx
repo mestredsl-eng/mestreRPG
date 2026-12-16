@@ -61,6 +61,9 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [lugares, setLugares] = useState<LugarCampanha[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [corridas, setCorridas] = useState<CorridaResumo[]>([]);
+  const [corridasOffset, setCorridasOffset] = useState(0);
+  const [corridasTemMais, setCorridasTemMais] = useState(false);
+  const [carregandoMaisCorridas, setCarregandoMaisCorridas] = useState(false);
   const [abertas, setAbertas] = useState<CorridaResumo[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
@@ -94,11 +97,13 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       const [l, p, r] = await Promise.all([
         api.corridasLugares(campaignId),
         api.listarPersonagens(campaignId, false, { limite: 200 }),
-        api.corridasMinhas(campaignId),
+        api.corridasMinhas(campaignId, { limite: 50, offset: 0 }),
       ]);
       setLugares(l.lugares);
       setPersonagens(p.personagens.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
+      setCorridasOffset(r.corridas.length);
+      setCorridasTemMais(r.paginacao?.temMais === true);
       if (souMestre) {
         const { empresas: lista } = await api.empresasListar(campaignId);
         setEmpresas(lista);
@@ -117,6 +122,27 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar o Uber.");
     } finally { setCarregando(false); }
   }, [campaignId, souMestre]);
+
+  const carregarMaisCorridas = useCallback(async () => {
+    if (!corridasTemMais || carregandoMaisCorridas) return;
+    setCarregandoMaisCorridas(true);
+    try {
+      const pagina = await api.corridasMinhas(campaignId, {
+        limite: 50,
+        offset: corridasOffset,
+      });
+      setCorridas((atuais) => {
+        const ids = new Set(atuais.map((corrida) => corrida.id));
+        return [...atuais, ...pagina.corridas.filter((corrida) => !ids.has(corrida.id))];
+      });
+      setCorridasOffset(corridasOffset + pagina.corridas.length);
+      setCorridasTemMais(pagina.paginacao?.temMais === true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais corridas.");
+    } finally {
+      setCarregandoMaisCorridas(false);
+    }
+  }, [campaignId, corridasOffset, corridasTemMais, carregandoMaisCorridas]);
 
   const carregarOfertas = useCallback(async () => {
     try {
@@ -323,6 +349,11 @@ export default function Corridas({ campaignId, souMestre }: Props) {
                 {souMestre && r.status === "em_andamento" && <button type="button" onClick={() => void concluir(r.id)} disabled={ocupado}>Concluir e cobrar corrida</button>}
               </article>
             ))}
+            {corridasTemMais && (
+              <button type="button" className="secundario" onClick={() => void carregarMaisCorridas()} disabled={carregandoMaisCorridas}>
+                {carregandoMaisCorridas ? "Carregando…" : "Carregar mais 50 corridas"}
+              </button>
+            )}
           </section>
         </>
       )}
