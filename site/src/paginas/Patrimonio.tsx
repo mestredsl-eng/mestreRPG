@@ -40,13 +40,6 @@ const PERMISSOES_PADRAO: PermissoesPatrimonio = {
   adicionaItens: true, removeItens: false, editaEquipamentos: true,
   editaVeiculos: true, criaContas: true, compraVenda: true, pix: true,
 };
-interface ConfigPermissoes {
-  patrimonio?: Partial<{
-    jogadorAdicionaItens: boolean; jogadorRemoveItens: boolean;
-    jogadorEditaEquipamentos: boolean; jogadorEditaVeiculos: boolean; jogadorCriaContas: boolean;
-  }>;
-  financeiro?: { jogadorCompraVenda?: boolean; jogadorPix?: boolean };
-}
 
 export default function Patrimonio({ characterId, campaignId, souMestre, somenteLeitura = false, pausado = false }: Props) {
   const [aba, setAba] = useState<Aba>("inventario");
@@ -60,8 +53,8 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   const carregarPermissoes = useCallback(async () => {
     setPermissoes(null);
     try {
-      const r = await api.obterRegras(campaignId);
-      const cfg = (r.config ?? {}) as unknown as ConfigPermissoes;
+      const r = await api.obterConfigRegras(campaignId);
+      const cfg = r.config;
       const pat = cfg.patrimonio ?? {};
       const fin = cfg.financeiro ?? {};
       setPermissoes({
@@ -165,15 +158,19 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
+  const [offsetInventario, setOffsetInventario] = useState(0);
+  const [temMaisInventario, setTemMaisInventario] = useState(false);
+  const [carregandoMaisInventario, setCarregandoMaisInventario] = useState(false);
   const [pesoTotal, setPesoTotal] = useState<number | null>(null);
   const [pesoMax, setPesoMax] = useState<number | null>(null);
   const [pesoExcedido, setPesoExcedido] = useState(false);
   const [catalogo, setCatalogo] = useState<{ id: string; name: string; category: string | null; data: Record<string, unknown> }[]>([]);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
+  const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
-  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [novo, setNovo] = useState<ItemInventarioInput>({ name: "", quantity: 1 });
   const [editando, setEditando] = useState<string | null>(null);
   const [slots, setSlots] = useState<string[]>([]);
@@ -199,17 +196,56 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
 
   const carregar = useCallback(async () => {
     try {
-      const [inv, cat, pers, reqs] = await Promise.all([
-        api.listarInventario(characterId),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
-        api.listarPersonagens(campaignId).catch(() => ({ personagens: [] })),
+      const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
+        api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
+        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
+        api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
-      setItens(inv.itens); setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
-      setCatalogo(cat.itens); setAcervo(cat.acervo ?? []); setPersonagens(pers.personagens);
+      setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
+      setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
+      setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
       setRequisitos(reqs.requisitos);
     } catch (e) { aoErro(e); }
   }, [characterId, campaignId, aoErro]);
+
+  const carregarMaisInventario = useCallback(async () => {
+    if (!temMaisInventario || carregandoMaisInventario) return;
+    setCarregandoMaisInventario(true);
+    try {
+      const pagina = await api.listarInventarioPagina(characterId, {
+        limite: 50,
+        offset: offsetInventario,
+      });
+      setItens((atuais) => {
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...pagina.itens.filter((item) => !ids.has(item.id))];
+      });
+      setOffsetInventario(offsetInventario + pagina.itens.length);
+      setTemMaisInventario(pagina.paginacao.temMais);
+      setPesoTotal(pagina.pesoTotal); setPesoMax(pagina.pesoMaximo); setPesoExcedido(pagina.pesoExcedido);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoMaisInventario(false);
+    }
+  }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
+
+  const abrirCompra = useCallback(async () => {
+    if (carregandoCatalogo) return;
+    setCarregandoCatalogo(true);
+    try {
+      // O catálogo continua sob demanda, mas é atualizado a cada abertura:
+      // mudanças do Mestre não podem deixar preços/overrides antigos no modal.
+      const r = await api.listarCatalogo(campaignId);
+      setCatalogo(r.itens);
+      setComprando(true);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoCatalogo(false);
+    }
+  }, [campaignId, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
     try { setFin(await api.obterFinanceiro(characterId)); }
@@ -249,7 +285,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       .map((p) => `${p.nome} nível ${p.minLevel} — personagem: ${p.nivelAtual}${p.atendido ? "" : " ✗"}`)
       .join(" + ");
   };
-  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...catalogo.map((c) => c.category).filter(Boolean) as string[]])].sort();
+  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...categoriasCatalogo])].sort();
   const visiveis = itens.filter((i) =>
     (!filtroCat || i.category === filtroCat) &&
     (!busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.description ?? "").toLowerCase().includes(busca.toLowerCase()))
@@ -333,7 +369,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         <input placeholder="Peso (kg)" type="number" min="0" step="any" value={novo.weight ?? ""} onChange={(e) => setNovo({ ...novo, weight: e.target.value === "" ? undefined : Number(e.target.value) })} style={{ width: 110 }} />
         <input placeholder="Local" value={novo.location ?? ""} onChange={(e) => setNovo({ ...novo, location: e.target.value })} />
         <button type="submit" disabled={!podeAdicionar || !!(novo.regra && dispDe(novo.regra) && !dispDe(novo.regra)!.ok)}>Adicionar</button>
-        {podeOperar && <button type="button" className="secundario" onClick={() => setComprando(true)}>Comprar…</button>}
+        {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
       )}
       {novo.regra && (() => {
@@ -387,7 +423,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
                 {podeOperar && compraSemPagamento(item) && (
                   <button className="secundario" onClick={() => setEstornandoItem(item)}>Estornar compra</button>
                 )}
-                {podeTransferir && <TransferirButton item={item} personagens={personagens} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
+                {podeTransferir && <TransferirButton item={item} campaignId={campaignId} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
                   await api.transferirItem(characterId, item.id, dest, q);
                   await carregar();
                 }} aoErro={aoErro} />}
@@ -441,7 +477,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
               {podeOperar && compraSemPagamento(item) && (
                 <button className="secundario" onClick={() => setEstornandoItem(item)}>Estornar compra</button>
               )}
-              {podeTransferir && <TransferirButton item={item} personagens={personagens} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
+              {podeTransferir && <TransferirButton item={item} campaignId={campaignId} proprioId={characterId} souMestre={souMestre} podeReceberDeOutros={podeReceberDeOutros} onTransfer={async (dest, q) => {
                 await api.transferirItem(characterId, item.id, dest, q);
                 await carregar();
               }} aoErro={aoErro} />}
@@ -452,6 +488,14 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         ))}
         {visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
       </div>
+      {temMaisInventario && (
+        <div className="linha" style={{ marginTop: 12 }}>
+          <span className="meta">Exibindo {itens.length} itens carregados.</span>
+          <button type="button" className="secundario" disabled={carregandoMaisInventario} onClick={() => void carregarMaisInventario()}>
+            {carregandoMaisInventario ? "Carregando…" : "Carregar mais 50 itens"}
+          </button>
+        </div>
+      )}
       {confirmandoItem && (
         <ModalConfirmar
           titulo="Remover item"
@@ -507,34 +551,97 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   );
 }
 
-function TransferirButton({ item, personagens, proprioId, souMestre, podeReceberDeOutros, onTransfer, aoErro }: {
-  item: ItemInventario; personagens: PersonagemResumo[]; proprioId: string; souMestre: boolean;
+function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberDeOutros, onTransfer, aoErro }: {
+  item: ItemInventario; campaignId: string; proprioId: string; souMestre: boolean;
   podeReceberDeOutros: boolean;
   onTransfer: (destinoId: string, quantidade?: number) => Promise<void>;
   aoErro: (e: unknown) => void;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [busca, setBusca] = useState("");
+  const [consultado, setConsultado] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+  // Invalida respostas em trânsito quando o usuário altera a busca.
+  const geracaoBusca = useRef(0);
   const [destino, setDestino] = useState("");
   const [qtd, setQtd] = useState<number | undefined>(undefined);
-  // Backend: tirar o item exige jogadorRemoveItens; colocar no patrimônio
-  // de OUTRO jogador exige também jogadorAdicionaItens. Personagens do
-  // próprio usuário (ehEu) dispensam a segunda permissão.
+
   const outros = personagens.filter((p) => p.id !== proprioId && (podeReceberDeOutros || p.ehEu));
   if (!souMestre && (item.data?.transferable === false)) return null;
-  if (outros.length === 0) return null;
+
+  const carregarPersonagens = async (reiniciar: boolean) => {
+    if (carregando) return;
+    const geracao = reiniciar ? ++geracaoBusca.current : geracaoBusca.current;
+    setCarregando(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        ...(busca.trim() ? { q: busca.trim() } : {}),
+        ...(!reiniciar && cursor ? { cursor } : {}),
+        limite: 50,
+      });
+      // Uma busca mais nova pode ter começado enquanto esta página estava
+      // em trânsito. Nunca deixe a resposta antiga repor opções/cursor.
+      if (geracao !== geracaoBusca.current) return;
+      setPersonagens((atuais) => {
+        const base = reiniciar ? [] : atuais;
+        const ids = new Set(base.map((p) => p.id));
+        return [...base, ...pagina.personagens.filter((p) => !ids.has(p.id))];
+      });
+      setCursor(pagina.nextCursor);
+      setConsultado(true);
+      if (reiniciar) setDestino("");
+    } catch (e) {
+      if (geracao === geracaoBusca.current) aoErro(e);
+    } finally {
+      if (geracao === geracaoBusca.current) setCarregando(false);
+    }
+  };
+
+  const abrir = () => {
+    setAberto(true);
+    if (!consultado && !carregando) void carregarPersonagens(true);
+  };
+
   return (
     <>
-      <button className="secundario" onClick={() => setAberto(true)}>Transferir</button>
+      <button type="button" className="secundario" onClick={abrir}>Transferir</button>
       {aberto && (
         <div className="modal-fundo" onClick={() => setAberto(false)}>
           <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
             <h4>Transferir "{item.name}"</h4>
+            <div className="linha">
+              <input
+                type="search"
+                placeholder="Buscar personagem…"
+                aria-label="Buscar personagem para transferência"
+                value={busca}
+                onChange={(e) => {
+                  geracaoBusca.current += 1;
+                  setCarregando(false);
+                  setBusca(e.target.value);
+                  setPersonagens([]);
+                  setCursor(null);
+                  setConsultado(false);
+                  setDestino("");
+                }}
+              />
+              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(true)}>Buscar</button>
+            </div>
+            {carregando && <p className="meta">Carregando personagens…</p>}
+            {!carregando && consultado && outros.length === 0 && <p className="meta">Nenhum personagem disponível para transferência.</p>}
             <label>Para
               <select value={destino} onChange={(e) => setDestino(e.target.value)}>
                 <option value="">Escolher personagem…</option>
                 {outros.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
               </select>
             </label>
+            {cursor && (
+              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(false)}>
+                {carregando ? "Carregando…" : "Carregar mais personagens"}
+              </button>
+            )}
             <label>Quantidade (vazio = tudo)
               <input type="number" min="0.01" step="any" max={item.quantity} value={qtd ?? ""} onChange={(e) => setQtd(e.target.value === "" ? undefined : Number(e.target.value))} />
             </label>
@@ -969,12 +1076,12 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   const carregar = useCallback(async () => {
     try {
-      const [v, cat, reqs] = await Promise.all([
+      const [v, acervoResp, reqs] = await Promise.all([
         api.listarVeiculos(characterId),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
+        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
-      setLista(v.veiculos); setAcervo((cat.acervo ?? []).filter((e) => e.regra.kind === "veiculo"));
+      setLista(v.veiculos); setAcervo(acervoResp.acervo.filter((e) => e.regra.kind === "veiculo"));
       setRequisitos(reqs.requisitos);
     } catch (e) { aoErro(e); }
   }, [characterId, campaignId, aoErro]);
@@ -1133,27 +1240,14 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [fin, setFin] = useState<Financeiro | null>(null);
-  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
   const [estornando, setEstornando] = useState<TransacaoFinanceira | null>(null);
   const [ocupadoEstorno, setOcupadoEstorno] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
-      const f = await api.obterFinanceiro(characterId);
-      setFin(f);
-      const { personagens } = await api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] }));
-      // contas de outros personagens para PIX fictício
-      const outros = personagens.filter((p) => p.id !== characterId);
-      const todas: { conta: ContaFinanceira; personagem: string }[] = [];
-      for (const p of outros.slice(0, 10)) {
-        try {
-          const pf = await api.obterFinanceiro(p.id);
-          for (const c of pf.contas) todas.push({ conta: c, personagem: p.name });
-        } catch { /* sem acesso */ }
-      }
-      setContasOutros(todas);
+      setFin(await api.obterFinanceiro(characterId));
     } catch (e) { aoErro(e); }
-  }, [characterId, campaignId, aoErro]);
+  }, [characterId, aoErro]);
   useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
 
   if (!fin) return <p className="meta">Carregando…</p>;
@@ -1167,7 +1261,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const podeDefinirValor = souMestre || permissoes?.compraVenda === true;
   const mostrarTransferir = souMestre ||
     (podeMesmaConta && fin.contas.length > 0) ||
-    (podePix && contasOutros.length > 0);
+    podePix;
   // O backend escala os inteiros financeiros por 10 ** casasDecimais (não sempre por 100).
   const fmt = (unidades: number | null | undefined) =>
     unidades === null || unidades === undefined ? "—" : (unidades / 10 ** cfg.casasDecimais).toFixed(cfg.casasDecimais);
@@ -1225,7 +1319,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
       {!somenteLeitura && <>
       {podeCriarConta && <NovaConta characterId={characterId} cfg={cfg} podeDefinirValor={podeDefinirValor} aoErro={aoErro} aoOk={carregar} />}
       {podeMovimentar && <Movimentar characterId={characterId} contas={fin.contas} souMestre={souMestre} aoErro={aoErro} aoOk={carregar} />}
-      {mostrarTransferir && <Transferir characterId={characterId} contas={fin.contas} contasOutros={contasOutros} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
+      {mostrarTransferir && <Transferir characterId={characterId} campaignId={campaignId} contas={fin.contas} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
       </>}
 
       <h4>Histórico financeiro</h4>
@@ -1365,20 +1459,52 @@ function Movimentar({ characterId, contas, souMestre, aoErro, aoOk }: {
   );
 }
 
-function Transferir({ characterId, contas, contasOutros, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
-  characterId: string; contas: ContaFinanceira[]; contasOutros: { conta: ContaFinanceira; personagem: string }[];
+function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
+  characterId: string; campaignId: string; contas: ContaFinanceira[];
   souMestre: boolean; podePix: boolean; podeMesmaConta: boolean;
   aoErro: (e: unknown) => void; aoOk: () => Promise<void>;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
+  const [destinosCarregados, setDestinosCarregados] = useState(false);
+  const [carregandoDestinos, setCarregandoDestinos] = useState(false);
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [valor, setValor] = useState(0);
   const [descricao, setDescricao] = useState("");
   const destinoEhOutro = contasOutros.some((o) => o.conta.id === destino);
+
+  const alternar = async () => {
+    const abrir = !aberto;
+    setAberto(abrir);
+    if (!abrir || !podePix || destinosCarregados || carregandoDestinos) return;
+    setCarregandoDestinos(true);
+    try {
+      // Só consulta destinos quando o usuário realmente abre a transferência.
+      // A primeira página preserva o limite histórico de até 10 personagens,
+      // sem carregar a campanha inteira; os financeiros são buscados em paralelo.
+      const { personagens } = await api.listarPersonagens(campaignId, false, { limite: 11 });
+      const outros = personagens.filter((p) => p.id !== characterId).slice(0, 10);
+      const resultados = await Promise.all(outros.map(async (p) => {
+        try {
+          const financeiro = await api.obterFinanceiro(p.id);
+          return financeiro.contas.map((conta) => ({ conta, personagem: p.name }));
+        } catch {
+          return [];
+        }
+      }));
+      setContasOutros(resultados.flat());
+      setDestinosCarregados(true);
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregandoDestinos(false);
+    }
+  };
+
   return (
     <div className="linha">
-      <button className="secundario" onClick={() => setAberto(!aberto)}>Transferir (PIX fictício)</button>
+      <button type="button" className="secundario" aria-expanded={aberto} onClick={() => void alternar()}>Transferir (PIX fictício)</button>
       {aberto && (
         <form className="formulario linha" onSubmit={async (e: FormEvent) => {
           e.preventDefault();
@@ -1401,6 +1527,8 @@ function Transferir({ characterId, contas, contasOutros, souMestre, podePix, pod
             )}
             {podePix && (
             <optgroup label="Outros personagens">
+              {carregandoDestinos && <option value="" disabled>Carregando contas…</option>}
+              {!carregandoDestinos && destinosCarregados && contasOutros.length === 0 && <option value="" disabled>Nenhuma conta disponível</option>}
               {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
             </optgroup>
             )}

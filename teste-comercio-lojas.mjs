@@ -3,7 +3,7 @@
 // estabelecimento, idempotência requestId/fingerprint, gestão por gestor.
 // Banco isolado + fixtures sintéticas (teste-base).
 import { io as ioCliente } from "socket.io-client";
-import { existsSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir, sessao,
@@ -13,6 +13,48 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
+
+sec("concorrência das buscas sob demanda");
+const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const blocoBuscaCatalogo = (() => {
+  const i = internetUiSrc.indexOf('value={catalogoBusca}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+const blocoBuscaMembros = (() => {
+  const i = internetUiSrc.indexOf('value={buscaMembros}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("digitar nova busca no catálogo invalida a geração anterior antes do debounce",
+  blocoBuscaCatalogo.includes("catalogoGeracao.current += 1")
+    && blocoBuscaCatalogo.includes("setCatalog([])")
+    && blocoBuscaCatalogo.includes("setCatalogoPaginacao({ limite: 30, offset: 0, temMais: false })"),
+  blocoBuscaCatalogo);
+t("digitar novo participante invalida a geração anterior e limpa opção obsoleta",
+  blocoBuscaMembros.includes("membrosGeracao.current += 1")
+    && blocoBuscaMembros.includes("setMembers([])")
+    && blocoBuscaMembros.includes('setMembershipId("")'),
+  blocoBuscaMembros);
+
+const blocoBuscaOfertas = (() => {
+  const i = internetUiSrc.indexOf("const carregarOfertas = useCallback");
+  const f = internetUiSrc.indexOf("\n  }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);", i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("vitrine descarta resposta atrasada após trocar categoria",
+  blocoBuscaOfertas.includes("const geracao = ++ofertasGeracao.current")
+    && blocoBuscaOfertas.indexOf("if (geracao !== ofertasGeracao.current) return;")
+      < blocoBuscaOfertas.indexOf("setOfertas((atuais)"),
+  blocoBuscaOfertas);
+t("resposta obsoleta não altera erro nem estado de carregamento",
+  /catch \(e\) \{\s*if \(geracao === ofertasGeracao\.current\)/.test(blocoBuscaOfertas)
+    && /finally \{\s*if \(geracao === ofertasGeracao\.current\) setCarregandoOfertas\(false\);/.test(blocoBuscaOfertas),
+  blocoBuscaOfertas);
+t("paginação da vitrine elimina ofertas repetidas por ID",
+  blocoBuscaOfertas.includes("new Set(atuais.map((oferta) => oferta.id))")
+    && blocoBuscaOfertas.includes("r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))"),
+  blocoBuscaOfertas);
 
 const DIR = dirTeste("comercio-lojas");
 const BANCO = `${DIR}/teste.db`;
@@ -38,6 +80,62 @@ try {
   const campId = cenario.campId;
   const j1 = cenario.jogadores.jogador1;
   const j2 = cenario.jogadores.jogador2;
+
+  sec("participantes sob demanda");
+  const membrosLegado = await req(BASE, "GET", `/campaigns/${campId}/members`, { cookie: mestre });
+  t("GET legado de participantes preserva resposta completa",
+    membrosLegado.status === 200 && Array.isArray(membrosLegado.json?.membros)
+      && membrosLegado.json?.paginacao === undefined
+      && membrosLegado.json?.membros.some((m) => m.membershipId === j1.membershipId),
+    JSON.stringify(membrosLegado.json).slice(0, 350));
+  const membrosPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=0`, { cookie: mestre });
+  const membrosPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=1`, { cookie: mestre });
+  t("busca paginada de participantes limita página e exclui mestre",
+    membrosPagina1.status === 200 && membrosPagina1.json?.membros?.length === 1
+      && membrosPagina1.json?.paginacao?.limite === 1
+      && membrosPagina1.json?.paginacao?.temMais === true
+      && membrosPagina1.json?.membros.every((m) => m.role !== "mestre" && m.status === "ativo"),
+    JSON.stringify(membrosPagina1.json?.paginacao));
+  t("segunda página de participantes não repete o membro da primeira",
+    membrosPagina2.status === 200 && membrosPagina2.json?.membros?.length === 1
+      && membrosPagina2.json?.paginacao?.temMais === false
+      && membrosPagina2.json.membros[0].membershipId !== membrosPagina1.json.membros[0].membershipId,
+    JSON.stringify(membrosPagina2.json?.paginacao));
+  const buscaMembro = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&busca=jogador_um&limite=10`, { cookie: mestre });
+  t("busca de participante filtra username no servidor",
+    buscaMembro.status === 200 && buscaMembro.json?.membros?.length === 1
+      && buscaMembro.json.membros[0].membershipId === j1.membershipId,
+    JSON.stringify(buscaMembro.json?.membros?.map((m) => m.username)));
+  const membrosIds = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent(j1.membershipId)}`, { cookie: mestre });
+  t("consulta por IDs retorna apenas os gestores vinculados solicitados",
+    membrosIds.status === 200 && membrosIds.json?.membros?.length === 1
+      && membrosIds.json.membros[0].membershipId === j1.membershipId
+      && membrosIds.json?.paginacao === undefined,
+    JSON.stringify(membrosIds.json?.membros?.map((m) => m.membershipId)));
+  const dbMembros = abrirDb(BANCO);
+  const membershipMestre = dbMembros.prepare(
+    "select id from memberships where campaign_id=? and role='mestre' limit 1",
+  ).get(campId)?.id;
+  dbMembros.close();
+  const membrosIdsElegiveis = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent([j1.membershipId, membershipMestre].join(","))}&somenteElegiveis=1`,
+    { cookie: mestre });
+  t("filtro de elegibilidade continua ativo quando combinado com IDs",
+    membrosIdsElegiveis.status === 200
+      && membrosIdsElegiveis.json?.membros?.length === 1
+      && membrosIdsElegiveis.json.membros[0].membershipId === j1.membershipId
+      && membrosIdsElegiveis.json.membros[0].role !== "mestre"
+      && membrosIdsElegiveis.json.membros[0].status === "ativo",
+    JSON.stringify(membrosIdsElegiveis.json?.membros?.map((m) => ({ id: m.membershipId, role: m.role, status: m.status }))));
+
+  const membrosLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/members?limite=51`, { cookie: mestre });
+  t("busca de participantes rejeita página acima de 50", membrosLimiteInvalido.status === 400,
+    JSON.stringify(membrosLimiteInvalido.json));
 
   // ---- Fixture do gate: estrutura da ficha com campo pericia + rule_definitions ----
   {
@@ -102,6 +200,70 @@ try {
   });
   const shopId = loja.json?.id;
   t("mestre cria loja", loja.status === 201 && !!shopId, JSON.stringify(loja.json));
+
+  // Catálogo de itens da loja: o seletor opcional deve consultar páginas pequenas,
+  // pesquisar no servidor e preservar o endpoint legado para outros consumidores.
+  const templatesCatalogo = [];
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into item_templates (id,campaign_id,name,category,description,data,is_active,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      const id = crypto.randomUUID();
+      inserir.run(id, campId, `zz-cat-volume-${String(i).padStart(3, "0")}`, "Busca volume", "Item de teste", "{}", 1, agora, agora);
+      templatesCatalogo.push(id);
+    }
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-inativo", "Busca volume", "Inativo", "{}", 0, agora, agora);
+    db.close();
+  }
+  const catalogoPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=0`, { cookie: mestre });
+  const catalogoPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=20`, { cookie: mestre });
+  const catalogoPagina4 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=60`, { cookie: mestre });
+  const idsCatalogo1 = new Set(catalogoPagina1.json?.itens?.map((item) => item.id) ?? []);
+  const idsCatalogo2 = new Set(catalogoPagina2.json?.itens?.map((item) => item.id) ?? []);
+  t("busca do catálogo limita a primeira página e retorna somente campos do seletor",
+    catalogoPagina1.status === 200 && catalogoPagina1.json?.itens?.length === 20
+      && catalogoPagina1.json?.paginacao?.temMais === true
+      && catalogoPagina1.json?.itens?.every((item) => !("data" in item) && !("isActive" in item))
+      && catalogoPagina1.json?.itens?.every((item) => item.name.includes("zz-cat-volume")),
+    JSON.stringify(catalogoPagina1.json?.paginacao));
+  t("busca do catálogo pagina sem repetir itens e encontra nomes fora da primeira página",
+    catalogoPagina2.status === 200 && catalogoPagina2.json?.itens?.length === 20
+      && catalogoPagina2.json?.paginacao?.temMais === true
+      && [...idsCatalogo1].every((id) => !idsCatalogo2.has(id))
+      && catalogoPagina2.json?.itens?.some((item) => item.name.endsWith("020")),
+    JSON.stringify(catalogoPagina2.json?.paginacao));
+  t("última página do catálogo retorna os cinco itens restantes",
+    catalogoPagina4.status === 200 && catalogoPagina4.json?.itens?.length === 5
+      && catalogoPagina4.json?.paginacao?.temMais === false,
+    JSON.stringify(catalogoPagina4.json?.paginacao));
+  const buscaCategoriaCatalogo = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=Busca%20volume&limite=10`, { cookie: mestre });
+  t("busca do catálogo também encontra por categoria",
+    buscaCategoriaCatalogo.status === 200 && buscaCategoriaCatalogo.json?.itens?.length === 10
+      && buscaCategoriaCatalogo.json?.paginacao?.temMais === true,
+    JSON.stringify(buscaCategoriaCatalogo.json?.paginacao));
+  const limiteCatalogoInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?limite=51`, { cookie: mestre });
+  t("busca do catálogo rejeita limite acima de 50", limiteCatalogoInvalido.status === 400,
+    JSON.stringify(limiteCatalogoInvalido.json));
+  const catalogoLegado = await req(BASE, "GET", `/campaigns/${campId}/inventario`, { cookie: mestre });
+  t("GET legado do catálogo mantém contrato completo e isolado",
+    catalogoLegado.status === 200 && templatesCatalogo.every((id) =>
+      catalogoLegado.json?.itens?.some((item) => item.id === id))
+      && Array.isArray(catalogoLegado.json?.acervo),
+    `itens=${catalogoLegado.json?.itens?.length} acervo=${Array.isArray(catalogoLegado.json?.acervo)}`);
+
+  const acervoSeparado = await req(BASE, "GET", `/campaigns/${campId}/inventario/acervo`, { cookie: mestre });
+  t("GET separado do Acervo retorna apenas a coleção de regras de aquisição",
+    acervoSeparado.status === 200 && Array.isArray(acervoSeparado.json?.acervo)
+      && acervoSeparado.json?.itens === undefined,
+    JSON.stringify({ status: acervoSeparado.status, itens: acervoSeparado.json?.itens }));
 
   // Volume controlado: força múltiplas páginas sem depender de dados preexistentes.
   const lojasVolume = [];
@@ -185,6 +347,29 @@ try {
   });
   const offerId = oferta.json?.id;
   t("gestor cria oferta", oferta.status === 201 && !!offerId, JSON.stringify(oferta.json));
+
+  // Compatibilidade com dados legados: o helper de domínio só interpreta
+  // validade_mundo_ms numérico. Uma string não pode ser CAST para número
+  // pelo filtro SQL e ocultada da vitrine de jogadores.
+  const validadeTexto = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade textual legada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: "0" } },
+  });
+  const validadeNumero = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade numérica expirada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: -1 } },
+  });
+  const vitrineValidadeLegada = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOkJ2}&limite=50`, { cookie: j2.cookie });
+  const ofertasVitrineLegada = vitrineValidadeLegada.json?.ofertas ?? [];
+  t("validade textual legada mantém semântica do helper e permanece visível",
+    validadeTexto.status === 201
+      && ofertasVitrineLegada.some((o) => o.id === validadeTexto.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+  t("validade numérica expirada continua oculta na vitrine pública",
+    validadeNumero.status === 201
+      && !ofertasVitrineLegada.some((o) => o.id === validadeNumero.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+
   const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&categoria=Armas&limite=1&offset=0`, { cookie: j1.cookie });
   const ofertaComCategoria = ofertasComCategoria.json?.ofertas?.find((o) => o.id === offerId);
   t("categoria do produto é persistida e filtrada no servidor",
@@ -407,7 +592,53 @@ try {
 
   // histórico do personagem
   const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
-  t("histórico lista pedidos", pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2, JSON.stringify(pedidos.json?.pedidos?.length));
+  t("histórico lista pedidos sem carregar itens pesados do recibo",
+    pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2
+      && pedidos.json.pedidos.every((pedido) => !("items" in pedido) && !("moneyTransactionIds" in pedido)),
+    JSON.stringify(pedidos.json?.pedidos?.length));
+
+  const pedidoReciboId = pedidos.json?.pedidos?.[0]?.id;
+  const pedidoRecibo = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j1.cookie });
+  t("recibo consulta somente o pedido solicitado",
+    !!pedidoReciboId && pedidoRecibo.status === 200
+      && pedidoRecibo.json?.pedido?.id === pedidoReciboId
+      && Array.isArray(pedidoRecibo.json?.pedido?.items)
+      && pedidoRecibo.json.pedido.items.length > 0
+      && typeof pedidoRecibo.json?.pedido?.direcao === "string",
+    JSON.stringify(pedidoRecibo.json?.pedido?.id));
+  const pedidoReciboNegado = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j2.cookie });
+  t("recibo não permite ler pedido de personagem alheio", pedidoReciboNegado.status === 403,
+    JSON.stringify(pedidoReciboNegado.json));
+  const pedidoReciboInexistente = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/nao-existe`, { cookie: j1.cookie });
+  t("recibo retorna 404 para pedido inexistente", pedidoReciboInexistente.status === 404,
+    JSON.stringify(pedidoReciboInexistente.json));
+
+  const pedidosPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=0`, { cookie: j1.cookie });
+  const pedidosPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=1`, { cookie: j1.cookie });
+  t("histórico de pedidos limita primeira página e informa continuação",
+    pedidosPagina1.status === 200 && pedidosPagina1.json?.pedidos?.length === 1
+      && pedidosPagina1.json?.paginacao?.limite === 1
+      && pedidosPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(pedidosPagina1.json?.paginacao));
+  t("segunda página do histórico não repete pedidos",
+    pedidosPagina2.status === 200 && pedidosPagina2.json?.pedidos?.length === 1
+      && pedidosPagina2.json?.pedidos[0]?.id !== pedidosPagina1.json?.pedidos[0]?.id,
+    JSON.stringify(pedidosPagina2.json?.paginacao));
+  const pedidosCompra = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?direcao=compra&limite=10&offset=0`, { cookie: j1.cookie });
+  t("filtro de direção do histórico é aplicado antes da paginação",
+    pedidosCompra.status === 200 && pedidosCompra.json?.pedidos?.every((pedido) =>
+      (pedido.direcao ?? pedido.direction) === "compra"),
+    JSON.stringify(pedidosCompra.json?.pedidos?.map((pedido) => pedido.direcao)));
+  const pedidosLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=51`, { cookie: j1.cookie });
+  t("histórico de pedidos rejeita limite acima de 50", pedidosLimiteInvalido.status === 400,
+    JSON.stringify(pedidosLimiteInvalido.json));
 
   // caixa privado: j2 sem vínculo não vê contas da loja
   const contasNegado = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/contas`, { cookie: j2.cookie });
@@ -1555,6 +1786,12 @@ try {
   const finB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro`, { cookie: donoAtual });
   const contaFinB7 = (finB7.json?.contas ?? []).find((c) => c.id === contaId);
   t("B7: GET /financeiro mostra saldo pós-comércio", !!contaFinB7, JSON.stringify(finB7.json?.contas?.length));
+  const contasSoB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro/contas`, { cookie: donoAtual });
+  t("GET de contas do checkout não transfere extrato de transações",
+    contasSoB7.status === 200 && Array.isArray(contasSoB7.json?.contas)
+      && contasSoB7.json?.historico === undefined
+      && contasSoB7.json.contas.some((c) => c.id === contaId),
+    JSON.stringify({ contas: contasSoB7.json?.contas?.length, temHistorico: Array.isArray(contasSoB7.json?.historico) }));
   const historicoB7 = finB7.json?.historico ?? [];
   const temCompraB7 = historicoB7.some((h) => h.shopId === shopId);
   t("B7: histórico financeiro contém pernas do comércio", temCompraB7, `historico=${historicoB7.length}`);
@@ -1614,6 +1851,59 @@ try {
   { const dbw = abrirDb(BANCO); dbw.prepare("update memberships set role='jogador', updated_at=? where id=?").run(Date.now(), midDonoCharOk); dbw.close(); }
   const elegPos = await req(BASE, "GET", `/characters/${charOk}/comercio/elegibilidade`, { cookie: donoAtual });
   t("356: controle — jogador restaurado elegibilidade → 200", elegPos.status === 200, String(elegPos.status));
+
+  sec("inventário sob demanda — paginação da aba vender");
+  let totalItensInventario = 0;
+  let pesoInventarioDb = 0;
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      inserir.run(
+        crypto.randomUUID(), charOk, `zz-paginacao-inventario-${String(i).padStart(3, "0")}`,
+        2, "Fixture de paginação", "Teste", null, "bom", 0.5, "{}", agora, agora,
+      );
+    }
+    totalItensInventario = db.prepare(
+      "select count(*) c from inventory_entries where character_id=?",
+    ).get(charOk).c;
+    pesoInventarioDb = db.prepare(
+      "select coalesce(sum(coalesce(weight,0)*quantity),0) total from inventory_entries where character_id=?",
+    ).get(charOk).total;
+    db.close();
+  }
+  const inventarioPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=0`, { cookie: donoAtual });
+  const inventarioPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=20`, { cookie: donoAtual });
+  const idsInventario1 = new Set((inventarioPagina1.json?.itens ?? []).map((item) => item.id));
+  const idsInventario2 = new Set((inventarioPagina2.json?.itens ?? []).map((item) => item.id));
+  t("inventário paginado devolve 20 itens e sinaliza continuação",
+    inventarioPagina1.status === 200 && inventarioPagina1.json?.itens?.length === 20
+      && inventarioPagina1.json?.paginacao?.limite === 20
+      && inventarioPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(inventarioPagina1.json?.paginacao));
+  t("segunda página do inventário não repete registros",
+    inventarioPagina2.status === 200 && inventarioPagina2.json?.itens?.length === 20
+      && [...idsInventario1].every((id) => !idsInventario2.has(id)),
+    JSON.stringify(inventarioPagina2.json?.paginacao));
+  t("inventário paginado calcula peso total no banco sem truncar o agregado",
+    inventarioPagina1.status === 200
+      && (inventarioPagina1.json?.pesoTotal === null
+        || Math.abs(inventarioPagina1.json.pesoTotal - pesoInventarioDb) < 0.000001),
+    `API=${inventarioPagina1.json?.pesoTotal} DB=${pesoInventarioDb}`);
+  const inventarioLegado = await req(BASE, "GET", `/characters/${charOk}/inventario`, { cookie: donoAtual });
+  t("GET legado de inventário continua integral",
+    inventarioLegado.status === 200 && inventarioLegado.json?.itens?.length === totalItensInventario
+      && inventarioLegado.json?.paginacao === undefined,
+    `itens=${inventarioLegado.json?.itens?.length} total=${totalItensInventario}`);
+  const inventarioLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=51`, { cookie: donoAtual });
+  t("inventário rejeita limite acima de 50", inventarioLimiteInvalido.status === 400,
+    JSON.stringify(inventarioLimiteInvalido.json));
 
   sec("resumo");
   console.log(`\n${pass} passaram, ${fail} falharam`);

@@ -261,6 +261,21 @@ export const api = {
     requisicao<{ campanha: Campanha }>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(dados) }),
   listarMembros: (id: string) =>
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
+  buscarMembros: (id: string, opcoes: {
+    busca?: string; limite?: number; offset?: number; somenteElegiveis?: boolean; ids?: string[];
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.busca) params.set("busca", opcoes.busca);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
+    if (opcoes.somenteElegiveis) params.set("somenteElegiveis", "1");
+    if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
+    const query = params.toString();
+    return requisicao<{
+      membros: Membro[];
+      paginacao?: { limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${id}/members${query ? `?${query}` : ""}`);
+  },
   atualizarMembro: (campaignId: string, membershipId: string, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) =>
     requisicao<{ ok: boolean }>(`/campaigns/${campaignId}/members/${membershipId}`, { method: "PATCH", body: JSON.stringify(dados) }),
   removerMembro: (campaignId: string, membershipId: string) =>
@@ -394,6 +409,8 @@ export const api = {
   // Regras da campanha (Etapa 5)
   obterRegras: (cid: string) =>
     requisicao<RegrasCampanha>(`/campaigns/${cid}/regras`),
+  obterConfigRegras: (cid: string) =>
+    requisicao<{ config: ConfigRegrasLeitura }>(`/campaigns/${cid}/regras/config`),
   listarAcervoCampanha: (cid: string) =>
     requisicao<{ livros: LivroAcervoCampanha[] }>("/campaigns/" + cid + "/regras/acervo"),
   aplicarLivroAcervo: (cid: string, bookId: string, decisoes: Record<string, DecisaoAcervo>, estadoToken: string) =>
@@ -434,6 +451,19 @@ export const api = {
     requisicao<{ requisitos: Record<string, DisponibilidadeAcervo> }>(`/characters/${charId}/patrimonio/requisitos`),
   listarInventario: (charId: string) =>
     requisicao<{ itens: ItemInventario[]; pesoTotal: number | null; pesoMaximo: number | null; pesoExcedido: boolean }>(`/characters/${charId}/inventario`),
+  listarInventarioPagina: (charId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      itens: ItemInventario[];
+      pesoTotal: number | null;
+      pesoMaximo: number | null;
+      pesoExcedido: boolean;
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/characters/${charId}/inventario?${params.toString()}`);
+  },
   adicionarItem: (charId: string, dados: ItemInventarioInput) =>
     requisicao<{ id: string }>(`/characters/${charId}/inventario`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarItem: (charId: string, itemId: string, dados: Partial<ItemInventarioInput>) =>
@@ -462,6 +492,8 @@ export const api = {
     requisicao<{ ok: boolean }>(`/characters/${charId}/veiculos/${veiculoId}`, { method: "DELETE" }),
   obterFinanceiro: (charId: string) =>
     requisicao<Financeiro>(`/characters/${charId}/financeiro`),
+  obterContasFinanceiro: (charId: string) =>
+    requisicao<{ config: Financeiro["config"]; contas: Financeiro["contas"] }>(`/characters/${charId}/financeiro/contas`),
   criarConta: (charId: string, dados: ContaInput) =>
     requisicao<{ id: string }>(`/characters/${charId}/financeiro/contas`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarConta: (charId: string, contaId: string, dados: Partial<ContaInput>) =>
@@ -523,12 +555,38 @@ export const api = {
     requisicao<{ id: string; replay?: boolean; totalCents?: number; itens?: { offerId: string; name: string; qty: number; unitCents: number }[] }>(`/characters/${charId}/comercio/comprar`, { method: "POST", body: JSON.stringify(dados) }),
   comercioVender: (charId: string, dados: { shopId: string; inventoryEntryId: string; qty: number; accountId: string; expectedUnitCents?: number; requestId: string }) =>
     requisicao<{ id: string; replay?: boolean; totalCents?: number }>(`/characters/${charId}/comercio/vender`, { method: "POST", body: JSON.stringify(dados) }),
-  comercioPedidos: (charId: string) =>
-    requisicao<{ pedidos: PedidoComercio[] }>(`/characters/${charId}/comercio/pedidos`),
+  comercioPedidos: (charId: string, opcoes: { limite?: number; offset?: number; direcao?: "compra" | "venda_para_loja" } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 30),
+      offset: String(opcoes.offset ?? 0),
+    });
+    if (opcoes.direcao) params.set("direcao", opcoes.direcao);
+    return requisicao<{
+      pedidos: PedidoComercioResumo[];
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/characters/${charId}/comercio/pedidos?${params.toString()}`);
+  },
+  comercioPedido: (charId: string, orderId: string) =>
+    requisicao<{ pedido: PedidoComercio }>(`/characters/${charId}/comercio/pedidos/${orderId}`),
 
   // Catálogo de itens (Etapa 6)
+  listarAcervoItens: (cid: string) =>
+    requisicao<{ acervo: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario/acervo`),
+  listarCategoriasCatalogo: (cid: string) =>
+    requisicao<{ categorias: string[] }>(`/campaigns/${cid}/inventario/categorias`),
   listarCatalogo: (cid: string) =>
     requisicao<{ itens: ItemCatalogo[]; categorias: string[]; acervo?: AcervoCatalogoItem[] }>(`/campaigns/${cid}/inventario`),
+  buscarItensCatalogo: (cid: string, opcoes: { busca?: string; limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 30),
+      offset: String(opcoes.offset ?? 0),
+    });
+    if (opcoes.busca) params.set("busca", opcoes.busca);
+    return requisicao<{
+      itens: Pick<ItemCatalogo, "id" | "name" | "category" | "description">[];
+      paginacao: { limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/inventario/buscar?${params.toString()}`);
+  },
   criarItemCatalogo: (cid: string, dados: ItemCatalogoInput) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/inventario`, { method: "POST", body: JSON.stringify(dados) }),
   atualizarItemCatalogo: (cid: string, templateId: string, dados: Partial<ItemCatalogoInput>) =>
@@ -1300,6 +1358,20 @@ export interface ConfigRegras {
   };
 }
 
+export interface ConfigRegrasLeitura {
+  notas: { jogadorCompartilha: boolean; espectadorLeCompartilhadas: boolean };
+  dados: { d10SucessoMinimo: number };
+  patrimonio: {
+    jogadorAdicionaItens: boolean;
+    jogadorRemoveItens: boolean;
+    jogadorEditaEquipamentos: boolean;
+    jogadorEditaVeiculos: boolean;
+    jogadorCriaContas: boolean;
+  };
+  financeiro: { jogadorCompraVenda: boolean; jogadorPix: boolean };
+  arquivos: { jogadoresEnviam: boolean; espectadorVe: boolean; formatosExtras: string[] };
+}
+
 // ---------- Pontos de Sangue (Issue #186, C1) ----------
 
 export type ModoCapacidadeSangue = "valor" | "somaNiveis" | "mapa";
@@ -1663,6 +1735,17 @@ export interface PedidoComercioItem {
   unitCents: number;
 }
 
+export interface PedidoComercioResumo {
+  id: string;
+  shopId: string;
+  totalCents: number;
+  currency: string;
+  status: string;
+  direction: string;
+  direcao: string;
+  createdAt: string;
+}
+
 export interface PedidoComercio {
   id: string;
   campaignId: string;
@@ -1674,8 +1757,9 @@ export interface PedidoComercio {
   currency: string;
   status: string;
   moneyTransactionIds: string[];
-  /** Direção canônica do pedido (contrato #329 @ 858aeab+):
-   *  "compra" | "venda_para_loja" — fallback data.direction em versões antigas. */
+  /** Direção canônica do pedido (contrato #329 @ 858aeab+). */
+  direction?: string;
+  /** Alias serializado pelo servidor; data.direction mantém compatibilidade legada. */
   direcao?: string;
   data: { fingerprint?: string; direction?: string } & Record<string, unknown>;
   createdAt: string;

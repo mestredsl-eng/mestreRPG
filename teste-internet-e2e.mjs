@@ -454,9 +454,15 @@ try {
   t("recibo de compra exibido", await pgJ1.getByText("Recibo — Compra").count() > 0);
   await pgJ1.getByRole("button", { name: "Fechar recibo" }).click();
   await abaInternet(pgJ1, "Histórico");
-  await page_await(pgJ1, "Poção de Cura");
-  t("histórico mostra compra", await pgJ1.locator(".badge", { hasText: "Compra" }).count() > 0);
+  const pedidoNoHistorico = pgJ1.locator("li.cartao-campanha", { hasText: "Compra" }).first();
+  await pedidoNoHistorico.waitFor({ timeout: 15000 });
+  t("histórico mostra o resumo da compra sem carregar seus itens antecipadamente",
+    await pedidoNoHistorico.getByText("Compra", { exact: true }).count() > 0);
   t("pedidos são consultados ao abrir Histórico", chamadasComercioInternet.some((url) => url.includes("/comercio/pedidos")));
+  // Os itens detalhados são buscados apenas quando o jogador abre o pedido.
+  await pedidoNoHistorico.click();
+  await page_await(pgJ1, "Poção de Cura");
+  t("detalhe sob demanda mostra os itens do pedido", await pgJ1.getByText("Poção de Cura").count() > 0);
 
   sec("LOJA-B — venda pela UI (aba Vender)");
   await abaInternet(pgJ1, "Vender");
@@ -473,9 +479,40 @@ try {
   await linhaEspada.getByRole("button", { name: "Vender", exact: true }).click();
   await pgJ1.locator("section[aria-label='Venda para loja']").waitFor({ timeout: 10000 });
   t("confirmação LOJA-B com valor autoritativo", await pgJ1.getByText(/A loja oferece/).count() > 0);
+  const respostaPostVenda = pgJ1.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "POST"
+      && url.pathname === `/api/characters/${charOk}/comercio/vender`;
+  }, { timeout: 15000 });
+  const respostaDetalheVenda = pgJ1.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname.startsWith(`/api/characters/${charOk}/comercio/pedidos/`)
+      && !url.pathname.endsWith("/pedidos");
+  }, { timeout: 15000 }).catch(() => null);
   await pgJ1.getByRole("button", { name: /Confirmar venda — R\$ 8,00/ }).click();
-  await pgJ1.locator("[role='dialog'][aria-label='Recibo da operação']").waitFor({ timeout: 15000 });
-  t("recibo de venda exibido", await pgJ1.getByText("Recibo — Venda para loja").count() > 0);
+  const respostaPost = await respostaPostVenda;
+  const corpoPost = await respostaPost.json().catch(() => ({}));
+  t("POST LOJA-B conclui a venda e retorna o pedido",
+    respostaPost.ok() && typeof corpoPost.id === "string" && corpoPost.id.length > 0,
+    JSON.stringify({ status: respostaPost.status(), body: corpoPost }));
+  if (!respostaPost.ok() || typeof corpoPost.id !== "string") {
+    throw new Error("POST LOJA-B falhou: HTTP " + respostaPost.status() + " " + JSON.stringify(corpoPost));
+  }
+  const respostaVenda = await respostaDetalheVenda;
+  if (!respostaVenda) {
+    throw new Error("POST LOJA-B concluiu, mas a leitura pontual do recibo não foi observada.");
+  }
+  const corpoReciboVenda = await respostaVenda.json().catch(() => ({}));
+  t("API do recibo preserva a direção de venda",
+    respostaVenda.ok() && corpoReciboVenda.pedido?.direction === "venda_para_loja"
+      && corpoReciboVenda.pedido?.direcao === "venda_para_loja",
+    JSON.stringify({ status: respostaVenda.status(), direction: corpoReciboVenda.pedido?.direction, direcao: corpoReciboVenda.pedido?.direcao }));
+  const dialogoReciboVenda = pgJ1.locator("[role='dialog'][aria-label='Recibo da operação']");
+  await dialogoReciboVenda.waitFor({ timeout: 15000 });
+  const tituloReciboVenda = await dialogoReciboVenda.locator("h4").first().textContent().catch(() => null);
+  t("recibo de venda exibido", tituloReciboVenda?.trim() === "Recibo — Venda para loja",
+    JSON.stringify({ titulo: tituloReciboVenda, dialogo: (await dialogoReciboVenda.textContent().catch(() => ""))?.slice(0, 500) }));
   await pgJ1.getByRole("button", { name: "Fechar recibo" }).click();
   await abaInternet(pgJ1, "Histórico");
   await page_await(pgJ1, "Venda p/ loja");

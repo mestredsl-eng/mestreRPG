@@ -374,7 +374,7 @@ try {
     // pode ver nenhuma ação granular (permissoes === null).
     let liberar;
     const trava = new Promise((r) => { liberar = r; });
-    await page.route("**/api/campaigns/*/regras", async (route) => {
+    await page.route("**/api/campaigns/*/regras/config", async (route) => {
       await trava;
       await route.continue();
     });

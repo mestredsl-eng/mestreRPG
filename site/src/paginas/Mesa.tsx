@@ -500,7 +500,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           api.obterEstadoMesa(campaignId, sessao.id),
           api.listarMembros(campaignId).catch(() => ({ membros: [] as Membro[] })),
           api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
-          api.obterRegras(campaignId).catch(() => null),
+          api.obterConfigRegras(campaignId).catch(() => null),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
         // recarregarFiltrado/recarregarPersonagens)

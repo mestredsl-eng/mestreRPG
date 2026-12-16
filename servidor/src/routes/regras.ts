@@ -8,6 +8,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
 import {
   carregarRegras,
+  carregarConfigRegras,
   configRegrasSchema,
   errosConversaoFerimento,
   errosVinculosSangueConfig,
@@ -461,6 +462,15 @@ function estruturaTemPadraoNoCampo(structure: unknown, campoId: string): boolean
   return !!campo && temValorPersistidoNoCampo({ [campoId]: campo.padrao }, campoId);
 }
 
+/** GET /api/campaigns/:campaignId/regras/config — projeção leve para telas que precisam só da configuração. */
+regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  // Não usa carregarRegras: esse fluxo lê todas as rule_definitions e pode
+  // criar um ruleset vazio. As telas precisam apenas de grupos selecionados
+  // da configuração; o helper compartilha defaults sem consultar o catálogo.
+  const config = await carregarConfigRegras(req.params.campaignId);
+  res.json({ config });
+});
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
@@ -677,8 +687,6 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
     .map((campo) => campo.id));
   const idNatureza = regras.config.sangue?.campoNaturezaId;
   const naturezaVisivel = ehMestre || (!!idNatureza && visiveis.has(idNatureza));
-  // Esta rota é somente leitura: escolhas já persistidas são o próprio baseline.
-  // Não trate dados legados como novas concessões durante a consulta.
   const errosNatureza: ErroRegra[] = naturezaVisivel ? [
     ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue, dados).map((campo) => ({
       campoId: campo.id,

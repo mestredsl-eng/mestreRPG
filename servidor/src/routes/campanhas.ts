@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull } from "drizzle-orm";
+import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, like, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
@@ -575,16 +575,20 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
 
 // ---- Participantes ----
 
-/** GET /api/campaigns/:campaignId/members — lista participantes com dados do usuário */
+/** GET /api/campaigns/:campaignId/members — lista participantes com dados do usuário.
+ *  Sem parâmetros mantém o contrato legado. A busca paginada é usada por
+ *  seletores que precisam encontrar um membro sem baixar a campanha inteira. */
 campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const rows = await db
-    .select({ membership: memberships, user: users })
-    .from(memberships)
-    .innerJoin(users, eq(memberships.userId, users.id))
-    .where(eq(memberships.campaignId, req.params.campaignId))
-    .orderBy(memberships.joinedAt);
-  res.json({
-    membros: rows.map((r) => ({
+  const buscaRaw = req.query.busca;
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const idsRaw = req.query.ids;
+  const somenteElegiveis = req.query.somenteElegiveis === "1";
+  const consultaSobDemanda = buscaRaw !== undefined || limiteRaw !== undefined
+    || offsetRaw !== undefined || idsRaw !== undefined || req.query.somenteElegiveis !== undefined;
+
+  const mapearMembros = (rows: { membership: typeof memberships.$inferSelect; user: typeof users.$inferSelect }[]) =>
+    rows.map((r) => ({
       membershipId: r.membership.id,
       userId: r.membership.userId,
       username: r.user.username,
@@ -595,7 +599,77 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
       permissions: r.membership.permissions,
       joinedAt: r.membership.joinedAt,
       ehEu: r.membership.userId === req.usuario!.id,
-    })),
+    }));
+
+  // Compatibilidade: consumidores existentes continuam recebendo o contrato
+  // completo quando não solicitam busca/paginação.
+  if (!consultaSobDemanda) {
+    const rows = await db
+      .select({ membership: memberships, user: users })
+      .from(memberships)
+      .innerJoin(users, eq(memberships.userId, users.id))
+      .where(eq(memberships.campaignId, req.params.campaignId))
+      .orderBy(memberships.joinedAt);
+    res.json({ membros: mapearMembros(rows) });
+    return;
+  }
+
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((buscaRaw !== undefined && typeof buscaRaw !== "string")
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || (req.query.somenteElegiveis !== undefined && req.query.somenteElegiveis !== "1")
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
+    || busca.length > 120) {
+    res.status(400).json({ erro: "busca_ou_paginacao_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtros = [eq(memberships.campaignId, req.params.campaignId)];
+  let ids: string[] | null = null;
+  if (idsRaw !== undefined) {
+    if (typeof idsRaw !== "string") {
+      res.status(400).json({ erro: "ids_invalidos", limiteMaximo: 100 });
+      return;
+    }
+    ids = [...new Set(idsRaw.split(",").map((id) => id.trim()))];
+    if (!ids.length || ids.length > 100 || ids.some((id) => !id || id.length > 128)) {
+      res.status(400).json({ erro: "ids_invalidos", limiteMaximo: 100 });
+      return;
+    }
+    filtros.push(inArray(memberships.id, ids));
+  }
+  // Filtros são cumulativos: combinar IDs com somenteElegiveis não pode
+  // devolver mestres ou membros inativos para um seletor de candidatos.
+  if (somenteElegiveis) {
+    filtros.push(eq(memberships.status, "ativo"), ne(memberships.role, "mestre"));
+  }
+
+  if (busca) {
+    const termo = `%${busca}%`;
+    filtros.push(or(like(users.displayName, termo), like(users.username, termo))!);
+  }
+
+  const rows = await db.select({ membership: memberships, user: users })
+    .from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(and(...filtros))
+    .orderBy(asc(memberships.joinedAt), asc(memberships.id))
+    .limit(ids ? 100 : limite + 1)
+    .offset(ids ? 0 : offset)
+    .all();
+
+  if (ids) {
+    res.json({ membros: mapearMembros(rows) });
+    return;
+  }
+  const temMais = rows.length > limite;
+  res.json({
+    membros: mapearMembros(rows.slice(0, limite)),
+    paginacao: { limite, offset, temMais },
   });
 });
 
