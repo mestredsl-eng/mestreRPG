@@ -30,7 +30,20 @@ try {
   const NOME = "Campanha Territorio E2E";
 
   // seed: pai→filho→neto + órgão na sede do pai (impacto de exclusão)
-  const pais = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Reino E2E", slug: "reino-e2e", tipo: "pais", data: { notaLivre: "preservar" } } })).json?.territorio?.id;
+  const pais = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, {
+    cookie: M,
+    body: {
+      nome: "Reino E2E", slug: "reino-e2e", tipo: "pais",
+      data: {
+        notaLivre: "preservar",
+        zoneamento: { zone_rules: [
+          { tipo: "altura", valor: 12 },
+          { tipo: "recuo", valor: 3 },
+          { tipo: "max_lotes", valor: 10 },
+        ] },
+      },
+    },
+  })).json?.territorio?.id;
   const filho = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Duchy E2E", slug: "duchy-e2e", parentId: pais, tipo: "estado" } })).json?.territorio?.id;
   const neto = (await req(BASE, "POST", `/campaigns/${CID}/territorios`, { cookie: M, body: { nome: "Cidade E2E", slug: "cidade-e2e", parentId: filho } })).json?.territorio?.id;
   await req(BASE, "POST", `/campaigns/${CID}/orgaos`, { cookie: M, body: { nome: "Prefeitura E2E", tipo: "prefeitura", territoryId: pais } });
@@ -126,6 +139,12 @@ try {
     const reinoDep = (await req(BASE, "GET", `/campaigns/${CID}/territorios`, { cookie: M })).json?.territorios?.find((x) => x.id === pais);
     t("urbanismo salvo", reinoDep?.data?.urbanismo === "Gabarito baixo; preservação de fachadas", JSON.stringify(reinoDep?.data));
     t("chave extra data.notaLivre preservada (merge)", reinoDep?.data?.notaLivre === "preservar", JSON.stringify(reinoDep?.data));
+    const regrasPreservadas = reinoDep?.data?.zoneamento?.zone_rules ?? [];
+    t("editar urbanismo preserva regras estruturadas de altura, recuo e lotes",
+      regrasPreservadas.some((r) => r.tipo === "altura" && r.valor === 12)
+        && regrasPreservadas.some((r) => r.tipo === "recuo" && r.valor === 3)
+        && regrasPreservadas.some((r) => r.tipo === "max_lotes" && r.valor === 10),
+      JSON.stringify(regrasPreservadas));
 
     // excluir Cidade E2E (folha) — confirmação lista impacto
     const cidadeNo = cartao.locator(".territorio-no", { hasText: "Cidade E2E" });
