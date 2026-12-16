@@ -1307,7 +1307,8 @@ comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
   res.json({
     pedido: {
       ...pedido,
-      direcao: (pedido.data as Record<string, unknown>)?.direction ?? pedido.direction ?? "compra",
+      // A coluna direction é a fonte canônica; data.direction é compatibilidade legada.
+      direcao: pedido.direction ?? (pedido.data as Record<string, unknown>)?.direction ?? "compra",
     },
   });
 });
