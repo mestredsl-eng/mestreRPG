@@ -276,7 +276,7 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
     offset = Number(offsetRaw);
     if (!Number.isSafeInteger(limite) || limite < 1 || limite > 50
       || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
-      return erro(res, 400, "paginacao_invalida", { limiteMaximo: 50 });
+      return erro(res, 400, "paginacao_invalida");
     }
   }
   let consulta = db.select().from(freightJobs)
