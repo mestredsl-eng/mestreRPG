@@ -94,9 +94,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     if (papel !== "jogador" || regrasNotasCarregadasRef.current) return;
     const g = recursosGeracaoRef.current;
     try {
-      const r = await api.obterRegras(campaignId);
+      const r = await api.obterConfigNotas(campaignId);
       if (g !== recursosGeracaoRef.current) return;
-      const permitido = r.config.notas?.jogadorCompartilha !== false;
+      const permitido = r.notas.jogadorCompartilha !== false;
       jogadorCompartilhaRef.current = permitido;
       setJogadorCompartilha(permitido);
       regrasNotasCarregadasRef.current = true;
