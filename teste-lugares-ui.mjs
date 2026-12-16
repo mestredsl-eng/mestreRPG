@@ -72,6 +72,7 @@ try {
       catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
       membros: db.pragma("index_list(memberships)").map((i) => i.name),
       orgaos: db.pragma("index_list(public_organs)").map((i) => i.name),
+      historicoCivil: db.pragma("index_list(civil_registry_events)").map((i) => i.name),
       historicoMensagens: db.pragma("index_list(chat_messages)").map((i) => i.name),
       historicoTestes: db.pragma("index_list(tests)").map((i) => i.name),
       historicoRolagens: db.pragma("index_list(rolls)").map((i) => i.name),
@@ -97,6 +98,8 @@ try {
       historicoTestes: plano("SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoRolagens: plano("SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoAuditorias: plano("SELECT id FROM audit_logs WHERE campaign_id=? AND created_at>=? AND created_at<=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, 1, 9999999999999),
+      historicoCivilOrgao: plano("SELECT id FROM civil_registry_events WHERE campaign_id=? AND organ_id=? ORDER BY created_at DESC,id DESC LIMIT 51", campId, "orgao-teste"),
+      historicoCivilPersonagem: plano("SELECT id FROM civil_registry_events WHERE campaign_id=? AND character_id=? ORDER BY created_at DESC,id DESC LIMIT 51", campId, "personagem-teste"),
     };
   });
   t("SQLite mantém índices compostos para diretório, pinos, pendentes, caminhos e imagens",
@@ -115,7 +118,9 @@ try {
       && planoIndices.nomes.historicoTestes.includes("tests_campaign_session_created_idx")
       && planoIndices.nomes.historicoRolagens.includes("rolls_campaign_session_created_idx")
       && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx")
-      && planoIndices.nomes.orgaos.includes("organs_campaign_name_id_idx"),
+      && planoIndices.nomes.orgaos.includes("organs_campaign_name_id_idx")
+      && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_organ_created_id_idx")
+      && planoIndices.nomes.historicoCivil.includes("civil_events_campaign_character_created_id_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
@@ -161,6 +166,10 @@ try {
     planoIndices.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"), planoIndices.historicoAuditorias);
   t("plano SQL do diretório de órgãos usa índice por campanha/nome/ID",
     planoIndices.orgaos.includes("organs_campaign_name_id_idx"), planoIndices.orgaos);
+  t("plano SQL do histórico civil por órgão usa índice de campanha/órgão/data/ID",
+    planoIndices.historicoCivilOrgao.includes("civil_events_campaign_organ_created_id_idx"), planoIndices.historicoCivilOrgao);
+  t("plano SQL do histórico civil por personagem usa índice de campanha/personagem/data/ID",
+    planoIndices.historicoCivilPersonagem.includes("civil_events_campaign_character_created_id_idx"), planoIndices.historicoCivilPersonagem);
 
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
