@@ -383,6 +383,7 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       caixaoInventoryEntryId: item.id,
       caixaoDestruidoEm: null,
       caixaoDestruidoPor: null,
+      torporIniciadoEm: null,
     };
     tx.update(inventoryEntries).set({ data: dadosCaixao, updatedAt: agora })
       .where(eq(inventoryEntries.id, item.id)).run();
