@@ -42,6 +42,38 @@ try {
   })).json?.territorio?.id;
   t("seed territorial completo", !!pais && !!estado && !!cidade && !!sede);
 
+  // Massa de campanha para provar que o diretório não trunca em 500 nem
+  // exige transferir todos os registros na primeira abertura da tela.
+  const idsOrgaosSeed = [];
+  for (let i = 1; i <= 55; i++) {
+    const criado = await req(BASE, "POST", `/campaigns/${CID}/orgaos`, {
+      cookie: M,
+      body: { nome: `ZZZ Órgão de Paginação ${String(i).padStart(3, "0")}`, tipo: "outro", territoryId: sede },
+    });
+    if (criado.status === 201 && criado.json?.orgao?.id) idsOrgaosSeed.push(criado.json.orgao.id);
+  }
+  t("seed de 55 órgãos criado", idsOrgaosSeed.length === 55, `criados=${idsOrgaosSeed.length}`);
+
+  const listagemLegada = await req(BASE, "GET", `/campaigns/${CID}/orgaos`, { cookie: M });
+  t("GET legado de órgãos continua retornando os 55 registros sem cursor", listagemLegada.status === 200
+    && listagemLegada.json?.orgaos?.length === 55 && !("nextCursor" in (listagemLegada.json ?? {})),
+    `status=${listagemLegada.status} total=${listagemLegada.json?.orgaos?.length}`);
+
+  const primeiraPagina = await req(BASE, "GET", `/campaigns/${CID}/orgaos?limite=50`, { cookie: M });
+  const cursorOrgaos = primeiraPagina.json?.nextCursor;
+  t("primeira página do diretório tem 50 e cursor", primeiraPagina.status === 200
+    && primeiraPagina.json?.orgaos?.length === 50 && typeof cursorOrgaos === "string");
+  const segundaPagina = await req(BASE, "GET",
+    `/campaigns/${CID}/orgaos?limite=50&cursor=${encodeURIComponent(cursorOrgaos ?? "")}`, { cookie: M });
+  const idsPaginados = [...(primeiraPagina.json?.orgaos ?? []), ...(segundaPagina.json?.orgaos ?? [])].map((o) => o.id);
+  t("segunda página recupera os 5 restantes sem duplicar IDs", segundaPagina.status === 200
+    && segundaPagina.json?.orgaos?.length === 5 && new Set(idsPaginados).size === 55
+    && segundaPagina.json?.nextCursor === null,
+    `página2=${segundaPagina.json?.orgaos?.length} idsÚnicos=${new Set(idsPaginados).size}`);
+  const cursorInvalido = await req(BASE, "GET", `/campaigns/${CID}/orgaos?limite=50&cursor=%%%cursor`, { cookie: M });
+  t("diretório rejeita cursor adulterado", cursorInvalido.status === 400);
+
+
   async function abrirAbaOrgaos(p) {
     await p.goto(BASE, { waitUntil: "networkidle" });
     await p.getByRole("button", { name: "Campanhas" }).click();
@@ -95,6 +127,13 @@ try {
     t("edição persistida no diretório", /NYC-PUB/.test(await item.innerText()), await item.innerText().catch(() => ""));
     const det = cartao.locator(".cartao-detalhe-orgao");
     t("sede mantida após edição", /Centro Administrativo E2E/.test(await det.innerText()), await det.innerText().catch(() => ""));
+    t("primeira página do diretório mostra 50 órgãos", await cartao.locator(".lista-orgaos > li").count() === 50);
+    await cartao.getByRole("button", { name: "Carregar mais órgãos" }).click();
+    await cartao.locator(".lista-orgaos > li").nth(55).waitFor({ state: "visible", timeout: 5000 });
+    const nomesExibidos = await cartao.locator(".orgao-item").allInnerTexts();
+    t("UI anexa a página seguinte e exibe os 56 órgãos", nomesExibidos.length === 56);
+    t("UI não duplica órgãos entre páginas", new Set(nomesExibidos).size === 56);
+    t("botão de continuação some no fim do cursor", await cartao.getByRole("button", { name: "Carregar mais órgãos" }).count() === 0);
     t("zero pageerror Mestre", erros.length === 0, erros.join(" | "));
     await ctx.close();
   }
