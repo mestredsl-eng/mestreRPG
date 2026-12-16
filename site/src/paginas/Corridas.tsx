@@ -3,7 +3,7 @@
 // chamadas; Mestre acompanha/despacha motoristas NPC. Tarifas e transições
 // são sempre calculadas/validadas pelo servidor.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, listarTodosPersonagens, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
+import { api, ApiError, type CorridaResumo, type EmpresaResumo, type LugarCampanha, type PersonagemResumo, type Veiculo } from "../api";
 
 interface Props { campaignId: string; souMestre: boolean; }
 
@@ -60,6 +60,11 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [aba, setAba] = useState<"passageiro" | "motorista">("passageiro");
   const [lugares, setLugares] = useState<LugarCampanha[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [buscaPersonagens, setBuscaPersonagens] = useState("");
+  const [buscaAtivaPersonagens, setBuscaAtivaPersonagens] = useState("");
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
   const [corridas, setCorridas] = useState<CorridaResumo[]>([]);
   const [paginacaoCorridas, setPaginacaoCorridas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
   const [offsetCorridas, setOffsetCorridas] = useState(0);
@@ -82,9 +87,11 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const [erroConfig, setErroConfig] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [carregando, setCarregando] = useState(true);
-  // A navegação entre páginas de corridas não altera a lista de personagens
-  // usada nos seletores. Reutiliza a varredura até mudar campanha/papel.
-  const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
+  // Busca de personagens usada pelos seletores: primeira página de 50,
+  // busca SQL por nome e cursor para não baixar a campanha inteira ao abrir.
+  const geracaoPersonagens = useRef(0);
+  const personagensSelecionadosRef = useRef({ passageiro: "", motorista: "" });
+  personagensSelecionadosRef.current = { passageiro: personagemPassageiro, motorista: personagemMotorista };
   // Evita que uma resposta da campanha/página anterior sobrescreva a atual.
   const geracaoCarregamento = useRef(0);
   const geracaoOfertas = useRef(0);
@@ -93,6 +100,79 @@ export default function Corridas({ campaignId, souMestre }: Props) {
   const personagensJogaveis = useMemo(() => personagens.filter((p) =>
     !p.isNpc && (souMestre || p.ehEu) && ["aprovada", "reaberta"].includes(p.status)
   ), [personagens, souMestre]);
+  const carregarPersonagens = useCallback(async (termo = "") => {
+    const geracao = ++geracaoPersonagens.current;
+    const busca = termo.trim();
+    setCarregandoPersonagens(true);
+    setCarregandoMaisPersonagens(false);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        tipo: "jogador",
+        limite: 50,
+        ...(busca ? { q: busca } : {}),
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setBuscaAtivaPersonagens(busca);
+      setCursorPersonagens(pagina.nextCursor);
+      setPersonagens((atuais) => {
+        const selecionados = new Set(
+          Object.values(personagensSelecionadosRef.current).filter(Boolean),
+        );
+        const porId = new Map(
+          atuais.filter((p) => selecionados.has(p.id)).map((p) => [p.id, p] as const),
+        );
+        for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
+        return [...porId.values()];
+      });
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível buscar personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoPersonagens(false);
+    }
+  }, [campaignId]);
+
+  const carregarMaisPersonagens = async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens || carregandoPersonagens) return;
+    const geracao = geracaoPersonagens.current;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        tipo: "jogador",
+        limite: 50,
+        cursor: cursorPersonagens,
+        ...(buscaAtivaPersonagens ? { q: buscaAtivaPersonagens } : {}),
+      });
+      if (geracao !== geracaoPersonagens.current) return;
+      setPersonagens((atuais) => {
+        const porId = new Map(atuais.map((p) => [p.id, p] as const));
+        for (const personagem of pagina.personagens) porId.set(personagem.id, personagem);
+        return [...porId.values()];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (geracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagens.current) setCarregandoMaisPersonagens(false);
+    }
+  };
+
+  useEffect(() => {
+    geracaoPersonagens.current += 1;
+    personagensSelecionadosRef.current = { passageiro: "", motorista: "" };
+    setPersonagens([]);
+    setPersonagemPassageiro("");
+    setPersonagemMotorista("");
+    setBuscaPersonagens("");
+    setBuscaAtivaPersonagens("");
+    setCursorPersonagens(null);
+    void carregarPersonagens("");
+    return () => { geracaoPersonagens.current += 1; };
+  }, [campaignId, souMestre, carregarPersonagens]);
+
   const lugaresComCoordenadas = useMemo(() => lugares.filter((l) =>
     typeof l.posX === "number" && typeof l.posY === "number" && !l.arquivado
   ), [lugares]);
@@ -108,26 +188,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     setCarregandoMaisAbertas(false);
     setErro(null); setCarregando(true);
     try {
-      const chavePersonagens = `${campaignId}:${souMestre ? "mestre" : "jogador"}`;
-      let promessaPersonagens = personagensCache.current?.chave === chavePersonagens
-        ? personagensCache.current.promise
-        : undefined;
-      if (!promessaPersonagens) {
-        const novaPromessa = listarTodosPersonagens(campaignId, false, { tipo: "jogador" });
-        personagensCache.current = { chave: chavePersonagens, promise: novaPromessa };
-        void novaPromessa.catch(() => {
-          if (personagensCache.current?.promise === novaPromessa) personagensCache.current = null;
-        });
-        promessaPersonagens = novaPromessa;
-      }
-      const [l, p, r] = await Promise.all([
+      const [l, r] = await Promise.all([
         api.corridasLugares(campaignId),
-        promessaPersonagens,
         api.corridasMinhas(campaignId, { limite: 50, offset: offsetCorridas }),
       ]);
       if (!vigente()) return null;
       setLugares(l.lugares);
-      setPersonagens(p.filter((x) => !x.isNpc && (souMestre || x.ehEu)));
       setCorridas(r.corridas);
       setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
@@ -358,6 +424,24 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               <button type="button" className={aba === "passageiro" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "passageiro"} onClick={() => setAba("passageiro")}>Passageiro</button>
               <button type="button" className={aba === "motorista" ? "ativo" : "secundario"} role="tab" aria-selected={aba === "motorista"} onClick={() => setAba("motorista")}>Motorista</button>
             </div>
+            {(!souMestre || aba === "passageiro") && (
+            <form className="linha" onSubmit={(e) => { e.preventDefault(); void carregarPersonagens(buscaPersonagens); }}>
+              <label htmlFor="corrida-busca-personagem">Buscar personagem</label>
+              <input id="corrida-busca-personagem" value={buscaPersonagens}
+                onChange={(e) => setBuscaPersonagens(e.target.value)} maxLength={120}
+                placeholder="Nome do personagem" />
+              <button type="submit" className="secundario" disabled={carregandoPersonagens}>Buscar</button>
+              <button type="button" className="secundario" disabled={carregandoPersonagens || (!buscaPersonagens && !buscaAtivaPersonagens)}
+                onClick={() => { setBuscaPersonagens(""); void carregarPersonagens(""); }}>Limpar</button>
+              {cursorPersonagens && (
+                <button type="button" className="secundario" disabled={carregandoMaisPersonagens || carregandoPersonagens}
+                  onClick={() => void carregarMaisPersonagens()}>
+                  {carregandoMaisPersonagens ? "Carregando personagens…" : "Carregar mais personagens"}
+                </button>
+              )}
+              {carregandoPersonagens && <span className="meta" role="status">Buscando personagens…</span>}
+            </form>
+            )}
           </>
         )}
       </section>
