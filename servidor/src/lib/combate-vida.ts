@@ -152,6 +152,8 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
     em: agora.toISOString(),
     causa: e.motivo,
   });
+  // Persiste também metadata de torpor quando não há morte definitiva.
+  novosDados = morte.dados;
   let morteNova: { em: string; causa?: string | null } | null = null;
   if (morte.morteNova) {
     novosDados = morte.dados;
