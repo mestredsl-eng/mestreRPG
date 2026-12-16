@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { itemTemplates, inventoryEntries } from "../db/schema.js";
@@ -65,24 +65,15 @@ function mesclarEconomiaAcervo(
   return { ...dadosEconomicosDefinicao(elemento.definition), ...data };
 }
 
-/** GET /api/campaigns/:campaignId/inventario — catálogo + categorias +
- *  elementos do Acervo (kind item/veiculo) com pré-requisitos. */
-catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const itens = await db.select().from(itemTemplates)
-    .where(and(eq(itemTemplates.campaignId, req.params.campaignId), eq(itemTemplates.isActive, true)))
-    .orderBy(itemTemplates.category, itemTemplates.name);
-  const categorias = [...new Set(itens.map((i) => i.category).filter(Boolean) as string[])].sort();
-  // Acervo aplicado à campanha: elementos de aquisição com pré-requisitos.
-  const regras = await carregarRegras(req.params.campaignId);
-  const acervo = [...regras.porKind.entries()]
+async function acervoItensDaCampanha(campaignId: string) {
+  const regras = await carregarRegras(campaignId);
+  return [...regras.porKind.entries()]
     .filter(([kind]) => kind === "item" || kind === "veiculo")
     .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false).map((e) => ({
       regra: { kind: e.kind, key: e.key },
       nome: e.name,
       categoria: e.category,
       descricao: (e.definition as { descricao?: string }).descricao ?? null,
-      // Referência econômica do Acervo (Issue #103): sugestão para a UI —
-      // nunca valor efetivamente pago.
       ...dadosEconomicosDefinicao(e.definition),
       prerequisitos: (e.definition.prerequisitos ?? []).map((p) => ({
         kind: p.kind, key: p.key,
@@ -90,6 +81,67 @@ catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
         minLevel: p.minLevel ?? 1,
       })),
     })));
+}
+
+/** Acervo separado do catálogo: a UI pode obter regras sem baixar templates. */
+catalogoRouter.get("/acervo", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  res.json({ acervo: await acervoItensDaCampanha(req.params.campaignId) });
+});
+
+/** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
+catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((buscaRaw !== undefined && typeof buscaRaw !== "string")
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
+    || busca.length > 120) {
+    res.status(400).json({ erro: "paginacao_ou_busca_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtros = [
+    eq(itemTemplates.campaignId, req.params.campaignId),
+    eq(itemTemplates.isActive, true),
+  ];
+  if (busca) {
+    const termo = `%${busca}%`;
+    filtros.push(or(
+      like(itemTemplates.name, termo),
+      like(itemTemplates.category, termo),
+    )!);
+  }
+  // A busca roda no SQLite e a projeção retorna somente os campos usados pelo
+  // vínculo da oferta. O Acervo e o JSON completo dos templates não são enviados.
+  const linhas = await db.select({
+    id: itemTemplates.id,
+    name: itemTemplates.name,
+    category: itemTemplates.category,
+    description: itemTemplates.description,
+  }).from(itemTemplates).where(and(...filtros))
+    .orderBy(asc(itemTemplates.name), asc(itemTemplates.id))
+    .limit(limite + 1).offset(offset).all();
+  const temMais = linhas.length > limite;
+  res.json({
+    itens: linhas.slice(0, limite),
+    paginacao: { limite, offset, temMais },
+  });
+});
+
+/** GET /api/campaigns/:campaignId/inventario — catálogo + categorias +
+ *  elementos do Acervo (kind item/veiculo) com pré-requisitos. */
+catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const itens = await db.select().from(itemTemplates)
+    .where(and(eq(itemTemplates.campaignId, req.params.campaignId), eq(itemTemplates.isActive, true)))
+    .orderBy(itemTemplates.category, itemTemplates.name);
+  const categorias = [...new Set(itens.map((i) => i.category).filter(Boolean) as string[])].sort();
+  const acervo = await acervoItensDaCampanha(req.params.campaignId);
   res.json({ itens, categorias, acervo });
 });
 

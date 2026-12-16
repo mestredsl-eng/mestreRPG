@@ -38,9 +38,7 @@ export interface NavegacaoCampanha {
   selecionar: (id: string) => void;
 }
 
-// Abas servidas pelo GET do shell (campanha+membros+convites). A aba Mesa
-// tem ciclo próprio e não recebe marca do shell.
-const TELAS_SHELL: readonly string[] = ["info", "participantes", "convites"];
+// A aba Mesa tem ciclo próprio e não recebe marca do shell.
 
 export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   id: string;
@@ -49,18 +47,19 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
 }) {
   const [campanha, setCampanha] = useState<CampanhaResumo | null>(null);
   const [membros, setMembros] = useState<Membro[]>([]);
+  const [membrosCarregados, setMembrosCarregados] = useState(false);
+  const [membrosCarregando, setMembrosCarregando] = useState(false);
+  const [membrosErro, setMembrosErro] = useState(false);
+  const [membrosOffset, setMembrosOffset] = useState(0);
+  const [membrosTemMais, setMembrosTemMais] = useState(false);
   const [convites, setConvites] = useState<Convite[]>([]);
+  const [convitesCarregados, setConvitesCarregados] = useState(false);
+  const [convitesCarregando, setConvitesCarregando] = useState(false);
+  const [convitesErro, setConvitesErro] = useState(false);
   const [aba, setAba] = useState<Aba>("info");
   const abaRef = useRef<Aba>("info");
   abaRef.current = aba;
   const [erro, setErro] = useState<string | null>(null);
-  // Issue #239 — membros/convites carregam junto da campanha; gate
-  // evita o "EstadoVazio" de convites piscar antes do GET resolver.
-  const [extrasCarregados, setExtrasCarregados] = useState(false);
-  // P3 #132: se listarMembros/listarConvites falha depois de a campanha
-  // carregar, a aba Convites não pode ficar em "Carregando…" eterno —
-  // marca erro próprio com retry (o erro global já aparece via EstadoErro).
-  const [extrasErro, setExtrasErro] = useState(false);
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", system: "", status: "preparacao" });
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
@@ -91,11 +90,11 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       ? ([
           { id: "fichas" as Aba, rotulo: "Fichas", icone: "fichas" as NomeIconeInterface },
           { id: "regras" as Aba, rotulo: "Regras", icone: "regras" as NomeIconeInterface },
-          { id: "participantes" as Aba, rotulo: `Participantes (${membros.length})`, icone: "participantes" as NomeIconeInterface },
-          { id: "convites" as Aba, rotulo: `Convites (${convites.length})`, icone: "convites" as NomeIconeInterface },
+          { id: "participantes" as Aba, rotulo: "Participantes", icone: "participantes" as NomeIconeInterface },
+          { id: "convites" as Aba, rotulo: "Convites", icone: "convites" as NomeIconeInterface },
         ])
       : []),
-  ], [vePersonagens, souMestre, membros.length, convites.length]);
+  ], [vePersonagens, souMestre]);
 
   useEffect(() => {
     if (!campanha) {
@@ -118,6 +117,11 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   useEffect(() => () => aoAtualizarNavegacao(null), [aoAtualizarNavegacao]);
 
   const geracao = useRef(0);
+  const membrosGeracao = useRef(0);
+  const convitesGeracao = useRef(0);
+
+  // A entrada da campanha carrega somente seus metadados. Participantes e
+  // convites são consultados quando a respectiva aba é aberta.
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     try {
@@ -130,35 +134,80 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         system: campanha.system ?? "",
         status: campanha.status,
       });
-      if (campanha.meuPapel === "mestre") {
-        const [{ membros }, { convites }] = await Promise.all([api.listarMembros(id), api.listarConvites(id)]);
-        if (g !== geracao.current) return;
-        setMembros(membros);
-        setConvites(convites);
-      } else {
-        const { membros } = await api.listarMembros(id);
-        if (g !== geracao.current) return;
-        setMembros(membros);
-      }
-      setExtrasCarregados(true);
-      setExtrasErro(false);
       setErro(null);
-      // Issue #285: a marca de sincronização só avança após o GET
-      // autoritativo terminar com sucesso. O shell serve as abas
-      // info/participantes/convites — cada uma recebe a mesma marca.
-      for (const tela of TELAS_SHELL) registrarSyncOk(id, tela);
+      registrarSyncOk(id, "info");
     } catch (e) {
       if (g === geracao.current) {
-        setExtrasErro(true);
         setErro(e instanceof Error ? e.message : "Erro ao carregar campanha");
       }
     }
   }, [id]);
 
+  const carregarMembros = useCallback(async (anexar = false) => {
+    const offset = anexar ? membrosOffset : 0;
+    const g = ++membrosGeracao.current;
+    setMembrosCarregando(true);
+    setMembrosErro(false);
+    try {
+      const resposta = await api.buscarMembros(id, { limite: 50, offset });
+      if (g !== membrosGeracao.current) return;
+      setMembros((atuais) => anexar ? [...atuais, ...resposta.membros] : resposta.membros);
+      setMembrosOffset(offset + resposta.membros.length);
+      setMembrosTemMais(resposta.paginacao?.temMais === true);
+      setMembrosCarregados(true);
+      registrarSyncOk(id, "participantes");
+    } catch {
+      if (g === membrosGeracao.current) setMembrosErro(true);
+    } finally {
+      if (g === membrosGeracao.current) setMembrosCarregando(false);
+    }
+  }, [id, membrosOffset]);
+
+  const carregarConvites = useCallback(async () => {
+    const g = ++convitesGeracao.current;
+    setConvitesCarregando(true);
+    setConvitesErro(false);
+    try {
+      const { convites } = await api.listarConvites(id);
+      if (g !== convitesGeracao.current) return;
+      setConvites(convites);
+      setConvitesCarregados(true);
+      registrarSyncOk(id, "convites");
+    } catch {
+      if (g === convitesGeracao.current) setConvitesErro(true);
+    } finally {
+      if (g === convitesGeracao.current) setConvitesCarregando(false);
+    }
+  }, [id]);
+
+  const invalidarExtras = useCallback(() => {
+    membrosGeracao.current += 1;
+    convitesGeracao.current += 1;
+    setMembrosCarregados(false);
+    setMembrosCarregando(false);
+    setMembrosErro(false);
+    setConvitesCarregados(false);
+    setConvitesCarregando(false);
+    setConvitesErro(false);
+    void carregar();
+  }, [carregar]);
+
+  useEffect(() => {
+    if (souMestre && aba === "participantes" && !membrosCarregados && !membrosCarregando && !membrosErro) {
+      void carregarMembros(false);
+    }
+    if (souMestre && aba === "convites" && !convitesCarregados && !convitesCarregando && !convitesErro) {
+      void carregarConvites();
+    }
+  }, [
+    aba, souMestre, membrosCarregados, membrosCarregando, membrosErro, carregarMembros,
+    convitesCarregados, convitesCarregando, convitesErro, carregarConvites,
+  ]);
+
   // Invalidação por evento + resync na reconexão passam pelo hook único
   // (coalescência + connect → recarga). Aqui fica só o ciclo de vida da
   // room: entrar na conexão e a cada reconnect, sair no unmount.
-  useSincronizacaoCampanha(["membros:atualizados", "campanha:atualizada"], () => void carregar());
+  useSincronizacaoCampanha(["membros:atualizados", "campanha:atualizada"], invalidarExtras);
 
   useEffect(() => {
     void carregar();
@@ -208,7 +257,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const mudarMembro = async (m: Membro, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) => {
     try {
       await api.atualizarMembro(id, m.membershipId, dados);
-      await carregar();
+      await Promise.all([carregar(), carregarMembros(false)]);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao atualizar participante");
     }
@@ -222,7 +271,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       if (acao === "remover") await api.removerMembro(id, m.membershipId);
       else await api.transferirTitularidade(id, m.membershipId);
       setConfirmando(null);
-      await carregar();
+      await Promise.all([carregar(), carregarMembros(false)]);
     } catch (err) {
       setErro(err instanceof Error ? err.message : acao === "remover" ? "Erro ao remover participante" : "Erro ao transferir titularidade");
     } finally {
@@ -240,7 +289,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         requiresApproval: conviteForm.requiresApproval,
       });
       setConviteCriado({ code: convite.code });
-      await carregar();
+      await carregarConvites();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao criar convite");
     }
@@ -322,10 +371,11 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         <div role="tabpanel" id="painel-participantes" aria-labelledby="aba-participantes">
         <section className="cartao">
           <h2>Participantes</h2>
-          {extrasErro && <EstadoErro aoTentarNovamente={carregar}>Não foi possível carregar os participantes.</EstadoErro>}
+          {membrosErro && <EstadoErro aoTentarNovamente={() => void carregarMembros(false)}>Não foi possível carregar os participantes.</EstadoErro>}
+          {membrosCarregando && membros.length === 0 && <EstadoCarregando>Carregando participantes…</EstadoCarregando>}
           {pendentes.length > 0 && (
             <>
-              <h3>Aguardando aprovação ({pendentes.length})</h3>
+              <h3>Aguardando aprovação</h3>
               <table className="tabela">
                 <tbody>
                   {pendentes.map((m) => (
@@ -355,7 +405,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                     <select
                       aria-label={`Papel de ${m.username}`}
                       value={m.role}
-                      disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1}
+                      disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1 && !membrosTemMais}
                       onChange={(e) => void mudarMembro(m, { role: e.target.value })}
                     >
                       <option value="mestre">Mestre</option>
@@ -418,7 +468,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   <select
                     aria-label={`Papel de ${m.username}`}
                     value={m.role}
-                    disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1}
+                    disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1 && !membrosTemMais}
                     onChange={(e) => void mudarMembro(m, { role: e.target.value })}
                   >
                     <option value="mestre">Mestre</option>
@@ -472,6 +522,14 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
               </div>
             ))}
           </div>
+          {membrosTemMais && (
+            <div className="linha">
+              <button className="secundario" disabled={membrosCarregando} onClick={() => void carregarMembros(true)}>
+                {membrosCarregando ? "Carregando…" : "Carregar mais participantes"}
+              </button>
+            </div>
+          )}
+          {membrosCarregando && membros.length > 0 && <p className="meta">Carregando mais participantes…</p>}
         </section>
         </div>
       )}
@@ -508,9 +566,9 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
             <button type="submit">Gerar convite</button>
           </form>
 
-          {extrasErro ? (
-            <EstadoErro aoTentarNovamente={carregar}>Não foi possível carregar os convites.</EstadoErro>
-          ) : !extrasCarregados ? (
+          {convitesErro ? (
+            <EstadoErro aoTentarNovamente={() => void carregarConvites()}>Não foi possível carregar os convites.</EstadoErro>
+          ) : !convitesCarregados ? (
             <EstadoCarregando>Carregando convites…</EstadoCarregando>
           ) : convites.length === 0 ? (
             <EstadoVazio icone="vazio-lista">Nenhum convite gerado ainda.</EstadoVazio>
@@ -531,7 +589,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   <td>{c.status}</td>
                   <td>
                     {c.status === "ativo" && (
-                      <button className="mini perigo" onClick={async () => { await api.revogarConvite(id, c.id); await carregar(); }}>Revogar</button>
+                      <button className="mini perigo" onClick={async () => { await api.revogarConvite(id, c.id); await carregarConvites(); }}>Revogar</button>
                     )}
                   </td>
                 </tr>
@@ -549,7 +607,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                 <div className="registro-campo"><span className="registro-rotulo">Status</span><span>{c.status}</span></div>
                 {c.status === "ativo" && (
                   <div className="registro-acoes">
-                    <button className="mini perigo" onClick={async () => { await api.revogarConvite(id, c.id); await carregar(); }}>Revogar</button>
+                    <button className="mini perigo" onClick={async () => { await api.revogarConvite(id, c.id); await carregarConvites(); }}>Revogar</button>
                   </div>
                 )}
               </div>

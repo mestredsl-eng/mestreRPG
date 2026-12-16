@@ -5,7 +5,7 @@ import { getDb } from "../db/index.js";
 import { notes, memberships, users, characters, files, noteAttachments } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { arquivoVisivel } from "./arquivos.js";
@@ -85,7 +85,7 @@ anotacoesRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async 
   // nao recebe notas publicas nem selecionadas — bloqueio adicional
   // somente de leitura; escrita e demais papeis nao mudam.
   const leCompartilhadas = !ehEspectador
-    || (await carregarRegras(cid)).config.notas?.espectadorLeCompartilhadas !== false;
+    || (await carregarConfigRegras(cid)).notas?.espectadorLeCompartilhadas !== false;
   const todas = await db.select().from(notes).where(eq(notes.campaignId, cid)).orderBy(desc(notes.updatedAt));
   const visiveis = todas.filter((n) => {
     if (tipo === "diario" && n.kind !== "diario") return false;
@@ -129,8 +129,8 @@ anotacoesRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =>
   }
   // Compartilhamento pelo jogador depende da config da campanha
   if (papel !== "mestre" && d.visibility !== "privada") {
-    const regras = await carregarRegras(cid);
-    if (!regras.config.notas?.jogadorCompartilha) {
+    const config = await carregarConfigRegras(cid);
+    if (!config.notas?.jogadorCompartilha) {
       res.status(403).json({ erro: "O mestre não permite compartilhamento de anotações nesta campanha" }); return;
     }
   }
@@ -176,8 +176,8 @@ anotacoesRouter.patch("/:noteId", requirePapel("mestre", "jogador"), async (req,
   if (!ehMestre) {
     const visEfetiva = d.visibility ?? n.visibility;
     if (visEfetiva !== "privada") {
-      const regras = await carregarRegras(req.params.campaignId);
-      if (!regras.config.notas?.jogadorCompartilha) {
+      const config = await carregarConfigRegras(req.params.campaignId);
+      if (!config.notas?.jogadorCompartilha) {
         res.status(403).json({ erro: "Compartilhamento não permitido nesta campanha" }); return;
       }
     }

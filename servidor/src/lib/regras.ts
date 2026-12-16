@@ -923,7 +923,19 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
   }
   for (const lista of porKind.values()) lista.sort((a, b) => a.definition.ordem - b.definition.ordem || a.name.localeCompare(b.name));
 
-  const cfgBruta = (rs.config ?? {}) as Record<string, unknown>;
+  const config = normalizarConfigRegras(rs.config);
+  return { ruleSetId: rs.id, config, elementos, porKind };
+}
+
+/**
+ * Normaliza somente a configuração persistida de regras. Compartilhada entre
+ * a carga completa da biblioteca e os leitores leves que não precisam de
+ * rule_definitions.
+ */
+export function normalizarConfigRegras(configPersistida: unknown): ConfigRegras {
+  const cfgBruta = configPersistida && typeof configPersistida === "object" && !Array.isArray(configPersistida)
+    ? configPersistida as Record<string, unknown>
+    : {};
   const config = configRegrasSchema.parse({ ...cfgBruta, pontos: cfgBruta.pontos ?? {} });
   const dispositivosSalvos = config.internet.dispositivoChaves;
   const usaDefaultHistorico = dispositivosSalvos.length === DISPOSITIVOS_PADRAO_HISTORICO.length
@@ -934,7 +946,72 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
       ...TELEFONES_CANONICOS_ACERVO,
     ])];
   }
-  return { ruleSetId: rs.id, config, elementos, porKind };
+  return config;
+}
+
+/**
+ * Leitura leve da configuração ativa: não cria ruleset e não consulta
+ * rule_definitions. Apropriada para telas/rotas que usam apenas config.
+ */
+export interface ConfigRegrasLeitura {
+  notas: {
+    jogadorCompartilha: boolean;
+    espectadorLeCompartilhadas: boolean;
+  };
+  dados: { d10SucessoMinimo: number };
+  patrimonio: {
+    jogadorAdicionaItens: boolean;
+    jogadorRemoveItens: boolean;
+    jogadorEditaEquipamentos: boolean;
+    jogadorEditaVeiculos: boolean;
+    jogadorCriaContas: boolean;
+  };
+  financeiro: {
+    jogadorCompraVenda: boolean;
+    jogadorPix: boolean;
+  };
+  arquivos: {
+    jogadoresEnviam: boolean;
+    espectadorVe: boolean;
+    formatosExtras: string[];
+  };
+}
+
+/** Projeta somente as preferências consumidas por Diário, Patrimônio e Mesa. */
+export function projetarConfigRegrasLeitura(configPersistida: unknown): ConfigRegrasLeitura {
+  const config = normalizarConfigRegras(configPersistida);
+  return {
+    notas: {
+      jogadorCompartilha: config.notas.jogadorCompartilha,
+      espectadorLeCompartilhadas: config.notas.espectadorLeCompartilhadas,
+    },
+    dados: { d10SucessoMinimo: config.dados.d10SucessoMinimo },
+    patrimonio: {
+      jogadorAdicionaItens: config.patrimonio.jogadorAdicionaItens,
+      jogadorRemoveItens: config.patrimonio.jogadorRemoveItens,
+      jogadorEditaEquipamentos: config.patrimonio.jogadorEditaEquipamentos,
+      jogadorEditaVeiculos: config.patrimonio.jogadorEditaVeiculos,
+      jogadorCriaContas: config.patrimonio.jogadorCriaContas,
+    },
+    financeiro: {
+      jogadorCompraVenda: config.financeiro.jogadorCompraVenda,
+      jogadorPix: config.financeiro.jogadorPix,
+    },
+    arquivos: {
+      jogadoresEnviam: config.arquivos.jogadoresEnviam,
+      espectadorVe: config.arquivos.espectadorVe,
+      formatosExtras: [...config.arquivos.formatosExtras],
+    },
+  };
+}
+
+export async function carregarConfigRegras(campaignId: string): Promise<ConfigRegrasLeitura> {
+  const db = getDb();
+  const [rs] = await db.select({ config: ruleSets.config })
+    .from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  return projetarConfigRegrasLeitura(rs?.config);
 }
 
 /**

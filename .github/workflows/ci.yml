@@ -182,6 +182,8 @@ jobs:
         run: npm run test:regua --workspace servidor
       - name: Testes unitários da convenção D10
         run: npm run test:d10 --workspace servidor
+      - name: Testes unitários da normalização leve das regras
+        run: npx tsx --test servidor/testes/regras-config.test.ts
       - name: Testes unitários da guarda do último GM
         run: npm run test:guildas-guarda --workspace servidor
       - name: Testes de formatação das rolagens do histórico
@@ -347,6 +349,8 @@ jobs:
           done
       - name: Anúncios de venda vinculados ao estoque real
         run: node teste-anuncio-produto-estoque.mjs
+      - name: Regressão estática de permissões e carregamento sob demanda do Patrimônio
+        run: node teste-patrimonio-ui-permissoes.mjs
       - name: Suítes 1.1.0 — comércio sem navegador
         shell: bash
         run: |
@@ -363,6 +367,8 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
+      - name: Regressão estática de carregamento sob demanda do Diário
+        run: node teste-diario-listas-sob-demanda.mjs
       - name: C-T2 — fretes com autorização SQL e paginação (#411)
         run: node teste-411-ct2-transporte.mjs
       - name: F6c — API de vagas e candidaturas (#411)

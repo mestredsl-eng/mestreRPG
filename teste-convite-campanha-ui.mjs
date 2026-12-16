@@ -4,10 +4,11 @@
 // usuário novo cadastra-se pelo fluxo /convite?code= → aceita → membro
 // aparece na aba Participantes com o papel esperado.
 // O código do convite NUNCA é impresso (stdout/screenshots).
+import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, encerrarServidor, limparDir,
+  criarCenario, abrirDb, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let DIR;
@@ -42,15 +43,56 @@ try {
   const cid = cenario.campId;
   ok("cenário criado (admin + campanha)", !!cenario.cookieMestre && !!cid);
 
-  // --- Mestre: aba Convites → gerar convite ---
+  // População sintética para provar que a aba Participantes pagina no
+  // servidor. Esses usuários existem apenas no banco temporário desta suíte.
+  const bancoTeste = abrirDb(BANCO);
+  const agora = Date.now();
+  const inserirUsuario = bancoTeste.prepare(
+    "insert into users (id,username,display_name,password_hash,is_admin,status,created_at,updated_at) values (?,?,?,?,0,'ativo',?,?)",
+  );
+  const inserirMembership = bancoTeste.prepare(
+    "insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)",
+  );
+  const semearMembros = bancoTeste.transaction(() => {
+    for (let i = 1; i <= 55; i += 1) {
+      const userId = randomUUID();
+      const membershipId = randomUUID();
+      const joinedAt = agora - 120_000 + i;
+      inserirUsuario.run(userId, `membro_lote_${String(i).padStart(3, "0")}`,
+        `Membro Lote ${i}`, "fixture-sem-login", joinedAt, joinedAt);
+      inserirMembership.run(membershipId, cid, userId, joinedAt, joinedAt, joinedAt);
+    }
+  });
+  semearMembros();
+  bancoTeste.close();
+
+  // --- Mestre: abertura da campanha não baixa membros/convites ---
   const ctxMestre = await browser.newContext();
   await ctxMestre.addCookies([{ name: "mestre_rpg_session", value: cenario.cookieMestre.split("=").pop(), url: BASE }]);
   const pageMestre = await ctxMestre.newPage();
+  const requisicoesMembros = [];
+  const requisicoesConvites = [];
+  pageMestre.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === `/api/campaigns/${cid}/members`) requisicoesMembros.push(url.search);
+    if (url.pathname === `/api/campaigns/${cid}/invitations`) requisicoesConvites.push(url.search);
+  });
   await pageMestre.goto(BASE);
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
+  const respostaCampanha = pageMestre.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/campaigns/${cid}` && response.request().method() === "GET");
   await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Convite UI" }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
+  await respostaCampanha;
+  await pageMestre.waitForLoadState("networkidle");
+  ok("abertura da campanha não consulta participantes nem convites",
+    requisicoesMembros.length === 0 && requisicoesConvites.length === 0,
+    `membros=${requisicoesMembros.length}; convites=${requisicoesConvites.length}`);
+
+  const respostaConvites = pageMestre.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/campaigns/${cid}/invitations` && response.request().method() === "GET");
   await pageMestre.getByRole("tab", { name: /Convites/ }).click();
+  await respostaConvites;
 
   // Papel inicial já é "jogador"; gera convite sem aprovação.
   await pageMestre.getByRole("button", { name: "Gerar convite" }).click();
@@ -98,14 +140,44 @@ try {
   // Após a mensagem explícita, o Shell navega ao painel.
   await pageNovo.waitForURL((url) => url.pathname === "/", { timeout: 10000 });
 
-  // --- Mestre: Participantes mostra o novo membro com papel jogador ---
+  // --- Mestre: Participantes consulta 50 por página e não duplica registros ---
+  const respostaMembros1 = pageMestre.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/campaigns/${cid}/members`
+      && response.request().method() === "GET"
+      && url.searchParams.get("limite") === "50"
+      && url.searchParams.get("offset") === "0";
+  });
   await pageMestre.getByRole("tab", { name: /Participantes/ }).click();
+  const membrosPagina1 = await respostaMembros1;
+  const dadosPagina1 = await membrosPagina1.json();
   const secao = pageMestre.locator("section.cartao").filter({ has: pageMestre.locator("h2", { hasText: "Participantes" }) });
+  const linhasMembros = secao.locator(".tabela-responsiva tbody tr");
+  await linhasMembros.first().waitFor({ timeout: 10000 });
+  ok("primeira resposta de participantes é limitada a 50",
+    dadosPagina1.membros?.length === 50 && dadosPagina1.paginacao?.temMais === true
+      && await linhasMembros.count() === 50,
+    `API=${dadosPagina1.membros?.length}; UI=${await linhasMembros.count()}`);
+
+  const respostaMembros2 = pageMestre.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/campaigns/${cid}/members`
+      && response.request().method() === "GET"
+      && url.searchParams.get("limite") === "50"
+      && url.searchParams.get("offset") === "50";
+  });
+  await pageMestre.getByRole("button", { name: "Carregar mais participantes" }).click();
+  const membrosPagina2 = await respostaMembros2;
+  const dadosPagina2 = await membrosPagina2.json();
   await secao.getByText("convidada_ui", { exact: false }).first().waitFor({ timeout: 10000 });
-  const membroLinha = secao.locator("tbody tr").filter({ hasText: "convidada_ui" }).first();
+  const nomesMembros = await linhasMembros.locator("td:nth-child(2)").allTextContents();
+  const membroLinha = linhasMembros.filter({ hasText: "convidada_ui" }).first();
   await membroLinha.waitFor({ timeout: 10000 });
   const membroTexto = await membroLinha.innerText();
-  ok("novo membro visível em Participantes", membroTexto.includes("convidada_ui"));
+  ok("segunda página anexa o restante sem duplicar membros",
+    dadosPagina2.membros?.length > 0 && nomesMembros.length === 59
+      && new Set(nomesMembros.map((nome) => nome.trim())).size === nomesMembros.length);
+  ok("novo membro visível após carregar a segunda página", membroTexto.includes("convidada_ui"));
   ok("papel efetivo = jogador na linha do novo membro", membroTexto.includes("Jogador"));
 
   // --- Regressão: lista reflete o uso na coluna própria ---
