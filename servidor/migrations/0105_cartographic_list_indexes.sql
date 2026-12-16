@@ -48,3 +48,9 @@ CREATE INDEX `audit_logs_campaign_created_id_idx`
 --> statement-breakpoint
 CREATE INDEX `organs_campaign_name_id_idx`
   ON `public_organs` (`campaign_id`, `nome`, `id`);
+--> statement-breakpoint
+CREATE INDEX `civil_events_campaign_organ_created_id_idx`
+  ON `civil_registry_events` (`campaign_id`, `organ_id`, `created_at`, `id`);
+--> statement-breakpoint
+CREATE INDEX `civil_events_campaign_character_created_id_idx`
+  ON `civil_registry_events` (`campaign_id`, `character_id`, `created_at`, `id`);
