@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - perf/historico-listas-paginadas # base empilhada da PR #591 (histórico detalhado SQL)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
@@ -365,6 +366,8 @@ jobs:
           done
       - name: Regressão estática de carregamento sob demanda do Diário
         run: node teste-diario-listas-sob-demanda.mjs
+      - name: C-T2 — fretes com autorização SQL e paginação (#411)
+        run: node teste-411-ct2-transporte.mjs
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
       - name: Round-trip e anti-injeção da ficha (Issue #292)
