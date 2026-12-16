@@ -41,7 +41,6 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   const [ocupado, setOcupado] = useState(false);
 
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
-  // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
