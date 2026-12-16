@@ -36,6 +36,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const personagensCarregadosRef = useRef(false);
   const membrosCarregadosRef = useRef(false);
   const arquivosCarregadosRef = useRef(false);
+  const recursosGeracaoRef = useRef(0);
   const personagensCarregandoRef = useRef(false);
   const membrosCarregandoRef = useRef(false);
   const arquivosCarregandoRef = useRef(false);
@@ -93,52 +94,65 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       return;
     }
     personagensCarregandoRef.current = true;
+    const g = recursosGeracaoRef.current;
     setCarregandoPersonagens(true);
     try {
       const r = await api.listarPersonagens(campaignId);
+      if (g !== recursosGeracaoRef.current) return;
       setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre));
       personagensCarregadosRef.current = true;
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os personagens.");
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os personagens.");
     } finally {
-      personagensCarregandoRef.current = false;
-      setCarregandoPersonagens(false);
+      if (g === recursosGeracaoRef.current) {
+        personagensCarregandoRef.current = false;
+        setCarregandoPersonagens(false);
+      }
     }
   }, [campaignId, papel, souMestre]);
 
   const carregarMembros = useCallback(async () => {
     if (membrosCarregadosRef.current || membrosCarregandoRef.current) return;
     membrosCarregandoRef.current = true;
+    const g = recursosGeracaoRef.current;
     setCarregandoMembros(true);
     try {
       const r = await api.listarMembros(campaignId);
+      if (g !== recursosGeracaoRef.current) return;
       setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined));
       membrosCarregadosRef.current = true;
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
     } finally {
-      membrosCarregandoRef.current = false;
-      setCarregandoMembros(false);
+      if (g === recursosGeracaoRef.current) {
+        membrosCarregandoRef.current = false;
+        setCarregandoMembros(false);
+      }
     }
   }, [campaignId]);
 
   const carregarArquivos = useCallback(async () => {
     if (arquivosCarregadosRef.current || arquivosCarregandoRef.current) return;
     arquivosCarregandoRef.current = true;
+    const g = recursosGeracaoRef.current;
     setCarregandoArquivos(true);
     try {
       const r = await api.listarArquivos(campaignId);
+      if (g !== recursosGeracaoRef.current) return;
       setArquivos(r.arquivos.filter((a) => a.status === "aprovado"));
       arquivosCarregadosRef.current = true;
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
     } finally {
-      arquivosCarregandoRef.current = false;
-      setCarregandoArquivos(false);
+      if (g === recursosGeracaoRef.current) {
+        arquivosCarregandoRef.current = false;
+        setCarregandoArquivos(false);
+      }
     }
   }, [campaignId]);
 
   useEffect(() => {
+    recursosGeracaoRef.current += 1;
     // Dados auxiliares pertencem à campanha atual e só são buscados quando
     // o formulário ou o seletor de anexos realmente precisa deles.
     personagensCarregadosRef.current = papel === "espectador";
