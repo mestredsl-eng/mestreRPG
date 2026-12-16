@@ -19,6 +19,16 @@ SOC-1, motor N-VIVO orçamentado, NPC memória, relações, empresas/empregos, l
 
 **Conclusão:** o motor N-VIVO pode fornecer orçamento e execução de ações já autorizadas; memória pode fornecer o que cada NPC sabe; SOC-1 precisa definir facções e conhecimento. Nenhum desses componentes, nem `npc_pautas`, já implementa objetivos estratégicos autônomos. Esta PR permanece contrato/auditoria até existir ruling para agenda, alianças e consequências.
 
+## Execução limitada e determinística
+
+- **Relógio do mundo:** prazo, progresso e tentativa só avançam nos ticks/eventos canônicos da campanha. Não usar timer de parede, cron ou worker paralelo para executar ações durante pausa.
+- **Planejamento não é execução:** uma decisão/agenda guarda intenção e justificativa; a ação só é confirmada após revalidar, no mesmo instante transacional, conhecimento, pré-condições, acesso, caminho, capacidade e recursos.
+- **Orçamento atômico:** reservar/consumir recursos e registrar o resultado no mesmo limite transacional. Falha ou cancelamento não pode deixar débito parcial, recurso negativo ou ação sem evento correspondente.
+- **Idempotência:** cada tentativa tem chave estável por campanha, agenda e sequência/versão. Reentrega de evento, retry, replay ou restauração não repete custo, dano, transferência ou consequência.
+- **Pausa e restore:** pausa congela prazo e progresso; retomar continua do estado salvo sem executar ações atrasadas em lote. Restauração invalida trabalho pendente de gerações anteriores.
+- **Limites de autonomia:** budget/keyset, horizonte de planejamento e tentativas por tick são finitos. Pré-condição ausente gera bloqueio explícito, não loop de retry nem criação automática de recurso.
+- **Conhecimento e privacidade:** decisão usa somente memória e evidências acessíveis ao agente; justificativa, alvo, aliança ou traição não pode vazar por log, evento, mapa, feed ou projeção a personagem sem permissão.
+
 ## Escopo
 1. Definir estrutura mínima de agenda no estado canônico do NPC/facção, com objetivo, prioridade, prazo de mundo, pré-condições, progresso, bloqueios e origem da decisão.
 2. Selecionar somente ações possíveis dentro do orçamento e dos recursos; sem executar agenda retroativa após pausa.
@@ -31,10 +41,13 @@ SOC-1, motor N-VIVO orçamentado, NPC memória, relações, empresas/empregos, l
 Não deixar a autonomia reescrever ou encerrar o eixo central da campanha; o Mestre pode definir limites/vetos. Não permitir recursos, membros, dinheiro ou conhecimento inventados; não executar ações sem custo/capacidade/precondição.
 
 ## Aceite
-- Dois grupos com objetivos diferentes reagem de modo distinto ao mesmo evento conforme conhecimento.
-- Agenda pausa com o mundo e replaneja em evento real.
-- Budget/keyset limita NPCs e operações; retry não duplica efeitos.
-- Testes de alianças, dissidência, traição, falta de recurso, sigilo e restore.
+- Dois grupos com objetivos diferentes reagem de modo distinto ao mesmo evento conforme conhecimento individual disponível.
+- Agenda pausa com o mundo; retomada não executa catch-up retroativo e replaneja somente após evento/tick real.
+- Ação revalida pré-condições e recursos imediatamente antes do commit; falta de requisito gera bloqueio sem efeito parcial.
+- Budget/keyset, horizonte e tentativas por tick são finitos; retry/replay não duplica efeitos nem consumo.
+- Restore invalida tarefas anteriores e mantém sequência/idempotência das agendas.
+- Intenção, justificativa, aliança e traição não vazam para observadores sem conhecimento/permissão.
+- Testes de alianças, dissidência, traição, orçamento, falta de recurso, tick/pausa, sigilo, replay, concorrência e restore.
 - CI e homologações FILHO/INTER/TG.
 
 Dependências: SOC-1 e N-VIVO-4 (#561). Estado inicial: contrato, sem agenda autônoma funcional.
