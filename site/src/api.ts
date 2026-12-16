@@ -409,6 +409,8 @@ export const api = {
   // Regras da campanha (Etapa 5)
   obterRegras: (cid: string) =>
     requisicao<RegrasCampanha>(`/campaigns/${cid}/regras`),
+  obterConfigNotas: (cid: string) =>
+    requisicao<{ notas: { jogadorCompartilha: boolean } }>(`/campaigns/${cid}/regras/config`),
   listarAcervoCampanha: (cid: string) =>
     requisicao<{ livros: LivroAcervoCampanha[] }>("/campaigns/" + cid + "/regras/acervo"),
   aplicarLivroAcervo: (cid: string, bookId: string, decisoes: Record<string, DecisaoAcervo>, estadoToken: string) =>
