@@ -65,6 +65,29 @@ function mesclarEconomiaAcervo(
   return { ...dadosEconomicosDefinicao(elemento.definition), ...data };
 }
 
+async function acervoItensDaCampanha(campaignId: string) {
+  const regras = await carregarRegras(campaignId);
+  return [...regras.porKind.entries()]
+    .filter(([kind]) => kind === "item" || kind === "veiculo")
+    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false).map((e) => ({
+      regra: { kind: e.kind, key: e.key },
+      nome: e.name,
+      categoria: e.category,
+      descricao: (e.definition as { descricao?: string }).descricao ?? null,
+      ...dadosEconomicosDefinicao(e.definition),
+      prerequisitos: (e.definition.prerequisitos ?? []).map((p) => ({
+        kind: p.kind, key: p.key,
+        nome: regras.elementos.get(`${p.kind}:${p.key}`)?.name ?? `${p.kind}:${p.key}`,
+        minLevel: p.minLevel ?? 1,
+      })),
+    })));
+}
+
+/** Acervo separado do catálogo: a UI pode obter regras sem baixar templates. */
+catalogoRouter.get("/acervo", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  res.json({ acervo: await acervoItensDaCampanha(req.params.campaignId) });
+});
+
 /** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
 catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const buscaRaw = req.query.busca;
@@ -118,24 +141,7 @@ catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     .where(and(eq(itemTemplates.campaignId, req.params.campaignId), eq(itemTemplates.isActive, true)))
     .orderBy(itemTemplates.category, itemTemplates.name);
   const categorias = [...new Set(itens.map((i) => i.category).filter(Boolean) as string[])].sort();
-  // Acervo aplicado à campanha: elementos de aquisição com pré-requisitos.
-  const regras = await carregarRegras(req.params.campaignId);
-  const acervo = [...regras.porKind.entries()]
-    .filter(([kind]) => kind === "item" || kind === "veiculo")
-    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false).map((e) => ({
-      regra: { kind: e.kind, key: e.key },
-      nome: e.name,
-      categoria: e.category,
-      descricao: (e.definition as { descricao?: string }).descricao ?? null,
-      // Referência econômica do Acervo (Issue #103): sugestão para a UI —
-      // nunca valor efetivamente pago.
-      ...dadosEconomicosDefinicao(e.definition),
-      prerequisitos: (e.definition.prerequisitos ?? []).map((p) => ({
-        kind: p.kind, key: p.key,
-        nome: regras.elementos.get(`${p.kind}:${p.key}`)?.name ?? `${p.kind}:${p.key}`,
-        minLevel: p.minLevel ?? 1,
-      })),
-    })));
+  const acervo = await acervoItensDaCampanha(req.params.campaignId);
   res.json({ itens, categorias, acervo });
 });
 
