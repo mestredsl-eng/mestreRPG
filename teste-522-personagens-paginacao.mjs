@@ -39,6 +39,12 @@ t("Órgãos reativa a guarda de montagem no setup do StrictMode",
   orgaosUi.includes("montado.current = true;")
     && orgaosUi.includes("return () => { montado.current = false; };"));
 
+const guardasMontagemTrabalho = trabalhoUi.match(
+  /useEffect\(\(\) => \{\s*montado\.current = true;\s*return \(\) => \{ montado\.current = false; \};\s*\}, \[\]\);/g,
+) ?? [];
+t("Trabalho reativa as duas guards de montagem no setup do StrictMode",
+  guardasMontagemTrabalho.length === 2);
+
 t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
     && /Promise\.all\(\[[\s\S]*trabalhoCandidaturas[\s\S]*promessaPersonagens/.test(trabalhoUi));
