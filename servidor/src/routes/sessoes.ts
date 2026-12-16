@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql, getTableColumns } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, lte, or, sql, getTableColumns } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { sessions, turns, chatMessages, tests, memberships, users, characters, rolls, auditLogs } from "../db/schema.js";
@@ -236,10 +236,36 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   if (!s) { res.status(404).json({ erro: "Sessão não encontrada" }); return; }
   const ehMestre = req.membership!.role === "mestre";
 
-  // Aplique campanha, sessão e visibilidade no SQLite. A versão anterior
-  // baixava todos os registros da sessão e depois descartava os privados
-  // em memória; para jogadores isso também transferia dados que nem seriam
-  // serializados na resposta.
+  // Cada coleção tem offset próprio: abrir o histórico não transfere milhares
+  // de mensagens, rolagens e auditorias de uma vez. Sem parâmetros, o
+  // contrato legado continua retornando a coleção completa.
+  const chavesOffset = ["eventosOffset", "testesOffset", "rolagensOffset", "alteracoesOffset"] as const;
+  const pediuPaginacao = req.query.limite !== undefined || chavesOffset.some((chave) => req.query[chave] !== undefined);
+  let limite = 100;
+  const offsets = { eventos: 0, testes: 0, rolagens: 0, alteracoes: 0 };
+  if (pediuPaginacao) {
+    const limiteRaw = req.query.limite ?? "100";
+    if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
+    }
+    limite = Number(limiteRaw);
+    if (!Number.isSafeInteger(limite) || limite < 1 || limite > 100) {
+      res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
+    }
+    for (const chave of chavesOffset) {
+      const campo = chave.replace("Offset", "") as keyof typeof offsets;
+      const bruto = req.query[chave] ?? "0";
+      if (typeof bruto !== "string" || !/^\\d+$/.test(bruto)) {
+        res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
+      }
+      const valor = Number(bruto);
+      if (!Number.isSafeInteger(valor) || valor < 0 || valor > 100000) {
+        res.status(400).json({ erro: "paginacao_invalida", limiteMaximo: 100 }); return;
+      }
+      offsets[campo] = valor;
+    }
+  }
+
   const filtroMensagens = and(
     eq(chatMessages.campaignId, req.params.campaignId),
     eq(chatMessages.sessionId, s.id),
@@ -266,32 +292,16 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
       ),
     )!]),
   );
-  // recipients só é usado no predicado SQL acima. Não o desserialize
-  // de novo em JavaScript: JSON legado/corrompido deve falhar fechado para
-  // destinatários sem derrubar o histórico nem expor o conteúdo privado.
-  const eventos = await db.select({
-    id: chatMessages.id,
-    authorId: chatMessages.authorId,
-    kind: chatMessages.kind,
-    content: chatMessages.content,
-    createdAt: chatMessages.createdAt,
-  }).from(chatMessages)
-    .where(filtroMensagens)
-    .orderBy(chatMessages.createdAt, chatMessages.id);
-
   const minhas = await db.select({ id: memberships.id }).from(memberships)
     .where(and(eq(memberships.campaignId, req.params.campaignId), eq(memberships.userId, req.usuario!.id)));
   const meusMembershipIds = minhas.map((m) => m.id);
-  const meusChars = new Set(
-    meusMembershipIds.length
-      ? (await db.select({ id: characters.id }).from(characters)
-        .where(and(
-          eq(characters.campaignId, req.params.campaignId),
-          inArray(characters.membershipId, meusMembershipIds),
-        ))).map((personagem) => personagem.id)
-      : [],
-  );
-  const meusCharsIds = [...meusChars];
+  const meusCharsIds = meusMembershipIds.length
+    ? (await db.select({ id: characters.id }).from(characters)
+      .where(and(
+        eq(characters.campaignId, req.params.campaignId),
+        inArray(characters.membershipId, meusMembershipIds),
+      ))).map((personagem) => personagem.id)
+    : [];
 
   const filtrosTestes = [
     eq(tests.campaignId, req.params.campaignId),
@@ -304,7 +314,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     }
     filtrosTestes.push(or(...visibilidadesTeste)!);
   }
-  const testesVisiveis = await db.select().from(tests).where(and(...filtrosTestes));
+  const filtroTestes = and(...filtrosTestes);
 
   const filtrosRolagens = [
     eq(rolls.campaignId, req.params.campaignId),
@@ -322,19 +332,35 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     )!);
     filtrosRolagens.push(or(...visibilidadesRolagem)!);
   }
-  const rolagensVisiveis = await db.select().from(rolls).where(and(...filtrosRolagens));
+  const filtroRolagens = and(...filtrosRolagens);
 
-  // participantes: autores de mensagens + donos de testes + quem estava online não é persistido;
-  // usamos membros ativos da campanha + autores presentes no chat
-  const autorIds = [...new Set([...eventos.map((m) => m.authorId), ...testesVisiveis.map((t) => t.requestedBy), ...rolagensVisiveis.map((r) => r.userId)].filter(Boolean) as string[])];
-  const autores = autorIds.length
-    ? await db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, autorIds))
-    : [];
+  const limiteSql = pediuPaginacao ? limite + 1 : undefined;
+  const [eventosBrutos, testesBrutos, rolagensBrutas] = await Promise.all([
+    (async () => {
+      let q = db.select({
+        id: chatMessages.id,
+        authorId: chatMessages.authorId,
+        kind: chatMessages.kind,
+        content: chatMessages.content,
+        createdAt: chatMessages.createdAt,
+      }).from(chatMessages).where(filtroMensagens).orderBy(chatMessages.createdAt, chatMessages.id);
+      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.eventos) : q;
+    })(),
+    (async () => {
+      let q = db.select().from(tests).where(filtroTestes).orderBy(tests.createdAt, tests.id);
+      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.testes) : q;
+    })(),
+    (async () => {
+      let q = db.select().from(rolls).where(filtroRolagens).orderBy(rolls.createdAt, rolls.id);
+      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.rolagens) : q;
+    })(),
+  ]);
+  const eventos = pediuPaginacao ? eventosBrutos.slice(0, limite) : eventosBrutos;
+  const testesVisiveis = pediuPaginacao ? testesBrutos.slice(0, limite) : testesBrutos;
+  const rolagensVisiveis = pediuPaginacao ? rolagensBrutas.slice(0, limite) : rolagensBrutas;
 
   const inicio = s.startedAt ? new Date(s.startedAt).getTime() : null;
   const fim = s.endedAt ? new Date(s.endedAt).getTime() : null;
-
-  // alterações relevantes da campanha no período da sessão (audit_logs)
   const limiteInicio = s.startedAt ?? new Date(0);
   const limiteFim = s.endedAt ?? new Date();
   const filtrosAuditorias = [
@@ -343,9 +369,6 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     lte(auditLogs.createdAt, limiteFim),
   ];
   if (!ehMestre) {
-    // Não traga eventos administrativos/privados para depois descartá-los
-    // em JavaScript. JSON inválido em evento de origem privada também falha
-    // fechado; para os demais eventos, o comportamento histórico é mantido.
     filtrosAuditorias.push(sql`CASE
       WHEN ${auditLogs.action} LIKE 'mapa.marcador.%' THEN 0
       WHEN ${auditLogs.action} = 'npc.atividade' THEN 0
@@ -361,16 +384,44 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
       ELSE 1
     END = 1`);
   }
-  const auditorias = await db.select().from(auditLogs)
-    .where(and(...filtrosAuditorias))
-    .orderBy(auditLogs.createdAt);
+  const filtroAuditorias = and(...filtrosAuditorias);
+  const auditoriasBrutas = ehMestre
+    ? await db.select().from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id)
+      .then((q) => pediuPaginacao ? q.slice(0, limite + 1 + offsets.alteracoes).slice(offsets.alteracoes) : q)
+    : await db.select({
+        id: auditLogs.id,
+        actorId: auditLogs.actorId,
+        action: auditLogs.action,
+        createdAt: auditLogs.createdAt,
+      }).from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id)
+      .then((q) => pediuPaginacao ? q.slice(0, limite + 1 + offsets.alteracoes).slice(offsets.alteracoes) : q);
+  const alteracoesBrutas = auditoriasBrutas;
+  const alteracoesPagina = pediuPaginacao ? alteracoesBrutas.slice(0, limite) : alteracoesBrutas;
+  const temMais = {
+    eventos: pediuPaginacao && eventosBrutos.length > limite,
+    testes: pediuPaginacao && testesBrutos.length > limite,
+    rolagens: pediuPaginacao && rolagensBrutas.length > limite,
+    alteracoes: pediuPaginacao && alteracoesBrutas.length > limite,
+  };
+
+  // Participantes são derivados dos autores presentes nas páginas consultadas.
+  const autorIds = [...new Set([
+    ...eventos.map((m) => m.authorId),
+    ...testesVisiveis.map((t) => t.requestedBy),
+    ...rolagensVisiveis.map((r) => r.userId),
+  ].filter(Boolean) as string[])];
+  const autores = autorIds.length
+    ? await db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, autorIds))
+    : [];
+  const autoresPorId = new Map(autores.map((autor) => [autor.id, autor]));
+
   // A origem privada é persistida no evento; não dependa de characters
   // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
-  const alteracoes = auditorias.filter((a) => {
+  const alteracoes = alteracoesPagina.filter((a) => {
     if (!ehMestre && a.action.startsWith("mapa.marcador.")) return false;
     const t = new Date(a.createdAt).getTime();
     const noPeriodo = t >= new Date(limiteInicio).getTime() && t <= new Date(limiteFim).getTime();
-    const detalhe = a.detail && typeof a.detail === "object" && !Array.isArray(a.detail)
+    const detalhe = "detail" in a && a.detail && typeof a.detail === "object" && !Array.isArray(a.detail)
       ? a.detail as Record<string, unknown> : {};
     const atividadePrivada = a.action === "npc.atividade"
       || (a.action === "necessidade.satisfazer" && detalhe.origemPrivadaNpc === true);
@@ -380,21 +431,45 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   const atores = atorIds.length
     ? await db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, atorIds))
     : [];
+  const atoresPorId = new Map(atores.map((ator) => [ator.id, ator]));
+
+  const paginacao = pediuPaginacao ? {
+    limite,
+    eventos: { offset: offsets.eventos, total: null as number | null, temMais: temMais.eventos },
+    testes: { offset: offsets.testes, total: null as number | null, temMais: temMais.testes },
+    rolagens: { offset: offsets.rolagens, total: null as number | null, temMais: temMais.rolagens },
+    alteracoes: { offset: offsets.alteracoes, total: null as number | null, temMais: temMais.alteracoes },
+  } : undefined;
+
+  if (pediuPaginacao) {
+    const [eventosTotal, testesTotal, rolagensTotal, alteracoesTotal] = await Promise.all([
+      db.select({ total: count() }).from(chatMessages).where(filtroMensagens),
+      db.select({ total: count() }).from(tests).where(filtroTestes),
+      db.select({ total: count() }).from(rolls).where(filtroRolagens),
+      db.select({ total: count() }).from(auditLogs).where(filtroAuditorias),
+    ]);
+    paginacao!.eventos.total = Number(eventosTotal[0]?.total ?? 0);
+    paginacao!.testes.total = Number(testesTotal[0]?.total ?? 0);
+    paginacao!.rolagens.total = Number(rolagensTotal[0]?.total ?? 0);
+    paginacao!.alteracoes.total = Number(alteracoesTotal[0]?.total ?? 0);
+  }
 
   res.json({
-    sessao: { ...s, vttState: await vttStateFiltradoHttp(s, req.membership!.role as "mestre" | "jogador" | "espectador", req.usuario!.id, req.membership!.id) },
+    // O histórico não renderiza o mapa nem tokens: não serialize/filtre o VTT.
+    sessao: { ...s, vttState: null },
     duracaoMs: inicio && fim ? fim - inicio : null,
     participantes: autores,
-    eventos: eventos.map((m) => ({ id: m.id, kind: m.kind, content: m.content, createdAt: m.createdAt, autor: m.authorId ? autores.find((a) => a.id === m.authorId) ?? null : null })),
+    eventos: eventos.map((m) => ({ id: m.id, kind: m.kind, content: m.content, createdAt: m.createdAt, autor: m.authorId ? autoresPorId.get(m.authorId) ?? null : null })),
     testes: ehMestre ? testesVisiveis : testesVisiveis.map(testeSemDificuldade),
-    rolagens: rolagensVisiveis.map((r) => ({ ...r, autor: autores.find((a) => a.id === r.userId) ?? null })),
+    rolagens: rolagensVisiveis.map((r) => ({ ...r, autor: autoresPorId.get(r.userId) ?? null })),
     alteracoes: alteracoes.map((a) => ({
       id: a.id, action: a.action, createdAt: a.createdAt,
-      autor: a.actorId ? atores.find((u) => u.id === a.actorId) ?? null : null,
+      autor: a.actorId ? atoresPorId.get(a.actorId) ?? null : null,
       // detalhe só para o mestre — pode conter ids/dados internos
-      detalhe: ehMestre ? a.detail : undefined,
+      detalhe: ehMestre && "detail" in a ? a.detail : undefined,
     })),
     resumo: s.summary,
+    ...(paginacao ? { paginacao } : {}),
   });
 });
 
