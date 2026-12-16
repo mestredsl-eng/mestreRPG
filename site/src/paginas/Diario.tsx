@@ -57,6 +57,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   // desliga, o jogador só pode usar visibilidade "privada" (o backend
   // responde 403 para qualquer compartilhamento).
   const [jogadorCompartilha, setJogadorCompartilha] = useState(true);
+  const jogadorCompartilhaRef = useRef(true);
   const [preparandoFormulario, setPreparandoFormulario] = useState(false);
   const preparandoFormularioRef = useRef(false);
   const regrasNotasCarregadasRef = useRef(false);
@@ -91,8 +92,11 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   }, [aba]);
   const carregarRegrasNotas = useCallback(async () => {
     if (papel !== "jogador" || regrasNotasCarregadasRef.current) return;
+    const g = recursosGeracaoRef.current;
     const r = await api.obterRegras(campaignId);
+    if (g !== recursosGeracaoRef.current) return;
     const permitido = r.config.notas?.jogadorCompartilha !== false;
+    jogadorCompartilhaRef.current = permitido;
     setJogadorCompartilha(permitido);
     regrasNotasCarregadasRef.current = true;
   }, [campaignId, papel]);
@@ -178,6 +182,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setCarregandoPersonagens(false);
     setCarregandoMembros(false);
     setCarregandoArquivos(false);
+    jogadorCompartilhaRef.current = true;
     setJogadorCompartilha(true);
     regrasNotasCarregadasRef.current = false;
   }, [campaignId, papel]);
@@ -190,7 +195,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       if (papel === "jogador") await carregarRegrasNotas();
       if (aba === "diario") void carregarPersonagens();
       const visibilidade = n
-        ? (papel === "jogador" && !jogadorCompartilha ? "privada" : n.visibility)
+        ? (papel === "jogador" && !jogadorCompartilhaRef.current ? "privada" : n.visibility)
         : "privada";
       setEditando(n);
       setNovo(n === null);
