@@ -5,6 +5,8 @@
 // (admin/guilda sem membership) nem homologacao-convites-guilda — aqui o
 // ciclo completo campanha↔convite↔papel↔personagem↔remoção↔reentrada.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+const historicoUiSrc = readFileSync("site/src/paginas/Historico.tsx", "utf8");
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   encerrarServidor, limparDir, req, sessao, criarCenario, comDb, abrirDb,
@@ -250,6 +252,13 @@ try {
   t("detalhe do histórico não carrega nem serializa estado VTT", historicoJogador.json?.sessao?.vttState === null
     && !historicoJogadorTexto.includes("vtt-historico-nao-usado"));
 
+  t("UI abre o detalhe do histórico com página inicial de 100", historicoUiSrc.includes("api.historicoSessao(campaignId, sid, { limite: 100 })"));
+  t("UI oferece continuação independente para mensagens, testes, rolagens e alterações",
+    ["Carregar mais mensagens", "Carregar mais testes", "Carregar mais rolagens", "Carregar mais alterações"]
+      .every((rotulo) => historicoUiSrc.includes(rotulo)));
+  t("UI calcula cada próximo offset pelo total acumulado da coleção", historicoUiSrc.includes("atual.eventos.length")
+    && historicoUiSrc.includes("atual.testes.length") && historicoUiSrc.includes("atual.rolagens.length")
+    && historicoUiSrc.includes("atual.alteracoes?.length"));
   const historicoPaginado1 = await req(BASE, "GET",
     `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: u1.cookie });
   const histPag1 = historicoPaginado1.json;
