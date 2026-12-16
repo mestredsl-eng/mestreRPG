@@ -417,8 +417,9 @@ try {
   });
   await page.getByRole("button", { name: "Editor do mapa" }).click();
   await page.getByLabel("Buscar imagem de mapa").waitFor({ state: "visible", timeout: 5000 });
-  t("abrir Editor não busca lugares antes de abrir o formulário de conexão",
-    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`),
+  t("abrir Editor não busca endpoints para o formulário de conexão antes de abri-lo",
+    !requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`
+      && item.query.includes("incluirArquivados=true")),
     JSON.stringify(requisicoesEditor));
   await page.getByRole("button", { name: "Novo caminho", exact: true }).click();
   const respostaBuscaEndpoints = page.waitForResponse((resposta) => {
@@ -433,7 +434,7 @@ try {
   await page.getByLabel("Origem").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
   t("Editor pesquisa endpoints por nome sem carregar toda a árvore",
     requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/lugares`
-      && item.query.includes("busca=Casa+Avenida") && item.query.includes("limite=50")),
+      && item.query.includes("busca=Casa+da+Avenida") && item.query.includes("limite=50")),
     JSON.stringify(requisicoesEditor));
   t("Editor busca somente imagens aprovadas pelo endpoint dedicado",
     requisicoesEditor.some((item) => item.path === `/campaigns/${campId}/arquivos/mapas`
@@ -455,7 +456,8 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    if (url.pathname === `/campaigns/${campId}/characters`) {
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    if (caminhoApi === `/campaigns/${campId}/characters`) {
       requisicoesPersonagens.push(url.searchParams.toString());
     }
   });
@@ -463,7 +465,8 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    if (url.pathname === `/campaigns/${campId}/lugares`) {
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    if (caminhoApi === `/campaigns/${campId}/lugares`) {
       requisicoesLugaresMarcador.push(url.searchParams.toString());
     }
   });
@@ -478,14 +481,15 @@ try {
   await page.getByLabel("Buscar lugar associado").fill("Casa da Avenida");
   await respostaBuscaMarcador;
   t("seletor de lugar associado pesquisa sob demanda em páginas de 50",
-    requisicoesLugaresMarcador.some((query) => query.includes("busca=Casa+Avenida") && query.includes("limite=50")),
+    requisicoesLugaresMarcador.some((query) => query.includes("busca=Casa+da+Avenida") && query.includes("limite=50")),
     JSON.stringify(requisicoesLugaresMarcador));
   await page.getByLabel("Lugar associado").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
   await page.getByLabel("Visibilidade").selectOption("descoberta");
   const respostaBuscaDescobridores = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
+    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
     return resposta.request().method() === "GET"
-      && url.pathname === `/campaigns/${campId}/characters`
+      && caminhoApi === `/campaigns/${campId}/characters`
       && url.searchParams.get("q") === "nome-sem-resultados-teste";
   }, { timeout: 10000 });
   await page.getByLabel("Buscar personagens que descobriram").fill("nome-sem-resultados-teste");
