@@ -390,27 +390,31 @@ corridasRouter.post("/presenca", requirePapel("mestre", "jogador"), async (req, 
 // ---------------------------------------------------------------- GETs
 corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
-  const pagina = lerPaginacao(req, res);
-  if (!pagina) return;
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
   const meus = personagensDoUsuarioNaTx(db, campaignId, req.usuario!.id);
   const filaAbertas = req.query.fila === "abertas";
   if (filaAbertas) {
     if (!isMestre(req)) {
       const emModo = meus.some((cid2) => personagemEmModoMotoristaNaTx(db as never, campaignId, cid2));
-      if (!emModo) return res.json({
-        corridas: [],
-        paginacao: { total: 0, limite: pagina.limite, offset: pagina.offset, temMais: false },
-      });
+      if (!emModo) return res.json(pagina
+        ? { corridas: [], paginacao: { total: 0, limite: pagina.limite, offset: pagina.offset, temMais: false } }
+        : { corridas: [] });
     }
     const filtro = and(
       eq(rideRequests.campaignId, campaignId),
       eq(rideRequests.status, "solicitada"),
       sql`${rideRequests.motoristaCharacterId} IS NULL`,
     );
-    const [contagem] = db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).all();
-    const abertas = db.select().from(rideRequests).where(filtro)
-      .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id))
-      .limit(pagina.limite).offset(pagina.offset).all();
+    const contagem = pagina
+      ? db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).get()
+      : undefined;
+    let consultaAbertas = db.select().from(rideRequests).where(filtro)
+      .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id));
+    const abertas = pagina
+      ? consultaAbertas.limit(pagina.limite).offset(pagina.offset).all()
+      : consultaAbertas.all();
     const placeIds = [...new Set(abertas.flatMap((r) => [r.origemPlaceId, r.destinoPlaceId]))];
     const nomes = new Map(
       (placeIds.length
@@ -419,9 +423,11 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
         : []
       ).map((p) => [p.id, p.nome]),
     );
+    const lista = abertas.map((r) => isMestre(req) ? corridaDetalheJson(r) : corridaOfertaJson(r, nomes));
+    if (!pagina) return res.json({ corridas: lista });
     const total = contagem?.total ?? 0;
     return res.json({
-      corridas: abertas.map((r) => isMestre(req) ? corridaDetalheJson(r) : corridaOfertaJson(r, nomes)),
+      corridas: lista,
       paginacao: { total, limite: pagina.limite, offset: pagina.offset, temMais: pagina.offset + abertas.length < total },
     });
   }
@@ -431,13 +437,22 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
       ? or(inArray(rideRequests.passageiroCharacterId, meus), inArray(rideRequests.motoristaCharacterId, meus))
       : sql`0 = 1`;
   const filtro = and(eq(rideRequests.campaignId, campaignId), filtroEnvolvimento);
-  const [contagem] = db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).all();
-  const rows = db.select().from(rideRequests).where(filtro)
-    .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id))
-    .limit(pagina.limite).offset(pagina.offset).all();
+  const contagem = pagina
+    ? db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).get()
+    : undefined;
+  let consultaMinhas = db.select().from(rideRequests).where(filtro)
+    .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id));
+  const rows = pagina
+    ? consultaMinhas.limit(pagina.limite).offset(pagina.offset).all()
+    : consultaMinhas.all();
+  const lista = rows.map((r) => corridaDetalheJson(r));
+  if (!pagina) {
+    res.json({ corridas: lista });
+    return;
+  }
   const total = contagem?.total ?? 0;
   res.json({
-    corridas: rows.map((r) => corridaDetalheJson(r)),
+    corridas: lista,
     paginacao: { total, limite: pagina.limite, offset: pagina.offset, temMais: pagina.offset + rows.length < total },
   });
 });
