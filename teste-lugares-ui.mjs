@@ -466,25 +466,27 @@ try {
     }
   });
   await page.getByRole("button", { name: "Novo marcador", exact: true }).click();
-  await page.getByLabel("Buscar lugar associado").fill("Casa da Avenida");
-  await page.waitForResponse((resposta) => {
+  const respostaBuscaMarcador = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
     return resposta.request().method() === "GET"
       && url.pathname === `/campaigns/${campId}/lugares`
       && url.searchParams.get("busca") === "Casa da Avenida";
-  }, { timeout: 5000 });
+  }, { timeout: 10000 });
+  await page.getByLabel("Buscar lugar associado").fill("Casa da Avenida");
+  await respostaBuscaMarcador;
   t("seletor de lugar associado pesquisa sob demanda em páginas de 50",
     requisicoesLugaresMarcador.some((query) => query.includes("busca=Casa+Avenida") && query.includes("limite=50")),
     JSON.stringify(requisicoesLugaresMarcador));
   await page.getByLabel("Lugar associado").locator("option", { hasText: "Casa da Avenida" }).waitFor({ state: "attached" });
   await page.getByLabel("Visibilidade").selectOption("descoberta");
-  await page.getByLabel("Buscar personagens que descobriram").fill("nome-sem-resultados-teste");
-  await page.waitForResponse((resposta) => {
+  const respostaBuscaDescobridores = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
     return resposta.request().method() === "GET"
       && url.pathname === `/campaigns/${campId}/characters`
       && url.searchParams.get("q") === "nome-sem-resultados-teste";
-  }, { timeout: 5000 });
+  }, { timeout: 10000 });
+  await page.getByLabel("Buscar personagens que descobriram").fill("nome-sem-resultados-teste");
+  await respostaBuscaDescobridores;
   t("seletor de descobridores pesquisa personagens sob demanda em páginas de 50",
     requisicoesPersonagens.some((query) => query.includes("q=nome-sem-resultados-teste") && query.includes("limite=50")),
     JSON.stringify(requisicoesPersonagens));
