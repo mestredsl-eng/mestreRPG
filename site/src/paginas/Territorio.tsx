@@ -35,7 +35,7 @@ function usoDoZoneamento(valor: unknown): string {
     !!regra && typeof regra === "object"
       && (regra as RegraZoneamento).tipo === "uso"
       && typeof (regra as RegraZoneamento).valor === "string");
-  return regraUso?.valor as string ?? "";
+  return typeof regraUso?.valor === "string" ? regraUso.valor : "";
 }
 
 /** Atualiza somente a regra de uso; preserva altura, recuo e max_lotes. */
@@ -175,14 +175,13 @@ export default function TerritorioPagina({ campaignId, souMestre }: Props) {
     setErroForm(null);
     try {
       if (form.modo === "criar") {
+        const zoneamento = zoneamentoComUso(form.zoneamento, undefined);
         const dados: TerritorioInput = {
           nome: form.nome, slug: form.slug || slugDe(form.nome),
           parentId: form.parentFixo ?? (form.parentId || null),
           tipo: form.tipo || null,
           data: {
-            ...(zoneamentoComUso(form.zoneamento, undefined)
-              ? { zoneamento: zoneamentoComUso(form.zoneamento, undefined) }
-              : {}),
+            ...(zoneamento ? { zoneamento } : {}),
             ...(form.urbanismo ? { urbanismo: form.urbanismo } : {}),
           },
         };
