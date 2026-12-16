@@ -286,15 +286,15 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     or(isNull(internetPublicacoes.expiresAt), gt(internetPublicacoes.expiresAt, agora))!,
     or(isNull(internetPublicacoes.personagemId), ne(internetPublicacoes.personagemId, characterId))!,
   );
-  const existeRespostaDaFonte = sql\`EXISTS (
+  const existeRespostaDaFonte = sql`EXISTS (
     SELECT 1
     FROM internet_publicacoes AS resposta
-    WHERE resposta.campaign_id = \${campaignId}
+    WHERE resposta.campaign_id = ${campaignId}
       AND resposta.origem = 'npc'
       AND resposta.fonte_ref =
-        ('npc_resposta_publicacao:' || \${characterId} || ':' || \${npcMemoria.fonteId})
-  )\`;
-  const naoExisteRespostaDaFonte = sql\`NOT (\${existeRespostaDaFonte})\`;
+        ('npc_resposta_publicacao:' || ${characterId} || ':' || ${npcMemoria.fonteId})
+  )`;
+  const naoExisteRespostaDaFonte = sql`NOT (${existeRespostaDaFonte})`;
 
   // Remove fontes já respondidas ANTES do LIMIT 30. Assim, trinta memórias
   // recentes com replay não escondem a 31ª memória ainda sem interação.
