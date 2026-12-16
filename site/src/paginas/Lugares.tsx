@@ -105,6 +105,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   editorAberto: boolean; setEditorAberto: (aberto: boolean) => void;
 }) {
   const rotuloDescricaoMarcadorId = useId();
+  const rotuloLugarMarcadorId = useId();
   const [lugares, setLugares] = useState<LugarCampanha[] | null>(null);
   const [tipos, setTipos] = useState<TipoLugar[]>([]);
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
@@ -1810,13 +1811,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               <span id={rotuloDescricaoMarcadorId}>Descrição</span>
               <textarea aria-labelledby={rotuloDescricaoMarcadorId} value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} />
             </label>
-            <label>Lugar associado
+            <div className="campo-lugar-associado">
+              <label htmlFor={rotuloLugarMarcadorId}>Lugar associado</label>
               <input aria-label="Buscar lugar associado" value={buscaLugaresMarcadores}
                 onChange={(e) => setBuscaLugaresMarcadores(e.target.value)} maxLength={120}
                 placeholder="Buscar por nome" />
               {carregandoLugaresMarcadores && <span className="meta" role="status">Buscando lugares…</span>}
               {erroLugaresMarcadores && <span className="erro" role="alert">{erroLugaresMarcadores}</span>}
-              <select value={formMarcador.placeId} onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
+              <select id={rotuloLugarMarcadorId} aria-label="Lugar associado" value={formMarcador.placeId}
+                onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
                 <option value="">Sem lugar</option>
                 {formMarcador.placeId && !lugaresMarcadores.some((lugar) => lugar.id === formMarcador.placeId) && (
                   <option value={formMarcador.placeId}>Lugar já vinculado ({formMarcador.placeId.slice(0, 8)})</option>
@@ -1830,7 +1833,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                   {carregandoLugaresMarcadores ? "Carregando…" : "Carregar mais lugares"}
                 </button>
               )}
-            </label>
+            </div>
             <label>Ocorrência relacionada (opcional)
               <input value={formMarcador.deathOccurrenceId} maxLength={128} onChange={(e) => setFormMarcador({ ...formMarcador, deathOccurrenceId: e.target.value })} />
             </label>
