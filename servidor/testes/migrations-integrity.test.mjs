@@ -6,10 +6,50 @@ import test from "node:test";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
 import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
 import { copiarArtefatoNovo } from "../scripts/copiar-artefato-novo.mjs";
+import { adquirirBloqueioGeracao } from "../scripts/bloqueio-geracao.mjs";
 import {
   marcarPublicacaoPendente,
   recuperarPublicacaoPendente,
 } from "../scripts/recuperar-publicacao-migrations.mjs";
+
+test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  let liberar;
+  try {
+    liberar = adquirirBloqueioGeracao(lock);
+    const dono = JSON.parse(fs.readFileSync(path.join(lock, "owner.json"), "utf8"));
+    assert.equal(dono.pid, process.pid);
+    assert.throws(() => adquirirBloqueioGeracao(lock), /já está em execução/);
+    assert.equal(fs.existsSync(path.join(lock, "owner.json")), true);
+
+    liberar();
+    liberar(); // liberação idempotente
+    assert.equal(fs.existsSync(lock), false);
+
+    const liberarNovamente = adquirirBloqueioGeracao(lock);
+    liberarNovamente();
+  } finally {
+    liberar?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("bloqueio órfão falha fechado sem remover o manifesto do proprietário anterior", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-stale-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  const ownerPath = path.join(lock, "owner.json");
+  const owner = { version: 1, pid: 2_000_000_000, token: "token-anterior" };
+  try {
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(ownerPath, JSON.stringify(owner));
+    assert.throws(() => adquirirBloqueioGeracao(lock), /Bloqueio órfão de db:generate/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(ownerPath, "utf8")), owner,
+      "não remover um lock antigo automaticamente evita corrida com PID/processo ainda ativo");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migrations-"));
