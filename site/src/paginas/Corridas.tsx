@@ -236,7 +236,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     try {
       await acao();
       await carregar();
-      await carregarOfertas();
+      if (!souMestre) await carregarOfertas();
     } catch (e) {
       const mensagem = e instanceof ApiError ? (ERROS[e.message] ?? ERROS[String((e.detalhes as { erro?: string } | undefined)?.erro)] ?? ERROS[e.message] ?? e.message) : "A operação não foi concluída.";
       setErro(mensagem);
