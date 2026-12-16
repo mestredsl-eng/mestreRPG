@@ -57,6 +57,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   // desliga, o jogador só pode usar visibilidade "privada" (o backend
   // responde 403 para qualquer compartilhamento).
   const [jogadorCompartilha, setJogadorCompartilha] = useState(true);
+  const [preparandoFormulario, setPreparandoFormulario] = useState(false);
+  const preparandoFormularioRef = useRef(false);
+  const regrasNotasCarregadasRef = useRef(false);
   const compartilhamentoBloqueado = papel === "jogador" && !jogadorCompartilha;
 
   // Geração da carga: respostas de requisições antigas (ex.: troca de aba
@@ -86,6 +89,14 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   useEffect(() => {
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
+  const carregarRegrasNotas = useCallback(async () => {
+    if (papel !== "jogador" || regrasNotasCarregadasRef.current) return;
+    const r = await api.obterRegras(campaignId);
+    const permitido = r.config.notas?.jogadorCompartilha !== false;
+    setJogadorCompartilha(permitido);
+    regrasNotasCarregadasRef.current = true;
+  }, [campaignId, papel]);
+
   const carregarPersonagens = useCallback(async () => {
     if (personagensCarregadosRef.current || personagensCarregandoRef.current) return;
     if (papel === "espectador") {
@@ -168,20 +179,31 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setCarregandoMembros(false);
     setCarregandoArquivos(false);
     setJogadorCompartilha(true);
-    api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
+    regrasNotasCarregadasRef.current = false;
   }, [campaignId, papel]);
 
-  const abrirEdicao = (n: Anotacao | null) => {
-    setEditando(n);
-    setNovo(n === null);
-    const visibilidade = n
-      ? (compartilhamentoBloqueado ? "privada" : n.visibility)
-      : "privada";
-    setForm(n
-      ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: visibilidade, recipients: (n.recipients ?? []) as string[] }
-      : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
-    if (aba === "diario") void carregarPersonagens();
-    if (visibilidade === "selecionada") void carregarMembros();
+  const abrirEdicao = async (n: Anotacao | null) => {
+    if (preparandoFormularioRef.current) return;
+    preparandoFormularioRef.current = true;
+    setPreparandoFormulario(true);
+    try {
+      if (papel === "jogador") await carregarRegrasNotas();
+      if (aba === "diario") void carregarPersonagens();
+      const visibilidade = n
+        ? (papel === "jogador" && !jogadorCompartilha ? "privada" : n.visibility)
+        : "privada";
+      setEditando(n);
+      setNovo(n === null);
+      setForm(n
+        ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: visibilidade, recipients: (n.recipients ?? []) as string[] }
+        : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
+      if (visibilidade === "selecionada") void carregarMembros();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível preparar o formulário.");
+    } finally {
+      preparandoFormularioRef.current = false;
+      setPreparandoFormulario(false);
+    }
   };
 
   const salvar = async () => {
@@ -311,8 +333,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       )}
 
       {!novo && !editando && podeEscrever && (
-        <button className="secundario" onClick={() => abrirEdicao(null)}>
-          {aba === "mestre" ? "Nova anotação do mestre" : "Nova anotação"}
+        <button className="secundario" disabled={preparandoFormulario} onClick={() => void abrirEdicao(null)}>
+          {preparandoFormulario ? "Preparando formulário…" : aba === "mestre" ? "Nova anotação do mestre" : "Nova anotação"}
         </button>
       )}
 
@@ -373,7 +395,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                     if (proximo) void carregarArquivos();
                   }}>Anexar</button>
                   <button className="secundario" onClick={() => alternarImportante(n)}>{n.important ? "Desmarcar" : "Marcar importante"}</button>
-                  <button className="secundario" onClick={() => abrirEdicao(n)}>Editar</button>
+                  <button className="secundario" disabled={preparandoFormulario} onClick={() => void abrirEdicao(n)}>Editar</button>
                   <button className="secundario" onClick={() => setConfirmando(n)}>Excluir</button>
                 </>
               )}
