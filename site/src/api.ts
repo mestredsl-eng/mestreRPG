@@ -984,7 +984,7 @@ export async function listarTodosPersonagens(
   while (true) {
     const pagina = await api.listarPersonagens(cid, arquivados, {
       ...filtros,
-      limite: 500,
+      limite: 100,
       ...(cursor ? { cursor } : {}),
     });
     for (const personagem of pagina.personagens) {
