@@ -456,7 +456,7 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     if (caminhoApi === `/campaigns/${campId}/characters`) {
       requisicoesPersonagens.push(url.searchParams.toString());
     }
@@ -465,7 +465,7 @@ try {
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const url = new URL(request.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     if (caminhoApi === `/campaigns/${campId}/lugares`) {
       requisicoesLugaresMarcador.push(url.searchParams.toString());
     }
@@ -487,7 +487,7 @@ try {
   await page.getByLabel("Visibilidade").selectOption("descoberta");
   const respostaBuscaDescobridores = page.waitForResponse((resposta) => {
     const url = new URL(resposta.url());
-    const caminhoApi = url.pathname.replace(/^\\/api(?=\\/)/, "");
+    const caminhoApi = url.pathname.replace(/^\/api(?=\/)/, "");
     return resposta.request().method() === "GET"
       && caminhoApi === `/campaigns/${campId}/characters`
       && url.searchParams.get("q") === "nome-sem-resultados-teste";
