@@ -489,8 +489,8 @@ try {
     return resposta.request().method() === "GET"
       && url.pathname.startsWith(`/api/characters/${charOk}/comercio/pedidos/`)
       && !url.pathname.endsWith("/pedidos");
-  }, { timeout: 15000 });
-  await pgJ1.getByRole("button", { name: /Confirmar venda — R\\$ 8,00/ }).click();
+  }, { timeout: 15000 }).catch(() => null);
+  await pgJ1.getByRole("button", { name: /Confirmar venda — R\$ 8,00/ }).click();
   const respostaPost = await respostaPostVenda;
   const corpoPost = await respostaPost.json().catch(() => ({}));
   t("POST LOJA-B conclui a venda e retorna o pedido",
@@ -500,6 +500,9 @@ try {
     throw new Error("POST LOJA-B falhou: HTTP " + respostaPost.status() + " " + JSON.stringify(corpoPost));
   }
   const respostaVenda = await respostaDetalheVenda;
+  if (!respostaVenda) {
+    throw new Error("POST LOJA-B concluiu, mas a leitura pontual do recibo não foi observada.");
+  }
   const corpoReciboVenda = await respostaVenda.json().catch(() => ({}));
   t("API do recibo preserva a direção de venda",
     respostaVenda.ok() && corpoReciboVenda.pedido?.direction === "venda_para_loja"
