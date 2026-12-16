@@ -79,11 +79,12 @@ try {
   });
   await pageMestre.goto(BASE);
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
-  await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Convite UI" }).first().click();
   const respostaCampanha = pageMestre.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/campaigns/${cid}` && response.request().method() === "GET");
+  await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Convite UI" }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await respostaCampanha;
+  await pageMestre.waitForLoadState("networkidle");
   ok("abertura da campanha não consulta participantes nem convites",
     requisicoesMembros.length === 0 && requisicoesConvites.length === 0,
     `membros=${requisicoesMembros.length}; convites=${requisicoesConvites.length}`);
