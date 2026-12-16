@@ -923,7 +923,19 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
   }
   for (const lista of porKind.values()) lista.sort((a, b) => a.definition.ordem - b.definition.ordem || a.name.localeCompare(b.name));
 
-  const cfgBruta = (rs.config ?? {}) as Record<string, unknown>;
+  const config = normalizarConfigRegras(rs.config);
+  return { ruleSetId: rs.id, config, elementos, porKind };
+}
+
+/**
+ * Normaliza somente a configuração persistida de regras. Compartilhada entre
+ * a carga completa da biblioteca e os leitores leves que não precisam de
+ * rule_definitions.
+ */
+export function normalizarConfigRegras(configPersistida: unknown): ConfigRegras {
+  const cfgBruta = configPersistida && typeof configPersistida === "object" && !Array.isArray(configPersistida)
+    ? configPersistida as Record<string, unknown>
+    : {};
   const config = configRegrasSchema.parse({ ...cfgBruta, pontos: cfgBruta.pontos ?? {} });
   const dispositivosSalvos = config.internet.dispositivoChaves;
   const usaDefaultHistorico = dispositivosSalvos.length === DISPOSITIVOS_PADRAO_HISTORICO.length
@@ -934,7 +946,20 @@ export function montarRegrasCampanha(rs: LinhaRuleSet, defs: LinhaRuleDef[]): Re
       ...TELEFONES_CANONICOS_ACERVO,
     ])];
   }
-  return { ruleSetId: rs.id, config, elementos, porKind };
+  return config;
+}
+
+/**
+ * Leitura leve da configuração ativa: não cria ruleset e não consulta
+ * rule_definitions. Apropriada para telas/rotas que usam apenas config.
+ */
+export async function carregarConfigRegras(campaignId: string): Promise<ConfigRegras> {
+  const db = getDb();
+  const [rs] = await db.select({ config: ruleSets.config })
+    .from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  return normalizarConfigRegras(rs?.config);
 }
 
 /**
