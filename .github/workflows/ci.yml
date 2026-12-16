@@ -64,6 +64,11 @@ on:
         required: true
         type: number
 
+# Mantém somente a execução mais recente desta PR neste workflow.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read
