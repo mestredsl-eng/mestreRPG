@@ -4,7 +4,7 @@
 // Inclui o Editor Cartográfico-1: o Mestre posiciona lugares no mapa
 // (posX/posY normalizados 0-1) sem tocar em characters.currentPlaceId.
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { api, ApiError, type ArquivoBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
+import { api, ApiError, type ImagemMapaBiblioteca, type CaminhoCampanha, type CaminhoInput, type LugarCampanha, type LugarMapaCanvas, type LugarInput, type MarcadorMapa, type MarcadorMapaInput, type PersonagemResumo, type PontoCaminho, type SentidoCaminho, type TipoLugar, type Territorio } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
@@ -105,6 +105,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   editorAberto: boolean; setEditorAberto: (aberto: boolean) => void;
 }) {
   const rotuloDescricaoMarcadorId = useId();
+  const rotuloLugarMarcadorId = useId();
   const [lugares, setLugares] = useState<LugarCampanha[] | null>(null);
   const [tipos, setTipos] = useState<TipoLugar[]>([]);
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
@@ -116,6 +117,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [incluirArquivados, setIncluirArquivados] = useState(false);
   const [carregandoPaginasLugares, setCarregandoPaginasLugares] = useState(false);
   const [erroPaginasLugares, setErroPaginasLugares] = useState<string | null>(null);
+  const [cursorProximaPaginaLugares, setCursorProximaPaginaLugares] = useState<string | null>(null);
+  const [lugaresMapa, setLugaresMapa] = useState<LugarMapaCanvas[]>([]);
+  const [cursorLugaresMapa, setCursorLugaresMapa] = useState<string | null>(null);
+  const [carregandoLugaresMapa, setCarregandoLugaresMapa] = useState(false);
+  const geracaoLugaresMapa = useRef(0);
+  const [lugaresPendentesMapa, setLugaresPendentesMapa] = useState<LugarMapaCanvas[]>([]);
+  const [cursorLugaresPendentesMapa, setCursorLugaresPendentesMapa] = useState<string | null>(null);
+  const [carregandoLugaresPendentesMapa, setCarregandoLugaresPendentesMapa] = useState(false);
+  const geracaoLugaresPendentesMapa = useRef(0);
   const tiposCache = useRef<TipoLugar[] | null>(null);
   const territoriosCache = useRef<Territorio[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -128,8 +138,13 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   // ---------- Editor cartográfico ----------
   const [mapaEscolhido, setMapaEscolhido] = useState<string | null>();
-  const [arquivosMapa, setArquivosMapa] = useState<ArquivoBiblioteca[]>([]);
+  const [arquivosMapa, setArquivosMapa] = useState<ImagemMapaBiblioteca[]>([]);
   const [estadoArquivosMapa, setEstadoArquivosMapa] = useState<"carregando" | "pronto" | "erro">("carregando");
+  const [buscaImagensMapa, setBuscaImagensMapa] = useState("");
+  const [cursorImagensMapa, setCursorImagensMapa] = useState<string | null>(null);
+  const [carregandoMaisImagensMapa, setCarregandoMaisImagensMapa] = useState(false);
+  const geracaoImagensMapa = useRef(0);
+  const imagensMapaConsultadas = useRef(new Set<string>());
   const mapaRef = useRef<HTMLDivElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const [previa, setPrevia] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -140,7 +155,17 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [editorStatus, setEditorStatus] = useState<{ tipo: "ok" | "erro" | null; mensagem: string }>({ tipo: null, mensagem: "" });
   // N-MAPA-3 — caminhos físicos ligados a endpoints explícitos.
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
+  const [cursorCaminhos, setCursorCaminhos] = useState<string | null>(null);
+  const [carregandoMaisCaminhos, setCarregandoMaisCaminhos] = useState(false);
   const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
+  const [buscaLugaresEndpoints, setBuscaLugaresEndpoints] = useState("");
+  const [buscaLugaresEndpointsAplicada, setBuscaLugaresEndpointsAplicada] = useState("");
+  const [cursorEndpoints, setCursorEndpoints] = useState<string | null>(null);
+  const [carregandoEndpoints, setCarregandoEndpoints] = useState(false);
+  const [erroEndpoints, setErroEndpoints] = useState<string | null>(null);
+  const geracaoEndpoints = useRef(0);
+  const endpointsSelecionados = useRef<string[]>([]);
+  const lugaresDosCaminhosConsultados = useRef(new Set<string>());
   // Overrides de posição feitos enquanto a paginação ainda está carregando.
   // A resposta tardia das páginas não pode sobrescrever um PATCH confirmado.
   const lugaresEndpointsAlterados = useRef(new Map<string, LugarCampanha>());
@@ -164,7 +189,35 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [carregandoMarcadoresNarrativos, setCarregandoMarcadoresNarrativos] = useState(false);
   const [erroMarcadoresNarrativos, setErroMarcadoresNarrativos] = useState<string | null>(null);
   const [personagensMarcadores, setPersonagensMarcadores] = useState<PersonagemResumo[]>([]);
+  const [lugaresMarcadores, setLugaresMarcadores] = useState<LugarCampanha[]>([]);
+  const [buscaLugaresMarcadores, setBuscaLugaresMarcadores] = useState("");
+  const [buscaLugaresMarcadoresAplicada, setBuscaLugaresMarcadoresAplicada] = useState("");
+  const [cursorLugaresMarcadores, setCursorLugaresMarcadores] = useState<string | null>(null);
+  const [carregandoLugaresMarcadores, setCarregandoLugaresMarcadores] = useState(false);
+  const [erroLugaresMarcadores, setErroLugaresMarcadores] = useState<string | null>(null);
+  const geracaoLugaresMarcadores = useRef(0);
+  const detalhesLugaresMarcadoresSolicitados = useRef(new Set<string>());
+  const lugarMarcadorSelecionado = useRef<string | null>(null);
+  const [buscaPersonagensMarcadores, setBuscaPersonagensMarcadores] = useState("");
+  const [buscaPersonagensMarcadoresAplicada, setBuscaPersonagensMarcadoresAplicada] = useState("");
+  const [cursorPersonagensMarcadores, setCursorPersonagensMarcadores] = useState<string | null>(null);
+  const [carregandoPersonagensMarcadores, setCarregandoPersonagensMarcadores] = useState(false);
+  const [erroPersonagensMarcadores, setErroPersonagensMarcadores] = useState<string | null>(null);
+  const geracaoPersonagensMarcadores = useRef(0);
+  const descobridoresSelecionados = useRef<string[]>([]);
   const [formMarcador, setFormMarcador] = useState<FormMarcadorMapa | null>(null);
+  useEffect(() => {
+    lugarMarcadorSelecionado.current = formMarcador?.placeId || null;
+  }, [formMarcador?.placeId]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaLugaresMarcadoresAplicada(buscaLugaresMarcadores.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaLugaresMarcadores]);
+
   const [erroFormMarcador, setErroFormMarcador] = useState<string | null>(null);
   const [marcadorConflitoId, setMarcadorConflitoId] = useState<string | null>(null);
   const [marcadorVersaoAtual, setMarcadorVersaoAtual] = useState<MarcadorMapa | null>(null);
@@ -192,7 +245,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCarregandoPaginasLugares(false);
     try {
       const [primeiraPagina, tiposRecebidos, territoriosRecebidos] = await Promise.all([
-        api.lugares(campaignId, { busca: buscaAplicada || undefined, incluirArquivados, limite: 200 }),
+        api.lugares(campaignId, { busca: buscaAplicada || undefined, incluirArquivados, limite: 50 }),
         tiposCache.current
           ? Promise.resolve({ tipos: tiposCache.current })
           : api.tiposLugar(),
@@ -209,26 +262,10 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       tiposCache.current = tiposRecebidos.tipos;
       territoriosCache.current = territoriosRecebidos.territorios;
       primeiraPaginaCarregada = true;
-
-      let cursor = primeiraPagina.nextCursor;
-      const cursoresVisitados = new Set<string>();
-      setCarregandoPaginasLugares(!!cursor);
-      while (cursor && !cursoresVisitados.has(cursor)) {
-        cursoresVisitados.add(cursor);
-        const pagina = await api.lugares(campaignId, {
-          busca: buscaAplicada || undefined, incluirArquivados, limite: 200, cursor,
-        });
-        if (geracao !== geracaoCarregamento.current) return;
-        setLugares((anteriores) => {
-          const lista = anteriores ?? [];
-          const ids = new Set(lista.map((lugar) => lugar.id));
-          return [...lista, ...pagina.lugares.filter((lugar) => !ids.has(lugar.id))];
-        });
-        cursor = pagina.nextCursor;
-      }
-      if (geracao === geracaoCarregamento.current) {
-        setCarregandoPaginasLugares(false);
-      }
+      // O diretório não percorre automaticamente milhares de registros.
+      // A próxima página só é consultada quando o Mestre/jogador solicita.
+      setCursorProximaPaginaLugares(primeiraPagina.nextCursor ?? null);
+      setCarregandoPaginasLugares(false);
     } catch (e) {
       if (geracao === geracaoCarregamento.current) {
         const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os lugares.";
@@ -244,7 +281,323 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     }
   }, [campaignId, buscaAplicada, incluirArquivados]);
 
+  const carregarMaisLugares = useCallback(async () => {
+    const cursor = cursorProximaPaginaLugares;
+    if (!cursor || carregandoPaginasLugares) return;
+    const geracao = geracaoCarregamento.current;
+    setCarregandoPaginasLugares(true);
+    setErroPaginasLugares(null);
+    try {
+      const pagina = await api.lugares(campaignId, {
+        busca: buscaAplicada || undefined,
+        incluirArquivados,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoCarregamento.current) return;
+      setLugares((anteriores) => {
+        const lista = anteriores ?? [];
+        const ids = new Set(lista.map((lugar) => lugar.id));
+        return [...lista, ...pagina.lugares.filter((lugar) => !ids.has(lugar.id))];
+      });
+      setCursorProximaPaginaLugares(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoCarregamento.current) {
+        setErroPaginasLugares(e instanceof Error ? e.message : "Não foi possível carregar a próxima página.");
+      }
+    } finally {
+      if (geracao === geracaoCarregamento.current) setCarregandoPaginasLugares(false);
+    }
+  }, [campaignId, buscaAplicada, incluirArquivados, cursorProximaPaginaLugares, carregandoPaginasLugares]);
+
   useEffect(() => { void carregar(); }, [carregar]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaLugaresEndpointsAplicada(buscaLugaresEndpoints.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaLugaresEndpoints]);
+
+  useEffect(() => {
+    endpointsSelecionados.current = [caminhoOrigemId, caminhoDestinoId].filter(Boolean);
+  }, [caminhoOrigemId, caminhoDestinoId]);
+
+  const carregarPaginaEndpoints = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre || !caminhoFormAberto) return;
+    const geracao = ++geracaoEndpoints.current;
+    setCarregandoEndpoints(true);
+    setErroEndpoints(null);
+    try {
+      const pagina = await api.lugares(campaignId, {
+        busca: buscaLugaresEndpointsAplicada || undefined,
+        incluirArquivados: true,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoEndpoints.current) return;
+      setLugaresEndpoints((anteriores) => {
+        const selecionados = new Set(endpointsSelecionados.current);
+        const base = acumular ? anteriores : anteriores.filter((lugar) => selecionados.has(lugar.id));
+        const porId = new Map(base.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of pagina.lugares) {
+          porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+        }
+        return [...porId.values()];
+      });
+      setCursorEndpoints(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoEndpoints.current) {
+        setErroEndpoints(e instanceof Error ? e.message : "Não foi possível consultar os lugares para conexão.");
+      }
+    } finally {
+      if (geracao === geracaoEndpoints.current) setCarregandoEndpoints(false);
+    }
+  }, [campaignId, editorAberto, souMestre, caminhoFormAberto, buscaLugaresEndpointsAplicada]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre || !caminhoFormAberto) return;
+    void carregarPaginaEndpoints(undefined, false);
+  }, [editorAberto, souMestre, caminhoFormAberto, carregarPaginaEndpoints]);
+
+  const carregarMaisEndpoints = useCallback(() => {
+    if (!cursorEndpoints || carregandoEndpoints) return;
+    void carregarPaginaEndpoints(cursorEndpoints, true);
+  }, [cursorEndpoints, carregandoEndpoints, carregarPaginaEndpoints]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre || caminhos.length === 0) return;
+    const referencias = [
+      ...caminhos.flatMap((caminho) => [caminho.origemPlaceId, caminho.destinoPlaceId]),
+      ...marcadoresNarrativos.map((marcador) => marcador.placeId),
+    ].filter((id): id is string => !!id);
+    const ids = [...new Set(referencias)].filter((id) =>
+      !lugaresEndpoints.some((lugar) => lugar.id === id)
+      && !lugaresDosCaminhosConsultados.current.has(id));
+    for (let inicio = 0; inicio < ids.length; inicio += 100) {
+      const lote = ids.slice(inicio, inicio + 100);
+      lote.forEach((id) => lugaresDosCaminhosConsultados.current.add(id));
+      void api.lugares(campaignId, {
+        ids: lote,
+        limite: 100,
+        incluirArquivados: true,
+      }).then(({ lugares: recebidos }) => {
+        setLugaresEndpoints((anteriores) => {
+          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+          for (const lugar of recebidos) {
+            porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+          }
+          return [...porId.values()];
+        });
+      }).catch(() => {
+        // Referência antiga ou removida permanece legível como "desconhecida";
+        // não repetir consulta automaticamente em todo render.
+      });
+    }
+  }, [campaignId, editorAberto, souMestre, caminhos, marcadoresNarrativos, lugaresEndpoints]);
+
+  const carregarMaisCaminhos = useCallback(async () => {
+    if (!cursorCaminhos || carregandoMaisCaminhos) return;
+    setCarregandoMaisCaminhos(true);
+    try {
+      const pagina = await api.caminhosPagina(campaignId, { limite: 50, cursor: cursorCaminhos });
+      setCaminhos((anteriores) => {
+        const porId = new Map(anteriores.map((caminho) => [caminho.id, caminho]));
+        for (const caminho of pagina.caminhos) porId.set(caminho.id, caminho);
+        return [...porId.values()];
+      });
+      setCursorCaminhos(pagina.nextCursor ?? null);
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais conexões." });
+    } finally {
+      setCarregandoMaisCaminhos(false);
+    }
+  }, [campaignId, cursorCaminhos, carregandoMaisCaminhos]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(
+      () => setBuscaPersonagensMarcadoresAplicada(buscaPersonagensMarcadores.trim()),
+      250,
+    );
+    return () => window.clearTimeout(temporizador);
+  }, [buscaPersonagensMarcadores]);
+
+  useEffect(() => {
+    descobridoresSelecionados.current = formMarcador?.descobertoPor ?? [];
+  }, [formMarcador?.descobertoPor]);
+
+  const carregarPaginaPersonagensMarcadores = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre || formMarcador?.visibilidade !== "descoberta") return;
+    const geracao = ++geracaoPersonagensMarcadores.current;
+    setCarregandoPersonagensMarcadores(true);
+    setErroPersonagensMarcadores(null);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        q: buscaPersonagensMarcadoresAplicada || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoPersonagensMarcadores.current) return;
+      setPersonagensMarcadores((anteriores) => {
+        const selecionados = new Set(descobridoresSelecionados.current);
+        const base = acumular ? anteriores : anteriores.filter((personagem) => selecionados.has(personagem.id));
+        const porId = new Map(base.map((personagem) => [personagem.id, personagem]));
+        for (const personagem of pagina.personagens) {
+          if (personagem.status !== "arquivado") porId.set(personagem.id, personagem);
+        }
+        return [...porId.values()];
+      });
+      setCursorPersonagensMarcadores(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoPersonagensMarcadores.current) {
+        setErroPersonagensMarcadores(e instanceof Error ? e.message : "Não foi possível consultar os personagens.");
+      }
+    } finally {
+      if (geracao === geracaoPersonagensMarcadores.current) setCarregandoPersonagensMarcadores(false);
+    }
+  }, [campaignId, editorAberto, souMestre, formMarcador?.visibilidade, buscaPersonagensMarcadoresAplicada]);
+
+  useEffect(() => {
+    if (editorAberto && souMestre && formMarcador?.visibilidade === "descoberta") {
+      void carregarPaginaPersonagensMarcadores(undefined, false);
+    }
+  }, [editorAberto, souMestre, formMarcador?.visibilidade, carregarPaginaPersonagensMarcadores]);
+
+  const carregarMaisPersonagensMarcadores = useCallback(() => {
+    if (!cursorPersonagensMarcadores || carregandoPersonagensMarcadores) return;
+    void carregarPaginaPersonagensMarcadores(cursorPersonagensMarcadores, true);
+  }, [cursorPersonagensMarcadores, carregandoPersonagensMarcadores, carregarPaginaPersonagensMarcadores]);
+
+  const carregarPaginaLugaresMarcadores = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre || !formMarcador) return;
+    const geracao = acumular ? geracaoLugaresMarcadores.current : ++geracaoLugaresMarcadores.current;
+    setCarregandoLugaresMarcadores(true);
+    setErroLugaresMarcadores(null);
+    try {
+      const resposta = await api.lugares(campaignId, {
+        busca: buscaLugaresMarcadoresAplicada || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresMarcadores.current) return;
+      setLugaresMarcadores((anteriores) => {
+        const selecionado = lugarMarcadorSelecionado.current;
+        const base = acumular
+          ? anteriores
+          : anteriores.filter((lugar) => lugar.id === selecionado);
+        const porId = new Map(base.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresMarcadores(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresMarcadores.current) {
+        setErroLugaresMarcadores(e instanceof Error ? e.message : "Não foi possível consultar os lugares.");
+      }
+    } finally {
+      if (geracao === geracaoLugaresMarcadores.current) setCarregandoLugaresMarcadores(false);
+    }
+  }, [campaignId, editorAberto, souMestre, !!formMarcador, buscaLugaresMarcadoresAplicada]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre || !formMarcador) return;
+    setCursorLugaresMarcadores(null);
+    void carregarPaginaLugaresMarcadores(undefined, false);
+  }, [editorAberto, souMestre, !!formMarcador, carregarPaginaLugaresMarcadores]);
+
+  useEffect(() => {
+    const id = formMarcador?.placeId;
+    if (!id || lugaresMarcadores.some((lugar) => lugar.id === id)
+      || detalhesLugaresMarcadoresSolicitados.current.has(id)) return;
+    detalhesLugaresMarcadoresSolicitados.current.add(id);
+    void api.lugarDetalhe(campaignId, id).then(({ lugar }) => {
+      setLugaresMarcadores((anteriores) => anteriores.some((item) => item.id === lugar.id)
+        ? anteriores
+        : [...anteriores, lugar]);
+    }).catch(() => {
+      // O ID selecionado continua preservado mesmo se o lugar foi removido.
+    });
+  }, [campaignId, formMarcador?.placeId, lugaresMarcadores]);
+
+  const carregarMaisLugaresMarcadores = useCallback(() => {
+    if (!cursorLugaresMarcadores || carregandoLugaresMarcadores) return;
+    void carregarPaginaLugaresMarcadores(cursorLugaresMarcadores, true);
+  }, [cursorLugaresMarcadores, carregandoLugaresMarcadores, carregarPaginaLugaresMarcadores]);
+
+  const mapaEscolhidoAtual = useRef<string | null | undefined>(undefined);
+  useEffect(() => { mapaEscolhidoAtual.current = mapaEscolhido; }, [mapaEscolhido]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => {
+      if (!editorAberto || !souMestre) return;
+      const geracao = ++geracaoImagensMapa.current;
+      setCarregandoMaisImagensMapa(true);
+      void api.listarImagensMapa(campaignId, {
+        limite: 50,
+        busca: buscaImagensMapa.trim() || undefined,
+      }).then(({ arquivos, nextCursor }) => {
+        if (geracao !== geracaoImagensMapa.current) return;
+        setArquivosMapa((anteriores) => {
+          const selecionado = anteriores.filter((arquivo) => arquivo.id === mapaEscolhidoAtual.current);
+          const porId = new Map(selecionado.map((arquivo) => [arquivo.id, arquivo]));
+          for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+          return [...porId.values()];
+        });
+        setCursorImagensMapa(nextCursor);
+        setEstadoArquivosMapa("pronto");
+      }).catch(() => {
+        if (geracao === geracaoImagensMapa.current) setEstadoArquivosMapa("erro");
+      }).finally(() => {
+        if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
+      });
+    }, 250);
+    return () => window.clearTimeout(temporizador);
+  }, [campaignId, editorAberto, souMestre, buscaImagensMapa]);
+
+  const carregarMaisImagensMapa = useCallback(async () => {
+    if (!cursorImagensMapa || carregandoMaisImagensMapa) return;
+    const geracao = geracaoImagensMapa.current;
+    setCarregandoMaisImagensMapa(true);
+    try {
+      const { arquivos, nextCursor } = await api.listarImagensMapa(campaignId, {
+        limite: 50,
+        cursor: cursorImagensMapa,
+        busca: buscaImagensMapa.trim() || undefined,
+      });
+      if (geracao !== geracaoImagensMapa.current) return;
+      setArquivosMapa((anteriores) => {
+        const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
+        for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+        return [...porId.values()];
+      });
+      setCursorImagensMapa(nextCursor);
+    } catch (e) {
+      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais imagens." });
+    } finally {
+      if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
+    }
+  }, [campaignId, cursorImagensMapa, carregandoMaisImagensMapa, buscaImagensMapa]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    const ids = [...new Set([
+      ...(lugares ?? []).map((lugar) => lugar.mapaFileId),
+      ...caminhos.map((caminho) => caminho.mapaFileId),
+    ].filter((id): id is string => !!id))].filter((id) =>
+      !arquivosMapa.some((arquivo) => arquivo.id === id) && !imagensMapaConsultadas.current.has(id));
+    for (let inicio = 0; inicio < ids.length; inicio += 100) {
+      const lote = ids.slice(inicio, inicio + 100);
+      lote.forEach((id) => imagensMapaConsultadas.current.add(id));
+      void api.listarImagensMapa(campaignId, { ids: lote }).then(({ arquivos }) => {
+        setArquivosMapa((anteriores) => {
+          const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
+          for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
+          return [...porId.values()];
+        });
+      }).catch(() => { /* O arquivo removido/privado não vira opção inválida. */ });
+    }
+  }, [campaignId, editorAberto, souMestre, lugares, caminhos, arquivosMapa]);
 
   // Jogador: descobre o personagem do usuário logado nesta campanha (ehEu) para
   // pedir os marcadores já projetados pelo servidor ao seu personagem.
@@ -344,26 +697,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
-    let ativo = true;
     void carregarMarcadoresNarrativos();
-    void (async () => {
-      try {
-        const acumulados: PersonagemResumo[] = [];
-        let cursor: string | undefined;
-        while (ativo) {
-          const resposta = await api.listarPersonagens(campaignId, false, { limite: 100, cursor });
-          if (!ativo) return;
-          acumulados.push(...resposta.personagens);
-          if (!resposta.nextCursor || resposta.nextCursor === cursor) break;
-          cursor = resposta.nextCursor;
-        }
-        if (ativo) setPersonagensMarcadores(acumulados.filter((personagem) => personagem.status !== "arquivado"));
-      } catch {
-        if (ativo) setPersonagensMarcadores([]);
-      }
-    })();
-    return () => { ativo = false; };
-  }, [campaignId, editorAberto, souMestre, carregarMarcadoresNarrativos]);
+  }, [editorAberto, souMestre, carregarMarcadoresNarrativos]);
 
   const tipoPorId = useMemo(() => new Map(tipos.map((t) => [String(t.id), t])), [tipos]);
   const territorioPorId = useMemo(() => new Map(territorios.map((t) => [t.id, t.nome])), [territorios]);
@@ -376,9 +711,19 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     return [...m.entries()].sort(([a], [b]) => (CATEGORIAS[a] ?? a).localeCompare(CATEGORIAS[b] ?? b, "pt-BR"));
   }, [tipos]);
 
-  // Lugares com posição (visíveis no mapa) e sem posição (pendentes).
-  const lugaresComPos = useMemo(() => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado), [lugares]);
-  const lugaresSemPos = useMemo(() => (lugares ?? []).filter((l) => (l.posX == null || l.posY == null) && !l.arquivado), [lugares]);
+  // O canvas e a lista de pendentes têm consultas próprias, independentes
+  // dos filtros/páginas do diretório geral.
+  const lugaresDoDiretorioComPos = useMemo(
+    () => (lugares ?? []).filter((l) => l.posX != null && l.posY != null && !l.arquivado),
+    [lugares],
+  );
+  const lugaresComPos = useMemo(
+    () => lugaresMapa.filter((l) => l.posX != null && l.posY != null && !l.arquivado),
+    [lugaresMapa],
+  );
+  const lugaresSemPos = useMemo(() => lugaresPendentesMapa.filter(
+    (l) => (l.posX == null || l.posY == null) && !l.arquivado,
+  ), [lugaresPendentesMapa]);
 
   const lugaresPorEndpoint = new Map(lugaresEndpoints.map((l) => [l.id, l]));
   const opcoesLugaresCaminho = [...lugaresEndpoints]
@@ -387,10 +732,97 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const mapas = new Map<string, string>();
   for (const f of arquivosMapa) mapas.set(f.id, f.displayName || f.fileName);
   const mapaDisponivel = (id?: string | null) => id && mapas.has(id) ? id : null;
-  const primeiroMapa = lugaresComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean) ?? null;
+  const primeiroMapa = lugaresDoDiretorioComPos.map((l) => mapaDisponivel(l.mapaFileId)).find(Boolean)
+    ?? caminhos.map((caminho) => mapaDisponivel(caminho.mapaFileId)).find(Boolean)
+    ?? [...mapas.keys()][0]
+    ?? null;
   const mapaArquivoId = mapaEscolhido === null || (mapaEscolhido && mapas.has(mapaEscolhido))
     ? mapaEscolhido : primeiroMapa;
+
+  useEffect(() => {
+    if (editorAberto && mapaEscolhido === undefined && primeiroMapa) setMapaEscolhido(primeiroMapa);
+  }, [editorAberto, mapaEscolhido, primeiroMapa]);
   const marcadores = lugaresComPos.filter((l) => mapaDisponivel(l.mapaFileId) === mapaArquivoId);
+  const carregarPaginaLugaresMapa = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre) return;
+    const geracao = acumular ? geracaoLugaresMapa.current : ++geracaoLugaresMapa.current;
+    setCarregandoLugaresMapa(true);
+    try {
+      const resposta = await api.listarLugaresMapa(campaignId, {
+        mapaFileId: mapaArquivoId ?? undefined,
+        semMapa: !mapaArquivoId,
+        comPosicao: true,
+        limite: 200,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresMapa.current) return;
+      setLugaresMapa((anteriores) => {
+        if (!acumular) return resposta.lugares;
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresMapa(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresMapa.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os pontos deste mapa." });
+      }
+    } finally {
+      if (geracao === geracaoLugaresMapa.current) setCarregandoLugaresMapa(false);
+    }
+  }, [campaignId, editorAberto, souMestre, mapaArquivoId]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    setLugaresMapa([]);
+    setCursorLugaresMapa(null);
+    void carregarPaginaLugaresMapa(undefined, false);
+  }, [editorAberto, souMestre, carregarPaginaLugaresMapa]);
+
+  const carregarMaisLugaresMapa = useCallback(() => {
+    if (!cursorLugaresMapa || carregandoLugaresMapa) return;
+    void carregarPaginaLugaresMapa(cursorLugaresMapa, true);
+  }, [cursorLugaresMapa, carregandoLugaresMapa, carregarPaginaLugaresMapa]);
+
+  const carregarPaginaPendentesMapa = useCallback(async (cursor?: string, acumular = false) => {
+    if (!editorAberto || !souMestre) return;
+    const geracao = acumular ? geracaoLugaresPendentesMapa.current : ++geracaoLugaresPendentesMapa.current;
+    setCarregandoLugaresPendentesMapa(true);
+    try {
+      const resposta = await api.listarLugaresMapa(campaignId, {
+        semPosicao: true,
+        limite: 50,
+        cursor,
+      });
+      if (geracao !== geracaoLugaresPendentesMapa.current) return;
+      setLugaresPendentesMapa((anteriores) => {
+        if (!acumular) return resposta.lugares;
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of resposta.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugaresPendentesMapa(resposta.nextCursor ?? null);
+    } catch (e) {
+      if (geracao === geracaoLugaresPendentesMapa.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar lugares sem posição." });
+      }
+    } finally {
+      if (geracao === geracaoLugaresPendentesMapa.current) setCarregandoLugaresPendentesMapa(false);
+    }
+  }, [campaignId, editorAberto, souMestre]);
+
+  useEffect(() => {
+    if (!editorAberto || !souMestre) return;
+    setLugaresPendentesMapa([]);
+    setCursorLugaresPendentesMapa(null);
+    void carregarPaginaPendentesMapa(undefined, false);
+  }, [editorAberto, souMestre, carregarPaginaPendentesMapa]);
+
+  const carregarMaisPendentesMapa = useCallback(() => {
+    if (!cursorLugaresPendentesMapa || carregandoLugaresPendentesMapa) return;
+    void carregarPaginaPendentesMapa(cursorLugaresPendentesMapa, true);
+  }, [cursorLugaresPendentesMapa, carregandoLugaresPendentesMapa, carregarPaginaPendentesMapa]);
+
   // Endpoints podem estar fora da primeira página do diretório; injeta os dois
   // selecionados no canvas para que continuem desenháveis sem depender do filtro.
   for (const id of [caminhoOrigemId, caminhoDestinoId]) {
@@ -398,7 +830,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (endpoint && endpoint.posX != null && endpoint.posY != null
       && mapaDisponivel(endpoint.mapaFileId) === mapaArquivoId
       && !marcadores.some((l) => l.id === endpoint.id)) {
-      marcadores.push(endpoint);
+      marcadores.push({
+        ...endpoint,
+        mapaFileId: endpoint.mapaFileId ?? null,
+        arquivado: endpoint.arquivado ?? false,
+      });
     }
   }
 
@@ -420,16 +856,40 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     !r.arquivado && r.mapaFileId === mapaArquivoId && (r.geometria?.length ?? 0) >= 2);
   const pendenteEmPrevia = lugaresSemPos.find((l) => l.id === previa?.id);
   const marcadoresNarrativosNoMapa = useMemo(() => {
-    const lugarPorId = new Map((lugares ?? []).map((lugar) => [lugar.id, lugar]));
+    const lugarPorId = new Map([...lugaresMapa, ...lugaresEndpoints].map((lugar) => [lugar.id, lugar]));
     return marcadoresNarrativos.filter((marcador) => {
       if (marcador.arquivado || marcador.posX === null || marcador.posY === null || !marcador.placeId) return false;
       return lugarPorId.get(marcador.placeId)?.mapaFileId === mapaArquivoId;
     });
-  }, [lugares, mapaArquivoId, marcadoresNarrativos]);
+  }, [lugaresMapa, lugaresEndpoints, mapaArquivoId, marcadoresNarrativos]);
   if (pendenteEmPrevia) marcadores.push(pendenteEmPrevia);
 
   const sincronizarLugarAtualizado = (lugar: LugarCampanha) => {
+    const resumoMapa: LugarMapaCanvas = {
+      id: lugar.id,
+      nome: lugar.nome,
+      tipo: lugar.tipo,
+      placeTypeId: lugar.placeTypeId,
+      mapaFileId: lugar.mapaFileId ?? null,
+      posX: lugar.posX,
+      posY: lugar.posY,
+      arquivado: lugar.arquivado ?? false,
+    };
     setLugares((prev) => prev?.map((l) => l.id === lugar.id ? lugar : l) ?? null);
+    setLugaresMapa((anteriores) => {
+      const semLugar = anteriores.filter((item) => item.id !== lugar.id);
+      const pertenceAoMapa = mapaArquivoId
+        ? resumoMapa.mapaFileId === mapaArquivoId
+        : !resumoMapa.mapaFileId;
+      return resumoMapa.posX != null && resumoMapa.posY != null && pertenceAoMapa
+        ? [...semLugar, resumoMapa]
+        : semLugar;
+    });
+    setLugaresPendentesMapa((anteriores) => {
+      const semLugar = anteriores.filter((item) => item.id !== lugar.id);
+      return resumoMapa.posX == null || resumoMapa.posY == null ? [...semLugar, resumoMapa] : semLugar;
+    });
+    setLugaresMarcadores((anteriores) => anteriores.map((item) => item.id === lugar.id ? lugar : item));
     // Um formulário já aberto mantém os campos editados pelo Mestre, mas recebe
     // as coordenadas confirmadas pelo servidor para não desfazer o arraste.
     setForm((atual) => atual?.alvo?.id === lugar.id
@@ -526,8 +986,22 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setEditorStatus({ tipo: null, mensagem: "" });
   };
 
-  const editarCaminho = (caminho: CaminhoCampanha) => {
+  const editarCaminho = async (caminho: CaminhoCampanha) => {
     caminhoRequestPendente.current = null;
+    const idsFaltantes = [caminho.origemPlaceId, caminho.destinoPlaceId]
+      .filter((id) => id && !lugaresEndpoints.some((lugar) => lugar.id === id));
+    if (idsFaltantes.length) {
+      const detalhes = await Promise.all(idsFaltantes.map(async (id) => {
+        try { return (await api.lugarDetalhe(campaignId, id)).lugar; }
+        catch { return null; }
+      }));
+      const recebidos = detalhes.filter((lugar): lugar is LugarCampanha => !!lugar);
+      if (recebidos.length) setLugaresEndpoints((anteriores) => {
+        const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of recebidos) porId.set(lugar.id, lugaresEndpointsAlterados.current.get(lugar.id) ?? lugar);
+        return [...porId.values()];
+      });
+    }
     setMapaEscolhido(caminho.mapaFileId ?? null);
     setCaminhoEditandoId(caminho.id);
     setCaminhoOrigemId(caminho.origemPlaceId);
@@ -590,7 +1064,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         geometria: geometriaFinal,
       };
       if (caminhoEditandoId) {
-        await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+        const { caminho } = await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
+        setCaminhos((anteriores) => anteriores.map((item) => item.id === caminho.id ? caminho : item));
       } else {
         const assinatura = JSON.stringify(payload);
         const pendente = caminhoRequestPendente.current;
@@ -599,10 +1074,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
           : globalThis.crypto.randomUUID();
         caminhoRequestPendente.current = { assinatura, requestId };
         payload.requestId = requestId;
-        await api.caminhoCriar(campaignId, payload);
+        const { caminho } = await api.caminhoCriar(campaignId, payload);
+        setCaminhos((anteriores) => anteriores.some((item) => item.id === caminho.id)
+          ? anteriores.map((item) => item.id === caminho.id ? caminho : item)
+          : [...anteriores, caminho]);
       }
-      const atualizados = await api.caminhos(campaignId);
-      setCaminhos(atualizados.caminhos);
       setCaminhoFormAberto(false);
       setCaminhoEditandoId(null);
       caminhoRequestPendente.current = null;
@@ -634,53 +1110,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
     let ativo = true;
-    lugaresEndpointsAlterados.current.clear();
-    setLugaresEndpoints([]);
     setEstadoArquivosMapa("carregando");
-    void api.listarArquivos(campaignId).then(({ arquivos }) => {
+    setArquivosMapa([]);
+    imagensMapaConsultadas.current.clear();
+    setCaminhos([]);
+    setCursorImagensMapa(null);
+    setCursorCaminhos(null);
+    void api.caminhosPagina(campaignId, { limite: 50 }).then(({ caminhos: lista, nextCursor }) => {
       if (!ativo) return;
-      setArquivosMapa(arquivos.filter((f) => f.status === "aprovado" && f.mimeType?.startsWith("image/")));
-      setEstadoArquivosMapa("pronto");
-    }).catch(() => { if (ativo) setEstadoArquivosMapa("erro"); });
-    void api.caminhos(campaignId).then(({ caminhos: lista }) => {
-      if (ativo) setCaminhos(lista);
+      setCaminhos(lista);
+      setCursorCaminhos(nextCursor ?? null);
     }).catch((e) => {
       if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
-    });
-    // Catálogo separado do diretório paginado/filtrado. O editor precisa
-    // permitir endpoints em toda a campanha, não apenas nos 200 visíveis.
-    // Publica cada página assim que chega para não bloquear o uso do editor.
-    void (async () => {
-      const mesclarPagina = (pagina: LugarCampanha[]) => {
-        const alteradosDuranteCarga = lugaresEndpointsAlterados.current;
-        setLugaresEndpoints((anteriores) => {
-          const porId = new Map(anteriores.map((lugar) => [lugar.id, lugar]));
-          for (const lugar of pagina) {
-            porId.set(lugar.id, alteradosDuranteCarga.get(lugar.id) ?? lugar);
-          }
-          return [...porId.values()];
-        });
-      };
-      const primeira = await api.lugares(campaignId, {
-        incluirArquivados: true, limite: 200,
-      });
-      if (!ativo) return;
-      mesclarPagina(primeira.lugares);
-      let cursor = primeira.nextCursor ?? undefined;
-      const cursoresVisitados = new Set<string>();
-      while (cursor && !cursoresVisitados.has(cursor)) {
-        cursoresVisitados.add(cursor);
-        const pagina = await api.lugares(campaignId, {
-          incluirArquivados: true, limite: 200, cursor,
-        });
-        if (!ativo) return;
-        mesclarPagina(pagina.lugares);
-        const proximo = pagina.nextCursor ?? undefined;
-        if (proximo && proximo === cursor) throw new Error("Paginação de lugares não avançou o cursor.");
-        cursor = proximo;
-      }
-    })().catch((e) => {
-      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar todos os lugares para as conexões." });
     });
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
@@ -690,6 +1131,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const abrirNovoMarcadorNarrativo = () => {
     setErroFormMarcador(null);
+    setBuscaLugaresMarcadores("");
+    setBuscaPersonagensMarcadores("");
     setMarcadorConflitoId(null);
     setMarcadorVersaoAtual(null);
     setErroVersaoMarcador(null);
@@ -698,6 +1141,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const abrirEditarMarcadorNarrativo = (marcador: MarcadorMapa) => {
     setErroFormMarcador(null);
+    setBuscaLugaresMarcadores("");
+    setBuscaPersonagensMarcadores("");
     setMarcadorConflitoId(null);
     setMarcadorVersaoAtual(null);
     setErroVersaoMarcador(null);
@@ -918,6 +1363,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "carregando" && <p role="status">Carregando imagens do mapa…</p>}
       {estadoArquivosMapa === "erro" && <p role="alert">Não foi possível carregar as imagens. Feche e abra o editor para tentar novamente.</p>}
       {estadoArquivosMapa === "pronto" && <>
+      <label>Buscar imagem de mapa
+        <input aria-label="Buscar imagem de mapa" value={buscaImagensMapa}
+          onChange={(e) => setBuscaImagensMapa(e.target.value)} maxLength={120}
+          placeholder="Nome do arquivo" />
+      </label>
       {mapas.size > 0 && (
         <label>Arquivo de mapa
           <select value={mapaArquivoId ?? ""} disabled={salvandoEditor} onChange={(e) => {
@@ -933,9 +1383,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               : []);
           }}>
             <option value="">Sem imagem</option>
+            {mapaArquivoId && !mapas.has(mapaArquivoId) && (
+              <option value={mapaArquivoId}>Imagem vinculada ({mapaArquivoId.slice(0, 8)})</option>
+            )}
             {[...mapas].map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
           </select>
         </label>
+      )}
+      {cursorImagensMapa && (
+        <button type="button" className="secundario" disabled={carregandoMaisImagensMapa}
+          onClick={() => void carregarMaisImagensMapa()}>
+          {carregandoMaisImagensMapa ? "Carregando imagens…" : "Carregar mais imagens de mapa"}
+        </button>
       )}
       <div className="editor-area"
         onPointerMove={(e) => {
@@ -965,7 +1424,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               if (pos) { setPontosIntermediarios((pontos) => [...pontos, pos].slice(0, 254)); return; }
             }
             if (formMarcador && !salvandoMarcadorNarrativo) {
-              const lugarAssociado = lugaresComPos.find((l) => l.id === formMarcador.placeId);
+              const lugarAssociado = [...lugaresComPos, ...lugaresMarcadores, ...lugaresEndpoints]
+                .find((l) => l.id === formMarcador.placeId);
               if (lugarAssociado?.mapaFileId && lugarAssociado.mapaFileId !== mapaArquivoId) {
                 setErroFormMarcador("O lugar selecionado usa outro mapa. Selecione o mapa associado ao lugar antes de posicionar a pista.");
                 return;
@@ -1069,6 +1529,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
         {/* Lista de pendentes (sem posição) */}
         <div className="editor-painel-lado">
+          <div className="linha-entre">
+            <span className="meta">{lugaresMapa.length} pontos carregados neste mapa</span>
+            {cursorLugaresMapa && (
+              <button type="button" className="mini secundario" disabled={carregandoLugaresMapa}
+                onClick={() => void carregarMaisLugaresMapa()}>
+                {carregandoLugaresMapa ? "Carregando…" : "Carregar mais pontos"}
+              </button>
+            )}
+          </div>
           <h4>Lugares sem posição no mapa</h4>
           <p className="meta">Arraste para o mapa para posicionar.</p>
           {lugaresSemPos.length === 0 && <p className="meta sutil">Todos os lugares ativos já têm posição.</p>}
@@ -1089,6 +1558,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               </button>
             ))}
           </div>
+          {cursorLugaresPendentesMapa && (
+            <button type="button" className="mini secundario" disabled={carregandoLugaresPendentesMapa}
+              onClick={() => void carregarMaisPendentesMapa()}>
+              {carregandoLugaresPendentesMapa ? "Carregando…" : "Carregar mais lugares pendentes"}
+            </button>
+          )}
           {posicaoTeclado && <form className="editor-posicao-teclado" onSubmit={(e) => {
             e.preventDefault();
             const x = Number(posicaoTeclado.x), y = Number(posicaoTeclado.y);
@@ -1116,16 +1591,35 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         {caminhoFormAberto && (
           <form className="editor-form-caminho" onSubmit={(e) => void salvarCaminho(e)}>
             <strong>{caminhoEditandoId ? "Editar conexão" : "Conectar dois lugares"}</strong>
+            <label>Buscar lugar para conectar
+              <input aria-label="Buscar lugar para conexão" value={buscaLugaresEndpoints}
+                onChange={(e) => setBuscaLugaresEndpoints(e.target.value)} maxLength={120}
+                placeholder="Nome do lugar" />
+            </label>
+            {carregandoEndpoints && <p className="meta" role="status">Buscando lugares…</p>}
+            {erroEndpoints && <p className="erro" role="alert">{erroEndpoints}</p>}
+            {cursorEndpoints && (
+              <button type="button" className="secundario" disabled={carregandoEndpoints}
+                onClick={carregarMaisEndpoints}>
+                {carregandoEndpoints ? "Carregando…" : "Carregar mais lugares"}
+              </button>
+            )}
             <div className="grade-2">
               <label>Origem
                 <select value={caminhoOrigemId} onChange={(e) => { setCaminhoOrigemId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione a origem…</option>
+                  {caminhoOrigemId && !opcoesLugaresCaminho.some((lugar) => lugar.id === caminhoOrigemId) && (
+                    <option value={caminhoOrigemId}>Lugar vinculado ({caminhoOrigemId.slice(0, 8)})</option>
+                  )}
                   {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
               <label>Destino
                 <select value={caminhoDestinoId} onChange={(e) => { setCaminhoDestinoId(e.target.value); setPontosIntermediarios([]); }} required>
                   <option value="">Selecione o destino…</option>
+                  {caminhoDestinoId && !opcoesLugaresCaminho.some((lugar) => lugar.id === caminhoDestinoId) && (
+                    <option value={caminhoDestinoId}>Lugar vinculado ({caminhoDestinoId.slice(0, 8)})</option>
+                  )}
                   {opcoesLugaresCaminho.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
                 </select>
               </label>
@@ -1200,6 +1694,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               );
             })}
           </div>
+        )}
+        {cursorCaminhos && (
+          <button type="button" className="secundario" disabled={carregandoMaisCaminhos}
+            onClick={() => void carregarMaisCaminhos()}>
+            {carregandoMaisCaminhos ? "Carregando conexões…" : "Carregar mais conexões"}
+          </button>
         )}
       </section>
       <section className="editor-marcadores" aria-label="Camadas e marcadores narrativos">
@@ -1315,12 +1815,29 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               <span id={rotuloDescricaoMarcadorId}>Descrição</span>
               <textarea aria-labelledby={rotuloDescricaoMarcadorId} value={formMarcador.descricao} maxLength={4000} rows={3} onChange={(e) => setFormMarcador({ ...formMarcador, descricao: e.target.value })} />
             </label>
-            <label>Lugar associado
-              <select value={formMarcador.placeId} onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
+            <div className="campo-lugar-associado">
+              <label htmlFor={rotuloLugarMarcadorId}>Lugar associado</label>
+              <input aria-label="Buscar lugar associado" value={buscaLugaresMarcadores}
+                onChange={(e) => setBuscaLugaresMarcadores(e.target.value)} maxLength={120}
+                placeholder="Buscar por nome" />
+              {carregandoLugaresMarcadores && <span className="meta" role="status">Buscando lugares…</span>}
+              {erroLugaresMarcadores && <span className="erro" role="alert">{erroLugaresMarcadores}</span>}
+              <select id={rotuloLugarMarcadorId} aria-label="Lugar associado" value={formMarcador.placeId}
+                onChange={(e) => setFormMarcador({ ...formMarcador, placeId: e.target.value })}>
                 <option value="">Sem lugar</option>
-                {(lugares ?? []).filter((l) => !l.arquivado).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+                {formMarcador.placeId && !lugaresMarcadores.some((lugar) => lugar.id === formMarcador.placeId) && (
+                  <option value={formMarcador.placeId}>Lugar já vinculado ({formMarcador.placeId.slice(0, 8)})</option>
+                )}
+                {lugaresMarcadores.filter((lugar) => !lugar.arquivado || lugar.id === formMarcador.placeId)
+                  .map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
               </select>
-            </label>
+              {cursorLugaresMarcadores && (
+                <button type="button" className="mini secundario" disabled={carregandoLugaresMarcadores}
+                  onClick={carregarMaisLugaresMarcadores}>
+                  {carregandoLugaresMarcadores ? "Carregando…" : "Carregar mais lugares"}
+                </button>
+              )}
+            </div>
             <label>Ocorrência relacionada (opcional)
               <input value={formMarcador.deathOccurrenceId} maxLength={128} onChange={(e) => setFormMarcador({ ...formMarcador, deathOccurrenceId: e.target.value })} />
             </label>
@@ -1338,8 +1855,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               </select>
             </label>
             {formMarcador.visibilidade === "descoberta" && (
-              <label>Personagens que já descobriram
-                <select multiple size={6} value={formMarcador.descobertoPor}
+              <div className="campo-personagens-descoberta">
+                <label>Personagens que já descobriram</label>
+                <input aria-label="Buscar personagens que descobriram" value={buscaPersonagensMarcadores}
+                  onChange={(e) => setBuscaPersonagensMarcadores(e.target.value)} maxLength={120}
+                  placeholder="Nome do personagem" />
+                {carregandoPersonagensMarcadores && <span className="meta" role="status">Buscando personagens…</span>}
+                {erroPersonagensMarcadores && <span className="erro" role="alert">{erroPersonagensMarcadores}</span>}
+                <select aria-label="Personagens que já descobriram" multiple size={6} value={formMarcador.descobertoPor}
                   onChange={(e) => {
                     const selecionados = Array.from(e.currentTarget.selectedOptions, (opcao) => opcao.value);
                     const idsDisponiveis = new Set(personagensMarcadores.map((p) => p.id));
@@ -1352,10 +1875,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                       descobertoPor: [...new Set([...descobridoresForaDaLista, ...selecionados])],
                     });
                   }}>
+                  {formMarcador.descobertoPor.filter((id) => !personagensMarcadores.some((p) => p.id === id))
+                    .map((id) => <option key={id} value={id}>Personagem já selecionado ({id.slice(0, 8)})</option>)}
                   {personagensMarcadores.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}
                 </select>
+                {cursorPersonagensMarcadores && (
+                  <button type="button" className="secundario" disabled={carregandoPersonagensMarcadores}
+                    onClick={carregarMaisPersonagensMarcadores}>
+                    {carregandoPersonagensMarcadores ? "Carregando…" : "Carregar mais personagens"}
+                  </button>
+                )}
                 <span className="meta">A descoberta é individual: selecionar um personagem não revela a pista aos demais.</span>
-              </label>
+              </div>
             )}
             {erroFormMarcador && <p className="erro" role="alert">{erroFormMarcador}</p>}
             <div className="linha">
@@ -1413,16 +1944,21 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               );
             })}
           </div>
-          {carregandoPaginasLugares && (
-            <p className="meta" role="status" aria-live="polite">
-              Carregando mais lugares… {lugares.length} já disponíveis.
-            </p>
+          {cursorProximaPaginaLugares && (
+            <div className="linha-entre">
+              <span className="meta">{lugares.length} lugar(es) carregado(s).</span>
+              <button type="button" className="secundario"
+                disabled={carregandoPaginasLugares}
+                onClick={() => void carregarMaisLugares()}>
+                {carregandoPaginasLugares ? "Carregando mais lugares…" : "Carregar mais lugares"}
+              </button>
+            </div>
           )}
           {erroPaginasLugares && (
             <div role="alert" className="estado-feedback estado-erro">
-              <p>Não foi possível completar a lista. Os lugares já carregados continuam disponíveis.</p>
-              <button type="button" className="secundario" onClick={() => void carregar()}>
-                Tentar carregar novamente
+              <p>Não foi possível carregar a próxima página. Os lugares já carregados continuam disponíveis.</p>
+              <button type="button" className="secundario" onClick={() => void carregarMaisLugares()}>
+                Tentar novamente
               </button>
             </div>
           )}
