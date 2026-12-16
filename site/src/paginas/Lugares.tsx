@@ -830,7 +830,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     if (endpoint && endpoint.posX != null && endpoint.posY != null
       && mapaDisponivel(endpoint.mapaFileId) === mapaArquivoId
       && !marcadores.some((l) => l.id === endpoint.id)) {
-      marcadores.push({ ...endpoint, mapaFileId: endpoint.mapaFileId ?? null });
+      marcadores.push({
+        ...endpoint,
+        mapaFileId: endpoint.mapaFileId ?? null,
+        arquivado: endpoint.arquivado ?? false,
+      });
     }
   }
 
