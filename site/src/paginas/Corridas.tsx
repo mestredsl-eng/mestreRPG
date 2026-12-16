@@ -144,7 +144,7 @@ export default function Corridas({ campaignId, souMestre }: Props) {
           setPlataforma(null); setDetalheEmpresa(null);
         }
         const fila = await api.corridasAbertas(campaignId, { limite: 50, offset: 0 });
-        if (!vigente() || !ofertasVigentes()) return;
+        if (!vigente() || !ofertasVigentes()) return null;
         setAbertas(fila.corridas);
         setPaginacaoAbertas(fila.paginacao);
         filaAtualizada = true;

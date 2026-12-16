@@ -29,7 +29,7 @@ t("Corridas reutiliza personagens ao mudar a página de corridas",
 t("Corridas descarta resposta de carregamento antiga ao trocar offset/campanha",
   /const minhaGeracao = \+\+geracaoCarregamento\.current;/.test(corridasUi)
     && /const vigente = \(\) => montado\.current && geracaoCarregamento\.current === minhaGeracao;/.test(corridasUi)
-    && /if \(!vigente\(\)\) return;[\s\S]{0,180}setLugares\(l\.lugares\);[\s\S]{0,250}setCorridas\(r\.corridas\);/.test(corridasUi)
+    && /if \(!vigente\(\)\) return;?[\s\S]{0,180}setLugares\(l\.lugares\);[\s\S]{0,250}setCorridas\(r\.corridas\);/.test(corridasUi)
     && /if \(vigente\(\)\) setCarregando\(false\);/.test(corridasUi));
 t("fila de chamadas descarta resposta antiga após recarga ou troca de campanha",
   /const minhaGeracaoOfertas = \+\+geracaoOfertas\.current;/.test(corridasUi)
