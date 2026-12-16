@@ -869,6 +869,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       const semLugar = anteriores.filter((item) => item.id !== lugar.id);
       return lugar.posX == null || lugar.posY == null ? [...semLugar, lugar] : semLugar;
     });
+    setLugaresMarcadores((anteriores) => anteriores.map((item) => item.id === lugar.id ? lugar : item));
     // Um formulário já aberto mantém os campos editados pelo Mestre, mas recebe
     // as coordenadas confirmadas pelo servidor para não desfazer o arraste.
     setForm((atual) => atual?.alvo?.id === lugar.id
