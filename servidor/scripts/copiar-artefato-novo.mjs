@@ -1,6 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 
+const ERROS_FSYNC_DIRETORIO_NAO_SUPORTADO = new Set(["EINVAL", "ENOTSUP", "EISDIR", "EPERM", "EACCES"]);
+
+/**
+ * Persiste a entrada criada no diretório quando o sistema de arquivos oferece
+ * fsync de diretório. Mantém a mesma política multiplataforma de arquivo-atomico.
+ */
+function sincronizarDiretorio(diretorio) {
+  let fd;
+  try {
+    fd = fs.openSync(diretorio, "r");
+    fs.fsyncSync(fd);
+  } catch (erro) {
+    if (!ERROS_FSYNC_DIRETORIO_NAO_SUPORTADO.has(erro?.code)) throw erro;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 /**
  * Cria um artefato novo sem sobrescrever arquivos concorrentes/históricos.
  * A abertura "wx" adquire a posse do destino atomicamente; só depois o
