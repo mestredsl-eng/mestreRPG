@@ -10,6 +10,7 @@ const notasRouteSrc = readFileSync("servidor/src/routes/anotacoes.ts", "utf8");
 const regrasLibSrc = readFileSync("servidor/src/lib/regras.ts", "utf8");
 const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
 const mesaSrc = readFileSync("site/src/paginas/Mesa.tsx", "utf8");
+const ciSrc = readFileSync(".github/workflows/ci.yml", "utf8");
 const inicio = src.indexOf("useEffect(() => {\n    // Dados auxiliares pertencem à campanha atual");
 const fimMarcador = "  }, [campaignId, papel]);";
 const fim = inicio >= 0 ? src.indexOf(fimMarcador, inicio) : -1;
@@ -35,6 +36,8 @@ const checks = [
   ["GET de anotações do espectador não carrega catálogo de regras", notasRouteSrc.includes("carregarConfigRegras(cid)") && !notasRouteSrc.includes("carregarRegras(cid)")],
   ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
   ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
+  ["suite unitária testa defaults, flags explícitas e compatibilidade dos dispositivos", readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("normalizarConfigRegras") && readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("telefone_rugged")],
+  ["CI executa a suite unitária de normalização de regras", ciSrc.includes("npx tsx --test servidor/testes/regras-config.test.ts")],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
   ["resposta de regras de campanha anterior é descartada", /if \(g !== recursosGeracaoRef\.current\) return;/.test(src)],
   ["abertura de formulário antigo é descartada após troca de campanha", /const g = recursosGeracaoRef\.current;[\s\S]*if \(g !== recursosGeracaoRef\.current\) return;/.test(src) && /preparandoFormularioRef\.current = false;\s*setPreparandoFormulario\(false\);/.test(src)],
