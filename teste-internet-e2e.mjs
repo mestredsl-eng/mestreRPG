@@ -480,8 +480,11 @@ try {
   await pgJ1.locator("section[aria-label='Venda para loja']").waitFor({ timeout: 10000 });
   t("confirmação LOJA-B com valor autoritativo", await pgJ1.getByText(/A loja oferece/).count() > 0);
   await pgJ1.getByRole("button", { name: /Confirmar venda — R\$ 8,00/ }).click();
-  await pgJ1.locator("[role='dialog'][aria-label='Recibo da operação']").waitFor({ timeout: 15000 });
-  t("recibo de venda exibido", await pgJ1.getByText("Recibo — Venda para loja").count() > 0);
+  const dialogoReciboVenda = pgJ1.locator("[role='dialog'][aria-label='Recibo da operação']");
+  await dialogoReciboVenda.waitFor({ timeout: 15000 });
+  const tituloReciboVenda = await dialogoReciboVenda.locator("h4").first().textContent().catch(() => null);
+  t("recibo de venda exibido", tituloReciboVenda?.trim() === "Recibo — Venda para loja",
+    JSON.stringify({ titulo: tituloReciboVenda, dialogo: (await dialogoReciboVenda.textContent().catch(() => ""))?.slice(0, 500) }));
   await pgJ1.getByRole("button", { name: "Fechar recibo" }).click();
   await abaInternet(pgJ1, "Histórico");
   await page_await(pgJ1, "Venda p/ loja");
