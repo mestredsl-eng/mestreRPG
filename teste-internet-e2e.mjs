@@ -479,7 +479,19 @@ try {
   await linhaEspada.getByRole("button", { name: "Vender", exact: true }).click();
   await pgJ1.locator("section[aria-label='Venda para loja']").waitFor({ timeout: 10000 });
   t("confirmação LOJA-B com valor autoritativo", await pgJ1.getByText(/A loja oferece/).count() > 0);
-  await pgJ1.getByRole("button", { name: /Confirmar venda — R\$ 8,00/ }).click();
+  const respostaDetalheVenda = pgJ1.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return resposta.request().method() === "GET"
+      && url.pathname.startsWith(`/api/characters/${charOk}/comercio/pedidos/`)
+      && !url.pathname.endsWith("/pedidos");
+  }, { timeout: 10000 });
+  await pgJ1.getByRole("button", { name: /Confirmar venda — R\\$ 8,00/ }).click();
+  const respostaVenda = await respostaDetalheVenda;
+  const corpoReciboVenda = await respostaVenda.json().catch(() => ({}));
+  t("API do recibo preserva a direção de venda",
+    respostaVenda.ok() && corpoReciboVenda.pedido?.direction === "venda_para_loja"
+      && corpoReciboVenda.pedido?.direcao === "venda_para_loja",
+    JSON.stringify({ status: respostaVenda.status(), direction: corpoReciboVenda.pedido?.direction, direcao: corpoReciboVenda.pedido?.direcao }));
   const dialogoReciboVenda = pgJ1.locator("[role='dialog'][aria-label='Recibo da operação']");
   await dialogoReciboVenda.waitFor({ timeout: 15000 });
   const tituloReciboVenda = await dialogoReciboVenda.locator("h4").first().textContent().catch(() => null);
