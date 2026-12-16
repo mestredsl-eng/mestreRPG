@@ -409,8 +409,8 @@ export const api = {
   // Regras da campanha (Etapa 5)
   obterRegras: (cid: string) =>
     requisicao<RegrasCampanha>(`/campaigns/${cid}/regras`),
-  obterConfigNotas: (cid: string) =>
-    requisicao<{ notas: { jogadorCompartilha: boolean } }>(`/campaigns/${cid}/regras/config`),
+  obterConfigRegras: (cid: string) =>
+    requisicao<{ config: ConfigRegrasLeitura }>(`/campaigns/${cid}/regras/config`),
   listarAcervoCampanha: (cid: string) =>
     requisicao<{ livros: LivroAcervoCampanha[] }>("/campaigns/" + cid + "/regras/acervo"),
   aplicarLivroAcervo: (cid: string, bookId: string, decisoes: Record<string, DecisaoAcervo>, estadoToken: string) =>
@@ -1234,6 +1234,20 @@ export interface ConfigRegras {
   vtt?: {
     vidaCompartilhada: boolean;
   };
+}
+
+export interface ConfigRegrasLeitura extends ConfigRegras {
+  patrimonio?: Partial<{
+    jogadorAdicionaItens: boolean;
+    jogadorRemoveItens: boolean;
+    jogadorEditaEquipamentos: boolean;
+    jogadorEditaVeiculos: boolean;
+    jogadorCriaContas: boolean;
+  }>;
+  financeiro?: Partial<{
+    jogadorCompraVenda: boolean;
+    jogadorPix: boolean;
+  }>;
 }
 
 // ---------- Pontos de Sangue (Issue #186, C1) ----------
