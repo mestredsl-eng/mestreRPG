@@ -609,8 +609,14 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
     res.status(400).json({ erro: "cursor_invalido" });
     return;
   }
+  const valorLimite = Number(req.query.limite);
+  if (paginado && req.query.limite !== undefined
+    && Number.isFinite(valorLimite) && !Number.isInteger(valorLimite)) {
+    res.status(400).json({ erro: "limite_invalido" });
+    return;
+  }
   const limite = paginado
-    ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, Number(req.query.limite) || PERSONAGENS_LIMITE_PADRAO))
+    ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, valorLimite || PERSONAGENS_LIMITE_PADRAO))
     : null;
 
   const conds = [
