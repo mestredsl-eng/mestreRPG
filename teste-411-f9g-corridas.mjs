@@ -31,6 +31,9 @@ t("seletor do Uber consulta primeira página de 50 personagens", carregarPersona
 t("busca do seletor usa filtro SQL q e preserva cursor", carregarPersonagensBody.includes("...(busca ? { q: busca } : {})") && carregarMaisPersonagensBody.includes("cursor: cursorPersonagens") && carregarMaisPersonagensBody.includes("...(buscaAtivaPersonagens ? { q: buscaAtivaPersonagens } : {})"));
 t("UI oferece busca e continuação de personagens sem bloquear a carga geral", corridaUiSrc.includes('id="corrida-busca-personagem"') && corridaUiSrc.includes("Carregar mais personagens") && !extrairBloco("const carregar = useCallback(async (): Promise<boolean | null> => {", "\n  }, [campaignId, souMestre, offsetCorridas]);").includes("listarPersonagens"));
 
+t("busca mantém personagem escolhido entre filtros", carregarPersonagensBody.includes("personagensSelecionadosRef.current") && carregarPersonagensBody.includes("selecionados.has(p.id)"));
+t("troca de campanha ou papel limpa seleção, busca e cursor", corridaUiSrc.includes("setPersonagemPassageiro(\\"\\");") && corridaUiSrc.includes("setPersonagemMotorista(\\"\\");") && corridaUiSrc.includes("setBuscaAtivaPersonagens(\\"\\");") && corridaUiSrc.includes("setCursorPersonagens(null);"));
+
 for (const [nome, corpo] of [["atualizar", atualizarBody], ["pós-ação", executarBody]]) {
   t(`fila aberta usa fallback sem GET duplicado no fluxo ${nome}`,
     corpo.includes("const filaAtualizada = await carregar();")
