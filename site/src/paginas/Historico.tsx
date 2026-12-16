@@ -183,10 +183,10 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     const g = geracao.current;
     setCarregandoMaisHistorico((estado) => ({ ...estado, [chave]: true }));
     try {
-      const offset = colecao === "eventos" ? atual.eventos.length
-        : colecao === "testes" ? atual.testes.length
-        : colecao === "rolagens" ? atual.rolagens.length
-        : atual.alteracoes?.length ?? 0;
+      // O cursor é a posição consumida no SQLite, não o total de IDs únicos
+      // mesclados na UI. Com inserções concorrentes, páginas OFFSET podem
+      // sobrepor um registro; a deduplicação não pode fazer o cursor recuar.
+      const offset = pagina.offset + atual.paginacao!.limite;
       const opcoes = {
         limite: atual.paginacao!.limite,
         ...(colecao === "eventos" ? { eventosOffset: offset } : {}),
