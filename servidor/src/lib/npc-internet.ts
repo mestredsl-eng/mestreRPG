@@ -374,7 +374,7 @@ export function interagirNpcComNoticiaMemorizadaNaTx(
     const replay = (insercao.changes ?? 0) === 0;
     // Inserção bem-sucedida já conhece o ID; só consulta no conflito de
     // idempotência para recuperar a publicação concorrente.
-    let publicacaoId = id;
+    let publicacaoId: string = id;
     if (replay) {
       const [publicacaoExistente] = tx.select({ id: internetPublicacoes.id })
         .from(internetPublicacoes).where(and(
