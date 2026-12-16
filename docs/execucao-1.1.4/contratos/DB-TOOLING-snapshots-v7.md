@@ -54,3 +54,9 @@ Na raiz do repositório:
 ## Estado dos gates
 
 A implementação está publicada na branch desta PR. A PR permanece Draft até CI verde no HEAD exato e revisão independente da cadeia/journal e da execução em SQLite temporário. Não fazer merge antes desses gates.
+
+## Exclusão mútua da geração
+
+A execução completa de `db:generate` agora adquire `servidor/.drizzle-generate.lock` antes de consultar ou recuperar o manifesto pendente. O lock é criado por `mkdir` atômico e registra PID/token do proprietário; outra execução falha antes de tocar em staging, journal, SQL ou snapshots. O lock fica fora de `migrations/` para nunca ser copiado para a cadeia nem aparecer no manifesto de artefatos.
+
+Um lock órfão não é removido automaticamente. Depois de confirmar que o PID terminou, o operador remove manualmente `servidor/.drizzle-generate.lock`; a execução seguinte processa o manifesto pendente e recupera os artefatos interrompidos. Isso prefere intervenção explícita a arriscar apagar arquivos enquanto outra geração ainda está ativa. A suíte de integridade cobre concorrência no mesmo processo, liberação idempotente e bloqueio órfão fail-closed.
