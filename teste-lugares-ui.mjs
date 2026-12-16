@@ -252,6 +252,16 @@ try {
       && !lugaresSemMapaPosicionados.json?.lugares?.some((lugar) => lugar.nome === "Lugar inicial para carga progressiva"),
     JSON.stringify(lugaresSemMapaPosicionados.json?.lugares?.map((lugar) => lugar.nome)));
 
+  const pinosLeves = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?projecao=mapa&semMapa=true&comPosicao=true&limite=50`,
+    { cookie: cookieMestre });
+  const pinoCasa = pinosLeves.json?.lugares?.find((lugar) => lugar.nome === "Casa da Avenida");
+  t("canvas recebe projeção leve sem dados privados do lugar",
+    pinosLeves.status === 200 && !!pinoCasa
+      && !("data" in pinoCasa) && !("acessoRegra" in pinoCasa)
+      && !("territoryId" in pinoCasa) && typeof pinoCasa.posX === "number",
+    JSON.stringify(pinoCasa && Object.keys(pinoCasa)));
+
   await cadastrar(page, { nome: "Igreja da Praça", tipo: templo.id, territorio: territoryId, x: 0.2, y: 0.3 });
   t("igreja/templo cadastrado pela interface", await page.getByText("Igreja da Praça", { exact: true }).isVisible());
 
