@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
-import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, CAMINHOS } from "../db/index.js";
 import { config } from "../config.js";
@@ -281,13 +281,37 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     )!);
   }
 
-  const consulta = db.select().from(files)
+  // recipients usa mode=json no schema. Projete-o como texto validado para
+  // que uma linha legada corrompida não seja desserializada por Drizzle antes
+  // da normalização fail-closed; mantém arrays válidos e converte o restante em [].
+  const { recipients: _colunaRecipientsIgnorada, ...colunasSemRecipients } = getTableColumns(files);
+  void _colunaRecipientsIgnorada;
+  const consulta = db.select({
+    ...colunasSemRecipients,
+    recipients: sql<string>`CASE
+      WHEN json_valid(${files.recipients}) = 1 THEN
+        CASE
+          WHEN json_type(${files.recipients}) = 'array'
+            THEN ${files.recipients}
+          ELSE '[]'
+        END
+      ELSE '[]'
+    END`,
+  }).from(files)
     .where(and(...conds))
     .orderBy(desc(files.createdAt), desc(files.id));
   // Sem limite/cursor explícito, preserva a resposta histórica completa.
   // As telas otimizadas sempre pedem limite e percorrem as páginas por cursor.
   const rows = pediuPaginacao ? await consulta.limit(limite + 1) : await consulta;
-  const pagina = pediuPaginacao ? rows.slice(0, limite) : rows;
+  const paginaBruta = pediuPaginacao ? rows.slice(0, limite) : rows;
+  const pagina: Arquivo[] = paginaBruta.map((f) => {
+    let recipients: string[] = [];
+    try {
+      const valor = JSON.parse(f.recipients ?? "[]") as unknown;
+      if (Array.isArray(valor)) recipients = valor.filter((item): item is string => typeof item === "string");
+    } catch { /* SQL já falha fechado; proteção adicional para qualquer driver */ }
+    return { ...f, recipients };
+  });
   const ultimo = pagina[pagina.length - 1];
   const nextCursor = pediuPaginacao && rows.length > limite && ultimo
     ? Buffer.from(JSON.stringify({ ms: ultimo.createdAt.getTime(), id: ultimo.id })).toString("base64url")
