@@ -3,7 +3,7 @@
 // estabelecimento, idempotência requestId/fingerprint, gestão por gestor.
 // Banco isolado + fixtures sintéticas (teste-base).
 import { io as ioCliente } from "socket.io-client";
-import { existsSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir, sessao,
@@ -13,6 +13,29 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
+
+sec("concorrência das buscas sob demanda");
+const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const blocoBuscaCatalogo = (() => {
+  const i = internetUiSrc.indexOf('value={catalogoBusca}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+const blocoBuscaMembros = (() => {
+  const i = internetUiSrc.indexOf('value={buscaMembros}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("digitar nova busca no catálogo invalida a geração anterior antes do debounce",
+  blocoBuscaCatalogo.includes("catalogoGeracao.current += 1")
+    && blocoBuscaCatalogo.includes("setCatalog([])")
+    && blocoBuscaCatalogo.includes("setCatalogoPaginacao({ limite: 30, offset: 0, temMais: false })"),
+  blocoBuscaCatalogo);
+t("digitar novo participante invalida a geração anterior e limpa opção obsoleta",
+  blocoBuscaMembros.includes("membrosGeracao.current += 1")
+    && blocoBuscaMembros.includes("setMembers([])")
+    && blocoBuscaMembros.includes('setMembershipId("")'),
+  blocoBuscaMembros);
 
 const DIR = dirTeste("comercio-lojas");
 const BANCO = `${DIR}/teste.db`;
