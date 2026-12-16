@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Regressão estática: o histórico civil usa o cursor já fornecido pelo servidor
 // tanto no módulo Registro Civil quanto no detalhe de Órgãos.
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const api = readFileSync("site/src/api.ts", "utf8");
