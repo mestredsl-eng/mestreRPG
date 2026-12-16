@@ -20,7 +20,7 @@ const ataque = (overrides: Record<string, unknown> = {}) => ({
       { etapa: "armas_de_fogo", passou: true, pool: 3 },
       { etapa: "destreza", passou: true, pool: 3 },
     ],
-    defesa: { teste: { passou: false }, esquivou: false },
+    defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
     dano: { final: 10 },
   },
   danoHp: { antes: 30, depois: 20, morte: false },
@@ -173,6 +173,60 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.resolucoesContadas, 0,
       "resolução sem delta confirmado de HP não pode entrar no conjunto de evidências válidas");
     assert.deepEqual(resumo.participantes, []);
+  });
+
+  it("aceita esquiva bem-sucedida sem dano nem delta de HP", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          abortouEm: null,
+          motivo: "defesa_bem_sucedida",
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: {
+            teste: { etapa: "defesa", passou: true },
+            esquivou: true,
+            motivo: null,
+          },
+          imunidade: false,
+          dano: null,
+        },
+        danoHp: null,
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesContadas, 1);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(jogador?.ataquesRegistrados, 1);
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(boss?.defesasTentadas, 1);
+    assert.equal(boss?.esquivasBemSucedidas, 1);
+    assert.equal(boss?.danoRecebido, 0);
+  });
+
+  it("não trata sucesso sem dano como esquiva quando os sinais canônicos não batem", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          motivo: null,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: {
+            teste: { etapa: "defesa", passou: false },
+            esquivou: false,
+            motivo: null,
+          },
+          dano: null,
+        },
+        danoHp: null,
+      }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
   });
 
   it("falha fechada para rodada, instante e etapas D10 malformados", () => {
