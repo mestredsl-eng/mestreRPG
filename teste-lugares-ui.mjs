@@ -71,6 +71,7 @@ try {
       inventario: db.pragma("index_list(inventory_entries)").map((i) => i.name),
       catalogo: db.pragma("index_list(item_templates)").map((i) => i.name),
       membros: db.pragma("index_list(memberships)").map((i) => i.name),
+      orgaos: db.pragma("index_list(public_organs)").map((i) => i.name),
       historicoMensagens: db.pragma("index_list(chat_messages)").map((i) => i.name),
       historicoTestes: db.pragma("index_list(tests)").map((i) => i.name),
       historicoRolagens: db.pragma("index_list(rolls)").map((i) => i.name),
@@ -91,6 +92,7 @@ try {
       inventario: plano("SELECT id FROM inventory_entries WHERE character_id=? ORDER BY name ASC,id ASC LIMIT 51", "personagem-teste"),
       catalogo: plano("SELECT id FROM item_templates WHERE campaign_id=? AND is_active=1 AND (name LIKE ? OR category LIKE ?) ORDER BY name ASC,id ASC LIMIT 51", campId, "%busca%", "%busca%"),
       membros: plano("SELECT memberships.id FROM memberships INNER JOIN users ON memberships.user_id=users.id WHERE memberships.campaign_id=? AND memberships.status=? AND memberships.role<>? AND (users.display_name LIKE ? OR users.username LIKE ?) ORDER BY memberships.joined_at ASC,memberships.id ASC LIMIT 31", campId, "ativo", "mestre", "%busca%", "%busca%"),
+      orgaos: plano("SELECT id FROM public_organs WHERE campaign_id=? ORDER BY nome ASC,id ASC LIMIT 51", campId),
       historicoMensagens: plano("SELECT id FROM chat_messages WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoTestes: plano("SELECT id FROM tests WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
       historicoRolagens: plano("SELECT id FROM rolls WHERE campaign_id=? AND session_id=? ORDER BY created_at ASC,id ASC LIMIT 101", campId, "sessao-teste"),
@@ -112,7 +114,8 @@ try {
       && planoIndices.nomes.historicoMensagens.includes("chat_messages_campaign_session_created_idx")
       && planoIndices.nomes.historicoTestes.includes("tests_campaign_session_created_idx")
       && planoIndices.nomes.historicoRolagens.includes("rolls_campaign_session_created_idx")
-      && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"),
+      && planoIndices.nomes.historicoAuditorias.includes("audit_logs_campaign_created_id_idx")
+      && planoIndices.nomes.orgaos.includes("organs_campaign_name_id_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
@@ -156,6 +159,9 @@ try {
     planoIndices.historicoRolagens.includes("rolls_campaign_session_created_idx"), planoIndices.historicoRolagens);
   t("plano SQL das auditorias usa índice por campanha/data/ID",
     planoIndices.historicoAuditorias.includes("audit_logs_campaign_created_id_idx"), planoIndices.historicoAuditorias);
+  t("plano SQL do diretório de órgãos usa índice por campanha/nome/ID",
+    planoIndices.orgaos.includes("organs_campaign_name_id_idx"), planoIndices.orgaos);
+
 
   const terr = await req(BASE, "POST", `/campaigns/${campId}/territorios`, {
     cookie: cookieMestre,
