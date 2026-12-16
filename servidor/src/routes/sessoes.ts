@@ -324,12 +324,32 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   // alterações relevantes da campanha no período da sessão (audit_logs)
   const limiteInicio = s.startedAt ?? new Date(0);
   const limiteFim = s.endedAt ?? new Date();
+  const filtrosAuditorias = [
+    eq(auditLogs.campaignId, req.params.campaignId),
+    gte(auditLogs.createdAt, limiteInicio),
+    lte(auditLogs.createdAt, limiteFim),
+  ];
+  if (!ehMestre) {
+    // Não traga eventos administrativos/privados para depois descartá-los
+    // em JavaScript. JSON inválido em evento de origem privada também falha
+    // fechado; para os demais eventos, o comportamento histórico é mantido.
+    filtrosAuditorias.push(sql`CASE
+      WHEN ${auditLogs.action} LIKE 'mapa.marcador.%' THEN 0
+      WHEN ${auditLogs.action} = 'npc.atividade' THEN 0
+      WHEN ${auditLogs.action} = 'necessidade.satisfazer' THEN
+        CASE
+          WHEN json_valid(${auditLogs.detail}) = 1
+            THEN CASE
+              WHEN json_type(${auditLogs.detail}, '$.origemPrivadaNpc') = 'true' THEN 0
+              ELSE 1
+            END
+          ELSE 0
+        END
+      ELSE 1
+    END = 1`);
+  }
   const auditorias = await db.select().from(auditLogs)
-    .where(and(
-      eq(auditLogs.campaignId, req.params.campaignId),
-      gte(auditLogs.createdAt, limiteInicio),
-      lte(auditLogs.createdAt, limiteFim),
-    ))
+    .where(and(...filtrosAuditorias))
     .orderBy(auditLogs.createdAt);
   // A origem privada é persistida no evento; não dependa de characters
   // ainda existir, pois audit_logs é histórico durável sem FK para o NPC.
