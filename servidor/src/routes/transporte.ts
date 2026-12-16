@@ -268,8 +268,8 @@ transporteRouter.get("/fretes", requirePapel("mestre", "jogador"), async (req, r
   if (pediuPaginacao) {
     const limiteRaw = req.query.limite ?? "50";
     const offsetRaw = req.query.offset ?? "0";
-    if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)
-      || typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)) {
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
       return erro(res, 400, "paginacao_invalida");
     }
     limite = Number(limiteRaw);
