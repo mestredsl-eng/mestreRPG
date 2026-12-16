@@ -597,6 +597,7 @@ jobs:
             teste-lugares-ui.mjs
             teste-522-personagens-paginacao-ui.mjs
             teste-corridas-ui.mjs
+            homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
           )
           falhas=()
