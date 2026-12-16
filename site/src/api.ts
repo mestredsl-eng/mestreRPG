@@ -546,7 +546,10 @@ export const api = {
     });
     return requisicao<{
       sessoes: Sessao[];
-      paginacao: { limite: number; offset: number; temMais: boolean; total: number; encerradas: number };
+      paginacao: {
+        limite: number; offset: number; temMais: boolean; total: number; encerradas: number;
+        ultimaEncerrada: Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null;
+      };
     }>(`/campaigns/${cid}/sessoes?${params.toString()}`);
   },
   criarSessao: (cid: string, name?: string) =>
