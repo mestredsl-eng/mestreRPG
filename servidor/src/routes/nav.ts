@@ -445,20 +445,9 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
     : null;
   res.json({
-    lugares: pagina.map((l) => projecaoMapa
-      ? {
-          id: l.id,
-          nome: l.nome,
-          tipo: l.tipo,
-          placeTypeId: l.placeTypeId,
-          mapaFileId: l.mapaFileId,
-          posX: l.posX,
-          posY: l.posY,
-          arquivado: l.arquivado,
-        }
-      : mestre
-        ? lugarMestre(l)
-        : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+    lugares: pagina.map((l) => mestre
+      ? lugarMestre(l)
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
     nextCursor,
   });
 });
