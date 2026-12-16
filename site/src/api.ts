@@ -949,6 +949,43 @@ export const api = {
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/recusar`, { method: "POST", body: JSON.stringify({ motivo }) }),
 };
 
+/**
+ * Carrega a população autorizada de personagens por keyset, sem confiar
+ * em um limite arbitrário de página. Útil para seletores que precisam da
+ * lista completa, como XP em lote, trabalho e transporte.
+ */
+export async function listarTodosPersonagens(
+  cid: string,
+  arquivados = false,
+  filtros?: {
+    q?: string;
+    tipo?: "jogador" | "npc";
+    status?: string;
+    territorio?: string;
+  },
+): Promise<PersonagemResumo[]> {
+  const todos: PersonagemResumo[] = [];
+  const cursoresVisitados = new Set<string>();
+  let cursor: string | undefined;
+
+  while (true) {
+    const pagina = await api.listarPersonagens(cid, arquivados, {
+      ...filtros,
+      limite: 500,
+      ...(cursor ? { cursor } : {}),
+    });
+    todos.push(...pagina.personagens);
+
+    const proximo = pagina.nextCursor ?? undefined;
+    if (!proximo) return todos;
+    if (proximo === cursor || cursoresVisitados.has(proximo)) {
+      throw new Error("Paginação de personagens repetiu um cursor.");
+    }
+    cursoresVisitados.add(proximo);
+    cursor = proximo;
+  }
+}
+
 // ---- Tipos da Etapa 4: fichas e personagens ----
 
 export type TipoCampo =
