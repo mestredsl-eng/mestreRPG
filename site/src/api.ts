@@ -625,13 +625,14 @@ export const api = {
     if (opcoes.categoria) params.set("categoria", opcoes.categoria);
     if (opcoes.status) params.set("status", opcoes.status);
     if (opcoes.cursor) params.set("cursor", opcoes.cursor);
-    params.set("limite", String(opcoes.limite ?? 50));
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    const query = params.toString();
     return requisicao<{
       arquivos: ArquivoBiblioteca[];
       nextCursor: string | null;
       limites: { tamanhoMaxMb: number };
       config: { jogadoresEnviam: boolean; espectadorVe: boolean };
-    }>(`/campaigns/${cid}/arquivos?${params.toString()}`);
+    }>(`/campaigns/${cid}/arquivos${query ? `?${query}` : ""}`);
   },
   listarPastas: (cid: string) =>
     requisicao<{ pastas: PastaBiblioteca[] }>(`/campaigns/${cid}/arquivos/pastas`),
