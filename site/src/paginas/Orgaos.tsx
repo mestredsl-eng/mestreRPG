@@ -378,6 +378,9 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
   const [detalhe, setDetalhe] = useState<OrgaoDetalhe | null>(null);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [eventos, setEventos] = useState<CivilEvento[] | null>(null);
+  const [eventosCursor, setEventosCursor] = useState<string | null>(null);
+  const [carregandoMaisEventos, setCarregandoMaisEventos] = useState(false);
+  const eventosGeracaoRef = useRef(0);
   const [eventosErro, setEventosErro] = useState<string | null>(null);
   // Ocupantes paginados (keyset — #411): o detalhe traz a 1ª página;
   // "Carregar mais" acumula as seguintes sem materializar o quadro todo.
@@ -414,15 +417,55 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  useEffect(() => {
+    eventosGeracaoRef.current += 1;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
+    setEventosErro(null);
+  }, [campaignId, orgaoId]);
+
   const carregarEventos = useCallback(async () => {
+    const geracao = ++eventosGeracaoRef.current;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
     setEventosErro(null);
     try {
-      const r = await api.civilEventos(campaignId, { organId: orgaoId });
+      const r = await api.civilEventos(campaignId, { organId: orgaoId, limite: 50 });
+      if (geracao !== eventosGeracaoRef.current) return;
       setEventos(r.eventos);
+      setEventosCursor(r.proximoCursor ?? null);
     } catch (e) {
-      setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      }
     }
   }, [campaignId, orgaoId]);
+
+  const carregarMaisEventos = async () => {
+    const cursor = eventosCursor;
+    if (!cursor || carregandoMaisEventos) return;
+    const geracao = eventosGeracaoRef.current;
+    setCarregandoMaisEventos(true);
+    setEventosErro(null);
+    try {
+      const r = await api.civilEventos(campaignId, { organId: orgaoId, limite: 50, cursor });
+      if (geracao !== eventosGeracaoRef.current) return;
+      setEventos((atuais) => {
+        const base = atuais ?? [];
+        const ids = new Set(base.map((evento) => evento.id));
+        return [...base, ...r.eventos.filter((evento) => !ids.has(evento.id))];
+      });
+      setEventosCursor(r.proximoCursor ?? null);
+    } catch (e) {
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar mais eventos.");
+      }
+    } finally {
+      if (geracao === eventosGeracaoRef.current) setCarregandoMaisEventos(false);
+    }
+  };
 
   useEffect(() => {
     if (historicoAberto && eventos === null && !eventosErro) void carregarEventos();
@@ -604,10 +647,10 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
                 <div>
                   {eventosErro && <EstadoErro aoTentarNovamente={() => void carregarEventos()}>{eventosErro}</EstadoErro>}
                   {!eventosErro && eventos === null && <EstadoCarregando>Carregando histórico…</EstadoCarregando>}
-                  {!eventosErro && eventos !== null && eventos.length === 0 && (
+                  {eventos !== null && eventos.length === 0 && (
                     <EstadoVazio icone="vazio-lista">Nenhum evento registrado.</EstadoVazio>
                   )}
-                  {!eventosErro && eventos !== null && eventos.length > 0 && (
+                  {eventos !== null && eventos.length > 0 && (
                     <ul className="lista-eventos">
                       {eventos.map((ev) => (
                         <li key={ev.id}>
@@ -616,6 +659,16 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {eventos !== null && eventosCursor && (
+                    <button
+                      type="button"
+                      className="secundario"
+                      disabled={carregandoMaisEventos}
+                      onClick={() => void carregarMaisEventos()}
+                    >
+                      {carregandoMaisEventos ? "Carregando mais eventos…" : "Carregar mais eventos"}
+                    </button>
                   )}
                 </div>
               )}
