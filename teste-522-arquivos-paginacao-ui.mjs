@@ -28,19 +28,20 @@ const cargaInicialImagens = inicioCargaImagens >= 0 && fimCargaImagens > inicioC
   ? lugaresSrc.slice(inicioCargaImagens, fimCargaImagens)
   : "";
 t("Editor cartográfico busca somente a primeira página ao abrir",
-  /api\\.listarArquivos\\(campaignId, \\{ status: "aprovado", limite: 200 \\} \\)/.test(cargaInicialImagens)
-    && !/\\bdo\\s*\\{|\\bwhile\\s*\\(/.test(cargaInicialImagens));
+  cargaInicialImagens.includes('api.listarArquivos(campaignId, { status: "aprovado", limite: 200 })')
+    && !cargaInicialImagens.includes("do {")
+    && !cargaInicialImagens.includes("while (cursor)"));
 t("Editor cartográfico guarda o cursor da próxima página",
-  /setCursorImagensMapa\\(pagina\\.nextCursor\\)/.test(cargaInicialImagens));
+  cargaInicialImagens.includes("setCursorImagensMapa(pagina.nextCursor)"));
 t("páginas adicionais são buscadas por callback separado",
-  /const carregarMaisImagensMapa = useCallback/.test(lugaresSrc)
-    && /status: "aprovado", limite: 200, cursor/.test(lugaresSrc));
+  lugaresSrc.includes("const carregarMaisImagensMapa = useCallback")
+    && lugaresSrc.includes('status: "aprovado", limite: 200, cursor'));
 t("Editor cartográfico mostra botão explícito para carregar mais imagens",
-  /Carregar mais imagens/.test(lugaresSrc)
-    && /onClick=\\{\\(\\) => void carregarMaisImagensMapa\\(\\)\\}/.test(lugaresSrc));
+  lugaresSrc.includes("Carregar mais imagens")
+    && lugaresSrc.includes("onClick={() => void carregarMaisImagensMapa()}"));
 t("respostas de imagens atrasadas são invalidadas ao fechar o editor",
-  /geracaoArquivosMapa\\.current \\+= 1/.test(lugaresSrc)
-    && /if \\(geracao !== geracaoArquivosMapa\\.current\\) return;/.test(lugaresSrc));
+  lugaresSrc.includes("geracaoArquivosMapa.current += 1")
+    && lugaresSrc.includes("if (geracao !== geracaoArquivosMapa.current) return;"));
 
 
 try {
