@@ -13218,6 +13218,14 @@
             "id"
           ],
           "isUnique": false
+        },
+        "organs_campaign_territory_idx": {
+          "name": "organs_campaign_territory_idx",
+          "columns": [
+            "campaign_id",
+            "territory_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
