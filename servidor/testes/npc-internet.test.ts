@@ -49,7 +49,10 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
     db.insert(schema.characters).values({
       id: characterId, name: "NPC", campaignId, membershipId: "membro",
       templateVersionId: "modelo-1", isNpc: true, status: "aprovada",
-      data: { conhecimento: [{ key: "computador", nivel: 1 }] },
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
       createdAt: agora, updatedAt: agora,
     }).run();
     db.insert(schema.ruleSets).values({
@@ -369,6 +372,22 @@ test("NPC lê notícias públicas ainda desconhecidas sem ultrapassar o limite",
         adquiridoEm: new Date(+agora - 1000), createdAt: noticiaValidaAntiga.createdAt,
       },
     ]).run();
+    const tentativaNpcOculto = db.transaction((tx) =>
+      interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
+    assert.deepEqual(tentativaNpcOculto, { ok: false, codigo: "personagem_nao_publico" });
+    assert.equal(db.select().from(schema.internetPublicacoes).where(and(
+      eq(schema.internetPublicacoes.campaignId, campaignId),
+      eq(schema.internetPublicacoes.personagemId, "npc-interacao"),
+      eq(schema.internetPublicacoes.origem, "npc"),
+    )).all().length, 0, "NPC oculto não deve criar publicação identificada");
+
+    db.update(schema.characters).set({
+      data: {
+        conhecimento: [{ key: "computador", nivel: 1 }],
+        __npcVisivel: { visivel: true, em: agora.toISOString(), por: "mestre", origem: "teste" },
+      },
+    }).where(eq(schema.characters.id, "npc-interacao")).run();
+
     const respostaAposExpiradas = db.transaction((tx) =>
       interagirNpcComNoticiaMemorizadaNaTx(tx, campaignId, "npc-interacao", agora));
     assert.equal(respostaAposExpiradas.ok, true);
