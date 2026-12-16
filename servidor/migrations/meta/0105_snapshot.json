@@ -15629,6 +15629,25 @@
             "parent_id"
           ],
           "isUnique": false
+        },
+        "territories_campaign_nome_id_idx": {
+          "name": "territories_campaign_nome_id_idx",
+          "columns": [
+            "campaign_id",
+            "nome",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "territories_campaign_parent_nome_id_idx": {
+          "name": "territories_campaign_parent_nome_id_idx",
+          "columns": [
+            "campaign_id",
+            "parent_id",
+            "nome",
+            "id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
