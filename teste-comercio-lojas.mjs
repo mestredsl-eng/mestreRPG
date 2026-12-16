@@ -569,7 +569,10 @@ try {
 
   // histórico do personagem
   const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
-  t("histórico lista pedidos", pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2, JSON.stringify(pedidos.json?.pedidos?.length));
+  t("histórico lista pedidos sem carregar itens pesados do recibo",
+    pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2
+      && pedidos.json.pedidos.every((pedido) => !("items" in pedido) && !("moneyTransactionIds" in pedido)),
+    JSON.stringify(pedidos.json?.pedidos?.length));
 
   const pedidoReciboId = pedidos.json?.pedidos?.[0]?.id;
   const pedidoRecibo = await req(BASE, "GET",
@@ -577,6 +580,8 @@ try {
   t("recibo consulta somente o pedido solicitado",
     !!pedidoReciboId && pedidoRecibo.status === 200
       && pedidoRecibo.json?.pedido?.id === pedidoReciboId
+      && Array.isArray(pedidoRecibo.json?.pedido?.items)
+      && pedidoRecibo.json.pedido.items.length > 0
       && typeof pedidoRecibo.json?.pedido?.direcao === "string",
     JSON.stringify(pedidoRecibo.json?.pedido?.id));
   const pedidoReciboNegado = await req(BASE, "GET",
