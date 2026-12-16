@@ -63,6 +63,8 @@ try {
     const nomes = {
       lugaresAtivos: db.pragma("index_list(world_places)").map((i) => i.name),
       lugaresTodos: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresMapa: db.pragma("index_list(world_places)").map((i) => i.name),
+      lugaresPendentes: db.pragma("index_list(world_places)").map((i) => i.name),
       caminhos: db.pragma("index_list(world_routes)").map((i) => i.name),
       imagens: db.pragma("index_list(files)").map((i) => i.name),
     };
@@ -72,19 +74,29 @@ try {
       nomes,
       ativos: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 ORDER BY created_at ASC,id ASC LIMIT 51", campId),
       todos: plano("SELECT id FROM world_places WHERE campaign_id=? ORDER BY created_at ASC,id ASC LIMIT 51", campId),
+      mapa: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 AND mapa_file_id=? AND pos_x IS NOT NULL ORDER BY created_at ASC,id ASC LIMIT 201", campId, "mapa-teste"),
+      pendentes: plano("SELECT id FROM world_places WHERE campaign_id=? AND arquivado=0 AND pos_x IS NULL ORDER BY created_at ASC,id ASC LIMIT 51", campId),
       caminhos: plano("SELECT id FROM world_routes WHERE campaign_id=? AND arquivado=0 ORDER BY id ASC LIMIT 51", campId),
       imagens: plano("SELECT id FROM files WHERE campaign_id=? AND status='aprovado' AND mime_type LIKE 'image/%' ORDER BY created_at DESC,id DESC LIMIT 51", campId),
     };
   });
-  t("SQLite mantém índices compostos para páginas do diretório, caminhos e imagens",
+  t("SQLite mantém índices compostos para diretório, pinos, pendentes, caminhos e imagens",
     planoIndices.nomes.lugaresAtivos.includes("world_places_campaign_archive_created_idx")
       && planoIndices.nomes.lugaresTodos.includes("world_places_campaign_created_idx")
+      && planoIndices.nomes.lugaresMapa.includes("world_places_campaign_archive_map_created_idx")
+      && planoIndices.nomes.lugaresPendentes.includes("world_places_campaign_archive_pos_created_idx")
       && planoIndices.nomes.caminhos.includes("world_routes_campaign_archive_id_idx")
       && planoIndices.nomes.imagens.includes("files_campaign_status_created_idx"),
     JSON.stringify(planoIndices.nomes));
   t("plano SQL da primeira página de Lugares usa índice composto",
     planoIndices.ativos.includes("world_places_campaign_archive_created_idx"),
     planoIndices.ativos);
+  t("plano SQL dos pinos filtra pelo mapa sem varrer a campanha",
+    planoIndices.mapa.includes("world_places_campaign_archive_map_created_idx"),
+    planoIndices.mapa);
+  t("plano SQL dos pendentes usa índice por coordenada ausente",
+    planoIndices.pendentes.includes("world_places_campaign_archive_pos_created_idx"),
+    planoIndices.pendentes);
   t("plano SQL do catálogo que inclui arquivados usa índice composto",
     planoIndices.todos.includes("world_places_campaign_created_idx"),
     planoIndices.todos);
@@ -131,6 +143,20 @@ try {
       && lugaresPorIds.json?.lugares?.length === 1
       && lugaresPorIds.json.lugares[0].id === lugarInicialId,
     JSON.stringify(lugaresPorIds.json?.lugares?.map((lugar) => lugar.id)));
+
+  const lugaresSemPosicao = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?semPosicao=true&limite=50`, { cookie: cookieMestre });
+  const lugaresComPosicaoVazios = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?comPosicao=true&limite=50`, { cookie: cookieMestre });
+  t("filtro de pendentes retorna só lugares sem coordenadas",
+    lugaresSemPosicao.status === 200
+      && lugaresSemPosicao.json?.lugares?.some((lugar) => lugar.id === lugarInicialId)
+      && !lugaresSemPosicao.json?.lugares?.some((lugar) => lugar.posX !== null || lugar.posY !== null),
+    JSON.stringify(lugaresSemPosicao.json?.lugares?.map((lugar) => lugar.nome)));
+  t("filtro de posições não inclui lugar sem coordenadas",
+    lugaresComPosicaoVazios.status === 200
+      && !lugaresComPosicaoVazios.json?.lugares?.some((lugar) => lugar.id === lugarInicialId),
+    JSON.stringify(lugaresComPosicaoVazios.json?.lugares?.map((lugar) => lugar.nome)));
 
   const imagensMapaVazias = await req(BASE, "GET",
     `/campaigns/${campId}/arquivos/mapas?limite=20`, { cookie: cookieMestre });
@@ -217,6 +243,14 @@ try {
   await cadastrar(page, { nome: "Casa da Avenida", tipo: casa.id, territorio: territoryId, x: 0.12, y: 0.24 });
   t("casa cadastrada pela interface", await page.getByText("Casa da Avenida", { exact: true }).isVisible());
   t("casa mostra posição para estimativa de distância", await page.getByText(/X 0\.120 · Y 0\.240/).count() === 1);
+
+  const lugaresSemMapaPosicionados = await req(BASE, "GET",
+    `/campaigns/${campId}/lugares?semMapa=true&comPosicao=true&limite=50`, { cookie: cookieMestre });
+  t("filtro do canvas sem imagem retorna só pontos posicionados sem mapa",
+    lugaresSemMapaPosicionados.status === 200
+      && lugaresSemMapaPosicionados.json?.lugares?.some((lugar) => lugar.nome === "Casa da Avenida")
+      && !lugaresSemMapaPosicionados.json?.lugares?.some((lugar) => lugar.nome === "Lugar inicial para carga progressiva"),
+    JSON.stringify(lugaresSemMapaPosicionados.json?.lugares?.map((lugar) => lugar.nome)));
 
   await cadastrar(page, { nome: "Igreja da Praça", tipo: templo.id, territorio: territoryId, x: 0.2, y: 0.3 });
   t("igreja/templo cadastrado pela interface", await page.getByText("Igreja da Praça", { exact: true }).isVisible());
