@@ -78,6 +78,10 @@ try {
   }
 
   const R = (cookie, query = "") => req(BASE, "GET", `/campaigns/${c.campId}/arquivos${query}`, { cookie });
+  const legado = await R(c.cookieMestre);
+  t("sem limite explícito preserva contrato legado com biblioteca completa",
+    legado.status === 200 && legado.json?.arquivos?.length > 50 && legado.json?.nextCursor === null,
+    `status=${legado.status}; arquivos=${legado.json?.arquivos?.length}; cursor=${legado.json?.nextCursor}`);
   const limiteFracionado = await R(c.cookieMestre, "?limite=1.5");
   t("limite fracionário é rejeitado como 400 sem erro interno",
     limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
