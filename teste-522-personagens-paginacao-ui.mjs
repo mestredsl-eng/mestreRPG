@@ -72,9 +72,16 @@ try {
   t("há ação explícita para carregar a próxima página", await botaoMais.count() === 1);
 
   // XP em lote precisa buscar todas as páginas independentemente da página
-  // visível do diretório; o botão também deve manter o foco enquanto prepara.
+  // visível do diretório; filtros sem resultados não podem esconder a ação.
+  const busca = page.getByRole("searchbox", { name: "Buscar personagem" });
+  await busca.fill("nenhum personagem com este nome");
+  await page.waitForFunction(() =>
+    document.body.innerText.includes("Nenhum personagem corresponde à busca.")
+      && document.querySelectorAll("table.tabela tbody tr").length === 0,
+  null, { timeout: 15000 });
+
   const botaoXp = page.getByRole("button", { name: "XP em lote" });
-  t("ação XP em lote disponível", await botaoXp.count() === 1);
+  t("ação XP em lote continua disponível com busca sem resultados", await botaoXp.count() === 1);
   await botaoXp.click();
   const modalXp = page.getByRole("dialog", { name: "Conceder XP em lote" });
   await modalXp.waitFor({ timeout: 15000 });
@@ -90,6 +97,8 @@ try {
   await modalXp.waitFor({ state: "detached", timeout: 5000 });
   t("foco retorna ao botão que abriu XP em lote", await botaoXp.evaluate((el) => el === document.activeElement));
 
+  await busca.fill("");
+  await page.waitForFunction(() => document.querySelectorAll("table.tabela tbody tr").length === 100, null, { timeout: 15000 });
   await botaoMais.click();
   await page.waitForFunction(() => document.querySelectorAll("table.tabela tbody tr").length === 105, null, { timeout: 15000 });
   t("segunda página é anexada sem repetir os 100 primeiros", await linhas.count() === 105);
