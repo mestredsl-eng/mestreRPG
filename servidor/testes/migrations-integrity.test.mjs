@@ -369,7 +369,7 @@ test("não limpa manifesto quando journal confirma migration mas SQL/snapshot su
 
     assert.throws(
       () => recuperarPublicacaoPendente(f.root),
-      /Journal confirma 0055_confirmada, mas o artefato 0055_confirmada\\.sql está ausente/,
+      /Journal confirma 0055_confirmada, mas o artefato 0055_confirmada\.sql está ausente/,
     );
     assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
       "não apagar o manifesto: ele é a pista de recuperação para o operador");
