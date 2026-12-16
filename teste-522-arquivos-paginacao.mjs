@@ -44,7 +44,9 @@ try {
         id, c.campId, "/", data.folderId ?? null, data.displayName, data.description ?? null,
         data.category ?? "paginacao", data.status ?? "aprovado", null, data.fileName ?? `${id}.txt`,
         "text/plain", 1, data.uploadedBy, data.visibility ?? "publica",
-        data.recipients == null ? null : JSON.stringify(data.recipients),
+        data.rawRecipients !== undefined
+          ? data.rawRecipients
+          : data.recipients == null ? null : JSON.stringify(data.recipients),
         data.createdAt ?? agora, data.createdAt ?? agora,
       );
       return id;
@@ -62,6 +64,9 @@ try {
         inserir({ displayName: "Selecionado jogador um por user", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.id], category: "sigilo" }),
         inserir({ displayName: "Selecionado jogador um por membership", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.membershipId], category: "sigilo" }),
         inserir({ displayName: "Selecionado jogador dois", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.dois.id], category: "sigilo" }),
+        inserir({ displayName: "Selecionado com JSON inválido", uploadedBy: c.adminId, visibility: "selecionada", rawRecipients: "{json-invalido", category: "sigilo" }),
+        inserir({ displayName: "Selecionado com JSON escalar", uploadedBy: c.adminId, visibility: "selecionada", rawRecipients: JSON.stringify(c.jogadores.um.id), category: "sigilo" }),
+        inserir({ displayName: "Selecionado com JSON objeto", uploadedBy: c.adminId, visibility: "selecionada", rawRecipients: JSON.stringify({ destinatario: c.jogadores.um.id }), category: "sigilo" }),
       );
       ids.pendentes.push(
         inserir({ displayName: "Pendente jogador um", uploadedBy: c.jogadores.um.id, status: "pendente", visibility: "publica", category: "pendente" }),
@@ -140,6 +145,15 @@ try {
   const nomesUm = new Set((jogadorUm.json?.arquivos ?? []).map((x) => x.displayName));
   t("jogador vê arquivo selecionado para userId ou membershipId",
     nomesUm.has("Selecionado jogador um por user") && nomesUm.has("Selecionado jogador um por membership"));
+  t("JSON inválido, escalar ou objeto não concede visibilidade selecionada",
+    !nomesUm.has("Selecionado com JSON inválido")
+      && !nomesUm.has("Selecionado com JSON escalar")
+      && !nomesUm.has("Selecionado com JSON objeto"));
+  t("recipients inválidos não derrubam a listagem nem revelam arquivos",
+    jogadorUm.status === 200
+      && !nomesUm.has("Selecionado com JSON inválido")
+      && !nomesUm.has("Selecionado com JSON escalar")
+      && !nomesUm.has("Selecionado com JSON objeto"));
   t("jogador não recebe arquivo privado do Mestre nem seleção alheia",
     !nomesUm.has("Privado do Mestre") && !nomesUm.has("Selecionado jogador dois"));
 
