@@ -209,7 +209,8 @@ export function resumirContribuicaoCombate(
     const danoBruto = resultado.dano;
     const dano = objeto(danoBruto);
     const danoFinal = dano?.final;
-    const danoValido = danoBruto == null
+    const danoAusente = danoBruto === null || danoBruto === undefined;
+    const danoValido = danoAusente
       ? resultado.sucesso === false
       : dano !== null
         && Number.isSafeInteger(danoFinal)
@@ -220,8 +221,8 @@ export function resumirContribuicaoCombate(
     const danoHp = objeto(danoHpBruto);
     const hpAntes = danoHp?.antes;
     const hpDepois = danoHp?.depois;
-    const danoHpValido = danoFinal === 0 || (danoBruto == null && resultado.sucesso === false)
-      ? danoHpBruto == null
+    const danoHpValido = danoFinal === 0 || (danoAusente && resultado.sucesso === false)
+      ? danoHpBruto === null || danoHpBruto === undefined
       : typeof danoFinal === "number" && danoFinal > 0
         && !!danoHp
         && Number.isSafeInteger(hpAntes) && (hpAntes as number) >= 0
