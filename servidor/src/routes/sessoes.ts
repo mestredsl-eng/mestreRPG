@@ -335,26 +335,43 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
   }
   const filtroRolagens = and(...filtrosRolagens);
 
+  // Na carga inicial paginada, retorna a primeira página das quatro coleções.
+  // Nas continuações, cada offset explícito identifica somente a(s) coleção(ões)
+  // solicitada(s); evita reconsultar e reenviar as outras primeiras páginas.
+  const colecoesComOffset = chavesOffset
+    .filter((chave) => req.query[chave] !== undefined)
+    .map((chave) => chave.replace("Offset", "") as keyof typeof offsets);
+  const colecoesCarregadas: (keyof typeof offsets)[] =
+    pediuPaginacao && colecoesComOffset.length > 0
+      ? colecoesComOffset
+      : ["eventos", "testes", "rolagens", "alteracoes"];
+
   const limiteSql = pediuPaginacao ? limite + 1 : undefined;
   const [eventosBrutos, testesBrutos, rolagensBrutas] = await Promise.all([
-    (async () => {
-      let q = db.select({
-        id: chatMessages.id,
-        authorId: chatMessages.authorId,
-        kind: chatMessages.kind,
-        content: chatMessages.content,
-        createdAt: chatMessages.createdAt,
-      }).from(chatMessages).where(filtroMensagens).orderBy(chatMessages.createdAt, chatMessages.id);
-      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.eventos) : q;
-    })(),
-    (async () => {
-      let q = db.select().from(tests).where(filtroTestes).orderBy(tests.createdAt, tests.id);
-      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.testes) : q;
-    })(),
-    (async () => {
-      let q = db.select().from(rolls).where(filtroRolagens).orderBy(rolls.createdAt, rolls.id);
-      return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.rolagens) : q;
-    })(),
+    colecoesCarregadas.includes("eventos")
+      ? (async () => {
+          let q = db.select({
+            id: chatMessages.id,
+            authorId: chatMessages.authorId,
+            kind: chatMessages.kind,
+            content: chatMessages.content,
+            createdAt: chatMessages.createdAt,
+          }).from(chatMessages).where(filtroMensagens).orderBy(chatMessages.createdAt, chatMessages.id);
+          return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.eventos) : q;
+        })()
+      : Promise.resolve([]),
+    colecoesCarregadas.includes("testes")
+      ? (async () => {
+          let q = db.select().from(tests).where(filtroTestes).orderBy(tests.createdAt, tests.id);
+          return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.testes) : q;
+        })()
+      : Promise.resolve([]),
+    colecoesCarregadas.includes("rolagens")
+      ? (async () => {
+          let q = db.select().from(rolls).where(filtroRolagens).orderBy(rolls.createdAt, rolls.id);
+          return pediuPaginacao ? q.limit(limiteSql!).offset(offsets.rolagens) : q;
+        })()
+      : Promise.resolve([]),
   ]);
   const eventos = pediuPaginacao ? eventosBrutos.slice(0, limite) : eventosBrutos;
   const testesVisiveis = pediuPaginacao ? testesBrutos.slice(0, limite) : testesBrutos;
@@ -386,21 +403,23 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     END = 1`);
   }
   const filtroAuditorias = and(...filtrosAuditorias);
-  const auditoriasBrutas = ehMestre
-    ? await (async () => {
-        const q = db.select().from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
-        return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
-      })()
-    : await (async () => {
-        // Jogadores não precisam de detail; não desserialize o JSON administrativo.
-        const q = db.select({
-          id: auditLogs.id,
-          actorId: auditLogs.actorId,
-          action: auditLogs.action,
-          createdAt: auditLogs.createdAt,
-        }).from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
-        return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
-      })();
+  const auditoriasBrutas = colecoesCarregadas.includes("alteracoes")
+    ? ehMestre
+      ? await (async () => {
+          const q = db.select().from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
+          return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
+        })()
+      : await (async () => {
+          // Jogadores não precisam de detail; não desserialize o JSON administrativo.
+          const q = db.select({
+            id: auditLogs.id,
+            actorId: auditLogs.actorId,
+            action: auditLogs.action,
+            createdAt: auditLogs.createdAt,
+          }).from(auditLogs).where(filtroAuditorias).orderBy(auditLogs.createdAt, auditLogs.id);
+          return pediuPaginacao ? q.limit(limite + 1).offset(offsets.alteracoes) : q;
+        })()
+    : [];
   const alteracoesBrutas = auditoriasBrutas;
   const alteracoesPagina = pediuPaginacao ? alteracoesBrutas.slice(0, limite) : alteracoesBrutas;
   const temMais = {
@@ -441,6 +460,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
 
   const paginacao = pediuPaginacao ? {
     limite,
+    colecoesCarregadas,
     eventos: { offset: offsets.eventos, total: null as number | null, temMais: temMais.eventos },
     testes: { offset: offsets.testes, total: null as number | null, temMais: temMais.testes },
     rolagens: { offset: offsets.rolagens, total: null as number | null, temMais: temMais.rolagens },
@@ -458,6 +478,13 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     paginacao!.testes.total = Number(testesTotal[0]?.total ?? 0);
     paginacao!.rolagens.total = Number(rolagensTotal[0]?.total ?? 0);
     paginacao!.alteracoes.total = Number(alteracoesTotal[0]?.total ?? 0);
+    // Para coleções não solicitadas, temMais informa que ainda há dados a
+    // carregar a partir do offset atual; colecoesCarregadas identifica quais
+    // arrays desta resposta contêm efetivamente uma página.
+    paginacao!.eventos.temMais = offsets.eventos + eventos.length < paginacao!.eventos.total;
+    paginacao!.testes.temMais = offsets.testes + testesVisiveis.length < paginacao!.testes.total;
+    paginacao!.rolagens.temMais = offsets.rolagens + rolagensVisiveis.length < paginacao!.rolagens.total;
+    paginacao!.alteracoes.temMais = offsets.alteracoes + alteracoes.length < paginacao!.alteracoes.total;
   }
 
   res.json({
