@@ -7,7 +7,7 @@
 // decide sozinha, sempre chama a API e recarrega.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  api,
+  api, listarTodosPersonagens,
   type CandidaturaEmpresaTodas, type CandidaturaMinha, type EmpresaGestao,
   type EmpresaResumo, type PersonagemResumo, type PeriodicidadeVaga,
   type StatusCandidatura, type VagaBoard, type VagaEmpresa, type VagaInput,
@@ -88,7 +88,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
         // candidatar-se. Mestre não usa essa lista; não carregar a população
         // inteira de NPCs nesta aba.
         ehJogador
-          ? api.listarPersonagens(campaignId, false, { tipo: "jogador", limite: 100 })
+          ? listarTodosPersonagens(campaignId, false, { tipo: "jogador" }).then((personagens) => ({ personagens }))
           : Promise.resolve({ personagens: [] as PersonagemResumo[] }),
         api.trabalhoEmpresas(campaignId),
       ]);
