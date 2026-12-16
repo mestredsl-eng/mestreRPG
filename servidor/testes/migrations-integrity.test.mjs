@@ -462,3 +462,10 @@ test("falha fechado diante de manifesto pendente com tag inválida", () => {
     f.close();
   }
 });
+
+test("comando de integridade de migrations está disponível na raiz", () => {
+  const raiz = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  const servidor = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(raiz.scripts["test:db-migrations"], "npm run test:db-migrations -w servidor");
+  assert.equal(typeof servidor.scripts["test:db-migrations"], "string");
+});

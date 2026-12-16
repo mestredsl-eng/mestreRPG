@@ -28,7 +28,8 @@
     "test:npc-profissao-equipamento": "npx tsx --test servidor/testes/npc-profissao-equipamento.test.ts",
     "test:npc-pacote-digital": "npx tsx --test servidor/testes/npc-pacote-digital.test.ts",
     "db:check": "npm run db:check -w servidor",
-    "db:verify-generate": "npm run db:verify-generate -w servidor"
+    "db:verify-generate": "npm run db:verify-generate -w servidor",
+    "test:db-migrations": "npm run test:db-migrations -w servidor"
   },
   "engines": {
     "node": ">=20.19"
