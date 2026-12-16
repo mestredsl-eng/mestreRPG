@@ -377,6 +377,9 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   const cid = campanhaId(req);
   const leitor = await exigirLeitorPublico(req, res, cid);
   if (!leitor) return;
+  // Resolva o papel real da campanha antes do LIMIT: contas Internet de um
+  // Mestre não podem transformar sua leitura privilegiada em leitura comum.
+  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
 
   const query = queryPublicacoesSchema.safeParse(req.query);
   if (!query.success) { erroHttp(res, 400, "Parâmetros inválidos"); return; }
@@ -396,6 +399,26 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
   if (tipo) conds.push(eq(internetPublicacoes.tipo, tipo));
   if (origem) conds.push(eq(internetPublicacoes.origem, origem));
   if (natureza) conds.push(eq(internetPublicacoes.natureza, natureza));
+  if (!ehMestre) {
+    // A exposição precisa ser aplicada ANTES do LIMIT/keyset. Filtrar NPC
+    // oculto só após montar a página pode deixar uma página vazia e até
+    // esconder posts públicos que ficaram logo atrás dos ocultos.
+    conds.push(sql`(
+      ${internetPublicacoes.origem} <> 'npc'
+      OR EXISTS (
+        SELECT 1 FROM characters AS npc
+        WHERE npc.id = ${internetPublicacoes.personagemId}
+          AND npc.campaign_id = ${cid}
+          AND npc.is_npc = 1
+          AND npc.status IN ('aprovada', 'reaberta')
+          AND CASE
+            WHEN json_valid(npc.data) = 1
+              THEN json_type(npc.data, '$.__npcVisivel.visivel')
+            ELSE NULL
+          END = 'true'
+      )
+    )`);
+  }
   if (cursor) {
     conds.push(or(
       lt(internetPublicacoes.publicadoEm, cursor.createdAt),
@@ -439,9 +462,6 @@ internetPublicaRouter.get("/publicacoes", requirePapel("mestre", "jogador"), lim
       .where(and(inArray(characters.id, npcIds), eq(characters.campaignId, cid)))
     : [];
   const npcPublicos = new Set(npcs.filter(npcExpostoPublicamente).map((n) => n.id));
-  // A mesma pessoa pode ser Mestre e também ter conta de Internet. O
-  // privilégio deve refletir o papel na campanha, não o caminho usado no gate.
-  const ehMestre = await mestreLeitorDaCampanha(cid, req.usuario!.id);
   // O Mestre pode inspecionar publicações de NPCs ainda ocultos; no feed
   // comum, omita a publicação inteira, não apenas o nome do autor.
   const publicacoesProjetaveis = ehMestre
