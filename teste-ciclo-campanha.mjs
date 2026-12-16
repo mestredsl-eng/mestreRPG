@@ -278,14 +278,27 @@ try {
     `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2&eventosOffset=2&rolagensOffset=2`,
     { cookie: u1.cookie });
   const histPag2 = historicoPaginado2.json;
-  t("offsets independentes carregam o restante sem repetir registros",
+  t("continuação consulta apenas mensagens e rolagens solicitadas, sem reenviar outras coleções",
     historicoPaginado2.status === 200
       && histPag2?.eventos?.length === 2
       && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_AUTOR_TESTE")
       && histPag2.eventos.some((e) => e.content === "MSG_PRIVADA_DESTINATARIO_TESTE")
       && histPag2.rolagens?.length === 1
-      && histPag2.rolagens.some((r) => r.reason === "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE"),
-    JSON.stringify({ eventos: histPag2?.eventos?.map((e) => e.content), rolagens: histPag2?.rolagens?.map((r) => r.reason) }));
+      && histPag2.rolagens.some((r) => r.reason === "ROLAGEM_PRIVADA_LIVRE_AUTOR_TESTE")
+      && histPag2.testes?.length === 0
+      && histPag2.alteracoes?.length === 0
+      && histPag2.paginacao?.colecoesCarregadas?.length === 2
+      && histPag2.paginacao.colecoesCarregadas.includes("eventos")
+      && histPag2.paginacao.colecoesCarregadas.includes("rolagens")
+      && histPag2.paginacao.testes.total === 2
+      && histPag2.paginacao.testes.temMais === true,
+    JSON.stringify({
+      eventos: histPag2?.eventos?.map((e) => e.content),
+      rolagens: histPag2?.rolagens?.map((r) => r.reason),
+      testesRetornados: histPag2?.testes?.length,
+      alteracoesRetornadas: histPag2?.alteracoes?.length,
+      carregadas: histPag2?.paginacao?.colecoesCarregadas,
+    }));
 
   const historicoMestrePaginado = await req(BASE, "GET",
     `/campaigns/${campId}/sessoes/${sessaoIdHistorico}/historico?limite=2`, { cookie: cookieMestre });
