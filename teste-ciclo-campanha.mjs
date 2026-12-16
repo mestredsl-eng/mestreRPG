@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 const historicoUiSrc = readFileSync("site/src/paginas/Historico.tsx", "utf8");
+const sessoesRouteSrc = readFileSync("servidor/src/routes/sessoes.ts", "utf8");
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   encerrarServidor, limparDir, req, sessao, criarCenario, comDb, abrirDb,
@@ -251,6 +252,17 @@ try {
 
   t("detalhe do histórico não carrega nem serializa estado VTT", historicoJogador.json?.sessao?.vttState === null
     && !historicoJogadorTexto.includes("vtt-historico-nao-usado"));
+  const helperSessaoHistorico = (() => {
+    const i = sessoesRouteSrc.indexOf("async function sessoesComVttSeguro(");
+    const f = sessoesRouteSrc.indexOf("\\nasync function sessaoDaCampanha", i);
+    return i >= 0 && f > i ? sessoesRouteSrc.slice(i, f) : "";
+  })();
+  t("consulta pontual do histórico seleciona colunas sem vtt_state no SQLite",
+    helperSessaoHistorico.includes("pagina?: { limite: number; offset: number }")
+      && helperSessaoHistorico.includes("db.select(COLS_SEM_VTT)")
+      && helperSessaoHistorico.includes(".limit(pagina.limite).offset(pagina.offset)")
+      && sessoesRouteSrc.includes("sessaoDaCampanha(req.params.sessionId, req.params.campaignId, true)"),
+    helperSessaoHistorico);
 
   t("UI abre o detalhe do histórico com página inicial de 100", historicoUiSrc.includes("api.historicoSessao(campaignId, sid, { limite: 100 })"));
   t("UI oferece continuação independente para mensagens, testes, rolagens e alterações",

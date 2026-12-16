@@ -20,12 +20,25 @@ sessoesRouter.use(requireAuth);
 // das sessões (chat, turnos, timer e histórico continuam funcionando).
 const { vttState: _vttOmit, ...COLS_SEM_VTT } = getTableColumns(sessions);
 
-async function sessoesComVttSeguro(where: ReturnType<typeof eq> | ReturnType<typeof and>) {
+async function sessoesComVttSeguro(
+  where: ReturnType<typeof eq> | ReturnType<typeof and>,
+  pagina?: { limite: number; offset: number },
+) {
   try {
+    if (pagina) {
+      // Histórico detalhado não usa mapa/tokens: não desserialize o JSON
+      // vtt_state nem sequer numa consulta pontual por ID.
+      const rows = await db.select(COLS_SEM_VTT).from(sessions).where(where)
+        .limit(pagina.limite).offset(pagina.offset);
+      return rows.map((r) => ({ ...r, vttState: null }));
+    }
     return await db.select().from(sessions).where(where);
   } catch (e) {
     console.error("[vtt] falha ao ler sessões (vtt_state inválido?) — seguindo sem o estado VTT:", e);
-    const rows = await db.select(COLS_SEM_VTT).from(sessions).where(where);
+    const rows = pagina
+      ? await db.select(COLS_SEM_VTT).from(sessions).where(where)
+        .limit(pagina.limite).offset(pagina.offset)
+      : await db.select(COLS_SEM_VTT).from(sessions).where(where);
     return rows.map((r) => ({ ...r, vttState: null }));
   }
 }
