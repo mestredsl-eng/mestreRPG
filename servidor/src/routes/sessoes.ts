@@ -253,7 +253,13 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
           eq(chatMessages.authorId, req.usuario!.id),
           sql`EXISTS (
             SELECT 1
-            FROM json_each(${chatMessages.recipients}) AS destinatario
+            FROM json_each(
+              CASE
+                WHEN json_valid(${chatMessages.recipients}) = 1
+                  THEN ${chatMessages.recipients}
+                ELSE '[]'
+              END
+            ) AS destinatario
             WHERE destinatario.value = ${req.usuario!.id}
                OR destinatario.value = ${req.membership!.id}
           )`,
@@ -261,10 +267,18 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
       ),
     )!]),
   );
-  const todosMsgs = await db.select().from(chatMessages)
+  // recipients só é usado no predicado SQL acima. Não o desserialize
+  // de novo em JavaScript: JSON legado/corrompido deve falhar fechado para
+  // destinatários sem derrubar o histórico nem expor o conteúdo privado.
+  const eventos = await db.select({
+    id: chatMessages.id,
+    authorId: chatMessages.authorId,
+    kind: chatMessages.kind,
+    content: chatMessages.content,
+    createdAt: chatMessages.createdAt,
+  }).from(chatMessages)
     .where(filtroMensagens)
-    .orderBy(chatMessages.createdAt);
-  const eventos = todosMsgs.filter((m) => mensagemVisivel(m, req.usuario!.id, ehMestre, meusIds));
+    .orderBy(chatMessages.createdAt, chatMessages.id);
 
   const minhas = await db.select({ id: memberships.id }).from(memberships)
     .where(and(eq(memberships.campaignId, req.params.campaignId), eq(memberships.userId, req.usuario!.id)));
