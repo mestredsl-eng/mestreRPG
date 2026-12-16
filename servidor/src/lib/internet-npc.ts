@@ -202,7 +202,10 @@ export function validarCorrecaoSemCicloNaTx(
 }
 
 function publicacaoNpcExistenteNaTx(tx: Tx, cid: string, fonteRef: string) {
-  const [row] = tx.select({ id: internetPublicacoes.id })
+  const [row] = tx.select({
+    id: internetPublicacoes.id,
+    respondePublicacaoId: internetPublicacoes.respondePublicacaoId,
+  })
     .from(internetPublicacoes)
     .where(and(
       eq(internetPublicacoes.campaignId, cid),
@@ -290,6 +293,109 @@ export function publicarComoNpcNaTx(tx: Tx, input: PublicacaoNpcInput): Resultad
       // NPC é autor da publicação, mas o conhecimento não é atribuído
       // a ele quando o texto não veio da composição da fonte.
       edicaoEditorialMestre: !!input.textoFornecidoPeloMestre,
+    },
+    createdAt: agora,
+  }).run();
+  return { ok: true, publicacaoId: id };
+}
+
+/**
+ * Publica uma opinião/resposta social de NPC sobre uma notícia que ele já leu.
+ *
+ * Caminho irmão do publicador editorial, no MESMO serviço canônico: não usa
+ * publicarComoNpcNaTx porque aquela API publica reportagem/comunicado e exige
+ * fonte factual tipada. Uma resposta social é post_perfil/opiniao e aponta para
+ * a notícia em respondePublicacaoId; ela NÃO transforma a notícia em fonte
+ * factual nem grava internet_publicacao_fontes.
+ *
+ * O chamador só pode fornecer a memória retornada pela consulta JOIN que já
+ * validou notícia publicada, pública, vigente e pertencente à mesma campanha.
+ */
+export interface PublicarOpiniaoNpcNaTxInput {
+  campaignId: string;
+  characterId: string;
+  fonteLida: { fonteId: string; adquiridoEm: Date };
+  corpo: string;
+  agora: Date;
+}
+
+export function publicarOpiniaoNpcNaTx(
+  tx: Tx,
+  input: PublicarOpiniaoNpcNaTxInput,
+): ResultadoPublicacaoNpc {
+  const { campaignId, characterId, fonteLida, agora } = input;
+  const titulo = "Comentário";
+  const corpo = input.corpo;
+  const fonteId = fonteLida?.fonteId;
+  if (!fonteId || fonteId.length > 128
+    || !(fonteLida.adquiridoEm instanceof Date)
+    || !Number.isFinite(fonteLida.adquiridoEm.getTime())
+    || fonteLida.adquiridoEm.getTime() > agora.getTime()) {
+    return { ok: false, codigo: "fonte_nao_memorizada" };
+  }
+  if (!corpo || corpo.length > 50_000) return { ok: false, codigo: "corpo_invalido" };
+  const invalido = formatoInvalido(corpo);
+  if (invalido) return { ok: false, codigo: invalido };
+
+  const fonteRef = "npc_resposta_publicacao:" + characterId + ":" + fonteId;
+  const existente = publicacaoNpcExistenteNaTx(tx, campaignId, fonteRef);
+  if (existente) {
+    if (existente.respondePublicacaoId !== fonteId) {
+      return { ok: false, codigo: "conflito_idempotencia" };
+    }
+    return { ok: true, publicacaoId: existente.id, replay: true };
+  }
+
+  const id = crypto.randomUUID();
+  const insercao = tx.insert(internetPublicacoes).values({
+    id,
+    campaignId,
+    tipo: "post_perfil",
+    titulo,
+    corpo,
+    formato: "markdown-subset",
+    status: "publicado",
+    visibilidade: "campanha",
+    autorModo: "identificado",
+    pseudoNome: null,
+    autorContaId: null,
+    autorAnonRef: null,
+    origem: "npc",
+    natureza: "opiniao",
+    fonteRef,
+    personagemId: characterId,
+    orgaoEmissorId: null,
+    corrigePublicacaoId: null,
+    respondePublicacaoId: fonteId,
+    publicadoEm: agora,
+    expiresAt: null,
+    retiradoEm: null,
+    retiradoMotivo: null,
+    createdAt: agora,
+    updatedAt: agora,
+  }).onConflictDoNothing().run();
+
+  if ((insercao.changes ?? 0) === 0) {
+    const replay = publicacaoNpcExistenteNaTx(tx, campaignId, fonteRef);
+    if (!replay || replay.respondePublicacaoId !== fonteId) {
+      return { ok: false, codigo: "conflito_idempotencia" };
+    }
+    return { ok: true, publicacaoId: replay.id, replay: true };
+  }
+
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId: null,
+    campaignId,
+    guildId: null,
+    action: "internet.interacao_npc",
+    detail: {
+      publicacaoId: id,
+      personagemId: characterId,
+      respondePublicacaoId: fonteId,
+      natureza: "opiniao",
+      fonteTipo: "internet_publicacao",
+      fonteId,
     },
     createdAt: agora,
   }).run();
