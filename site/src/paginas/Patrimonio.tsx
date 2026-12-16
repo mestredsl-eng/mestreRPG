@@ -562,34 +562,83 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   );
 }
 
-function TransferirButton({ item, personagens, proprioId, souMestre, podeReceberDeOutros, onTransfer, aoErro }: {
-  item: ItemInventario; personagens: PersonagemResumo[]; proprioId: string; souMestre: boolean;
+function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberDeOutros, onTransfer, aoErro }: {
+  item: ItemInventario; campaignId: string; proprioId: string; souMestre: boolean;
   podeReceberDeOutros: boolean;
   onTransfer: (destinoId: string, quantidade?: number) => Promise<void>;
   aoErro: (e: unknown) => void;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [busca, setBusca] = useState("");
+  const [consultado, setConsultado] = useState(false);
+  const [carregando, setCarregando] = useState(false);
   const [destino, setDestino] = useState("");
   const [qtd, setQtd] = useState<number | undefined>(undefined);
-  // Backend: tirar o item exige jogadorRemoveItens; colocar no patrimônio
-  // de OUTRO jogador exige também jogadorAdicionaItens. Personagens do
-  // próprio usuário (ehEu) dispensam a segunda permissão.
+
   const outros = personagens.filter((p) => p.id !== proprioId && (podeReceberDeOutros || p.ehEu));
   if (!souMestre && (item.data?.transferable === false)) return null;
-  if (outros.length === 0) return null;
+
+  const carregarPersonagens = async (reiniciar: boolean) => {
+    if (carregando) return;
+    setCarregando(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, {
+        ...(busca.trim() ? { q: busca.trim() } : {}),
+        ...(!reiniciar && cursor ? { cursor } : {}),
+        limite: 50,
+      });
+      setPersonagens((atuais) => {
+        const base = reiniciar ? [] : atuais;
+        const ids = new Set(base.map((p) => p.id));
+        return [...base, ...pagina.personagens.filter((p) => !ids.has(p.id))];
+      });
+      setCursor(pagina.nextCursor);
+      setConsultado(true);
+      if (reiniciar) setDestino("");
+    } catch (e) {
+      aoErro(e);
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const abrir = () => {
+    setAberto(true);
+    if (!consultado && !carregando) void carregarPersonagens(true);
+  };
+
   return (
     <>
-      <button className="secundario" onClick={() => setAberto(true)}>Transferir</button>
+      <button type="button" className="secundario" onClick={abrir}>Transferir</button>
       {aberto && (
         <div className="modal-fundo" onClick={() => setAberto(false)}>
           <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
             <h4>Transferir "{item.name}"</h4>
+            <div className="linha">
+              <input
+                type="search"
+                placeholder="Buscar personagem…"
+                aria-label="Buscar personagem para transferência"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+              />
+              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(true)}>Buscar</button>
+            </div>
+            {carregando && <p className="meta">Carregando personagens…</p>}
+            {!carregando && consultado && outros.length === 0 && <p className="meta">Nenhum personagem disponível para transferência.</p>}
             <label>Para
               <select value={destino} onChange={(e) => setDestino(e.target.value)}>
                 <option value="">Escolher personagem…</option>
                 {outros.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
               </select>
             </label>
+            {cursor && (
+              <button type="button" className="secundario" disabled={carregando} onClick={() => void carregarPersonagens(false)}>
+                {carregando ? "Carregando…" : "Carregar mais personagens"}
+              </button>
+            )}
             <label>Quantidade (vazio = tudo)
               <input type="number" min="0.01" step="any" max={item.quantity} value={qtd ?? ""} onChange={(e) => setQtd(e.target.value === "" ? undefined : Number(e.target.value))} />
             </label>
