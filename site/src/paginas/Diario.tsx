@@ -30,6 +30,15 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [membros, setMembros] = useState<Membro[]>([]);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMembros, setCarregandoMembros] = useState(false);
+  const [carregandoArquivos, setCarregandoArquivos] = useState(false);
+  const personagensCarregadosRef = useRef(false);
+  const membrosCarregadosRef = useRef(false);
+  const arquivosCarregadosRef = useRef(false);
+  const personagensCarregandoRef = useRef(false);
+  const membrosCarregandoRef = useRef(false);
+  const arquivosCarregandoRef = useRef(false);
   const [anexando, setAnexando] = useState<string | null>(null);
   const [editando, setEditando] = useState<Anotacao | null>(null);
   const [novo, setNovo] = useState(false);
@@ -76,22 +85,89 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   useEffect(() => {
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
+  const carregarPersonagens = useCallback(async () => {
+    if (personagensCarregadosRef.current || personagensCarregandoRef.current) return;
+    if (papel === "espectador") {
+      setPersonagens([]);
+      personagensCarregadosRef.current = true;
+      return;
+    }
+    personagensCarregandoRef.current = true;
+    setCarregandoPersonagens(true);
+    try {
+      const r = await api.listarPersonagens(campaignId);
+      setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre));
+      personagensCarregadosRef.current = true;
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar os personagens.");
+    } finally {
+      personagensCarregandoRef.current = false;
+      setCarregandoPersonagens(false);
+    }
+  }, [campaignId, papel, souMestre]);
+
+  const carregarMembros = useCallback(async () => {
+    if (membrosCarregadosRef.current || membrosCarregandoRef.current) return;
+    membrosCarregandoRef.current = true;
+    setCarregandoMembros(true);
+    try {
+      const r = await api.listarMembros(campaignId);
+      setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined));
+      membrosCarregadosRef.current = true;
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
+    } finally {
+      membrosCarregandoRef.current = false;
+      setCarregandoMembros(false);
+    }
+  }, [campaignId]);
+
+  const carregarArquivos = useCallback(async () => {
+    if (arquivosCarregadosRef.current || arquivosCarregandoRef.current) return;
+    arquivosCarregandoRef.current = true;
+    setCarregandoArquivos(true);
+    try {
+      const r = await api.listarArquivos(campaignId);
+      setArquivos(r.arquivos.filter((a) => a.status === "aprovado"));
+      arquivosCarregadosRef.current = true;
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
+    } finally {
+      arquivosCarregandoRef.current = false;
+      setCarregandoArquivos(false);
+    }
+  }, [campaignId]);
+
   useEffect(() => {
-    // UX-1 (#132): espectador não consulta /characters — o servidor
-    // responde 403 sempre; mesmo padrão do Mesa.tsx (lista esvaziada).
-    if (papel === "espectador") setPersonagens([]);
-    else api.listarPersonagens(campaignId).then((r) => setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre))).catch(() => {});
-    api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
-    api.listarArquivos(campaignId).then((r) => setArquivos(r.arquivos.filter((a) => a.status === "aprovado"))).catch(() => {});
+    // Dados auxiliares pertencem à campanha atual e só são buscados quando
+    // o formulário ou o seletor de anexos realmente precisa deles.
+    personagensCarregadosRef.current = papel === "espectador";
+    membrosCarregadosRef.current = false;
+    arquivosCarregadosRef.current = false;
+    personagensCarregandoRef.current = false;
+    membrosCarregandoRef.current = false;
+    arquivosCarregandoRef.current = false;
+    setPersonagens([]);
+    setMembros([]);
+    setArquivos([]);
+    setCarregandoPersonagens(false);
+    setCarregandoMembros(false);
+    setCarregandoArquivos(false);
+    setJogadorCompartilha(true);
     api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
-  }, [campaignId, souMestre, papel]);
+  }, [campaignId, papel]);
 
   const abrirEdicao = (n: Anotacao | null) => {
     setEditando(n);
     setNovo(n === null);
+    const visibilidade = n
+      ? (compartilhamentoBloqueado ? "privada" : n.visibility)
+      : "privada";
     setForm(n
-      ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: compartilhamentoBloqueado ? "privada" : n.visibility, recipients: (n.recipients ?? []) as string[] }
-      : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: "privada", recipients: [] });
+      ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: visibilidade, recipients: (n.recipients ?? []) as string[] }
+      : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
+    if (aba === "diario") void carregarPersonagens();
+    if (visibilidade === "selecionada") void carregarMembros();
   };
 
   const salvar = async () => {
@@ -182,13 +258,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   const sel = personagens.find((p) => p.id === form.characterId);
                   return sel ? <AvatarRetrato retrato={sel.retrato} nome={sel.name} tamanho={28} /> : null;
                 })()}
-                <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })}>
-                  <option value="">Sem personagem vinculado</option>
+                <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })} disabled={carregandoPersonagens}>
+                  <option value="">{carregandoPersonagens ? "Carregando personagens…" : "Sem personagem vinculado"}</option>
                   {personagens.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </span>
             )}
-            <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value as Anotacao["visibility"] })}>
+            <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => {
+              const visibility = e.target.value as Anotacao["visibility"];
+              setForm({ ...form, visibility });
+              if (visibility === "selecionada") void carregarMembros();
+            }}>
               {(compartilhamentoBloqueado ? VISIBILIDADES.filter((v) => v.v === "privada") : VISIBILIDADES).map((v) => <option key={v.v} value={v.v}>{v.l}</option>)}
             </select>
             <label><input type="checkbox" checked={form.important} onChange={(e) => setForm({ ...form, important: e.target.checked })} /> Importante</label>
@@ -198,7 +278,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
           )}
           {form.visibility === "selecionada" && (
             <div className="linha">
-              {membros.map((m) => (
+              {carregandoMembros && <span className="meta">Carregando participantes…</span>}
+              {!carregandoMembros && membros.length === 0 && <span className="meta">Nenhum participante disponível.</span>}
+              {!carregandoMembros && membros.map((m) => (
                 <label key={m.membershipId}>
                   <input type="checkbox" checked={form.recipients.includes(m.userId)}
                     onChange={(e) => setForm({ ...form, recipients: e.target.checked ? [...form.recipients, m.userId] : form.recipients.filter((r) => r !== m.userId) })} />
@@ -261,6 +343,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
               <div className="linha">
                 <select autoFocus value="" onChange={(e) => void anexar(n.id, e.target.value)} onBlur={() => setAnexando(null)}>
                   <option value="">Escolher arquivo da biblioteca…</option>
+                  {carregandoArquivos && <option value="" disabled>Carregando arquivos…</option>}
+                  {!carregandoArquivos && arquivos.length === 0 && <option value="" disabled>Nenhum arquivo aprovado.</option>}
                   {arquivos.map((a) => <option key={a.id} value={a.id}>{a.displayName}</option>)}
                 </select>
               </div>
@@ -269,7 +353,11 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
               <span className="dica">{new Date(n.updatedAt).toLocaleString("pt-BR")}</span>
               {n.ehMinha && (
                 <>
-                  <button className="secundario" onClick={() => setAnexando(anexando === n.id ? null : n.id)}>Anexar</button>
+                  <button className="secundario" onClick={() => {
+                    const proximo = anexando === n.id ? null : n.id;
+                    setAnexando(proximo);
+                    if (proximo) void carregarArquivos();
+                  }}>Anexar</button>
                   <button className="secundario" onClick={() => alternarImportante(n)}>{n.important ? "Desmarcar" : "Marcar importante"}</button>
                   <button className="secundario" onClick={() => abrirEdicao(n)}>Editar</button>
                   <button className="secundario" onClick={() => setConfirmando(n)}>Excluir</button>
