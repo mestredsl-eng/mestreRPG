@@ -414,8 +414,8 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const limite = paginado ? (limiteRaw === undefined ? 50 : Number(limiteRaw)) : null;
   const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
   if (paginado && (
-    (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)))
-    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\\d+$/.test(offsetRaw)))
+    (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
     || !Number.isSafeInteger(limite) || limite! < 1 || limite! > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
   )) {
