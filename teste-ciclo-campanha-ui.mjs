@@ -162,6 +162,18 @@ try {
       dadosSnapshots1.snapshots?.length === 50 && dadosSnapshots1.paginacao?.temMais === true
         && dadosSnapshots1.paginacao?.total === 55 && await linhasSnapshots.count() === 50);
 
+    // Simule novas entradas no topo entre a primeira e a segunda página.
+    // O offset passa a incluir o último registro já exibido; a UI deve deduplicá-lo.
+    const dbEntrePaginas = abrirDb(BANCO);
+    const criadoEntrePaginas = Date.now() + 1000;
+    dbEntrePaginas.prepare(
+      "insert into sessions (id,campaign_id,number,name,status,started_at,ended_at,created_by,created_at,updated_at) values (?,?,?,?,'ativa',?,?,?,?,?)",
+    ).run(randomUUID(), campId, 56, "Sessão concorrente", criadoEntrePaginas, null, mestreId, criadoEntrePaginas, criadoEntrePaginas);
+    dbEntrePaginas.prepare(
+      "insert into snapshots (id,campaign_id,kind,description,data,created_by,created_at) values (?,?,'manual',?,'{}',?,?)",
+    ).run(randomUUID(), campId, "Snapshot concorrente", mestreId, criadoEntrePaginas);
+    dbEntrePaginas.close();
+
     const respostaSessoes2 = p.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === `/api/campaigns/${campId}/sessoes`
@@ -170,7 +182,9 @@ try {
     await p.getByRole("button", { name: "Carregar mais sessões" }).click();
     await respostaSessoes2;
     await secaoSessoes.getByText("Sessão teste 1", { exact: true }).waitFor({ timeout: 10000 });
-    ok("segunda página completa a lista de sessões sem duplicar", await linhasSessoes.count() === 55);
+    const textosSessoes = await linhasSessoes.allTextContents();
+    ok("segunda página não duplica a sessão sobreposta após nova inserção", textosSessoes.length === 55
+      && new Set(textosSessoes).size === textosSessoes.length);
 
     const respostaSnapshots2 = p.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -181,7 +195,7 @@ try {
     await respostaSnapshots2;
     await secaoSnapshots.getByText("Snapshot teste 1", { exact: true }).waitFor({ timeout: 10000 });
     const idsSnapshots = await linhasSnapshots.allTextContents();
-    ok("segunda página completa snapshots sem duplicar", idsSnapshots.length === 55
+    ok("segunda página não duplica snapshot sobreposto após nova inserção", idsSnapshots.length === 55
       && new Set(idsSnapshots).size === idsSnapshots.length);
 
     const navCampanha = p.locator("header.topo .topo-nav-primaria");

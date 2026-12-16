@@ -100,7 +100,10 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     try {
       const resposta = await api.listarSessoesPagina(campaignId, { limite: 50, offset: sessoesOffset });
       if (g !== geracao.current) return;
-      setSessoes((atuais) => [...atuais, ...resposta.sessoes]);
+      setSessoes((atuais) => {
+        const idsExistentes = new Set(atuais.map((sessao) => sessao.id));
+        return [...atuais, ...resposta.sessoes.filter((sessao) => !idsExistentes.has(sessao.id))];
+      });
       setSessoesOffset(resposta.paginacao.offset + resposta.sessoes.length);
       setSessoesTemMais(resposta.paginacao.temMais);
       setSessoesEncerradasTotal(resposta.paginacao.encerradas);
@@ -119,7 +122,10 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     try {
       const resposta = await api.listarSnapshotsPagina(campaignId, { limite: 50, offset: snapshotsOffset });
       if (g !== geracao.current) return;
-      setSnapshots((atuais) => [...atuais, ...resposta.snapshots]);
+      setSnapshots((atuais) => {
+        const idsExistentes = new Set(atuais.map((snapshot) => snapshot.id));
+        return [...atuais, ...resposta.snapshots.filter((snapshot) => !idsExistentes.has(snapshot.id))];
+      });
       setSnapshotsOffset(resposta.paginacao.offset + resposta.snapshots.length);
       setSnapshotsTemMais(resposta.paginacao.temMais);
     } catch (e) {
