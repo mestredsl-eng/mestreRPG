@@ -1,0 +1,101 @@
+// Regressão de performance — diretório de Personagens usa paginação keyset
+// e busca no servidor, sem transferir toda a população NPC na primeira carga.
+import crypto from "node:crypto";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("522-personagens-paginacao");
+const BANCO = `${DIR}/banco/mestre-rpg.db`;
+const ARQ = `${DIR}/arquivos/campanhas`;
+const BKS = `${DIR}/backups`;
+const PORTA = await portaLivre();
+const BASE = `http://localhost:${PORTA}`;
+let proc;
+let pass = 0;
+let fail = 0;
+const t = (nome, ok, detalhe = "") => {
+  if (ok) { pass++; console.log("  ok", nome); }
+  else { fail++; console.log("  FALHOU", nome, detalhe); }
+};
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS });
+  proc.stderr.on("data", () => {});
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, {
+    ficha: false,
+    jogadores: { leitor: "jogador_lista" },
+    personagemMestre: false,
+  });
+  const nomes = ["NPC Alpha", "NPC Beta", "NPC Gamma"];
+  const banco = abrirDb(BANCO);
+  const ids = [];
+  try {
+    const agora = Date.now();
+    for (const nome of nomes) {
+      const id = crypto.randomUUID();
+      banco.prepare(`insert into characters
+        (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at)
+        values (?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, c.campId, c.membMestre, null, nome, JSON.stringify({}), JSON.stringify({}),
+        "aprovada", 1, agora, agora,
+      );
+      ids.push(id);
+    }
+  } finally {
+    banco.close();
+  }
+  const idJogador = c.novoPersonagem(c.jogadores.leitor.membershipId, "Personagem do Jogador");
+  const listar = (query = "") => req(
+    BASE, "GET", `/campaigns/${c.campId}/characters${query}`, { cookie: c.cookieMestre },
+  );
+
+  const primeira = await listar("?limite=2");
+  t("primeira página respeita limite 2", primeira.status === 200 && primeira.json?.personagens?.length === 2,
+    JSON.stringify(primeira.json));
+  t("primeira página entrega cursor quando existem mais registros",
+    typeof primeira.json?.nextCursor === "string" && primeira.json.nextCursor.length > 0);
+
+  const cursor = encodeURIComponent(primeira.json?.nextCursor ?? "");
+  const segunda = await listar(`?limite=2&cursor=${cursor}`);
+  const idsPrimeira = new Set((primeira.json?.personagens ?? []).map((p) => p.id));
+  const idsSegunda = (segunda.json?.personagens ?? []).map((p) => p.id);
+  t("segunda página não repete personagens da primeira",
+    segunda.status === 200 && idsSegunda.length === 2
+      && idsSegunda.every((id) => !idsPrimeira.has(id)),
+    JSON.stringify(idsSegunda));
+  t("cursor termina ao alcançar o fim do conjunto",
+    segunda.json?.nextCursor === null);
+
+  const buscaNome = await listar("?limite=100&q=NPC%20Beta");
+  t("busca server-side encontra nome sem carregar a população inteira",
+    buscaNome.status === 200 && buscaNome.json?.personagens?.length === 1
+      && buscaNome.json.personagens[0].id === ids[1],
+    JSON.stringify(buscaNome.json?.personagens?.map((p) => p.name)));
+
+  const buscaTitular = await listar("?limite=100&q=jogador_lista");
+  t("busca server-side também encontra o titular pelo username",
+    buscaTitular.status === 200 && buscaTitular.json?.personagens?.some((p) => p.id === idJogador),
+    JSON.stringify(buscaTitular.json?.personagens?.map((p) => p.name)));
+
+  const filtroJogador = await listar("?limite=100&tipo=jogador");
+  t("filtro por jogador não mistura NPCs",
+    filtroJogador.status === 200
+      && filtroJogador.json?.personagens?.some((p) => p.id === idJogador)
+      && filtroJogador.json.personagens.every((p) => !p.isNpc));
+  const filtroNpc = await listar("?limite=100&tipo=npc");
+  t("filtro por NPC retorna somente habitantes NPC",
+    filtroNpc.status === 200
+      && filtroNpc.json?.personagens?.length === 3
+      && filtroNpc.json.personagens.every((p) => p.isNpc));
+
+  console.log(`Personagens paginados: ${pass} aprovadas; ${fail} falhas.`);
+} finally {
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+if (fail) process.exitCode = 1;

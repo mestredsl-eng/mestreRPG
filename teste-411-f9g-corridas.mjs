@@ -281,6 +281,20 @@ try {
   sec("I — GET envolvimento + projeção sanitizada");
   r = await novaCorrida({ destinoPlaceId: lugBId, origemPlaceId: lugAId, requestId: "f9g-sm-get" });
   const rideGet = cid2(r);
+  const paginaJ1a = await R("GET", "/corridas?limite=1&offset=0", { cookie: j1.cookie });
+  const paginaJ1b = await R("GET", "/corridas?limite=1&offset=1", { cookie: j1.cookie });
+  t("corridas do jogador respeitam limite e informam total",
+    paginaJ1a.status === 200 && paginaJ1a.json?.corridas?.length === 1
+      && paginaJ1a.json?.paginacao?.limite === 1
+      && paginaJ1a.json?.paginacao?.total >= 2
+      && paginaJ1a.json?.paginacao?.temMais === true,
+    JSON.stringify(paginaJ1a.json?.paginacao));
+  t("segunda página do jogador não repete corrida da primeira",
+    paginaJ1b.status === 200 && paginaJ1b.json?.corridas?.length === 1
+      && paginaJ1b.json?.corridas?.[0]?.id !== paginaJ1a.json?.corridas?.[0]?.id,
+    JSON.stringify(paginaJ1b.json?.corridas?.map((x) => x.id)));
+  const limiteCorridas = await R("GET", "/corridas?limite=101", { cookie: j1.cookie });
+  t("corridas rejeitam limite acima de 100", limiteCorridas.status === 400);
   const listaJ1 = await R("GET", "/corridas", { cookie: j1.cookie });
   const idsJ1 = (listaJ1.json?.corridas ?? []).map((c) => c.id);
   t("j1 vê a própria corrida na lista", idsJ1.includes(rideGet), JSON.stringify(idsJ1).slice(0, 200));

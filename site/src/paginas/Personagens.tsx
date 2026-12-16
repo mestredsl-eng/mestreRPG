@@ -57,24 +57,56 @@ export default function Personagens({ campaignId, campanha }: Props) {
   const [metadadosPoderes, setMetadadosPoderes] = useState<MetadadoPoder[]>([]);
   const [verArquivados, setVerArquivados] = useState(false);
   const [xpLoteAberto, setXpLoteAberto] = useState(false);
+  const [personagensXpLote, setPersonagensXpLote] = useState<PersonagemResumo[]>([]);
+  const [carregandoXpLote, setCarregandoXpLote] = useState(false);
+  const preparandoXpLoteRef = useRef(false);
   const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("");
-  const [filtroTipo, setFiltroTipo] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState<"" | "jogador" | "npc">("");
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
   const souMestre = campanha?.meuPapel === "mestre";
 
+  const modelosCache = useRef<ModeloResumo[] | null>(null);
+  const bibliotecaCarregada = useRef(false);
   const geracao = useRef(0);
+
+  useEffect(() => {
+    // Cache de modelos/vinculáveis pertence à campanha, nunca pode vazar
+    // para a próxima campanha quando o componente é reaproveitado.
+    modelosCache.current = null;
+    bibliotecaCarregada.current = false;
+  }, [campaignId]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 300);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
+
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     const inicial = primeiraCarga.current;
     if (inicial) setCarregando(true);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
     try {
-      const [{ personagens }, { modelos }] = await Promise.all([
-        api.listarPersonagens(campaignId, verArquivados),
-        api.listarModelos(campaignId),
+      const [pagina, modelosResposta] = await Promise.all([
+        api.listarPersonagens(campaignId, verArquivados, {
+          q: buscaAplicada || undefined,
+          tipo: filtroTipo || undefined,
+          status: filtroStatus || undefined,
+          limite: 100,
+        }),
+        modelosCache.current
+          ? Promise.resolve({ modelos: modelosCache.current })
+          : api.listarModelos(campaignId),
       ]);
       if (g !== geracao.current) return;
-      setPersonagens(personagens);
-      setModelos(modelos);
+      setPersonagens(pagina.personagens);
+      setCursorPersonagens(pagina.nextCursor);
+      setModelos(modelosResposta.modelos);
+      modelosCache.current = modelosResposta.modelos;
       setErro(null);
       registrarSyncOk(campaignId, "personagens");
     } catch (e) {
@@ -85,27 +117,99 @@ export default function Personagens({ campaignId, campanha }: Props) {
         setCarregando(false);
       }
     }
-    // Biblioteca de regras (Etapa 5) — opcional, alimenta campos vinculados
-    try {
-      const { elementos, metadadosPoderes: poderes } = await api.obterVinculaveis(campaignId);
-      if (g !== geracao.current) return;
-      setBiblioteca(elementos);
-      setMetadadosPoderes(poderes ?? []);
-    } catch {
-      if (g === geracao.current) {
-        setBiblioteca(null);
-        setMetadadosPoderes([]);
+
+    // Biblioteca de regras é estável durante a sessão da campanha; não
+    // repetir esta leitura grande a cada mudança de filtro/página.
+    if (!bibliotecaCarregada.current) {
+      try {
+        const { elementos, metadadosPoderes: poderes } = await api.obterVinculaveis(campaignId);
+        if (g !== geracao.current) return;
+        setBiblioteca(elementos);
+        setMetadadosPoderes(poderes ?? []);
+        bibliotecaCarregada.current = true;
+      } catch {
+        if (g === geracao.current) {
+          setBiblioteca(null);
+          setMetadadosPoderes([]);
+        }
       }
     }
-  }, [campaignId, verArquivados]);
+  }, [campaignId, verArquivados, buscaAplicada, filtroTipo, filtroStatus]);
+
+  const carregarMaisPersonagens = useCallback(async () => {
+    if (!cursorPersonagens || carregandoMaisPersonagens) return;
+    const g = geracao.current;
+    const cursor = cursorPersonagens;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, verArquivados, {
+        q: buscaAplicada || undefined,
+        tipo: filtroTipo || undefined,
+        status: filtroStatus || undefined,
+        limite: 100,
+        cursor,
+      });
+      if (g !== geracao.current) return;
+      setPersonagens((atuais) => {
+        const ids = new Set(atuais.map((personagem) => personagem.id));
+        return [...atuais, ...pagina.personagens.filter((personagem) => !ids.has(personagem.id))];
+      });
+      setCursorPersonagens(pagina.nextCursor);
+    } catch (e) {
+      if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais personagens");
+    } finally {
+      if (g === geracao.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, verArquivados, buscaAplicada, filtroTipo, filtroStatus, cursorPersonagens, carregandoMaisPersonagens]);
+
+  const abrirXpLote = async () => {
+    // A trava síncrona evita dois pedidos sem desabilitar o botão que
+    // originou a abertura: desabilitá-lo faz o navegador perder o foco,
+    // impedindo o Modal de restaurá-lo corretamente ao fechar.
+    if (preparandoXpLoteRef.current) return;
+    preparandoXpLoteRef.current = true;
+    setCarregandoXpLote(true);
+    setErro(null);
+    try {
+      const todos: PersonagemResumo[] = [];
+      let cursor: string | undefined;
+      const cursoresVisitados = new Set<string>();
+      while (true) {
+        const pagina = await api.listarPersonagens(campaignId, false, {
+          limite: 500, ...(cursor ? { cursor } : {}),
+        });
+        todos.push(...pagina.personagens);
+        const proximo = pagina.nextCursor ?? undefined;
+        if (!proximo) break;
+        if (cursoresVisitados.has(proximo) || proximo === cursor) {
+          throw new Error("Paginação de personagens repetiu um cursor.");
+        }
+        cursoresVisitados.add(proximo);
+        cursor = proximo;
+      }
+      setPersonagensXpLote(todos);
+      setXpLoteAberto(true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao preparar personagens para XP em lote");
+    } finally {
+      preparandoXpLoteRef.current = false;
+      setCarregandoXpLote(false);
+    }
+  };
 
   useEffect(() => { void carregar(); }, [carregar]);
 
   // Invalidação por evento + resync na reconexão via hook único.
   useSincronizacaoCampanha(
     ["personagens:atualizados", "fichas:atualizadas", "regras:atualizadas"],
-    // Issue #67: regras:atualizadas invalida a biblioteca de vinculáveis.
-    () => void carregar(),
+    (evento) => {
+      // A biblioteca é cacheada entre filtros, mas precisa ser renovada
+      // quando regras mudam ou após reconexão (eventos podem ter sido perdidos).
+      if (evento === "regras:atualizadas" || evento === "reconexao") {
+        bibliotecaCarregada.current = false;
+      }
+      void carregar();
+    },
   );
 
   useEffect(() => {
@@ -199,11 +303,17 @@ export default function Personagens({ campaignId, campanha }: Props) {
           <div className="linha">
             {souMestre && (
               <>
-                <button className="secundario" onClick={() => setVerArquivados((v) => !v)}>
+                <button className="secundario" onClick={() => {
+                  setFiltroStatus("");
+                  setVerArquivados((v) => !v);
+                }}>
                   {verArquivados ? "Ver ativos" : "Ver arquivados"}
                 </button>
                 {!verArquivados && personagens.length > 0 && (
-                  <button className="secundario" onClick={() => setXpLoteAberto(true)}>XP em lote</button>
+                  <button className="secundario" aria-busy={carregandoXpLote}
+                    onClick={() => void abrirXpLote()}>
+                    {carregandoXpLote ? "Preparando XP…" : "XP em lote"}
+                  </button>
                 )}
               </>
             )}
@@ -236,27 +346,28 @@ export default function Personagens({ campaignId, campanha }: Props) {
 
       {souMestre && !verArquivados && <LotesNpc campaignId={campaignId} />}
 
-      {personagens.length === 0 ? (
-        <section className="cartao"><EstadoVazio icone="vazio-lista">{verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda."}</EstadoVazio></section>
-      ) : (
-        <section className="cartao">
-          <div className="linha filtros-lista">
-            <input type="search" placeholder={verArquivados ? "Buscar arquivado…" : "Buscar personagem…"} aria-label="Buscar personagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            <select aria-label="Filtrar por status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
-              <option value="">Todos os status</option>
-              {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      <section className="cartao">
+        <div className="linha filtros-lista">
+          <input type="search" placeholder={verArquivados ? "Buscar arquivado…" : "Buscar personagem…"} aria-label="Buscar personagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select aria-label="Filtrar por status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+            <option value="">Todos os status</option>
+            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          {souMestre && (
+            <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value === "jogador" || e.target.value === "npc" ? e.target.value : "")}>
+              <option value="">Todos</option>
+              <option value="jogador">Jogadores</option>
+              <option value="npc">NPCs</option>
             </select>
-            {souMestre && (
-              <select aria-label="Filtrar por tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
-                <option value="">Todos</option>
-                <option value="jogador">Jogadores</option>
-                <option value="npc">NPCs</option>
-              </select>
-            )}
-          </div>
-          {visiveis.length === 0 ? (
-            <EstadoVazio icone="vazio-busca">Nenhum personagem corresponde à busca.</EstadoVazio>
-          ) : (
+          )}
+        </div>
+        {visiveis.length === 0 ? (
+          <EstadoVazio icone={personagens.length === 0 ? "vazio-lista" : "vazio-busca"}>
+            {personagens.length === 0
+              ? (verArquivados ? "Nenhum personagem arquivado." : "Nenhum personagem ainda.")
+              : "Nenhum personagem corresponde à busca."}
+          </EstadoVazio>
+        ) : (
           <table className="tabela">
             <thead>
               <tr><th>Nome</th><th>Dono</th><th>Status</th><th>Atualizado</th></tr>
@@ -277,11 +388,19 @@ export default function Personagens({ campaignId, campanha }: Props) {
               ))}
             </tbody>
           </table>
-          )}
-        </section>
-      )}
+        )}
+        {cursorPersonagens && (
+          <div className="linha-entre" aria-live="polite">
+            <span className="meta">Mostrando {personagens.length} personagens.</span>
+            <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+              onClick={() => void carregarMaisPersonagens()}>
+              {carregandoMaisPersonagens ? "Carregando personagens…" : "Carregar mais personagens"}
+            </button>
+          </div>
+        )}
+      </section>
       {xpLoteAberto && souMestre && (
-        <XpLote campaignId={campaignId} personagens={personagens} nomes={new Map(personagens.map((p) => [p.id, p.name]))} aoFechar={() => setXpLoteAberto(false)} />
+        <XpLote campaignId={campaignId} personagens={personagensXpLote} nomes={new Map(personagensXpLote.map((p) => [p.id, p.name]))} aoFechar={() => setXpLoteAberto(false)} />
       )}
     </>
   );

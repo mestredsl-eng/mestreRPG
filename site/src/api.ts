@@ -863,8 +863,16 @@ export const api = {
   },
   trabalhoEmpresas: (cid: string) =>
     requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
-  trabalhoCandidaturas: (cid: string) =>
-    requisicao<{ candidaturas: CandidaturaMinha[] }>(`/campaigns/${cid}/trabalho/candidaturas`),
+  trabalhoCandidaturas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      candidaturas: CandidaturaMinha[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/trabalho/candidaturas?${params.toString()}`);
+  },
   empresasListar: (cid: string) =>
     requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
   empresaCriar: (cid: string, dados: { name: string; category?: string; description?: string; data?: Record<string, unknown> }) =>
@@ -877,10 +885,20 @@ export const api = {
   // ---- Transporte por aplicativo (F9g) ----
   corridasLugares: (cid: string) =>
     requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
-  corridasMinhas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas`),
-  corridasAbertas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
+  corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
+  corridasAbertas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ fila: "abertas", limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
   corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas`, { method: "POST", body: JSON.stringify(dados) }),
   corridaModoMotoristaObter: (cid: string, characterId: string) =>
@@ -907,10 +925,20 @@ export const api = {
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/fechar`, { method: "POST" }),
   empresaVagaCancelar: (cid: string, empresaId: string, vagaId: string) =>
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/cancelar`, { method: "POST" }),
-  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`),
-  empresaCandidaturas: (cid: string, empresaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresaTodas[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas`),
+  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresa[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas?${params.toString()}`);
+  },
+  empresaCandidaturas: (cid: string, empresaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresaTodas[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas?${params.toString()}`);
+  },
   empresaCandidaturaCriar: (cid: string, empresaId: string, vagaId: string, dados: { characterId: string; requestId?: string }) =>
     requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`, { method: "POST", body: JSON.stringify(dados) }),
   empresaCandidaturaDesistir: (cid: string, empresaId: string, vagaId: string, candidaturaId: string) =>
@@ -920,6 +948,50 @@ export const api = {
   empresaCandidaturaRecusar: (cid: string, empresaId: string, vagaId: string, candidaturaId: string, motivo?: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/recusar`, { method: "POST", body: JSON.stringify({ motivo }) }),
 };
+
+/**
+ * Carrega a população autorizada de personagens por keyset, sem confiar
+ * em um limite arbitrário de página. Útil para seletores que precisam da
+ * lista completa, como XP em lote, trabalho e transporte.
+ */
+export async function listarTodosPersonagens(
+  cid: string,
+  arquivados = false,
+  filtros?: {
+    q?: string;
+    tipo?: "jogador" | "npc";
+    status?: string;
+    territorio?: string;
+  },
+): Promise<PersonagemResumo[]> {
+  const todos: PersonagemResumo[] = [];
+  const ids = new Set<string>();
+  const cursoresVisitados = new Set<string>();
+  let cursor: string | undefined;
+
+  while (true) {
+    const pagina = await api.listarPersonagens(cid, arquivados, {
+      ...filtros,
+      limite: 500,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const personagem of pagina.personagens) {
+      // Um registro atualizado durante a varredura pode cruzar a fronteira
+      // entre páginas; não exibir nem processar o mesmo ID duas vezes.
+      if (ids.has(personagem.id)) continue;
+      ids.add(personagem.id);
+      todos.push(personagem);
+    }
+
+    const proximo = pagina.nextCursor ?? undefined;
+    if (!proximo) return todos;
+    if (proximo === cursor || cursoresVisitados.has(proximo)) {
+      throw new Error("Paginação de personagens repetiu um cursor.");
+    }
+    cursoresVisitados.add(proximo);
+    cursor = proximo;
+  }
+}
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
 
