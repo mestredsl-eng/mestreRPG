@@ -25,6 +25,9 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   const [sessoesOffset, setSessoesOffset] = useState(0);
   const [sessoesTemMais, setSessoesTemMais] = useState(false);
   const [sessoesEncerradasTotal, setSessoesEncerradasTotal] = useState(0);
+  const [ultimaEncerrada, setUltimaEncerrada] = useState<
+    Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null
+  >(null);
   const [carregandoSessoesMais, setCarregandoSessoesMais] = useState(false);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [snapshotsOffset, setSnapshotsOffset] = useState(0);
@@ -57,6 +60,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       setSessoesOffset(pagSessoes.offset + s.length);
       setSessoesTemMais(pagSessoes.temMais);
       setSessoesEncerradasTotal(pagSessoes.encerradas);
+      setUltimaEncerrada(pagSessoes.ultimaEncerrada);
       if (souMestre) {
         const [sn, est, rests] = await Promise.all([
           api.listarSnapshotsPagina(campaignId, { limite: 50, offset: 0 }),
@@ -100,6 +104,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
       setSessoesOffset(resposta.paginacao.offset + resposta.sessoes.length);
       setSessoesTemMais(resposta.paginacao.temMais);
       setSessoesEncerradasTotal(resposta.paginacao.encerradas);
+      setUltimaEncerrada(resposta.paginacao.ultimaEncerrada);
     } catch (e) {
       if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
     } finally {
@@ -175,8 +180,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     finally { setOcupado(false); }
   };
 
-  const encerradas = sessoes.filter((s) => s.status === "encerrada");
-  const ultima = encerradas[0] ?? sessoes[0];
+  const ultima = ultimaEncerrada ?? sessoes[0];
 
   return (
     <>
