@@ -22,6 +22,7 @@ const t = (nome, ok, detalhe = "") => {
 };
 const corridasUi = readFileSync("site/src/paginas/Corridas.tsx", "utf8");
 const trabalhoUi = readFileSync("site/src/paginas/Trabalho.tsx", "utf8");
+const orgaosUi = readFileSync("site/src/paginas/Orgaos.tsx", "utf8");
 t("Corridas reutiliza personagens ao mudar a página de corridas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(corridasUi)
     && /Promise\.all\(\[[\s\S]*promessaPersonagens[\s\S]*corridasMinhas/.test(corridasUi));
@@ -34,6 +35,9 @@ t("fila de chamadas descarta resposta antiga após recarga ou troca de campanha"
   /const minhaGeracaoOfertas = \+\+geracaoOfertas\.current;/.test(corridasUi)
     && /if \(!vigente\(\)\) return;[\s\S]{0,180}setAbertas\(fila\.corridas\);/.test(corridasUi)
     && /if \(vigente\(\)\) setCarregandoMaisAbertas\(false\);/.test(corridasUi));
+t("Órgãos reativa a guarda de montagem no setup do StrictMode",
+  /useEffect\\(\\(\\) => \\{\\s*montado\\.current = true;\\s*return \\(\\) => \\{ montado\\.current = false; \\};\\s*\\}, \\[\\]\\);/.test(orgaosUi));
+
 t("Trabalho reutiliza personagens ao paginar candidaturas/vagas",
   /personagensCache\.current\?\.chave === chavePersonagens/.test(trabalhoUi)
     && /Promise\.all\(\[[\s\S]*trabalhoCandidaturas[\s\S]*promessaPersonagens/.test(trabalhoUi));
