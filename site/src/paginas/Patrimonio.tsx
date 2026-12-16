@@ -40,13 +40,6 @@ const PERMISSOES_PADRAO: PermissoesPatrimonio = {
   adicionaItens: true, removeItens: false, editaEquipamentos: true,
   editaVeiculos: true, criaContas: true, compraVenda: true, pix: true,
 };
-interface ConfigPermissoes {
-  patrimonio?: Partial<{
-    jogadorAdicionaItens: boolean; jogadorRemoveItens: boolean;
-    jogadorEditaEquipamentos: boolean; jogadorEditaVeiculos: boolean; jogadorCriaContas: boolean;
-  }>;
-  financeiro?: { jogadorCompraVenda?: boolean; jogadorPix?: boolean };
-}
 
 export default function Patrimonio({ characterId, campaignId, souMestre, somenteLeitura = false, pausado = false }: Props) {
   const [aba, setAba] = useState<Aba>("inventario");
@@ -60,8 +53,8 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   const carregarPermissoes = useCallback(async () => {
     setPermissoes(null);
     try {
-      const r = await api.obterRegras(campaignId);
-      const cfg = (r.config ?? {}) as unknown as ConfigPermissoes;
+      const r = await api.obterConfigRegras(campaignId);
+      const cfg = r.config;
       const pat = cfg.patrimonio ?? {};
       const fin = cfg.financeiro ?? {};
       setPermissoes({
