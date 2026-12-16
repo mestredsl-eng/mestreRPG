@@ -32,11 +32,12 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
   resolucoesSemHash: number;
   resolucoesComRequestDivergente: number;
   resolucoesInvalidas: number;
+  acumuladosForaIntervalo: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
@@ -137,6 +138,7 @@ export function resumirContribuicaoCombate(
   // Entradas que não são objetos não podem ser silenciosamente descartadas:
   // isso faria um recorte incompleto parecer uma evidência completa.
   let resolucoesInvalidas = resolucoesLidas - resolucoes.length;
+  let acumuladosForaIntervalo = 0;
 
   for (const resolucao of resolucoes) {
     const chave = chaveResolucao(resolucao);
@@ -246,6 +248,22 @@ export function resumirContribuicaoCombate(
       continue;
     }
 
+    // Cada resolução pode conter valores seguros individualmente, mas a
+    // soma histórica também precisa permanecer exata. Nunca publique métricas
+    // arredondadas quando vários danos válidos ultrapassam MAX_SAFE_INTEGER.
+    const danoEfetivo = (danoFinal as number) > 0
+      ? (hpAntes as number) - (hpDepois as number)
+      : 0;
+    if (danoEfetivo > 0) {
+      const danoAplicadoAtual = metricas.get(atacanteId)?.danoAplicado ?? 0;
+      const danoRecebidoAtual = metricas.get(alvoId)?.danoRecebido ?? 0;
+      if (!Number.isSafeInteger(danoAplicadoAtual + danoEfetivo)
+        || !Number.isSafeInteger(danoRecebidoAtual + danoEfetivo)) {
+        acumuladosForaIntervalo++;
+        continue;
+      }
+    }
+
     resolucoesContadas++;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
@@ -262,9 +280,8 @@ export function resumirContribuicaoCombate(
     if ((danoFinal as number) > 0) {
       // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
       // menos HP restante do que o dano rolado.
-      const efetivo = (hpAntes as number) - (hpDepois as number);
-      metricaAtacante.danoAplicado += efetivo;
-      metricaAlvo.danoRecebido += efetivo;
+      metricaAtacante.danoAplicado += danoEfetivo;
+      metricaAlvo.danoRecebido += danoEfetivo;
     }
 
     if (testeDefesa) {
@@ -289,8 +306,10 @@ export function resumirContribuicaoCombate(
     ? "resolucoes_no_limite_retencao" as const
     : resolucoesInvalidas > 0
       ? "resolucoes_invalidas" as const
-      : resolucoesComRequestDivergente > 0
-        ? "request_id_payload_divergente" as const
+      : acumuladosForaIntervalo > 0
+        ? "acumulado_fora_intervalo" as const
+        : resolucoesComRequestDivergente > 0
+          ? "request_id_payload_divergente" as const
         : resolucoesSemHash > 0
           ? "resolucoes_sem_hash" as const
           : resolucoesSemRequestId > 0
@@ -306,6 +325,7 @@ export function resumirContribuicaoCombate(
     resolucoesSemHash,
     resolucoesComRequestDivergente,
     resolucoesInvalidas,
+    acumuladosForaIntervalo,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),

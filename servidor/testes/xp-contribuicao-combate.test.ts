@@ -264,6 +264,37 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumo.participantes, []);
   });
 
+  it("marca evidência incompleta quando a soma do dano excede o inteiro seguro", () => {
+    const danoPorResolucao = 8_000_000_000_000_000;
+    const baseDanoSeguro = {
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "armas_de_fogo", passou: true }],
+        defesa: { teste: null, esquivou: false },
+        dano: { final: danoPorResolucao },
+      },
+      danoHp: { antes: danoPorResolucao, depois: 0, morte: true },
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ ...baseDanoSeguro, requestId: "atk-grande-1", hash: "hash-grande-1" }),
+      ataque({
+        ...baseDanoSeguro,
+        requestId: "atk-grande-2",
+        hash: "hash-grande-2",
+        rodada: 2,
+        em: "2026-12-14T12:01:00.000Z",
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acumulado_fora_intervalo");
+    assert.equal(resumo.acumuladosForaIntervalo, 1);
+    assert.equal(resumo.resolucoesContadas, 1,
+      "a resolução que ultrapassaria o intervalo não entra nas métricas");
+    assert.equal(jogador?.danoAplicado, danoPorResolucao);
+    assert.equal(Number.isSafeInteger(jogador?.danoAplicado), true);
+  });
+
   it("não inventa contribuição sem resoluções válidas", () => {
     const resumo = resumirContribuicaoCombate(participantes, []);
     assert.equal(resumo.completa, false);
