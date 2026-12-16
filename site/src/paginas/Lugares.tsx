@@ -1126,6 +1126,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const abrirNovoMarcadorNarrativo = () => {
     setErroFormMarcador(null);
+    setBuscaLugaresMarcadores("");
+    setBuscaPersonagensMarcadores("");
     setMarcadorConflitoId(null);
     setMarcadorVersaoAtual(null);
     setErroVersaoMarcador(null);
@@ -1134,6 +1136,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const abrirEditarMarcadorNarrativo = (marcador: MarcadorMapa) => {
     setErroFormMarcador(null);
+    setBuscaLugaresMarcadores("");
+    setBuscaPersonagensMarcadores("");
     setMarcadorConflitoId(null);
     setMarcadorVersaoAtual(null);
     setErroVersaoMarcador(null);
