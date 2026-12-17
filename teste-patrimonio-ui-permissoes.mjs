@@ -28,6 +28,7 @@ const checks = [
   ["destinos de transferência são buscados por página limitada", /limite: 50/.test(src) && /cursorDestinos/.test(src)],
   ["destinos de transferência aceitam busca server-side", /q: buscaDestino\.trim\(\)/.test(src)],
   ["PIX não corta destinos após filtrar o personagem atual", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src)],
+  ["PIX consulta todas as até 11 pessoas válidas da página antes de avançar o cursor", (() => { const i = src.indexOf("const buscarContasDaPagina"); const j = src.indexOf("\n  };", i); const bloco = i >= 0 && j > i ? src.slice(i, j) : ""; return /personagens\s*\.filter\(\(p\) => p\.id !== characterId\)\s*\.map\(async \(p\)/.test(bloco) && !/\.slice\(0,\s*10\)/.test(bloco); })()],
   ["consulta auxiliar de PIX usa páginas limitadas com cursor", /api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /setCursorOutros\(pagina\.nextCursor\)/.test(src) && /const carregarMaisDestinos = async/.test(src) && /limite: 11, cursor/.test(src)],
   ["PIX oferece continuação de destinatários sem consulta global", /Carregar mais destinatários PIX/.test(src) && /cursorOutros/.test(src)],
   ["Diário consulta apenas personagens jogadores para não-Mestre", /tipo: "jogador"/.test(diario) && /limite: 100/.test(diario)],
