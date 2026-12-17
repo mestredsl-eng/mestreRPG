@@ -29,7 +29,7 @@ const checks = [
   ["destinos de transferência aceitam busca server-side", /q: buscaDestino\.trim\(\)/.test(src)],
   ["PIX não corta destinos após filtrar o personagem atual", !/pagina\.personagens\.filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src)],
   ["consulta auxiliar de PIX usa páginas limitadas com cursor", /api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /setCursorOutros\(pagina\.nextCursor\)/.test(src) && /const carregarMaisDestinos = async/.test(src) && /limite: 11, cursor/.test(src)],
-  ["PIX oferece continuação de destinatários sem consulta global", /Carregar mais destinatários PIX/.test(src) && /cursorOutros=\{cursorContasOutros\}/.test(src)],
+  ["PIX oferece continuação paginada sem consulta global", /Carregar mais destinatários PIX/.test(src) && /\{podePix && cursorOutros &&/.test(src) && /const carregarMaisDestinos = async/.test(src) && /api\.listarPersonagens\(campaignId, false, \{ limite: 11, cursor \}\)/.test(src)],
   ["Diário consulta apenas personagens jogadores para não-Mestre", /tipo: "jogador"/.test(diario) && /limite: 100/.test(diario)],
   ["Diário oferece continuação paginada de personagens", /carregarMaisPersonagens/.test(diario) && /cursorPersonagens/.test(diario)],
   ["NovaConta esconde saldo/limite sem compraVenda", /podeDefinirValor && \(\s*<input placeholder="Saldo inicial"/],
@@ -40,9 +40,9 @@ const checks = [
   ["catálogo completo só é carregado no fluxo de compra sob demanda", /const abrirCompra = useCallback\(async \(\) =>/.test(src) && /onClick=\{\(\) => void abrirCompra\(\)\}/.test(src)],
   ["transferência de item pesquisa personagens sob demanda em páginas de 50", /function TransferirButton\(\{ item, campaignId/.test(src) && /limite: 50/.test(src) && /Buscar personagem/.test(src)],
   ["PIX não busca personagens na carga inicial de Dinheiro", /const carregar = useCallback\(async \(\) => \{\s*try \{\s*setFin\(await api\.obterFinanceiro\(characterId\)\);/.test(src)],
-  ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /filter\(\(p\) => p\.id !== characterId\)\.slice\(0, 10\)/.test(src) && /Promise\.all\(outros\.map\(async \(p\)/.test(src)],
-  ["busca de destinatários invalida opções e cursor antigos", /setBusca\(e\.target\.value\);\s*setPersonagens\(\[\]\);\s*setCursor\(null\);\s*setConsultado\(false\)/.test(src)],
-  ["respostas antigas da busca de transferência não sobrescrevem consulta nova", /geracaoBusca\.current \+= 1;[\s\S]{0,180}setCarregando\(false\)/.test(src) && /if \(geracao !== geracaoBusca\.current\) return;/.test(src) && /if \(geracao === geracaoBusca\.current\) setCarregando\(false\);/.test(src)],
+  ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /const alternar = async \(\) => \{[\s\S]*?if \(!podePix \|\| destinosCarregados \|\| carregandoDestinos\) return;[\s\S]{0,300}api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /const buscarContasDaPagina = async \(personagens: PersonagemResumo\[\], geracao: number\) => \{[\s\S]*?Promise\.all\(personagens[\s\S]*?\.filter\(\(p\) => p\.id !== characterId\)[\s\S]*?api\.obterFinanceiro\(p\.id\)/.test(src)],
+  ["busca de destinatários invalida opções e cursor antigos", /const invalidarBuscaDestinos = \(\) => \{\s*geracaoDestinos\.current \+= 1;\s*setCarregandoDestinos\(false\);[\s\S]{0,180}setDestinos\(\[\]\);\s*setCursorDestinos\(null\);\s*setDestino\("");/.test(src) && /invalidarBuscaDestinos\(\);\s*setBuscaDestino\(e\.target\.value\)/.test(src)],
+  ["respostas antigas da busca de transferência não sobrescrevem consulta nova", /const buscarDestinos = useCallback\(async \(cursor\?: string, substituir = false\) => \{\s*const geracao = substituir \? \+\+geracaoDestinos\.current : geracaoDestinos\.current;[\s\S]*?if \(geracao !== geracaoDestinos\.current\) return;[\s\S]*?if \(geracao === geracaoDestinos\.current\) setCarregandoDestinos\(false\);/.test(src)],
 ];
 let falhas = 0;
 for (const [nome, ok] of checks) {
