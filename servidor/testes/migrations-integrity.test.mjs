@@ -36,6 +36,23 @@ test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
   }
 });
 
+test("lock recém-criado sem owner ainda disponível não sugere remoção manual", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-inicializando-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  try {
+    // Simula a janela entre mkdir(lock) e a publicação síncrona de owner.json.
+    fs.mkdirSync(lock);
+    assert.throws(
+      () => adquirirBloqueioGeracao(lock),
+      /registro do proprietário ainda não foi publicado.*não remova o diretório/s,
+    );
+    assert.equal(fs.existsSync(lock), true,
+      "a execução concorrente não pode limpar um lock que pode estar sendo inicializado");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("bloqueio órfão falha fechado sem remover o manifesto do proprietário anterior", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-stale-"));
   const lock = path.join(root, ".drizzle-generate.lock");
