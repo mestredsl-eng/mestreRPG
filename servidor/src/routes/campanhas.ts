@@ -583,9 +583,12 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   const limiteRaw = req.query.limite;
   const offsetRaw = req.query.offset;
   const idsRaw = req.query.ids;
+  const usuariosRaw = req.query.usuarios;
+  const somenteAtivos = req.query.somenteAtivos === "1";
   const somenteElegiveis = req.query.somenteElegiveis === "1";
   const consultaSobDemanda = buscaRaw !== undefined || limiteRaw !== undefined
-    || offsetRaw !== undefined || idsRaw !== undefined || req.query.somenteElegiveis !== undefined;
+    || offsetRaw !== undefined || idsRaw !== undefined || usuariosRaw !== undefined
+    || req.query.somenteAtivos !== undefined || req.query.somenteElegiveis !== undefined;
 
   const mapearMembros = (rows: { membership: typeof memberships.$inferSelect; user: typeof users.$inferSelect }[]) =>
     rows.map((r) => ({
@@ -620,6 +623,7 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   if ((buscaRaw !== undefined && typeof buscaRaw !== "string")
     || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
     || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || (req.query.somenteAtivos !== undefined && req.query.somenteAtivos !== "1")
     || (req.query.somenteElegiveis !== undefined && req.query.somenteElegiveis !== "1")
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
@@ -642,11 +646,22 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
     }
     filtros.push(inArray(memberships.id, ids));
   }
-  // Filtros são cumulativos: combinar IDs com somenteElegiveis não pode
-  // devolver mestres ou membros inativos para um seletor de candidatos.
-  if (somenteElegiveis) {
-    filtros.push(eq(memberships.status, "ativo"), ne(memberships.role, "mestre"));
+  let usuarios: string[] | null = null;
+  if (usuariosRaw !== undefined) {
+    if (typeof usuariosRaw !== "string") {
+      res.status(400).json({ erro: "usuarios_invalidos", limiteMaximo: 100 });
+      return;
+    }
+    usuarios = [...new Set(usuariosRaw.split(",").map((id) => id.trim()))];
+    if (!usuarios.length || usuarios.length > 100 || usuarios.some((id) => !id || id.length > 128)) {
+      res.status(400).json({ erro: "usuarios_invalidos", limiteMaximo: 100 });
+      return;
+    }
+    filtros.push(inArray(memberships.userId, usuarios));
   }
+  // Filtros são cumulativos: elegibilidade significa membro ativo e não Mestre.
+  if (somenteAtivos || somenteElegiveis) filtros.push(eq(memberships.status, "ativo"));
+  if (somenteElegiveis) filtros.push(ne(memberships.role, "mestre"));
 
   if (busca) {
     const termo = `%${busca}%`;
@@ -658,11 +673,11 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
     .innerJoin(users, eq(memberships.userId, users.id))
     .where(and(...filtros))
     .orderBy(asc(memberships.joinedAt), asc(memberships.id))
-    .limit(ids ? 100 : limite + 1)
-    .offset(ids ? 0 : offset)
+    .limit(ids || usuarios ? 100 : limite + 1)
+    .offset(ids || usuarios ? 0 : offset)
     .all();
 
-  if (ids) {
+  if (ids || usuarios) {
     res.json({ membros: mapearMembros(rows) });
     return;
   }
