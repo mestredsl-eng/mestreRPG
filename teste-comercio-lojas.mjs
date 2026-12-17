@@ -591,8 +591,8 @@ try {
   t("loja fechada → 409", fechada.status === 409 && fechada.json?.erro === "loja_fechada", JSON.stringify(fechada.json));
 
   // histórico do personagem
-  const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
-  t("histórico lista pedidos sem carregar itens pesados do recibo",
+  const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos?limite=30&offset=0`, { cookie: j1.cookie });
+  t("histórico paginado lista resumo sem carregar itens pesados do recibo",
     pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2
       && pedidos.json.pedidos.every((pedido) => !("items" in pedido) && !("moneyTransactionIds" in pedido)),
     JSON.stringify(pedidos.json?.pedidos?.length));
