@@ -1494,9 +1494,11 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
   const destinoEhOutro = contasOutros.some((o) => o.conta.id === destino);
 
   const buscarContasDaPagina = async (personagens: PersonagemResumo[], geracao: number) => {
+    // A página traz 11 personagens para compensar a ficha atual quando
+    // ela está nela. Se não estiver, os 11 restantes também são destinos
+    // válidos; nunca cortar a última pessoa antes de avançar o cursor.
     const resultados = await Promise.all(personagens
       .filter((p) => p.id !== characterId)
-      .slice(0, 10)
       .map(async (p) => {
         try {
           const contaResp = await api.obterContasFinanceiro(p.id);
