@@ -1378,6 +1378,7 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [ofertas, setOfertas] = useState<OfertaComercio[]>([]);
   const [paginacaoOfertas, setPaginacaoOfertas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoOfertas, setCarregandoOfertas] = useState(false);
+  const ofertasGestaoGeracao = useRef(0);
   const [accounts, setAccounts] = useState<ContaLoja[]>([]);
   const [catalog, setCatalog] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description">[]>([]);
   const [catalogoSelecionado, setCatalogoSelecionado] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description"> | null>(null);
@@ -1410,16 +1411,27 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [error, setError] = useState<string | null>(null);
 
   const carregarOfertas = async (offset = 0, anexar = false) => {
+    // Atualização da loja invalida qualquer página de uma lista anterior.
+    const geracao = anexar ? ofertasGestaoGeracao.current : ++ofertasGestaoGeracao.current;
     setCarregandoOfertas(true);
     try {
       const r = await api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, {
         limite: 20, offset, incluirInativas: true,
       });
-      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      if (geracao !== ofertasGestaoGeracao.current) return;
+      setOfertas((atuais) => {
+        if (!anexar) return r.ofertas;
+        const ids = new Set(atuais.map((oferta) => oferta.id));
+        return [...atuais, ...r.ofertas.filter((oferta) => !ids.has(oferta.id))];
+      });
       setPaginacaoOfertas(r.paginacao);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível carregar as ofertas da loja.");
-    } finally { setCarregandoOfertas(false); }
+      if (geracao === ofertasGestaoGeracao.current) {
+        setError(e instanceof Error ? e.message : "Não foi possível carregar as ofertas da loja.");
+      }
+    } finally {
+      if (geracao === ofertasGestaoGeracao.current) setCarregandoOfertas(false);
+    }
   };
 
   const carregarCatalogo = useCallback(async (offset = 0, anexar = false) => {
@@ -1526,14 +1538,23 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
 
   useEffect(() => {
     let ativo = true;
+    const geracao = ++ofertasGestaoGeracao.current;
     void Promise.all([
       api.listarContasLoja(campaignId, lojaInicial.id).then((r) => { if (ativo) setAccounts(r.contas); }),
       api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, { limite: 20, offset: 0, incluirInativas: true })
-        .then((r) => { if (ativo) { setOfertas(r.ofertas); setPaginacaoOfertas(r.paginacao); } }),
+        .then((r) => {
+          if (ativo && geracao === ofertasGestaoGeracao.current) {
+            setOfertas(r.ofertas);
+            setPaginacaoOfertas(r.paginacao);
+          }
+        }),
       souMestre ? carregarNomesGestores((lojaInicial.gestores ?? []).map((gestor) => gestor.membershipId)) : Promise.resolve(),
     ]).catch((e) => { if (ativo) setError(e instanceof Error ? e.message : "Não foi possível carregar a gestão."); });
-    return () => { ativo = false; };
-  }, [campaignId, lojaInicial.id, souMestre, carregarNomesGestores]);
+    return () => {
+      ativo = false;
+      if (ofertasGestaoGeracao.current === geracao) ofertasGestaoGeracao.current += 1;
+    };
+  }, [campaignId, characterId, lojaInicial.id, souMestre, carregarNomesGestores]);
 
   const salvarLoja = async () => {
     if (busy || !name.trim()) return;
