@@ -1,23 +1,26 @@
 // Testes de regressão — GET /pedidos (#589).
-// Histórico de pedidos da Internet.
-// Banco temporário exclusivo com migrações oficiais. Nunca toca no banco real da campanha.
+// Histórico de pedidos da Internet: contrato legado sem parâmetros,
+// paginação SQL real (limite, offset, ambos), filtro de direção, projeção
+// leve (sem items/moneyTransactionIds) e recibo pontual /pedidos/:id.
+// Banco temporário exclusivo com migrações oficiais. Nunca toca no banco real.
 // Executar: npm run build -w servidor && npx tsx --test servidor/testes/comercio-paginacao-legacy.test.ts
 import assert from "node:assert/strict";
-import { describe, it, before, beforeEach, after } from "node:test";
-import { mkdtempSync } from "node:fs";
+import { describe, it, before, after, beforeEach } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
-import { spawnSync, spawn } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
 import { hashToken } from "../src/lib/password.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RAIZ_REPO = resolve(__dirname, "..", "..");
-let servidor: import("node:child_process").ChildProcess | null = null;
 
 const TMP = mkdtempSync(join(tmpdir(), "comercio-paginacao-legacy-"));
 const BANCO = join(TMP, "banco", "mestre-rpg.db");
-process.env.MESTRE_BANCO = BANCO;
 const ARQUIVOS = join(TMP, "arquivos", "campanhas");
 const BACKUPS = join(TMP, "backups");
 const STATE = join(TMP, "state");
@@ -31,14 +34,62 @@ const userId = "u-loja-paginacao";
 const campaignId = "cmp-loja-paginacao";
 const membershipId = "mem-loja-paginacao";
 const charId = "ch-loja-paginacao";
-
 const SESSION_TOKEN = "sess-loja-paginacao-token-1234567890abcdef";
-
 const agora = new Date();
 
-let db: import("../src/db/index.js").Db;
+type Sqlite = InstanceType<typeof Database>;
+let sqlite: Sqlite | null = null;
+let db: ReturnType<typeof drizzle<typeof import("../src/db/schema.js")>>;
 let schema: typeof import("../src/db/schema.js");
-let app: import("express").Express;
+let servidor: ChildProcess | null = null;
+let BASE = "";
+let saida = { out: "", err: "" };
+
+interface PedidoResumo {
+  id: string;
+  shopId: string;
+  totalCents: number;
+  currency: string;
+  status: string;
+  direction: string;
+  direcao: string;
+  createdAt: string;
+  items?: unknown;
+  moneyTransactionIds?: unknown;
+}
+
+interface Paginacao {
+  limite: number;
+  offset: number;
+  temMais: boolean;
+}
+
+interface RespostaPedidos {
+  pedidos: PedidoResumo[];
+  paginacao?: Paginacao;
+}
+
+interface RespostaRecibo {
+  id: string;
+  pedido: PedidoResumo & { items: unknown[]; moneyTransactionIds: string[] };
+}
+
+function portaLivre(): Promise<number> {
+  return new Promise((resolvePorta, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const endereco = s.address();
+      if (!endereco || typeof endereco === "string") {
+        s.close();
+        reject(new Error("não foi possível obter porta livre"));
+        return;
+      }
+      const porta = endereco.port;
+      s.close(() => resolvePorta(porta));
+    });
+  });
+}
 
 async function bootstrap() {
   const auth = spawnSync("node", [join(RAIZ_REPO, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
@@ -49,47 +100,74 @@ async function bootstrap() {
     env: { ...process.env }, encoding: "utf8",
   });
   assert.equal(mig.status, 0, `migrate falhou: ${mig.stderr}`);
-  const idx = await import("../src/db/index.js");
-  db = idx.getDb();
+
   schema = await import("../src/db/schema.js");
-  const mod = await import("../src/index.js");
-  app = mod.default ?? mod.app;
-  assert.ok(app, "app do Express não exportado");
-  await db.insert(schema.users).values({ id: userId, username: "mestre-loja-pag", passwordHash: "x", createdAt: agora, updatedAt: agora });
-  await db.insert(schema.campaigns).values({ id: campaignId, name: "Campanha Loja Paginação", ownerId: userId, createdAt: agora, updatedAt: agora });
-  await db.insert(schema.memberships).values({ id: membershipId, campaignId, userId: userId, role: "mestre", status: "ativo", permissions: "{}", createdAt: agora, updatedAt: agora });
+  // Conexão própria (não usa getDb): o teste não pode segurar a trava de
+  // instância única que o servidor filho precisa para subir.
+  sqlite = new Database(BANCO);
+  db = drizzle(sqlite, { schema }) as unknown as typeof db;
+
+  await db.insert(schema.users).values({
+    id: userId, username: "mestre-loja-pag", passwordHash: "x", createdAt: agora, updatedAt: agora,
+  });
+  await db.insert(schema.campaigns).values({
+    id: campaignId, name: "Campanha Loja Paginação", ownerId: userId, createdAt: agora, updatedAt: agora,
+  });
+  await db.insert(schema.memberships).values({
+    id: membershipId, campaignId, userId, role: "mestre", status: "ativo", permissions: {},
+    createdAt: agora, updatedAt: agora,
+  });
   await db.insert(schema.ruleSets).values({
     id: "rs-loja-pag", campaignId, name: "Regras Loja", version: 1, isActive: true,
-    config: JSON.stringify({ pontosIniciais: 0, pools: [] }), createdAt: agora, updatedAt: agora,
+    config: { pontos: {} }, createdAt: agora, updatedAt: agora,
   });
   await db.insert(schema.ruleDefinitions).values([
-    { id: "rd-pericia-computador", ruleSetId: "rs-loja-pag", kind: "pericia", key: "computador", name: "Computador", category: "Tecnologia", definition: "{}", createdAt: agora, updatedAt: agora },
-    { id: "rd-item-notebook", ruleSetId: "rs-loja-pag", kind: "item", key: "notebook", name: "Notebook", category: "Dispositivo", definition: "{}", createdAt: agora, updatedAt: agora },
+    {
+      id: "rd-pericia-computador", ruleSetId: "rs-loja-pag", kind: "pericia", key: "computador",
+      name: "Computador", category: "Tecnologia", definition: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "rd-item-notebook", ruleSetId: "rs-loja-pag", kind: "item", key: "notebook",
+      name: "Notebook", category: "Dispositivo", definition: {}, createdAt: agora, updatedAt: agora,
+    },
   ]);
   await db.insert(schema.sheetTemplates).values({
     id: "tpl-loja-pag", campaignId, name: "Ficha Loja", ownerId: userId, isActive: true,
     currentVersionId: "sv-loja-pag", createdAt: agora, updatedAt: agora,
   });
   await db.insert(schema.sheetVersions).values({
-    id: "sv-loja-pag", campaignId, templateId: "tpl-loja-pag", version: 1, structure: {
-      versao: 1, secoes: [{ id: "s1", titulo: "Perícias", campos: [{ id: "pericia-computador", tipo: "selecao_unica", label: "Computador", regra: { kind: "pericia", key: "computador" } }] }],
+    id: "sv-loja-pag", campaignId, templateId: "tpl-loja-pag", version: 1,
+    structure: {
+      versao: 1,
+      secoes: [{
+        id: "s1",
+        titulo: "Perícias",
+        campos: [{
+          id: "comp", label: "Computador", tipo: "inteiro",
+          regra: { kind: "pericia", key: "computador" },
+        }],
+      }],
       pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
-    }, createdAt: agora, updatedAt: agora,
+    },
+    createdAt: agora, updatedAt: agora,
+  } as typeof schema.sheetVersions.$inferInsert);
+  await db.insert(schema.characters).values({
+    id: charId, campaignId, membershipId, templateVersionId: "sv-loja-pag",
+    name: "Comprador", data: { comp: 1 }, createdAt: agora, updatedAt: agora,
   });
-  await db.insert(schema.characters).values({ id: charId, campaignId, membershipId, templateVersionId: "sv-loja-pag", name: "Comprador", data: { "pericia-computador": 1 }, createdAt: agora, updatedAt: agora });
   await db.insert(schema.itemTemplates).values({
-    id: "tpl-notebook", campaignId, name: "Notebook", tipo: "item", data: { regra: { kind: "item", key: "notebook" } }, createdAt: agora, updatedAt: agora,
+    id: "tpl-notebook", campaignId, name: "Notebook",
+    data: { regra: { kind: "item", key: "notebook" } }, createdAt: agora, updatedAt: agora,
   });
   await db.insert(schema.inventoryEntries).values({
-    id: "inv-notebook", characterId: charId, campaignId, name: "Notebook", quantidade: 1,
-    data: { regra: { kind: "item", key: "notebook" }, templateId: "tpl-notebook" }, createdAt: agora, updatedAt: agora,
+    id: "inv-notebook", characterId: charId, name: "Notebook", quantity: 1,
+    data: { regra: { kind: "item", key: "notebook" }, templateId: "tpl-notebook" },
+    createdAt: agora, updatedAt: agora,
   });
-  // Sessão autenticada (mesmo padrão de cookie do auth.ts).
-  const tokenHash = hashToken(SESSION_TOKEN);
   await db.insert(schema.authSessions).values({
     id: "sess-loja-paginacao",
     userId,
-    tokenHash,
+    tokenHash: hashToken(SESSION_TOKEN),
     userAgent: "testes",
     ip: "127.0.0.1",
     expiresAt: new Date(agora.getTime() + 1000 * 60 * 60),
@@ -97,41 +175,70 @@ async function bootstrap() {
   });
 }
 
-async function request(path: string, init?: RequestInit) {
-  const res = await fetch(`http://localhost:3001/api/characters/${charId}${path}`, {
-    headers: { cookie: `mestre_rpg_session=${SESSION_TOKEN}`, ...(init?.headers ?? {}) },
-    ...init,
+async function subirServidor() {
+  const porta = await portaLivre();
+  BASE = `http://127.0.0.1:${porta}`;
+  servidor = spawn(process.execPath, [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
+    env: { ...process.env, NODE_ENV: "test", MESTRE_PORTA: String(porta) },
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  const body = await res.text();
+  servidor.stdout?.on("data", (d) => { saida.out = (saida.out + String(d)).slice(-8000); });
+  servidor.stderr?.on("data", (d) => { saida.err = (saida.err + String(d)).slice(-8000); });
+
+  const prazo = Date.now() + 60_000;
+  while (Date.now() < prazo) {
+    if (servidor.exitCode !== null) {
+      throw new Error(`servidor morreu (${servidor.exitCode})\nstdout:\n${saida.out}\nstderr:\n${saida.err}`);
+    }
+    try {
+      const r = await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(1000) });
+      if (r.ok) return;
+    } catch { /* aguardando subir */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`timeout aguardando /api/health\nstdout:\n${saida.out}\nstderr:\n${saida.err}`);
+}
+
+async function encerrarServidor() {
+  if (!servidor) return;
+  const proc = servidor;
+  servidor = null;
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+  const saiu = new Promise<void>((resolveExit) => proc.once("exit", () => resolveExit()));
+  proc.kill("SIGTERM");
+  const timeout = new Promise<"timeout">((resolveTimeout) => {
+    const timer = setTimeout(() => resolveTimeout("timeout"), 5000);
+    timer.unref();
+  });
+  if (await Promise.race([saiu.then(() => "ok" as const), timeout]) === "timeout") {
+    try { proc.kill("SIGKILL"); } catch { /* já encerrou */ }
+    await Promise.race([saiu, new Promise((r) => setTimeout(r, 2000))]);
+  }
+}
+
+async function request(path: string) {
+  const res = await fetch(`${BASE}/api/characters/${charId}${path}`, {
+    headers: { cookie: `mestre_rpg_session=${SESSION_TOKEN}` },
+  });
+  const texto = await res.text();
   return {
     status: res.status,
-    json: async () => JSON.parse(body),
-    text: async () => body,
+    text: texto,
+    json: <T>() => JSON.parse(texto) as T,
   };
 }
 
 describe("GET /pedidos — compatibilidade legada e paginada", () => {
-  before(async () => { await bootstrap(); });
   before(async () => {
-    servidor = spawn("node", [join(RAIZ_REPO, "servidor", "dist", "index.js")], {
-      env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (let t = 0; t < 50; t++) {
-      try {
-        const probe = await fetch("http://localhost:3001/api/health", { signal: AbortSignal.timeout(500) });
-        if (probe.ok) break;
-      } catch { /* aguardando subir */ }
-      await new Promise((r) => setTimeout(r, 200));
-    }
+    await bootstrap();
+    await subirServidor();
   });
+
   after(async () => {
-    if (servidor) {
-      servidor.kill();
-      await new Promise((resolve) => {
-        servidor!.on('exit', resolve);
-        setTimeout(resolve, 5000);
-      });
-    }
+    await encerrarServidor();
+    try { sqlite?.close(); } catch { /* ignora */ }
+    sqlite = null;
+    try { rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* tmp */ }
   });
 
   beforeEach(async () => {
@@ -167,64 +274,143 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
     }
   });
 
-  it("sem paginação: contrato legado — histórico integral, sem limite/offset", async () => {
+  it("sem paginação: contrato legado — histórico integral e projeção leve", async () => {
     const res = await request(`/comercio/pedidos`);
-    assert.equal(res.status, 200, await res.text());
-    const json = await res.json() as { pedidos: any[] };
-    assert.equal(json.pedidos.length, 12, `esperado histórico integral, obteve ${json.pedidos.length}`);
+    assert.equal(res.status, 200, res.text);
+    const json = res.json<RespostaPedidos>();
+    assert.equal(json.pedidos.length, 12);
     assert.equal(json.paginacao, undefined, "sem paginação explícita não deve retornar paginação");
+    for (const pedido of json.pedidos) {
+      assert.equal(pedido.direcao, pedido.direction);
+      assert.ok(!("items" in pedido), "lista não deve carregar items");
+      assert.ok(!("moneyTransactionIds" in pedido), "lista não deve carregar moneyTransactionIds");
+    }
+    assert.equal(json.pedidos[0].id, "sord-loja-pag-12", "ordem descendente por createdAt/id");
   });
 
   it("com direcao e sem paginação: filtra e preserva resposta legada", async () => {
     const res = await request(`/comercio/pedidos?direcao=compra`);
-    assert.equal(res.status, 200, await res.text());
-    const json = await res.json() as { pedidos: any[] };
-    const compras = json.pedidos.filter((p) => p.direcao === "compra");
-    assert.equal(compras.length, 6);
+    assert.equal(res.status, 200, res.text);
+    const json = res.json<RespostaPedidos>();
+    assert.equal(json.pedidos.length, 6);
+    assert.ok(json.pedidos.every((p) => p.direcao === "compra" && p.direction === "compra"));
     assert.equal(json.paginacao, undefined);
   });
 
-  it("com paginação explícita: consulta SQL limitada com projeção resumida", async () => {
+  it("com limite explícito: consulta limitada, projeção resumida e temMais", async () => {
     const res = await request(`/comercio/pedidos?limite=5`);
-    assert.equal(res.status, 200, await res.text());
-    const json = await res.json() as { pedidos: any[]; paginacao: any };
+    assert.equal(res.status, 200, res.text);
+    const json = res.json<RespostaPedidos>();
     assert.equal(json.pedidos.length, 5);
-    assert.equal(json.paginacao.limite, 5);
-    assert.equal(json.paginacao.offset, 0);
-    assert.equal(json.paginacao.temMais, true);
+    assert.deepEqual(json.paginacao, { limite: 5, offset: 0, temMais: true });
+    for (const pedido of json.pedidos) {
+      assert.ok(!("items" in pedido));
+      assert.ok(!("moneyTransactionIds" in pedido));
+      assert.equal(pedido.direcao, pedido.direction);
+    }
+    assert.deepEqual(json.pedidos.map((p) => p.id), [
+      "sord-loja-pag-12", "sord-loja-pag-11", "sord-loja-pag-10", "sord-loja-pag-9", "sord-loja-pag-8",
+    ]);
   });
 
-  it("página 2 preserva ordenação estável e não repete itens da página 1", async () => {
-    const p1 = await request(`/comercio/pedidos?limite=5`);
-    const j1 = await p1.json() as { pedidos: any[]; paginacao: any };
+  it("somente offset: usa limite padrão 30 no SQL e calcula temMais", async () => {
+    const res = await request(`/comercio/pedidos?offset=5`);
+    assert.equal(res.status, 200, res.text);
+    const json = res.json<RespostaPedidos>();
+    assert.equal(json.pedidos.length, 7);
+    assert.deepEqual(json.paginacao, { limite: 30, offset: 5, temMais: false });
+    assert.deepEqual(json.pedidos.map((p) => p.id), [
+      "sord-loja-pag-7", "sord-loja-pag-6", "sord-loja-pag-5", "sord-loja-pag-4",
+      "sord-loja-pag-3", "sord-loja-pag-2", "sord-loja-pag-1",
+    ]);
+
+    const vazio = await request(`/comercio/pedidos?offset=20`);
+    assert.equal(vazio.status, 200, vazio.text);
+    assert.deepEqual(vazio.json<RespostaPedidos>(), {
+      pedidos: [], paginacao: { limite: 30, offset: 20, temMais: false },
+    });
+  });
+
+  it("páginas sucessivas preservam ordenação estável e não repetem itens", async () => {
+    const p1 = await request(`/comercio/pedidos?limite=5&offset=0`);
+    const j1 = p1.json<RespostaPedidos>();
     assert.equal(j1.pedidos.length, 5);
-    assert.equal(j1.paginacao.temMais, true);
+    assert.deepEqual(j1.paginacao, { limite: 5, offset: 0, temMais: true });
+
     const p2 = await request(`/comercio/pedidos?limite=5&offset=5`);
-    const j2 = await p2.json() as { pedidos: any[]; paginacao: any };
+    const j2 = p2.json<RespostaPedidos>();
     assert.equal(j2.pedidos.length, 5);
-    assert.equal(j2.paginacao.temMais, true);
+    assert.deepEqual(j2.paginacao, { limite: 5, offset: 5, temMais: true });
+
     const p3 = await request(`/comercio/pedidos?limite=5&offset=10`);
-    const j3 = await p3.json() as { pedidos: any[]; paginacao: any };
+    const j3 = p3.json<RespostaPedidos>();
     assert.equal(j3.pedidos.length, 2);
-    assert.equal(j3.paginacao.temMais, false);
-    const ids1 = new Set(j1.pedidos.map((p) => p.id));
-    const ids2 = new Set(j2.pedidos.map((p) => p.id));
-    const ids3 = new Set(j3.pedidos.map((p) => p.id));
-    let intersecao = 0;
-    for (const id of ids2) if (ids1.has(id)) intersecao++;
-    for (const id of ids3) if (ids1.has(id)) intersecao++;
-    for (const id of ids3) if (ids2.has(id)) intersecao++;
-    assert.equal(intersecao, 0);
-    assert.equal(j1.pedidos.length + j2.pedidos.length + j3.pedidos.length, 12);
+    assert.deepEqual(j3.paginacao, { limite: 5, offset: 10, temMais: false });
+
+    const ids = [...j1.pedidos, ...j2.pedidos, ...j3.pedidos].map((p) => p.id);
+    assert.equal(new Set(ids).size, 12);
+    assert.equal(ids.length, 12);
+    assert.ok(j1.pedidos.map((p) => p.id).every((id) => !j2.pedidos.some((p) => p.id === id)));
   });
 
-  it("cliente antigo sem limite recebe todos os pedidos e pode ler recibos individuais", async () => {
-    const res = await request(`/comercio/pedidos`);
-    const json = await res.json() as { pedidos: any[] };
-    const primeiro = json.pedidos[0];
+  it("filtro de direção é aplicado antes de paginar", async () => {
+    const p1 = await request(`/comercio/pedidos?direcao=compra&limite=3&offset=0`);
+    const j1 = p1.json<RespostaPedidos>();
+    assert.equal(j1.pedidos.length, 3);
+    assert.deepEqual(j1.pedidos.map((p) => p.id), [
+      "sord-loja-pag-11", "sord-loja-pag-9", "sord-loja-pag-7",
+    ]);
+    assert.ok(j1.pedidos.every((p) => p.direcao === "compra"));
+    assert.deepEqual(j1.paginacao, { limite: 3, offset: 0, temMais: true });
+
+    const p2 = await request(`/comercio/pedidos?direcao=compra&limite=3&offset=3`);
+    const j2 = p2.json<RespostaPedidos>();
+    assert.deepEqual(j2.pedidos.map((p) => p.id), [
+      "sord-loja-pag-5", "sord-loja-pag-3", "sord-loja-pag-1",
+    ]);
+    assert.ok(j2.pedidos.every((p) => p.direcao === "compra"));
+    assert.deepEqual(j2.paginacao, { limite: 3, offset: 3, temMais: false });
+
+    const vendas = await request(`/comercio/pedidos?direcao=venda_para_loja&limite=50`);
+    const jv = vendas.json<RespostaPedidos>();
+    assert.equal(jv.pedidos.length, 6);
+    assert.ok(jv.pedidos.every((p) => p.direcao === "venda_para_loja"));
+    assert.deepEqual(jv.paginacao, { limite: 50, offset: 0, temMais: false });
+  });
+
+  it("parâmetros inválidos retornam 400", async () => {
+    for (const query of [
+      "limite=0", "limite=51", "limite=abc", "limite=1.5", "limite=5&limite=6",
+      "offset=-1", "offset=abc", "offset=100001", "direcao=invalida",
+    ]) {
+      const res = await request(`/comercio/pedidos?${query}`);
+      assert.equal(res.status, 400, `${query}: ${res.text}`);
+      const json = res.json<{ erro: string; limiteMaximo: number }>();
+      assert.equal(json.erro, "paginacao_ou_direcao_invalida", query);
+      assert.equal(json.limiteMaximo, 50, query);
+    }
+  });
+
+  it("recibo pontual /pedidos/:id retorna itens e direção canônica", async () => {
+    const lista = await request(`/comercio/pedidos?limite=1`);
+    const primeiro = lista.json<RespostaPedidos>().pedidos[0];
+    assert.equal(primeiro.id, "sord-loja-pag-12");
+
     const recibo = await request(`/comercio/pedidos/${primeiro.id}`);
-    assert.equal(recibo.status, 200, await recibo.text());
-    const rec = await recibo.json() as any;
-    assert.equal(rec.id, primeiro.id);
+    assert.equal(recibo.status, 200, recibo.text);
+    const json = recibo.json<RespostaRecibo>();
+    assert.equal(json.id, primeiro.id);
+    assert.equal(json.pedido.id, primeiro.id);
+    assert.equal(json.pedido.direcao, "venda_para_loja");
+    assert.equal(json.pedido.direction, "venda_para_loja");
+    assert.equal(json.pedido.items.length, 1);
+    assert.deepEqual(json.pedido.items[0], {
+      offerId: "oferta-12", name: "Item 12", qty: 1, unitCents: 1200,
+    });
+    assert.deepEqual(json.pedido.moneyTransactionIds, []);
+
+    const inexistente = await request(`/comercio/pedidos/nao-existe`);
+    assert.equal(inexistente.status, 404, inexistente.text);
+    assert.equal(inexistente.json<{ erro: string }>().erro, "pedido_nao_encontrado");
   });
 });
