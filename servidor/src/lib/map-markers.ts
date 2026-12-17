@@ -44,6 +44,7 @@ export const marcadoresPacoteSchema = z.array(campos.extend({
 
 export interface ReferenciasMarcadoresPacote {
   lugarIds: ReadonlySet<string>;
+  deathOccurrenceIds: ReadonlySet<string>;
   personagemIds: ReadonlySet<string>;
 }
 
@@ -93,6 +94,8 @@ export function validarMarcadoresPacote(
     // No pacote, vínculos fracos precisam continuar resolvíveis no estado
     // final que será restaurado; do contrário a pista fica invisível.
     if (referencias && row.placeId !== null && !referencias.lugarIds.has(row.placeId)) return false;
+    if (referencias && row.deathOccurrenceId !== null
+      && !referencias.deathOccurrenceIds.has(row.deathOccurrenceId)) return false;
     // descobertoPor é vínculo histórico fraco: personagens podem ter sido
     // excluídos depois da descoberta. A restauração remove apenas esses IDs
     // órfãos, sem rejeitar um pacote exportado pelo próprio servidor.
