@@ -955,6 +955,10 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
   const [destino] = await db.select().from(shops)
     .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!destino || destino.companyId !== empresa.id) { res.status(400).json({ erro: "destino_invalido" }); return; }
+  // A origem e o destino não podem ser a mesma loja: nesse caso a oferta
+  // seria decrementada e, usando o estoque lido antes da baixa, incrementada
+  // de volta acima do saldo original (ou seja, a operação criaria estoque).
+  if (destino.id === loja.id) { res.status(400).json({ erro: "destino_igual_origem" }); return; }
 
   const fp = fingerprint({ op: "compra_para_empresa", companyId: empresa.id, destinoShopId: destino.id, shopId: loja.id, accountId: b.data.accountId, items: b.data.items });
   const pedidoExistente = await db.select().from(shopOrders)
