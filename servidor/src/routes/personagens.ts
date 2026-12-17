@@ -12,7 +12,7 @@ import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { resolverNaturezaSangue } from "../lib/sangue.js";
 import {
-  avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
+  CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
   processarCascataLinhagemVampiricaNaTx,
 } from "../lib/vampiros.js";
 
@@ -1860,7 +1860,7 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   }
   const { personagem: p } = acesso;
 
-  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada";
+  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada" | "linhagem_vampirica";
   const resultado = db.transaction((tx): Resultado => {
     // Revalida TUDO com dados frescos dentro da transação — personagem,
     // vínculo do requisitante (papel atual) e propriedade (status e dono
@@ -1891,6 +1891,14 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
         .limit(1).all().length > 0;
       if (refExterna) return "conta_referenciada";
     }
+    // A exclusão física apagaria inventory_entries por FK CASCADE e
+    // quebraria os vínculos progenitor/descendente sem destruir o caixão
+    // pelo fluxo canônico. Arquivamento é reversível e preserva a linhagem.
+    const dadosAtuais = (atual.data ?? {}) as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(dadosAtuais, CHAVE_VAMPIRO)) {
+      return "linhagem_vampirica";
+    }
+
     // Um NPC elegível deixa de existir após esta exclusão. Materialize
     // seu decaimento até o relógio atual na MESMA tx antes de apagar a ficha:
     // o evento civil de colapso não pode depender de uma fatia futura.
@@ -1934,6 +1942,13 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   }
   if (resultado === "conta_referenciada") {
     res.status(409).json({ erro: "As contas do personagem são referenciadas por movimentações de terceiros — exclusão bloqueada. Arquive o personagem.", codigo: "conta_referenciada" });
+    return;
+  }
+  if (resultado === "linhagem_vampirica") {
+    res.status(409).json({
+      erro: "A exclusão física de uma ficha vinculada à linhagem vampírica é bloqueada para preservar o caixão e a genealogia. Use arquivamento reversível.",
+      codigo: "linhagem_vampirica",
+    });
     return;
   }
 
