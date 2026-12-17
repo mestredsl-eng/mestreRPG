@@ -176,7 +176,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [slots, setSlots] = useState<string[]>([]);
   const [confirmandoItem, setConfirmandoItem] = useState<ItemInventario | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
-  const [fin, setFin] = useState<Financeiro | null>(null);
+  const [fin, setFin] = useState<Pick<Financeiro, "config" | "contas"> | null>(null);
   const [comprando, setComprando] = useState(false);
   const [vendendo, setVendendo] = useState<ItemInventario | null>(null);
   const [estornandoItem, setEstornandoItem] = useState<ItemInventario | null>(null);
@@ -248,7 +248,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [campaignId, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
-    try { setFin(await api.obterFinanceiro(characterId)); }
+    try { setFin(await api.obterContasFinanceiro(characterId)); }
     catch (e) { aoErro(e); }
   }, [characterId, aoErro]);
 
@@ -684,7 +684,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
   catalogo: { id: string; name: string; category: string | null; data: Record<string, unknown> }[];
   acervo?: AcervoCatalogoItem[];
   requisitos?: Record<string, DisponibilidadeAcervo>;
-  fin: Financeiro | null;
+  fin: Pick<Financeiro, "config" | "contas"> | null;
   aoErro: (e: unknown) => void;
   aoOk: () => Promise<void>;
   aoFechar: () => void;
@@ -897,7 +897,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
 function ModalVenda({ characterId, item, fin, aoErro, aoOk, aoFechar }: {
   characterId: string;
   item: ItemInventario;
-  fin: Financeiro | null;
+  fin: Pick<Financeiro, "config" | "contas"> | null;
   aoErro: (e: unknown) => void;
   aoOk: () => Promise<void>;
   aoFechar: () => void;
