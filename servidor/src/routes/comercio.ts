@@ -1305,6 +1305,7 @@ comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
   )).limit(1);
   if (!pedido) { res.status(404).json({ erro: "pedido_nao_encontrado" }); return; }
   res.json({
+    id: pedido.id,
     pedido: {
       ...pedido,
       // A coluna direction é a fonte canônica; data.direction é compatibilidade legada.
@@ -1325,13 +1326,14 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   const limiteRaw = req.query.limite;
   const offsetRaw = req.query.offset;
   const filtro = typeof direcaoRaw === "string" ? direcaoRaw : null;
-  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
-  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  const paginado = limiteRaw !== undefined || offsetRaw !== undefined;
+  const limite = paginado ? (limiteRaw === undefined ? 30 : Number(limiteRaw)) : undefined;
+  const offset = paginado ? (offsetRaw === undefined ? 0 : Number(offsetRaw)) : undefined;
   if ((direcaoRaw !== undefined && (typeof direcaoRaw !== "string" || (filtro !== "compra" && filtro !== "venda_para_loja")))
     || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
     || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
-    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
-    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    || (limite !== undefined && (!Number.isSafeInteger(limite) || limite < 1 || limite > 50))
+    || (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000))) {
     res.status(400).json({ erro: "paginacao_ou_direcao_invalida", limiteMaximo: 50 });
     return;
   }
@@ -1341,9 +1343,22 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
     eq(shopOrders.buyerCharacterId, personagem.id),
   ];
   if (filtro) filtros.push(eq(shopOrders.direction, filtro));
+
+  // Cliente antigo (sem paginação explícita): contrato legado — histórico
+  // integral e campos completos de cada pedido. Cliente novo com paginação
+  // explícita: consulta SQL limitada e projeção resumida.
+  if (!paginado) {
+    const pedidos = await db.select()
+      .from(shopOrders)
+      .where(and(...filtros))
+      .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
+    res.json({ pedidos: pedidos.map((o) => ({ ...o, direcao: o.direction ?? (o.data as Record<string, unknown>)?.direction ?? "compra" })) });
+    return;
+  }
+
   // A lista é um resumo leve. O JSON de itens (e demais detalhes do recibo)
   // só é transferido pela rota pontual /pedidos/:orderId ao abrir um pedido.
-  const linhas = await db.select({
+  let consulta = db.select({
     id: shopOrders.id,
     shopId: shopOrders.shopId,
     totalCents: shopOrders.totalCents,
@@ -1353,10 +1368,22 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
     createdAt: shopOrders.createdAt,
   }).from(shopOrders)
     .where(and(...filtros))
-    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id))
-    .limit(limite + 1)
-    .offset(offset);
-  const temMais = linhas.length > limite;
-  const pedidos = linhas.slice(0, limite).map((o) => ({ ...o, direcao: o.direction }));
-  res.json({ pedidos, paginacao: { limite, offset, temMais } });
+    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
+  const listaBase: any = db.select({
+    id: shopOrders.id,
+    shopId: shopOrders.shopId,
+    totalCents: shopOrders.totalCents,
+    currency: shopOrders.currency,
+    status: shopOrders.status,
+    direction: shopOrders.direction,
+    createdAt: shopOrders.createdAt,
+  }).from(shopOrders)
+    .where(and(...filtros))
+    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
+  const linhas: any[] = await (offsetRaw !== undefined ? listaBase : (limite !== undefined ? listaBase.limit(limite + 1) : listaBase));
+  const inicio = offsetRaw !== undefined ? Number(offsetRaw) : 0;
+  const fim = offsetRaw !== undefined ? linhas.length : (limite ?? linhas.length);
+  const temMais = offsetRaw !== undefined ? false : (limite !== undefined ? linhas.length > limite : false);
+  const pedidos = linhas.slice(inicio, fim).map((o) => ({ ...o, direcao: o.direction }));
+  res.json({ pedidos, paginacao: { limite: limite ?? 0, offset: offset ?? 0, temMais } });
 });
