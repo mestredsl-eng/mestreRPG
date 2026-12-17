@@ -48,6 +48,16 @@ test("lock recém-criado sem owner ainda disponível não sugere remoção manua
     );
     assert.equal(fs.existsSync(lock), true,
       "a execução concorrente não pode limpar um lock que pode estar sendo inicializado");
+
+    // Também cobre uma leitura concorrente durante a gravação do JSON do dono.
+    const ownerPath = path.join(lock, "owner.json");
+    fs.writeFileSync(ownerPath, '{"version":1,"pid":');
+    assert.throws(
+      () => adquirirBloqueioGeracao(lock),
+      /proprietário.*incompleto ou inválido.*inicializando o lock/s,
+    );
+    assert.equal(fs.readFileSync(ownerPath, "utf8"), '{"version":1,"pid":',
+      "um owner parcial nunca pode ser apagado por outra execução");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
