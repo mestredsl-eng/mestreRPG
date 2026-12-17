@@ -27,6 +27,7 @@ import { morteVigente } from "../lib/morte.js";
 import {
   CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, ehVampiroNaTx, lerEstadoVampiro,
   marcarCaixaoVampiricoDestruidoNaTx, registrarMorteAposDestruicaoCaixaoNaTx,
+  ehItemCaixaoPessoal,
 } from "../lib/vampiros.js";
 import {
   NecessidadeErro, necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
@@ -288,12 +289,9 @@ function ehCaixaoVinculadoNaTx(
   characterId: string,
   item: { id: string; data: unknown },
 ): boolean {
-  const dadosItem = (item.data ?? {}) as Record<string, unknown>;
   const [personagem] = tx.select({ data: characters.data }).from(characters)
     .where(eq(characters.id, characterId)).limit(1).all();
-  const estado = lerEstadoVampiro((personagem?.data ?? {}) as Record<string, unknown>);
-  return Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)
-    || estado?.caixaoInventoryEntryId === item.id;
+  return ehItemCaixaoPessoal(personagem?.data, item);
 }
 
 // =====================================================================
