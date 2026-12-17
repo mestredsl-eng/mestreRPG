@@ -291,14 +291,15 @@ export function resumirContribuicaoCombate(
       if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
     }
 
+    // A resolução envolve atacante E alvo, mesmo quando a defesa não foi
+    // tentada (por regra, indisponibilidade ou outro caminho legítimo).
+    // Não condicione a presença temporal do alvo à existência de teste defensivo:
+    // o dano recebido já é evidência de participação naquela rodada.
     const rodadaValida = rodada as number;
-    if (!metricaAtacante.rodadas.includes(rodadaValida)) metricaAtacante.rodadas.push(rodadaValida);
-    if (!metricaAtacante.primeiraAcaoEm || em < metricaAtacante.primeiraAcaoEm) metricaAtacante.primeiraAcaoEm = em;
-    if (!metricaAtacante.ultimaAcaoEm || em > metricaAtacante.ultimaAcaoEm) metricaAtacante.ultimaAcaoEm = em;
-    if (testeDefesa) {
-      if (!metricaAlvo.rodadas.includes(rodadaValida)) metricaAlvo.rodadas.push(rodadaValida);
-      if (!metricaAlvo.primeiraAcaoEm || em < metricaAlvo.primeiraAcaoEm) metricaAlvo.primeiraAcaoEm = em;
-      if (!metricaAlvo.ultimaAcaoEm || em > metricaAlvo.ultimaAcaoEm) metricaAlvo.ultimaAcaoEm = em;
+    for (const metrica of [metricaAtacante, metricaAlvo]) {
+      if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
+      if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
+      if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
     }
   }
 
