@@ -37,6 +37,7 @@ const checks = [
   ["inventário inicial limita a 50 itens", /listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\)/.test(src)],
   ["inventário mantém continuação paginada", /Carregar mais 50 itens/.test(src) && /pagina\.paginacao\.temMais/.test(src)],
   ["inventário inicial consulta Acervo sem catálogo completo", /listarAcervoItens\(campaignId\)/.test(src) && /listarCategoriasCatalogo\(campaignId\)/.test(src)],
+  ["categorias do catálogo excluem templates inativos no SQL", (() => { const rota = readFileSync("servidor/src/routes/catalogo.ts", "utf8"); const i = rota.indexOf('catalogoRouter.get("/categorias"'); const bloco = i >= 0 ? rota.slice(i, i + 700) : ""; return bloco.includes("eq(itemTemplates.isActive, true)") && bloco.includes("eq(itemTemplates.campaignId, req.params.campaignId)"); })()],
   ["catálogo completo só é carregado no fluxo de compra sob demanda", /const abrirCompra = useCallback\(async \(\) =>/.test(src) && /onClick=\{\(\) => void abrirCompra\(\)\}/.test(src)],
   ["transferência de item pesquisa personagens sob demanda em páginas de 50", /function TransferirButton\(\{ item, campaignId/.test(src) && /limite: 50/.test(src) && /Buscar personagem/.test(src)],
   ["PIX não busca personagens na carga inicial de Dinheiro", /const carregar = useCallback\(async \(\) => \{\s*try \{\s*setFin\(await api\.obterFinanceiro\(characterId\)\);/.test(src)],
