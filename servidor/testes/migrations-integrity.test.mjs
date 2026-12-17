@@ -42,22 +42,32 @@ test("lock recém-criado sem owner ainda disponível não sugere remoção manua
   try {
     // Simula a janela entre mkdir(lock) e a publicação síncrona de owner.json.
     fs.mkdirSync(lock);
-    const erroSemOwner = assert.throws(
-      () => adquirirBloqueioGeracao(lock),
-      /registro do proprietário ainda não foi publicado.*não remova enquanto houver geração ativa/s,
-    );
+    let erroSemOwner;
+    try {
+      adquirirBloqueioGeracao(lock);
+      assert.fail("adquirir bloqueio sem owner deveria falhar");
+    } catch (erro) {
+      erroSemOwner = erro;
+    }
     assert.match(erroSemOwner.message,
-      /se persistir.*confirme que não há processo db:generate ativo.*somente então remova manualmente o diretório de lock/s);
+      /registro do proprietário ainda não foi publicado.*não remova enquanto houver geração ativa/s);
+    assert.match(erroSemOwner.message,
+      /Se persistir.*confirme que não há processo db:generate ativo.*somente então remova manualmente o diretório de lock/s);
     assert.equal(fs.existsSync(lock), true,
       "a execução concorrente não pode limpar um lock que pode estar sendo inicializado");
 
     // Também cobre uma leitura concorrente durante a gravação do JSON do dono.
     const ownerPath = path.join(lock, "owner.json");
     fs.writeFileSync(ownerPath, '{"version":1,"pid":');
-    const erroOwnerParcial = assert.throws(
-      () => adquirirBloqueioGeracao(lock),
-      /proprietário.*incompleto ou inválido.*inicializando o lock/s,
-    );
+    let erroOwnerParcial;
+    try {
+      adquirirBloqueioGeracao(lock);
+      assert.fail("adquirir bloqueio com owner parcial deveria falhar");
+    } catch (erro) {
+      erroOwnerParcial = erro;
+    }
+    assert.match(erroOwnerParcial.message,
+      /proprietário.*incompleto ou inválido.*inicializando ou ter sido interrompida/s);
     assert.match(erroOwnerParcial.message,
       /não remova o lock sem confirmar que não há processo db:generate ativo.*remova manualmente o diretório de lock/s);
     assert.equal(fs.readFileSync(ownerPath, "utf8"), '{"version":1,"pid":',
@@ -491,6 +501,30 @@ test("falha fechado diante de manifesto pendente com tag inválida", () => {
     assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true);
   } finally {
     f.close();
+  }
+});
+
+test("scripts de migrations mantêm temporários em diretório privado, sem nome previsível por PID", () => {
+  const casos = [
+    { arquivo: "db-generate.mjs", caminhos: ["configPath"] },
+    { arquivo: "db-check.mjs", caminhos: ["configPath"] },
+    { arquivo: "validar-geracao-migrations.mjs", caminhos: ["configSemDrift", "configComDelta", "schemaTemporario"] },
+  ];
+  for (const { arquivo, caminhos } of casos) {
+    const fonte = fs.readFileSync(new URL(`../scripts/${arquivo}`, import.meta.url), "utf8");
+    assert.match(fonte, /fs\.mkdtempSync\(path\.join\(serverDir, "\.drizzle-/, `${arquivo} deve usar mkdtemp`);
+    assert.doesNotMatch(
+      fonte,
+      /`[^`]*\.drizzle-[^`]*\$\{process\.pid\}/,
+      `${arquivo} não pode derivar nome de temporário do PID`,
+    );
+    for (const caminho of caminhos) {
+      assert.match(
+        fonte,
+        new RegExp(`const ${caminho} = path\\.join\\(temporario, `),
+        `${caminho} deve ficar dentro do diretório privado da execução`,
+      );
+    }
   }
 });
 

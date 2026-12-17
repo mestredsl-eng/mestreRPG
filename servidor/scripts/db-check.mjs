@@ -62,7 +62,9 @@ function validarOriginal() {
 const inicial = validarOriginal();
 const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-check-"));
 const outDir = path.join(temporario, "migrations");
-const configPath = path.join(serverDir, `.drizzle-check-${process.pid}.config.ts`);
+// Config dentro do diretório privado criado por mkdtemp: nome e posse
+// pertencem exclusivamente a esta execução, sem colisão por PID.
+const configPath = path.join(temporario, "drizzle.config.ts");
 const outRelativo = `./${path.relative(serverDir, outDir).split(path.sep).join("/")}`;
 
 try {
@@ -84,6 +86,5 @@ try {
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
-  fs.rmSync(configPath, { force: true });
   fs.rmSync(temporario, { recursive: true, force: true });
 }

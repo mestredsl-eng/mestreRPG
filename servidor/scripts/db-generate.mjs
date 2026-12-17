@@ -87,13 +87,14 @@ if (!antesResultado.ok) throw new Error(`Cadeia original inválida: ${antesResul
 
 const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-generate-"));
 const stageDir = path.join(temporario, "migrations");
-const configPath = path.join(serverDir, `.drizzle-generate-${process.pid}.config.ts`);
+// Config dentro do diretório privado criado por mkdtemp: nome e posse
+// pertencem exclusivamente a esta execução, sem colisão por PID.
+const configPath = path.join(temporario, "drizzle.config.ts");
 const outRelativo = `./${path.relative(serverDir, stageDir).split(path.sep).join("/")}`;
 const antesBytes = manifestarArquivos(migrationsDir);
 const criadosNaOrigem = [];
 
 function limparStage() {
-  fs.rmSync(configPath, { force: true });
   fs.rmSync(temporario, { recursive: true, force: true });
 }
 

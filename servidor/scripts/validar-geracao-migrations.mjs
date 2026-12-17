@@ -111,9 +111,11 @@ function gerarNaCopia({ bin, stageDir, configPath, schemaRelativo }) {
 
 const inicial = validarGenuino(migrationsDir);
 const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-verify-"));
-const configSemDrift = path.join(serverDir, `.drizzle-verify-clean-${process.pid}.config.ts`);
-const configComDelta = path.join(serverDir, `.drizzle-verify-delta-${process.pid}.config.ts`);
-const schemaTemporario = path.join(serverDir, "src", "db", `.drizzle-verify-schema-${process.pid}.ts`);
+// Configs e schema sentinela vivem no diretório privado criado por mkdtemp:
+// nome e posse pertencem exclusivamente a esta execução, sem colisão por PID.
+const configSemDrift = path.join(temporario, "config-clean.ts");
+const configComDelta = path.join(temporario, "config-delta.ts");
+const schemaTemporario = path.join(temporario, "schema-sentinel.ts");
 
 try {
   const bin = localizarDrizzleBin();
@@ -148,7 +150,7 @@ try {
     bin,
     stageDir: comDeltaDir,
     configPath: configComDelta,
-    schemaRelativo: `./src/db/${path.basename(schemaTemporario)}`,
+    schemaRelativo: `./${path.relative(serverDir, schemaTemporario).split(path.sep).join("/")}`,
   });
   const depoisComDelta = manifestarArquivos(comDeltaDir);
   const novos = [...depoisComDelta.keys()].filter((nome) => !antesComDelta.has(nome));
@@ -179,8 +181,5 @@ try {
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
-  fs.rmSync(configSemDrift, { force: true });
-  fs.rmSync(configComDelta, { force: true });
-  fs.rmSync(schemaTemporario, { force: true });
   fs.rmSync(temporario, { recursive: true, force: true });
 }
