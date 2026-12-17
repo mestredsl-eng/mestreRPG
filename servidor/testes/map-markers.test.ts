@@ -24,6 +24,7 @@ test("marcador importado continua válido após excluir personagem descobridor",
   assert.equal(
     validarMarcadoresPacote([marcador], "campanha-1", {
       lugarIds: new Set(),
+      deathOccurrenceIds: new Set(),
       personagemIds: personagens,
     }),
     true,
@@ -33,6 +34,37 @@ test("marcador importado continua válido após excluir personagem descobridor",
     reconciliarDescobridoresAusentes([marcador], personagens)[0].descobertoPor,
     ["personagem-presente"],
   );
+});
+
+test("pacote rejeita marcador ligado a ocorrência de morte ausente ou de outra campanha", () => {
+  const marcador = {
+    id: "marcador-cadaver",
+    campaignId: "campanha-1",
+    tipo: "cadaver" as const,
+    titulo: "Cadáver registrado",
+    descricao: "",
+    placeId: null,
+    deathOccurrenceId: "morte-campanha-2",
+    posX: null,
+    posY: null,
+    visibilidade: "mestre" as const,
+    descobertoPor: [],
+    arquivado: false,
+    createdAt: "2026-12-11T12:00:00.000Z",
+    updatedAt: "2026-12-11T12:00:00.000Z",
+  };
+
+  assert.equal(validarMarcadoresPacote([marcador], "campanha-1", {
+    lugarIds: new Set(),
+    deathOccurrenceIds: new Set(["morte-campanha-1"]),
+    personagemIds: new Set(),
+  }), false, "uma ocorrência ausente do pacote não pode criar vínculo órfão ou cruzado");
+
+  assert.equal(validarMarcadoresPacote([marcador], "campanha-1", {
+    lugarIds: new Set(),
+    deathOccurrenceIds: new Set(["morte-campanha-2"]),
+    personagemIds: new Set(),
+  }), true, "o marcador é válido quando a ocorrência acompanha o pacote da mesma campanha");
 });
 
 test("restauração remapeia IDs de marcador já ocupados em outra campanha", async () => {
