@@ -117,6 +117,19 @@ try {
   assert.equal(linkRaiz.json.geracao, 1);
   assert.equal(lerEstadoDb(raizHpPrimeiro).geracao, 1);
 
+  // DELETE da ficha apagaria inventory_entries por FK CASCADE. Isso não é
+  // uma destruição válida do caixão nem pode apagar o elo da genealogia.
+  const excluirVampiroComCaixao = await req(BASE, "DELETE",
+    `/characters/${raizHpPrimeiro}`, { cookie: c.cookieMestre });
+  assert.equal(excluirVampiroComCaixao.status, 409,
+    `exclusão física de vampiro vinculado: ${JSON.stringify(excluirVampiroComCaixao.json)}`);
+  assert.equal(excluirVampiroComCaixao.json?.codigo, "linhagem_vampirica");
+  assert.ok(dbGet("select id from characters where id=?", raizHpPrimeiro),
+    "ficha vampírica deve permanecer para preservar a genealogia");
+  assert.ok(dbGet("select id from inventory_entries where id=? and character_id=?",
+    caixaoRaiz, raizHpPrimeiro),
+    "a exclusão da ficha não pode apagar o caixão por cascata");
+
   // Um descendente real fica na geração 2. Item do progenitor não serve.
   const descendente = await criarVampiro(c, "Descendente geração dois");
   const terceiroItem = await vincular(c, descendente, caixaoRaiz, raizHpPrimeiro);
