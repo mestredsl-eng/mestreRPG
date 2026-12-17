@@ -57,8 +57,10 @@ export interface EstadoCampanha {
   // carregam o campo; restore trata ausência como lista vazia.
   combatEncounters?: (typeof combatEncounters.$inferSelect)[];
   // v1.1.4 contadores de mortes: ocorrências canônicas + atribuições.
-  // Opcional — pacotes/snapshots anteriores à feature não carregam o
-  // campo; restore trata ausência como lista vazia.
+  // Opcional para pacotes antigos. Quando mapMarkers também está ausente,
+  // restore preserva o domínio atual de marcadores + ocorrências como unidade
+  // referencial; quando mapMarkers vem declarado, ambos são substituídos
+  // atomicamente e ausência de deathOccurrences equivale a lista vazia.
   deathOccurrences?: (typeof deathOccurrences.$inferSelect)[];
   // Cartografia #546: lugares do mundo com posição no mapa.
   worldPlaces?: (typeof worldPlaces.$inferSelect)[];
