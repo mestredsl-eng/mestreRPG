@@ -17,6 +17,7 @@
 // o próprio morto nunca se atribui (2.1.2). Vítima com categoria
 // desconhecida não alimenta contador até a espécie ser confirmada.
 
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { getDb } from "../db/index.js";
 import { auditLogs, deathOccurrences, sheetVersions } from "../db/schema.js";
@@ -24,6 +25,39 @@ import type { Tx } from "./folha.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { resolverNaturezaSangue, type ConfigSangue } from "./sangue.js";
 import { carregarRegrasSincrono, type RegrasCampanha } from "./regras.js";
+
+/**
+ * IDs de death_occurrences são PK globais. Ao importar um pacote de outra
+ * campanha, uma ocorrência com o mesmo ID já pode existir fora do destino.
+ * Remapeia somente a PK em conflito e devolve a correspondência para atualizar
+ * marcadores que apontam para a ocorrência. IDs duplicados no pacote falham
+ * fechado: não há como decidir qual ocorrência uma referência pretendia usar.
+ */
+export function reconciliarIdsOcorrenciasMorteEmConflito<T extends { id: string }>(
+  rows: readonly T[],
+  idsOcupados: ReadonlySet<string>,
+): { rows: T[]; idPorOriginal: Map<string, string> } {
+  const originais = new Set<string>();
+  for (const row of rows) {
+    if (originais.has(row.id)) {
+      throw new Error(`Pacote contém ID de ocorrência de morte duplicado: ${row.id}`);
+    }
+    originais.add(row.id);
+  }
+
+  const usados = new Set(idsOcupados);
+  const idPorOriginal = new Map<string, string>();
+  const reconciliadas = rows.map((row) => {
+    let id = row.id;
+    if (usados.has(id)) {
+      do { id = randomUUID(); } while (usados.has(id));
+    }
+    usados.add(id);
+    idPorOriginal.set(row.id, id);
+    return id === row.id ? row : { ...row, id };
+  });
+  return { rows: reconciliadas, idPorOriginal };
+}
 
 export type CategoriaMorte = "H" | "MH" | "V" | "L";
 export const CATEGORIAS_MORTE: readonly CategoriaMorte[] = ["H", "MH", "V", "L"];
