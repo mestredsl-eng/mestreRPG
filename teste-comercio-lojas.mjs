@@ -14,6 +14,19 @@ let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
 
+sec("integridade da compra empresarial");
+const comercioRouteSrc = readFileSync(new URL("./servidor/src/routes/comercio.ts", import.meta.url), "utf8");
+const blocoCompraEmpresa = (() => {
+  const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
+  const f = comercioRouteSrc.indexOf('const venderSchema', i);
+  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f) : "";
+})();
+t("compra empresarial rejeita a mesma loja como origem e destino antes da transação",
+  blocoCompraEmpresa.includes('if (destino.id === loja.id)')
+    && blocoCompraEmpresa.includes('erro: "destino_igual_origem"')
+    && blocoCompraEmpresa.indexOf('if (destino.id === loja.id)') < blocoCompraEmpresa.indexOf('db.transaction'),
+  blocoCompraEmpresa.slice(0, 1800));
+
 sec("concorrência das buscas sob demanda");
 const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
 const blocoBuscaCatalogo = (() => {
