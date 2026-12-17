@@ -3,7 +3,7 @@ import { getDb } from "../db/index.js";
 import { campaigns, snapshots } from "../db/schema.js";
 import { exportarCampanha } from "./estado.js";
 import { lerGeracaoRestauracao } from "./io.js";
-import { criarExecutorAutosaveComFila } from "./autosave-fila.js";
+import { criarExecutorAutosaveComFila, exportarEGravarSeGeracaoAtual } from "./autosave-fila.js";
 
 /**
  * Lê a variável de ambiente MESTRE_AUTOSAVE_DEBOUNCE_MS com as regras:
@@ -77,17 +77,23 @@ async function persistirAutosave(campaignId: string, geracaoEsperada: number) {
   const db = getDb();
   const [campanha] = await db.select({ ownerId: campaigns.ownerId }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
   if (!campanha) return;
-  const dados = await exportarCampanha(campaignId);
-  // 2. Verificação DEPOIS de exportar e ANTES de gravar o snapshot:
-  //    se uma restauração avançou a geração durante a exportação, descarta.
-  if (lerGeracaoRestauracao(campaignId) !== geracaoEsperada) return;
-  const id = crypto.randomUUID();
-  await db.insert(snapshots).values({
-    id, campaignId, kind: "automatico",
-    description: `Automático — ${new Date().toLocaleString("pt-BR")}`,
-    data: dados as never, createdBy: campanha.ownerId,
-    createdAt: new Date(),
-  });
+  // A barreira compartilhada confirma a geração depois da exportação
+  // e imediatamente antes do INSERT. Se o restore avançou, nada é gravado.
+  const gravou = await exportarEGravarSeGeracaoAtual(
+    geracaoEsperada,
+    () => lerGeracaoRestauracao(campaignId),
+    () => exportarCampanha(campaignId),
+    async (dados) => {
+      const id = crypto.randomUUID();
+      await db.insert(snapshots).values({
+        id, campaignId, kind: "automatico",
+        description: `Automático — ${new Date().toLocaleString("pt-BR")}`,
+        data: dados as never, createdBy: campanha.ownerId,
+        createdAt: new Date(),
+      });
+    },
+  );
+  if (!gravou) return;
   // retenção: mantém apenas os MAX_AUTOMATICOS mais recentes
   const antigos = await db.select({ id: snapshots.id }).from(snapshots)
     .where(and(eq(snapshots.campaignId, campaignId), eq(snapshots.kind, "automatico")))
