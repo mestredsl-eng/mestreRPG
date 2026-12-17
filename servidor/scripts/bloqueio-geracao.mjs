@@ -24,8 +24,9 @@ function lerProprietario(arquivo) {
     if (erro?.code === "ENOENT") {
       throw new Error(
         "Bloqueio de db:generate já existe, mas o registro do proprietário ainda não foi publicado. "
-        + "Outra execução pode estar inicializando o lock; não remova o diretório. "
-        + "Aguarde e tente novamente.",
+        + "Outra execução pode estar inicializando o lock; não remova enquanto houver geração ativa. "
+        + "Aguarde e tente novamente. Se persistir, confirme que não há processo db:generate ativo; "
+        + "somente então remova manualmente o diretório de lock e tente novamente.",
       );
     }
     throw new Error(
@@ -40,8 +41,10 @@ function lerProprietario(arquivo) {
   } catch (erro) {
     throw new Error(
       "Registro do proprietário do bloqueio de db:generate incompleto ou inválido. "
-      + "Outra execução pode estar inicializando o lock; não o remova sem verificar "
-      + "que não há geração ativa. Detalhe: " + (erro?.message ?? erro),
+      + "Outra execução pode estar inicializando ou ter sido interrompida durante a gravação; "
+      + "não remova o lock sem confirmar que não há processo db:generate ativo. "
+      + "Se persistir após essa verificação, remova manualmente o diretório de lock. "
+      + "Detalhe: " + (erro?.message ?? erro),
     );
   }
   if (dono?.version !== VERSAO_BLOQUEIO
