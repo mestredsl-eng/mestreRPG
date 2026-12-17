@@ -33,6 +33,7 @@ const checks = [
   ["seletor do Diário não usa mais GET legado de todos os participantes", !src.includes("api.listarMembros(campaignId)") && src.includes("api.buscarMembros(campaignId")],
   ["seletor consulta somente membros ativos em páginas de 50", /limite: 50, offset, somenteAtivos: true/.test(src)],
   ["IDs de destinatários previamente escolhidos são resolvidos sem baixar a campanha", /usuarios: usuariosFaltantes, somenteAtivos: true/.test(src)],
+  ["resultados combinados de página e IDs são deduplicados dentro do lote", /const novos = recebidos\.filter\(\(m\) => \{[\s\S]*ids\.add\(m\.userId\)/.test(src)],
   ["seletor oferece carregar destinatários seguintes", /membrosTemMais &&[\s\S]*Carregar mais destinatários/.test(src)],
   ["regra de compartilhamento do jogador é consultada só ao abrir formulário", /if \(papel === "jogador"\) await carregarRegrasNotas\(\)/.test(src)],
   ["Diário usa a projeção de configuração em vez do catálogo completo", src.includes("api.obterConfigRegras(campaignId)") && !src.includes("api.obterRegras(campaignId)")],
