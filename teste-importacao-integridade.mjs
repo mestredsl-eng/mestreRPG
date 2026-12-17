@@ -920,22 +920,26 @@ try {
   // apagar a ocorrência enquanto mantém o marcador criaria referência órfã.
   const morteLegadaId = randomUUID();
   const marcadorLegadoId = randomUUID();
-  comDb(banco, (db) => {
-    db.prepare(`insert into death_occurrences
+  // Fixture exige escrita: comDb() abre readonly para asserções.
+  const dbFixtureLegado = abrirDb(banco);
+  try {
+    dbFixtureLegado.prepare(`insert into death_occurrences
       (id,campaign_id,victim_character_id,morte_em,especie_rotulo,categoria,causa,estado,atribuicoes_json,request_id,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         morteLegadaId, campId, idSnap, AGORA, "Humano", "H", "teste de compatibilidade",
         "ativa", "[]", null, Date.now(), Date.now(),
       );
-    db.prepare(`insert into map_markers
+    dbFixtureLegado.prepare(`insert into map_markers
       (id,campaign_id,tipo,titulo,descricao,place_id,death_occurrence_id,pos_x,pos_y,visibilidade,descoberto_por,arquivado,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         marcadorLegadoId, campId, "cadaver", "Marcador legado", "", null, morteLegadaId,
         null, null, "mestre", "[]", 0, Date.now(), Date.now(),
       );
-  });
+  } finally {
+    dbFixtureLegado.close();
+  }
   const pacoteLegadoExportado = await req(base, "GET", `/campaigns/${campId}/exportar`, { cookie: cookieMestre });
   check(pacoteLegadoExportado.status === 200, "exportar pacote-base para regressão de compatibilidade");
   const pacoteSemMapa = JSON.parse(JSON.stringify(pacoteLegadoExportado.json));
