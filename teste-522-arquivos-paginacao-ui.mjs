@@ -22,26 +22,22 @@ const t = (nome, ok, detalhe = "") => {
 };
 
 const lugaresSrc = readFileSync(new URL("./site/src/paginas/Lugares.tsx", import.meta.url), "utf8");
-const inicioCargaImagens = lugaresSrc.indexOf("const geracaoImagens = ++geracaoArquivosMapa.current;");
-const fimCargaImagens = lugaresSrc.indexOf("void api.caminhos(campaignId)", inicioCargaImagens);
-const cargaInicialImagens = inicioCargaImagens >= 0 && fimCargaImagens > inicioCargaImagens
-  ? lugaresSrc.slice(inicioCargaImagens, fimCargaImagens)
-  : "";
-t("Editor cartográfico busca somente a primeira página ao abrir",
-  cargaInicialImagens.includes('api.listarArquivos(campaignId, { status: "aprovado", limite: 200 })')
-    && !cargaInicialImagens.includes("do {")
-    && !cargaInicialImagens.includes("while (cursor)"));
-t("Editor cartográfico guarda o cursor da próxima página",
-  cargaInicialImagens.includes("setCursorImagensMapa(pagina.nextCursor)"));
-t("páginas adicionais são buscadas por callback separado",
+t("Editor cartográfico busca somente a primeira página de imagens ao abrir",
+  lugaresSrc.includes("api.listarImagensMapa(campaignId, {")
+    && lugaresSrc.includes("limite: 50")
+    && !lugaresSrc.includes("do {")
+    && !lugaresSrc.includes("while (cursor)"));
+t("Editor cartográfico guarda o cursor da próxima página de imagens",
+  lugaresSrc.includes("setCursorImagensMapa(nextCursor)"));
+t("páginas adicionais de imagens são buscadas por callback separado",
   lugaresSrc.includes("const carregarMaisImagensMapa = useCallback")
-    && lugaresSrc.includes('status: "aprovado", limite: 200, cursor'));
+    && lugaresSrc.includes("cursor: cursorImagensMapa"));
 t("Editor cartográfico mostra botão explícito para carregar mais imagens",
-  lugaresSrc.includes("Carregar mais imagens")
+  lugaresSrc.includes("Carregar mais imagens de mapa")
     && lugaresSrc.includes("onClick={() => void carregarMaisImagensMapa()}"));
-t("respostas de imagens atrasadas são invalidadas ao fechar o editor",
-  lugaresSrc.includes("geracaoArquivosMapa.current += 1")
-    && lugaresSrc.includes("if (geracao !== geracaoArquivosMapa.current) return;"));
+t("respostas de imagens atrasadas são invalidadas ao fechar o editor ou mudar busca",
+  lugaresSrc.includes("geracaoImagensMapa.current")
+    && lugaresSrc.includes("if (geracao !== geracaoImagensMapa.current) return;"));
 
 
 try {

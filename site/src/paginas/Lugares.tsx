@@ -528,10 +528,29 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const mapaEscolhidoAtual = useRef<string | null | undefined>(undefined);
   useEffect(() => { mapaEscolhidoAtual.current = mapaEscolhido; }, [mapaEscolhido]);
 
+  const idsImagensMapaVinculadas = useMemo(() => new Set([
+    ...(lugares ?? []).map((lugar) => lugar.mapaFileId),
+    ...lugaresMapa.map((lugar) => lugar.mapaFileId),
+    ...caminhos.map((caminho) => caminho.mapaFileId),
+  ].filter((id): id is string => !!id)), [lugares, lugaresMapa, caminhos]);
+
+  const atualizarBuscaImagensMapa = useCallback((valor: string) => {
+    geracaoImagensMapa.current += 1;
+    setBuscaImagensMapa(valor);
+    setCursorImagensMapa(null);
+    setCarregandoMaisImagensMapa(false);
+    setMapaEscolhido(undefined);
+    setArquivosMapa((anteriores) => anteriores.filter((arquivo) => idsImagensMapaVinculadas.has(arquivo.id)));
+  }, [idsImagensMapaVinculadas]);
+
   useEffect(() => {
+    const geracao = ++geracaoImagensMapa.current;
+    if (!editorAberto || !souMestre) {
+      setCarregandoMaisImagensMapa(false);
+      return;
+    }
     const temporizador = window.setTimeout(() => {
-      if (!editorAberto || !souMestre) return;
-      const geracao = ++geracaoImagensMapa.current;
+      if (geracao !== geracaoImagensMapa.current) return;
       setCarregandoMaisImagensMapa(true);
       void api.listarImagensMapa(campaignId, {
         limite: 50,
@@ -539,8 +558,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       }).then(({ arquivos, nextCursor }) => {
         if (geracao !== geracaoImagensMapa.current) return;
         setArquivosMapa((anteriores) => {
-          const selecionado = anteriores.filter((arquivo) => arquivo.id === mapaEscolhidoAtual.current);
-          const porId = new Map(selecionado.map((arquivo) => [arquivo.id, arquivo]));
+          const preservadas = anteriores.filter((arquivo) =>
+            idsImagensMapaVinculadas.has(arquivo.id) || arquivo.id === mapaEscolhidoAtual.current);
+          const porId = new Map(preservadas.map((arquivo) => [arquivo.id, arquivo]));
           for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
           return [...porId.values()];
         });
@@ -552,8 +572,12 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
       });
     }, 250);
-    return () => window.clearTimeout(temporizador);
-  }, [campaignId, editorAberto, souMestre, buscaImagensMapa]);
+    return () => {
+      geracaoImagensMapa.current += 1;
+      window.clearTimeout(temporizador);
+      setCarregandoMaisImagensMapa(false);
+    };
+  }, [campaignId, editorAberto, souMestre, buscaImagensMapa, idsImagensMapaVinculadas]);
 
   const carregarMaisImagensMapa = useCallback(async () => {
     if (!cursorImagensMapa || carregandoMaisImagensMapa) return;
@@ -573,7 +597,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       });
       setCursorImagensMapa(nextCursor);
     } catch (e) {
-      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais imagens." });
+      if (geracao === geracaoImagensMapa.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais imagens." });
+      }
     } finally {
       if (geracao === geracaoImagensMapa.current) setCarregandoMaisImagensMapa(false);
     }
@@ -581,6 +607,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
+    let ativo = true;
     const ids = [...new Set([
       ...(lugares ?? []).map((lugar) => lugar.mapaFileId),
       ...caminhos.map((caminho) => caminho.mapaFileId),
@@ -590,6 +617,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       const lote = ids.slice(inicio, inicio + 100);
       lote.forEach((id) => imagensMapaConsultadas.current.add(id));
       void api.listarImagensMapa(campaignId, { ids: lote }).then(({ arquivos }) => {
+        if (!ativo) return;
         setArquivosMapa((anteriores) => {
           const porId = new Map(anteriores.map((arquivo) => [arquivo.id, arquivo]));
           for (const arquivo of arquivos) porId.set(arquivo.id, arquivo);
@@ -597,6 +625,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         });
       }).catch(() => { /* O arquivo removido/privado não vira opção inválida. */ });
     }
+    return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre, lugares, caminhos, arquivosMapa]);
 
   // Jogador: descobre o personagem do usuário logado nesta campanha (ehEu) para
@@ -1126,7 +1155,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     return () => { ativo = false; };
   }, [campaignId, editorAberto, souMestre]);
 
-  const fecharEditor = () => { setEditorAberto(false); arrasto.current = null; setPrevia(null); setPosicaoTeclado(null); setMovendoTeclado(null); cancelarCaminho(); };
+  const fecharEditor = () => {
+    geracaoImagensMapa.current += 1;
+    setCarregandoMaisImagensMapa(false);
+    setEditorAberto(false);
+    arrasto.current = null;
+    setPrevia(null);
+    setPosicaoTeclado(null);
+    setMovendoTeclado(null);
+    cancelarCaminho();
+  };
 
 
   const abrirNovoMarcadorNarrativo = () => {
@@ -1365,7 +1403,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       {estadoArquivosMapa === "pronto" && <>
       <label>Buscar imagem de mapa
         <input aria-label="Buscar imagem de mapa" value={buscaImagensMapa}
-          onChange={(e) => setBuscaImagensMapa(e.target.value)} maxLength={120}
+          onChange={(e) => atualizarBuscaImagensMapa(e.target.value)} maxLength={120}
           placeholder="Nome do arquivo" />
       </label>
       {mapas.size > 0 && (
