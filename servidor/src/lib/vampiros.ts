@@ -149,6 +149,21 @@ export function lerMarcadorCaixaoVampirico(data: unknown): MarcadorCaixaoVampiri
 }
 
 /**
+ * Guarda pura para movimentações de inventário. Considera protegido tanto
+ * o marcador do item quanto o vínculo canônico da ficha; assim, metadata
+ * parcialmente corrompida não transforma o caixão em item comum.
+ */
+export function ehItemCaixaoPessoal(
+  characterData: unknown,
+  item: { id: string; data: unknown },
+): boolean {
+  const dadosItem = objeto(item.data) ?? {};
+  if (Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)) return true;
+  const dadosPersonagem = objeto(characterData) ?? {};
+  return lerEstadoVampiro(dadosPersonagem)?.caixaoInventoryEntryId === item.id;
+}
+
+/**
  * Marca destruição do caixão no mesmo TX da exclusão de inventory_entries.
  * Não infere destruição de um registro ausente. O chamador deve excluir
  * a linha do inventário somente depois desta função retornar ok.
