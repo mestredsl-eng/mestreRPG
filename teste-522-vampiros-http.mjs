@@ -226,6 +226,50 @@ try {
     `${compraId}:estorno`), undefined,
     "estorno recusado não movimenta saldo nem registra estorno");
 
+  // Defesa em profundidade: mesmo se um pacote/estado inconsistente
+  // classificar o dono como humano, o vínculo do item continua impedindo
+  // que o motor de necessidades consuma o caixão como alimento.
+  const vampiroNecessidade = await criarVampiro(c, "Vampiro proteção de necessidade");
+  const caixaoNecessidade = await criarCaixao(c, vampiroNecessidade, "Caixão comida bloqueada");
+  const linkNecessidade = await vincular(c, vampiroNecessidade, caixaoNecessidade);
+  assert.equal(linkNecessidade.status, 201,
+    `vincular caixão para teste de necessidade: ${JSON.stringify(linkNecessidade.json)}`);
+  const estadoNecessidade = dados(vampiroNecessidade);
+  estadoNecessidade.nat = "Humano";
+  dbRun("update characters set data=? where id=?",
+    JSON.stringify(estadoNecessidade), vampiroNecessidade);
+  dbRun("update inventory_entries set category='comida' where id=?", caixaoNecessidade);
+  const regraAtivaNecessidade = dbGet(
+    "select id,config from rule_sets where campaign_id=? and is_active=1 limit 1",
+    c.campId,
+  );
+  assert.ok(regraAtivaNecessidade?.id, "ruleset ativo necessário para a regressão de consumo");
+  const configNecessidade = typeof regraAtivaNecessidade.config === "string"
+    ? JSON.parse(regraAtivaNecessidade.config) : regraAtivaNecessidade.config;
+  configNecessidade.necessidades = {
+    habilitado: true,
+    taxaPorHoraMundo: { fome: 0, hidratacao: 0, sanitario: 0 },
+    pontosPorUnidade: { comer: 30, beber: 30 },
+  };
+  dbRun("update rule_sets set config=?,updated_at=? where id=?",
+    JSON.stringify(configNecessidade), Date.now(), regraAtivaNecessidade.id);
+  const consumoCaixaoComoComida = await req(BASE, "POST",
+    `/characters/${vampiroNecessidade}/necessidades/satisfazer`, {
+      cookie: c.cookieMestre,
+      body: {
+        tipo: "comer",
+        itemId: caixaoNecessidade,
+        requestId: "caixao-nao-consumivel-como-alimento-001",
+      },
+    });
+  assert.equal(consumoCaixaoComoComida.status, 409,
+    `consumo de caixão recusado: ${JSON.stringify(consumoCaixaoComoComida.json)}`);
+  assert.ok(dbGet("select id from inventory_entries where id=? and character_id=?",
+    caixaoNecessidade, vampiroNecessidade),
+    "motor de necessidades não pode apagar o caixão pessoal");
+  assert.equal(dbGet("select quantity from inventory_entries where id=?", caixaoNecessidade)?.quantity, 1,
+    "tentativa de consumo não pode baixar a quantidade do caixão");
+
   const danoAntes = await danoLetal(c, raizHpPrimeiro);
   assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
   assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
