@@ -29,6 +29,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const [anotacoes, setAnotacoes] = useState<Anotacao[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [membros, setMembros] = useState<Membro[]>([]);
+  const [membrosOffset, setMembrosOffset] = useState(0);
+  const [membrosTemMais, setMembrosTemMais] = useState(false);
   const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
   const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
@@ -166,15 +168,42 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     }
   }, [campaignId, cursorPersonagens, carregandoMaisPersonagens, papel, souMestre]);
 
-  const carregarMembros = useCallback(async () => {
-    if (membrosCarregadosRef.current || membrosCarregandoRef.current) return;
-    membrosCarregandoRef.current = true;
+  const carregarMembros = useCallback(async (anexar = false, usuariosSelecionados: string[] = []) => {
+    if (membrosCarregandoRef.current) return;
     const g = recursosGeracaoRef.current;
+    const offset = anexar ? membrosOffset : 0;
+    const precisaPagina = anexar || !membrosCarregadosRef.current;
+    const jaCarregados = new Set(membros.map((m) => m.userId));
+    const usuariosFaltantes = anexar ? [] : [...new Set(usuariosSelecionados)]
+      .filter((id) => id && !jaCarregados.has(id));
+    if (!precisaPagina && usuariosFaltantes.length === 0) return;
+
+    membrosCarregandoRef.current = true;
     setCarregandoMembros(true);
     try {
-      const r = await api.listarMembros(campaignId);
+      const [pagina, selecionados] = await Promise.all([
+        precisaPagina
+          ? api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true })
+          : Promise.resolve(null),
+        usuariosFaltantes.length
+          ? api.buscarMembros(campaignId, { usuarios: usuariosFaltantes, somenteAtivos: true })
+          : Promise.resolve({ membros: [] as Membro[] }),
+      ]);
       if (g !== recursosGeracaoRef.current) return;
-      setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined));
+
+      const recebidos = [
+        ...(pagina?.membros ?? []),
+        ...selecionados.membros,
+      ].filter((m) => m.status === "ativo" && m.userId !== undefined);
+      setMembros((atuais) => {
+        const base = anexar || membrosCarregadosRef.current ? atuais : [];
+        const ids = new Set(base.map((m) => m.userId));
+        return [...base, ...recebidos.filter((m) => !ids.has(m.userId))];
+      });
+      if (pagina) {
+        setMembrosOffset(offset + pagina.membros.length);
+        setMembrosTemMais(pagina.paginacao?.temMais === true);
+      }
       membrosCarregadosRef.current = true;
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
@@ -184,7 +213,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         setCarregandoMembros(false);
       }
     }
-  }, [campaignId]);
+  }, [campaignId, membros, membrosOffset]);
 
   const carregarArquivos = useCallback(async () => {
     if (arquivosCarregadosRef.current || arquivosCarregandoRef.current) return;
@@ -239,6 +268,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     personagensCarregadosRef.current = papel === "espectador";
     membrosCarregadosRef.current = false;
     arquivosCarregadosRef.current = false;
+    setMembrosOffset(0);
+    setMembrosTemMais(false);
     personagensCarregandoRef.current = false;
     membrosCarregandoRef.current = false;
     arquivosCarregandoRef.current = false;
@@ -273,7 +304,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       setForm(n
         ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: visibilidade, recipients: (n.recipients ?? []) as string[] }
         : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
-      if (visibilidade === "selecionada") void carregarMembros();
+      if (visibilidade === "selecionada") void carregarMembros(false, n?.recipients ?? []);
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível preparar o formulário.");
     } finally {
@@ -390,7 +421,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
             <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => {
               const visibility = e.target.value as Anotacao["visibility"];
               setForm({ ...form, visibility });
-              if (visibility === "selecionada") void carregarMembros();
+              if (visibility === "selecionada") void carregarMembros(false, form.recipients);
             }}>
               {(compartilhamentoBloqueado ? VISIBILIDADES.filter((v) => v.v === "privada") : VISIBILIDADES).map((v) => <option key={v.v} value={v.v}>{v.l}</option>)}
             </select>
@@ -410,6 +441,12 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   {" "}{m.displayName ?? m.username}
                 </label>
               ))}
+              {membrosTemMais && (
+                <button type="button" className="secundario" disabled={carregandoMembros}
+                  onClick={() => void carregarMembros(true)}>
+                  {carregandoMembros ? "Carregando…" : "Carregar mais destinatários"}
+                </button>
+              )}
             </div>
           )}
           <div className="linha">
