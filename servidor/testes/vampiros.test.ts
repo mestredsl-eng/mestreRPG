@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CHAVE_VAMPIRO,
+  ehItemCaixaoPessoal,
   avaliarMorteComRegraDoCaixaoNaTx,
   idsDescendentesLinhagemVampirica,
   lerEstadoVampiro,
@@ -61,6 +62,32 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     assert.equal(lerMarcadorCaixaoVampirico({}), null);
   });
 
+
+  it("mantém o item-caixão protegido mesmo com marcador parcial ou metadata de inventário consumível", () => {
+    const itemComMarker = {
+      id: "caixao-1",
+      data: {
+        __caixaoVampirico: { ownerCharacterId: "vampiro-1", inventoryEntryId: "caixao-1" },
+        combate: { municaoTipo: "9mm" },
+      },
+    };
+    assert.equal(ehItemCaixaoPessoal({}, itemComMarker), true,
+      "o marcador reservado basta para bloquear consumo, mesmo se o payload estiver incompleto");
+
+    const itemComVinculoNaFicha = {
+      id: "caixao-2",
+      data: { combate: { municaoTipo: "9mm" } },
+    };
+    assert.equal(ehItemCaixaoPessoal({
+      [CHAVE_VAMPIRO]: { ...raiz(), caixaoInventoryEntryId: "caixao-2" },
+    }, itemComVinculoNaFicha), true,
+    "o vínculo canônico da ficha protege o caixão mesmo sem marcador no item");
+
+    assert.equal(ehItemCaixaoPessoal({}, {
+      id: "municao-1",
+      data: { combate: { municaoTipo: "9mm" } },
+    }), false, "munição comum permanece elegível para consumo");
+  });
 
   it("cascata percorre somente descendentes persistidos e em ordem estável", () => {
     const estado = (progenitorCharacterId: string | null, geracao: number, caixaoInventoryEntryId: string) => ({
