@@ -179,6 +179,53 @@ try {
     "venda-nao-pode-remover-caixao-001"), undefined,
     "venda recusada não credita nem grava transação financeira");
 
+  // Também não se pode remover o caixão pelo estorno de uma compra anterior.
+  const vampiroCompraEstorno = await criarVampiro(c, "Vampiro compra estorno");
+  const contaCompra = await req(BASE, "POST",
+    `/characters/${vampiroCompraEstorno}/financeiro/contas`, {
+      cookie: c.cookieMestre,
+      body: { type: "especie", name: "Conta de compra", balanceReais: 1000 },
+    });
+  assert.equal(contaCompra.status, 201,
+    `criar conta de compra: ${JSON.stringify(contaCompra.json)}`);
+  const compraId = "compra-caixao-antes-do-vinculo-001";
+  const compraCaixao = await req(BASE, "POST",
+    `/characters/${vampiroCompraEstorno}/financeiro/operacao`, {
+      cookie: c.cookieMestre,
+      body: {
+        tipo: "compra",
+        accountId: contaCompra.json.id,
+        valor: 100,
+        item: { name: "Caixão comprado", quantity: 1, data: { material: "madeira" } },
+        requestId: compraId,
+      },
+    });
+  assert.equal(compraCaixao.status, 201,
+    `comprar item que será vinculado como caixão: ${JSON.stringify(compraCaixao.json)}`);
+  const caixaoComprado = dbGet(
+    "select id from inventory_entries where character_id=? and name=? order by created_at desc limit 1",
+    vampiroCompraEstorno, "Caixão comprado",
+  )?.id;
+  assert.ok(caixaoComprado, "item comprado precisa existir antes do vínculo");
+  const vinculoCompra = await vincular(c, vampiroCompraEstorno, caixaoComprado);
+  assert.equal(vinculoCompra.status, 201,
+    `vincular item comprado: ${JSON.stringify(vinculoCompra.json)}`);
+  const estornarCompraCaixao = await req(BASE, "POST",
+    `/characters/${vampiroCompraEstorno}/financeiro/operacoes/${compraId}/estornar`, {
+      cookie: c.cookieMestre,
+      body: {},
+    });
+  assert.equal(estornarCompraCaixao.status, 409,
+    `estornar compra do caixão vinculado: ${JSON.stringify(estornarCompraCaixao.json)}`);
+  assert.ok(dbGet("select id from inventory_entries where id=? and character_id=?",
+    caixaoComprado, vampiroCompraEstorno),
+    "estorno recusado preserva o item vinculado");
+  assert.equal(dados(vampiroCompraEstorno).__vampiro.caixaoDestruidoEm, null,
+    "estorno recusado não marca destruição");
+  assert.equal(dbGet("select id from money_transactions where request_id=?",
+    `${compraId}:estorno`), undefined,
+    "estorno recusado não movimenta saldo nem registra estorno");
+
   const danoAntes = await danoLetal(c, raizHpPrimeiro);
   assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
   assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
