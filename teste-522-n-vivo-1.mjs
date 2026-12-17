@@ -829,6 +829,47 @@ try {
       && lerDados(npcRotaBloqueada).necessidades?.sanitario > 0,
     JSON.stringify({ status: r.status, viagem: viagemDepoisBloqueio, local: q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p, necessidades: lerDados(npcRotaBloqueada).necessidades }));
 
+  sec("M — revalidar acesso ao serviço sanitário durante a viagem");
+  const destinoAcessoRestrito = crypto.randomUUID();
+  const rotaAcessoRestrito = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoAcessoRestrito, cid, "Sanitário que ficará restrito", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaAcessoRestrito, cid, placeA, destinoAcessoRestrito, "rua", "bidirecional", "livre", "publica", agora, agora);
+  const npcServicoRestrito = novoChar("NPC serviço sanitário que ficou restrito", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsAcessoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAcesso = typeof settingsAcessoRaw === "string" ? JSON.parse(settingsAcessoRaw) : (settingsAcessoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAcesso,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsAcesso.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-servico-acesso-inicio");
+  const viagemAcessoInicial = lerDados(npcServicoRestrito).__viagem;
+  t("M-1 NPC inicia viagem enquanto o serviço está livre",
+    r.status === 200 && viagemAcessoInicial?.status === "em_transito"
+      && viagemAcessoInicial?.finalidade === "sanitario"
+      && viagemAcessoInicial?.destinoPlaceId === destinoAcessoRestrito
+      && q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAcessoInicial }));
+
+  exec("update world_places set acesso='restrito' where id=?", destinoAcessoRestrito);
+  r = await avanca("nv5-servico-acesso-restrito");
+  const viagemAcessoFinal = lerDados(npcServicoRestrito).__viagem;
+  t("M-2 acesso restrito cancela a viagem antes da chegada e sem satisfazer a necessidade",
+    r.status === 200
+      && viagemAcessoFinal?.status === "cancelada"
+      && viagemAcessoFinal?.motivo === "servico_indisponivel"
+      && q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p === placeA
+      && lerDados(npcServicoRestrito).necessidades?.sanitario > 0,
+    JSON.stringify({ status: r.status, viagem: viagemAcessoFinal,
+      local: q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p,
+      necessidades: lerDados(npcServicoRestrito).necessidades }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
