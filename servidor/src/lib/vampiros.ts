@@ -15,9 +15,8 @@ import { avaliarMorte, morteVigente, noticiaMorteTexto, type ResultadoMorte } fr
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { lerHp } from "./vida.js";
-
-export const CHAVE_VAMPIRO = "__vampiro";
-export const CHAVE_CAIXAO_VAMPIRICO = "__caixaoVampirico";
+import { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
+export { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
 
 export interface EstadoVampiro {
   progenitorCharacterId: string | null;
@@ -146,21 +145,6 @@ export function lerMarcadorCaixaoVampirico(data: unknown): MarcadorCaixaoVampiri
   const inventoryEntryId = texto(bruto.inventoryEntryId);
   if (!ownerCharacterId || !inventoryEntryId) return null;
   return { ownerCharacterId, inventoryEntryId };
-}
-
-/**
- * Guarda pura para movimentações de inventário. Considera protegido tanto
- * o marcador do item quanto o vínculo canônico da ficha; assim, metadata
- * parcialmente corrompida não transforma o caixão em item comum.
- */
-export function ehItemCaixaoPessoal(
-  characterData: unknown,
-  item: { id: string; data: unknown },
-): boolean {
-  const dadosItem = objeto(item.data) ?? {};
-  if (Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)) return true;
-  const dadosPersonagem = objeto(characterData) ?? {};
-  return lerEstadoVampiro(dadosPersonagem)?.caixaoInventoryEntryId === item.id;
 }
 
 /**
