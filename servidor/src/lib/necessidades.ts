@@ -374,7 +374,9 @@ export function primeiroItemCompativelComNecessidadeNaTx(
     ? dadosPersonagem.__vampiro as Record<string, unknown> : {};
   const caixaoId = typeof estadoVampiro.caixaoInventoryEntryId === "string"
     ? estadoVampiro.caixaoInventoryEntryId : null;
-  const semMarcadorCaixao = sql`json_extract(${inventoryEntries.data}, '$.__caixaoVampirico') IS NULL`;
+  // json_type distingue chave ausente de chave presente com valor JSON null.
+  // A reserva é a própria presença da chave, não o formato/conteúdo do valor.
+  const semMarcadorCaixao = sql`json_type(${inventoryEntries.data}, '$.__caixaoVampirico') IS NULL`;
   const semVinculoCaixao = caixaoId
     ? sql`${inventoryEntries.id} <> ${caixaoId}`
     : sql`true`;
