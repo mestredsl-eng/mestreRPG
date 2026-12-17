@@ -240,13 +240,14 @@ catalogoRouter.delete("/:templateId", requirePapel("mestre"), async (req, res) =
 
 /** GET /api/campaigns/:campaignId/inventario/categorias — categorias em uso */
 catalogoRouter.get("/categorias", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const cats = new Set<string>();
-  const tpls = await db.select({ category: itemTemplates.category }).from(itemTemplates).where(and(
-    eq(itemTemplates.campaignId, req.params.campaignId),
-    eq(itemTemplates.isActive, true),
-  ));
-  for (const t of tpls) if (t.category) cats.add(t.category);
-  res.json({ categorias: [...cats].sort() });
+  const linhas = await db.selectDistinct({ category: itemTemplates.category })
+    .from(itemTemplates)
+    .where(and(
+      eq(itemTemplates.campaignId, req.params.campaignId),
+      eq(itemTemplates.isActive, true),
+    ))
+    .orderBy(asc(itemTemplates.category));
+  res.json({ categorias: linhas.flatMap((linha) => linha.category ? [linha.category] : []) });
 });
 
 // referência para o tipo InventoryEntry usada em outros lugares
