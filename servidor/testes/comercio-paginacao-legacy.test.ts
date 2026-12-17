@@ -124,7 +124,15 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
       await new Promise((r) => setTimeout(r, 200));
     }
   });
-  after(() => { if (servidor) servidor.kill(); });
+  after(async () => {
+    if (servidor) {
+      servidor.kill();
+      await new Promise((resolve) => {
+        servidor!.on('exit', resolve);
+        setTimeout(resolve, 5000);
+      });
+    }
+  });
 
   beforeEach(async () => {
     await db.delete(schema.moneyTransactions);
@@ -189,14 +197,25 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
   it("página 2 preserva ordenação estável e não repete itens da página 1", async () => {
     const p1 = await request(`/comercio/pedidos?limite=5`);
     const j1 = await p1.json() as { pedidos: any[]; paginacao: any };
+    assert.equal(j1.pedidos.length, 5);
+    assert.equal(j1.paginacao.temMais, true);
     const p2 = await request(`/comercio/pedidos?limite=5&offset=5`);
-    const j2 = await p2.json() as { pedidos: any[] };
+    const j2 = await p2.json() as { pedidos: any[]; paginacao: any };
+    assert.equal(j2.pedidos.length, 5);
+    assert.equal(j2.paginacao.temMais, true);
+    const p3 = await request(`/comercio/pedidos?limite=5&offset=10`);
+    const j3 = await p3.json() as { pedidos: any[]; paginacao: any };
+    assert.equal(j3.pedidos.length, 2);
+    assert.equal(j3.paginacao.temMais, false);
     const ids1 = new Set(j1.pedidos.map((p) => p.id));
     const ids2 = new Set(j2.pedidos.map((p) => p.id));
+    const ids3 = new Set(j3.pedidos.map((p) => p.id));
     let intersecao = 0;
     for (const id of ids2) if (ids1.has(id)) intersecao++;
+    for (const id of ids3) if (ids1.has(id)) intersecao++;
+    for (const id of ids3) if (ids2.has(id)) intersecao++;
     assert.equal(intersecao, 0);
-    assert.equal(j1.pedidos.length + j2.pedidos.length, 12);
+    assert.equal(j1.pedidos.length + j2.pedidos.length + j3.pedidos.length, 12);
   });
 
   it("cliente antigo sem limite recebe todos os pedidos e pode ler recibos individuais", async () => {

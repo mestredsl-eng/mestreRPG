@@ -1348,17 +1348,26 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   // integral e campos completos de cada pedido. Cliente novo com paginação
   // explícita: consulta SQL limitada e projeção resumida.
   if (!paginado) {
-    const pedidos = await db.select()
-      .from(shopOrders)
+    // Contrato legado: histórico integral (sem limite/offset), mas com
+    // projeção leve — itens e demais detalhes do recibo só via /pedidos/:id.
+    const pedidos = await db.select({
+      id: shopOrders.id,
+      shopId: shopOrders.shopId,
+      totalCents: shopOrders.totalCents,
+      currency: shopOrders.currency,
+      status: shopOrders.status,
+      direction: shopOrders.direction,
+      createdAt: shopOrders.createdAt,
+    }).from(shopOrders)
       .where(and(...filtros))
       .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
-    res.json({ pedidos: pedidos.map((o) => ({ ...o, direcao: o.direction ?? (o.data as Record<string, unknown>)?.direction ?? "compra" })) });
+    res.json({ pedidos: pedidos.map((o) => ({ ...o, direcao: o.direction })) });
     return;
   }
 
   // A lista é um resumo leve. O JSON de itens (e demais detalhes do recibo)
   // só é transferido pela rota pontual /pedidos/:orderId ao abrir um pedido.
-  let consulta = db.select({
+  const listaBase = db.select({
     id: shopOrders.id,
     shopId: shopOrders.shopId,
     totalCents: shopOrders.totalCents,
@@ -1369,21 +1378,45 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   }).from(shopOrders)
     .where(and(...filtros))
     .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
-  const listaBase: any = db.select({
-    id: shopOrders.id,
-    shopId: shopOrders.shopId,
-    totalCents: shopOrders.totalCents,
-    currency: shopOrders.currency,
-    status: shopOrders.status,
-    direction: shopOrders.direction,
-    createdAt: shopOrders.createdAt,
-  }).from(shopOrders)
-    .where(and(...filtros))
-    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
-  const linhas: any[] = await (offsetRaw !== undefined ? listaBase : (limite !== undefined ? listaBase.limit(limite + 1) : listaBase));
-  const inicio = offsetRaw !== undefined ? Number(offsetRaw) : 0;
-  const fim = offsetRaw !== undefined ? linhas.length : (limite ?? linhas.length);
-  const temMais = offsetRaw !== undefined ? false : (limite !== undefined ? linhas.length > limite : false);
-  const pedidos = linhas.slice(inicio, fim).map((o) => ({ ...o, direcao: o.direction }));
-  res.json({ pedidos, paginacao: { limite: limite ?? 0, offset: offset ?? 0, temMais } });
+
+  // Comportamento compatível:
+  // - Se limite E offset ambos passados: usa SQL LIMIT/OFFSET, busca limite+1, temMais = length > limite
+  // - Se só offset (sem limite): usa limite padrão 30, busca tudo, slice(offset, fim), temMais = false
+  // - Se só limite (sem offset): busca limite+1 no SQL, slice(0, limite), temMais = length > limite
+  // - Caso não-paginado já tratado acima.
+  let linhas: any[];
+  let temMais: boolean;
+  const limiteEfetivo = limite ?? 30;
+  const offsetEfetivo = offset ?? 0;
+
+  const ambosPaginacao = limiteRaw !== undefined && offsetRaw !== undefined;
+  const soOffset = limiteRaw === undefined && offsetRaw !== undefined;
+  const soLimite = limiteRaw !== undefined && offsetRaw === undefined;
+
+  if (ambosPaginacao) {
+    // Limite E offset fornecidos: SQL LIMIT/OFFSET real para eficiência
+    // Busca limite+1 para calcular temMais corretamente
+    linhas = await listaBase.limit(limiteEfetivo + 1).offset(offsetEfetivo);
+    temMais = linhas.length > limiteEfetivo;
+    const pedidos = linhas.slice(0, limiteEfetivo).map((o) => ({ ...o, direcao: o.direction }));
+    res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
+    return;
+  }
+
+  if (soOffset) {
+    // Só offset (sem limite): compatibilidade — usa limite padrão 30, busca tudo e faz slice
+    linhas = await listaBase;
+    const inicio = offsetEfetivo;
+    const fim = inicio + limiteEfetivo;
+    const pedidos = linhas.slice(inicio, fim).map((o) => ({ ...o, direcao: o.direction }));
+    temMais = false; // comportamento legado
+    res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
+    return;
+  }
+
+  // Só limite (sem offset): busca limite+1 no SQL
+  linhas = await listaBase.limit(limiteEfetivo + 1);
+  temMais = linhas.length > limiteEfetivo;
+  const pedidos = linhas.slice(0, limiteEfetivo).map((o) => ({ ...o, direcao: o.direction }));
+  res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: 0, temMais } });
 });
