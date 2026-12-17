@@ -1005,13 +1005,19 @@ export function projetarConfigRegrasLeitura(configPersistida: unknown): ConfigRe
   };
 }
 
-export async function carregarConfigRegras(campaignId: string): Promise<ConfigRegrasLeitura> {
+export async function carregarConfigRegrasCompleta(campaignId: string): Promise<ConfigRegras> {
   const db = getDb();
   const [rs] = await db.select({ config: ruleSets.config })
     .from(ruleSets)
     .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
     .limit(1);
-  return projetarConfigRegrasLeitura(rs?.config);
+  // Não cria ruleset e não consulta rule_definitions: normaliza apenas a
+  // configuração persistida, com os mesmos defaults de montarRegrasCampanha.
+  return normalizarConfigRegras(rs?.config);
+}
+
+export async function carregarConfigRegras(campaignId: string): Promise<ConfigRegrasLeitura> {
+  return projetarConfigRegrasLeitura(await carregarConfigRegrasCompleta(campaignId));
 }
 
 /**
