@@ -280,6 +280,22 @@ function equipamentosDoItem(
     )).all();
 }
 
+/** Um item continua sendo o caixão pessoal mesmo se só um dos dois
+ * marcadores estiver presente. Nenhuma operação financeira pode removê-lo
+ * sem passar pelo fluxo explícito de destruição do Mestre. */
+function ehCaixaoVinculadoNaTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  characterId: string,
+  item: { id: string; data: unknown },
+): boolean {
+  const dadosItem = (item.data ?? {}) as Record<string, unknown>;
+  const [personagem] = tx.select({ data: characters.data }).from(characters)
+    .where(eq(characters.id, characterId)).limit(1).all();
+  const estado = lerEstadoVampiro((personagem?.data ?? {}) as Record<string, unknown>);
+  return Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)
+    || estado?.caixaoInventoryEntryId === item.id;
+}
+
 // =====================================================================
 // INVENTÁRIO (spec §3, §9, §10)
 // =====================================================================
@@ -2125,6 +2141,7 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
   let itemMovimentado = false;
   let semMetadados = false;
   let itemSumiu = false;
+  let caixaoVampirico = false;
   let novoSaldo = 0;
   const agora = new Date();
   const requestIdEstorno = `${opId}:estorno`;
@@ -2155,6 +2172,10 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
           .where(and(eq(inventoryEntries.id, itemSemPag!.id), eq(inventoryEntries.characterId, a.personagem.id)))
           .limit(1).all();
         if (!itemTx) { itemSumiu = true; return; }
+        if (ehCaixaoVinculadoNaTx(tx, a.personagem.id, itemTx)) {
+          caixaoVampirico = true;
+          return;
+        }
         const d = (itemTx.data ?? {}) as { aquisicao?: { qtdOriginal?: number } };
         const qtdOriginal = d.aquisicao?.qtdOriginal ?? itemTx.quantity;
         if (itemTx.quantity !== qtdOriginal) { itemMovimentado = true; return; }
@@ -2200,6 +2221,10 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
             )).limit(1).all();
         }
         if (!itemTx) { itemSumiu = true; return; }
+        if (ehCaixaoVinculadoNaTx(tx, a.personagem.id, itemTx)) {
+          caixaoVampirico = true;
+          return;
+        }
         const d = (itemTx.data ?? {}) as { aquisicao?: { qtdOriginal?: number } };
         const qtd = meta?.quantidade ?? d.aquisicao?.qtdOriginal;
         if (qtd === undefined) { semMetadados = true; return; }
@@ -2259,6 +2284,12 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
     else if (msg.includes("conta_sumiu")) { res.status(404).json({ erro: "Conta não encontrada" }); return; }
     else if (msg.includes("sem_conta")) { res.status(400).json({ erro: "Operação sem conta vinculada" }); return; }
     else throw e;
+  }
+  if (caixaoVampirico) {
+    res.status(409).json({
+      erro: "Caixão pessoal vinculado não pode ser removido por estorno; use a ação do Mestre para destruí-lo",
+    });
+    return;
   }
   if (jaEstornada) { res.status(409).json({ erro: "Operação já estornada" }); return; }
   if (saldoInsuficiente) { res.status(400).json({ erro: "Saldo insuficiente para estornar (valor já utilizado)" }); return; }
