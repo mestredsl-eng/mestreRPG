@@ -8,7 +8,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, employments, financialAccounts, memberships, rideRequests,
@@ -33,6 +33,22 @@ corridasRouter.use(requireAuth);
 const cid = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
 const isMestre = (req: Request) => req.membership?.role === "mestre";
+
+function lerPaginacao(req: Request, res: Response) {
+  const ler = (raw: unknown, padrao: number, maximo: number) => {
+    if (raw === undefined) return padrao;
+    if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
+  };
+  const limite = ler(req.query.limite, 50, 100);
+  const offset = ler(req.query.offset, 0, 100000);
+  if (limite === null || limite < 1 || offset === null) {
+    erro(res, 400, "paginacao_invalida");
+    return null;
+  }
+  return { limite, offset };
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbLike = Tx | typeof db;
@@ -374,26 +390,31 @@ corridasRouter.post("/presenca", requirePapel("mestre", "jogador"), async (req, 
 // ---------------------------------------------------------------- GETs
 corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
   const meus = personagensDoUsuarioNaTx(db, campaignId, req.usuario!.id);
-  // F9g-2 §2: fila aberta = solicitada SEM motorista designado
-  // (pool aberto) — visão de despacho para qualquer jogador; NÃO
-  // passa pelo filtro de envolvimento (a corrida é de outro passageiro).
   const filaAbertas = req.query.fila === "abertas";
   if (filaAbertas) {
-    // F9g-3c: a fila de motoristas-jogadores só existe para quem está
-    // em modo_motorista — sem nenhum personagem "online", a visão é
-    // vazia (mestre/dispatch enxerga tudo, inalterado).
     if (!isMestre(req)) {
-      const emModo = meus.some((cid2) =>
-        personagemEmModoMotoristaNaTx(db as never, campaignId, cid2));
-      if (!emModo) return res.json({ corridas: [] });
+      const emModo = meus.some((cid2) => personagemEmModoMotoristaNaTx(db as never, campaignId, cid2));
+      if (!emModo) return res.json(pagina
+        ? { corridas: [], paginacao: { total: 0, limite: pagina.limite, offset: pagina.offset, temMais: false } }
+        : { corridas: [] });
     }
-    const abertas = db.select().from(rideRequests)
-      .where(and(
-        eq(rideRequests.campaignId, campaignId),
-        eq(rideRequests.status, "solicitada"),
-        sql`${rideRequests.motoristaCharacterId} IS NULL`,
-      )).all();
+    const filtro = and(
+      eq(rideRequests.campaignId, campaignId),
+      eq(rideRequests.status, "solicitada"),
+      sql`${rideRequests.motoristaCharacterId} IS NULL`,
+    );
+    const contagem = pagina
+      ? db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).get()
+      : undefined;
+    let consultaAbertas = db.select().from(rideRequests).where(filtro)
+      .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id));
+    const abertas = pagina
+      ? consultaAbertas.limit(pagina.limite).offset(pagina.offset).all()
+      : consultaAbertas.all();
     const placeIds = [...new Set(abertas.flatMap((r) => [r.origemPlaceId, r.destinoPlaceId]))];
     const nomes = new Map(
       (placeIds.length
@@ -402,17 +423,38 @@ corridasRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
         : []
       ).map((p) => [p.id, p.nome]),
     );
+    const lista = abertas.map((r) => isMestre(req) ? corridaDetalheJson(r) : corridaOfertaJson(r, nomes));
+    if (!pagina) return res.json({ corridas: lista });
+    const total = contagem?.total ?? 0;
     return res.json({
-      corridas: abertas.map((r) => isMestre(req)
-        ? corridaDetalheJson(r)
-        : corridaOfertaJson(r, nomes)),
+      corridas: lista,
+      paginacao: { total, limite: pagina.limite, offset: pagina.offset, temMais: pagina.offset + abertas.length < total },
     });
   }
-  const rows = db.select().from(rideRequests)
-    .where(eq(rideRequests.campaignId, campaignId)).all()
-    .filter((r) => isMestre(req) || meus.includes(r.passageiroCharacterId) ||
-      (r.motoristaCharacterId != null && meus.includes(r.motoristaCharacterId)));
-  res.json({ corridas: rows.map((r) => (isMestre(req) || envolvidoNaTx(db, campaignId, r, req.usuario!.id) ? corridaDetalheJson(r) : corridaPublicaJson(r))) });
+  const filtroEnvolvimento = isMestre(req)
+    ? undefined
+    : meus.length
+      ? or(inArray(rideRequests.passageiroCharacterId, meus), inArray(rideRequests.motoristaCharacterId, meus))
+      : sql`0 = 1`;
+  const filtro = and(eq(rideRequests.campaignId, campaignId), filtroEnvolvimento);
+  const contagem = pagina
+    ? db.select({ total: sql<number>`count(*)` }).from(rideRequests).where(filtro).get()
+    : undefined;
+  let consultaMinhas = db.select().from(rideRequests).where(filtro)
+    .orderBy(desc(rideRequests.createdAt), desc(rideRequests.id));
+  const rows = pagina
+    ? consultaMinhas.limit(pagina.limite).offset(pagina.offset).all()
+    : consultaMinhas.all();
+  const lista = rows.map((r) => corridaDetalheJson(r));
+  if (!pagina) {
+    res.json({ corridas: lista });
+    return;
+  }
+  const total = contagem?.total ?? 0;
+  res.json({
+    corridas: lista,
+    paginacao: { total, limite: pagina.limite, offset: pagina.offset, temMais: pagina.offset + rows.length < total },
+  });
 });
 
 corridasRouter.get("/:rideId", requirePapel("mestre", "jogador"), async (req, res) => {

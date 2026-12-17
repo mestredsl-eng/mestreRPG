@@ -1304,6 +1304,9 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   // (traversal completo, mesma campanha — Dono P2-6).
   corrigePublicacaoId: text("corrige_publicacao_id")
     .references((): any => internetPublicacoes.id, { onDelete: "set null" }),
+  // N-SOCIAL-2: conversa; não é retificação editorial nem fonte factual.
+  respondePublicacaoId: text("responde_publicacao_id")
+    .references((): any => internetPublicacoes.id, { onDelete: "set null" }),
   publicadoEm: integer("publicado_em", { mode: "timestamp_ms" }),
   // D11 (W6/W7): validade opcional de anuncio/classificado — estado
   // expirado é derivado na leitura, nunca por job/cron.
@@ -1325,6 +1328,7 @@ export const internetPublicacoes = sqliteTable("internet_publicacoes", {
   index("internet_publicacoes_autor_idx").on(t.autorContaId, t.status),
   index("internet_publicacoes_personagem_idx").on(t.personagemId),
   index("internet_publicacoes_orgao_idx").on(t.orgaoEmissorId),
+  index("internet_publicacoes_responde_idx").on(t.campaignId, t.respondePublicacaoId),
   // Idempotência do executor NPC no BANCO (Dono P1-3/TG E3): uma
   // publicação por (campanha, fonteRef) entre as de origem='npc' —
   // replay devolve a existente, nunca duplica.
@@ -2915,4 +2919,33 @@ export const deathOccurrences = sqliteTable("death_occurrences", {
   uniqueIndex("death_occurrences_unica_idx").on(t.campaignId, t.victimCharacterId, t.morteEm),
   index("death_occurrences_vitima_idx").on(t.campaignId, t.victimCharacterId),
   index("death_occurrences_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+]);
+
+// POL-1 (#522, contrato TG 7678118205): denúncia → registro. O relato é
+// o que o denunciante AFIRMA — nunca fato confirmado; status inicial
+// sempre 'recebida'. characterId é preservado para o Mestre mesmo com
+// anonima=true (a projeção pública é quem omite a identidade).
+// dados.conhecimentos carrega só o que o denunciante efetivamente viu.
+export const denuncias = sqliteTable("denuncias", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  origemTipo: text("origem_tipo").notNull(), // jogador|npc
+  characterId: text("character_id"), // ref fraca → characters (null só legado)
+  relato: text("relato").notNull(), // ≤2000 chars — afirmação do denunciante
+  tipoOcorrencia: text("tipo_ocorrencia").notNull(), // enum aberto
+  localPlaceId: text("local_place_id"), // ref fraca → world_places
+  ocorridoEmMundoMs: integer("ocorrido_em_mundo_ms"), // quando o fato ocorreu (mundo)
+  registradoEmMundoMs: integer("registrado_em_mundo_ms").notNull(), // mundo do registro
+  anonima: integer("anonima", { mode: "boolean" }).notNull().default(false),
+  status: text("status").notNull().default("recebida"), // recebida|classificada|arquivada
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  dados: text("dados", { mode: "json" }).notNull().default({}), // conhecimentos declarados
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("denuncias_campaign_status_idx").on(t.campaignId, t.status),
+  index("denuncias_character_idx").on(t.campaignId, t.characterId, t.registradoEmMundoMs),
+  uniqueIndex("denuncias_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
 ]);

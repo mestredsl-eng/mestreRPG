@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
-import { contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
+import { categoriaEspecieMorte, contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
@@ -70,6 +70,7 @@ import {
   carregarRegrasSincrono,
   impressaoDigitalRegras,
   validarRegras,
+  type ErroRegra,
   estruturaComCustosDeElementos,
   aplicarCustosSelecao,
   aplicarTransferencias,
@@ -161,7 +162,7 @@ function preservarAusenciaExplicitaNatureza(
 function errosPoderesNatureza(
   estrutura: EstruturaFicha, dados: Record<string, unknown>, regras: RegrasCampanha, antes?: Record<string, unknown>,
 ) {
-  return [
+  const erros: { campoId: string; codigo: string; mensagem: string }[] = [
     ...poderesIncompativeisComNatureza(estrutura, dados, regras.config.sangue, antes).map((campo) => ({
       campoId: campo.id,
       codigo: "poder_natureza_incompativel",
@@ -173,6 +174,29 @@ function errosPoderesNatureza(
       mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
     })),
   ];
+
+  // Criar/gerar um Lobisomem é válido; alterar uma ficha já existente de
+  // outra espécie para L não é. Sem natureza anterior comprovada, falha
+  // fechado quando o novo estado se resolve oficialmente como Lobisomem.
+  const configSangue = regras.config.sangue;
+  if (antes && configSangue?.habilitado && configSangue.campoNaturezaId) {
+    // Resolve o estado antigo com os mesmos padrões do template; ausências
+    // explícitas continuam ausências e não podem virar Lobisomem por default.
+    const validacaoAntes = validarFicha(estrutura, antes, { estrito: false });
+    const dadosAntesEfetivos = preservarAusenciaExplicitaNatureza(
+      estrutura, validacaoAntes.dados, antes, configSangue.campoNaturezaId,
+    );
+    const categoriaAntes = categoriaEspecieMorte(estrutura, dadosAntesEfetivos, configSangue).categoria;
+    const categoriaDepois = categoriaEspecieMorte(estrutura, dados, configSangue).categoria;
+    if (categoriaDepois === "L" && categoriaAntes !== "L") {
+      erros.push({
+        campoId: configSangue.campoNaturezaId,
+        codigo: "transformacao_lobisomem_proibida",
+        mensagem: "Não é permitido transformar um personagem de outra natureza em Lobisomem",
+      });
+    }
+  }
+  return erros;
 }
 
 /**
@@ -192,6 +216,8 @@ function montarFicha(
   dadosOverride?: Record<string, unknown>
 ) {
   const overrides = overridesDe(personagem);
+  // A exposição da ficha não comprova que o observador conhece a natureza.
+  const campoNaturezaPrivado = !ehMestre && !ehDono ? regras?.config.sangue?.campoNaturezaId : undefined;
   const dados = (dadosOverride ?? personagem.data ?? {}) as Record<string, unknown>;
   const campos: Record<string, unknown> = {};
   const estruturaFiltrada: EstruturaFicha = { ...estrutura, secoes: [] };
@@ -201,7 +227,7 @@ function montarFicha(
   const visMap = new Map<string, typeof estrutura.secoes[number]["campos"]>();
   for (const secao of estrutura.secoes) {
     visMap.set(secao.id, secao.campos.filter((c) =>
-      campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
+      c.id !== campoNaturezaPrivado && campoVisivelPara(c, overrides[c.id], ehMestre, ehDono, userId, membershipId)
     ));
   }
   const temFilhoVisivel = (id: string) =>
@@ -279,12 +305,55 @@ function montarFicha(
 
   // Validação de regras (pré-reqs, exclusividades, defeitos, pontos) — spec §9.
   // Para não-mestre, filtra erros de campos que ele não pode ver (privacidade).
-  let validacao: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
+  // Regras de natureza bloqueiam mutações. Na leitura, o estado salvo é usado
+  // como baseline para não simular uma nova concessão ao abrir uma ficha legada.
+  let validacao: { ok: boolean; erros: { campoId?: string; campoIds?: string[]; codigo: string; mensagem: string }[]; calculos?: Record<string, number> } | null = null;
   if (regras) {
     const r = validarRegras(estrutura, dados, regras, { bonusPontos: bonus });
     const visiveis = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
-    const errosValidacao = [...r.erros, ...errosPoderesNatureza(estrutura, dados, regras, (personagem.data ?? {}) as Record<string, unknown>)];
-    const erros = ehMestre ? errosValidacao : errosValidacao.filter((e) => !e.campoId || visiveis.has(e.campoId));
+    const idNatureza = regras.config.sangue?.campoNaturezaId;
+    const naturezaVisivel = ehMestre || (idNatureza ? visiveis.has(idNatureza) : false);
+    // Em leitura, comparar a ficha consigo mesma preserva escolhas existentes.
+    // A verificação de visibilidade continua impedindo exposição da natureza oculta.
+    const errosNatureza: ErroRegra[] = (ehMestre || (ehDono && naturezaVisivel))
+      ? errosPoderesNatureza(estrutura, dados, regras, dados)
+      : [];
+    // A obrigação "poder exige defeito" precisa ser calculada sobre o recorte
+    // visível. Caso contrário, a presença de um Defeito oculto pode ser inferida
+    // pela ausência do aviso no payload público.
+    const rVisivel = ehMestre ? null : validarRegras(
+      estruturaFiltrada, campos as Record<string, unknown>, regras, { bonusPontos: bonus },
+    );
+    const errosBase = ehMestre ? [...r.erros, ...errosNatureza] : [
+      // Diagnósticos agregados são recalculados no recorte visível. Usar
+      // campoIds do resultado completo pode associar um déficit público a
+      // uma escolha privada de custo zero e ocultar um erro real do jogador.
+      ...r.erros.filter((e) => e.codigo !== "poder_sem_defeito" && e.codigo !== "pontos"),
+      ...(rVisivel?.erros.filter((e) => e.codigo === "poder_sem_defeito" || e.codigo === "pontos") ?? []),
+      // Erros de natureza: cada um tem campoId. O filtro de visibilidade abaixo
+      // remove os que referenciam campos ocultos (ex.: Poder em ficha de terceiro).
+      ...errosNatureza,
+    ];
+    const erros = ehMestre ? [...r.erros, ...errosNatureza] : errosBase.flatMap((e) => {
+      if (e.codigo === "poder_sem_defeito" && e.campoIds) {
+        // O diagnóstico é público quando ao menos um poder visível o exige.
+        // Remova do metadado os campos ocultos para não revelar a existência
+        // nem a identidade de uma escolha privada que também contribuiu.
+        const camposPublicos = e.campoIds.filter((id) => visiveis.has(id));
+        return camposPublicos.length ? [{ ...e, campoIds: camposPublicos }] : [];
+      }
+      if ((e.codigo === "poder_natureza_incompativel" || e.codigo === "defeito_natureza_catalogo_pendente") && !naturezaVisivel) {
+        return [];
+      }
+      const camposRelacionados = e.campoIds ?? (e.campoId ? [e.campoId] : null);
+      // Mensagem agregada é privada se qualquer campo que a compõe estiver
+      // oculto; não basta testar apenas o primeiro campo do grupo.
+      // Para erros de natureza (poder_natureza_incompativel, defeito_natureza_catalogo_pendente),
+      // o campoId pode estar oculto para terceiro — nesse caso o erro é suprimido.
+      return camposRelacionados
+        ? (camposRelacionados.every((id) => visiveis.has(id)) ? [e] : [])
+        : [e];
+    });
     validacao = { ok: erros.length === 0, erros, calculos: ehMestre ? r.calculos : undefined };
   }
 
@@ -480,9 +549,16 @@ function codificarCursorPersonagens(ms: number, id: string): string {
   return Buffer.from(`${ms}|${id}`, "utf8").toString("base64");
 }
 function decodificarCursorPersonagens(raw: string): { ms: number; id: string } | null {
+  // Buffer.from(..., "base64") é permissivo; exija codificação canônica
+  // e tamanho limitado para não aceitar lixo como um cursor parcial.
+  if (!raw || raw.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return null;
   const dec = Buffer.from(raw, "base64").toString("utf8");
-  const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
-  return m ? { ms: Number(m[1]), id: m[2] } : null;
+  if (Buffer.from(dec, "utf8").toString("base64") !== raw) return null;
+  const m = /^(\d{1,15})\|([^\r\n]{1,128})$/.exec(dec);
+  if (!m) return null;
+  const ms = Number(m[1]);
+  if (!Number.isSafeInteger(ms) || !Number.isFinite(new Date(ms).getTime())) return null;
+  return { ms, id: m[2] };
 }
 function escaparLike(q: string): string {
   return q.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -490,8 +566,8 @@ function escaparLike(q: string): string {
 
 /** GET /api/campaigns/:campaignId/characters — mestre vê todos; jogador só os seus.
  *  Arquivados ficam fora da listagem ativa; `?arquivados=1` lista só eles.
- *  Filtros server-side (Dono 7264481680): `q` (nome, LIKE escapado),
- *  `tipo` (jogador|npc), `status`, `territorio` (habitantes via
+ *  Filtros server-side (Dono 7264481680): `q` (nome, username ou displayName,
+ *  LIKE escapado), `tipo` (jogador|npc), `status`, `territorio` (habitantes via
  *  data.__npc.territorioId — único vínculo íntegro personagem↔território;
  *  filtro valida território da campanha). Jogador: consulta ÚNICA —
  *  próprios OU NPCs com exposição pública canônica
@@ -516,8 +592,13 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
   const tipo = typeof req.query.tipo === "string" ? req.query.tipo : "";
   const status = typeof req.query.status === "string" ? req.query.status : "";
   const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
-  const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
-  const paginado = cursorRaw !== "" || req.query.limite !== undefined;
+  const cursorFoiInformado = req.query.cursor !== undefined;
+  const cursorRaw = cursorFoiInformado && typeof req.query.cursor === "string" ? req.query.cursor : "";
+  const paginado = cursorFoiInformado || req.query.limite !== undefined;
+  if (cursorFoiInformado && (!cursorRaw || cursorRaw.length > 256)) {
+    res.status(400).json({ erro: "cursor_invalido" });
+    return;
+  }
 
   if (tipo && tipo !== "jogador" && tipo !== "npc") {
     res.status(400).json({ erro: "tipo_invalido" });
@@ -536,19 +617,42 @@ personagensRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =
       return;
     }
   }
-  const cursor = cursorRaw ? decodificarCursorPersonagens(cursorRaw) : null;
-  if (cursorRaw && !cursor) {
+  const cursor = cursorFoiInformado ? decodificarCursorPersonagens(cursorRaw) : null;
+  if (cursorFoiInformado && !cursor) {
     res.status(400).json({ erro: "cursor_invalido" });
     return;
   }
+  let valorLimite = PERSONAGENS_LIMITE_PADRAO;
+  if (req.query.limite !== undefined) {
+    const limiteRaw = req.query.limite;
+    if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+      || !Number.isSafeInteger(Number(limiteRaw))) {
+      res.status(400).json({ erro: "limite_invalido" });
+      return;
+    }
+    valorLimite = Number(limiteRaw);
+  }
   const limite = paginado
-    ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, Number(req.query.limite) || PERSONAGENS_LIMITE_PADRAO))
+    ? Math.min(PERSONAGENS_LIMITE_MAX, Math.max(1, valorLimite || PERSONAGENS_LIMITE_PADRAO))
     : null;
+
+  // A busca por titular só pode participar quando o requisitante já tem
+  // direito de ver essa identidade. NPC público de outro membro mascara
+  // username/displayName; buscar por esses campos revelaria indiretamente
+  // quais NPCs pertencem à conta do Mestre.
+  const termoNome = sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`;
+  const termoTitular = or(
+    sql`${users.username} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+    sql`${users.displayName} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'`,
+  )!;
+  const buscaSql = ehMestre
+    ? or(termoNome, termoTitular)
+    : or(termoNome, and(eq(characters.membershipId, req.membership!.id), termoTitular));
 
   const conds = [
     eq(characters.campaignId, campaignId),
     filtroStatus,
-    q ? sql`${characters.name} LIKE ${`%${escaparLike(q)}%`} ESCAPE '\\'` : undefined,
+    q ? buscaSql : undefined,
     tipo === "npc" ? eq(characters.isNpc, true) : undefined,
     tipo === "jogador" ? eq(characters.isNpc, false) : undefined,
     status ? eq(characters.status, status) : undefined,

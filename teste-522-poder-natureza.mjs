@@ -27,7 +27,10 @@ try {
   });
   await esperarSaudavel(base, servidor);
   const { campId, cookieMestre, jogadores } = await criarCenario(base, banco, {
-    jogadores: { jogador: "poder_teste" },
+    // O teste cria seu próprio template completo (nat/cap/Poder/Defeito).
+    // Não incluir a ficha mínima automática do helper na validação de Sangue.
+    ficha: false,
+    jogadores: { jogador: "poder_teste", terceiro: "terceiro_teste" },
     config: {
       personagens: { limiteAtivosPorConta: null },
       sangue: {
@@ -101,6 +104,11 @@ try {
     assert.ok(resposta.json?.detalhes?.erros.some((erro) =>
       erro.codigo === "poder_natureza_incompativel" && erro.campoId === campoId), JSON.stringify(resposta.json));
   }
+  function verificarTransformacaoLobisomem(resposta) {
+    assert.equal(resposta.status, 400, JSON.stringify(resposta.json));
+    assert.ok(resposta.json?.detalhes?.erros?.some((erro) =>
+      erro.codigo === "transformacao_lobisomem_proibida" && erro.campoId === "nat"), JSON.stringify(resposta.json));
+  }
   const poder = [{ key: "teste", nivel: 1 }];
   verificarBloqueio(await criar("Humano com poder", { nat: "Humano", poder }), "poder");
   const poderesTexto = ["poderTexto", "poderTextoLongo"];
@@ -116,6 +124,27 @@ try {
   verificarBloqueio(await editar(id, { nat: "", poder }), "poder");
   const meta = await criar("Meta", { nat: "Meta humano", poder, poderCheckbox: true });
   assert.equal(meta.status, 201, JSON.stringify(meta.json));
+
+  // Lobisomem é uma natureza de nascimento, não destino de transformação.
+  // O mesmo gate vale para fichas de jogadores, Vampiros, Meta-humanos e NPCs.
+  verificarTransformacaoLobisomem(await editar(id, { nat: "Lobisomem" }));
+  verificarTransformacaoLobisomem(await editar(meta.json.personagem.id, { nat: "Lobisomem" }));
+  const vampiroParaTransformar = await criar("Vampiro para teste de transformação", {
+    nat: "Vampiro", poder: [], defeito: [],
+  });
+  assert.equal(vampiroParaTransformar.status, 201, JSON.stringify(vampiroParaTransformar.json));
+  verificarTransformacaoLobisomem(await editar(vampiroParaTransformar.json.personagem.id, { nat: "Lobisomem" }));
+  const npcHumano = await criar("NPC humano para teste de transformação", {
+    nat: "Humano", poder: [], defeito: [],
+  }, cookieMestre, true);
+  assert.equal(npcHumano.status, 201, JSON.stringify(npcHumano.json));
+  verificarTransformacaoLobisomem(await editar(npcHumano.json.personagem.id, { nat: "Lobisomem" }, cookieMestre, true));
+  const lobisomemNascido = await criar("Lobisomem nascido", {
+    nat: "Lobisomem", poder: [], defeito: [],
+  });
+  assert.equal(lobisomemNascido.status, 201, "criação já como Lobisomem continua permitida");
+  const lobisomemExistenteEditavel = await editar(lobisomemNascido.json.personagem.id, { nat: "Lobisomem" });
+  assert.equal(lobisomemExistenteEditavel.status, 200, "Lobisomem existente pode continuar editando sua ficha");
 
   // O campo de natureza pode ser privado ao Mestre; o dono não recebe seu
   // valor, mas recebe apenas os gates efetivos necessários à edição da ficha.
@@ -168,6 +197,23 @@ try {
   ).data);
   assert.equal(dadosNaturezaNulaCriacao.nat, null, "natureza null não pode ser substituída por Meta humano padrão");
   assert.equal(dadosNaturezaNulaCriacao.poder, null);
+  verificarTransformacaoLobisomem(await editar(fichaNaturezaNula.json.personagem.id, { nat: "Lobisomem" }));
+
+  // Ficha legada sem o campo persistido, mas com padrão oficial Lobisomem
+  // no template: editar outro campo preserva a espécie efetiva anterior.
+  const estruturaPadraoLobisomem = structuredClone(estrutura);
+  estruturaPadraoLobisomem.secoes[0].campos.find((campo) => campo.id === "nat").padrao = "Lobisomem";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaPadraoLobisomem), versionId);
+  const lobisomemLegado = await criar("Lobisomem legado com natureza padrão", {
+    nat: "Lobisomem", poder: [], defeito: [],
+  });
+  assert.equal(lobisomemLegado.status, 201, JSON.stringify(lobisomemLegado.json));
+  const lobisomemLegadoId = lobisomemLegado.json.personagem.id;
+  const dadosLobisomemLegado = JSON.parse(dbRead("select data from characters where id=?", lobisomemLegadoId).data);
+  delete dadosLobisomemLegado.nat;
+  dbRun("update characters set data=? where id=?", JSON.stringify(dadosLobisomemLegado), lobisomemLegadoId);
+  const edicaoLegadaWolf = await editar(lobisomemLegadoId, { cap: 1 });
+  assert.equal(edicaoLegadaWolf.status, 200, "padrão Lobisomem legítimo de ficha legada não deve ser tratado como transformação");
 
   // Restaura o template sem padrões para os cenários subsequentes.
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
@@ -873,6 +919,237 @@ try {
   const reducao = await importarNpc();
   assert.equal(reducao.status, 200, JSON.stringify(reducao.json));
   assert.deepEqual(JSON.parse(dbRead("select data from characters where id=?", npc.id).data).poderesNumericos, [2, 4]);
+
+  // --- Teste de autorização de diagnósticos GET por perfil (Mestre, Titular, Terceiro) ---
+  const cookieTerceiro = jogadores.terceiro.cookie;
+
+  // Monta uma ficha persistida com escolhas legadas incompatíveis diretamente no banco:
+  // Natureza Humana (sem poder e com defeito pendente), mas com Poder e Defeito cadastrados.
+  // Poder e Defeito têm visibilidade "todos", enquanto Natureza tem visibilidade "mestre".
+  const estruturaDiagnosticos = structuredClone(estrutura);
+  // O orçamento público é insuficiente para Poder + Defeito visíveis.
+  // A escolha extra em campo mestre não pode apagar esse diagnóstico no recorte.
+  estruturaDiagnosticos.pontos = { habilitado: true, pontosIniciais: 1, pools: [], custos: {} };
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "mestre";
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder").visibilidade = "todos";
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "defeito").visibilidade = "todos";
+  estruturaDiagnosticos.secoes[0].campos.push({
+    ...structuredClone(estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "poder")),
+    id: "poderSecreto",
+    label: "Poder reservado",
+    visibilidade: "mestre",
+    editavelPor: "mestre",
+  });
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
+
+  // Cria uma exclusividade cruzada entre um Poder público e outro oculto.
+  // O endpoint alternativo de validação deve suprimir a mensagem agregada
+  // para o titular, pois ela revela a seleção no campo reservado.
+  const definicaoTeste = JSON.parse(dbRead(
+    "select definition from rule_definitions where rule_set_id=? and kind='poder' and key='teste'",
+    cfgId,
+  ).definition);
+  definicaoTeste.exclusivos = ["escala"];
+  definicaoTeste.custoPontos = 2;
+  dbRun(
+    "update rule_definitions set definition=? where rule_set_id=? and kind='poder' and key='teste'",
+    JSON.stringify(definicaoTeste),
+    cfgId,
+  );
+  const definicaoEscala = JSON.parse(dbRead(
+    "select definition from rule_definitions where rule_set_id=? and kind='poder' and key='escala'",
+    cfgId,
+  ).definition);
+  definicaoEscala.custoPontos = 0;
+  dbRun(
+    "update rule_definitions set definition=? where rule_set_id=? and kind='poder' and key='escala'",
+    JSON.stringify(definicaoEscala),
+    cfgId,
+  );
+
+  // Ficha pertencente ao titular (jogador) com dados legados incompatíveis:
+  const charIncompativel = await criar("Legado Incompativel", { nat: "Humano" });
+  assert.equal(charIncompativel.status, 201, JSON.stringify(charIncompativel.json));
+  const idIncompativel = charIncompativel.json.personagem.id;
+
+  // Injeta diretamente dados incompatíveis no banco (bypassing POST/PUT validation):
+  // Vampiro + Poder "teste" (incompatível) + Defeito "sede" (sem catálogo oficial para Vampiro)
+  // Define também is_npc = 1, status = "aprovada" e __npcVisivel = true para permitir acesso de leitura do terceiro.
+  dbRun("update characters set is_npc=1, status='aprovada', data=? where id=?", JSON.stringify({
+    nat: "Vampiro",
+    poder: [{ key: "teste", nivel: 1 }],
+    poderSecreto: [{ key: "escala", nivel: 1 }],
+    defeito: [{ key: "sede", nivel: 1 }],
+    __npcVisivel: { visivel: true },
+  }), idIncompativel);
+
+  // A rota /regras/validacao/:id é outro caminho de leitura. Ela também
+  // precisa filtrar erros que misturam campos públicos e ocultos.
+  const validacaoMestre = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie: cookieMestre });
+  const validacaoTitular = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie });
+  assert.equal(validacaoMestre.status, 200, JSON.stringify(validacaoMestre.json));
+  assert.equal(validacaoTitular.status, 200, JSON.stringify(validacaoTitular.json));
+  const conflitosValidacaoMestre = validacaoMestre.json.erros ?? [];
+  const conflitosValidacaoTitular = validacaoTitular.json.erros ?? [];
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("escala")),
+    "Mestre deve receber a exclusividade agregada que envolve Poder reservado");
+  assert.equal(conflitosValidacaoTitular.some((e) => e.codigo === "exclusividade" && e.mensagem.includes("escala")), false,
+    "Titular não deve receber mensagem agregada que revela Poder reservado");
+  assert.equal(validacaoTitular.json.ok, conflitosValidacaoTitular.length === 0,
+    "validacao.ok do titular precisa refletir somente os erros que ele pode ver");
+  assert.equal(validacaoTitular.json.totalErros, conflitosValidacaoTitular.length,
+    "totalErros deve refletir o mesmo recorte de privacidade da rota");
+  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "pontos"),
+    "Mestre deve receber o déficit agregado de pontos");
+  const erroPontosTitular = conflitosValidacaoTitular.find((e) => e.codigo === "pontos");
+  assert.ok(erroPontosTitular,
+    "Titular deve continuar vendo o déficit causado pelos campos públicos");
+  assert.equal(erroPontosTitular.campoIds?.includes("poderSecreto"), false,
+    "diagnóstico recalculado não pode carregar o ID do campo privado");
+  assert.equal(conflitosValidacaoMestre.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "GET de validação não deve transformar Poder legado em nova concessão");
+  assert.equal(conflitosValidacaoMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "GET de validação não deve transformar Defeito legado em pendência de alteração");
+  assert.equal(conflitosValidacaoTitular.some((e) => e.codigo === "poder_natureza_incompativel"
+    || e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Titular sem acesso ao campo de natureza não recebe diagnósticos sobrenaturais");
+
+  // Cenário 1: Natureza com visibilidade "mestre" (Oculta do Titular e de Terceiro)
+  // 1. Perfil Mestre (cookieMestre)
+  const getMestre = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
+  assert.equal(getMestre.status, 200, JSON.stringify(getMestre.json));
+  assert.equal(getMestre.json.ficha.campos.nat, "Vampiro", "Mestre deve receber o valor da natureza");
+  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre continua vendo os demais conflitos de regra da ficha");
+  const errosMestre = getMestre.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosMestre.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Mestre não deve receber diagnóstico de nova concessão durante GET");
+  assert.equal(errosMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Mestre não deve receber pendência de catálogo durante GET");
+
+  // 2. Perfil Titular (cookie do dono) com visibilidade "mestre" na natureza
+  const getTitularOculto = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
+  assert.equal(getTitularOculto.status, 200, JSON.stringify(getTitularOculto.json));
+  assert.equal(Object.hasOwn(getTitularOculto.json.ficha.campos, "nat"), false, "Titular não deve receber o valor da natureza com visibilidade mestre");
+  assert.equal(getTitularOculto.json.ficha.validacao?.ok, false, "Titular continua vendo o déficit de pontos dos campos públicos");
+  const errosTitularOculto = getTitularOculto.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTitularOculto.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Titular com natureza oculta NÃO deve receber poder_natureza_incompativel");
+  assert.equal(errosTitularOculto.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Titular com natureza oculta NÃO deve receber defeito_natureza_catalogo_pendente");
+
+  // 3. Perfil Terceiro (cookieTerceiro)
+  const getTerceiro = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(getTerceiro.status, 200, JSON.stringify(getTerceiro.json));
+  assert.equal(Object.hasOwn(getTerceiro.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza");
+  assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
+  assert.ok(Object.hasOwn(getTerceiro.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
+  assert.equal(getTerceiro.json.ficha.validacao?.ok, false, "Terceiro continua vendo o déficit de pontos dos campos públicos");
+  const errosTerceiro = getTerceiro.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTerceiro.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
+  assert.equal(errosTerceiro.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
+
+  // Cenário 2: Natureza com visibilidade "dono_mestre" (Visível para Titular, Oculta para Terceiro)
+  estruturaDiagnosticos.secoes[0].campos.find((c) => c.id === "nat").visibilidade = "dono_mestre";
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaDiagnosticos), versionId);
+
+  const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
+  assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
+  assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono_mestre'");
+  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular continua vendo os demais conflitos de regra da ficha");
+  const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Titular não deve receber diagnóstico de nova concessão em GET");
+  assert.equal(errosTitularVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Titular não deve receber pendência de catálogo de Defeitos em GET");
+  const validacaoTitularVisivel = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie });
+  assert.equal(validacaoTitularVisivel.status, 200, JSON.stringify(validacaoTitularVisivel.json));
+  assert.equal(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Rota alternativa GET não deve classificar Poder persistido como nova concessão");
+  assert.equal(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Rota alternativa GET não deve classificar Defeito persistido como pendência de alteração");
+
+  // Mestre com visibilidade "dono_mestre": recebe o valor e os demais conflitos de regra
+  const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
+  assert.equal(getMestreVisivel.status, 200, JSON.stringify(getMestreVisivel.json));
+  assert.equal(getMestreVisivel.json.ficha.campos.nat, "Vampiro", "Mestre deve receber a natureza com visibilidade dono_mestre");
+  assert.equal(getMestreVisivel.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false com natureza visível");
+  const errosMestreVisivel = getMestreVisivel.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosMestreVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Mestre não deve receber diagnóstico de Poder apenas por consultar ficha legada");
+
+  // Terceiro com visibilidade "dono_mestre": não recebe valor nem diagnóstico de natureza,
+  // mas vê Poder e Defeito (visibilidade todos) e tem validacao.ok=true.
+  const getTerceiroVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(getTerceiroVisivel.status, 200, JSON.stringify(getTerceiroVisivel.json));
+  assert.equal(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "nat"), false, "Terceiro não deve receber o valor da natureza com visibilidade dono_mestre");
+  assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "poder"), "Terceiro deve ver o campo Poder (visibilidade todos)");
+  assert.ok(Object.hasOwn(getTerceiroVisivel.json.ficha.campos, "defeito"), "Terceiro deve ver o campo Defeito (visibilidade todos)");
+  assert.equal(getTerceiroVisivel.json.ficha.validacao?.ok, false, "Terceiro continua vendo o déficit público sem receber diagnósticos de natureza");
+  const errosTerceiroVisivel = getTerceiroVisivel.json.ficha.validacao?.erros ?? [];
+  assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false, "Terceiro NÃO pode receber poder_natureza_incompativel");
+  assert.equal(errosTerceiroVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false, "Terceiro NÃO pode receber defeito_natureza_catalogo_pendente");
+
+  // Trocar o campo configurado não pode revelar valores antigos ainda
+  // persistidos na chave anterior, mesmo que a nova chave seja válida.
+  const estruturaComNaturezaAlternativa = structuredClone(estruturaDiagnosticos);
+  const campoNaturezaAntiga = estruturaComNaturezaAlternativa.secoes[0].campos.find((campo) => campo.id === "nat");
+  assert.ok(campoNaturezaAntiga);
+  campoNaturezaAntiga.visibilidade = "todos";
+  campoNaturezaAntiga.padrao = "Vampiro";
+  const campoNaturezaNova = { ...campoNaturezaAntiga, id: "natNova", label: "Natureza alternativa", visibilidade: "todos" };
+  delete campoNaturezaNova.padrao;
+  estruturaComNaturezaAlternativa.secoes[0].campos.push(campoNaturezaNova);
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaComNaturezaAlternativa), versionId);
+  const trocaCampoNatureza = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaCampoNatureza.status, 409, JSON.stringify(trocaCampoNatureza.json));
+  assert.equal(trocaCampoNatureza.json.codigo, "campo_natureza_anterior_em_uso");
+  const configDepoisTroca = JSON.parse(dbRead(
+    "select config from rule_sets where id=?", cfgId,
+  ).config);
+  assert.equal(configDepoisTroca.sangue.campoNaturezaId, "nat",
+    "a configuração antiga deve permanecer ativa enquanto houver valores no campo anterior");
+  const terceiroAposTentativaTroca = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(terceiroAposTentativaTroca.status, 200, JSON.stringify(terceiroAposTentativaTroca.json));
+  assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "nat"), false,
+    "a tentativa rejeitada não pode reexpor a natureza histórica a terceiros");
+  assert.equal(Object.hasOwn(terceiroAposTentativaTroca.json.ficha.campos, "natNova"), true,
+    "a chave alternativa é um campo independente e continua respeitando sua visibilidade própria");
+
+  // Limpar os valores gravados não basta quando a ficha ainda fornece
+  // a natureza antiga por padrão: a troca segue bloqueada.
+  dbRun("update characters set data=json_remove(coalesce(data,'{}'), '$.nat') where campaign_id=?", campId);
+  const trocaComPadraoAntigo = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaComPadraoAntigo.status, 409, JSON.stringify(trocaComPadraoAntigo.json));
+  assert.equal(trocaComPadraoAntigo.json.codigo, "campo_natureza_anterior_em_uso");
+  assert.equal(JSON.parse(dbRead("select config from rule_sets where id=?", cfgId).config).sangue.campoNaturezaId, "nat");
+
+  // Só depois de apagar o valor antigo E o padrão da estrutura a troca passa.
+  const estruturaSemPadraoAntigo = structuredClone(estruturaComNaturezaAlternativa);
+  delete estruturaSemPadraoAntigo.secoes[0].campos.find((campo) => campo.id === "nat").padrao;
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaSemPadraoAntigo), versionId);
+  const trocaCampoSemLegado = await req(base, "PUT", `${rota}/regras/config`, {
+    cookie: cookieMestre,
+    body: { sangue: { campoNaturezaId: "natNova" } },
+  });
+  assert.equal(trocaCampoSemLegado.status, 200, JSON.stringify(trocaCampoSemLegado.json));
+  const configAposTrocaSegura = JSON.parse(dbRead(
+    "select config from rule_sets where id=?", cfgId,
+  ).config);
+  assert.equal(configAposTrocaSegura.sangue.campoNaturezaId, "natNova");
+  const terceiroAposTrocaSegura = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieTerceiro });
+  assert.equal(terceiroAposTrocaSegura.status, 200, JSON.stringify(terceiroAposTrocaSegura.json));
+  assert.equal(Object.hasOwn(terceiroAposTrocaSegura.json.ficha.campos, "natNova"), false,
+    "a nova chave configurada deve ficar oculta para terceiros");
+  assert.equal(terceiroAposTrocaSegura.json.ficha.campos.nat, null,
+    "a chave antiga pode voltar a ser projetada somente depois que valores e padrão sensíveis foram removidos");
+
+  // Restaura estrutura e configuração originais do cenário isolado.
+  dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
+  dbRun("update rule_sets set config=? where id=?", JSON.stringify(cfgOriginal), cfgId);
 
   console.log("Poder por natureza: criação, edição, compra XP, importação, concorrência, padrões e geração de NPC verificados.");
 } finally {

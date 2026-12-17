@@ -22,7 +22,14 @@ import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
-import { lerNoticiasPublicasNpcNaTx, type CursorNoticiasNpc } from "./npc-internet.js";
+import {
+  interagirNpcComNoticiaMemorizadaNaTx,
+  lerNoticiasPublicasNpcNaTx,
+  deveConsumirCooldownInteracaoInternetNpc,
+  NPC_INTERNET_INTERACAO_INTERVALO_MUNDO_MS,
+  type CursorNoticiasNpc,
+} from "./npc-internet.js";
+import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
@@ -116,11 +123,12 @@ interface SimulacaoGravada {
   desdeMundoMs?: unknown;
   ultimaLeituraInternetMundoMs?: unknown;
   cursorNoticiasInternet?: unknown;
+  ultimaInteracaoInternetMundoMs?: unknown;
 }
 
 /** NEC-F1: ações reais de sobrevivência e estados de repouso.
  *  N-VIVO-4 adiciona viajar/trabalhar — sempre via NAV/emprego canônicos. */
-export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar";
+export type AcaoNpcSimulada = "comer" | "beber" | "sanitario" | "dormir" | "em_casa" | "ocioso" | "viajar" | "trabalhar" | "denunciar";
 export type TipoNecessidadeNpc = "comer" | "beber" | "sanitario";
 
 export interface ContextoAtividadeNpc {
@@ -606,7 +614,7 @@ export function materializarSimulacaoNpcNaTx(
         }
 
         const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
-        const escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
+        let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
           : necessidadeSemRecurso
             ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
@@ -618,6 +626,22 @@ export function materializarSimulacaoNpcNaTx(
                 : placeIdAtual
                   ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPersonagens.has(p.id) })
                   : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+
+        // POL-1B: a memória pode ser adquirida ao presenciar uma ocorrência
+        // pública no local atual; denunciar só substitui a ação quando o NPC
+        // está livre. A mesma tx/savepoint protege memória, denúncia e tick.
+        if (placeIdAtual && !viagemEvento) {
+          const denunciaNpc = denunciarOcorrenciaPresenciadaNpcNaTx(tx, {
+            campaignId,
+            npc: { id: p.id, data: dadosBase, currentPlaceId: placeIdAtual },
+            placeId: placeIdAtual,
+            mundoMs,
+            podeAgir: escolha.acao === "ocioso" && !acaoNecessidade && !necessidadeSemRecurso,
+          });
+          if (denunciaNpc.denunciou) {
+            escolha = { acao: "denunciar", motivo: "testemunhou_ocorrencia_publica" };
+          }
+        }
 
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:
         // início de jornada (__viagem) e registro de jornada (__jornada).
@@ -674,6 +698,7 @@ export function materializarSimulacaoNpcNaTx(
             ? sim.cursorNoticiasInternet as CursorNoticiasNpc
             : null;
 
+        let leituraInternetElegivel = false;
         if (p.currentPlaceId && (
           ultimaLeituraAnterior === null
           || mundoMs - ultimaLeituraAnterior >= NPC_INTERNET_INTERVALO_MUNDO_MS
@@ -683,6 +708,24 @@ export function materializarSimulacaoNpcNaTx(
           );
           ultimaLeituraInternetMundoMs = mundoMs;
           cursorNoticiasInternet = leitura.cursor;
+          leituraInternetElegivel = leitura.motivo === "noticias_publicas_lidas"
+            || leitura.motivo === "sem_noticias_publicas";
+        }
+
+        const ultimaInteracaoAnterior = typeof sim?.ultimaInteracaoInternetMundoMs === "number"
+          ? sim.ultimaInteracaoInternetMundoMs
+          : null;
+        let ultimaInteracaoInternetMundoMs = ultimaInteracaoAnterior;
+        if (p.currentPlaceId && leituraInternetElegivel && (
+          ultimaInteracaoAnterior === null
+          || mundoMs - ultimaInteracaoAnterior >= NPC_INTERNET_INTERACAO_INTERVALO_MUNDO_MS
+        )) {
+          const interacao = interagirNpcComNoticiaMemorizadaNaTx(
+            tx, campaignId, p.id, new Date(),
+          );
+          if (deveConsumirCooldownInteracaoInternetNpc(interacao)) {
+            ultimaInteracaoInternetMundoMs = mundoMs;
+          }
         }
 
         const novosDados = {
@@ -691,6 +734,7 @@ export function materializarSimulacaoNpcNaTx(
             mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
             sequencia, acao: escolha.acao, localId: placeIdAtual, desdeMundoMs,
             ultimaLeituraInternetMundoMs, cursorNoticiasInternet,
+            ultimaInteracaoInternetMundoMs,
           },
         };
         tx.update(characters).set({ data: novosDados, updatedAt: new Date() })

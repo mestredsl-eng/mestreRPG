@@ -7,10 +7,46 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { readFileSync } from "node:fs";
+
+const corridaUiSrc = readFileSync(new URL("./site/src/paginas/Corridas.tsx", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " =");
+
+const extrairBloco = (inicio, fim) => {
+  const i = corridaUiSrc.indexOf(inicio);
+  const j = i >= 0 ? corridaUiSrc.indexOf(fim, i) : -1;
+  return i >= 0 && j > i ? corridaUiSrc.slice(i, j) : "";
+};
+const atualizarBody = extrairBloco("const atualizar = async () => {", "\n  };");
+const executarBody = extrairBloco("const executar = async (acao: () => Promise<unknown>) => {", "\n  };");
+const carregarBody = extrairBloco("const carregar = useCallback(async (): Promise<boolean | null> => {", "\n  }, [campaignId, souMestre, offsetCorridas]);");
+const conta = (texto, trecho) => texto.split(trecho).length - 1;
+const carregarPersonagensBody = extrairBloco("const carregarPersonagens = useCallback", "\n  }, [campaignId]);");
+const carregarMaisPersonagensBody = extrairBloco("const carregarMaisPersonagens = async () => {", "\n  };");
+t("Corridas não percorre todos os personagens ao abrir a tela", !corridaUiSrc.includes("listarTodosPersonagens"));
+t("seletor do Uber consulta primeira página de 50 personagens", carregarPersonagensBody.includes("api.listarPersonagens(campaignId, false") && carregarPersonagensBody.includes("limite: 50"));
+t("busca do seletor usa filtro SQL q e preserva cursor", carregarPersonagensBody.includes("...(busca ? { q: busca } : {})") && carregarMaisPersonagensBody.includes("cursor: cursorPersonagens") && carregarMaisPersonagensBody.includes("...(buscaAtivaPersonagens ? { q: buscaAtivaPersonagens } : {})"));
+t("UI oferece busca e continuação de personagens sem bloquear a carga geral", corridaUiSrc.includes('id="corrida-busca-personagem"') && corridaUiSrc.includes("Carregar mais personagens") && !extrairBloco("const carregar = useCallback(async (): Promise<boolean | null> => {", "\n  }, [campaignId, souMestre, offsetCorridas]);").includes("listarPersonagens"));
+
+t("busca mantém personagem escolhido entre filtros", carregarPersonagensBody.includes("personagensSelecionadosRef.current") && carregarPersonagensBody.includes("selecionados.has(p.id)"));
+t("troca de campanha ou papel limpa seleção, busca e cursor", corridaUiSrc.includes('setPersonagemPassageiro("");') && corridaUiSrc.includes('setPersonagemMotorista("");') && corridaUiSrc.includes('setBuscaAtivaPersonagens("");') && corridaUiSrc.includes("setCursorPersonagens(null);"));
+
+for (const [nome, corpo] of [["atualizar", atualizarBody], ["pós-ação", executarBody]]) {
+  t(`fila aberta usa fallback sem GET duplicado no fluxo ${nome}`,
+    corpo.includes("const filaAtualizada = await carregar();")
+      && corpo.includes("if (filaAtualizada === false) await carregarOfertas();")
+      && conta(corpo, "carregarOfertas()") === 1);
+}
+t("carga geral informa sucesso somente depois de preencher a fila do Mestre",
+  carregarBody.includes("filaAtualizada = true;") && carregarBody.includes("return filaAtualizada;"));
+t("falha da carga geral preserva fallback de atualização da fila",
+  carregarBody.includes("return false;") && atualizarBody.includes("if (filaAtualizada === false) await carregarOfertas();"));
+t("carga geral do Mestre busca primeira página da fila aberta",
+  carregarBody.includes("if (souMestre) {") && carregarBody.includes("api.corridasAbertas(campaignId, { limite: 50, offset: 0 })"));
+
 
 const DIR = dirTeste("411-f9g-corridas");
 const BANCO = `${DIR}/teste.db`;
@@ -281,7 +317,27 @@ try {
   sec("I — GET envolvimento + projeção sanitizada");
   r = await novaCorrida({ destinoPlaceId: lugBId, origemPlaceId: lugAId, requestId: "f9g-sm-get" });
   const rideGet = cid2(r);
+  const paginaJ1a = await R("GET", "/corridas?limite=1&offset=0", { cookie: j1.cookie });
+  const paginaJ1b = await R("GET", "/corridas?limite=1&offset=1", { cookie: j1.cookie });
+  t("corridas do jogador respeitam limite e informam total",
+    paginaJ1a.status === 200 && paginaJ1a.json?.corridas?.length === 1
+      && paginaJ1a.json?.paginacao?.limite === 1
+      && paginaJ1a.json?.paginacao?.total >= 2
+      && paginaJ1a.json?.paginacao?.temMais === true,
+    JSON.stringify(paginaJ1a.json?.paginacao));
+  t("segunda página do jogador não repete corrida da primeira",
+    paginaJ1b.status === 200 && paginaJ1b.json?.corridas?.length === 1
+      && paginaJ1b.json?.corridas?.[0]?.id !== paginaJ1a.json?.corridas?.[0]?.id,
+    JSON.stringify(paginaJ1b.json?.corridas?.map((x) => x.id)));
+  const limiteCorridas = await R("GET", "/corridas?limite=101", { cookie: j1.cookie });
+  t("corridas rejeitam limite acima de 100", limiteCorridas.status === 400);
   const listaJ1 = await R("GET", "/corridas", { cookie: j1.cookie });
+  t("GET legado de corridas preserva coleção completa sem metadados", listaJ1.status === 200
+    && Array.isArray(listaJ1.json?.corridas) && listaJ1.json?.paginacao === undefined
+    && listaJ1.json.corridas.some((c) => c.id === rideGet));
+  const filaLegada = await R("GET", "/corridas?fila=abertas", { cookie: mestre });
+  t("GET legado da fila aberta preserva resposta sem paginação", filaLegada.status === 200
+    && Array.isArray(filaLegada.json?.corridas) && filaLegada.json?.paginacao === undefined);
   const idsJ1 = (listaJ1.json?.corridas ?? []).map((c) => c.id);
   t("j1 vê a própria corrida na lista", idsJ1.includes(rideGet), JSON.stringify(idsJ1).slice(0, 200));
   const listaJ2 = await R("GET", "/corridas", { cookie: j2.cookie });

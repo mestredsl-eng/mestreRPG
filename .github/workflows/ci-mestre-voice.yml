@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
+concurrency:
+  group: mestre-voice-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   voz:
     runs-on: ubuntu-latest

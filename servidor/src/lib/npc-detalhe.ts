@@ -23,6 +23,7 @@ import {
   estruturaFichaSchema, mapaCampos, todosCampos, validarFicha, type EstruturaFicha,
 } from "./ficha.js";
 import { carregarRegrasSincrono, validarRegras } from "./regras.js";
+import { retirarTierNpcDaProjecao, tierNpcDe } from "./npc-tier.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 
 const db = getDb();
@@ -91,6 +92,8 @@ export function projetarDataNpcPorNivel(
   // mesma fronteira de `__simulacao` (só Mestre lê via projeção admin).
   delete d.__viagem;
   delete d.__jornada;
+  // Tier de ameaça é exposto em campo próprio; a chave interna nunca atravessa a projeção.
+  delete d.__npcTier;
   // Chave interna de idempotência registra tipo, horário e medidores de
   // consumo. Nunca deve atravessar a fronteira da ficha projetada a jogadores.
   delete d.necessidades_requests;
@@ -122,8 +125,9 @@ export function npcDetalheJson(
   return {
     id: p.id, name: p.name, status: p.status, isNpc: p.isNpc === true,
     nivelDetalhe: nivel,
+    tier: tierNpcDe(data),
     currentPlaceId: p.currentPlaceId,
-    data: projetarDataNpcPorNivel(data, nivel, camposIds),
+    data: retirarTierNpcDaProjecao(projetarDataNpcPorNivel(data, nivel, camposIds)),
   };
 }
 

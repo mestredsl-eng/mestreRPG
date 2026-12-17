@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
@@ -67,6 +68,11 @@ on:
 permissions:
   contents: read
   pull-requests: read
+
+# Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   servidor:
@@ -145,6 +151,8 @@ jobs:
           node teste-npc-lotes.mjs
       - name: Teste da auditoria de vínculos de NPC (#552)
         run: node --test teste-auditar-lote-npc.mjs
+      - name: Regressão da paginação do histórico civil (#411)
+        run: node teste-civil-historico-paginado.mjs
       - name: Regressão EOL do reconhecedor de migrations (#380)
         run: node teste-schema-reconhecedor-eol-380.mjs
       - name: Testes do pacote digital de NPC (#527)
@@ -243,6 +251,8 @@ jobs:
         run: npx tsx --test servidor/testes/caminhos.test.ts
       - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
         run: node teste-522-n-mapa-3.mjs
+      - name: Testes unitários da classificação de tier NPC (N-TIER-1)
+        run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
@@ -277,6 +287,9 @@ jobs:
             teste-vida-conversao.mjs
             teste-npc-visibilidade.mjs
             teste-mesa-seguranca.mjs
+            teste-522-personagens-paginacao.mjs
+            teste-522-pol-1b.mjs
+            teste-411-pol1b-filho.mjs
             teste-mesa-virtual.mjs
             teste-autorizacao-negativa.mjs
             teste-autorizacao-eventos-passivos.mjs
@@ -292,6 +305,7 @@ jobs:
             teste-integridade-sqlite.mjs
             teste-escopo-cruzado.mjs
             teste-arquivos-ci.mjs
+            teste-522-arquivos-paginacao.mjs
             teste-proxy-acesso.mjs
             teste-ficha-cacadores.mjs
             teste-runtime-processos-298.mjs
@@ -356,6 +370,8 @@ jobs:
           done
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
+      - name: F9g — API de corridas, visibilidade e paginação (#411)
+        run: node teste-411-f9g-corridas.mjs
       - name: Round-trip e anti-injeção da ficha (Issue #292)
         if: github.event_name != 'workflow_dispatch' || hashFiles('teste-ficha-roundtrip-292.mjs') != ''
         shell: bash
@@ -364,6 +380,8 @@ jobs:
         run: node teste-ciclo-campanha.mjs
       - name: Homologação multiplayer da mesa e decisão D10 atômica (TEST-1)
         run: node homologacao-mesa.mjs
+      - name: Homologação do bônus Lobisomem no socket real da Mesa (N-WOLF-1)
+        run: node teste-522-n-wolf-mesa.mjs
 
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
@@ -460,11 +478,13 @@ jobs:
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
+        working-directory: node_modules/better-sqlite3
         shell: bash
         run: |
-          # npm ci rodou sob Node 22 (ABI 127); sem rebuild, better-sqlite3
-          # falha ao carregar nos passos Node 20 abaixo (ex.: teste-bat-adocao-legado).
-          npm rebuild better-sqlite3
+          # npm ci rodou sob Node 22 (ABI 127); a CI usa Node 20 abaixo.
+          # O npm bundled node-gyp 10.1 não reconhece Visual Studio 18 (runner 2026).
+          # node-gyp 12.1.0 adiciona suporte ao VS 18 mantendo Node 20.
+          npx --yes node-gyp@12.1.0 rebuild --release
       - name: Boot lock — Node 20 (versão mínima declarada)
         shell: bash
         run: |
@@ -590,7 +610,10 @@ jobs:
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
             teste-lugares-ui.mjs
+            teste-522-arquivos-paginacao-ui.mjs
+            teste-522-personagens-paginacao-ui.mjs
             teste-corridas-ui.mjs
+            homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
           )
           falhas=()
