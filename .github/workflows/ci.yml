@@ -227,6 +227,8 @@ jobs:
         run: |
           npm run test:editor-cartografico --workspace servidor
           npm run test:editor-cartografico-http --workspace servidor
+      - name: Testes de integridade do pacote de marcadores e ocorrências de morte
+        run: npx tsx --test servidor/testes/map-markers.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4
