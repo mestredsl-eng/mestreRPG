@@ -18,7 +18,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
 import { requireLeasePersonagem } from "../lib/permissoes.js";
 import { somenteEnviados } from "../lib/parcial.js";
-import { carregarRegras, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
+import { carregarRegras, carregarConfigRegrasCompleta, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
 import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
@@ -54,8 +54,11 @@ async function acessoOuErro(req: Request, res: import("express").Response): Prom
 }
 
 async function configPatrimonio(campaignId: string) {
-  const regras = await carregarRegras(campaignId);
-  return regras.config;
+  // Rotas que só precisam de configuração não devem materializar todas as
+  // rule_definitions nem criar ruleset como efeito colateral de uma leitura.
+  // Aquisições e consultas do Acervo continuam chamando carregarRegras()
+  // explicitamente nos pontos em que a biblioteca é realmente necessária.
+  return carregarConfigRegrasCompleta(campaignId);
 }
 
 // ---------- Pré-requisitos do Acervo em aquisições de patrimônio ----------
