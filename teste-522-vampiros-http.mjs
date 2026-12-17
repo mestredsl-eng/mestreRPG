@@ -238,7 +238,7 @@ try {
   assert.equal(morte(caixaoPrimeiro), 1);
   assert.equal(ocorrencias(caixaoPrimeiro), 1);
 
-  console.log("N-VAMP HTTP: 30 asserções funcionais concluídas com sucesso.");
+  console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
 } finally {
   await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
