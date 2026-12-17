@@ -30,6 +30,7 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
+import { ehItemCaixaoPessoal } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -184,8 +185,13 @@ function acharMuniçãoNaTx(
 ): { id: string; quantity: number; data: unknown } | null {
   const rows = tx.select({ id: inventoryEntries.id, quantity: inventoryEntries.quantity, data: inventoryEntries.data })
     .from(inventoryEntries).where(eq(inventoryEntries.characterId, characterId)).all();
+  const [personagem] = tx.select({ data: characters.data }).from(characters)
+    .where(eq(characters.id, characterId)).limit(1).all();
   const compativeis = rows
     .filter((r) => r.quantity > 0)
+    // Caixão pessoal é entidade protegida do ciclo vampírico, nunca
+    // uma pilha consumível mesmo que o item tenha metadata de munição.
+    .filter((r) => !ehItemCaixaoPessoal(personagem?.data, r))
     .filter((r) => {
       const d = (typeof r.data === "object" && r.data !== null ? r.data : {}) as Record<string, unknown>;
       const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
