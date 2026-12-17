@@ -942,6 +942,30 @@ try {
   }
   const pacoteLegadoExportado = await req(base, "GET", `/campaigns/${campId}/exportar`, { cookie: cookieMestre });
   check(pacoteLegadoExportado.status === 200, "exportar pacote-base para regressão de compatibilidade");
+  const pacoteParcialOcorrencias = JSON.parse(JSON.stringify(pacoteLegadoExportado.json));
+  check(Array.isArray(pacoteParcialOcorrencias.estado.deathOccurrences)
+    && pacoteParcialOcorrencias.estado.deathOccurrences.some((o) => o.id === morteLegadaId),
+  "pacote parcial mantém ocorrências de morte antes de remover mapMarkers");
+  delete pacoteParcialOcorrencias.estado.mapMarkers;
+  const importarParcialNova = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteParcialOcorrencias, modo: "nova" },
+  });
+  check(importarParcialNova.status === 400,
+    `restore nova rejeita deathOccurrences sem mapMarkers: ${importarParcialNova.status}`);
+  const importarParcialSubstituir = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteParcialOcorrencias, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  check(importarParcialSubstituir.status === 400,
+    `restore substituir rejeita deathOccurrences sem mapMarkers: ${importarParcialSubstituir.status}`);
+  const preservadoAposParcial = comDb(banco, (db) => ({
+    morte: db.prepare("select id from death_occurrences where id=? and campaign_id=?").get(morteLegadaId, campId),
+    marcador: db.prepare("select id,death_occurrence_id from map_markers where id=? and campaign_id=?").get(marcadorLegadoId, campId),
+  }));
+  check(!!preservadoAposParcial.morte, "pacote parcial rejeitado não altera ocorrência local");
+  check(preservadoAposParcial.marcador?.death_occurrence_id === morteLegadaId,
+    "pacote parcial rejeitado não altera marcador nem vínculo local");
   const pacoteSemMapa = JSON.parse(JSON.stringify(pacoteLegadoExportado.json));
   delete pacoteSemMapa.estado.deathOccurrences;
   delete pacoteSemMapa.estado.mapMarkers;
