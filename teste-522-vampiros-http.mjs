@@ -138,6 +138,47 @@ try {
   });
   assert.equal(editarCaixao.status, 409, `editar caixão: ${JSON.stringify(editarCaixao.json)}`);
 
+  const transferirCaixao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}/transferir`, {
+      cookie: c.cookieMestre,
+      body: { destinoCharacterId: descendente, quantidade: 1 },
+    });
+  assert.equal(transferirCaixao.status, 409,
+    `transferir caixão: ${JSON.stringify(transferirCaixao.json)}`);
+
+  // A venda financeira não é um caminho alternativo para remover o item:
+  // só o DELETE explícito pode marcar destruição e processar morte/cascata.
+  const contaVenda = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/financeiro/contas`, {
+      cookie: c.cookieMestre,
+      body: { type: "especie", name: "Conta de teste para caixão" },
+    });
+  assert.equal(contaVenda.status, 201,
+    `criar conta para regressão: ${JSON.stringify(contaVenda.json)}`);
+  const vendaCaixao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/financeiro/operacao`, {
+      cookie: c.cookieMestre,
+      body: {
+        tipo: "venda",
+        accountId: contaVenda.json.id,
+        valor: 100,
+        itemId: caixaoRaiz,
+        quantidade: 1,
+        requestId: "venda-nao-pode-remover-caixao-001",
+      },
+    });
+  assert.equal(vendaCaixao.status, 409,
+    `venda de caixão: ${JSON.stringify(vendaCaixao.json)}`);
+  assert.ok(dbGet("select id from inventory_entries where id=? and character_id=?",
+    caixaoRaiz, raizHpPrimeiro), "venda recusada preserva o item do caixão");
+  assert.equal(dados(raizHpPrimeiro).__vampiro.caixaoDestruidoEm, null,
+    "venda recusada não registra destruição do caixão");
+  assert.equal(morte(raizHpPrimeiro), 0,
+    "venda recusada não confirma morte definitiva");
+  assert.equal(dbGet("select id from money_transactions where request_id=?",
+    "venda-nao-pode-remover-caixao-001"), undefined,
+    "venda recusada não credita nem grava transação financeira");
+
   const danoAntes = await danoLetal(c, raizHpPrimeiro);
   assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
   assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
