@@ -539,6 +539,19 @@ export const api = {
   // Sessões / mesa (Etapa 7)
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
+  listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      sessoes: Sessao[];
+      paginacao: {
+        limite: number; offset: number; temMais: boolean; total: number; encerradas: number;
+        ultimaEncerrada: Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null;
+      };
+    }>(`/campaigns/${cid}/sessoes?${params.toString()}`);
+  },
   criarSessao: (cid: string, name?: string) =>
     requisicao<{ sessao: Sessao }>(`/campaigns/${cid}/sessoes`, { method: "POST", body: JSON.stringify({ name }) }),
   atualizarSessao: (cid: string, sid: string, dados: { name?: string; summary?: string; status?: "ativa" | "pausada" | "encerrada" }) =>
@@ -565,10 +578,35 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/anotacoes/${aid}/anexos`, { method: "POST", body: JSON.stringify({ fileId }) }),
   removerAnexoNota: (cid: string, aid: string, fileId: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/anotacoes/${aid}/anexos/${fileId}`, { method: "DELETE" }),
-  historicoSessao: (cid: string, sid: string) =>
-    requisicao<HistoricoSessao>(`/campaigns/${cid}/sessoes/${sid}/historico`),
+  historicoSessao: (cid: string, sid: string, opcoes?: {
+    limite?: number;
+    eventosOffset?: number;
+    testesOffset?: number;
+    rolagensOffset?: number;
+    alteracoesOffset?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (opcoes) {
+      params.set("limite", String(opcoes.limite ?? 100));
+      for (const chave of ["eventosOffset", "testesOffset", "rolagensOffset", "alteracoesOffset"] as const) {
+        if (opcoes[chave] !== undefined) params.set(chave, String(opcoes[chave]));
+      }
+    }
+    const query = params.toString();
+    return requisicao<HistoricoSessao>(`/campaigns/${cid}/sessoes/${sid}/historico${query ? `?${query}` : ""}`);
+  },
   listarSnapshots: (cid: string) =>
     requisicao<{ snapshots: Snapshot[] }>(`/campaigns/${cid}/snapshots`),
+  listarSnapshotsPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      snapshots: Snapshot[];
+      paginacao: { limite: number; offset: number; temMais: boolean; total: number };
+    }>(`/campaigns/${cid}/snapshots?${params.toString()}`);
+  },
   criarSnapshot: (cid: string, description?: string) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/snapshots`, { method: "POST", body: JSON.stringify({ description }) }),
   restaurarSnapshot: (cid: string, sid: string) =>
@@ -615,8 +653,25 @@ export const api = {
     requisicao<{ ok: boolean }>(`/admin/novidades/${id}`, { method: "DELETE" }),
 
   // ---- Etapa 9: biblioteca de arquivos ----
-  listarArquivos: (cid: string) =>
-    requisicao<{ arquivos: ArquivoBiblioteca[]; limites: { tamanhoMaxMb: number }; config: { jogadoresEnviam: boolean; espectadorVe: boolean } }>(`/campaigns/${cid}/arquivos`),
+  listarArquivos: (cid: string, opcoes: {
+    q?: string; pasta?: string; categoria?: string; status?: "aprovado" | "pendente" | "rejeitado";
+    cursor?: string; limite?: number;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.q) params.set("q", opcoes.q);
+    if (opcoes.pasta) params.set("pasta", opcoes.pasta);
+    if (opcoes.categoria) params.set("categoria", opcoes.categoria);
+    if (opcoes.status) params.set("status", opcoes.status);
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    const query = params.toString();
+    return requisicao<{
+      arquivos: ArquivoBiblioteca[];
+      nextCursor: string | null;
+      limites: { tamanhoMaxMb: number };
+      config: { jogadoresEnviam: boolean; espectadorVe: boolean };
+    }>(`/campaigns/${cid}/arquivos${query ? `?${query}` : ""}`);
+  },
   listarPastas: (cid: string) =>
     requisicao<{ pastas: PastaBiblioteca[] }>(`/campaigns/${cid}/arquivos/pastas`),
   criarPasta: (cid: string, dados: { name: string; parentId?: string | null }) =>
@@ -725,24 +780,36 @@ export const api = {
     requisicao<{ registro: { id: string; situacao: string } }>(`/campaigns/${cid}/civil`, { method: "POST", body: JSON.stringify(dados) }),
   civilAtualizar: (cid: string, id: string, dados: Partial<CivilRegistroInput> & { nomeSocial?: string | null; dadosRestritos?: Record<string, unknown> }) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/civil/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
-  civilEventos: (cid: string, filtro: { organId?: string; characterId?: string }) => {
+  civilEventos: (cid: string, filtro: {
+    organId?: string; characterId?: string; limite?: number; cursor?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (filtro.organId) qs.set("organId", filtro.organId);
     if (filtro.characterId) qs.set("characterId", filtro.characterId);
+    if (filtro.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
-    return requisicao<{ eventos: CivilEvento[] }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
+    return requisicao<{ eventos: CivilEvento[]; proximoCursor: string | null }>(`/campaigns/${cid}/civil/eventos${sufixo}`);
   },
   // F3 — diretório de órgãos (leitura; escrita continua só mestre).
   territorios: (cid: string) =>
     requisicao<{ territorios: Territorio[] }>(`/campaigns/${cid}/territorios`),
-  orgaos: (cid: string, filtro?: { territoryId?: string; tipo?: string; q?: string }) => {
+  orgaos: (cid: string, filtro?: {
+    territoryId?: string; tipo?: string; q?: string; status?: string;
+    limite?: number; cursor?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (filtro?.territoryId) qs.set("territoryId", filtro.territoryId);
     if (filtro?.tipo) qs.set("tipo", filtro.tipo);
     if (filtro?.q) qs.set("q", filtro.q);
+    if (filtro?.status) qs.set("status", filtro.status);
+    if (filtro?.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro?.cursor) qs.set("cursor", filtro.cursor);
     const sufixo = qs.size ? `?${qs}` : "";
-    return requisicao<{ orgaos: OrgaoResumo[] }>(`/campaigns/${cid}/orgaos${sufixo}`);
+    return requisicao<{ orgaos: OrgaoResumo[]; nextCursor?: string | null }>(`/campaigns/${cid}/orgaos${sufixo}`);
   },
+  orgaosResumoTerritorios: (cid: string) =>
+    requisicao<{ contagens: { territoryId: string; total: number }[] }>(`/campaigns/${cid}/orgaos/resumo-territorios`),
   criarOrgao: (cid: string, dados: OrgaoInput) =>
     requisicao<{ orgao: { id: string } }>(`/campaigns/${cid}/orgaos`, {
       method: "POST", body: JSON.stringify(dados),
@@ -863,8 +930,16 @@ export const api = {
   },
   trabalhoEmpresas: (cid: string) =>
     requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
-  trabalhoCandidaturas: (cid: string) =>
-    requisicao<{ candidaturas: CandidaturaMinha[] }>(`/campaigns/${cid}/trabalho/candidaturas`),
+  trabalhoCandidaturas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({
+      limite: String(opcoes.limite ?? 50),
+      offset: String(opcoes.offset ?? 0),
+    });
+    return requisicao<{
+      candidaturas: CandidaturaMinha[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/trabalho/candidaturas?${params.toString()}`);
+  },
   empresasListar: (cid: string) =>
     requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
   empresaCriar: (cid: string, dados: { name: string; category?: string; description?: string; data?: Record<string, unknown> }) =>
@@ -877,10 +952,20 @@ export const api = {
   // ---- Transporte por aplicativo (F9g) ----
   corridasLugares: (cid: string) =>
     requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
-  corridasMinhas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas`),
-  corridasAbertas: (cid: string) =>
-    requisicao<{ corridas: CorridaResumo[] }>(`/campaigns/${cid}/corridas?fila=abertas`),
+  corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
+  corridasAbertas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ fila: "abertas", limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      corridas: CorridaResumo[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/corridas?${params.toString()}`);
+  },
   corridaSolicitar: (cid: string, dados: { destinoPlaceId: string; origemPlaceId: string; passageiroCharacterId: string; requestId: string }) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas`, { method: "POST", body: JSON.stringify(dados) }),
   corridaModoMotoristaObter: (cid: string, characterId: string) =>
@@ -907,10 +992,20 @@ export const api = {
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/fechar`, { method: "POST" }),
   empresaVagaCancelar: (cid: string, empresaId: string, vagaId: string) =>
     requisicao<{ ok: boolean; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/cancelar`, { method: "POST" }),
-  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`),
-  empresaCandidaturas: (cid: string, empresaId: string) =>
-    requisicao<{ candidaturas: CandidaturaEmpresaTodas[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas`),
+  empresaVagaCandidaturas: (cid: string, empresaId: string, vagaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresa[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas?${params.toString()}`);
+  },
+  empresaCandidaturas: (cid: string, empresaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
+    return requisicao<{
+      candidaturas: CandidaturaEmpresaTodas[];
+      paginacao: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/candidaturas?${params.toString()}`);
+  },
   empresaCandidaturaCriar: (cid: string, empresaId: string, vagaId: string, dados: { characterId: string; requestId?: string }) =>
     requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas`, { method: "POST", body: JSON.stringify(dados) }),
   empresaCandidaturaDesistir: (cid: string, empresaId: string, vagaId: string, candidaturaId: string) =>
@@ -920,6 +1015,50 @@ export const api = {
   empresaCandidaturaRecusar: (cid: string, empresaId: string, vagaId: string, candidaturaId: string, motivo?: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas/${encodeURIComponent(vagaId)}/candidaturas/${encodeURIComponent(candidaturaId)}/recusar`, { method: "POST", body: JSON.stringify({ motivo }) }),
 };
+
+/**
+ * Carrega a população autorizada de personagens por keyset, sem confiar
+ * em um limite arbitrário de página. Útil para seletores que precisam da
+ * lista completa, como XP em lote, trabalho e transporte.
+ */
+export async function listarTodosPersonagens(
+  cid: string,
+  arquivados = false,
+  filtros?: {
+    q?: string;
+    tipo?: "jogador" | "npc";
+    status?: string;
+    territorio?: string;
+  },
+): Promise<PersonagemResumo[]> {
+  const todos: PersonagemResumo[] = [];
+  const ids = new Set<string>();
+  const cursoresVisitados = new Set<string>();
+  let cursor: string | undefined;
+
+  while (true) {
+    const pagina = await api.listarPersonagens(cid, arquivados, {
+      ...filtros,
+      limite: 100,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const personagem of pagina.personagens) {
+      // Um registro atualizado durante a varredura pode cruzar a fronteira
+      // entre páginas; não exibir nem processar o mesmo ID duas vezes.
+      if (ids.has(personagem.id)) continue;
+      ids.add(personagem.id);
+      todos.push(personagem);
+    }
+
+    const proximo = pagina.nextCursor ?? undefined;
+    if (!proximo) return todos;
+    if (proximo === cursor || cursoresVisitados.has(proximo)) {
+      throw new Error("Paginação de personagens repetiu um cursor.");
+    }
+    cursoresVisitados.add(proximo);
+    cursor = proximo;
+  }
+}
 
 // ---- Tipos da Etapa 4: fichas e personagens ----
 
@@ -1852,6 +1991,14 @@ export interface HistoricoSessao {
   testes: TesteMesa[];
   rolagens: RolagemHistorico[];
   alteracoes?: { id: string; action: string; createdAt: string; autor: { id: string; username: string; displayName: string | null } | null; detalhe?: unknown }[];
+  paginacao?: {
+    limite: number;
+    colecoesCarregadas: ("eventos" | "testes" | "rolagens" | "alteracoes")[];
+    eventos: { offset: number; total: number; temMais: boolean };
+    testes: { offset: number; total: number; temMais: boolean };
+    rolagens: { offset: number; total: number; temMais: boolean };
+    alteracoes: { offset: number; total: number; temMais: boolean };
+  };
   resumo: string | null;
 }
 

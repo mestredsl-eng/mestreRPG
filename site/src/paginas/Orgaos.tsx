@@ -2,7 +2,7 @@
 // campanha; criação/edição exclusiva do Mestre, com sede em território
 // da mesma campanha. Detalhe com cargos e histórico lazy; o servidor
 // projeta/revalida e a UI nunca exibe JSON bruto nem ids internos.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api,
   type AvaliacaoOrgao, type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
@@ -45,6 +45,8 @@ interface Props {
 export default function Orgaos({ campaignId, souMestre }: Props) {
   const [territorios, setTerritorios] = useState<Territorio[]>([]);
   const [orgaos, setOrgaos] = useState<OrgaoResumo[] | null>(null);
+  const [orgaosCursor, setOrgaosCursor] = useState<string | null>(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("");
@@ -64,12 +66,19 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   // escreve após unmount/troca de campanha.
   const geracao = useRef(0);
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  // React StrictMode executa setup -> cleanup -> setup no desenvolvimento.
+  // Reativar a guarda no setup evita descartar todas as respostas após esse ciclo.
+  useEffect(() => {
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
+    setOrgaosCursor(null);
+    setCarregandoMais(false);
     try {
       const [t, o] = await Promise.all([
         api.territorios(campaignId),
@@ -77,15 +86,18 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           q: busca.trim() || undefined,
           tipo: tipo || undefined,
           territoryId: territoryId || undefined,
+          status: status || undefined,
+          limite: 50,
         }),
       ]);
       if (!vigente()) return;
       setTerritorios(t.territorios);
       setOrgaos(o.orgaos);
+      setOrgaosCursor(o.nextCursor ?? null);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar órgãos.");
     }
-  }, [campaignId, busca, tipo, territoryId]);
+  }, [campaignId, busca, tipo, territoryId, status]);
 
   // debounce da busca textual — evita um GET por tecla
   const primeiro = useRef(true);
@@ -94,6 +106,35 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     const t = setTimeout(() => void carregar(), 300);
     return () => clearTimeout(t);
   }, [carregar]);
+
+  const carregarMais = async () => {
+    const cursor = orgaosCursor;
+    if (!cursor || carregandoMais) return;
+    const minha = geracao.current;
+    const vigente = () => montado.current && geracao.current === minha;
+    setCarregandoMais(true);
+    try {
+      const pagina = await api.orgaos(campaignId, {
+        q: busca.trim() || undefined,
+        tipo: tipo || undefined,
+        territoryId: territoryId || undefined,
+        status: status || undefined,
+        limite: 50,
+        cursor,
+      });
+      if (!vigente()) return;
+      setOrgaos((atuais) => {
+        const base = atuais ?? [];
+        const ids = new Set(base.map((o) => o.id));
+        return [...base, ...pagina.orgaos.filter((o) => !ids.has(o.id))];
+      });
+      setOrgaosCursor(pagina.nextCursor ?? null);
+    } catch (e) {
+      if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar mais órgãos.");
+    } finally {
+      if (vigente()) setCarregandoMais(false);
+    }
+  };
 
   // Trilha territorial (Dono 7264205135 item 1): cadeia parentId em
   // memória — sem chamada extra; guarda contra parent ausente e ciclo
@@ -112,10 +153,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
     return partes.length ? partes.join(" › ") : porId.get(id)?.nome ?? "—";
   }, [territorios]);
 
-  const orgaosFiltrados = useMemo(
-    () => (orgaos ?? []).filter((o) => !status || o.status === status),
-    [orgaos, status],
-  );
+  const orgaosFiltrados = orgaos ?? [];
 
   const abrirNovo = () => {
     setEditandoId(null);
@@ -308,6 +346,16 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           ))}
         </ul>
       )}
+      {!erro && orgaosCursor && (
+        <button
+          type="button"
+          className="secundario"
+          disabled={carregandoMais}
+          onClick={() => void carregarMais()}
+        >
+          {carregandoMais ? "Carregando mais órgãos…" : "Carregar mais órgãos"}
+        </button>
+      )}
 
       {selecionado && (
         <DetalheOrgao
@@ -335,6 +383,11 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
   const [detalhe, setDetalhe] = useState<OrgaoDetalhe | null>(null);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [eventos, setEventos] = useState<CivilEvento[] | null>(null);
+  const [eventosCursor, setEventosCursor] = useState<string | null>(null);
+  const [carregandoMaisEventos, setCarregandoMaisEventos] = useState(false);
+  const eventosGeracaoRef = useRef(0);
+  const eventosCarregandoRef = useRef(false);
+  const eventosMaisCarregandoRef = useRef(false);
   const [eventosErro, setEventosErro] = useState<string | null>(null);
   // Ocupantes paginados (keyset — #411): o detalhe traz a 1ª página;
   // "Carregar mais" acumula as seguintes sem materializar o quadro todo.
@@ -371,15 +424,65 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  useEffect(() => {
+    eventosGeracaoRef.current += 1;
+    eventosCarregandoRef.current = false;
+    eventosMaisCarregandoRef.current = false;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
+    setEventosErro(null);
+  }, [campaignId, orgaoId]);
+
   const carregarEventos = useCallback(async () => {
+    if (eventosCarregandoRef.current) return;
+    const geracao = ++eventosGeracaoRef.current;
+    eventosCarregandoRef.current = true;
+    setEventos(null);
+    setEventosCursor(null);
+    setCarregandoMaisEventos(false);
     setEventosErro(null);
     try {
-      const r = await api.civilEventos(campaignId, { organId: orgaoId });
+      const r = await api.civilEventos(campaignId, { organId: orgaoId, limite: 50 });
+      if (geracao !== eventosGeracaoRef.current) return;
       setEventos(r.eventos);
+      setEventosCursor(r.proximoCursor ?? null);
     } catch (e) {
-      setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar histórico.");
+      }
+    } finally {
+      if (geracao === eventosGeracaoRef.current) eventosCarregandoRef.current = false;
     }
   }, [campaignId, orgaoId]);
+
+  const carregarMaisEventos = async () => {
+    const cursor = eventosCursor;
+    if (!cursor || carregandoMaisEventos || eventosMaisCarregandoRef.current) return;
+    const geracao = eventosGeracaoRef.current;
+    eventosMaisCarregandoRef.current = true;
+    setCarregandoMaisEventos(true);
+    setEventosErro(null);
+    try {
+      const r = await api.civilEventos(campaignId, { organId: orgaoId, limite: 50, cursor });
+      if (geracao !== eventosGeracaoRef.current) return;
+      setEventos((atuais) => {
+        const base = atuais ?? [];
+        const ids = new Set(base.map((evento) => evento.id));
+        return [...base, ...r.eventos.filter((evento) => !ids.has(evento.id))];
+      });
+      setEventosCursor(r.proximoCursor ?? null);
+    } catch (e) {
+      if (geracao === eventosGeracaoRef.current) {
+        setEventosErro(e instanceof Error ? e.message : "Falha ao carregar mais eventos.");
+      }
+    } finally {
+      if (geracao === eventosGeracaoRef.current) {
+        eventosMaisCarregandoRef.current = false;
+        setCarregandoMaisEventos(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (historicoAberto && eventos === null && !eventosErro) void carregarEventos();
@@ -561,10 +664,10 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
                 <div>
                   {eventosErro && <EstadoErro aoTentarNovamente={() => void carregarEventos()}>{eventosErro}</EstadoErro>}
                   {!eventosErro && eventos === null && <EstadoCarregando>Carregando histórico…</EstadoCarregando>}
-                  {!eventosErro && eventos !== null && eventos.length === 0 && (
+                  {eventos !== null && eventos.length === 0 && (
                     <EstadoVazio icone="vazio-lista">Nenhum evento registrado.</EstadoVazio>
                   )}
-                  {!eventosErro && eventos !== null && eventos.length > 0 && (
+                  {eventos !== null && eventos.length > 0 && (
                     <ul className="lista-eventos">
                       {eventos.map((ev) => (
                         <li key={ev.id}>
@@ -573,6 +676,16 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {eventos !== null && eventosCursor && (
+                    <button
+                      type="button"
+                      className="secundario"
+                      disabled={carregandoMaisEventos}
+                      onClick={() => void carregarMaisEventos()}
+                    >
+                      {carregandoMaisEventos ? "Carregando mais eventos…" : "Carregar mais eventos"}
+                    </button>
                   )}
                 </div>
               )}

@@ -10,7 +10,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, campaigns, characters, companies, companyManagers, employments,
@@ -40,6 +40,22 @@ empresasRouter.use(requirePapel("mestre", "jogador"));
 
 const campanhaId = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, corpo: unknown) => res.status(status).json(corpo);
+
+function lerPaginacao(req: Request, res: Response) {
+  const ler = (raw: unknown, padrao: number, maximo: number) => {
+    if (raw === undefined) return padrao;
+    if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 0 && n <= maximo ? n : null;
+  };
+  const limite = ler(req.query.limite, 50, 100);
+  const offset = ler(req.query.offset, 0, 100000);
+  if (limite === null || limite < 1 || offset === null) {
+    erro(res, 400, { erro: "paginacao_invalida", limiteMaximo: 100 });
+    return null;
+  }
+  return { limite, offset };
+}
 
 type EmpresaRow = typeof companies.$inferSelect;
 type ContaRow = typeof financialAccounts.$inferSelect;
@@ -924,13 +940,23 @@ async function transitarVaga(req: Request, res: Response, alvo: "fechada" | "can
 empresasRouter.post("/:id/vagas/:vid/fechar", async (req, res) => { await transitarVaga(req, res, "fechada"); });
 empresasRouter.post("/:id/vagas/:vid/cancelar", async (req, res) => { await transitarVaga(req, res, "cancelada"); });
 
-/** GET /:id/vagas/:vid/candidaturas — candidaturas da vaga com nome
- *  do personagem (necessário à decisão — INTER R10 aceito). */
+/** GET /:id/vagas/:vid/candidaturas — candidaturas de uma vaga,
+ *  paginadas para evitar carregar filas inteiras. */
 empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
   const vaga = await vagaDaEmpresa(req.params.vid, ac.empresa.id);
   if (!vaga) { erro(res, 404, { erro: "Vaga não encontrada" }); return; }
-  const lista = await db.select({
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
+  const filtro = and(
+    eq(jobApplications.openingId, vaga.id),
+    eq(jobApplications.companyId, ac.empresa.id),
+  );
+  const contagem = pagina
+    ? await db.select({ total: sql<number>`count(*)` }).from(jobApplications).where(filtro)
+    : undefined;
+  let consulta = db.select({
     id: jobApplications.id, status: jobApplications.status,
     motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
     decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
@@ -938,18 +964,33 @@ empresasRouter.get("/:id/vagas/:vid/candidaturas", async (req, res) => {
     membershipId: jobApplications.membershipId,
   }).from(jobApplications)
     .innerJoin(characters, eq(characters.id, jobApplications.characterId))
-    .where(and(
-      eq(jobApplications.openingId, vaga.id),
-      eq(jobApplications.companyId, ac.empresa.id),
-    ))
-    .orderBy(jobApplications.createdAt);
-  res.json({ candidaturas: lista });
+    .where(filtro)
+    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id));
+  const lista = pagina
+    ? await consulta.limit(pagina.limite).offset(pagina.offset)
+    : await consulta;
+  if (!pagina) { res.json({ candidaturas: lista }); return; }
+  const total = contagem?.[0]?.total ?? 0;
+  res.json({
+    candidaturas: lista,
+    paginacao: {
+      total, limite: pagina.limite, offset: pagina.offset,
+      temMais: pagina.offset + lista.length < total,
+    },
+  });
 });
 
-/** GET /:id/candidaturas — todas as candidaturas da empresa. */
+/** GET /:id/candidaturas — candidaturas da empresa, paginadas. */
 empresasRouter.get("/:id/candidaturas", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
-  const lista = await db.select({
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
+  const filtro = eq(jobApplications.companyId, ac.empresa.id);
+  const contagem = pagina
+    ? await db.select({ total: sql<number>`count(*)` }).from(jobApplications).where(filtro)
+    : undefined;
+  let consulta = db.select({
     id: jobApplications.id, status: jobApplications.status,
     motivo: jobApplications.motivo, decididoEm: jobApplications.decididoEm,
     decididoPor: jobApplications.decididoPor, createdAt: jobApplications.createdAt,
@@ -959,9 +1000,20 @@ empresasRouter.get("/:id/candidaturas", async (req, res) => {
   }).from(jobApplications)
     .innerJoin(characters, eq(characters.id, jobApplications.characterId))
     .innerJoin(jobOpenings, eq(jobOpenings.id, jobApplications.openingId))
-    .where(eq(jobApplications.companyId, ac.empresa.id))
-    .orderBy(jobApplications.createdAt);
-  res.json({ candidaturas: lista });
+    .where(filtro)
+    .orderBy(desc(jobApplications.createdAt), desc(jobApplications.id));
+  const lista = pagina
+    ? await consulta.limit(pagina.limite).offset(pagina.offset)
+    : await consulta;
+  if (!pagina) { res.json({ candidaturas: lista }); return; }
+  const total = contagem?.[0]?.total ?? 0;
+  res.json({
+    candidaturas: lista,
+    paginacao: {
+      total, limite: pagina.limite, offset: pagina.offset,
+      temMais: pagina.offset + lista.length < total,
+    },
+  });
 });
 
 // ---------- candidatura — lado candidato (candidatoScope self-scope) ----------
