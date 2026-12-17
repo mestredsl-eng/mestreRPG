@@ -262,7 +262,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [carregar, recarregarRef, pausado]);
   useEffect(() => {
     if (pausado) return;
-    api.listarEquipamentos(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
+    api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
   }, [characterId, pausado]);
   useEffect(() => {
     if (pausado) return;
