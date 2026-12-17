@@ -27,6 +27,9 @@ const checks = [
   ["gestão da loja usa geração própria para as ofertas", /const ofertasGestaoGeracao = useRef\(0\)/.test(efeitoGestao)],
   ["recarga de ofertas invalida respostas de páginas anteriores", /const geracao = anexar \? ofertasGestaoGeracao\.current : \+\+ofertasGestaoGeracao\.current/.test(ofertas) && /if \(geracao !== ofertasGestaoGeracao\.current\) return;/.test(ofertas)],
   ["páginas de ofertas anexadas eliminam IDs duplicados", /const ids = new Set\(atuais\.map\(\(oferta\) => oferta\.id\)\)/.test(ofertas)],
+  ["seletor de venda recebe estado de paginação das lojas", /temMaisLojas=\{paginacaoLojas\.temMais\}/.test(src) && /carregandoMaisLojas=\{carregandoMaisLojas\}/.test(src)],
+  ["seletor de venda permite carregar lojas posteriores", /temMaisLojas && \([\s\S]*Carregar mais lojas[\s\S]*onClick=\{aoCarregarMaisLojas\}/.test(src)],
+  ["seletor de venda continua no cursor da próxima página", /aoCarregarMaisLojas=\{\(\) => void carregarLojas\(paginacaoLojas\.offset \+ paginacaoLojas\.limite, true\)\}/.test(src)],
   ["carga inicial da gestão invalida a geração anterior", /const geracao = \+\+ofertasGestaoGeracao\.current/.test(efeitoGestao) && /geracao === ofertasGestaoGeracao\.current/.test(efeitoGestao)],
 ];
 
