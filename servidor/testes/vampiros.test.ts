@@ -73,6 +73,10 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     };
     assert.equal(ehItemCaixaoPessoal({}, itemComMarker), true,
       "o marcador reservado basta para bloquear consumo, mesmo se o payload estiver incompleto");
+    assert.equal(ehItemCaixaoPessoal({}, {
+      id: "caixao-null",
+      data: { __caixaoVampirico: null },
+    }), true, "a mera presença da chave reservada protege o item, inclusive com JSON null");
 
     const itemComVinculoNaFicha = {
       id: "caixao-2",
