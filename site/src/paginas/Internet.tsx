@@ -116,6 +116,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [criarLojaAberto, setCriarLojaAberto] = useState(false);
   const [conexaoRede, setConexaoRede] = useState<ConexaoRealtime>("conectado");
   const [lojasCarregadas, setLojasCarregadas] = useState(false);
+  const lojasGeracao = useRef(0);
   const [paginacaoLojas, setPaginacaoLojas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoMaisLojas, setCarregandoMaisLojas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
@@ -190,9 +191,14 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   }, [carregarGate]);
 
   const carregarLojas = useCallback(async (offset = 0, anexar = false) => {
+    // Uma recarga da primeira página (socket/checkout/volta da vitrine)
+    // invalida imediatamente qualquer página de uma fotografia anterior.
+    const geracao = anexar ? lojasGeracao.current : ++lojasGeracao.current;
     if (anexar) setCarregandoMaisLojas(true);
+    else setCarregandoMaisLojas(false);
     try {
       const resposta = await api.comercioLojas(campaignId, characterId, { limite: 20, offset });
+      if (geracao !== lojasGeracao.current) return;
       setLojas((atuais) => {
         if (!anexar) return resposta.lojas;
         const existentes = new Set((atuais ?? []).map((loja) => loja.id));
@@ -202,9 +208,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       setLojasCarregadas(true);
       setErro(null);
     } catch (e) {
-      tratarErroLeitura(e, "Erro ao carregar lojas");
+      if (geracao === lojasGeracao.current) tratarErroLeitura(e, "Erro ao carregar lojas");
     } finally {
-      if (anexar) setCarregandoMaisLojas(false);
+      if (geracao === lojasGeracao.current && anexar) setCarregandoMaisLojas(false);
     }
   }, [campaignId, characterId, tratarErroLeitura]);
 
