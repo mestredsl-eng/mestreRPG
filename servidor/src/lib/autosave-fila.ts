@@ -1,4 +1,25 @@
 /**
+ * Executa exportação e persistência somente enquanto a geração de restauração
+ * continuar igual à capturada no agendamento. A segunda leitura acontece
+ * depois da exportação e imediatamente antes da gravação, cobrindo a corrida
+ * em que uma restauração começa enquanto o snapshot está sendo exportado.
+ *
+ * Retorna false quando a geração mudou; nesse caso persistir nunca é chamado.
+ */
+export async function exportarEGravarSeGeracaoAtual<T>(
+  geracaoEsperada: number,
+  lerGeracaoAtual: () => number,
+  exportar: () => Promise<T>,
+  persistir: (dados: T) => Promise<void>,
+): Promise<boolean> {
+  if (lerGeracaoAtual() !== geracaoEsperada) return false;
+  const dados = await exportar();
+  if (lerGeracaoAtual() !== geracaoEsperada) return false;
+  await persistir(dados);
+  return true;
+}
+
+/**
  * Serializa snapshots por campanha. Se um debounce vence enquanto uma
  * exportação anterior ainda está em andamento, mantém a geração mais recente
  * e a executa logo após a atual. Assim, nenhum agendamento é perdido.
