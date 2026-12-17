@@ -335,7 +335,10 @@ function aplicarViagemTrabalhoNaTx(
     eq(worldPlaces.id, destino), eq(worldPlaces.campaignId, campaignId),
   )).limit(1).all();
   if (!destRow || destRow.arquivado) return cancelar("destino_arquivado");
-  if (finalidade === "sanitario" && !lugarPermiteSanitarioNaTx(tx, destRow)) return cancelar("servico_indisponivel");
+  if (finalidade === "sanitario"
+      && (destRow.acesso !== "livre" || !lugarPermiteSanitarioNaTx(tx, destRow))) {
+    return cancelar("servico_indisponivel");
+  }
   // Revalida a rota em TODO tick de mundo, inclusive enquanto a duração
   // da aresta atual ainda não venceu. Bloqueio/arquivamento não pode ficar
   // invisível até o próximo avanço físico do passo.
