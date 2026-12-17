@@ -923,7 +923,7 @@ try {
   // --- Teste de autorização de diagnósticos GET por perfil (Mestre, Titular, Terceiro) ---
   const cookieTerceiro = jogadores.terceiro.cookie;
 
-  // Monta uma ficha persistida em estado legado incompatível diretamente no banco:
+  // Monta uma ficha persistida com escolhas legadas incompatíveis diretamente no banco:
   // Natureza Humana (sem poder e com defeito pendente), mas com Poder e Defeito cadastrados.
   // Poder e Defeito têm visibilidade "todos", enquanto Natureza tem visibilidade "mestre".
   const estruturaDiagnosticos = structuredClone(estrutura);
@@ -1006,10 +1006,10 @@ try {
     "Titular deve continuar vendo o déficit causado pelos campos públicos");
   assert.equal(erroPontosTitular.campoIds?.includes("poderSecreto"), false,
     "diagnóstico recalculado não pode carregar o ID do campo privado");
-  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "poder_natureza_incompativel"),
-    "Validação completa do Mestre deve incluir incompatibilidade de Poder por natureza");
-  assert.ok(conflitosValidacaoMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"),
-    "Validação completa do Mestre deve incluir catálogo de Defeitos pendente por natureza");
+  assert.equal(conflitosValidacaoMestre.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "GET de validação não deve transformar Poder legado em nova concessão");
+  assert.equal(conflitosValidacaoMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "GET de validação não deve transformar Defeito legado em pendência de alteração");
   assert.equal(conflitosValidacaoTitular.some((e) => e.codigo === "poder_natureza_incompativel"
     || e.codigo === "defeito_natureza_catalogo_pendente"), false,
     "Titular sem acesso ao campo de natureza não recebe diagnósticos sobrenaturais");
@@ -1019,10 +1019,12 @@ try {
   const getMestre = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
   assert.equal(getMestre.status, 200, JSON.stringify(getMestre.json));
   assert.equal(getMestre.json.ficha.campos.nat, "Vampiro", "Mestre deve receber o valor da natureza");
-  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false devido aos diagnósticos");
+  assert.equal(getMestre.json.ficha.validacao?.ok, false, "Mestre continua vendo os demais conflitos de regra da ficha");
   const errosMestre = getMestre.json.ficha.validacao?.erros ?? [];
-  assert.ok(errosMestre.some((e) => e.codigo === "poder_natureza_incompativel"), "Mestre deve receber poder_natureza_incompativel");
-  assert.ok(errosMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), "Mestre deve receber defeito_natureza_catalogo_pendente");
+  assert.equal(errosMestre.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Mestre não deve receber diagnóstico de nova concessão durante GET");
+  assert.equal(errosMestre.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Mestre não deve receber pendência de catálogo durante GET");
 
   // 2. Perfil Titular (cookie do dono) com visibilidade "mestre" na natureza
   const getTitularOculto = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
@@ -1051,24 +1053,27 @@ try {
   const getTitularVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie });
   assert.equal(getTitularVisivel.status, 200, JSON.stringify(getTitularVisivel.json));
   assert.equal(getTitularVisivel.json.ficha.campos.nat, "Vampiro", "Titular deve receber a natureza quando a visibilidade for 'dono_mestre'");
-  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular deve receber validacao.ok=false quando a natureza for visível");
+  assert.equal(getTitularVisivel.json.ficha.validacao?.ok, false, "Titular continua vendo os demais conflitos de regra da ficha");
   const errosTitularVisivel = getTitularVisivel.json.ficha.validacao?.erros ?? [];
-  assert.ok(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Titular com acesso à natureza deve receber o diagnóstico");
-  assert.ok(errosTitularVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), "Titular com acesso à natureza deve receber o diagnóstico de catálogo de Defeitos");
+  assert.equal(errosTitularVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Titular não deve receber diagnóstico de nova concessão em GET");
+  assert.equal(errosTitularVisivel.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Titular não deve receber pendência de catálogo de Defeitos em GET");
   const validacaoTitularVisivel = await req(base, "GET", `${rota}/regras/validacao/${idIncompativel}`, { cookie });
   assert.equal(validacaoTitularVisivel.status, 200, JSON.stringify(validacaoTitularVisivel.json));
-  assert.ok(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "poder_natureza_incompativel"),
-    "Rota alternativa deve incluir incompatibilidade de Poder quando titular pode ler a natureza");
-  assert.ok(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"),
-    "Rota alternativa deve incluir catálogo pendente quando titular pode ler a natureza");
+  assert.equal(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Rota alternativa GET não deve classificar Poder persistido como nova concessão");
+  assert.equal(validacaoTitularVisivel.json.erros.some((e) => e.codigo === "defeito_natureza_catalogo_pendente"), false,
+    "Rota alternativa GET não deve classificar Defeito persistido como pendência de alteração");
 
-  // Mestre com visibilidade "dono_mestre": recebe valor, diagnóstico e validacao.ok=false
+  // Mestre com visibilidade "dono_mestre": recebe o valor e os demais conflitos de regra
   const getMestreVisivel = await req(base, "GET", `/characters/${idIncompativel}`, { cookie: cookieMestre });
   assert.equal(getMestreVisivel.status, 200, JSON.stringify(getMestreVisivel.json));
   assert.equal(getMestreVisivel.json.ficha.campos.nat, "Vampiro", "Mestre deve receber a natureza com visibilidade dono_mestre");
   assert.equal(getMestreVisivel.json.ficha.validacao?.ok, false, "Mestre deve ter validacao.ok=false com natureza visível");
   const errosMestreVisivel = getMestreVisivel.json.ficha.validacao?.erros ?? [];
-  assert.ok(errosMestreVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), "Mestre com natureza visível deve receber poder_natureza_incompativel");
+  assert.equal(errosMestreVisivel.some((e) => e.codigo === "poder_natureza_incompativel"), false,
+    "Mestre não deve receber diagnóstico de Poder apenas por consultar ficha legada");
 
   // Terceiro com visibilidade "dono_mestre": não recebe valor nem diagnóstico de natureza,
   // mas vê Poder e Defeito (visibilidade todos) e tem validacao.ok=true.

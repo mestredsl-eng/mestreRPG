@@ -22,10 +22,21 @@ function fmtDuracao(ms: number | null) {
 export default function Historico({ campaignId, campanha, aoAtualizar }: { campaignId: string; campanha: CampanhaResumo; aoAtualizar: () => void }) {
   const souMestre = campanha.meuPapel === "mestre";
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
+  const [sessoesOffset, setSessoesOffset] = useState(0);
+  const [sessoesTemMais, setSessoesTemMais] = useState(false);
+  const [sessoesEncerradasTotal, setSessoesEncerradasTotal] = useState(0);
+  const [ultimaEncerrada, setUltimaEncerrada] = useState<
+    Pick<Sessao, "id" | "number" | "name" | "startedAt"> | null
+  >(null);
+  const [carregandoSessoesMais, setCarregandoSessoesMais] = useState(false);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [snapshotsOffset, setSnapshotsOffset] = useState(0);
+  const [snapshotsTemMais, setSnapshotsTemMais] = useState(false);
+  const [carregandoSnapshotsMais, setCarregandoSnapshotsMais] = useState(false);
   const [restauracoes, setRestauracoes] = useState<Restauracao[]>([]);
   const [estado, setEstado] = useState<EstadoAtualCampanha | null>(null);
   const [historicos, setHistoricos] = useState<Record<string, HistoricoSessao>>({});
+  const [carregandoMaisHistorico, setCarregandoMaisHistorico] = useState<Record<string, boolean>>({});
   const [resumoEdit, setResumoEdit] = useState(campanha.summary ?? "");
   const [descSnap, setDescSnap] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -35,25 +46,73 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
   // Geração da carga: respostas antigas não sobrescrevem o estado atual.
   const geracao = useRef(0);
+  const contextoAnteriorRef = useRef({ campaignId, souMestre });
+  // Ref atualizada durante render para fechar a janela entre mudança de props e useEffect.
+  const contextoAtualRef = useRef({ campaignId, souMestre });
+  contextoAtualRef.current = { campaignId, souMestre };
+  const contextoAtualVigente = (g: number) =>
+    g === geracao.current
+    && contextoAtualRef.current.campaignId === campaignId
+    && contextoAtualRef.current.souMestre === souMestre;
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId
+      || contextoAnteriorRef.current.souMestre !== souMestre;
+    contextoAnteriorRef.current = { campaignId, souMestre };
+    if (contextoMudou) {
+      // Não mostre sessões/snapshots da campanha anterior enquanto a nova
+      // consulta está em andamento; remove também detalhes/modal privilegiado.
+      setSessoes([]);
+      setSnapshots([]);
+      setRestauracoes([]);
+      setEstado(null);
+      setSessoesEncerradasTotal(0);
+      setUltimaEncerrada(null);
+      setHistoricos({});
+      setConfirmando(null);
+      setDescSnap("");
+      setErro(null);
+      setMsg(null);
+      setOcupado(false);
+    }
+    setCarregandoSessoesMais(false);
+    setCarregandoSnapshotsMais(false);
+    setSessoesOffset(0);
+    setSessoesTemMais(false);
+    setSnapshotsOffset(0);
+    setSnapshotsTemMais(false);
     try {
-      const { sessoes: s } = await api.listarSessoes(campaignId);
-      if (g !== geracao.current) return;
+      const { sessoes: s, paginacao: pagSessoes } = await api.listarSessoesPagina(campaignId, { limite: 50, offset: 0 });
+      if (!contextoAtualVigente(g)) return;
       setSessoes(s);
+      setSessoesOffset(pagSessoes.offset + s.length);
+      setSessoesTemMais(pagSessoes.temMais);
+      setSessoesEncerradasTotal(pagSessoes.encerradas);
+      setUltimaEncerrada(pagSessoes.ultimaEncerrada);
       if (souMestre) {
-        const { snapshots: sn } = await api.listarSnapshots(campaignId);
-        const [est, rests] = await Promise.all([api.estadoCampanha(campaignId), api.listarRestauracoes(campaignId)]);
-        if (g !== geracao.current) return;
-        setSnapshots(sn);
-        setEstado(est); setRestauracoes(rests.restauracoes);
+        const [sn, est, rests] = await Promise.all([
+          api.listarSnapshotsPagina(campaignId, { limite: 50, offset: 0 }),
+          api.estadoCampanha(campaignId),
+          api.listarRestauracoes(campaignId),
+        ]);
+        if (!contextoAtualVigente(g)) return;
+        setSnapshots(sn.snapshots);
+        setSnapshotsOffset(sn.paginacao.offset + sn.snapshots.length);
+        setSnapshotsTemMais(sn.paginacao.temMais);
+        setEstado(est);
+        setRestauracoes(rests.restauracoes);
       }
       setErro(null);
       registrarSyncOk(campaignId, "historico");
-    } catch (e) { if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
+    } catch (e) { if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
   }, [campaignId, souMestre]);
 
-  useEffect(() => { void carregar(); setResumoEdit(campanha.summary ?? ""); }, [carregar, campanha.summary]);
+  useEffect(() => {
+    setHistoricos({});
+    setCarregandoMaisHistorico({});
+    void carregar();
+    setResumoEdit(campanha.summary ?? "");
+  }, [carregar, campanha.summary]);
 
   // Issue #67: sessão criada/encerrada, novo snapshot e restauração da
   // campanha invalidam as listas. Histórico já aberto de uma sessão é
@@ -63,16 +122,126 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
   // descarta todos os históricos abertos (são poucos e recarregam sob demanda).
   useSincronizacaoCampanha(["sessao:atualizada", "snapshots:atualizados", "campanha:restaurada"], (evento) => {
     setHistoricos({});
+    setCarregandoMaisHistorico({});
     if (evento === "campanha:restaurada") aoAtualizar();
     void carregar();
   });
 
+  const carregarMaisSessoes = async () => {
+    if (!sessoesTemMais || carregandoSessoesMais) return;
+    const g = geracao.current;
+    setCarregandoSessoesMais(true);
+    try {
+      const resposta = await api.listarSessoesPagina(campaignId, { limite: 50, offset: sessoesOffset });
+      if (!contextoAtualVigente(g)) return;
+      setSessoes((atuais) => {
+        const idsExistentes = new Set(atuais.map((sessao) => sessao.id));
+        return [...atuais, ...resposta.sessoes.filter((sessao) => !idsExistentes.has(sessao.id))];
+      });
+      setSessoesOffset(resposta.paginacao.offset + resposta.sessoes.length);
+      setSessoesTemMais(resposta.paginacao.temMais);
+      setSessoesEncerradasTotal(resposta.paginacao.encerradas);
+      setUltimaEncerrada(resposta.paginacao.ultimaEncerrada);
+    } catch (e) {
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais sessões");
+    } finally {
+      if (contextoAtualVigente(g)) setCarregandoSessoesMais(false);
+    }
+  };
+
+  const carregarMaisSnapshots = async () => {
+    if (!souMestre || !snapshotsTemMais || carregandoSnapshotsMais) return;
+    const g = geracao.current;
+    setCarregandoSnapshotsMais(true);
+    try {
+      const resposta = await api.listarSnapshotsPagina(campaignId, { limite: 50, offset: snapshotsOffset });
+      if (!contextoAtualVigente(g)) return;
+      setSnapshots((atuais) => {
+        const idsExistentes = new Set(atuais.map((snapshot) => snapshot.id));
+        return [...atuais, ...resposta.snapshots.filter((snapshot) => !idsExistentes.has(snapshot.id))];
+      });
+      setSnapshotsOffset(resposta.paginacao.offset + resposta.snapshots.length);
+      setSnapshotsTemMais(resposta.paginacao.temMais);
+    } catch (e) {
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais snapshots");
+    } finally {
+      if (contextoAtualVigente(g)) setCarregandoSnapshotsMais(false);
+    }
+  };
+
   const abrirHistorico = async (sid: string) => {
     if (historicos[sid]) return;
+    const g = geracao.current;
+    // Não inicia uma consulta através de um callback de campanha/papel anterior.
+    if (!contextoAtualVigente(g)) return;
     try {
-      const h = await api.historicoSessao(campaignId, sid);
+      const h = await api.historicoSessao(campaignId, sid, { limite: 100 });
+      if (!contextoAtualVigente(g)) return;
       setHistoricos((p) => ({ ...p, [sid]: h }));
-    } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao carregar histórico"); }
+    } catch (e) {
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar histórico");
+    }
+  };
+
+  type ColecaoHistorico = "eventos" | "testes" | "rolagens" | "alteracoes";
+  const carregarMaisHistorico = async (sid: string, colecao: ColecaoHistorico) => {
+    const atual = historicos[sid];
+    const pagina = atual?.paginacao?.[colecao];
+    const chave = `${sid}:${colecao}`;
+    if (!atual || !pagina?.temMais || carregandoMaisHistorico[chave]) return;
+    const g = geracao.current;
+    setCarregandoMaisHistorico((estado) => ({ ...estado, [chave]: true }));
+    try {
+      // O cursor é a posição consumida no SQLite, não o total de IDs únicos
+      // mesclados na UI. Com inserções concorrentes, páginas OFFSET podem
+      // sobrepor um registro; a deduplicação não pode fazer o cursor recuar.
+      const offset = pagina.offset + atual.paginacao!.limite;
+      const opcoes = {
+        limite: atual.paginacao!.limite,
+        ...(colecao === "eventos" ? { eventosOffset: offset } : {}),
+        ...(colecao === "testes" ? { testesOffset: offset } : {}),
+        ...(colecao === "rolagens" ? { rolagensOffset: offset } : {}),
+        ...(colecao === "alteracoes" ? { alteracoesOffset: offset } : {}),
+      };
+      const resposta = await api.historicoSessao(campaignId, sid, opcoes);
+      if (!contextoAtualVigente(g)) return;
+      const semDuplicatas = <T extends { id: string }>(anteriores: T[], novos: T[]) => {
+        const ids = new Set(anteriores.map((item) => item.id));
+        return [...anteriores, ...novos.filter((item) => !ids.has(item.id))];
+      };
+      setHistoricos((estado) => {
+        const base = estado[sid];
+        if (!base) return estado;
+        const participantesMap = new Map(base.participantes.map((p) => [p.id, p]));
+        for (const participante of resposta.participantes) participantesMap.set(participante.id, participante);
+        const paginacaoAtualizada = base.paginacao && resposta.paginacao
+          ? { ...base.paginacao, [colecao]: resposta.paginacao[colecao] }
+          : resposta.paginacao ?? base.paginacao;
+        const comum = {
+          ...base,
+          participantes: [...participantesMap.values()],
+          paginacao: paginacaoAtualizada,
+        };
+        switch (colecao) {
+          case "eventos":
+            return { ...estado, [sid]: { ...comum, eventos: semDuplicatas(base.eventos, resposta.eventos) } };
+          case "testes":
+            return { ...estado, [sid]: { ...comum, testes: semDuplicatas(base.testes, resposta.testes) } };
+          case "rolagens":
+            return { ...estado, [sid]: { ...comum, rolagens: semDuplicatas(base.rolagens, resposta.rolagens) } };
+          case "alteracoes":
+            return { ...estado, [sid]: { ...comum, alteracoes: semDuplicatas(base.alteracoes ?? [], resposta.alteracoes ?? []) } };
+          default:
+            return estado;
+        }
+      });
+    } catch (e) {
+      if (contextoAtualVigente(g)) setErro(e instanceof Error ? e.message : "Erro ao carregar mais registros do histórico");
+    } finally {
+      if (contextoAtualVigente(g)) {
+        setCarregandoMaisHistorico((estado) => ({ ...estado, [chave]: false }));
+      }
+    }
   };
 
   const salvarResumo = async () => {
@@ -118,8 +287,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
     finally { setOcupado(false); }
   };
 
-  const encerradas = sessoes.filter((s) => s.status === "encerrada");
-  const ultima = encerradas[0] ?? sessoes[0];
+  const ultima = ultimaEncerrada ?? sessoes[0];
 
   return (
     <>
@@ -128,7 +296,7 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
 
       <section className="cartao">
         <h3>Resumo da campanha</h3>
-        <p><strong>Sessões realizadas:</strong> {encerradas.length}</p>
+        <p><strong>Sessões realizadas:</strong> {sessoesEncerradasTotal}</p>
         <p><strong>Última sessão:</strong> {ultima ? `${ultima.name ?? `Sessão ${ultima.number}`} (${ultima.startedAt ? new Date(ultima.startedAt).toLocaleDateString("pt-BR") : "—"})` : "—"}</p>
         {souMestre ? (
           <>
@@ -154,17 +322,24 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
                 </div>
                 {h && (
                   <div className="historico-sessao">
-                    <p className="dica">Duração: {fmtDuracao(h.duracaoMs)} · {h.participantes.length} participante(s) no chat: {h.participantes.map((p) => p.displayName ?? p.username).join(", ") || "—"}</p>
+                    <p className="dica">Duração: {fmtDuracao(h.duracaoMs)} · {h.participantes.length} participante(s) carregado(s): {h.participantes.map((p) => p.displayName ?? p.username).join(", ") || "—"}</p>
                     {h.eventos.length > 0 && (
-                      <ul>
-                        {h.eventos.map((e) => (
-                          <li key={e.id}><span className="dica">{new Date(e.createdAt).toLocaleTimeString("pt-BR")}</span> {e.content}</li>
-                        ))}
-                      </ul>
+                      <div>
+                        <ul>
+                          {h.eventos.map((e) => (
+                            <li key={e.id}><span className="dica">{new Date(e.createdAt).toLocaleTimeString("pt-BR")}</span> {e.content}</li>
+                          ))}
+                        </ul>
+                        {h.paginacao?.eventos.temMais && (
+                          <button className="secundario" disabled={carregandoMaisHistorico[`${s.id}:eventos`]} onClick={() => void carregarMaisHistorico(s.id, "eventos")}>
+                            {carregandoMaisHistorico[`${s.id}:eventos`] ? "Carregando…" : `Carregar mais mensagens (${h.paginacao.eventos.total})`}
+                          </button>
+                        )}
+                      </div>
                     )}
                     {h.testes.length > 0 && (
                       <div>
-                        <p className="dica">{h.testes.length} teste(s) realizado(s):</p>
+                        <p className="dica">{h.paginacao?.testes.total ?? h.testes.length} teste(s) realizado(s):</p>
                         <ul>
                           {h.testes.map((t) => {
                             const rotulo = (t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste";
@@ -191,6 +366,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
                             );
                           })}
                         </ul>
+                        {h.paginacao?.testes.temMais && (
+                          <button className="secundario" disabled={carregandoMaisHistorico[`${s.id}:testes`]} onClick={() => void carregarMaisHistorico(s.id, "testes")}>
+                            {carregandoMaisHistorico[`${s.id}:testes`] ? "Carregando…" : `Carregar mais testes (${h.paginacao.testes.total})`}
+                          </button>
+                        )}
                       </div>
                     )}
                     {(() => {
@@ -228,8 +408,20 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
                         </div>
                       );
                     })()}
+                    {h.paginacao?.rolagens.temMais && (
+                      <button className="secundario" disabled={carregandoMaisHistorico[`${s.id}:rolagens`]} onClick={() => void carregarMaisHistorico(s.id, "rolagens")}>
+                        {carregandoMaisHistorico[`${s.id}:rolagens`] ? "Carregando…" : `Carregar mais rolagens (${h.paginacao.rolagens.total})`}
+                      </button>
+                    )}
                     {(h.alteracoes?.length ?? 0) > 0 && (
-                      <p className="dica">{h.alteracoes!.length} alteração(ões) relevante(is): {h.alteracoes!.map((a) => a.action).join(", ")}</p>
+                      <>
+                        <p className="dica">{h.paginacao?.alteracoes.total ?? h.alteracoes!.length} alteração(ões) relevante(is): {h.alteracoes!.map((a) => a.action).join(", ")}</p>
+                        {h.paginacao?.alteracoes.temMais && (
+                          <button className="secundario" disabled={carregandoMaisHistorico[`${s.id}:alteracoes`]} onClick={() => void carregarMaisHistorico(s.id, "alteracoes")}>
+                            {carregandoMaisHistorico[`${s.id}:alteracoes`] ? "Carregando…" : `Carregar mais alterações (${h.paginacao.alteracoes.total})`}
+                          </button>
+                        )}
+                      </>
                     )}
                     {h.resumo && <p className="pre-wrap"><strong>Resumo:</strong> {h.resumo}</p>}
                   </div>
@@ -239,6 +431,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
           })}
           {!sessoes.length && <li className="dica">Nenhuma sessão registrada.</li>}
         </ul>
+        {sessoesTemMais && (
+          <button className="secundario" disabled={carregandoSessoesMais} onClick={() => void carregarMaisSessoes()}>
+            {carregandoSessoesMais ? "Carregando…" : "Carregar mais sessões"}
+          </button>
+        )}
       </section>
 
       {souMestre && estado && (
@@ -274,6 +471,11 @@ export default function Historico({ campaignId, campanha, aoAtualizar }: { campa
             ))}
             {!snapshots.length && <li className="dica">Nenhum ponto de recuperação criado.</li>}
           </ul>
+          {snapshotsTemMais && (
+            <button className="secundario" disabled={carregandoSnapshotsMais} onClick={() => void carregarMaisSnapshots()}>
+              {carregandoSnapshotsMais ? "Carregando…" : "Carregar mais snapshots"}
+            </button>
+          )}
         </section>
       )}
 

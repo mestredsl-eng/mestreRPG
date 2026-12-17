@@ -10,6 +10,8 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
+import { readFileSync } from "node:fs";
+const transporteRouteSrc = readFileSync(new URL("./servidor/src/routes/transporte.ts", import.meta.url), "utf8");
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -124,6 +126,9 @@ try {
   // GET público
   r = await R("GET", "/transporte/rotas", { cookie: j1.cookie });
   t("jogador lista rotas → 200", r.status === 200 && r.json?.rotas?.some((x) => x.id === rotaId), `${r.status}`);
+  r = await R("GET", "/transporte/rotas?tipo=onibus", { cookie: j1.cookie });
+  t("filtro de tipo da rota é aplicado no servidor",
+    r.status === 200 && r.json?.rotas?.every((x) => x.tipo === "onibus") && r.json?.rotas?.some((x) => x.id === rotaId));
   r = await R("GET", `/transporte/rotas/${rotaId}`, { cookie: j1.cookie });
   t("GET rota detalhe", r.json?.rota?.tarifaCents === 800);
 
@@ -212,6 +217,54 @@ try {
   // GET lista: j3 (não envolvido) vê só abertas
   r = await R("GET", "/transporte/fretes", { cookie: j3.cookie });
   t("j3 lista → vê abertas", r.status === 200 && r.json?.fretes?.every((f) => f.status === "aberta"), `${r.status}`);
+  t("validação de paginação reconhece números sem escape duplicado",
+    transporteRouteSrc.includes("/^\\d+$/")
+      && !transporteRouteSrc.includes("/^\\\\d+$/"));
+
+  // Sem parâmetros, a resposta antiga continua integral.
+  const fretesLegado = await R("GET", "/transporte/fretes?status=aberta", { cookie: mestre });
+  const totalAbertosFixture = sql1("select count(*) as total from freight_jobs where campaign_id=? and status='aberta'", campId)?.total ?? 0;
+  t("GET legado de fretes mantém coleção completa sem metadados", fretesLegado.status === 200
+    && fretesLegado.json?.fretes?.length === totalAbertosFixture
+    && fretesLegado.json?.paginacao === undefined);
+
+  const fretesPagina1 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=0", { cookie: mestre });
+  const fretesPagina2 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=1", { cookie: mestre });
+  const fretesPagina3 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=2", { cookie: mestre });
+  const fretesPagina4 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=3", { cookie: mestre });
+  const fretesPagina5 = await R("GET", "/transporte/fretes?status=aberta&limite=1&offset=4", { cookie: mestre });
+  const idsFretes = [
+    ...(fretesPagina1.json?.fretes ?? []),
+    ...(fretesPagina2.json?.fretes ?? []),
+    ...(fretesPagina3.json?.fretes ?? []),
+    ...(fretesPagina4.json?.fretes ?? []),
+    ...(fretesPagina5.json?.fretes ?? []),
+  ].map((frete) => frete.id);
+  t("histórico de fretes limita cada página e calcula contagem no SQLite",
+    fretesPagina1.status === 200 && fretesPagina1.json?.fretes?.length === 1
+      && fretesPagina1.json?.paginacao?.limite === 1
+      && fretesPagina1.json?.paginacao?.total === totalAbertosFixture
+      && fretesPagina1.json?.paginacao?.temMais === (totalAbertosFixture > 1));
+  t("cinco páginas de fretes não repetem registros e terminam corretamente",
+    fretesPagina2.status === 200 && fretesPagina2.json?.fretes?.length === 1
+      && fretesPagina3.status === 200 && fretesPagina3.json?.fretes?.length === 1
+      && fretesPagina4.status === 200 && fretesPagina4.json?.fretes?.length === 1
+      && fretesPagina4.json?.paginacao?.temMais === (totalAbertosFixture > 4)
+      && fretesPagina5.status === 200 && fretesPagina5.json?.fretes?.length === 1
+      && fretesPagina5.json?.paginacao?.temMais === false
+      && idsFretes.length === totalAbertosFixture
+      && new Set(idsFretes).size === idsFretes.length);
+  const paginaTerceiro = await R("GET", "/transporte/fretes?limite=2&offset=0", { cookie: j3.cookie });
+  t("paginação mantém filtro de visibilidade e total por participante",
+    paginaTerceiro.status === 200
+      && paginaTerceiro.json?.fretes?.length === Math.min(2, totalAbertosFixture)
+      && paginaTerceiro.json?.paginacao?.total === totalAbertosFixture
+      && paginaTerceiro.json?.fretes?.every((frete) => frete.status === "aberta"));
+  const limiteFretesInvalido = await R("GET", "/transporte/fretes?limite=51", { cookie: mestre });
+  const offsetFretesInvalido = await R("GET", "/transporte/fretes?limite=2&offset=100001", { cookie: mestre });
+  t("paginação rejeita limite e offset acima do máximo", limiteFretesInvalido.status === 400
+    && offsetFretesInvalido.status === 400);
+
 
   sec("D — aceite frete: régua F9g-2 (titularidade+veículo+ocupação)");
   // self_frete: contratante j1 tenta aceitar o próprio → 409
@@ -262,6 +315,25 @@ try {
   const conta2DepoisEntrega = sql1("select balance_cents from financial_accounts where id=?", conta2)?.balance_cents;
   t("contratante debitado 30000", conta1DepoisEntrega === conta1AntesEntrega - 30000, `${conta1AntesEntrega}→${conta1DepoisEntrega}`);
   t("motorista creditado 30000", conta2DepoisEntrega === conta2AntesEntrega + 30000, `${conta2AntesEntrega}→${conta2DepoisEntrega}`);
+
+  // GET /fretes: a mesma carga entregue deve aparecer apenas para
+  // contratante, motorista e Mestre; o terceiro não pode vê-la.
+  const fretesEntreguesContratante = await R("GET", "/transporte/fretes?status=entregue", { cookie: j1.cookie });
+  const fretesEntreguesMotorista = await R("GET", "/transporte/fretes?status=entregue", { cookie: j2.cookie });
+  const fretesEntreguesTerceiro = await R("GET", "/transporte/fretes?status=entregue", { cookie: j3.cookie });
+  const fretesEntreguesMestre = await R("GET", "/transporte/fretes?status=entregue", { cookie: mestre });
+  t("contratante vê frete entregue no histórico",
+    fretesEntreguesContratante.status === 200 && fretesEntreguesContratante.json?.fretes?.some((f) => f.id === fr1));
+  t("motorista vê frete entregue no histórico",
+    fretesEntreguesMotorista.status === 200 && fretesEntreguesMotorista.json?.fretes?.some((f) => f.id === fr1));
+  t("terceiro não vê frete fechado de outros participantes",
+    fretesEntreguesTerceiro.status === 200 && !fretesEntreguesTerceiro.json?.fretes?.some((f) => f.id === fr1));
+  t("EXISTS de contratante e motorista respeitam também a campanha do vínculo",
+    transporteRouteSrc.includes("AND membro_contratante.campaign_id = ${campaignId}")
+      && transporteRouteSrc.includes("AND membro_motorista.campaign_id = ${campaignId}"));
+  t("Mestre conserva acesso ao histórico integral de fretes",
+    fretesEntreguesMestre.status === 200 && fretesEntreguesMestre.json?.fretes?.some((f) => f.id === fr1));
+
   const pernas = sql("select kind, amount_cents from money_transactions where campaign_id=? and kind='frete' order by created_at", campId);
   const valores = pernas.map((x) => x.amount_cents).sort((a, b) => a - b);
   t("pernas frete registradas", pernas.length === 2 && valores[0] === -30000 && valores[1] === 30000, JSON.stringify(pernas));
