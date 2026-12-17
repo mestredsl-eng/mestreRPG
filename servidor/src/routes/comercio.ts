@@ -1357,19 +1357,12 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   // integral e campos completos de cada pedido. Cliente novo com paginação
   // explícita: consulta SQL limitada e projeção resumida.
   if (!paginado) {
-    // Contrato legado: histórico integral (sem limite/offset), mas com
-    // projeção leve — itens e demais detalhes do recibo só via /pedidos/:id.
-    const pedidos = await db.select({
-      id: shopOrders.id,
-      shopId: shopOrders.shopId,
-      totalCents: shopOrders.totalCents,
-      currency: shopOrders.currency,
-      status: shopOrders.status,
-      direction: shopOrders.direction,
-      createdAt: shopOrders.createdAt,
-    }).from(shopOrders)
+    // Contrato legado: mantém todos os campos do pedido e a ordenação histórica
+    // ascendente. Clientes novos enviam limite/offset e recebem a projeção leve.
+    const pedidos = await db.select()
+      .from(shopOrders)
       .where(and(...filtros))
-      .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
+      .orderBy(shopOrders.createdAt);
     res.json({ pedidos: pedidos.map((o) => ({ ...o, direcao: o.direction })) });
     return;
   }
