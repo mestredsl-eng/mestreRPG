@@ -60,3 +60,18 @@ A implementação está publicada na branch desta PR. A PR permanece Draft até 
 A execução completa de `db:generate` agora adquire `servidor/.drizzle-generate.lock` antes de consultar ou recuperar o manifesto pendente. O lock é criado por `mkdir` atômico e registra PID/token do proprietário; outra execução falha antes de tocar em staging, journal, SQL ou snapshots. O lock fica fora de `migrations/` para nunca ser copiado para a cadeia nem aparecer no manifesto de artefatos.
 
 Um lock órfão não é removido automaticamente. Depois de confirmar que o PID terminou, o operador remove manualmente `servidor/.drizzle-generate.lock`; a execução seguinte processa o manifesto pendente e recupera os artefatos interrompidos. Isso prefere intervenção explícita a arriscar apagar arquivos enquanto outra geração ainda está ativa. A suíte de integridade cobre concorrência no mesmo processo, liberação idempotente e bloqueio órfão fail-closed.
+
+### Janela de inicialização e recuperação manual
+
+A criação do diretório e a gravação de `owner.json` são duas operações de filesystem. Se outra execução observar o diretório antes de o arquivo do proprietário existir, ou enquanto o JSON está sendo escrito, ela deve falhar fechada sem remover o lock nem assumir que o processo morreu.
+
+- Ausência temporária de `owner.json`: aguardar e tentar novamente.
+- Ausência persistente: confirmar, fora do script, que não existe processo `db:generate` ativo; somente depois remover manualmente `servidor/.drizzle-generate.lock`.
+- JSON parcial/ilegível: não limpar automaticamente. Confirmar que não existe processo ativo e, se persistir, remover manualmente o diretório de lock; em seguida a próxima execução recupera `meta/.generate-pending.json` conforme o journal.
+
+Nunca apagar SQL/snapshot/journal para “resolver” um lock. O manifesto é a fonte de recuperação e decide se a publicação foi confirmada pelo journal.
+
+### Runner Windows
+
+O job de auto-update da CI usa `windows-2022` para manter o toolchain Visual Studio 2022 suportado pelo `node-gyp` usado por `better-sqlite3`. Se o download do pré-build nativo falhar e ocorrer fallback de compilação, o runner deve conseguir localizar o toolchain C++; não mascarar falhas de compilação nem pular os testes Windows.
+
