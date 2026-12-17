@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Regressões de concorrência das listas paginadas da Internet.
+// Uma atualização em tempo real ou após checkout deve invalidar páginas
+// pendentes de uma fotografia anterior, sem sobrescrever o cursor atual.
+import { readFileSync } from "node:fs";
+
+const src = readFileSync("site/src/paginas/Internet.tsx", "utf8");
+const inicioLojas = src.indexOf("const carregarLojas = useCallback(async");
+const fimLojas = src.indexOf("\n  }, [campaignId, characterId, tratarErroLeitura]);", inicioLojas);
+const lojas = inicioLojas >= 0 && fimLojas > inicioLojas
+  ? src.slice(inicioLojas, fimLojas)
+  : "";
+const inicioGestao = src.indexOf("function GestaoLoja(");
+const inicioOfertas = src.indexOf("const carregarOfertas = async", inicioGestao);
+const fimOfertas = src.indexOf("\n  const carregarCatalogo", inicioOfertas);
+const ofertas = inicioOfertas >= 0 && fimOfertas > inicioOfertas
+  ? src.slice(inicioOfertas, fimOfertas)
+  : "";
+const efeitoGestao = src.slice(inicioGestao);
+
+const checks = [
+  ["lista principal de lojas usa geração própria", src.includes("const lojasGeracao = useRef(0)")],
+  ["recarga da primeira página invalida páginas antigas de lojas", /const geracao = anexar \? lojasGeracao\.current : \+\+lojasGeracao\.current/.test(lojas)],
+  ["resposta antiga de lojas é descartada antes de alterar estado", /if \(geracao !== lojasGeracao\.current\) return;[\s\S]*setLojas\(/.test(lojas)],
+  ["falha e spinner de lojas respeitam somente a geração vigente", /if \(geracao === lojasGeracao\.current\) tratarErroLeitura/.test(lojas) && /if \(geracao === lojasGeracao\.current && anexar\) setCarregandoMaisLojas\(false\)/.test(lojas)],
+  ["páginas de lojas anexadas eliminam IDs já recebidos", /const existentes = new Set\(\(atuais \?\? \[\]\)\.map\(\(loja\) => loja\.id\)\)/.test(lojas)],
+  ["gestão da loja usa geração própria para as ofertas", /const ofertasGestaoGeracao = useRef\(0\)/.test(efeitoGestao)],
+  ["recarga de ofertas invalida respostas de páginas anteriores", /const geracao = anexar \? ofertasGestaoGeracao\.current : \+\+ofertasGestaoGeracao\.current/.test(ofertas) && /if \(geracao !== ofertasGestaoGeracao\.current\) return;/.test(ofertas)],
+  ["páginas de ofertas anexadas eliminam IDs duplicados", /const ids = new Set\(atuais\.map\(\(oferta\) => oferta\.id\)\)/.test(ofertas)],
+  ["carga inicial da gestão invalida a geração anterior", /const geracao = \+\+ofertasGestaoGeracao\.current/.test(efeitoGestao) && /geracao === ofertasGestaoGeracao\.current/.test(efeitoGestao)],
+];
+
+let falhas = 0;
+for (const [nome, ok] of checks) {
+  if (ok) console.log("  ok", nome);
+  else { console.log("  FALHOU", nome); falhas++; }
+}
+console.log(`Paginação concorrente da Internet: ${checks.length - falhas} aprovadas; ${falhas} falhas.`);
+if (falhas) process.exitCode = 1;
