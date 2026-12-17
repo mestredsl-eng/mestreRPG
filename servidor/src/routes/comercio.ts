@@ -1379,44 +1379,13 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
     .where(and(...filtros))
     .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
 
-  // Comportamento compatível:
-  // - Se limite E offset ambos passados: usa SQL LIMIT/OFFSET, busca limite+1, temMais = length > limite
-  // - Se só offset (sem limite): usa limite padrão 30, busca tudo, slice(offset, fim), temMais = false
-  // - Se só limite (sem offset): busca limite+1 no SQL, slice(0, limite), temMais = length > limite
-  // - Caso não-paginado já tratado acima.
-  let linhas: any[];
-  let temMais: boolean;
+  // Qualquer paginação explícita (limite, offset ou ambos) usa o mesmo
+  // caminho: defaults limite=30/offset=0, SQL LIMIT/OFFSET real (não carrega
+  // o histórico inteiro) e busca limite+1 para calcular temMais sem COUNT.
   const limiteEfetivo = limite ?? 30;
   const offsetEfetivo = offset ?? 0;
-
-  const ambosPaginacao = limiteRaw !== undefined && offsetRaw !== undefined;
-  const soOffset = limiteRaw === undefined && offsetRaw !== undefined;
-  const soLimite = limiteRaw !== undefined && offsetRaw === undefined;
-
-  if (ambosPaginacao) {
-    // Limite E offset fornecidos: SQL LIMIT/OFFSET real para eficiência
-    // Busca limite+1 para calcular temMais corretamente
-    linhas = await listaBase.limit(limiteEfetivo + 1).offset(offsetEfetivo);
-    temMais = linhas.length > limiteEfetivo;
-    const pedidos = linhas.slice(0, limiteEfetivo).map((o) => ({ ...o, direcao: o.direction }));
-    res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
-    return;
-  }
-
-  if (soOffset) {
-    // Só offset (sem limite): compatibilidade — usa limite padrão 30, busca tudo e faz slice
-    linhas = await listaBase;
-    const inicio = offsetEfetivo;
-    const fim = inicio + limiteEfetivo;
-    const pedidos = linhas.slice(inicio, fim).map((o) => ({ ...o, direcao: o.direction }));
-    temMais = false; // comportamento legado
-    res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
-    return;
-  }
-
-  // Só limite (sem offset): busca limite+1 no SQL
-  linhas = await listaBase.limit(limiteEfetivo + 1);
-  temMais = linhas.length > limiteEfetivo;
+  const linhas = await listaBase.limit(limiteEfetivo + 1).offset(offsetEfetivo);
+  const temMais = linhas.length > limiteEfetivo;
   const pedidos = linhas.slice(0, limiteEfetivo).map((o) => ({ ...o, direcao: o.direction }));
-  res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: 0, temMais } });
+  res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
 });
