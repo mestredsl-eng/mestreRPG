@@ -870,6 +870,31 @@ try {
       local: q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p,
       necessidades: lerDados(npcServicoRestrito).necessidades }));
 
+  sec("N — impedir uso local de serviço sanitário com acesso restrito");
+  const localSanitarioRestrito = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    localSanitarioRestrito, cid, "Sanitário local restrito", "poi", "restrito", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  const npcDentroServicoRestrito = novoChar("NPC dentro de serviço que ficou restrito", {
+    place: localSanitarioRestrito,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsLocalRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsLocal = typeof settingsLocalRaw === "string" ? JSON.parse(settingsLocalRaw) : (settingsLocalRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsLocal,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsLocal.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-servico-local-restrito");
+  const estadoLocalRestrito = lerDados(npcDentroServicoRestrito);
+  t("N-1 NPC no serviço restrito não satisfaz necessidade sanitária no local",
+    r.status === 200
+      && estadoLocalRestrito.__simulacao?.acao !== "sanitario"
+      && estadoLocalRestrito.necessidades?.sanitario > 0
+      && q1("select current_place_id p from characters where id=?", npcDentroServicoRestrito)?.p === localSanitarioRestrito,
+    JSON.stringify({ status: r.status, sim: estadoLocalRestrito.__simulacao,
+      viagem: estadoLocalRestrito.__viagem, necessidades: estadoLocalRestrito.necessidades }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
