@@ -413,4 +413,30 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
     assert.equal(inexistente.status, 404, inexistente.text);
     assert.equal(inexistente.json<{ erro: string }>().erro, "pedido_nao_encontrado");
   });
+
+  it("contrato de direção é garantido para todo pedido legado e novo", async () => {
+    // shop_orders.direction é NOT NULL e sempre preenchido na criação (compra |
+    // venda_para_loja | compra_para_empresa), portanto data.direction é fallback
+    // morto: toda listagem e todo ?direcao= entrega direcao == direction.
+    const todos = await request(`/comercio/pedidos`);
+    assert.equal(todos.status, 200, todos.text);
+    const json = todos.json<RespostaPedidos>();
+    assert.equal(json.pedidos.length, 12);
+    for (const p of json.pedidos) {
+      assert.equal(p.direcao, p.direction, `direcao deve bater com direction em ${p.id}`);
+      assert.ok(p.direcao === "compra" || p.direcao === "venda_para_loja");
+    }
+
+    const compras = await request(`/comercio/pedidos?direcao=compra`);
+    assert.equal(compras.status, 200, compras.text);
+    const cj = compras.json<RespostaPedidos>();
+    assert.equal(cj.pedidos.length, 6);
+    assert.ok(cj.pedidos.every((p) => p.direcao === "compra" && p.direction === "compra"));
+
+    const vendas = await request(`/comercio/pedidos?direcao=venda_para_loja`);
+    assert.equal(vendas.status, 200, vendas.text);
+    const vj = vendas.json<RespostaPedidos>();
+    assert.equal(vj.pedidos.length, 6);
+    assert.ok(vj.pedidos.every((p) => p.direcao === "venda_para_loja" && p.direction === "venda_para_loja"));
+  });
 });
