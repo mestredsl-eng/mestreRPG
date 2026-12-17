@@ -49,37 +49,39 @@ try {
   const blocoCargaHistorico = inicioCargaHistorico >= 0 && fimCargaHistorico > inicioCargaHistorico
     ? historicoUiSrc.slice(inicioCargaHistorico, fimCargaHistorico)
     : "";
-  const limpezaContexto = [
-    "if (contextoMudou) {",
-    "setSessoes([]);",
-    "setSnapshots([]);",
-    "setRestauracoes([]);",
-    "setEstado(null);",
-    "setHistoricos({});",
-    "setConfirmando(null);",
-  ];
-  let posicaoLimpeza = -1;
-  const limpaNaOrdem = limpezaContexto.every((trecho) => {
-    const posicao = blocoCargaHistorico.indexOf(trecho, posicaoLimpeza + 1);
-    if (posicao <= posicaoLimpeza) return false;
-    posicaoLimpeza = posicao;
-    return true;
-  });
   ok("troca de campanha/papel limpa sessões, snapshots, restaurações, estado e detalhes anteriores",
     blocoCargaHistorico.includes("const contextoMudou = contextoAnteriorRef.current.campaignId !== campaignId")
-      && limpaNaOrdem);
+      && /if \(contextoMudou\) \{[\s\S]*setSessoes\(\[\]\);[\s\S]*setSnapshots\(\[\]\);[\s\S]*setRestauracoes\(\[\]\);[\s\S]*setEstado\(null\);[\s\S]*setHistoricos\(\{\}\);[\s\S]*setConfirmando\(null\);/.test(blocoCargaHistorico));
 
   const abrirHistoricoInicio = historicoUiSrc.indexOf("const abrirHistorico = async (sid: string) => {");
   const abrirHistoricoFim = historicoUiSrc.indexOf("\n  };", abrirHistoricoInicio);
   const blocoAbrirHistorico = abrirHistoricoInicio >= 0 && abrirHistoricoFim > abrirHistoricoInicio
     ? historicoUiSrc.slice(abrirHistoricoInicio, abrirHistoricoFim)
     : "";
+  const inicioConsultaHistorico = blocoAbrirHistorico.indexOf("const h = await api.historicoSessao(");
+  const guardaRespostaHistorico = blocoAbrirHistorico.indexOf("if (!contextoAtualVigente(g)) return;", inicioConsultaHistorico);
   ok("resposta de detalhes é descartada ao trocar campanha ou papel",
     historicoUiSrc.includes("contextoAtualRef.current = { campaignId, souMestre };")
-      && blocoAbrirHistorico.includes("const contexto = contextoAtualRef.current;")
-      && blocoAbrirHistorico.includes("if (contexto.campaignId !== campaignId || contexto.souMestre !== souMestre) return;")
-      && blocoAbrirHistorico.includes("if (!contextoVigente()) return;")
-      && blocoAbrirHistorico.includes("if (contextoVigente()) setErro("));
+      && blocoAbrirHistorico.includes("const g = geracao.current;")
+      && blocoAbrirHistorico.includes("if (!contextoAtualVigente(g)) return;")
+      && inicioConsultaHistorico >= 0
+      && guardaRespostaHistorico > inicioConsultaHistorico
+      && blocoAbrirHistorico.includes("if (contextoAtualVigente(g)) setErro("));
+
+  const blocoFuncao = (inicio, fim) => {
+    const a = historicoUiSrc.indexOf(inicio);
+    const b = a >= 0 ? historicoUiSrc.indexOf(fim, a) : -1;
+    return a >= 0 && b > a ? historicoUiSrc.slice(a, b) : "";
+  };
+  const cargaInicialSrc = blocoFuncao("const carregar = useCallback(async () => {", "\n  }, [campaignId, souMestre]);");
+  const maisSessoesSrc = blocoFuncao("const carregarMaisSessoes = async () => {", "\n  };");
+  const maisSnapshotsSrc = blocoFuncao("const carregarMaisSnapshots = async () => {", "\n  };");
+  const maisHistoricoSrc = blocoFuncao("const carregarMaisHistorico = async (sid: string, colecao: ColecaoHistorico) => {", "\n  };");
+  ok("todas as cargas do Histórico descartam respostas de papel/campanha obsoletos",
+    historicoUiSrc.includes("const contextoAtualVigente = (g: number) =>")
+      && historicoUiSrc.includes("contextoAtualRef.current.campaignId === campaignId")
+      && historicoUiSrc.includes("contextoAtualRef.current.souMestre === souMestre")
+      && [cargaInicialSrc, maisSessoesSrc, maisSnapshotsSrc, maisHistoricoSrc].every((bloco) => bloco.includes("contextoAtualVigente(g)")));
 
 
   // Histórico volumoso sintético: 55 sessões encerradas e 55 snapshots.
@@ -392,12 +394,21 @@ try {
   {
     const cx = await ctx(cookieMestre);
     const p = await cx.newPage();
-    await p.route("**/api/campaigns/*/members", (r) => r.abort());
+    let membersRequestIntercepted = false;
+    await p.route(
+      (url) => url.pathname === `/api/campaigns/${campId}/members`,
+      async (route) => {
+        membersRequestIntercepted = true;
+        await route.abort();
+      },
+    );
     await abrirCampanha(p);
     await p.getByRole("tab", { name: /Participantes/ }).click();
     await p.waitForSelector(".estado-feedback-erro", { timeout: 15000 });
     const erroTxt = await p.locator(".estado-feedback-erro .estado-feedback-texto").first().textContent();
-    ok("U6. falha em /members exibe erro na tela", !!erroTxt && erroTxt.length > 0, (erroTxt ?? "").slice(0, 60));
+    ok("U6. falha em /members exibe erro na tela",
+      membersRequestIntercepted && !!erroTxt && erroTxt.length > 0,
+      (erroTxt ?? "").slice(0, 60));
     // sem estado falso: tabela vazia não deve ser apresentada como "sem membros"
     const linhas = await p.locator(".tabela-responsiva tbody tr").count();
     ok("U6. falha não renderiza membros falsos", linhas === 0, `linhas=${linhas}`);

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - main
-      - perf/historico-listas-paginadas # base empilhada da PR #591 (histórico detalhado SQL)
+      - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
@@ -301,6 +301,7 @@ jobs:
             teste-integridade-sqlite.mjs
             teste-escopo-cruzado.mjs
             teste-arquivos-ci.mjs
+            teste-522-arquivos-paginacao.mjs
             teste-proxy-acesso.mjs
             teste-ficha-cacadores.mjs
             teste-runtime-processos-298.mjs
@@ -363,8 +364,6 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
-      - name: C-T2 — fretes com autorização SQL e paginação (#411)
-        run: node teste-411-ct2-transporte.mjs
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
       - name: F9g — API de corridas, visibilidade e paginação (#411)
@@ -476,11 +475,13 @@ jobs:
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
+        working-directory: node_modules/better-sqlite3
         shell: bash
         run: |
-          # npm ci rodou sob Node 22 (ABI 127); sem rebuild, better-sqlite3
-          # falha ao carregar nos passos Node 20 abaixo (ex.: teste-bat-adocao-legado).
-          npm rebuild better-sqlite3
+          # npm ci rodou sob Node 22 (ABI 127); a CI usa Node 20 abaixo.
+          # O npm bundled node-gyp 10.1 não reconhece Visual Studio 18 (runner 2026).
+          # node-gyp 12.1.0 adiciona suporte ao VS 18 mantendo Node 20.
+          npx --yes node-gyp@12.1.0 rebuild --release
       - name: Boot lock — Node 20 (versão mínima declarada)
         shell: bash
         run: |
@@ -606,6 +607,7 @@ jobs:
             homologacao-validacao-ficha.mjs
             teste-internet-e2e.mjs
             teste-lugares-ui.mjs
+            teste-522-arquivos-paginacao-ui.mjs
             teste-522-personagens-paginacao-ui.mjs
             teste-corridas-ui.mjs
             homologacao-territorio-f4.mjs

@@ -578,8 +578,23 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/anotacoes/${aid}/anexos`, { method: "POST", body: JSON.stringify({ fileId }) }),
   removerAnexoNota: (cid: string, aid: string, fileId: string) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/anotacoes/${aid}/anexos/${fileId}`, { method: "DELETE" }),
-  historicoSessao: (cid: string, sid: string) =>
-    requisicao<HistoricoSessao>(`/campaigns/${cid}/sessoes/${sid}/historico`),
+  historicoSessao: (cid: string, sid: string, opcoes?: {
+    limite?: number;
+    eventosOffset?: number;
+    testesOffset?: number;
+    rolagensOffset?: number;
+    alteracoesOffset?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (opcoes) {
+      params.set("limite", String(opcoes.limite ?? 100));
+      for (const chave of ["eventosOffset", "testesOffset", "rolagensOffset", "alteracoesOffset"] as const) {
+        if (opcoes[chave] !== undefined) params.set(chave, String(opcoes[chave]));
+      }
+    }
+    const query = params.toString();
+    return requisicao<HistoricoSessao>(`/campaigns/${cid}/sessoes/${sid}/historico${query ? `?${query}` : ""}`);
+  },
   listarSnapshots: (cid: string) =>
     requisicao<{ snapshots: Snapshot[] }>(`/campaigns/${cid}/snapshots`),
   listarSnapshotsPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
@@ -638,8 +653,25 @@ export const api = {
     requisicao<{ ok: boolean }>(`/admin/novidades/${id}`, { method: "DELETE" }),
 
   // ---- Etapa 9: biblioteca de arquivos ----
-  listarArquivos: (cid: string) =>
-    requisicao<{ arquivos: ArquivoBiblioteca[]; limites: { tamanhoMaxMb: number }; config: { jogadoresEnviam: boolean; espectadorVe: boolean } }>(`/campaigns/${cid}/arquivos`),
+  listarArquivos: (cid: string, opcoes: {
+    q?: string; pasta?: string; categoria?: string; status?: "aprovado" | "pendente" | "rejeitado";
+    cursor?: string; limite?: number;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.q) params.set("q", opcoes.q);
+    if (opcoes.pasta) params.set("pasta", opcoes.pasta);
+    if (opcoes.categoria) params.set("categoria", opcoes.categoria);
+    if (opcoes.status) params.set("status", opcoes.status);
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    const query = params.toString();
+    return requisicao<{
+      arquivos: ArquivoBiblioteca[];
+      nextCursor: string | null;
+      limites: { tamanhoMaxMb: number };
+      config: { jogadoresEnviam: boolean; espectadorVe: boolean };
+    }>(`/campaigns/${cid}/arquivos${query ? `?${query}` : ""}`);
+  },
   listarPastas: (cid: string) =>
     requisicao<{ pastas: PastaBiblioteca[] }>(`/campaigns/${cid}/arquivos/pastas`),
   criarPasta: (cid: string, dados: { name: string; parentId?: string | null }) =>
@@ -1959,6 +1991,14 @@ export interface HistoricoSessao {
   testes: TesteMesa[];
   rolagens: RolagemHistorico[];
   alteracoes?: { id: string; action: string; createdAt: string; autor: { id: string; username: string; displayName: string | null } | null; detalhe?: unknown }[];
+  paginacao?: {
+    limite: number;
+    colecoesCarregadas: ("eventos" | "testes" | "rolagens" | "alteracoes")[];
+    eventos: { offset: number; total: number; temMais: boolean };
+    testes: { offset: number; total: number; temMais: boolean };
+    rolagens: { offset: number; total: number; temMais: boolean };
+    alteracoes: { offset: number; total: number; temMais: boolean };
+  };
   resumo: string | null;
 }
 
