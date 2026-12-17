@@ -1740,6 +1740,7 @@ export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: World
 }
 
 export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
+  const substituirDominioMarcadores = dados.mapMarkers !== undefined;
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);
   const chars = (dados.characters ?? []) as Record<string, unknown>[];
