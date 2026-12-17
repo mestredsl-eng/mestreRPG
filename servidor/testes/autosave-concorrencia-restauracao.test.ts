@@ -1,20 +1,7 @@
-// Teste de concorrência: barreira de geração entre autosave em andamento e restauração.
-//
-// Cenário real de corrida:
-//  1. Agenda-se um autosave (captura a geração atual G1 no agendamento).
-//  2. Enquanto o autosave está em andamento, inicia-se uma restauração
-//     que avança a geração para G2 via barreira real (iniciarBarreiraRestauracao).
-//  3. O autosave deve detectar a mudança de geração APÓS exportar e ANTES de gravar,
-//     e DESCARTAR o snapshot antigo (G1 não deve ser gravado).
-//  4. Um segundo autosave agendado DEPOIS da restauração (geração estável G2)
-//     deve gravar o snapshot normalmente.
-//
-// O teste prova os dois lados:
-// - exportação antiga é descartada (barreira pós-exportação funciona)
-// - exportação válida é persistida (controle positivo funciona)
-//
-// Não usa ganchos de pausa da exportação de produção — apenas a barreira real
-// e o debounce do autosave.
+// Testes de concorrência do autosave:
+// - a fila serializa exportações da mesma campanha e drena a geração mais recente;
+// - a barreira compartilhada descarta uma exportação em curso quando o restore
+//   avança a geração, e aceita a persistência quando a geração fica estável.
 
 import crypto from "node:crypto";
 import * as assert from "node:assert";
