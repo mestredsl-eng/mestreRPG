@@ -132,6 +132,36 @@ try {
       && membrosIdsElegiveis.json.membros[0].status === "ativo",
     JSON.stringify(membrosIdsElegiveis.json?.membros?.map((m) => ({ id: m.membershipId, role: m.role, status: m.status }))));
 
+  const dbUsuarioMembro = abrirDb(BANCO);
+  const userIdJ1 = dbUsuarioMembro.prepare("select user_id from memberships where id=?").get(j1.membershipId)?.user_id;
+  dbUsuarioMembro.close();
+  const membrosPorUsuario = await req(BASE, "GET",
+    `/campaigns/${campId}/members?usuarios=${encodeURIComponent(userIdJ1)}&somenteAtivos=1`,
+    { cookie: mestre });
+  t("consulta por usuários recupera destinatário selecionado sem listar a campanha toda",
+    membrosPorUsuario.status === 200 && membrosPorUsuario.json?.membros?.length === 1
+      && membrosPorUsuario.json.membros[0].userId === userIdJ1
+      && membrosPorUsuario.json?.paginacao === undefined,
+    JSON.stringify(membrosPorUsuario.json?.membros?.map((m) => m.userId)));
+
+  const dbStatusTemporario = abrirDb(BANCO);
+  dbStatusTemporario.prepare("update memberships set status='bloqueado' where id=?").run(j2.membershipId);
+  dbStatusTemporario.close();
+  let membrosSomenteAtivos;
+  try {
+    membrosSomenteAtivos = await req(BASE, "GET",
+      `/campaigns/${campId}/members?somenteAtivos=1&limite=50`, { cookie: mestre });
+  } finally {
+    const dbRestaurar = abrirDb(BANCO);
+    dbRestaurar.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
+    dbRestaurar.close();
+  }
+  t("consulta de destinatários exclui bloqueados sem excluir Mestres",
+    membrosSomenteAtivos?.status === 200
+      && membrosSomenteAtivos.json?.membros?.every((m) => m.status === "ativo")
+      && membrosSomenteAtivos.json?.membros?.some((m) => m.role === "mestre"),
+    JSON.stringify(membrosSomenteAtivos?.json?.membros?.map((m) => ({ role: m.role, status: m.status }))));
+
   const membrosLimiteInvalido = await req(BASE, "GET",
     `/campaigns/${campId}/members?limite=51`, { cookie: mestre });
   t("busca de participantes rejeita página acima de 50", membrosLimiteInvalido.status === 400,
