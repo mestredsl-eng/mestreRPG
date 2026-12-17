@@ -635,6 +635,7 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
               <input type="search" value={buscaDestino} onChange={(e) => {
                 invalidarBuscaDestinos();
                 setBuscaDestino(e.target.value);
+                setCursorDestinos(null);
               }} placeholder="Nome do personagem…" />
             </label>
             <label>Para
@@ -1495,10 +1496,11 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
   const buscarContasDaPagina = async (personagens: PersonagemResumo[], geracao: number) => {
     const resultados = await Promise.all(personagens
       .filter((p) => p.id !== characterId)
+      .slice(0, 10)
       .map(async (p) => {
         try {
-          const financeiro = await api.obterFinanceiro(p.id);
-          return financeiro.contas.map((conta) => ({ conta, personagem: p.name }));
+          const contaResp = await api.obterContasFinanceiro(p.id);
+          return contaResp.contas.map((conta) => ({ conta, personagem: p.name }));
         } catch {
           return [];
         }
