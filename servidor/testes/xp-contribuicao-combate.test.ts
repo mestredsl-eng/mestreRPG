@@ -295,6 +295,34 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(Number.isSafeInteger(jogador?.danoAplicado), true);
   });
 
+  it("registra rodada e horário do alvo atingido mesmo sem rolagem de defesa", () => {
+    const em = "2026-12-14T12:07:00.000Z";
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        requestId: "atk-sem-defesa",
+        hash: "hash-atk-sem-defesa",
+        em,
+        rodada: 3,
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          dano: { final: 5 },
+        },
+        danoHp: { antes: 30, depois: 25, morte: false },
+      }),
+    ]);
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(boss?.danoRecebido, 5);
+    assert.equal(boss?.defesasTentadas, 0,
+      "ausência de teste de defesa não deve inventar uma defesa");
+    assert.deepEqual(boss?.rodadas, [3],
+      "alvo atingido participa da rodada mesmo sem rolagem defensiva");
+    assert.equal(boss?.primeiraAcaoEm, em);
+    assert.equal(boss?.ultimaAcaoEm, em);
+  });
+
   it("não inventa contribuição sem resoluções válidas", () => {
     const resumo = resumirContribuicaoCombate(participantes, []);
     assert.equal(resumo.completa, false);
