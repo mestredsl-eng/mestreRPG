@@ -105,6 +105,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   const rotasCoerentes = validarWorldRoutesPacote(estado.worldRoutes, cid, estado.worldPlaces, estado.files) === null;
   const referenciasMarcadores = {
     lugarIds: new Set((estado.worldPlaces ?? []).map((l) => l.id)),
+    deathOccurrenceIds: new Set((estado.deathOccurrences ?? []).map((o) => o.id)),
     personagemIds: new Set(estado.characters.map((p) => p.id)),
   };
   return colecoesCoerentes && lugaresCoerentes && rotasCoerentes
