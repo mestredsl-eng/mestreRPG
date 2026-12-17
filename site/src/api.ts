@@ -262,14 +262,17 @@ export const api = {
   listarMembros: (id: string) =>
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
   buscarMembros: (id: string, opcoes: {
-    busca?: string; limite?: number; offset?: number; somenteElegiveis?: boolean; ids?: string[];
+    busca?: string; limite?: number; offset?: number; somenteAtivos?: boolean;
+    somenteElegiveis?: boolean; ids?: string[]; usuarios?: string[];
   } = {}) => {
     const params = new URLSearchParams();
     if (opcoes.busca) params.set("busca", opcoes.busca);
     if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
     if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
+    if (opcoes.somenteAtivos) params.set("somenteAtivos", "1");
     if (opcoes.somenteElegiveis) params.set("somenteElegiveis", "1");
     if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
+    if (opcoes.usuarios?.length) params.set("usuarios", opcoes.usuarios.join(","));
     const query = params.toString();
     return requisicao<{
       membros: Membro[];
