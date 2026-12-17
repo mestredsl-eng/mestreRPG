@@ -1233,13 +1233,13 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
               {lojasAbertas.length === 0 && <option value="">— nenhuma loja aberta —</option>}
               {lojasAbertas.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
-            {temMaisLojas && (
-              <button type="button" className="secundario" disabled={carregandoMaisLojas}
-                onClick={aoCarregarMaisLojas}>
-                {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
-              </button>
-            )}
           </label>
+          {temMaisLojas && (
+            <button type="button" className="secundario" disabled={carregandoMaisLojas}
+              onClick={aoCarregarMaisLojas}>
+              {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
+            </button>
+          )}
           <label>
             Quantidade (máx. {maxQty})
             <input type="number" min={1} max={maxQty} value={qty}
