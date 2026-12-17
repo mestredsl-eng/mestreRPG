@@ -731,6 +731,12 @@ const equipSchema = z.object({
   data: z.record(z.string(), z.unknown()).default({}),
 });
 
+patrimonioRouter.get("/equipamentos/slots", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  const config = await configPatrimonio(a.personagem.campaignId);
+  res.json({ slots: config.patrimonio.slotsEquipamento });
+});
+
 patrimonioRouter.get("/equipamentos", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
   const itens = await db.select().from(equipmentEntries).where(eq(equipmentEntries.characterId, a.personagem.id));
