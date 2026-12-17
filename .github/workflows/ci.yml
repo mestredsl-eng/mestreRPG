@@ -1,7 +1,4 @@
 name: CI
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.ref }}
-  cancel-in-progress: true
 
 on:
   pull_request:
