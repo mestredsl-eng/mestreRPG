@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reconciliarDescobridoresAusentes, validarMarcadoresPacote } from "../src/lib/map-markers.js";
+import { reconciliarIdsOcorrenciasMorteEmConflito } from "../src/lib/mortes.js";
 
 test("marcador importado continua válido após excluir personagem descobridor", () => {
   const marcador = {
@@ -33,6 +34,37 @@ test("marcador importado continua válido após excluir personagem descobridor",
   assert.deepEqual(
     reconciliarDescobridoresAusentes([marcador], personagens)[0].descobertoPor,
     ["personagem-presente"],
+  );
+});
+
+test("restore remapeia PK global de ocorrência em conflito e mantém ID de referência", () => {
+  const original = [{
+    id: "morte-global-1",
+    campaignId: "campanha-origem",
+    victimCharacterId: "vampiro-1",
+    morteEm: "2026-12-11T12:00:00.000Z",
+  }];
+  const reconciliado = reconciliarIdsOcorrenciasMorteEmConflito(
+    original,
+    new Set(["morte-global-1"]),
+  );
+  const novoId = reconciliado.rows[0]?.id;
+  assert.ok(novoId);
+  assert.notEqual(novoId, "morte-global-1",
+    "ID ocupado por outra campanha precisa ser substituído");
+  assert.equal(reconciliado.idPorOriginal.get("morte-global-1"), novoId,
+    "marcadores recebem a correspondência do ID remapeado");
+
+  const semConflito = reconciliarIdsOcorrenciasMorteEmConflito(original, new Set());
+  assert.equal(semConflito.rows[0]?.id, "morte-global-1");
+  assert.equal(semConflito.idPorOriginal.get("morte-global-1"), "morte-global-1");
+});
+
+test("restore rejeita IDs de ocorrência de morte duplicados no próprio pacote", () => {
+  const original = { id: "morte-duplicada", victimCharacterId: "vampiro-1" };
+  assert.throws(
+    () => reconciliarIdsOcorrenciasMorteEmConflito([original, original], new Set()),
+    /ID de ocorrência de morte duplicado/,
   );
 });
 
