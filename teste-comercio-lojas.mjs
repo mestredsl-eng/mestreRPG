@@ -14,19 +14,6 @@ let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
 
-sec("integridade da compra empresarial");
-const comercioRouteSrc = readFileSync(new URL("./servidor/src/routes/comercio.ts", import.meta.url), "utf8");
-const blocoCompraEmpresa = (() => {
-  const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
-  const f = comercioRouteSrc.indexOf('const venderSchema', i);
-  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f) : "";
-})();
-t("compra empresarial rejeita a mesma loja como origem e destino antes da transação",
-  blocoCompraEmpresa.includes('if (destino.id === loja.id)')
-    && blocoCompraEmpresa.includes('erro: "destino_igual_origem"')
-    && blocoCompraEmpresa.indexOf('if (destino.id === loja.id)') < blocoCompraEmpresa.indexOf('db.transaction'),
-  blocoCompraEmpresa.slice(0, 1800));
-
 sec("concorrência das buscas sob demanda");
 const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
 const blocoBuscaCatalogo = (() => {
@@ -1917,6 +1904,79 @@ try {
     `/characters/${charOk}/inventario?limite=51`, { cookie: donoAtual });
   t("inventário rejeita limite acima de 50", inventarioLimiteInvalido.status === 400,
     JSON.stringify(inventarioLimiteInvalido.json));
+
+  sec("integridade B2B — auto-compra rejeitada sem efeitos");
+
+  // Fixture B2B no banco descartável: a mesma loja pertence à empresa
+  // compradora e contém a única oferta ativa do template. Sem a guarda,
+  // a rota selecionaria a própria oferta como origem e destino e inflaria
+  // o estoque a partir do valor antigo.
+  const empresaB2BId = crypto.randomUUID();
+  const contaEmpresaB2BId = crypto.randomUUID();
+  const ofertaB2BId = crypto.randomUUID();
+  const requestB2BId = `b2b-auto-loja-${Date.now()}`;
+  const templateB2BId = templatesCatalogo[0];
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare(
+      "insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,'ativo',?,?,?)",
+    ).run(empresaB2BId, campId, "Empresa B2B Auto Teste", "comercio", "Fixture isolada", "{}", agora, agora);
+    db.prepare("update shops set company_id=?, updated_at=? where id=?")
+      .run(empresaB2BId, agora, shopId);
+    db.prepare(
+      "insert into financial_accounts (id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,'especie',?,'BRL',?,'{}',?,?)",
+    ).run(contaEmpresaB2BId, empresaB2BId, campId, "Conta Empresa B2B", 100000, agora, agora);
+    db.prepare(
+      "insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,category,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?, ?,1,'{}',?,?)",
+    ).run(ofertaB2BId, shopId, campId, templateB2BId, "Oferta B2B auto-destino", "Teste", "Fixture de auto-compra", 1250, "BRL", 10, agora, agora);
+    db.close();
+  }
+  const lerSnapshotB2B = () => comDb(BANCO, (db) => ({
+    estoque: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaB2BId)?.stock_qty,
+    saldoEmpresa: db.prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaB2BId)?.balance_cents,
+    saldoCaixa: db.prepare("select balance_cents from financial_accounts where id=? and shop_id=?").get(caixaId, shopId)?.balance_cents,
+    transacoes: db.prepare("select count(*) c from money_transactions where campaign_id=?").get(campId).c,
+    pedidos: db.prepare("select count(*) c from shop_orders where campaign_id=?").get(campId).c,
+  }));
+  const antesAutoCompraB2B = lerSnapshotB2B();
+  const autoCompraB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BId,
+      },
+    });
+  const depoisAutoCompraB2B = lerSnapshotB2B();
+  t("API B2B rejeita loja de origem igual à loja de destino com HTTP 400",
+    autoCompraB2B.status === 400 && autoCompraB2B.json?.erro === "destino_igual_origem",
+    `${autoCompraB2B.status} ${JSON.stringify(autoCompraB2B.json)}`);
+  t("auto-compra rejeitada mantém estoque exatamente em 10",
+    antesAutoCompraB2B.estoque === 10 && depoisAutoCompraB2B.estoque === 10,
+    `antes=${antesAutoCompraB2B.estoque} depois=${depoisAutoCompraB2B.estoque}`);
+  t("auto-compra rejeitada mantém saldo da empresa inalterado",
+    antesAutoCompraB2B.saldoEmpresa === 100000
+      && depoisAutoCompraB2B.saldoEmpresa === antesAutoCompraB2B.saldoEmpresa,
+    `antes=${antesAutoCompraB2B.saldoEmpresa} depois=${depoisAutoCompraB2B.saldoEmpresa}`);
+  t("auto-compra rejeitada mantém saldo do caixa da loja inalterado",
+    Number.isInteger(antesAutoCompraB2B.saldoCaixa)
+      && depoisAutoCompraB2B.saldoCaixa === antesAutoCompraB2B.saldoCaixa,
+    `antes=${antesAutoCompraB2B.saldoCaixa} depois=${depoisAutoCompraB2B.saldoCaixa}`);
+  t("auto-compra rejeitada não cria lançamentos financeiros",
+    depoisAutoCompraB2B.transacoes === antesAutoCompraB2B.transacoes,
+    `antes=${antesAutoCompraB2B.transacoes} depois=${depoisAutoCompraB2B.transacoes}`);
+  t("auto-compra rejeitada não cria pedido comercial",
+    depoisAutoCompraB2B.pedidos === antesAutoCompraB2B.pedidos,
+    `antes=${antesAutoCompraB2B.pedidos} depois=${depoisAutoCompraB2B.pedidos}`);
+  const pedidoB2BNaoCriado = comDb(BANCO, (db) =>
+    db.prepare("select id from shop_orders where campaign_id=? and request_id=?").get(campId, requestB2BId));
+  t("requestId recusado não deixa recibo nem reserva idempotente",
+    pedidoB2BNaoCriado === undefined,
+    JSON.stringify(pedidoB2BNaoCriado));
 
   sec("resumo");
   console.log(`\n${pass} passaram, ${fail} falharam`);
