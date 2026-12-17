@@ -56,6 +56,10 @@ interface PedidoResumo {
   createdAt: string;
   items?: unknown;
   moneyTransactionIds?: unknown;
+  data?: Record<string, unknown>;
+  requestId?: string;
+  createdBy?: string;
+  buyerCharacterId?: string | null;
 }
 
 interface Paginacao {
@@ -269,12 +273,13 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
         items: [{ offerId: `oferta-${i}`, name: `Item ${i}`, qty: 1, unitCents: 100 * i }],
         totalCents: 100 * i,
         moneyTransactionIds: [],
+        data: { fingerprint: `fp-loja-pag-${i}`, direction: i % 2 === 0 ? "venda_para_loja" : "compra" },
         createdAt: new Date(base.getTime() + i * 1000),
       });
     }
   });
 
-  it("sem paginação: contrato legado — histórico integral e projeção leve", async () => {
+  it("sem paginação: preserva payload completo e ordenação do contrato legado", async () => {
     const res = await request(`/comercio/pedidos`);
     assert.equal(res.status, 200, res.text);
     const json = res.json<RespostaPedidos>();
@@ -282,18 +287,28 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
     assert.equal(json.paginacao, undefined, "sem paginação explícita não deve retornar paginação");
     for (const pedido of json.pedidos) {
       assert.equal(pedido.direcao, pedido.direction);
-      assert.ok(!("items" in pedido), "lista não deve carregar items");
-      assert.ok(!("moneyTransactionIds" in pedido), "lista não deve carregar moneyTransactionIds");
+      assert.ok(Array.isArray(pedido.items), "contrato legado inclui items");
+      assert.deepEqual(pedido.moneyTransactionIds, [], "contrato legado inclui moneyTransactionIds");
+      assert.deepEqual(pedido.data, {
+        fingerprint: `fp-loja-pag-${Number(pedido.id.split("-").at(-1))}`,
+        direction: pedido.direction,
+      }, "contrato legado inclui data integral");
+      assert.equal(pedido.requestId, `req-loja-pag-${Number(pedido.id.split("-").at(-1))}`);
+      assert.equal(pedido.createdBy, userId);
+      assert.equal(pedido.buyerCharacterId, charId);
     }
-    assert.equal(json.pedidos[0].id, "sord-loja-pag-12", "ordem descendente por createdAt/id");
+    assert.equal(json.pedidos[0].id, "sord-loja-pag-1", "ordem histórica ascendente por createdAt");
   });
 
-  it("com direcao e sem paginação: filtra e preserva resposta legada", async () => {
+  it("com direcao e sem paginação: filtra e preserva todos os campos legados", async () => {
     const res = await request(`/comercio/pedidos?direcao=compra`);
     assert.equal(res.status, 200, res.text);
     const json = res.json<RespostaPedidos>();
     assert.equal(json.pedidos.length, 6);
     assert.ok(json.pedidos.every((p) => p.direcao === "compra" && p.direction === "compra"));
+    assert.ok(json.pedidos.every((p) => Array.isArray(p.items)));
+    assert.ok(json.pedidos.every((p) => Array.isArray(p.moneyTransactionIds)));
+    assert.ok(json.pedidos.every((p) => p.data?.direction === "compra"));
     assert.equal(json.paginacao, undefined);
   });
 
@@ -314,20 +329,39 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
   });
 
   it("somente offset: usa limite padrão 30 no SQL e calcula temMais", async () => {
+    // Mais de 30 registros após o offset prova que o limite padrão é aplicado
+    // pelo SQL e que temMais é detectado pela linha extra (31ª consulta).
+    const adicionais = [];
+    for (let i = 13; i <= 42; i++) {
+      adicionais.push({
+        id: `sord-loja-pag-${i}`,
+        campaignId,
+        shopId: `shop-loja-pag-${((i - 1) % 4) + 1}`,
+        requestId: `req-loja-pag-${i}`,
+        createdBy: userId,
+        direction: i % 2 === 0 ? "venda_para_loja" : "compra",
+        buyerCharacterId: charId,
+        items: [{ offerId: `oferta-${i}`, name: `Item ${i}`, qty: 1, unitCents: 100 * i }],
+        totalCents: 100 * i,
+        moneyTransactionIds: [],
+        data: { fingerprint: `fp-loja-pag-${i}`, direction: i % 2 === 0 ? "venda_para_loja" : "compra" },
+        createdAt: new Date(agora.getTime() + i * 1000),
+      });
+    }
+    await db.insert(schema.shopOrders).values(adicionais);
+
     const res = await request(`/comercio/pedidos?offset=5`);
     assert.equal(res.status, 200, res.text);
     const json = res.json<RespostaPedidos>();
-    assert.equal(json.pedidos.length, 7);
-    assert.deepEqual(json.paginacao, { limite: 30, offset: 5, temMais: false });
-    assert.deepEqual(json.pedidos.map((p) => p.id), [
-      "sord-loja-pag-7", "sord-loja-pag-6", "sord-loja-pag-5", "sord-loja-pag-4",
-      "sord-loja-pag-3", "sord-loja-pag-2", "sord-loja-pag-1",
-    ]);
+    assert.equal(json.pedidos.length, 30, "offset sem limite não pode retornar mais que o limite padrão");
+    assert.deepEqual(json.paginacao, { limite: 30, offset: 5, temMais: true });
+    assert.equal(json.pedidos[0].id, "sord-loja-pag-37");
+    assert.equal(json.pedidos.at(-1)?.id, "sord-loja-pag-8");
 
-    const vazio = await request(`/comercio/pedidos?offset=20`);
+    const vazio = await request(`/comercio/pedidos?offset=100`);
     assert.equal(vazio.status, 200, vazio.text);
     assert.deepEqual(vazio.json<RespostaPedidos>(), {
-      pedidos: [], paginacao: { limite: 30, offset: 20, temMais: false },
+      pedidos: [], paginacao: { limite: 30, offset: 100, temMais: false },
     });
   });
 
