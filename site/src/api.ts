@@ -477,6 +477,8 @@ export const api = {
     requisicao<{ ok: boolean }>(`/characters/${charId}/inventario/${itemId}/transferir`, { method: "POST", body: JSON.stringify({ destinoCharacterId, quantidade }) }),
   equiparItem: (charId: string, itemId: string, slot?: string, requestId?: string) =>
     requisicao<{ id: string; deduplicado?: boolean }>(`/characters/${charId}/inventario/${itemId}/equipar`, { method: "POST", body: JSON.stringify({ slot, requestId }) }),
+  listarSlotsEquipamento: (charId: string) =>
+    requisicao<{ slots: string[] }>(`/characters/${charId}/equipamentos/slots`),
   listarEquipamentos: (charId: string) =>
     requisicao<{ equipamentos: Equipamento[]; slots: string[] }>(`/characters/${charId}/equipamentos`),
   adicionarEquipamento: (charId: string, dados: { name: string; kind?: string; slot?: string; equipped?: boolean; description?: string }) =>
