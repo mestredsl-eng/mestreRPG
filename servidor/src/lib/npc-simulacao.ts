@@ -594,7 +594,8 @@ export function materializarSimulacaoNpcNaTx(
             for (const tipo of ordenarNecessidadesCriticasNpc(necessidades.medidores)) {
               if (tipo === "sanitario") {
                 const [localAtual] = placeIdAtual ? tx.select().from(worldPlaces).where(and(eq(worldPlaces.id, placeIdAtual), eq(worldPlaces.campaignId, campaignId))).limit(1).all() : [];
-                if (!localAtual || localAtual.arquivado || !lugarPermiteSanitarioNaTx(tx, localAtual)) {
+                if (!localAtual || localAtual.arquivado || localAtual.acesso !== "livre"
+                    || !lugarPermiteSanitarioNaTx(tx, localAtual)) {
                   const destinoSanitario = placeIdAtual ? buscarDestinoSanitarioNpcNaTx(tx, campaignId, placeIdAtual) : null;
                   if (!destinoSanitario) { necessidadeSemRecurso = true; continue; }
                   viagemPlanejada = { status: "em_transito", finalidade: "sanitario", destinoPlaceId: destinoSanitario.placeId,
