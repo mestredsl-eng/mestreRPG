@@ -80,6 +80,9 @@ const lugaresPacoteSchema = z.array(z.object({
 
 /** Garante que todas as entidades do pacote pertencem ao campaignId declarado (anti-adulteração). */
 function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
+  // Pacotes legados omitem o domínio inteiro; nunca aceite só o ledger de mortes.
+  // inserirEstado só importa deathOccurrences quando mapMarkers está presente.
+  if (estado.mapMarkers === undefined && estado.deathOccurrences !== undefined) return false;
   const lugares = lugaresPacoteSchema.safeParse(estado.worldPlaces);
   if (!lugares.success) return false;
   const ids = new Set<string>();
