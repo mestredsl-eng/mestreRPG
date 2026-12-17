@@ -677,13 +677,15 @@ regrasRouter.get("/validacao/:characterId", requirePapel("mestre", "jogador"), a
     .map((campo) => campo.id));
   const idNatureza = regras.config.sangue?.campoNaturezaId;
   const naturezaVisivel = ehMestre || (!!idNatureza && visiveis.has(idNatureza));
+  // Esta rota é somente leitura: escolhas já persistidas são o próprio baseline.
+  // Não trate dados legados como novas concessões durante a consulta.
   const errosNatureza: ErroRegra[] = naturezaVisivel ? [
-    ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+    ...poderesIncompativeisComNatureza(parse.data, dados, regras.config.sangue, dados).map((campo) => ({
       campoId: campo.id,
       codigo: "poder_natureza_incompativel",
       mensagem: "Poder incompatível com a natureza da ficha ou sem catálogo oficial habilitado",
     })),
-    ...defeitosIncompativeisComNatureza(parse.data, dados, regras.config.sangue).map((campo) => ({
+    ...defeitosIncompativeisComNatureza(parse.data, dados, regras.config.sangue, dados).map((campo) => ({
       campoId: campo.id,
       codigo: "defeito_natureza_catalogo_pendente",
       mensagem: "Catálogo de Defeitos desta natureza ainda não possui fonte oficial cadastrada",
