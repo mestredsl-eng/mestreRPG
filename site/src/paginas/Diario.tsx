@@ -198,7 +198,12 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       setMembros((atuais) => {
         const base = anexar || membrosCarregadosRef.current ? atuais : [];
         const ids = new Set(base.map((m) => m.userId));
-        return [...base, ...recebidos.filter((m) => !ids.has(m.userId))];
+        const novos = recebidos.filter((m) => {
+          if (ids.has(m.userId)) return false;
+          ids.add(m.userId);
+          return true;
+        });
+        return [...base, ...novos];
       });
       if (pagina) {
         setMembrosOffset(offset + pagina.membros.length);
