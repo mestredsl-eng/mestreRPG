@@ -16,6 +16,7 @@
 // Não usa ganchos de pausa da exportação de produção — apenas a barreira real
 // e o debounce do autosave.
 
+import crypto from "node:crypto";
 import * as assert from "node:assert";
 import { test, describe, before, after } from "node:test";
 import * as schema from "../src/db/schema.js";
