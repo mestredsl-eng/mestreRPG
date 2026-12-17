@@ -1797,6 +1797,7 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
   let novoSaldo = 0;
   let saldoInsuficiente = false;
   let estoqueInsuficiente = false;
+  let caixaoVampirico = false;
   let operacaoDuplicada = false;
   let operacaoEstornada = false;
   let itemCriadoId: string | null = null;
@@ -1862,6 +1863,21 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
         qtdVenda = body.data.quantidade ?? it.quantity;
         if (qtdVenda > it.quantity) { estoqueInsuficiente = true; return; }
         itemTx = it;
+
+        // Caixão pessoal só pode ser destruído pela ação explícita de DELETE,
+        // que grava a marca de destruição e a eventual morte/cascata na mesma TX.
+        // Venda removeria o item sem concluir o ciclo vampírico.
+        const dadosItemVenda = (it.data ?? {}) as Record<string, unknown>;
+        const [personagemVenda] = tx.select({ data: characters.data }).from(characters)
+          .where(eq(characters.id, a.personagem.id)).limit(1).all();
+        const estadoVampiroVenda = lerEstadoVampiro(
+          (personagemVenda?.data ?? {}) as Record<string, unknown>,
+        );
+        if (Object.prototype.hasOwnProperty.call(dadosItemVenda, CHAVE_CAIXAO_VAMPIRICO)
+          || estadoVampiroVenda?.caixaoInventoryEntryId === it.id) {
+          caixaoVampirico = true;
+          return;
+        }
       } else if (body.data.templateId) {
         const [tpl] = tx.select().from(itemTemplates)
           .where(and(eq(itemTemplates.id, body.data.templateId), eq(itemTemplates.campaignId, a.personagem.campaignId), eq(itemTemplates.isActive, true)))
@@ -2025,6 +2041,12 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
   }
   if (estoqueInsuficiente) {
     res.status(400).json({ erro: "Quantidade indisponível no estoque" });
+    return;
+  }
+  if (caixaoVampirico) {
+    res.status(409).json({
+      erro: "Caixão pessoal vinculado não pode ser vendido; use a ação do Mestre para destruí-lo",
+    });
     return;
   }
   await audit(req, "financeiro.operacao", {
