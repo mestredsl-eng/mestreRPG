@@ -543,6 +543,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           equipado={itemEquipado(vendendoItem, equipamentos)}
           lojas={lojas ?? []}
           contas={contas}
+          temMaisLojas={paginacaoLojas.temMais}
+          carregandoMaisLojas={carregandoMaisLojas}
+          aoCarregarMaisLojas={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
           aoFechar={() => { setVendendoItem(null); aoItemConsumido?.(); }}
           aoConcluido={(p) => {
             setVendendoItem(null); aoItemConsumido?.(); setRecibo(p);
@@ -1070,13 +1073,16 @@ function Recibo({ pedido, nomeLoja, aoFechar }: { pedido: PedidoComercio; nomeLo
  *  único por tentativa; timeout/rede preserva o requestId para
  *  verificação idempotente. Lojas/contas chegam prontas do componente
  *  pai (gate de Internet já avaliado como elegível). */
-function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, aoFechar, aoConcluido, aoErro }: {
+function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, temMaisLojas, carregandoMaisLojas, aoCarregarMaisLojas, aoFechar, aoConcluido, aoErro }: {
   characterId: string;
   campaignId: string;
   item: ItemInventario;
   equipado: boolean;
   lojas: LojaComercio[];
   contas: ContaFinanceira[];
+  temMaisLojas: boolean;
+  carregandoMaisLojas: boolean;
+  aoCarregarMaisLojas: () => void;
   aoFechar: () => void;
   aoConcluido: (p: PedidoComercio) => void;
   aoErro: (m: string | null) => void;
@@ -1227,6 +1233,12 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
               {lojasAbertas.length === 0 && <option value="">— nenhuma loja aberta —</option>}
               {lojasAbertas.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
+            {temMaisLojas && (
+              <button type="button" className="secundario" disabled={carregandoMaisLojas}
+                onClick={aoCarregarMaisLojas}>
+                {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
+              </button>
+            )}
           </label>
           <label>
             Quantidade (máx. {maxQty})
