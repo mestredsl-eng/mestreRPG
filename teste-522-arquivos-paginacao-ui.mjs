@@ -38,6 +38,10 @@ t("Editor cartográfico mostra botão explícito para carregar mais imagens",
 t("respostas de imagens atrasadas são invalidadas ao fechar o editor ou mudar busca",
   lugaresSrc.includes("geracaoImagensMapa.current")
     && lugaresSrc.includes("if (geracao !== geracaoImagensMapa.current) return;"));
+t("pistas resolvem lugar associado fora das páginas mesmo sem conexões carregadas",
+  lugaresSrc.includes("if (caminhos.length === 0 && marcadoresNarrativos.length === 0) return;")
+    && lugaresSrc.includes("...marcadoresNarrativos.map((marcador) => marcador.placeId)")
+    && !lugaresSrc.includes("!souMestre || caminhos.length === 0) return;"));
 
 
 try {
