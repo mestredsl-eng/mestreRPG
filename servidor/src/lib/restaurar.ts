@@ -23,6 +23,7 @@ import {
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { reconciliarIdsOcorrenciasMorteEmConflito } from "./mortes.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
@@ -1829,12 +1830,37 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     causa: typeof o.causa === "string" ? o.causa : null,
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
-  inserir(tx, deathOccurrences, mortesOk);
+  // death_occurrences.id é PK global (não composta por campaign_id).
+  // Pacote importado em outra campanha pode colidir com uma ocorrência externa;
+  // remapeie somente IDs ocupados e preserve a referência nos map_markers.
+  const idsOcorrenciasPacote = mortesOk.map((o) => o.id);
+  const idsOcorrenciasOcupados = new Set<string>();
+  for (let inicio = 0; inicio < idsOcorrenciasPacote.length; inicio += 900) {
+    const lote = idsOcorrenciasPacote.slice(inicio, inicio + 900);
+    const existentes = tx.select({ id: deathOccurrences.id }).from(deathOccurrences)
+      .where(inArray(deathOccurrences.id, lote)).all();
+    for (const existente of existentes) idsOcorrenciasOcupados.add(existente.id);
+  }
+  const ocorrenciasReconciliadas = reconciliarIdsOcorrenciasMorteEmConflito(
+    mortesOk, idsOcorrenciasOcupados,
+  );
+  inserir(tx, deathOccurrences, ocorrenciasReconciliadas.rows);
+
   const personagensDoPacote = new Set(chars
     .map((row) => typeof row.id === "string" ? row.id : null)
     .filter((id): id is string => id !== null));
+  const marcadoresComOcorrenciasRemapeadas = (dados.mapMarkers ?? []).map((marcador) => {
+    if (marcador.deathOccurrenceId === null) return marcador;
+    const deathOccurrenceId = ocorrenciasReconciliadas.idPorOriginal.get(marcador.deathOccurrenceId);
+    if (!deathOccurrenceId) {
+      throw new Error(
+        `Marcador ${marcador.id} referencia ocorrência de morte ausente no pacote: ${marcador.deathOccurrenceId}`,
+      );
+    }
+    return { ...marcador, deathOccurrenceId };
+  });
   const marcadoresSemDescobridoresOrfaos = reconciliarDescobridoresAusentes(
-    dados.mapMarkers ?? [], personagensDoPacote,
+    marcadoresComOcorrenciasRemapeadas, personagensDoPacote,
   );
   // IDs são PK globais, embora os marcadores pertençam a campanhas isoladas.
   // Um snapshot antigo pode precisar restaurar um ID que outra campanha já
