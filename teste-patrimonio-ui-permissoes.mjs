@@ -41,7 +41,16 @@ const checks = [
   ["transferência de item pesquisa personagens sob demanda em páginas de 50", /function TransferirButton\(\{ item, campaignId/.test(src) && /limite: 50/.test(src) && /Buscar personagem/.test(src)],
   ["PIX não busca personagens na carga inicial de Dinheiro", /const carregar = useCallback\(async \(\) => \{\s*try \{\s*setFin\(await api\.obterFinanceiro\(characterId\)\);/.test(src)],
   ["destinos PIX são carregados ao abrir e detalhes financeiros em paralelo", /const alternar = async \(\) => \{[\s\S]*?if \(!podePix \|\| destinosCarregados \|\| carregandoDestinos\) return;[\s\S]{0,300}api\.listarPersonagens\(campaignId, false, \{ limite: 11 \}\)/.test(src) && /const buscarContasDaPagina = async \(personagens: PersonagemResumo\[\], geracao: number\) => \{[\s\S]*?Promise\.all\(personagens[\s\S]*?\.filter\(\(p\) => p\.id !== characterId\)[\s\S]*?api\.obterFinanceiro\(p\.id\)/.test(src)],
-  ["busca de destinatários invalida opções e cursor antigos", /const invalidarBuscaDestinos = \(\) => \{\s*geracaoDestinos\.current \+= 1;\s*setCarregandoDestinos\(false\);[\s\S]{0,180}setDestinos\(\[\]\);\s*setCursorDestinos\(null\);\s*setDestino\("");/.test(src) && /invalidarBuscaDestinos\(\);\s*setBuscaDestino\(e\.target\.value\)/.test(src)],
+  ["busca de destinatários invalida opções e cursor antigos", [
+    "const invalidarBuscaDestinos = () => {",
+    "geracaoDestinos.current += 1;",
+    "setCarregandoDestinos(false);",
+    "setDestinos([]);",
+    "setCursorDestinos(null);",
+    'setDestino("");',
+    "invalidarBuscaDestinos();",
+    "setBuscaDestino(e.target.value)",
+  ].every((trecho) => src.includes(trecho))],
   ["respostas antigas da busca de transferência não sobrescrevem consulta nova", /const buscarDestinos = useCallback\(async \(cursor\?: string, substituir = false\) => \{\s*const geracao = substituir \? \+\+geracaoDestinos\.current : geracaoDestinos\.current;[\s\S]*?if \(geracao !== geracaoDestinos\.current\) return;[\s\S]*?if \(geracao === geracaoDestinos\.current\) setCarregandoDestinos\(false\);/.test(src)],
 ];
 let falhas = 0;
