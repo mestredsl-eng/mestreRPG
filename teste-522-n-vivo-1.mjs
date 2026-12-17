@@ -895,6 +895,65 @@ try {
     JSON.stringify({ status: r.status, sim: estadoLocalRestrito.__simulacao,
       viagem: estadoLocalRestrito.__viagem, necessidades: estadoLocalRestrito.necessidades }));
 
+  sec("O — viagem sanitária congela com campanha pausada e retoma pelo relógio");
+  const destinoViagemPausada = crypto.randomUUID();
+  const rotaViagemPausada = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoViagemPausada, cid, "Sanitário para teste de pausa", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaViagemPausada, cid, placeA, destinoViagemPausada, "rua", "bidirecional", "livre", "publica", agora, agora);
+  const npcViagemPausada = novoChar("NPC viagem pausada", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsPausaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsPausa = typeof settingsPausaRaw === "string" ? JSON.parse(settingsPausaRaw) : (settingsPausaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsPausa,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsPausa.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-viagem-pausa-inicio");
+  const viagemAntesPausa = lerDados(npcViagemPausada).__viagem;
+  t("O-1 NPC inicia deslocamento sanitário antes da pausa",
+    r.status === 200
+      && viagemAntesPausa?.status === "em_transito"
+      && viagemAntesPausa?.finalidade === "sanitario"
+      && viagemAntesPausa?.destinoPlaceId === destinoViagemPausada
+      && q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAntesPausa }));
+
+  const pausarCampanha = await R("PATCH", "", { cookie: M, body: { status: "pausada" } });
+  const viagemAntesTickPausado = lerDados(npcViagemPausada).__viagem;
+  const localAntesTickPausado = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  const tickDurantePausa = await avanca("nv5-viagem-pausa-tick");
+  const viagemDurantePausa = lerDados(npcViagemPausada).__viagem;
+  const localDurantePausa = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("O-2 avanço pausado retorna 409 e não altera viagem nem posição",
+    pausarCampanha.status === 200
+      && tickDurantePausa.status === 409
+      && isDeepStrictEqual(viagemDurantePausa, viagemAntesTickPausado)
+      && localDurantePausa === localAntesTickPausado,
+    JSON.stringify({ pauseStatus: pausarCampanha.status, tickStatus: tickDurantePausa.status,
+      antes: viagemAntesTickPausado, depois: viagemDurantePausa,
+      localAntes: localAntesTickPausado, localDepois: localDurantePausa }));
+
+  const retomarCampanha = await R("PATCH", "", { cookie: M, body: { status: "andamento" } });
+  r = await avanca("nv5-viagem-retomada-uma-hora", 1);
+  const viagemAposRetomada = lerDados(npcViagemPausada).__viagem;
+  const localAposRetomada = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("O-3 após retomar, relógio avança e viagem chega fisicamente ao serviço",
+    retomarCampanha.status === 200
+      && r.status === 200
+      && viagemAposRetomada?.status === "concluida"
+      && viagemAposRetomada?.finalidade === "sanitario"
+      && localAposRetomada === destinoViagemPausada
+      && lerDados(npcViagemPausada).necessidades?.sanitario === 0,
+    JSON.stringify({ resumeStatus: retomarCampanha.status, tickStatus: r.status,
+      viagem: viagemAposRetomada, local: localAposRetomada,
+      necessidades: lerDados(npcViagemPausada).necessidades }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
