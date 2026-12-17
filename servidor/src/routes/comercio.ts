@@ -1286,7 +1286,12 @@ comercioPersonagemRouter.get("/elegibilidade", async (req, res) => {
 /** GET /api/characters/:characterId/comercio/pedidos — histórico paginado.
  *  `buyerCharacterId` é sobrecarregado: em LOJA-B guarda o VENDEDOR (a loja
  *  é a compradora). A resposta expõe `direcao` (compra|venda_para_loja)
- *  derivada dos dados canônicos e aplica o filtro no SQL (#329). */
+ *  derivada dos dados canônicos e aplica o filtro no SQL (#329).
+ *
+ *  A coluna `direction` é canônica: a migration 0037 fez backfill de
+ *  data.direction em todo pedido legado e os fluxos de compra/venda gravam
+ *  coluna e JSON juntos. Por isso listagem e filtro podem usar a coluna
+ *  (e o índice dedicado) sem perder a direção de pedidos históricos. */
 /** GET /pedidos/:orderId — leitura pontual para montar o recibo sem
  *  baixar o histórico inteiro do personagem. */
 comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
@@ -1308,7 +1313,8 @@ comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
     id: pedido.id,
     pedido: {
       ...pedido,
-      // A coluna direction é a fonte canônica; data.direction é compatibilidade legada.
+      // A coluna direction é a fonte canônica (backfill 0037); data.direction
+      // fica só como fallback defensivo para linhas importadas fora do fluxo.
       direcao: pedido.direction ?? (pedido.data as Record<string, unknown>)?.direction ?? "compra",
     },
   });
@@ -1338,6 +1344,9 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
     return;
   }
 
+  // A coluna direction já contém o backfill de data.direction (0037) e é
+  // gravada junto com o JSON pelos fluxos atuais; por isso filtro e resposta
+  // compartilham a mesma fonte canônica e o índice por direção.
   const filtros = [
     eq(shopOrders.campaignId, personagem.campaignId),
     eq(shopOrders.buyerCharacterId, personagem.id),
