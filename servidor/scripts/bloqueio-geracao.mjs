@@ -17,20 +17,42 @@ function processoAtivo(pid) {
 }
 
 function lerProprietario(arquivo) {
+  let conteudo;
   try {
-    const dono = JSON.parse(fs.readFileSync(arquivo, "utf8"));
-    if (dono?.version !== VERSAO_BLOQUEIO
-      || !Number.isSafeInteger(dono.pid) || dono.pid <= 0
-      || typeof dono.token !== "string" || !dono.token) {
-      throw new Error("formato inválido");
-    }
-    return dono;
+    conteudo = fs.readFileSync(arquivo, "utf8");
   } catch (erro) {
+    if (erro?.code === "ENOENT") {
+      throw new Error(
+        "Bloqueio de db:generate já existe, mas o registro do proprietário ainda não foi publicado. "
+        + "Outra execução pode estar inicializando o lock; não remova o diretório. "
+        + "Aguarde e tente novamente.",
+      );
+    }
     throw new Error(
-      "Bloqueio de db:generate ilegível ou inválido; intervenção manual necessária: "
+      "Não foi possível ler o proprietário do bloqueio de db:generate: "
       + (erro?.message ?? erro),
     );
   }
+
+  let dono;
+  try {
+    dono = JSON.parse(conteudo);
+  } catch (erro) {
+    throw new Error(
+      "Registro do proprietário do bloqueio de db:generate incompleto ou inválido. "
+      + "Outra execução pode estar inicializando o lock; não o remova sem verificar "
+      + "que não há geração ativa. Detalhe: " + (erro?.message ?? erro),
+    );
+  }
+  if (dono?.version !== VERSAO_BLOQUEIO
+    || !Number.isSafeInteger(dono.pid) || dono.pid <= 0
+    || typeof dono.token !== "string" || !dono.token) {
+    throw new Error(
+      "Registro do proprietário do bloqueio de db:generate tem formato inválido. "
+      + "Não remova o lock sem verificar que não há geração ativa.",
+    );
+  }
+  return dono;
 }
 
 /**
