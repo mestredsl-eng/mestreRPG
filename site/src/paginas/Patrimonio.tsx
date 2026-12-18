@@ -437,7 +437,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         <datalist id="cats-inv">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
         <input placeholder="Peso (kg)" type="number" min="0" step="any" value={novo.weight ?? ""} onChange={(e) => setNovo({ ...novo, weight: e.target.value === "" ? undefined : Number(e.target.value) })} style={{ width: 110 }} />
         <input placeholder="Local" value={novo.location ?? ""} onChange={(e) => setNovo({ ...novo, location: e.target.value })} />
-        <button type="submit" disabled={!podeAdicionar || !!(novo.regra && dispDe(novo.regra) && !dispDe(novo.regra)!.ok)}>Adicionar</button>
+        <button type="submit" disabled={!podeAdicionar || !!(novo.regra && !dispDe(novo.regra)?.ok)}>Adicionar</button>
         {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
       )}
