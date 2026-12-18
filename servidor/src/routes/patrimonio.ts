@@ -386,7 +386,8 @@ patrimonioRouter.get("/inventario", async (req, res) => {
     return;
   }
 
-  const filtros = [eq(inventoryEntries.characterId, a.personagem.id)];
+  const filtroPersonagem = eq(inventoryEntries.characterId, a.personagem.id);
+  const filtros = [filtroPersonagem];
   if (busca) {
     const termo = busca.toLowerCase();
     filtros.push(sql`(
@@ -411,7 +412,7 @@ patrimonioRouter.get("/inventario", async (req, res) => {
   const pesoTotal = config.patrimonio.pesoAtivo
     ? (await db.select({
         total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
-      }).from(inventoryEntries).where(filtro))[0]?.total ?? 0
+      }).from(inventoryEntries).where(filtroPersonagem))[0]?.total ?? 0
     : null;
   const temMais = linhas.length > limite;
   res.json({
