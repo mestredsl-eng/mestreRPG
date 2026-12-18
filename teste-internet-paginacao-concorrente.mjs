@@ -40,6 +40,7 @@ const checks = [
   ["falha de contas não esconde inventário íntegro nem habilita checkout sem conta", /setVendaCarregada\(true\);[\s\S]*if \(finResult\.status === "fulfilled"\)/.test(carregarVenda) && /setContas\(\[\]\);[\s\S]*setContasCarregadas\(false\);[\s\S]*setErroContasVenda\(mensagem\)/.test(carregarVenda) && /disabled=\{enviando \|\| !shopIdEfetivo \|\| !accountIdEfetivo \|\| lojasAbertas\.length === 0\}/.test(src)],
   ["erro de contas no fluxo de venda tem recuperação sem recarregar inventário", /erroContas=\{erroContasVenda\}/.test(src) && /aoRecarregarContas=\{\(\) => void recarregarContasVenda\(\)\}/.test(src) && /Tentar carregar contas novamente/.test(src) && /const recarregarContasVenda = useCallback/.test(src)],
   ["conta selecionada é revalidada contra a lista atual após recarga", /const accountIdEfetivo = contas\.find\(\(conta\) => conta\.id === accountId\)\?\.id \?\? contas\[0\]\?\.id \?\? ""/.test(src)],
+  ["checkout consulta os saldos atuais a cada abertura, sem cache compartilhado", /const carregarContasCheckout = useCallback\(async \(\) => \{[\s\S]*api\.obterContasFinanceiro\(characterId\)[\s\S]*return fin\.contas;[\s\S]*\}, \[characterId\]\)/.test(src) && !src.includes("if (contasCarregadas) return contas")],
   ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
 ];
 
