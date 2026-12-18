@@ -122,6 +122,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [paginacaoLojas, setPaginacaoLojas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoMaisLojas, setCarregandoMaisLojas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
+  const [erroPedidos, setErroPedidos] = useState<string | null>(null);
+  const [erroLojas, setErroLojas] = useState<string | null>(null);
   const [vendaCarregada, setVendaCarregada] = useState(false);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
@@ -207,9 +209,13 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       });
       setPaginacaoLojas(resposta.paginacao);
       setLojasCarregadas(true);
+      setErroLojas(null);
       setErro(null);
     } catch (e) {
-      if (geracao === lojasGeracao.current) tratarErroLeitura(e, "Erro ao carregar lojas");
+      if (geracao === lojasGeracao.current) {
+        setErroLojas(e instanceof Error ? e.message : "Erro ao carregar lojas");
+        tratarErroLeitura(e, "Erro ao carregar lojas");
+      }
     } finally {
       if (geracao === lojasGeracao.current && anexar) setCarregandoMaisLojas(false);
     }
@@ -229,9 +235,11 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       });
       setPaginacaoPedidos(resposta.paginacao);
       setPedidosCarregados(true);
+      setErroPedidos(null);
       setErro(null);
     } catch (e) {
       if (geracao === pedidosGeracao.current) {
+        setErroPedidos(e instanceof Error ? e.message : "Erro ao carregar histórico de pedidos");
         tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
       }
     } finally {
@@ -499,7 +507,15 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
               )}
             </div>
           )}
-          {lojas === null ? <p className="meta">Carregando lojas…</p> : lojas.length === 0 ? (
+          {erroLojas && (
+            <div role="alert" className="estado-feedback estado-erro">
+              <p>{erroLojas}</p>
+              <button type="button" className="secundario" onClick={() => void (lojas === null ? carregarLojas() : carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true))}>
+                Tentar carregar lojas novamente
+              </button>
+            </div>
+          )}
+          {lojas === null ? (erroLojas ? null : <p className="meta">Carregando lojas…</p>) : lojas.length === 0 ? (
             <p className="meta">Nenhuma loja registrada nesta campanha.</p>
           ) : (
             <>
@@ -659,7 +675,15 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
 
       {aba === "pedidos" && (
         <div role="tabpanel" id="painel-internet-pedidos" aria-labelledby="aba-pedidos">
-        {pedidos === null ? <p className="meta">Carregando histórico…</p> : pedidos.length === 0 ? (
+        {erroPedidos && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroPedidos}</p>
+            <button type="button" className="secundario" onClick={() => void (pedidos === null ? carregarPedidos() : carregarPedidos(paginacaoPedidos.offset + paginacaoPedidos.limite, true))}>
+              Tentar carregar histórico novamente
+            </button>
+          </div>
+        )}
+        {pedidos === null ? (erroPedidos ? null : <p className="meta">Carregando histórico…</p>) : pedidos.length === 0 ? (
           <p className="meta">Nenhuma compra registrada.</p>
         ) : (
           <ul className="lista-lojas">
