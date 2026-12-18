@@ -8,6 +8,7 @@ const apiSrc = readFileSync("site/src/api.ts", "utf8");
 const regrasSrc = readFileSync("servidor/src/routes/regras.ts", "utf8");
 const notasRouteSrc = readFileSync("servidor/src/routes/anotacoes.ts", "utf8");
 const arquivosRouteSrc = readFileSync("servidor/src/routes/arquivos.ts", "utf8");
+const campanhasRouteSrc = readFileSync("servidor/src/routes/campanhas.ts", "utf8");
 const arquivosUiSrc = readFileSync("site/src/paginas/Arquivos.tsx", "utf8");
 const regrasLibSrc = readFileSync("servidor/src/lib/regras.ts", "utf8");
 const patrimonioSrc = readFileSync("site/src/paginas/Patrimonio.tsx", "utf8");
@@ -59,6 +60,7 @@ const checks = [
   ["upload totalmente falho não anuncia mensagem de sucesso", (() => { const i = arquivosUiSrc.indexOf("const enviar = async"); const j = arquivosUiSrc.indexOf("const salvarPasta", i); const bloco = i >= 0 && j > i ? arquivosUiSrc.slice(i, j) : ""; return /if \(falhas\.length\)[\s\S]*if \(enviados > 0\) setMsg/.test(bloco) && /else \{\s*setMsg\("Envio concluído\."\)/.test(bloco); })()],
   ["Biblioteca só anuncia estado vazio após carga bem-sucedida", /!carregando && !erro && !filtrados\.length/.test(arquivosUiSrc)],
   ["catálogo de mapas usa busca Unicode sem distinção de maiúsculas acentuadas", (() => { const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/mapas"'); const j = arquivosRouteSrc.indexOf('arquivosRouter.get("/:fileId"', i); const bloco = i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : ""; return bloco.includes("busca.toLowerCase()") && bloco.includes("textoArquivoParaBuscaSql(files.displayName)") && bloco.includes("textoArquivoParaBuscaSql(files.fileName)") && !bloco.includes("sql`${files.displayName} LIKE"); })()],
+  ["busca paginada de membros faz case-folding Unicode e escapa curingas SQL", (() => { const i = campanhasRouteSrc.indexOf('campanhasRouter.get("/:campaignId/members"'); const j = campanhasRouteSrc.indexOf("const rows = await db.select", i); const bloco = i >= 0 && j > i ? campanhasRouteSrc.slice(i, j) : ""; return bloco.includes("textoUsuarioParaBuscaSql(users.displayName)") && bloco.includes("textoUsuarioParaBuscaSql(users.username)") && bloco.includes("busca.toLowerCase().replace(/[\\\\%_]/g") && bloco.includes("ESCAPE") && !bloco.includes("like(users.displayName"); })()],
   ["Biblioteca normaliza espaços herdados em categoria antes de filtrar", arquivosRouteSrc.includes("trim(coalesce(${files.category}, '')) = ${categoria}") && !arquivosRouteSrc.includes("eq(files.category, categoria)")],
   ["Biblioteca confia nos filtros aplicados antes do cursor no servidor", /const filtrados = arquivos;/.test(arquivosUiSrc) && !/const filtrados = useMemo\(\(\) => arquivos\.filter/.test(arquivosUiSrc)],
   ["Biblioteca limpa a página antiga e carrega com spinner ao mudar filtros/cursor", /setArquivos\(\[\]\);\s*setCursorArquivos\(null\);\s*setCarregando\(true\);\s*setErro\(null\);/.test(arquivosUiSrc) && /\[campaignId, pastaAtual, buscaAplicada, filtroCat\]/.test(arquivosUiSrc)],
