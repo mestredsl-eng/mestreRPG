@@ -186,15 +186,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
           ? api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true })
           : Promise.resolve(null),
         usuariosFaltantes.length
-          ? api.buscarMembros(campaignId, { usuarios: usuariosFaltantes, somenteAtivos: true })
+          ? api.buscarMembros(campaignId, { usuarios: usuariosFaltantes })
           : Promise.resolve({ membros: [] as Membro[] }),
       ]);
       if (g !== recursosGeracaoRef.current) return;
 
       const recebidos = [
-        ...(pagina?.membros ?? []),
-        ...selecionados.membros,
-      ].filter((m) => m.status === "ativo" && m.userId !== undefined);
+        ...(pagina?.membros ?? []).filter((m) => m.status === "ativo"),
+        // IDs já selecionados são resolvidos mesmo se o vínculo foi bloqueado/removido.
+        // Assim a pessoa pode retirar o destinatário antigo antes de salvar.
+        ...selecionados.membros.filter((m) => usuariosFaltantes.includes(m.userId)),
+      ].filter((m) => m.userId !== undefined);
       setMembros((atuais) => {
         const base = anexar || membrosCarregadosRef.current ? atuais : [];
         const ids = new Set(base.map((m) => m.userId));
@@ -439,13 +441,16 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
             <div className="linha">
               {carregandoMembros && <span className="meta">Carregando participantes…</span>}
               {!carregandoMembros && membros.length === 0 && <span className="meta">Nenhum participante disponível.</span>}
-              {!carregandoMembros && membros.map((m) => (
-                <label key={m.membershipId}>
-                  <input type="checkbox" checked={form.recipients.includes(m.userId)}
-                    onChange={(e) => setForm({ ...form, recipients: e.target.checked ? [...form.recipients, m.userId] : form.recipients.filter((r) => r !== m.userId) })} />
-                  {" "}{m.displayName ?? m.username}
-                </label>
-              ))}
+              {!carregandoMembros && membros
+                .filter((m) => m.status === "ativo" || form.recipients.includes(m.userId))
+                .map((m) => (
+                  <label key={m.membershipId}>
+                    <input type="checkbox" checked={form.recipients.includes(m.userId)}
+                      onChange={(e) => setForm({ ...form, recipients: e.target.checked ? [...form.recipients, m.userId] : form.recipients.filter((r) => r !== m.userId) })} />
+                    {" "}{m.displayName ?? m.username}
+                    {m.status !== "ativo" && <span className="meta"> (inativo — desmarque para remover)</span>}
+                  </label>
+                ))}
               {membrosTemMais && (
                 <button type="button" className="secundario" disabled={carregandoMembros}
                   onClick={() => void carregarMembros(true)}>
