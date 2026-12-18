@@ -189,9 +189,16 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const invalidarExtras = useCallback(() => {
     membrosGeracao.current += 1;
     convitesGeracao.current += 1;
+    // A lista e o cursor representam um snapshot anterior ao evento; não
+    // mantenha linhas removidas/bloqueadas visíveis enquanto a página nova chega.
+    setMembros([]);
+    setMembrosOffset(0);
+    setMembrosTemMais(false);
+    setMembrosMestresAtivos(0);
     setMembrosCarregados(false);
     setMembrosCarregando(false);
     setMembrosErro(false);
+    setConvites([]);
     setConvitesCarregados(false);
     setConvitesCarregando(false);
     setConvitesErro(false);
