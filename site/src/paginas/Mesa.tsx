@@ -534,7 +534,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
     })();
-  }, [campaignId, sessao.id, reportarErro]);
+  }, [campaignId, sessao.id, reportarErro, carregarMembrosAtivos]);
 
   // Troca de sessão na mesma MesaView: nunca mesclar o histórico anterior
   // com a resposta da nova sessão. A visão fica bloqueada até mesa:entrar
