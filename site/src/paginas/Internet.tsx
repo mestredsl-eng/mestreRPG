@@ -830,6 +830,7 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
 
   useEffect(() => {
     void carregarOfertas(0, false);
+    return () => { ofertasGeracao.current += 1; };
   }, [carregarOfertas]);
 
   const abrirCheckout = async (oferta: OfertaComercio) => {
