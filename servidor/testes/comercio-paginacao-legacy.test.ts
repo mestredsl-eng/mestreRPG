@@ -48,6 +48,7 @@ let saida = { out: "", err: "" };
 interface PedidoResumo {
   id: string;
   shopId: string;
+  shopName?: string | null;
   totalCents: number;
   currency: string;
   status: string;
@@ -369,6 +370,7 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
     const p1 = await request(`/comercio/pedidos?limite=5&offset=0`);
     const j1 = p1.json<RespostaPedidos>();
     assert.equal(j1.pedidos.length, 5);
+    assert.ok(j1.pedidos.every((pedido) => typeof pedido.shopName === "string" && pedido.shopName.length > 0));
     assert.deepEqual(j1.paginacao, { limite: 5, offset: 0, temMais: true });
 
     const p2 = await request(`/comercio/pedidos?limite=5&offset=5`);
@@ -429,6 +431,7 @@ describe("GET /pedidos — compatibilidade legada e paginada", () => {
     const lista = await request(`/comercio/pedidos?limite=1`);
     const primeiro = lista.json<RespostaPedidos>().pedidos[0];
     assert.equal(primeiro.id, "sord-loja-pag-12");
+    assert.equal(primeiro.shopName, "Loja 4", "a projeção paginada inclui o nome da loja sem depender da vitrine");
 
     const recibo = await request(`/comercio/pedidos/${primeiro.id}`);
     assert.equal(recibo.status, 200, recibo.text);
