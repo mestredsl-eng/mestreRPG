@@ -64,7 +64,8 @@ t("aba Participantes exclui removidos antes de paginar",
   "a paginação não desperdiça vagas com vínculos ocultos");
 t("proteção do último Mestre usa contagem global, não temMais da página",
   (campanhaUiSrc.match(/membrosMestresAtivos <= 1/g) ?? []).length === 2
-    && campanhaRouteSrc.includes("mestresAtivos: contagemMestres?.total ?? 0"),
+    && campanhaRouteSrc.includes("const mestresAtivos = excluirRemovidos")
+    && campanhaRouteSrc.includes("...(mestresAtivos !== undefined ? { mestresAtivos } : {})"),
   "a contagem independe do offset e da quantidade de jogadores");
 
 const DIR = dirTeste("comercio-lojas");
