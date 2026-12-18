@@ -52,6 +52,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const [membrosErro, setMembrosErro] = useState(false);
   const [membrosOffset, setMembrosOffset] = useState(0);
   const [membrosTemMais, setMembrosTemMais] = useState(false);
+  const [membrosMestresAtivos, setMembrosMestresAtivos] = useState(0);
   const [convites, setConvites] = useState<Convite[]>([]);
   const [convitesCarregados, setConvitesCarregados] = useState(false);
   const [convitesCarregando, setConvitesCarregando] = useState(false);
@@ -149,11 +150,12 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
     setMembrosCarregando(true);
     setMembrosErro(false);
     try {
-      const resposta = await api.buscarMembros(id, { limite: 50, offset });
+      const resposta = await api.buscarMembros(id, { limite: 50, offset, excluirRemovidos: true });
       if (g !== membrosGeracao.current) return;
       setMembros((atuais) => anexar ? [...atuais, ...resposta.membros] : resposta.membros);
       setMembrosOffset(offset + resposta.membros.length);
       setMembrosTemMais(resposta.paginacao?.temMais === true);
+      setMembrosMestresAtivos(resposta.paginacao?.mestresAtivos ?? 0);
       setMembrosCarregados(true);
       registrarSyncOk(id, "participantes");
     } catch {
@@ -405,7 +407,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                     <select
                       aria-label={`Papel de ${m.username}`}
                       value={m.role}
-                      disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1 && !membrosTemMais}
+                      disabled={m.ehEu && m.role === "mestre" && membrosMestresAtivos <= 1}
                       onChange={(e) => void mudarMembro(m, { role: e.target.value })}
                     >
                       <option value="mestre">Mestre</option>
@@ -468,7 +470,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   <select
                     aria-label={`Papel de ${m.username}`}
                     value={m.role}
-                    disabled={m.ehEu && m.role === "mestre" && membros.filter((x) => x.role === "mestre" && x.status === "ativo").length <= 1 && !membrosTemMais}
+                    disabled={m.ehEu && m.role === "mestre" && membrosMestresAtivos <= 1}
                     onChange={(e) => void mudarMembro(m, { role: e.target.value })}
                   >
                     <option value="mestre">Mestre</option>
