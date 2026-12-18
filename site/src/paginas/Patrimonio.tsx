@@ -376,12 +376,13 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     try {
       // O catálogo e, para quem não tem acesso ao formulário Adicionar,
       // Acervo/requisitos são consultados somente ao abrir a compra.
-      const [rCatalogo, rAcervo, rRequisitos] = await Promise.all([
+      const [rCatalogo, rRequisitos] = await Promise.all([
         api.listarCatalogo(campaignId),
-        prepararAcervo ? api.listarAcervoItens(campaignId) : Promise.resolve(null),
         prepararAcervo ? api.listarRequisitosPatrimonio(characterId) : Promise.resolve(null),
       ]);
-      if (rAcervo) setAcervo(rAcervo.acervo);
+      // GET /inventario já inclui o Acervo. Reutilize a resposta para não
+      // transferir a mesma lista novamente por GET /inventario/acervo.
+      if (prepararAcervo) setAcervo(rCatalogo.acervo ?? []);
       if (rRequisitos) setRequisitos(rRequisitos.requisitos);
       setCatalogo(rCatalogo.itens);
       setComprando(true);
