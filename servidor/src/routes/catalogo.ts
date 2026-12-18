@@ -91,13 +91,32 @@ async function acervoItensDaCampanha(campaignId: string) {
   // Resolve nomes somente para pré-requisitos efetivamente referenciados
   // pelos itens/veículos retornados, em lotes pequenos para não atingir o
   // limite de parâmetros do SQLite. O restante do catálogo nunca é lido.
+  const normalizarPrerequisitos = (definition: unknown): { kind: string; key: string; minLevel?: number }[] => {
+    const objeto = definition && typeof definition === "object" && !Array.isArray(definition)
+      ? definition as Record<string, unknown>
+      : {};
+    if (!Array.isArray(objeto.prerequisitos)) return [];
+    return objeto.prerequisitos.flatMap((valor) => {
+      if (!valor || typeof valor !== "object" || Array.isArray(valor)) return [];
+      const prerequisito = valor as Record<string, unknown>;
+      if (typeof prerequisito.kind !== "string" || !prerequisito.kind
+        || prerequisito.kind.length > 40
+        || typeof prerequisito.key !== "string" || !prerequisito.key
+        || prerequisito.key.length > 80) return [];
+      const minLevel = typeof prerequisito.minLevel === "number" && Number.isFinite(prerequisito.minLevel)
+        ? prerequisito.minLevel
+        : undefined;
+      return [{ kind: prerequisito.kind, key: prerequisito.key, minLevel }];
+    });
+  };
+
   const referencias = new Map<string, { kind: string; key: string }>();
+  const prerequisitosPorElemento = new Map<string, ReturnType<typeof normalizarPrerequisitos>>();
   for (const elemento of elementos) {
-    const definicao = elemento.definition as {
-      prerequisitos?: { kind?: unknown; key?: unknown }[];
-    };
-    for (const prerequisito of definicao.prerequisitos ?? []) {
-      if (typeof prerequisito.kind !== "string" || typeof prerequisito.key !== "string") continue;
+    const chaveElemento = `${elemento.kind}:${elemento.key}`;
+    const prerequisitos = normalizarPrerequisitos(elemento.definition);
+    prerequisitosPorElemento.set(chaveElemento, prerequisitos);
+    for (const prerequisito of prerequisitos) {
       referencias.set(`${prerequisito.kind}:${prerequisito.key}`, {
         kind: prerequisito.kind,
         key: prerequisito.key,
@@ -128,27 +147,24 @@ async function acervoItensDaCampanha(campaignId: string) {
   }
 
   return elementos.flatMap((elemento) => {
-    const definicao = elemento.definition as {
-      disponivel?: boolean;
-      descricao?: string;
-      prerequisitos?: { kind?: unknown; key?: unknown; minLevel?: number }[];
-    };
+    const definicao = elemento.definition && typeof elemento.definition === "object" && !Array.isArray(elemento.definition)
+      ? elemento.definition as Record<string, unknown>
+      : {};
     if (definicao.disponivel === false) return [];
     return [{
       regra: { kind: elemento.kind, key: elemento.key },
       nome: elemento.name,
       categoria: elemento.category,
-      descricao: definicao.descricao ?? null,
+      descricao: typeof definicao.descricao === "string" ? definicao.descricao : null,
       ...dadosEconomicosDefinicao(elemento.definition),
-      prerequisitos: (definicao.prerequisitos ?? []).flatMap((p) => {
-        if (typeof p.kind !== "string" || typeof p.key !== "string") return [];
+      prerequisitos: (prerequisitosPorElemento.get(`${elemento.kind}:${elemento.key}`) ?? []).map((p) => {
         const chave = `${p.kind}:${p.key}`;
-        return [{
+        return {
           kind: p.kind,
           key: p.key,
           nome: nomes.get(chave) ?? chave,
           minLevel: p.minLevel ?? 1,
-        }];
+        };
       }),
     }];
   });
