@@ -858,7 +858,14 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
           <option value="__sem_categoria__">Sem categoria</option>
         </select>
       </label>
-      {erroOfertas && <p className="erro" role="alert">{erroOfertas}</p>}
+      {erroOfertas && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroOfertas}</p>
+          <button type="button" className="secundario" onClick={() => void carregarOfertas(0, false)}>
+            Tentar carregar ofertas novamente
+          </button>
+        </div>
+      )}
       {carregandoOfertas ? (
         <p className="meta">Carregando ofertas…</p>
       ) : ofertas.length === 0 ? (
