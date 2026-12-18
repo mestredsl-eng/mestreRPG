@@ -75,6 +75,44 @@ const blocoGestorUnico = (() => {
   const j = comercioRouteSrc.indexOf("\n}", i);
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
 })();
+const blocoGateHorario = (() => {
+  const i = comercioRouteSrc.indexOf("function gateHorarioComercial(");
+  const j = comercioRouteSrc.indexOf("const comprarSchema", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("gate de horário não grava evento civil antes da operação", !!blocoGateHorario
+  && blocoGateHorario.includes("ExcecaoHorarioComercial | null | false")
+  && blocoGateHorario.includes("return { motivo: justificativa, mundoMs }")
+  && !blocoGateHorario.includes("db.transaction(")
+  && !blocoGateHorario.includes("registrarEventoCivil("),
+  blocoGateHorario);
+
+const validarExcecaoAtomica = (inicio, fim) => {
+  const i = comercioRouteSrc.indexOf(inicio);
+  const j = comercioRouteSrc.indexOf(fim, i);
+  const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+  const tx = bloco.indexOf("db.transaction((tx) =>");
+  const gravacao = bloco.indexOf('if (excecaoHorario) {');
+  const evento = bloco.indexOf('acao: "comercio.horario_excecao"', gravacao);
+  const fechamentoTx = bloco.indexOf("\n    });", tx);
+  return tx >= 0
+    && bloco.includes("const excecaoHorario = gateHorarioComercial(")
+    && bloco.includes("if (excecaoHorario === false) return;")
+    && gravacao > tx
+    && evento > gravacao
+    && fechamentoTx > evento
+    && bloco.indexOf("shopOrders).values") < gravacao;
+};
+t("LOJA-A registra exceção de horário dentro da transação da compra",
+  validarExcecaoAtomica('comercioPersonagemRouter.post("/comprar"', "type DbTx"),
+  "compra + evento em uma transação");
+t("LOJA-B registra exceção de horário dentro da transação da venda",
+  validarExcecaoAtomica('comercioPersonagemRouter.post("/vender"', 'comercioPersonagemRouter.get("/elegibilidade"'),
+  "venda + evento em uma transação");
+t("B2B registra exceção de horário dentro da transação da compra institucional",
+  validarExcecaoAtomica('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"', "const venderSchema"),
+  "compra empresarial + evento em uma transação");
+
 t("B2B valida destino antes de registrar exceção de horário",
   (() => {
     const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
