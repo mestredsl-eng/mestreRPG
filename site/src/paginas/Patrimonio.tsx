@@ -394,8 +394,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
       )}
-      {carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
-      {erroInventario && (
+      {!pausado && carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
+      {!pausado && erroInventario && (
         <div role="alert" className="estado-feedback estado-erro">
           <p>{erroInventario}</p>
           <button type="button" className="secundario" disabled={carregandoInventario} onClick={() => void carregar()}>
