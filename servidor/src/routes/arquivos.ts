@@ -197,19 +197,32 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   }
 
   const limiteRaw = req.query.limite;
+  const buscaRaw = req.query.q;
+  const pastaRaw = req.query.pasta;
+  const categoriaRaw = req.query.categoria;
+  const statusRaw = req.query.status;
   const pediuPaginacao = limiteRaw !== undefined || req.query.cursor !== undefined;
   let limite = 50;
-  if (limiteRaw !== undefined && limiteRaw !== "") {
-    const valorLimite = typeof limiteRaw === "string" ? Number(limiteRaw) : Number.NaN;
-    if (!Number.isSafeInteger(valorLimite)) {
-      res.status(400).json({ erro: "limite_invalido" }); return;
+  if (limiteRaw !== undefined) {
+    const valorLimite = typeof limiteRaw === "string" && /^\\d+$/.test(limiteRaw)
+      ? Number(limiteRaw)
+      : Number.NaN;
+    if (!Number.isSafeInteger(valorLimite) || valorLimite < 1 || valorLimite > 200) {
+      res.status(400).json({ erro: "limite_invalido", limiteMaximo: 200 }); return;
     }
-    limite = Math.min(Math.max(valorLimite, 1), 200);
+    limite = valorLimite;
   }
-  const busca = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  const pasta = typeof req.query.pasta === "string" ? req.query.pasta : "";
-  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
-  const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
+  if ((buscaRaw !== undefined && (typeof buscaRaw !== "string" || buscaRaw.trim().length > 120))
+    || (pastaRaw !== undefined && (typeof pastaRaw !== "string" || pastaRaw.length > 128))
+    || (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoriaRaw.trim().length > 120))
+    || (statusRaw !== undefined && (typeof statusRaw !== "string"
+      || !["", "aprovado", "pendente", "rejeitado"].includes(statusRaw.trim())))) {
+    res.status(400).json({ erro: "filtro_invalido" }); return;
+  }
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const pasta = typeof pastaRaw === "string" ? pastaRaw : "";
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
+  const status = typeof statusRaw === "string" ? statusRaw.trim() : "";
   let cursor: { ms: number; id: string } | null = null;
   if (req.query.cursor !== undefined) {
     const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
