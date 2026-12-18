@@ -48,7 +48,7 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   // E durante recarregamentos por `regras:atualizadas`: enquanto a config
   // nova não confirma, nenhum controle dependente de autorização aparece.
   const [permissoes, setPermissoes] = useState<PermissoesPatrimonio | null>(null);
-  const recarregarRef = useRef<{ fn?: () => Promise<void> }>({}).current;
+  const recarregarRef = useRef<{ fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> }>({}).current;
 
   const carregarPermissoes = useCallback(async () => {
     setPermissoes(null);
@@ -80,17 +80,25 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     if (pausado) return;
     const socket = getSocket();
     socket.emit("entrar-campanha", campaignId, () => undefined);
-    const aoMudar = () => recarregarRef.fn?.();
+    const aoPatrimonio = () => { void recarregarRef.fn?.(); };
+    const aoInventario = () => {
+      void recarregarRef.fn?.();
+      void recarregarRef.aux?.();
+    };
     // Qualquer alteração de regras (inclusive permissões granulares)
     // dispara refetch fail-closed — a UI nunca exibe controle cuja
     // autorização ainda não foi reconfirmada pelo servidor.
-    const aoRegras = () => void carregarPermissoes();
-    socket.on("patrimonio:atualizado", aoMudar);
-    socket.on("inventario:atualizado", aoMudar);
+    const aoRegras = () => {
+      void carregarPermissoes();
+      void recarregarRef.aux?.();
+      void recarregarRef.regras?.();
+    };
+    socket.on("patrimonio:atualizado", aoPatrimonio);
+    socket.on("inventario:atualizado", aoInventario);
     socket.on("regras:atualizadas", aoRegras);
     return () => {
-      socket.off("patrimonio:atualizado", aoMudar);
-      socket.off("inventario:atualizado", aoMudar);
+      socket.off("patrimonio:atualizado", aoPatrimonio);
+      socket.off("inventario:atualizado", aoInventario);
       socket.off("regras:atualizadas", aoRegras);
       socket.emit("sair-campanha", campaignId);
     };
@@ -326,16 +334,22 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
 
   useEffect(() => {
     if (pausado) {
-      recarregarRef.fn = undefined;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
       return;
     }
     void carregar();
     recarregarRef.fn = carregar;
+    recarregarRef.aux = carregarAuxiliares;
+    recarregarRef.regras = carregarRequisitos;
     return () => {
       geracaoInventario.current += 1;
       if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, recarregarRef, pausado]);
+  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado]);
   useEffect(() => {
     if (pausado) return;
     api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
@@ -1217,11 +1231,15 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
+    recarregarRef.aux = carregarAcervo;
+    recarregarRef.regras = carregarRequisitos;
     return () => {
       geracaoVeiculos.current += 1;
       if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+      if (recarregarRef.aux === carregarAcervo) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, recarregarRef]);
+  }, [carregar, carregarAcervo, carregarRequisitos, recarregarRef]);
   useEffect(() => {
     void carregarAcervo();
     return () => { geracaoAcervo.current += 1; };
