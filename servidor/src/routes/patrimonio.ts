@@ -1,5 +1,5 @@
 import { Router, type Request } from "express";
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -13,13 +13,15 @@ import {
   itemTemplates,
   sheetVersions,
   memberships,
+  ruleSets,
+  ruleDefinitions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
 import { requireLeasePersonagem } from "../lib/permissoes.js";
 import { somenteEnviados } from "../lib/parcial.js";
-import { carregarRegras, carregarConfigRegrasCompleta, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
-import { estruturaFichaSchema } from "../lib/ficha.js";
+import { carregarRegras, montarRegrasCampanha, carregarConfigRegrasCompleta, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
+import { estruturaFichaSchema, todosCampos } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import {
@@ -300,12 +302,79 @@ const itemSchema = z.object({
  *  pelo motor canônico. A UI consome sem duplicar regras. */
 patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
-  const regras = await carregarRegras(a.personagem.campaignId);
-  const elementos = [...regras.porKind.entries()]
-    .filter(([kind]) => kind === "item" || kind === "veiculo")
-    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false));
+  const [ruleset] = await db.select().from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, a.personagem.campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  // Sem ruleset ativo não há catálogo canônico para exibir. Esta leitura
+  // não deve criar ruleset nem materializar todo o catálogo como efeito lateral.
+  if (!ruleset) { res.json({ requisitos: {} }); return; }
   const estrutura = await estruturaDoPersonagem(a.personagem);
   const dados = (a.personagem.data ?? {}) as Record<string, unknown>;
+
+  // Primeiro lê somente itens/veículos, que são os candidatos apresentados
+  // pelo Acervo. Os demais tipos só entram se forem pré-requisitos ou escolhas
+  // efetivamente presentes na ficha deste personagem.
+  const elementosBase = await db.select().from(ruleDefinitions)
+    .where(and(
+      eq(ruleDefinitions.ruleSetId, ruleset.id),
+      inArray(ruleDefinitions.kind, ["item", "veiculo"]),
+    ))
+    .all();
+  const baseMap = new Map<string, typeof elementosBase[number]>();
+  for (const elemento of elementosBase) baseMap.set(`${elemento.kind}:${elemento.key}`, elemento);
+
+  const referencias = new Map<string, { kind: string; key: string }>();
+  const adicionarReferencia = (kind: unknown, key: unknown) => {
+    if (typeof kind !== "string" || !kind || typeof key !== "string" || !key) return;
+    const chave = `${kind}:${key}`;
+    if (!baseMap.has(chave)) referencias.set(chave, { kind, key });
+  };
+  for (const elemento of elementosBase) {
+    const definition = elemento.definition as { prerequisitos?: { kind?: unknown; key?: unknown }[] } | null;
+    for (const prerequisito of definition?.prerequisitos ?? []) {
+      adicionarReferencia(prerequisito.kind, prerequisito.key);
+    }
+  }
+  if (estrutura) {
+    for (const campo of todosCampos(estrutura)) {
+      if (campo.regra) adicionarReferencia(campo.regra.kind, campo.regra.key);
+      if (!campo.regraKind) continue;
+      const valor = dados[campo.id];
+      if (valor === undefined || valor === null) continue;
+      if (campo.tipo === "selecao_nivel") {
+        const itens = Array.isArray(valor) ? valor : [];
+        for (const item of itens) {
+          if (typeof item !== "object" || item === null) continue;
+          const key = (item as Record<string, unknown>).key;
+          adicionarReferencia(campo.regraKind, key);
+        }
+      } else {
+        const opcoes = Array.isArray(valor) ? valor : valor ? [valor] : [];
+        for (const opcao of opcoes) adicionarReferencia(campo.regraKind, String(opcao));
+      }
+    }
+  }
+
+  const definicoes = new Map(baseMap);
+  const refs = [...referencias.values()];
+  // Cada par usa dois parâmetros SQL; lotes de 200 ficam abaixo do teto
+  // conservador de variáveis do SQLite sem ler definições não referenciadas.
+  for (let inicio = 0; inicio < refs.length; inicio += 200) {
+    const lote = refs.slice(inicio, inicio + 200);
+    const condicoes = lote.map((ref) => and(
+      eq(ruleDefinitions.kind, ref.kind),
+      eq(ruleDefinitions.key, ref.key),
+    ));
+    const filtro = condicoes.length === 1 ? condicoes[0] : or(...condicoes);
+    if (!filtro) continue;
+    const encontrados = await db.select().from(ruleDefinitions)
+      .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), filtro))
+      .all();
+    for (const elemento of encontrados) definicoes.set(`${elemento.kind}:${elemento.key}`, elemento);
+  }
+  const regras = montarRegrasCampanha(ruleset, [...definicoes.values()]);
+  const elementos = [...(regras.porKind.get("item") ?? []), ...(regras.porKind.get("veiculo") ?? [])]
+    .filter((e) => e.definition.disponivel !== false);
   const mapa: Record<string, {
     ok: boolean; nome: string; categoria: string | null;
     prerequisitos: { kind: string; key: string; nome: string; minLevel: number; nivelAtual: number; atendido: boolean; inexistente?: boolean; indisponivel?: boolean }[];
