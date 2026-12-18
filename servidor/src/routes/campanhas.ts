@@ -686,16 +686,23 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
     return;
   }
   const temMais = rows.length > limite;
-  const [contagemMestres] = await db.select({ total: sql<number>`count(*)` })
-    .from(memberships)
-    .where(and(
-      eq(memberships.campaignId, req.params.campaignId),
-      eq(memberships.role, "mestre"),
-      eq(memberships.status, "ativo"),
-    ));
+  // Só a aba administrativa pede esta contagem; Diário e demais seletores
+  // não pagam uma consulta adicional a cada lote de destinatários.
+  const mestresAtivos = excluirRemovidos
+    ? (await db.select({ total: sql<number>`count(*)` })
+        .from(memberships)
+        .where(and(
+          eq(memberships.campaignId, req.params.campaignId),
+          eq(memberships.role, "mestre"),
+          eq(memberships.status, "ativo"),
+        )))[0]?.total ?? 0
+    : undefined;
   res.json({
     membros: mapearMembros(rows.slice(0, limite)),
-    paginacao: { limite, offset, temMais, mestresAtivos: contagemMestres?.total ?? 0 },
+    paginacao: {
+      limite, offset, temMais,
+      ...(mestresAtivos !== undefined ? { mestresAtivos } : {}),
+    },
   });
 });
 
