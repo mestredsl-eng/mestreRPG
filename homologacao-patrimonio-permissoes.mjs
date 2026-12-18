@@ -337,6 +337,41 @@ try {
       t("cv-on: Adicionar ausente sem permissao adicionaItens", (await contar(page, "Adicionar")) === 0);
       t("cv-on: Vender presente", (await contar(page, "Vender")) > 0);
       t("cv-on: Estornar compra presente", (await contar(page, "Estornar compra")) > 0);
+
+      // Alternar de aba e voltar ao Inventário não deve materializar o Acervo
+      // de quem não tem o formulário Adicionar. A compra deve carregar os
+      // três recursos somente após o clique e antes de abrir o modal.
+      const requisicoesAcervo = [];
+      const rotasPreparacaoCompra = new Set([
+        `/campaigns/${ids.campId}/inventario/acervo`,
+        `/characters/${PJ1}/patrimonio/requisitos`,
+        `/campaigns/${ids.campId}/inventario`,
+      ]);
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        const path = url.pathname.replace(/^\/api(?=\/)/, "");
+        if (request.method() === "GET" && rotasPreparacaoCompra.has(path)) requisicoesAcervo.push(path);
+      });
+      await abaPatrimonio(page, "Dinheiro");
+      await abaPatrimonio(page, "Inventário");
+      t("cv-on: voltar ao Inventário não carrega catálogo/Acervo sem clique", requisicoesAcervo.length === 0, JSON.stringify(requisicoesAcervo));
+
+      const esperarPreparacao = (path) => page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return response.request().method() === "GET"
+          && url.pathname.replace(/^\/api(?=\/)/, "") === path;
+      }, { timeout: 10000 });
+      const respostaAcervo = esperarPreparacao(`/campaigns/${ids.campId}/inventario/acervo`);
+      const respostaRequisitos = esperarPreparacao(`/characters/${PJ1}/patrimonio/requisitos`);
+      const respostaCatalogo = esperarPreparacao(`/campaigns/${ids.campId}/inventario`);
+      await page.getByRole("button", { name: "Comprar…", exact: true }).click();
+      const [acervo, requisitos, catalogo] = await Promise.all([respostaAcervo, respostaRequisitos, respostaCatalogo]);
+      t("cv-on: clique em Comprar… carrega Acervo, requisitos e catálogo",
+        acervo.ok() && requisitos.ok() && catalogo.ok(),
+        JSON.stringify({ acervo: acervo.status(), requisitos: requisitos.status(), catalogo: catalogo.status() }));
+      await page.getByRole("heading", { name: "Comprar item", exact: true }).waitFor({ timeout: 10000 });
+      t("cv-on: modal de compra abre somente após preparar os dados", true);
+      await page.getByRole("button", { name: "Cancelar", exact: true }).click();
     }],
     ["Dinheiro", async (page) => {
       t("cv-on: Registrar presente", (await page.locator("button", { hasText: "Registrar" }).count()) === 1);
