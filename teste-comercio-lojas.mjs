@@ -72,13 +72,13 @@ t("B2B consulta requestId e resolve replay antes de validar lojas mutáveis",
 
 const blocoGestorUnico = (() => {
   const i = comercioRouteSrc.indexOf("function ehGestorJaVinculado(");
-  const j = comercioRouteSrc.indexOf("\\n}", i);
+  const j = comercioRouteSrc.indexOf("\n}", i);
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
 })();
 t("B2B valida destino antes de registrar exceção de horário",
   (() => {
     const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
-    const j = comercioRouteSrc.indexOf("const regras = await carregarConfigRegrasCompleta", i);
+    const j = comercioRouteSrc.indexOf("const configRegras = await carregarConfigRegrasCompleta", i);
     const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
     const destino = bloco.indexOf('if (destino.id === loja.id)');
     const excecao = bloco.indexOf("gateHorarioComercial(");
@@ -91,7 +91,7 @@ t("fingerprint da venda LOJA-B inclui preço unitário esperado",
     const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
     const j = comercioRouteSrc.indexOf('comercioPersonagemRouter.get("/elegibilidade"', i);
     const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
-    return /op: "vender",[\\s\\S]*expectedUnitCents: b\\.data\\.expectedUnitCents \\?\\? null/.test(bloco);
+    return bloco.includes('fingerprint({ op: "vender"') && bloco.includes("expectedUnitCents: b.data.expectedUnitCents ?? null");
   })(),
   "fingerprint da venda");
 
@@ -116,10 +116,10 @@ t("caixa único é verificado dentro da transação que insere conta e saldo ini
 
 t("rotas financeiras do comércio carregam apenas config, sem materializar rule_definitions",
   !comercioRouteSrc.includes("carregarRegras(")
-    && (comercioRouteSrc.match(/carregarConfigRegrasCompleta\\(/g) ?? []).length === 4
+    && comercioRouteSrc.split("carregarConfigRegrasCompleta(").length === 5
     && comercioRouteSrc.includes("const cfg = configRegras.financeiro;")
     && comercioRouteSrc.includes("configRegras.financeiro.permitirSaldoNegativo"),
-  comercioRouteSrc.split("\\n").filter((linha) => linha.includes("carregarConfigRegrasCompleta") || linha.includes("carregarRegras(")).join("\\n"));
+  comercioRouteSrc.split("\n")
 
 const blocoFiltroCategoriaOfertas = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
