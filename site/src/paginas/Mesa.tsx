@@ -486,6 +486,20 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     if (msg !== null && !revogadoRef.current) setErro(msg);
   }, []);
 
+  const carregarMembrosAtivos = useCallback(async () => {
+    const porId = new Map<string, Membro>();
+    let offset = 0;
+    while (true) {
+      const pagina = await api.buscarMembros(campaignId, {
+        limite: 50, offset, somenteAtivos: true,
+      });
+      for (const membro of pagina.membros) porId.set(membro.membershipId, membro);
+      if (!pagina.paginacao?.temMais || pagina.membros.length === 0) break;
+      offset += pagina.membros.length;
+    }
+    return [...porId.values()];
+  }, [campaignId]);
+
   // carga completa (mensagens, testes, turnos, timer, sessão, membros,
   // personagens, regras): geração própria via permSeqRef — respostas de
   // gerações antigas são descartadas. Usada na carga inicial, na
@@ -498,7 +512,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           api.listarMensagens(campaignId, sessao.id),
           api.listarTestes(campaignId, sessao.id),
           api.obterEstadoMesa(campaignId, sessao.id),
-          api.listarMembros(campaignId).catch(() => ({ membros: [] as Membro[] })),
+          carregarMembrosAtivos().catch(() => [] as Membro[]),
           papelRef.current === "espectador"
             ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
             : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
@@ -512,11 +526,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setTurnos(est.turnos);
         setTimer(est.sessao.timerState ?? null);
         setSessaoAtual(est.sessao);
-        setMembros(mem.membros.filter((m) => m.status === "ativo"));
+        setMembros(mem);
         setPersonagens(pers.personagens);
         const minD10 = regras?.config?.dados?.d10SucessoMinimo;
         if (typeof minD10 === "number") setMinimoD10(minD10);
-        const eu = mem.membros.find((m) => m.ehEu);
+        const eu = mem.find((m) => m.ehEu);
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
     })();
