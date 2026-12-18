@@ -45,6 +45,8 @@ const checks = [
   ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
   ["recibo preserva o nome da loja mesmo fora da primeira página da vitrine", /nomeLoja=\{pedidos\?\.find\(\(p\) => p\.id === recibo\.id\)\?\.shopName \?\? lojas\?\.find/.test(src)],
   ["falha ao carregar ofertas apresenta ação explícita de nova tentativa", /erroOfertas && \([\s\S]*Tentar carregar ofertas novamente[\s\S]*carregarOfertas\(0, false\)/.test(src)],
+  ["falha inicial de lojas sai do carregamento e oferece nova tentativa", /erroLojas && \([\s\S]*Tentar carregar lojas novamente[\s\S]*carregarLojas\(\)/.test(src) && /setErroLojas\(e instanceof Error/.test(src)],
+  ["falha inicial do histórico sai do carregamento e oferece nova tentativa", /erroPedidos && \([\s\S]*Tentar carregar histórico novamente[\s\S]*carregarPedidos\(\)/.test(src) && /setErroPedidos\(e instanceof Error/.test(src)],
 ];
 
 let falhas = 0;
