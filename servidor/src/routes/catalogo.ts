@@ -1,8 +1,8 @@
 import { Router } from "express";
-import { and, asc, eq, like, or } from "drizzle-orm";
+import { and, asc, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { itemTemplates, inventoryEntries } from "../db/schema.js";
+import { itemTemplates, inventoryEntries, ruleDefinitions, ruleSets } from "../db/schema.js";
 import { carregarRegras, dadosEconomicosDefinicao, type ElementoRegra } from "../lib/regras.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
@@ -66,21 +66,92 @@ function mesclarEconomiaAcervo(
 }
 
 async function acervoItensDaCampanha(campaignId: string) {
-  const regras = await carregarRegras(campaignId);
-  return [...regras.porKind.entries()]
-    .filter(([kind]) => kind === "item" || kind === "veiculo")
-    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false).map((e) => ({
-      regra: { kind: e.kind, key: e.key },
-      nome: e.name,
-      categoria: e.category,
-      descricao: (e.definition as { descricao?: string }).descricao ?? null,
-      ...dadosEconomicosDefinicao(e.definition),
-      prerequisitos: (e.definition.prerequisitos ?? []).map((p) => ({
-        kind: p.kind, key: p.key,
-        nome: regras.elementos.get(`${p.kind}:${p.key}`)?.name ?? `${p.kind}:${p.key}`,
-        minLevel: p.minLevel ?? 1,
-      })),
-    })));
+  const [ruleset] = await db.select({ id: ruleSets.id }).from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  if (!ruleset) return [];
+
+  // O inventário precisa apenas de elementos item/veiculo. Não use
+  // carregarRegras() aqui: ele materializa todas as rule_definitions e
+  // reintroduz exatamente o catálogo completo que esta rota evita.
+  const elementos = await db.select({
+    kind: ruleDefinitions.kind,
+    key: ruleDefinitions.key,
+    name: ruleDefinitions.name,
+    category: ruleDefinitions.category,
+    definition: ruleDefinitions.definition,
+  }).from(ruleDefinitions)
+    .where(and(
+      eq(ruleDefinitions.ruleSetId, ruleset.id),
+      inArray(ruleDefinitions.kind, ["item", "veiculo"]),
+    ))
+    .orderBy(asc(ruleDefinitions.kind), asc(ruleDefinitions.name), asc(ruleDefinitions.key))
+    .all();
+
+  // Resolve nomes somente para pré-requisitos efetivamente referenciados
+  // pelos itens/veículos retornados, em lotes pequenos para não atingir o
+  // limite de parâmetros do SQLite. O restante do catálogo nunca é lido.
+  const referencias = new Map<string, { kind: string; key: string }>();
+  for (const elemento of elementos) {
+    const definicao = elemento.definition as {
+      prerequisitos?: { kind?: unknown; key?: unknown }[];
+    };
+    for (const prerequisito of definicao.prerequisitos ?? []) {
+      if (typeof prerequisito.kind !== "string" || typeof prerequisito.key !== "string") continue;
+      referencias.set(\`${prerequisito.kind}:${prerequisito.key}\`, {
+        kind: prerequisito.kind,
+        key: prerequisito.key,
+      });
+    }
+  }
+
+  const nomes = new Map<string, string>();
+  const refs = [...referencias.values()];
+  for (let inicio = 0; inicio < refs.length; inicio += 200) {
+    const lote = refs.slice(inicio, inicio + 200);
+    const condicoes = lote.map((ref) => and(
+      eq(ruleDefinitions.kind, ref.kind),
+      eq(ruleDefinitions.key, ref.key),
+    ));
+    const filtro = condicoes.length === 1 ? condicoes[0] : or(...condicoes);
+    if (!filtro) continue;
+    const encontrados = await db.select({
+      kind: ruleDefinitions.kind,
+      key: ruleDefinitions.key,
+      name: ruleDefinitions.name,
+    }).from(ruleDefinitions)
+      .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), filtro))
+      .all();
+    for (const encontrado of encontrados) {
+      nomes.set(\`${encontrado.kind}:${encontrado.key}\`, encontrado.name);
+    }
+  }
+
+  return elementos.flatMap((elemento) => {
+    const definicao = elemento.definition as {
+      disponivel?: boolean;
+      descricao?: string;
+      prerequisitos?: { kind?: unknown; key?: unknown; minLevel?: number }[];
+    };
+    if (definicao.disponivel === false) return [];
+    return [{
+      regra: { kind: elemento.kind, key: elemento.key },
+      nome: elemento.name,
+      categoria: elemento.category,
+      descricao: definicao.descricao ?? null,
+      ...dadosEconomicosDefinicao(elemento.definition),
+      prerequisitos: (definicao.prerequisitos ?? []).flatMap((p) => {
+        if (typeof p.kind !== "string" || typeof p.key !== "string") return [];
+        const chave = \`${p.kind}:${p.key}\`;
+        return [{
+          kind: p.kind,
+          key: p.key,
+          nome: nomes.get(chave) ?? chave,
+          minLevel: p.minLevel ?? 1,
+        }];
+      }),
+    }];
+  });
 }
 
 /** Acervo separado do catálogo: a UI pode obter regras sem baixar templates. */
