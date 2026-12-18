@@ -103,6 +103,17 @@ try {
       && membrosPagina2.json?.paginacao?.temMais === false
       && membrosPagina2.json.membros[0].membershipId !== membrosPagina1.json.membros[0].membershipId,
     JSON.stringify(membrosPagina2.json?.paginacao));
+  const dbMembrosFiltro = abrirDb(BANCO);
+  dbMembrosFiltro.prepare("update memberships set status='removido' where id=?").run(j2.membershipId);
+  const membrosSemRemovidos = await req(BASE, "GET",
+    `/campaigns/${campId}/members?excluirRemovidos=1&limite=50&offset=0`, { cookie: mestre });
+  dbMembrosFiltro.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
+  dbMembrosFiltro.close();
+  t("paginação administrativa exclui vínculos removidos sem descartar pendentes/bloqueados",
+    membrosSemRemovidos.status === 200
+      && membrosSemRemovidos.json?.membros?.every((m) => m.status !== "removido")
+      && membrosSemRemovidos.json?.paginacao?.mestresAtivos === 1,
+    JSON.stringify(membrosSemRemovidos.json?.paginacao));
   const buscaMembro = await req(BASE, "GET",
     `/campaigns/${campId}/members?somenteElegiveis=1&busca=jogador_um&limite=10`, { cookie: mestre });
   t("busca de participante filtra username no servidor",
