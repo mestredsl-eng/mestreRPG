@@ -370,6 +370,7 @@ try {
         requisitos.ok() && catalogo.ok()
           && Array.isArray(catalogoJson?.itens) && Array.isArray(catalogoJson?.acervo),
         JSON.stringify({ requisitos: requisitos.status(), catalogo: catalogo.status(), acervoItens: catalogoJson?.acervo?.length }));
+      t("cv-on: Acervo é reutilizado sem segundo GET", requisicoesAcervo.filter((path) => path.endsWith("/inventario/acervo")).length === 0, JSON.stringify(requisicoesAcervo));
       await page.getByRole("heading", { name: "Comprar item", exact: true }).waitFor({ timeout: 10000 });
       t("cv-on: modal de compra abre somente após preparar os dados", true);
       await page.getByRole("button", { name: "Cancelar", exact: true }).click();
