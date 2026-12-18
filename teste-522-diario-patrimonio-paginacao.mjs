@@ -11,7 +11,7 @@ const checks = [
   ["Diário restringe jogador a personagens do tipo jogador", /tipo: "jogador"/.test(diario)],
   ["Diário oferece cursor e botão de continuação", /cursorPersonagens/.test(diario) && /carregarMaisPersonagens/.test(diario)],
   ["Diário não lista arquivos no carregamento inicial", !/api\.listarArquivos\(campaignId\)/.test(diario)],
-  ["Diário busca anexos aprovados somente ao abrir seletor", /if \(proximo\) void carregarArquivos\(\)/.test(diario) && /arquivosCarregadosRef\.current \|\| arquivosCarregandoRef\.current/.test(diario) && /status: "aprovado", limite: 50/.test(diario)],
+  ["Diário busca anexos aprovados somente ao abrir seletor e só repete consulta quando forçada", /if \(proximo\) void carregarArquivos\(\)/.test(diario) && /if \(\(!forcar && arquivosCarregadosRef\.current\) \|\| arquivosCarregandoRef\.current\) return;/.test(diario) && /status: "aprovado", limite: 50/.test(diario)],
   ["Diário permite continuar a paginação de anexos", /carregarMaisArquivos/.test(diario) && /cursorArquivos/.test(diario)],
   ["Diário preserva anotação ligada a personagem fora da página atual", /Personagem vinculado \(fora das páginas carregadas\)/.test(diario)],
   ["Inventário não carrega personagens ao abrir a página", !/api\.listarPersonagens\(campaignId\)\.catch/.test(patrimonio)],
