@@ -363,15 +363,28 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [characterId, aoErro]);
 
   useEffect(() => {
-    if (pausado) return;
+    if (pausado || somenteLeitura) {
+      geracaoAuxiliares.current += 1;
+      setAcervo([]);
+      setCategoriasCatalogo([]);
+      setErroAcervo(null);
+      setCarregandoAcervo(false);
+      return;
+    }
     void carregarAuxiliares();
     return () => { geracaoAuxiliares.current += 1; };
-  }, [carregarAuxiliares, pausado]);
+  }, [carregarAuxiliares, pausado, somenteLeitura]);
   useEffect(() => {
-    if (pausado) return;
+    if (pausado || somenteLeitura) {
+      geracaoRequisitos.current += 1;
+      setRequisitos({});
+      setErroRequisitos(null);
+      setCarregandoRequisitos(false);
+      return;
+    }
     void carregarRequisitos();
     return () => { geracaoRequisitos.current += 1; };
-  }, [carregarRequisitos, pausado]);
+  }, [carregarRequisitos, pausado, somenteLeitura]);
 
   useEffect(() => {
     if (pausado) {
@@ -382,15 +395,20 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregar();
     recarregarRef.fn = carregar;
-    recarregarRef.aux = carregarAuxiliares;
-    recarregarRef.regras = carregarRequisitos;
+    if (!somenteLeitura) {
+      recarregarRef.aux = carregarAuxiliares;
+      recarregarRef.regras = carregarRequisitos;
+    } else {
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+    }
     return () => {
       geracaoInventario.current += 1;
       if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
       if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
       if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado]);
+  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, somenteLeitura]);
   useEffect(() => {
     if (pausado) return;
     api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
