@@ -549,18 +549,14 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     setErro(null);
   }, [sessao.id]);
 
-  // carga inicial
-  // restauração com ID preservado: a MesaView continua montada, mas
-  // TODO o estado em memória é substituído pelo autoritativo — limpa
-  // antes de recarregar para que dados do papel/estado anterior não
-  // permaneçam visíveis; rolagens são efêmeras (sem endpoint HTTP)
-  // e são descartadas
+  // Restauração com ID preservado: limpa imediatamente qualquer estado em
+  // memória. A carga autoritativa acontece uma única vez após o novo ACK
+  // mesa:entrar (o efeito de entrada também depende de restKey).
   useEffect(() => {
     if (restKey > 0) {
       setMensagens([]); setTestes([]); setRolagens([]); setTurnos({ ordem: [], atual: -1, ativo: false });
-      recarregarCompleta();
     }
-  }, [restKey, recarregarCompleta]);
+  }, [restKey]);
 
   // papel devolvido pela sincronização ordenada do VTT: autoritativo,
   // mas só se emitido depois da permissão mais recente recebida —
