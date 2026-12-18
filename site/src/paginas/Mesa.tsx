@@ -499,7 +499,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           api.listarTestes(campaignId, sessao.id),
           api.obterEstadoMesa(campaignId, sessao.id),
           api.listarMembros(campaignId).catch(() => ({ membros: [] as Membro[] })),
-          api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
+          papelRef.current === "espectador"
+            ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
+            : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
           api.obterConfigRegras(campaignId).catch(() => null),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
@@ -548,8 +550,6 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   }, [sessao.id]);
 
   // carga inicial
-  useEffect(() => { recarregarCompleta(); }, [recarregarCompleta]);
-
   // restauração com ID preservado: a MesaView continua montada, mas
   // TODO o estado em memória é substituído pelo autoritativo — limpa
   // antes de recarregar para que dados do papel/estado anterior não
