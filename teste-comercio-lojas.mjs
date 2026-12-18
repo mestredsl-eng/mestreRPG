@@ -126,6 +126,10 @@ t("nomes dos gestores descartam respostas antigas e não atualizam após desmont
     && internetUiSrc.includes("gestoresNomesGeracao.current += 1;")
     && internetUiSrc.includes("gestaoMontadaRef.current = false;"),
   blocoNomesGestores);
+t("gestão da loja invalida buscas de catálogo e participantes ao desmontar",
+  /gestaoMontadaRef\.current = false;[\s\S]*catalogoGeracao\.current \+= 1;[\s\S]*membrosGeracao\.current \+= 1;/.test(internetUiSrc),
+  internetUiSrc.slice(internetUiSrc.indexOf("gestaoMontadaRef.current = true"), internetUiSrc.indexOf("const equipar") > -1 ? internetUiSrc.indexOf("const equipar") : undefined));
+
 
 
 const blocoBuscaOfertas = (() => {
