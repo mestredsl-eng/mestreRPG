@@ -670,7 +670,8 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
     return;
   }
 
-  // Gate Internet — validado antes de qualquer efeito
+  // Gate Internet — exigido apenas para operações novas; replay já autorizado
+  // não pode falhar por uma mudança posterior na elegibilidade.
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
