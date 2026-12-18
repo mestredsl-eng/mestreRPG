@@ -93,6 +93,13 @@ t("Acervo consulta só item/veículo e nomes dos pré-requisitos referenciados",
     && blocoAcervoLeve.includes("lote = refs.slice(inicio, inicio + 200)")
     && !blocoAcervoLeve.includes("carregarRegras(campaignId)"),
   blocoAcervoLeve.slice(0, 500));
+t("Acervo ignora definições e pré-requisitos legados malformados sem abortar a consulta",
+  !!blocoAcervoLeve
+    && blocoAcervoLeve.includes("Array.isArray(objeto.prerequisitos)")
+    && blocoAcervoLeve.includes("typeof valor !== \"object\" || Array.isArray(valor)")
+    && blocoAcervoLeve.includes("prerequisitosPorElemento.get(`${elemento.kind}:${elemento.key}`)"),
+  blocoAcervoLeve.slice(0, 1800));
+
 const blocoBuscaCatalogo = (() => {
   const i = internetUiSrc.indexOf('value={catalogoBusca}');
   const f = internetUiSrc.indexOf('/>', i);
