@@ -75,6 +75,17 @@ const blocoGestorUnico = (() => {
   const j = comercioRouteSrc.indexOf("\\n}", i);
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
 })();
+t("B2B valida destino antes de registrar exceção de horário",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
+    const j = comercioRouteSrc.indexOf("const regras = await carregarConfigRegrasCompleta", i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    const destino = bloco.indexOf('if (destino.id === loja.id)');
+    const excecao = bloco.indexOf("gateHorarioComercial(");
+    return destino >= 0 && excecao > destino && bloco.indexOf("destino_invalido") < excecao;
+  })(),
+  "validação prévia de destino");
+
 t("fingerprint da venda LOJA-B inclui preço unitário esperado",
   (() => {
     const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
