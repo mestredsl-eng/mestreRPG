@@ -127,6 +127,18 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [erroLojas, setErroLojas] = useState<string | null>(null);
   const [erroLojasAnexar, setErroLojasAnexar] = useState(false);
   const [vendaCarregada, setVendaCarregada] = useState(false);
+  const gateGeracao = useRef(0);
+  const contasCheckoutGeracao = useRef(0);
+
+  // Invalida respostas pendentes ao desmontar a página ou trocar de rota.
+  useEffect(() => () => {
+    gateGeracao.current += 1;
+    contasCheckoutGeracao.current += 1;
+    lojasGeracao.current += 1;
+    pedidosGeracao.current += 1;
+    inventarioGeracao.current += 1;
+    reciboGeracao.current += 1;
+  }, []);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
   // método resolve conta/contatos/conversas via REST+socket e falha
@@ -175,13 +187,16 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   ) : null;
 
   const carregarGate = useCallback(async () => {
+    const geracao = ++gateGeracao.current;
+    setGate({ fase: "carregando", motivos: [] });
     try {
       const r = await api.comercioElegibilidade(characterId);
+      if (geracao !== gateGeracao.current) return;
       setGate(r.elegivel ? { fase: "elegivel", motivos: [] } : { fase: "negado", motivos: r.motivos });
     } catch {
       // Endpoint ausente (backend de comércio ainda não publicado nesta
       // versão do servidor) ou falha de rede — fail-closed, nunca presumir.
-      setGate({ fase: "indisponivel", motivos: [] });
+      if (geracao === gateGeracao.current) setGate({ fase: "indisponivel", motivos: [] });
     }
   }, [characterId]);
 
@@ -282,7 +297,9 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const carregarContasCheckout = useCallback(async () => {
     // Checkout é aberto sob demanda: sempre consulta saldo atual, sem
     // reutilizar snapshot de uma aba/sessão anterior.
+    const geracao = ++contasCheckoutGeracao.current;
     const fin = await api.obterContasFinanceiro(characterId);
+    if (geracao !== contasCheckoutGeracao.current) return [];
     setContas(fin.contas);
     return fin.contas;
   }, [characterId]);
