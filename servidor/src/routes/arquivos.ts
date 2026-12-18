@@ -545,11 +545,13 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     sql`${files.mimeType} LIKE 'image/%'`,
     ...(ids ? [inArray(files.id, ids)] : []),
     ...(!ids && busca ? [(() => {
-      const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+      const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
       const padrao = `%${q}%`;
+      const nome = textoArquivoParaBuscaSql(files.displayName);
+      const nomeOriginal = textoArquivoParaBuscaSql(files.fileName);
       return or(
-        sql`${files.displayName} LIKE ${padrao} ESCAPE '\\'`,
-        sql`${files.fileName} LIKE ${padrao} ESCAPE '\\'`,
+        sql`${nome} LIKE ${padrao} ESCAPE '\\'`,
+        sql`${nomeOriginal} LIKE ${padrao} ESCAPE '\\'`,
       )!;
     })()] : []),
     ...(!ids && cursor ? [or(
