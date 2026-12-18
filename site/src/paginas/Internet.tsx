@@ -199,6 +199,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     const geracao = anexar ? lojasGeracao.current : ++lojasGeracao.current;
     if (anexar) setCarregandoMaisLojas(true);
     else setCarregandoMaisLojas(false);
+    setErroLojas(null);
     try {
       const resposta = await api.comercioLojas(campaignId, characterId, { limite: 20, offset });
       if (geracao !== lojasGeracao.current) return;
@@ -225,6 +226,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     const geracao = anexar ? pedidosGeracao.current : ++pedidosGeracao.current;
     if (!anexar) setCarregandoMaisPedidos(false);
     else setCarregandoMaisPedidos(true);
+    setErroPedidos(null);
     try {
       const resposta = await api.comercioPedidos(characterId, { limite: 30, offset });
       if (geracao !== pedidosGeracao.current) return;
