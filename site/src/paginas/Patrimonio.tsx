@@ -85,7 +85,7 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     return () => { permissoesGeracao.current += 1; };
   }, [carregarPermissoes, pausado]);
 
-  const avisoErro = (e: unknown) => setErro(e instanceof Error ? e.message : "Erro");
+  const avisoErro = useCallback((e: unknown) => setErro(e instanceof Error ? e.message : "Erro"), []);
 
   useEffect(() => {
     if (pausado) return;
