@@ -414,6 +414,26 @@ patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   res.json({ requisitos: mapa });
 });
 
+// SQLite lower() sem ICU só converte ASCII. A busca antiga era feita
+// em JavaScript (Unicode); converta as maiúsculas acentuadas do português
+// depois de lower() para preservar "Água" ↔ "água" no filtro SQL.
+function textoInventarioParaBuscaSql(
+  coluna: typeof inventoryEntries.name | typeof inventoryEntries.description,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
 /** GET /api/characters/:id/inventario
  *  O contrato legado sem query continua integral. A aba Internet usa
  *  limite/offset para listar pilhas sem transferir o inventário todo. */
@@ -459,9 +479,11 @@ patrimonioRouter.get("/inventario", async (req, res) => {
   const filtros = [filtroPersonagem];
   if (busca) {
     const termo = busca.toLowerCase();
+    const nomeNormalizado = textoInventarioParaBuscaSql(inventoryEntries.name);
+    const descricaoNormalizada = textoInventarioParaBuscaSql(inventoryEntries.description);
     filtros.push(sql`(
-      instr(lower(coalesce(${inventoryEntries.name}, '')), ${termo}) > 0
-      OR instr(lower(coalesce(${inventoryEntries.description}, '')), ${termo}) > 0
+      instr(${nomeNormalizado}, ${termo}) > 0
+      OR instr(${descricaoNormalizada}, ${termo}) > 0
     )`);
   }
   if (categoria) filtros.push(sql`trim(coalesce(${inventoryEntries.category}, '')) = ${categoria}`);
