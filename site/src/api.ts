@@ -1808,6 +1808,7 @@ export interface PedidoComercioItem {
 export interface PedidoComercioResumo {
   id: string;
   shopId: string;
+  shopName: string | null;
   totalCents: number;
   currency: string;
   status: string;
