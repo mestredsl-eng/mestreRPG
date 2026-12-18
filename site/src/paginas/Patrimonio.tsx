@@ -1147,13 +1147,25 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
   const [slot, setSlot] = useState("");
   const [descricao, setDescricao] = useState("");
 
+  const geracaoEquipamentos = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoEquipamentos.current;
     try {
       const r = await api.listarEquipamentos(characterId);
+      if (geracao !== geracaoEquipamentos.current) return;
       setLista(r.equipamentos); setSlots(r.slots);
-    } catch (e) { aoErro(e); }
+    } catch (e) {
+      if (geracao === geracaoEquipamentos.current) aoErro(e);
+    }
   }, [characterId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoEquipamentos.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
 
   const q = busca.trim().toLowerCase();
   const visiveis = lista.filter((eq) =>
@@ -1485,12 +1497,24 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const [estornando, setEstornando] = useState<TransacaoFinanceira | null>(null);
   const [ocupadoEstorno, setOcupadoEstorno] = useState(false);
 
+  const geracaoFinanceiro = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoFinanceiro.current;
     try {
-      setFin(await api.obterFinanceiro(characterId));
-    } catch (e) { aoErro(e); }
+      const resposta = await api.obterFinanceiro(characterId);
+      if (geracao === geracaoFinanceiro.current) setFin(resposta);
+    } catch (e) {
+      if (geracao === geracaoFinanceiro.current) aoErro(e);
+    }
   }, [characterId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoFinanceiro.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
 
   if (!fin) return <p className="meta">Carregando…</p>;
   const cfg = fin.config;
@@ -1847,14 +1871,26 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   const [confirmandoItem, setConfirmandoItem] = useState<ItemCatalogo | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
 
+  const geracaoCatalogo = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoCatalogo.current;
     try {
       const r = await api.listarCatalogo(campaignId);
+      if (geracao !== geracaoCatalogo.current) return;
       setItens(r.itens);
       setAcervo((r.acervo ?? []).filter((el) => el.regra.kind === "item"));
-    } catch (e) { aoErro(e); }
+    } catch (e) {
+      if (geracao === geracaoCatalogo.current) aoErro(e);
+    }
   }, [campaignId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoCatalogo.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
 
   const visiveis = itens.filter((i) => !busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.category ?? "").toLowerCase().includes(busca.toLowerCase()));
   const editarItemCatalogo = (item: ItemCatalogo) => {
