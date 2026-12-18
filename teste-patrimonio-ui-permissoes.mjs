@@ -13,6 +13,7 @@ const patrimonioRouteSrc = readFileSync("servidor/src/routes/patrimonio.ts", "ut
 const catalogoRouteSrc = readFileSync("servidor/src/routes/catalogo.ts", "utf8");
 const checks = [
   ["permissoes inicia null (fail-closed no carregamento)", /useState<PermissoesPatrimonio \| null>\(null\)/],
+  ["callback de erro raiz é estável e não refaz cargas das abas em todo render", /const avisoErro = useCallback\(\(e: unknown\) => setErro\(e instanceof Error \? e.message : "Erro"\), \[\]\)/.test(src)],
   ["permissões usam geração para descartar respostas HTTP antigas", /const permissoesGeracao = useRef\(0\);/.test(src) && /const geracao = \+\+permissoesGeracao\.current;[\s\S]*if \(geracao !== permissoesGeracao\.current\) return;/.test(src)],
   ["pausar, desmontar ou trocar campanha invalida consulta antiga de permissões", /if \(pausado\) \{\s*permissoesGeracao\.current \+= 1;[\s\S]*return \(\) => \{ permissoesGeracao\.current \+= 1; \};/.test(src)],
   ["escuta regras:atualizadas", /socket\.on\("regras:atualizadas", aoRegras\)/],
