@@ -51,6 +51,7 @@ const checks = [
   ["as três rotas de Arquivos usam configuração leve e não carregam catálogo completo", arquivosRouteSrc.split("carregarConfigRegras(cid)").length === 4 && !arquivosRouteSrc.includes("carregarRegras(")],
   ["Biblioteca só anuncia estado vazio após carga bem-sucedida", /!carregando && !erro && !filtrados\.length/.test(arquivosUiSrc)],
   ["Biblioteca confia nos filtros aplicados antes do cursor no servidor", /const filtrados = arquivos;/.test(arquivosUiSrc) && !/const filtrados = useMemo\(\(\) => arquivos\.filter/.test(arquivosUiSrc)],
+  ["Biblioteca limpa a página antiga e carrega com spinner ao mudar filtros/cursor", /setArquivos\(\[\]\);\s*setCursorArquivos\(null\);\s*setCarregando\(true\);\s*setErro\(null\);/.test(arquivosUiSrc) && /\[campaignId, pastaAtual, buscaAplicada, filtroCat\]/.test(arquivosUiSrc)],
   ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
   ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
   ["suite unitária testa defaults, flags explícitas e compatibilidade dos dispositivos", readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("normalizarConfigRegras") && readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("telefone_rugged")],
