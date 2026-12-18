@@ -732,7 +732,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       )}
 
       {reciboCarregando && <p className="meta" role="status">Carregando recibo…</p>}
-      {recibo && <Recibo pedido={recibo} nomeLoja={lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={fecharRecibo} />}
+      {recibo && <Recibo pedido={recibo} nomeLoja={pedidos?.find((p) => p.id === recibo.id)?.shopName ?? lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={fecharRecibo} />}
     </section>
   );
 }
