@@ -393,7 +393,11 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   else if (semMapa) conds.push(isNull(worldPlaces.mapaFileId));
   if (comPosicao) conds.push(isNotNull(worldPlaces.posX));
   if (semPosicao) conds.push(isNull(worldPlaces.posX));
-  if (busca) conds.push(sql`${worldPlaces.nome} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"} ESCAPE '\\'`);
+  if (busca) {
+    // Busca literal: %, _ e barra invertida não podem virar curingas do LIKE.
+    const termo = "%" + busca.replace(/[\\%_]/g, (char) => `\\${char}`) + "%";
+    conds.push(sql`${worldPlaces.nome} LIKE ${termo} ESCAPE '\\'`);
+  }
   if (territorio) conds.push(eq(worldPlaces.territoryId, territorio));
   if (tipo) conds.push(eq(worldPlaces.tipo, tipo));
   if (Number.isFinite(placeTypeId)) conds.push(eq(worldPlaces.placeTypeId, placeTypeId));

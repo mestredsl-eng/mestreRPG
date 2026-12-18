@@ -212,6 +212,34 @@ try {
   });
   t("fixture inicial criado", lugarInicial.status === 201, JSON.stringify(lugarInicial.json));
 
+  // Busca do diretório: curingas SQL devem ser pesquisados como texto literal.
+  const nonceBuscaLiteral = Date.now().toString(36);
+  const nomesBuscaLiteral = [
+    { chave: "percentual", literal: `Lugar ${nonceBuscaLiteral} 100% final`, curinga: `Lugar ${nonceBuscaLiteral} 100X final`, termo: `Lugar ${nonceBuscaLiteral} 100%` },
+    { chave: "sublinhado", literal: `Lugar ${nonceBuscaLiteral} sala_azul final`, curinga: `Lugar ${nonceBuscaLiteral} salaXazul final`, termo: `Lugar ${nonceBuscaLiteral} sala_azul` },
+    { chave: "barra", literal: `Lugar ${nonceBuscaLiteral} rota\\final`, curinga: `Lugar ${nonceBuscaLiteral} rotaXfinal`, termo: `Lugar ${nonceBuscaLiteral} rota\\final` },
+  ];
+  for (const fixture of nomesBuscaLiteral) {
+    const [literal, curinga] = await Promise.all([
+      req(BASE, "POST", `/campaigns/${campId}/lugares`, {
+        cookie: cookieMestre,
+        body: { nome: fixture.literal, tipo: "casa", placeTypeId: casa.id, territoryId, acesso: "livre" },
+      }),
+      req(BASE, "POST", `/campaigns/${campId}/lugares`, {
+        cookie: cookieMestre,
+        body: { nome: fixture.curinga, tipo: "casa", placeTypeId: casa.id, territoryId, acesso: "livre" },
+      }),
+    ]);
+    const buscaLiteral = await req(BASE, "GET",
+      `/campaigns/${campId}/lugares?busca=${encodeURIComponent(fixture.termo)}&limite=50`,
+      { cookie: cookieMestre });
+    const encontrados = buscaLiteral.json?.lugares ?? [];
+    t(`busca de lugares trata ${fixture.chave} como caractere literal`,
+      literal.status === 201 && curinga.status === 201 && buscaLiteral.status === 200
+        && encontrados.length === 1 && encontrados[0].nome === fixture.literal,
+      JSON.stringify(encontrados.map((lugar) => lugar.nome)));
+  }
+
   const lugarInicialId = lugarInicial.json?.lugar?.id;
   const lugaresPorIds = await req(BASE, "GET",
     `/campaigns/${campId}/lugares?ids=${encodeURIComponent(lugarInicialId)}&incluirArquivados=true&limite=100`,
@@ -388,7 +416,13 @@ try {
     && await page.getByText("casa_prostituicao", { exact: true }).isVisible());
 
   const lugares = await req(BASE, "GET", `/campaigns/${campId}/lugares?limite=200`, { cookie: cookieMestre });
-  t("quatro lugares persistidos no backend", lugares.status === 200 && lugares.json?.lugares?.length === 4, JSON.stringify(lugares.json?.lugares?.map((x) => x.nome)));
+  const nomesQuatroLugaresPrincipais = new Set([
+    "Lugar inicial para carga progressiva", "Casa da Avenida", "Igreja da Praça", "Casa Noturna Privada",
+  ]);
+  const lugaresPrincipais = (lugares.json?.lugares ?? []).filter((lugar) => nomesQuatroLugaresPrincipais.has(lugar.nome));
+  t("quatro lugares principais persistidos no backend",
+    lugares.status === 200 && lugaresPrincipais.length === 4,
+    JSON.stringify(lugaresPrincipais.map((x) => x.nome)));
   const territorios = await req(BASE, "GET", `/campaigns/${campId}/territorios`, { cookie: cookieMestre });
   t("cadastro de lugares não alterou a hierarquia territorial", territorios.json?.territorios?.length === 1
     && territorios.json.territorios[0].id === territoryId);

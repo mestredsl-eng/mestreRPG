@@ -367,7 +367,8 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   }, [cursorEndpoints, carregandoEndpoints, carregarPaginaEndpoints]);
 
   useEffect(() => {
-    if (!editorAberto || !souMestre || caminhos.length === 0) return;
+    if (!editorAberto || !souMestre) return;
+    if (caminhos.length === 0 && marcadoresNarrativos.length === 0) return;
     const referencias = [
       ...caminhos.flatMap((caminho) => [caminho.origemPlaceId, caminho.destinoPlaceId]),
       ...marcadoresNarrativos.map((marcador) => marcador.placeId),
