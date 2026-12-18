@@ -513,8 +513,8 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
       const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
       const padrao = `%${q}%`;
       return or(
-        sql`${files.displayName} LIKE ${padrao} ESCAPE '\\\\'`,
-        sql`${files.fileName} LIKE ${padrao} ESCAPE '\\\\'`,
+        sql`${files.displayName} LIKE ${padrao} ESCAPE '\\'`,
+        sql`${files.fileName} LIKE ${padrao} ESCAPE '\\'`,
       )!;
     })()] : []),
     ...(!ids && cursor ? [or(
