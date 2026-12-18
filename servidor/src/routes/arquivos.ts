@@ -185,6 +185,25 @@ arquivosRouter.delete("/pastas/:id", requirePapel("mestre"), async (req, res) =>
 /** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante.
  * Paginação keyset (createdAt,id); as condições de visibilidade são aplicadas
  * no SQL antes do LIMIT, sem materializar a biblioteca inteira em memória. */
+// SQLite lower()/LIKE sem ICU só comparam ASCII sem distinção de caixa.
+// Preserve a busca Unicode do antigo filtro JavaScript para conteúdo em português.
+function textoArquivoParaBuscaSql(
+  coluna: typeof files.displayName | typeof files.fileName | typeof files.description,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
 arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
   const usuarioId = req.usuario!.id;
@@ -279,12 +298,15 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   else if (pasta && pasta !== "todos") conds.push(eq(files.folderId, pasta));
   if (categoria) conds.push(eq(files.category, categoria));
   if (busca) {
-    const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
     const padrao = `%${q}%`;
+    const nome = textoArquivoParaBuscaSql(files.displayName);
+    const nomeOriginal = textoArquivoParaBuscaSql(files.fileName);
+    const descricao = textoArquivoParaBuscaSql(files.description);
     conds.push(sql`(
-      COALESCE(${files.displayName}, ${files.fileName}) LIKE ${padrao} ESCAPE '\\'
-      OR ${files.fileName} LIKE ${padrao} ESCAPE '\\'
-      OR COALESCE(${files.description}, '') LIKE ${padrao} ESCAPE '\\'
+      ${nome} LIKE ${padrao} ESCAPE '\\\\'
+      OR ${nomeOriginal} LIKE ${padrao} ESCAPE '\\\\'
+      OR ${descricao} LIKE ${padrao} ESCAPE '\\\\'
     )`);
   }
   if (cursor) {
