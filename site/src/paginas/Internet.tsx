@@ -103,6 +103,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [itens, setItens] = useState<ItemInventario[] | null>(null);
+  const [erroVenda, setErroVenda] = useState<string | null>(null);
   const [paginacaoInventarioVenda, setPaginacaoInventarioVenda] = useState({ limite: 50, offset: 0, temMais: false });
   const [carregandoMaisItens, setCarregandoMaisItens] = useState(false);
   const inventarioGeracao = useRef(0);
@@ -271,21 +272,31 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const carregarVenda = useCallback(async () => {
     const geracao = ++inventarioGeracao.current;
     setCarregandoMaisItens(false);
-    const [fin, inv, eq] = await Promise.all([
-      api.obterContasFinanceiro(characterId).catch(() => null),
-      api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }).catch(() => null),
-      api.listarEquipamentos(characterId).catch(() => null),
-    ]);
-    if (geracao !== inventarioGeracao.current) return;
-    if (fin) {
+    setErroVenda(null);
+    try {
+      // Inventário e equipamentos são dados obrigatórios para oferecer venda:
+      // falhar fechado evita deixar a tela presa em "Carregando…" ou permitir
+      // que um item equipado apareça como vendável por falta da consulta.
+      const [fin, inv, eq] = await Promise.all([
+        api.obterContasFinanceiro(characterId),
+        api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
+        api.listarEquipamentos(characterId),
+      ]);
+      if (geracao !== inventarioGeracao.current) return;
       setContas(fin.contas);
       setContasCarregadas(true);
+      setItens(inv.itens);
+      setPaginacaoInventarioVenda(inv.paginacao);
+      setEquipamentos(eq.equipamentos);
+      setVendaCarregada(true);
+    } catch (e) {
+      if (geracao === inventarioGeracao.current) {
+        const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os dados para venda.";
+        setErroVenda(mensagem);
+        tratarErroLeitura(e, "Não foi possível carregar os dados para venda.");
+      }
     }
-    setItens(inv ? inv.itens : null);
-    setPaginacaoInventarioVenda(inv?.paginacao ?? { limite: 50, offset: 0, temMais: false });
-    setEquipamentos(eq ? eq.equipamentos : []);
-    setVendaCarregada(true);
-  }, [characterId]);
+  }, [characterId, tratarErroLeitura]);
 
   const carregarMaisItensInventario = useCallback(async () => {
     if (carregandoMaisItens || !paginacaoInventarioVenda.temMais) return;
@@ -557,7 +568,14 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         )}
 
         {!vendendoItem && (
-        itens === null ? <p className="meta">Carregando inventário…</p> : itens.length === 0 ? (
+        itens === null ? (erroVenda ? (
+          <div>
+            <p className="erro" role="alert">{erroVenda}</p>
+            <button type="button" className="secundario" onClick={() => void carregarVenda()}>
+              Tentar carregar novamente
+            </button>
+          </div>
+        ) : <p className="meta">Carregando inventário…</p>) : itens.length === 0 ? (
           <p className="meta">Inventário vazio — não há itens para vender.</p>
         ) : (
           <>
