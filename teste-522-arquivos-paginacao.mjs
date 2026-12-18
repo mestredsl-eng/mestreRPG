@@ -74,7 +74,7 @@ try {
     personagemMestre: false,
   });
   const db = abrirDb(BANCO);
-  const ids = { publicos: [], privados: [], pendentes: [], rejeitados: [] };
+  const ids = { publicos: [], privados: [], pendentes: [], rejeitados: [], buscaLiteral: [] };
   try {
     const agora = Date.now();
     const insert = db.prepare(`insert into files
@@ -102,6 +102,12 @@ try {
           uploadedBy: c.adminId, category: "paginacao", createdAt: agora + i,
         }));
       }
+      ids.buscaLiteral.push(
+        inserir({ displayName: "Percentual 100% literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "Percentual 100X literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "Sublinhado_item literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "SublinhadoXitem literal", uploadedBy: c.adminId, category: "busca-literal" }),
+      );
       ids.privados.push(
         inserir({ displayName: "Privado do Mestre", uploadedBy: c.adminId, visibility: "mestre", category: "sigilo" }),
         inserir({ displayName: "Selecionado jogador um por user", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.id], category: "sigilo" }),
@@ -149,6 +155,19 @@ try {
   t("categoria repetida é rejeitada como 400 em vez de ignorar o filtro", categoriaRepetida.status === 400 && categoriaRepetida.json?.erro === "filtro_invalido");
   const statusInvalido = await R(c.cookieMestre, "?status=qualquer&limite=10");
   t("status inválido é rejeitado como 400", statusInvalido.status === 400 && statusInvalido.json?.erro === "filtro_invalido");
+
+  const buscaPercentualLiteral = await R(c.cookieMestre, "?q=100%25&limite=10");
+  t("percentual na busca é literal e não funciona como curinga LIKE",
+    buscaPercentualLiteral.status === 200
+      && buscaPercentualLiteral.json?.arquivos?.length === 1
+      && buscaPercentualLiteral.json.arquivos[0].displayName === "Percentual 100% literal",
+    JSON.stringify(buscaPercentualLiteral.json?.arquivos?.map((a) => a.displayName)));
+  const buscaSublinhadoLiteral = await R(c.cookieMestre, "?q=%5Fitem&limite=10");
+  t("sublinhado na busca é literal e não funciona como curinga LIKE",
+    buscaSublinhadoLiteral.status === 200
+      && buscaSublinhadoLiteral.json?.arquivos?.length === 1
+      && buscaSublinhadoLiteral.json.arquivos[0].displayName === "Sublinhado_item literal",
+    JSON.stringify(buscaSublinhadoLiteral.json?.arquivos?.map((a) => a.displayName)));
 
   const primeira = await R(c.cookieMestre, "?categoria=paginacao&limite=20&pasta=raiz");
   t("primeira página limita arquivos sem varrer a biblioteca inteira", primeira.status === 200 && primeira.json?.arquivos?.length === 20,
