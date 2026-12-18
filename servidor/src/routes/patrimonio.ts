@@ -353,8 +353,10 @@ patrimonioRouter.get("/inventario", async (req, res) => {
   const config = await configPatrimonio(a.personagem.campaignId);
   const limiteRaw = req.query.limite;
   const offsetRaw = req.query.offset;
+  const buscaRaw = req.query.q;
+  const categoriaRaw = req.query.categoria;
 
-  if (limiteRaw === undefined && offsetRaw === undefined) {
+  if (limiteRaw === undefined && offsetRaw === undefined && buscaRaw === undefined && categoriaRaw === undefined) {
     const itens = await db.select().from(inventoryEntries)
       .where(eq(inventoryEntries.characterId, a.personagem.id))
       .orderBy(inventoryEntries.name);
@@ -372,20 +374,40 @@ patrimonioRouter.get("/inventario", async (req, res) => {
 
   const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
   const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
   if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
     || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || (buscaRaw !== undefined && (typeof buscaRaw !== "string" || busca.length > 120))
+    || (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoria.length > 80))
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
     res.status(400).json({ erro: "paginacao_inventario_invalida", limiteMaximo: 50 });
     return;
   }
 
-  const filtro = eq(inventoryEntries.characterId, a.personagem.id);
+  const filtros = [eq(inventoryEntries.characterId, a.personagem.id)];
+  if (busca) {
+    const termo = busca.toLowerCase();
+    filtros.push(sql`(
+      instr(lower(coalesce(${inventoryEntries.name}, '')), ${termo}) > 0
+      OR instr(lower(coalesce(${inventoryEntries.description}, '')), ${termo}) > 0
+    )`);
+  }
+  if (categoria) filtros.push(eq(inventoryEntries.category, categoria));
+  const filtro = and(...filtros);
   const linhas = await db.select().from(inventoryEntries)
     .where(filtro)
     .orderBy(asc(inventoryEntries.name), asc(inventoryEntries.id))
     .limit(limite + 1)
     .offset(offset);
+  const categoriasBrutas = await db.selectDistinct({ categoria: inventoryEntries.category })
+    .from(inventoryEntries)
+    .where(eq(inventoryEntries.characterId, a.personagem.id))
+    .orderBy(asc(inventoryEntries.category));
+  const categorias = [...new Set(categoriasBrutas
+    .map((linha) => linha.categoria?.trim())
+    .filter((valor): valor is string => !!valor))];
   const pesoTotal = config.patrimonio.pesoAtivo
     ? (await db.select({
         total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
@@ -394,6 +416,7 @@ patrimonioRouter.get("/inventario", async (req, res) => {
   const temMais = linhas.length > limite;
   res.json({
     itens: linhas.slice(0, limite),
+    categorias,
     pesoTotal,
     pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
     pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
