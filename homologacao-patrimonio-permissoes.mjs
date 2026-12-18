@@ -229,7 +229,7 @@ try {
     await abrirPersonagem(page, "PJ Um");
 
     await abaPatrimonio(page, "Inventário");
-    t("tudo-off: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+    t("tudo-off: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
     t("tudo-off: Comprar… ausente", (await contar(page, "Comprar…")) === 0);
     t("tudo-off: Vender ausente", (await contar(page, "Vender")) === 0);
     t("tudo-off: Estornar compra ausente", (await contar(page, "Estornar compra")) === 0);
@@ -277,7 +277,7 @@ try {
   sec("4. removeItens=on, adicionaItens=off — remover/transferir sim, adicionar não");
   await cenarioFlags({ ...NENHUMA, removeItens: true }, [
     ["Inventário", async (page) => {
-      t("rem-only: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+      t("rem-only: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
       t("rem-only: × remover presente", (await page.locator("button.perigo", { hasText: "×" }).count()) > 0);
       t("rem-only: Vender ausente", (await contar(page, "Vender")) === 0);
       // Transferir existe (removeItens), mas só destinos do próprio usuário
@@ -305,7 +305,7 @@ try {
     }],
     ["Inventário", async (page) => {
       t("eq-on: Equipar item presente", (await contar(page, "Equipar")) > 0);
-      t("eq-on: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+      t("eq-on: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
     }],
   ]);
 
