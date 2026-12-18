@@ -47,7 +47,9 @@ const checks = [
   ["falha ao carregar ofertas apresenta ação explícita de nova tentativa", /erroOfertas && \([\s\S]*Tentar carregar ofertas novamente[\s\S]*carregarOfertas\(0, false\)/.test(src)],
   ["erro de vitrine não é apresentado como lista vazia", /\) : erroOfertas \? null : ofertas\.length === 0 \?/.test(src)],
   ["falha inicial de lojas sai do carregamento e oferece nova tentativa", /erroLojas && \([\s\S]*Tentar carregar lojas novamente[\s\S]*carregarLojas\(\)/.test(src) && /setErroLojas\(e instanceof Error/.test(src)],
+  ["retry de lojas repete a primeira página ou o append correto, sem saltar página", /setErroLojasAnexar\(anexar\)/.test(src) && /erroLojasAnexar \? carregarLojas\(paginacaoLojas\.offset \+ paginacaoLojas\.limite, true\) : carregarLojas\(0, false\)/.test(src)],
   ["falha inicial do histórico sai do carregamento e oferece nova tentativa", /erroPedidos && \([\s\S]*Tentar carregar histórico novamente[\s\S]*carregarPedidos\(\)/.test(src) && /setErroPedidos\(e instanceof Error/.test(src)],
+  ["retry do histórico repete a primeira página ou o append correto, sem saltar página", /setErroPedidosAnexar\(anexar\)/.test(src) && /erroPedidosAnexar \? carregarPedidos\(paginacaoPedidos\.offset \+ paginacaoPedidos\.limite, true\) : carregarPedidos\(0, false\)/.test(src)],
 ];
 
 let falhas = 0;
