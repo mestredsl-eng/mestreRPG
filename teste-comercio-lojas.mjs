@@ -82,6 +82,13 @@ t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são rel
     && comercioRouteSrc.includes("throw e;"),
   blocoGestorUnico);
 
+t("rotas financeiras do comércio carregam apenas config, sem materializar rule_definitions",
+  !comercioRouteSrc.includes("carregarRegras(")
+    && (comercioRouteSrc.match(/carregarConfigRegrasCompleta\\(/g) ?? []).length === 4
+    && comercioRouteSrc.includes("const cfg = configRegras.financeiro;")
+    && comercioRouteSrc.includes("configRegras.financeiro.permitirSaldoNegativo"),
+  comercioRouteSrc.split("\\n").filter((linha) => linha.includes("carregarConfigRegrasCompleta") || linha.includes("carregarRegras(")).join("\\n"));
+
 const blocoFiltroCategoriaOfertas = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
   const f = comercioRouteSrc.indexOf("\ncomercioLojasRouter.post(\"/lojas\"", i);
