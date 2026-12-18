@@ -1538,7 +1538,6 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
               <td>{!somenteLeitura && podeRemover && <button className="perigo" onClick={() => setConfirmandoVeiculo(v)}>×</button>}</td>
             </tr>
           ))}
-          {!carregandoVeiculos && !erroVeiculos && lista.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo.</td></tr>}
           {lista.length > 0 && visiveis.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo corresponde à busca.</td></tr>}
         </tbody>
       </table>
