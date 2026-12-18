@@ -318,7 +318,8 @@ catalogoRouter.get("/categorias", requirePapel("mestre", "jogador", "espectador"
       eq(itemTemplates.isActive, true),
     ))
     .orderBy(asc(itemTemplates.category));
-  res.json({ categorias: linhas.flatMap((linha) => linha.category ? [linha.category] : []) });
+  const categorias = [...new Set(linhas.map((linha) => linha.category?.trim()).filter((categoria): categoria is string => !!categoria))];
+  res.json({ categorias });
 });
 
 // referência para o tipo InventoryEntry usada em outros lugares
