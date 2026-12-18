@@ -123,7 +123,6 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [carregandoMaisLojas, setCarregandoMaisLojas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
   const [vendaCarregada, setVendaCarregada] = useState(false);
-  const [contasCarregadas, setContasCarregadas] = useState(false);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
   // método resolve conta/contatos/conversas via REST+socket e falha
@@ -263,12 +262,12 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   };
 
   const carregarContasCheckout = useCallback(async () => {
-    if (contasCarregadas) return contas;
+    // Checkout é aberto sob demanda: sempre consulta saldo atual, sem
+    // reutilizar snapshot de uma aba/sessão anterior.
     const fin = await api.obterContasFinanceiro(characterId);
     setContas(fin.contas);
-    setContasCarregadas(true);
     return fin.contas;
-  }, [characterId, contas, contasCarregadas]);
+  }, [characterId]);
 
   const carregarVenda = useCallback(async () => {
     const geracao = ++inventarioGeracao.current;
@@ -296,12 +295,10 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       setVendaCarregada(true);
       if (finResult.status === "fulfilled") {
         setContas(finResult.value.contas);
-        setContasCarregadas(true);
         setErroContasVenda(null);
         setErro(null);
       } else {
         setContas([]);
-        setContasCarregadas(false);
         const mensagem = finResult.reason instanceof Error
           ? finResult.reason.message : "Não foi possível carregar as contas financeiras.";
         setErroContasVenda(mensagem);
@@ -323,12 +320,10 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       const fin = await api.obterContasFinanceiro(characterId);
       if (geracao !== inventarioGeracao.current) return;
       setContas(fin.contas);
-      setContasCarregadas(true);
       setErro(null);
     } catch (e) {
       if (geracao !== inventarioGeracao.current) return;
       setContas([]);
-      setContasCarregadas(false);
       setErroContasVenda(e instanceof Error ? e.message : "Não foi possível carregar as contas financeiras.");
       tratarErroLeitura(e, "Não foi possível carregar as contas financeiras.");
     }
