@@ -540,7 +540,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       )}
       {podeOperar && (
         <div className="linha">
-          <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>
+          <button type="button" className="secundario" disabled={carregandoCatalogo || carregandoAcervo || carregandoRequisitos} onClick={() => void abrirCompra()}>
             {carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}
           </button>
         </div>
