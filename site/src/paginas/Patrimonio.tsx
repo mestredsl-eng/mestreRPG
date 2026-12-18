@@ -214,6 +214,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [slots, setSlots] = useState<string[]>([]);
   const [confirmandoItem, setConfirmandoItem] = useState<ItemInventario | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
+  const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
   const [fin, setFin] = useState<Pick<Financeiro, "config" | "contas"> | null>(null);
   const [comprando, setComprando] = useState(false);
   const [vendendo, setVendendo] = useState<ItemInventario | null>(null);
@@ -363,7 +364,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [characterId, aoErro]);
 
   useEffect(() => {
-    if (pausado || somenteLeitura) {
+    if (pausado || somenteLeitura || !podeAdicionar) {
       geracaoAuxiliares.current += 1;
       setAcervo([]);
       setCategoriasCatalogo([]);
@@ -373,9 +374,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregarAuxiliares();
     return () => { geracaoAuxiliares.current += 1; };
-  }, [carregarAuxiliares, pausado, somenteLeitura]);
+  }, [carregarAuxiliares, pausado, somenteLeitura, podeAdicionar]);
   useEffect(() => {
-    if (pausado || somenteLeitura) {
+    if (pausado || somenteLeitura || !podeAdicionar) {
       geracaoRequisitos.current += 1;
       setRequisitos({});
       setErroRequisitos(null);
@@ -384,7 +385,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregarRequisitos();
     return () => { geracaoRequisitos.current += 1; };
-  }, [carregarRequisitos, pausado, somenteLeitura]);
+  }, [carregarRequisitos, pausado, somenteLeitura, podeAdicionar]);
 
   useEffect(() => {
     if (pausado) {
@@ -395,7 +396,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregar();
     recarregarRef.fn = carregar;
-    if (!somenteLeitura) {
+    if (!somenteLeitura && podeAdicionar) {
       recarregarRef.aux = carregarAuxiliares;
       recarregarRef.regras = carregarRequisitos;
     } else {
@@ -408,7 +409,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
       if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, somenteLeitura]);
+  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, somenteLeitura, podeAdicionar]);
   useEffect(() => {
     if (pausado) return;
     api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
@@ -439,7 +440,6 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
 
   // Issue #165: cada ação consulta a permissão granular exata. O mestre
   // mantém capacidade administrativa; somenteLeitura continua barreira total.
-  const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
   const podeRemover = souMestre || permissoes?.removeItens === true;
   const podeEquiparItem = souMestre || permissoes?.editaEquipamentos === true;
   const podeReceberDeOutros = souMestre || permissoes?.adicionaItens === true;
@@ -494,7 +494,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         </select>
       </div>
 
-      {!somenteLeitura && (
+      {!somenteLeitura && podeAdicionar && (
       <form className="formulario linha" onSubmit={submeterNovo}>
         <select aria-label="Item do Acervo" value={novo.regra?.key ?? ""} onChange={(e) => {
           const key = e.target.value;
