@@ -55,7 +55,7 @@ const t = (nome, ok, detalhe = "") => {
     arquivosRouteSrc.slice(0, 500));
 
   t("busca do catálogo de mapas preserva % e _ como caracteres literais",
-    blocoMapas.includes("busca.replace(/[\\\\%_]/g")
+    blocoMapas.includes("busca.toLowerCase().replace(/[\\\\%_]/g")
       && blocoMapas.includes(String.raw`ESCAPE '\\'`)
       && blocoMapas.includes(String.raw`ESCAPE '\\'`)
       && !blocoMapas.includes(String.raw`ESCAPE '\\\\'`),
