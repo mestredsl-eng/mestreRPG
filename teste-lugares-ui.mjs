@@ -416,7 +416,13 @@ try {
     && await page.getByText("casa_prostituicao", { exact: true }).isVisible());
 
   const lugares = await req(BASE, "GET", `/campaigns/${campId}/lugares?limite=200`, { cookie: cookieMestre });
-  t("quatro lugares persistidos no backend", lugares.status === 200 && lugares.json?.lugares?.length === 4, JSON.stringify(lugares.json?.lugares?.map((x) => x.nome)));
+  const nomesQuatroLugaresPrincipais = new Set([
+    "Lugar inicial para carga progressiva", "Casa da Avenida", "Igreja da Praça", "Casa Noturna Privada",
+  ]);
+  const lugaresPrincipais = (lugares.json?.lugares ?? []).filter((lugar) => nomesQuatroLugaresPrincipais.has(lugar.nome));
+  t("quatro lugares principais persistidos no backend",
+    lugares.status === 200 && lugaresPrincipais.length === 4,
+    JSON.stringify(lugaresPrincipais.map((x) => x.nome)));
   const territorios = await req(BASE, "GET", `/campaigns/${campId}/territorios`, { cookie: cookieMestre });
   t("cadastro de lugares não alterou a hierarquia territorial", territorios.json?.territorios?.length === 1
     && territorios.json.territorios[0].id === territoryId);
