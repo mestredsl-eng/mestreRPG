@@ -5,7 +5,7 @@
 import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/index.js";
 import {
   campaigns, characters, companies, companyManagers, financialAccounts, moneyTransactions, placeTypes,
@@ -13,7 +13,7 @@ import {
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegrasCompleta } from "../lib/regras.js";
 import { gateInternetDoPersonagem } from "../lib/gate-internet.js";
 import { emitirCampanha, emitirComercioInternet } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
@@ -109,14 +109,23 @@ class ErroComercio extends Error {
   constructor(public status: number, public codigo: string, public detalhes?: unknown) { super(codigo); }
 }
 
-/** Colisão UNIQUE em shop_orders(campaign_id,request_id): duas requisições
+/** Colisão UNIQUE em shop_orders(campaign_id,created_by,direction,request_id): duas requisições
  *  simultâneas com o mesmo requestId passam juntas pelo pré-check e uma
  *  perde na inserção dentro da transação. O rollback já aconteceu — relê
  *  o vencedor: fingerprint igual → replay; divergente → 409. Nunca 500. */
 function ehColisaoPedido(e: unknown): boolean {
-  const err = e as { code?: string; message?: string } | null;
-  return err?.code === "SQLITE_CONSTRAINT_UNIQUE"
-    || /UNIQUE constraint failed: shop_orders/.test(err?.message ?? "");
+  const err = e as { message?: string } | null;
+  // Não basta SQLITE_CONSTRAINT_UNIQUE: outras tabelas também podem
+  // violar UNIQUE durante a transação. Só a chave idempotente de pedido
+  // (campaign_id, created_by, direction, request_id) pode ser tratada como replay.
+  return /UNIQUE constraint failed: shop_orders\.campaign_id,\s*shop_orders\.created_by,\s*shop_orders\.direction,\s*shop_orders\.request_id/.test(err?.message ?? "");
+}
+
+/** Só a chave única (shop_id,membership_id) representa gestor duplicado.
+ *  Falhas de FK/IO/locks não podem ser mascaradas como conflito de vínculo. */
+function ehGestorJaVinculado(e: unknown): boolean {
+  const err = e as { message?: string } | null;
+  return /UNIQUE constraint failed: shop_managers\.shop_id,\s*shop_managers\.membership_id/.test(err?.message ?? "");
 }
 
 /** Resolve a colisão relendo o pedido vencedor NO MESMO ESCOPO
@@ -311,19 +320,30 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
   }
 
   const mundo = mundoAgoraCampanha(campaignId);
+  // Deve reproduzir ofertaVencidaEmMundo: só um valor JSON numérico é
+  // uma validade. Strings, booleanos, null e chaves ausentes são legado
+  // não tipado e não podem ser convertidos implicitamente pelo SQLite.
+  const ofertaAindaVigente = sql`CASE
+    WHEN json_type(${shopOffers.data}, '$.validade_mundo_ms') IN ('integer', 'real')
+      THEN CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS REAL) > ${mundo}
+    ELSE 1
+  END`;
   const filtros = [
     eq(shopOffers.campaignId, campaignId),
     eq(shopOffers.shopId, shopId),
     ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
-    ...(!podeGerenciar ? [
-      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
-    ] : []),
+    ...(!podeGerenciar ? [ofertaAindaVigente] : []),
   ];
-  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  const categoriaRaw = req.query.categoria;
+  if (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoriaRaw.trim().length > 120)) {
+    res.status(400).json({ erro: "categoria_invalida" });
+    return;
+  }
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
   if (categoria === "__sem_categoria__") {
-    filtros.push(or(isNull(shopOffers.category), eq(shopOffers.category, ""))!);
+    filtros.push(sql`trim(coalesce(${shopOffers.category}, '')) = ''`);
   } else if (categoria) {
-    filtros.push(eq(shopOffers.category, categoria));
+    filtros.push(sql`trim(coalesce(${shopOffers.category}, '')) = ${categoria}`);
   }
   const where = and(...filtros);
   const [contagem] = await db.select({ total: sql<number>`count(*)` })
@@ -336,9 +356,7 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
     eq(shopOffers.campaignId, campaignId),
     eq(shopOffers.shopId, shopId),
     ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
-    ...(!podeGerenciar ? [
-      sql`(json_extract(${shopOffers.data}, '$.validade_mundo_ms') IS NULL OR CAST(json_extract(${shopOffers.data}, '$.validade_mundo_ms') AS INTEGER) > ${mundo})`,
-    ] : []),
+    ...(!podeGerenciar ? [ofertaAindaVigente] : []),
   ];
   const categorias = await db.select({ categoria: shopOffers.category }).from(shopOffers)
     .where(and(...filtrosCategorias)).groupBy(shopOffers.category).all();
@@ -349,7 +367,7 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
       emEstoque: o.stockQty === null || o.stockQty > 0,
       expirada: ofertaVencidaEmMundo(o.data, mundo),
     })),
-    categorias: categorias.map((c) => c.categoria?.trim()).filter((c): c is string => !!c),
+    categorias: [...new Set(categorias.map((c) => c.categoria?.trim()).filter((c): c is string => !!c))],
     paginacao: {
       total: contagem?.total ?? 0,
       limite,
@@ -414,8 +432,12 @@ comercioLojasRouter.post("/lojas/:shopId/gestores", requirePapel("mestre"), asyn
   const id = crypto.randomUUID();
   try {
     await db.insert(shopManagers).values({ id, shopId: loja.id, campaignId: loja.campaignId, membershipId: m.id, role: b.data.role, createdAt: new Date() }).run();
-  } catch {
-    res.status(409).json({ erro: "Gestor já vinculado" }); return;
+  } catch (e) {
+    if (ehGestorJaVinculado(e)) {
+      res.status(409).json({ erro: "Gestor já vinculado" });
+      return;
+    }
+    throw e;
   }
   await audit(req, "comercio.gestor.vinculado", { shopId: loja.id, membershipId: m.id, role: b.data.role });
   res.status(201).json({ id });
@@ -445,15 +467,8 @@ comercioLojasRouter.post("/lojas/:shopId/contas", requirePapel("mestre", "jogado
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = contaLojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  if (b.data.papel === "caixa") {
-    const existentes = await db.select({ id: financialAccounts.id, data: financialAccounts.data })
-      .from(financialAccounts).where(eq(financialAccounts.shopId, acesso.loja.id));
-    if (existentes.some((c) => (c.data as Record<string, unknown>)?.papel === "caixa")) {
-      res.status(409).json({ erro: "caixa_ja_existe" }); return;
-    }
-  }
-  const regras = await carregarRegras(req.params.campaignId as string);
-  const cfg = regras.config.financeiro;
+  const configRegras = await carregarConfigRegrasCompleta(req.params.campaignId as string);
+  const cfg = configRegras.financeiro;
   const casas = cfg.casasDecimais;
   const saldoInicial = Math.round((b.data.balanceReais ?? 0) * 10 ** casas);
   const moeda = b.data.currency ?? cfg.moedaPrincipal;
@@ -474,26 +489,41 @@ comercioLojasRouter.post("/lojas/:shopId/contas", requirePapel("mestre", "jogado
   }
   const id = crypto.randomUUID();
   const agora = new Date();
-  // Conta + lançamento saldo_inicial na MESMA transação (titular =
-  // estabelecimento: character_id NULL + shop_id). Saldo zero não gera
-  // lançamento — mesmo contrato de patrimonium.ts.
-  db.transaction((tx) => {
-    tx.insert(financialAccounts).values({
-      id, characterId: null, shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
-      type: b.data.type, name: b.data.name, currency: moeda,
-      balanceCents: saldoInicial,
-      data: { papel: b.data.papel }, createdAt: agora, updatedAt: agora,
-    }).run();
-    if (saldoInicial !== 0) {
-      tx.insert(moneyTransactions).values({
-        id: crypto.randomUUID(), shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
-        kind: "saldo_inicial", amount: saldoInicial / 10 ** casas, currency: moeda,
-        account: b.data.type, accountId: id, amountCents: saldoInicial,
-        balanceBeforeCents: 0, balanceAfterCents: saldoInicial,
-        description: "Saldo inicial", createdBy: req.usuario!.id, createdAt: agora,
+  // A unicidade do caixa é verificada DENTRO da mesma transação síncrona
+  // da criação: dois gestores que enviem ao mesmo tempo não podem observar
+  // ambos "nenhum caixa" fora da transação e criar caixas duplicados.
+  try {
+    db.transaction((tx) => {
+      if (b.data.papel === "caixa") {
+        const existentes = tx.select({ id: financialAccounts.id, data: financialAccounts.data })
+          .from(financialAccounts).where(eq(financialAccounts.shopId, acesso.loja.id)).all();
+        if (existentes.some((c) => (c.data as Record<string, unknown>)?.papel === "caixa")) {
+          throw new ErroComercio(409, "caixa_ja_existe");
+        }
+      }
+      tx.insert(financialAccounts).values({
+        id, characterId: null, shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
+        type: b.data.type, name: b.data.name, currency: moeda,
+        balanceCents: saldoInicial,
+        data: { papel: b.data.papel }, createdAt: agora, updatedAt: agora,
       }).run();
+      if (saldoInicial !== 0) {
+        tx.insert(moneyTransactions).values({
+          id: crypto.randomUUID(), shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
+          kind: "saldo_inicial", amount: saldoInicial / 10 ** casas, currency: moeda,
+          account: b.data.type, accountId: id, amountCents: saldoInicial,
+          balanceBeforeCents: 0, balanceAfterCents: saldoInicial,
+          description: "Saldo inicial", createdBy: req.usuario!.id, createdAt: agora,
+        }).run();
+      }
+    });
+  } catch (e) {
+    if (e instanceof ErroComercio && e.codigo === "caixa_ja_existe") {
+      res.status(409).json({ erro: "caixa_ja_existe" });
+      return;
     }
-  });
+    throw e;
+  }
   await audit(req, "comercio.conta.criada", { shopId: acesso.loja.id, accountId: id });
   res.status(201).json({ id });
 });
@@ -600,23 +630,19 @@ const itemCompraSchema = z.object({
  *  `shops.data.horario` só pode ser furado por membro mestre com
  *  forcarMestre+motivo — a exceção vira evento civil público
  *  (loja.horario_excecao) na mesma resposta do checkout. */
+interface ExcecaoHorarioComercial {
+  motivo: string;
+}
+
+/** Produz a autorização de exceção sem consultar o relógio ou gravar eventos.
+ *  isOpen/horário de mundo serão revalidados dentro da transação do pedido. */
 function gateHorarioComercial(
-  res: Response, loja: typeof shops.$inferSelect, campaignId: string,
-  ehMestre: boolean, userId: string, forcarMestre: boolean | undefined, motivo: string | undefined,
-): boolean {
-  if (lojaAbertaEmMundo(loja.data, mundoAgoraCampanha(campaignId))) return true;
+  ehMestre: boolean, forcarMestre: boolean | undefined, motivo: string | undefined,
+): ExcecaoHorarioComercial | null {
   const justificativa = motivo?.trim();
-  if (!ehMestre || forcarMestre !== true || !justificativa) {
-    res.status(409).json({ erro: "loja_fora_horario" });
-    return false;
-  }
-  const mundoMs = mundoAgoraCampanha(campaignId);
-  db.transaction((tx) => registrarEventoCivil(tx, {
-    campaignId, atorId: userId, acao: "comercio.horario_excecao",
-    entidade: "shop", entidadeId: loja.id,
-    depois: { motivo: justificativa, mundoMs },
-  }));
-  return true;
+  return ehMestre && forcarMestre === true && justificativa
+    ? { motivo: justificativa }
+    : null;
 }
 
 const comprarSchema = z.object({
@@ -647,10 +673,6 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const b = comprarSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
 
-  // Gate Internet — validado antes de qualquer efeito
-  const gate = await gateInternet(personagem);
-  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
-
   const fp = fingerprint({ op: "comprar", buyer: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, items: b.data.items, attendantKind: b.data.attendantKind ?? null });
   // Escopo idempotente aceito (#289): campanha + ator + direção + requestId.
   const userId = req.usuario!.id;
@@ -668,12 +690,16 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
     return;
   }
 
+  // Gate Internet — exigido apenas para operações novas; replay já autorizado
+  // não pode falhar por uma mudança posterior na elegibilidade.
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
 
-  const regras = await carregarRegras(campaignId);
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -682,6 +708,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       // conta do comprador (re-lê dentro da tx)
       const [contaComprador] = tx.select().from(financialAccounts)
         .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.characterId, personagem.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
@@ -756,12 +783,12 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
       // saldo do comprador
       const novoComprador = contaComprador.balanceCents - totalCents;
-      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+      const piso = configRegras.financeiro.permitirSaldoNegativo ? -Infinity
         : -(contaComprador.type === "cartao_credito" ? (contaComprador.creditLimitCents ?? 0) : 0);
       if (novoComprador < piso) throw new ErroComercio(422, "saldo_insuficiente");
       const novoCaixa = caixa.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       // pernas do ledger incluem o escopo (requestId+direção+ator) — o
@@ -841,6 +868,32 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 });
 
 type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Revalida loja/horário com o snapshot transacional. A exceção só é gravada
+ *  quando a loja realmente está fora do horário no instante do pedido e é
+ *  revertida junto com estoque, contas, ledger e recibo em caso de falha. */
+function validarHorarioComercialNaTx(
+  tx: DbTx, shopId: string, campaignId: string, userId: string,
+  excecao: ExcecaoHorarioComercial | null,
+): void {
+  const [loja] = tx.select({ id: shops.id, isOpen: shops.isOpen, data: shops.data })
+    .from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.campaignId, campaignId)))
+    .limit(1)
+    .all();
+  if (!loja) throw new ErroComercio(404, "loja_nao_encontrada");
+  if (!loja.isOpen) throw new ErroComercio(409, "loja_fechada");
+
+  const mundoMs = mundoAgoraNaTx(tx, campaignId);
+  if (lojaAbertaEmMundo(loja.data, mundoMs)) return;
+  if (!excecao) throw new ErroComercio(409, "loja_fora_horario");
+
+  registrarEventoCivil(tx, {
+    campaignId, atorId: userId, acao: "comercio.horario_excecao",
+    entidade: "shop", entidadeId: loja.id,
+    depois: { motivo: excecao.motivo, mundoMs },
+  });
+}
 
 /** Efeito 4 da matriz LB1 (#289): o item vendido entra no estoque
  *  comercial da loja NA MESMA transação do pagamento/baixa — qualquer
@@ -942,21 +995,23 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
     if (!gm) { res.status(403).json({ erro: "Sem vínculo de gestor nesta empresa" }); return; }
   }
 
-  const [loja] = await db.select().from(shops)
-    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
-  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
-
-  const [destino] = await db.select().from(shops)
-    .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
-  if (!destino || destino.companyId !== empresa.id) { res.status(400).json({ erro: "destino_invalido" }); return; }
-
-  const fp = fingerprint({ op: "compra_para_empresa", companyId: empresa.id, destinoShopId: destino.id, shopId: loja.id, accountId: b.data.accountId, items: b.data.items });
+  // Idempotência é consultada antes de revalidar o estado mutável das lojas.
+  // Um retry de operação já concluída continua sendo replay mesmo que uma
+  // loja tenha fechado ou que a configuração de destino tenha mudado depois.
+  const fp = fingerprint({
+    op: "compra_para_empresa",
+    companyId: b.data.companyId,
+    destinoShopId: b.data.destinoShopId,
+    shopId: req.params.shopId,
+    accountId: b.data.accountId,
+    items: b.data.items,
+  });
   const pedidoExistente = await db.select().from(shopOrders)
     .where(and(
-      eq(shopOrders.campaignId, campaignId), eq(shopOrders.createdBy, userId),
-      eq(shopOrders.direction, "compra_para_empresa"), eq(shopOrders.requestId, b.data.requestId),
+      eq(shopOrders.campaignId, campaignId),
+      eq(shopOrders.createdBy, userId),
+      eq(shopOrders.direction, "compra_para_empresa"),
+      eq(shopOrders.requestId, b.data.requestId),
     )).limit(1);
   if (pedidoExistente[0]) {
     const fpAnt = (pedidoExistente[0].data as Record<string, unknown>)?.fingerprint;
@@ -965,7 +1020,23 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
     return;
   }
 
-  const regras = await carregarRegras(campaignId);
+  const [loja] = await db.select().from(shops)
+    .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
+
+  const [destino] = await db.select().from(shops)
+    .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
+  if (!destino || destino.companyId !== empresa.id) { res.status(400).json({ erro: "destino_invalido" }); return; }
+  // A origem e o destino não podem ser a mesma loja: nesse caso a oferta
+  // seria decrementada e, usando o estoque lido antes da baixa, incrementada
+  // de volta acima do saldo original (ou seja, a operação criaria estoque).
+  if (destino.id === loja.id) { res.status(400).json({ erro: "destino_igual_origem" }); return; }
+
+  // Registra exceção de horário só depois de validar todos os alvos da
+  // operação; pedido inválido não deve deixar evento civil órfão.
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
+
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -974,6 +1045,7 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       const [contaEmpresa] = tx.select().from(financialAccounts)
         .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.companyId, empresa.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
       if (!contaEmpresa) throw new ErroComercio(404, "conta_nao_encontrada");
@@ -1027,12 +1099,12 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
       const moedas = new Set([contaEmpresa.currency, caixa.currency]);
       if (moedas.size > 1) throw new ErroComercio(409, "moedas_divergentes");
       const novoEmpresa = contaEmpresa.balanceCents - totalCents;
-      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+      const piso = configRegras.financeiro.permitirSaldoNegativo ? -Infinity
         : -(contaEmpresa.type === "cartao_credito" ? (contaEmpresa.creditLimitCents ?? 0) : 0);
       if (novoEmpresa < piso) throw new ErroComercio(422, "saldo_insuficiente");
       const novoCaixa = caixa.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       const escopoTx = `${b.data.requestId}:compra_empresa:${userId}`;
@@ -1103,10 +1175,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const b = venderSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
 
-  const gate = await gateInternet(personagem);
-  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
-
-  const fp = fingerprint({ op: "vender", seller: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, item: b.data.inventoryEntryId, qty: b.data.qty });
+  const fp = fingerprint({ op: "vender", seller: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, item: b.data.inventoryEntryId, qty: b.data.qty, expectedUnitCents: b.data.expectedUnitCents ?? null });
   const userId = req.usuario!.id;
   const pedidoExistente = await db.select().from(shopOrders)
     .where(and(
@@ -1122,12 +1191,14 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
     return;
   }
 
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
 
-  const regras = await carregarRegras(campaignId);
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -1136,6 +1207,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       const [item] = tx.select().from(inventoryEntries)
         .where(and(eq(inventoryEntries.id, b.data.inventoryEntryId), eq(inventoryEntries.characterId, personagem.id))).limit(1).all();
       if (!item) {
@@ -1201,11 +1273,11 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
       // saldo do caixa da loja (pode ficar negativo só se config permitir)
       const novoCaixa = caixa.balanceCents - totalCents;
-      const pisoCaixa = regras.config.financeiro.permitirSaldoNegativo ? -Infinity : 0;
+      const pisoCaixa = configRegras.financeiro.permitirSaldoNegativo ? -Infinity : 0;
       if (novoCaixa < pisoCaixa) throw new ErroComercio(422, "caixa_insuficiente");
       const novoVendedor = contaVendedor.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       const escopoTx = `${b.data.requestId}:venda_para_loja:${userId}`;
@@ -1279,11 +1351,43 @@ comercioPersonagemRouter.get("/elegibilidade", async (req, res) => {
   res.json({ elegivel: gate.elegivel, motivos: gate.motivos });
 });
 
-/** GET /api/characters/:characterId/comercio/pedidos — histórico do personagem.
+/** GET /api/characters/:characterId/comercio/pedidos — histórico paginado.
  *  `buyerCharacterId` é sobrecarregado: em LOJA-B guarda o VENDEDOR (a loja
  *  é a compradora). A resposta expõe `direcao` (compra|venda_para_loja)
- *  derivada de data.direction, e `?direcao=` filtra — a UI não deve inferir
- *  direção pelo nome do campo (revisão #329). */
+ *  derivada dos dados canônicos e aplica o filtro no SQL (#329).
+ *
+ *  A coluna `direction` é canônica: a migration 0037 fez backfill de
+ *  data.direction em todo pedido legado e os fluxos de compra/venda gravam
+ *  coluna e JSON juntos. Por isso listagem e filtro podem usar a coluna
+ *  (e o índice dedicado) sem perder a direção de pedidos históricos. */
+/** GET /pedidos/:orderId — leitura pontual para montar o recibo sem
+ *  baixar o histórico inteiro do personagem. */
+comercioPersonagemRouter.get("/pedidos/:orderId", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) { responderAcesso(res, acesso); return; }
+  const { personagem } = acesso;
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) {
+    res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos });
+    return;
+  }
+  const [pedido] = await db.select().from(shopOrders).where(and(
+    eq(shopOrders.id, req.params.orderId),
+    eq(shopOrders.campaignId, personagem.campaignId),
+    eq(shopOrders.buyerCharacterId, personagem.id),
+  )).limit(1);
+  if (!pedido) { res.status(404).json({ erro: "pedido_nao_encontrado" }); return; }
+  res.json({
+    id: pedido.id,
+    pedido: {
+      ...pedido,
+      // A coluna direction é a fonte canônica (backfill 0037); data.direction
+      // fica só como fallback defensivo para linhas importadas fora do fluxo.
+      direcao: pedido.direction ?? (pedido.data as Record<string, unknown>)?.direction ?? "compra",
+    },
+  });
+});
+
 comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   const acesso = await acessoPersonagem(req);
   if ("erro" in acesso) { responderAcesso(res, acesso); return; }
@@ -1291,15 +1395,69 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   // histórico é leitura da Internet: mesmo gate fail-closed das mutações
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
-  const filtro = typeof req.query.direcao === "string" ? req.query.direcao : null;
-  if (filtro && filtro !== "compra" && filtro !== "venda_para_loja") {
-    res.status(400).json({ erro: "direcao_invalida" }); return;
+
+  const direcaoRaw = req.query.direcao;
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const filtro = typeof direcaoRaw === "string" ? direcaoRaw : null;
+  const paginado = limiteRaw !== undefined || offsetRaw !== undefined;
+  const limite = paginado ? (limiteRaw === undefined ? 30 : Number(limiteRaw)) : undefined;
+  const offset = paginado ? (offsetRaw === undefined ? 0 : Number(offsetRaw)) : undefined;
+  if ((direcaoRaw !== undefined && (typeof direcaoRaw !== "string" || (filtro !== "compra" && filtro !== "venda_para_loja")))
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || (limite !== undefined && (!Number.isSafeInteger(limite) || limite < 1 || limite > 50))
+    || (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000))) {
+    res.status(400).json({ erro: "paginacao_ou_direcao_invalida", limiteMaximo: 50 });
+    return;
   }
-  const lista = await db.select().from(shopOrders)
-    .where(and(eq(shopOrders.campaignId, personagem.campaignId), eq(shopOrders.buyerCharacterId, personagem.id)))
-    .orderBy(shopOrders.createdAt);
-  const pedidos = lista
-    .map((o) => ({ ...o, direcao: (o.data as Record<string, unknown>)?.direction ?? "compra" }))
-    .filter((o) => !filtro || o.direcao === filtro);
-  res.json({ pedidos });
+
+  // A coluna direction já contém o backfill de data.direction (0037) e é
+  // gravada junto com o JSON pelos fluxos atuais; por isso filtro e resposta
+  // compartilham a mesma fonte canônica e o índice por direção.
+  const filtros = [
+    eq(shopOrders.campaignId, personagem.campaignId),
+    eq(shopOrders.buyerCharacterId, personagem.id),
+  ];
+  if (filtro) filtros.push(eq(shopOrders.direction, filtro));
+
+  // Cliente antigo (sem paginação explícita): contrato legado — histórico
+  // integral e campos completos de cada pedido. Cliente novo com paginação
+  // explícita: consulta SQL limitada e projeção resumida.
+  if (!paginado) {
+    // Contrato legado: mantém todos os campos do pedido e a ordenação histórica
+    // ascendente. Clientes novos enviam limite/offset e recebem a projeção leve.
+    const pedidos = await db.select()
+      .from(shopOrders)
+      .where(and(...filtros))
+      .orderBy(shopOrders.createdAt);
+    res.json({ pedidos: pedidos.map((o) => ({ ...o, direcao: o.direction })) });
+    return;
+  }
+
+  // A lista é um resumo leve. O JSON de itens (e demais detalhes do recibo)
+  // só é transferido pela rota pontual /pedidos/:orderId ao abrir um pedido.
+  const listaBase = db.select({
+    id: shopOrders.id,
+    shopId: shopOrders.shopId,
+    shopName: shops.name,
+    totalCents: shopOrders.totalCents,
+    currency: shopOrders.currency,
+    status: shopOrders.status,
+    direction: shopOrders.direction,
+    createdAt: shopOrders.createdAt,
+  }).from(shopOrders)
+    .leftJoin(shops, and(eq(shops.id, shopOrders.shopId), eq(shops.campaignId, shopOrders.campaignId)))
+    .where(and(...filtros))
+    .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
+
+  // Qualquer paginação explícita (limite, offset ou ambos) usa o mesmo
+  // caminho: defaults limite=30/offset=0, SQL LIMIT/OFFSET real (não carrega
+  // o histórico inteiro) e busca limite+1 para calcular temMais sem COUNT.
+  const limiteEfetivo = limite ?? 30;
+  const offsetEfetivo = offset ?? 0;
+  const linhas = await listaBase.limit(limiteEfetivo + 1).offset(offsetEfetivo);
+  const temMais = linhas.length > limiteEfetivo;
+  const pedidos = linhas.slice(0, limiteEfetivo).map((o) => ({ ...o, direcao: o.direction }));
+  res.json({ pedidos, paginacao: { limite: limiteEfetivo, offset: offsetEfetivo, temMais } });
 });

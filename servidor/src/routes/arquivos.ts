@@ -9,7 +9,7 @@ import { files, folders, memberships, users, notes, noteAttachments, sessions, w
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, permissoesDe } from "../lib/permissoes.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegras } from "../lib/regras.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { classificarConteudoArquivo, inicioDoArquivo } from "../lib/conteudo-arquivo.js";
@@ -185,31 +185,63 @@ arquivosRouter.delete("/pastas/:id", requirePapel("mestre"), async (req, res) =>
 /** GET /api/campaigns/:cid/arquivos — lista visível ao requisitante.
  * Paginação keyset (createdAt,id); as condições de visibilidade são aplicadas
  * no SQL antes do LIMIT, sem materializar a biblioteca inteira em memória. */
+// SQLite lower()/LIKE sem ICU só comparam ASCII sem distinção de caixa.
+// Preserve a busca Unicode do antigo filtro JavaScript para conteúdo em português.
+function textoArquivoParaBuscaSql(
+  coluna: typeof files.displayName | typeof files.fileName | typeof files.description,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
 arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const cid = req.params.campaignId;
   const usuarioId = req.usuario!.id;
   const membershipId = req.membership!.id;
   const ehMestre = req.membership!.role === "mestre";
   const ehEspectador = req.membership!.role === "espectador";
-  const regras = await carregarRegras(cid);
-  if (ehEspectador && (!regras.config.arquivos?.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
+  const regras = await carregarConfigRegras(cid);
+  if (ehEspectador && (!regras.arquivos.espectadorVe || permissoesDe(req.membership).verBiblioteca === false)) {
     res.status(403).json({ erro: "Espectador sem acesso à biblioteca" }); return;
   }
 
   const limiteRaw = req.query.limite;
+  const buscaRaw = req.query.q;
+  const pastaRaw = req.query.pasta;
+  const categoriaRaw = req.query.categoria;
+  const statusRaw = req.query.status;
   const pediuPaginacao = limiteRaw !== undefined || req.query.cursor !== undefined;
   let limite = 50;
-  if (limiteRaw !== undefined && limiteRaw !== "") {
-    const valorLimite = typeof limiteRaw === "string" ? Number(limiteRaw) : Number.NaN;
-    if (!Number.isSafeInteger(valorLimite)) {
-      res.status(400).json({ erro: "limite_invalido" }); return;
+  if (limiteRaw !== undefined) {
+    const valorLimite = typeof limiteRaw === "string" && /^\d+$/.test(limiteRaw)
+      ? Number(limiteRaw)
+      : Number.NaN;
+    if (!Number.isSafeInteger(valorLimite) || valorLimite < 1 || valorLimite > 200) {
+      res.status(400).json({ erro: "limite_invalido", limiteMaximo: 200 }); return;
     }
-    limite = Math.min(Math.max(valorLimite, 1), 200);
+    limite = valorLimite;
   }
-  const busca = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  const pasta = typeof req.query.pasta === "string" ? req.query.pasta : "";
-  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
-  const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
+  if ((buscaRaw !== undefined && (typeof buscaRaw !== "string" || buscaRaw.trim().length > 120))
+    || (pastaRaw !== undefined && (typeof pastaRaw !== "string" || pastaRaw.length > 128))
+    || (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoriaRaw.trim().length > 120))
+    || (statusRaw !== undefined && (typeof statusRaw !== "string"
+      || !["", "aprovado", "pendente", "rejeitado"].includes(statusRaw.trim())))) {
+    res.status(400).json({ erro: "filtro_invalido" }); return;
+  }
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const pasta = typeof pastaRaw === "string" ? pastaRaw : "";
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
+  const status = typeof statusRaw === "string" ? statusRaw.trim() : "";
   let cursor: { ms: number; id: string } | null = null;
   if (req.query.cursor !== undefined) {
     const cursorRaw = typeof req.query.cursor === "string" ? req.query.cursor : "";
@@ -264,14 +296,17 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   if (status) conds.push(eq(files.status, status));
   if (pasta === "raiz") conds.push(isNull(files.folderId));
   else if (pasta && pasta !== "todos") conds.push(eq(files.folderId, pasta));
-  if (categoria) conds.push(eq(files.category, categoria));
+  if (categoria) conds.push(sql`trim(coalesce(${files.category}, '')) = ${categoria}`);
   if (busca) {
-    const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+    const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
     const padrao = `%${q}%`;
+    const nome = textoArquivoParaBuscaSql(files.displayName);
+    const nomeOriginal = textoArquivoParaBuscaSql(files.fileName);
+    const descricao = textoArquivoParaBuscaSql(files.description);
     conds.push(sql`(
-      COALESCE(${files.displayName}, ${files.fileName}) LIKE ${padrao} ESCAPE '\\'
-      OR ${files.fileName} LIKE ${padrao} ESCAPE '\\'
-      OR COALESCE(${files.description}, '') LIKE ${padrao} ESCAPE '\\'
+      ${nome} LIKE ${padrao} ESCAPE '\\'
+      OR ${nomeOriginal} LIKE ${padrao} ESCAPE '\\'
+      OR ${descricao} LIKE ${padrao} ESCAPE '\\'
     )`);
   }
   if (cursor) {
@@ -321,7 +356,7 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     arquivos: pagina.map((f) => ({ ...arquivoSerializavel(f, mapa), ehMeu: f.uploadedBy === usuarioId })),
     nextCursor,
     limites: { tamanhoMaxMb: config.arquivos.tamanhoMaxMb },
-    config: { jogadoresEnviam: regras.config.arquivos?.jogadoresEnviam ?? true, espectadorVe: regras.config.arquivos?.espectadorVe ?? true },
+    config: { jogadoresEnviam: regras.arquivos.jogadoresEnviam ?? true, espectadorVe: regras.arquivos.espectadorVe ?? true },
   });
 });
 
@@ -342,9 +377,9 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
   const ext = extensaoSegura(fileName);
   const buffer = req.body as Buffer;
 
-  const regras = await carregarRegras(cid);
+  const regras = await carregarConfigRegras(cid);
   const maxMb = config.arquivos.tamanhoMaxMb;
-  const extras = [...(regras.config.arquivos?.formatosExtras ?? []), ...(config.arquivos.formatosExtras ?? [])];
+  const extras = [...(regras.arquivos.formatosExtras ?? []), ...(config.arquivos.formatosExtras ?? [])];
   if (!formatoPermitido(ext, extras)) { res.status(415).json({ erro: `Formato .${ext || "?"} não permitido` }); return; }
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) { res.status(400).json({ erro: "Arquivo vazio" }); return; }
   if (buffer.length > maxMb * 1024 * 1024) { res.status(413).json({ erro: `Arquivo excede o limite de ${maxMb} MB` }); return; }
@@ -369,7 +404,7 @@ arquivosRouter.post("/upload", requirePapel("mestre", "jogador"), limiteUsuario(
   let visibility = "mestre";
   let recipients: string[] | null = null;
   if (papel !== "mestre") {
-    if (!regras.config.arquivos?.jogadoresEnviam) { res.status(403).json({ erro: "Envio de arquivos bloqueado nesta campanha" }); return; }
+    if (!regras.arquivos.jogadoresEnviam) { res.status(403).json({ erro: "Envio de arquivos bloqueado nesta campanha" }); return; }
     status = "pendente";
     visibility = "mestre"; // jogador envia p/ aprovação do mestre
   } else {
@@ -509,10 +544,16 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     ...(!ids ? [eq(files.status, "aprovado")] : []),
     sql`${files.mimeType} LIKE 'image/%'`,
     ...(ids ? [inArray(files.id, ids)] : []),
-    ...(!ids && busca ? [or(
-      sql`${files.displayName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
-      sql`${files.fileName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
-    )!] : []),
+    ...(!ids && busca ? [(() => {
+      const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+      const padrao = `%${q}%`;
+      const nome = textoArquivoParaBuscaSql(files.displayName);
+      const nomeOriginal = textoArquivoParaBuscaSql(files.fileName);
+      return or(
+        sql`${nome} LIKE ${padrao} ESCAPE '\\'`,
+        sql`${nomeOriginal} LIKE ${padrao} ESCAPE '\\'`,
+      )!;
+    })()] : []),
     ...(!ids && cursor ? [or(
       lt(files.createdAt, new Date(cursor.ms)),
       and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
@@ -548,8 +589,8 @@ arquivosRouter.get("/:fileId", requirePapel("mestre", "jogador", "espectador"), 
   if (!f) { res.status(404).json({ erro: "Arquivo não encontrado" }); return; }
   const ehMestre = req.membership!.role === "mestre";
   if (req.membership!.role === "espectador") {
-    const regras = await carregarRegras(cid);
-    if (!regras.config.arquivos?.espectadorVe || permissoesDe(req.membership).verBiblioteca === false) {
+    const regras = await carregarConfigRegras(cid);
+    if (!regras.arquivos.espectadorVe || permissoesDe(req.membership).verBiblioteca === false) {
       res.status(403).json({ erro: "Sem permissão" }); return;
     }
   }

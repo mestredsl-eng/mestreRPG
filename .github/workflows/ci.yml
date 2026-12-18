@@ -6,6 +6,7 @@ on:
       - main
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
+      - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
       - fix/uber-dentro-do-celular # base empilhada da PR #508 (menu contextual)
       - feat/campanha-lugares-ui # base empilhada da PR #501 (Uber UI)
       - feat/mesa-virtual-mapas-tokens
@@ -183,6 +184,8 @@ jobs:
         run: npm run test:regua --workspace servidor
       - name: Testes unitários da convenção D10
         run: npm run test:d10 --workspace servidor
+      - name: Testes unitários da normalização leve das regras
+        run: npx tsx --test servidor/testes/regras-config.test.ts
       - name: Testes unitários da guarda do último GM
         run: npm run test:guildas-guarda --workspace servidor
       - name: Testes de formatação das rolagens do histórico
@@ -230,6 +233,8 @@ jobs:
         run: npx tsx --test servidor/testes/auth-cookie.test.ts
       - name: Testes unitários do schema de comércio (Issue #286)
         run: npx tsx --test servidor/testes/comercio-schema.test.ts
+      - name: Regressão da paginação e projeção do histórico de pedidos (#589)
+        run: npx tsx --test servidor/testes/comercio-paginacao-legacy.test.ts
       - name: Testes de configuração do ambiente (.env)
         run: npm run test:config-env --workspace servidor
       - name: Testes unitários e HTTP do Editor Cartográfico (#550)
@@ -350,6 +355,8 @@ jobs:
           done
       - name: Anúncios de venda vinculados ao estoque real
         run: node teste-anuncio-produto-estoque.mjs
+      - name: Regressão estática de permissões e carregamento sob demanda do Patrimônio
+        run: node teste-patrimonio-ui-permissoes.mjs
       - name: Suítes 1.1.0 — comércio sem navegador
         shell: bash
         run: |
@@ -366,6 +373,10 @@ jobs:
             echo "===== $s ====="
             node "$s"
           done
+      - name: Regressão estática de carregamento sob demanda do Diário
+        run: node teste-diario-listas-sob-demanda.mjs
+      - name: Regressão de concorrência na paginação da Internet
+        run: node teste-internet-paginacao-concorrente.mjs
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
       - name: F9g — API de corridas, visibilidade e paginação (#411)
