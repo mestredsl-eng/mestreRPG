@@ -340,15 +340,21 @@ patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   }
   if (estrutura) {
     for (const campo of todosCampos(estrutura)) {
-      if (campo.regra) adicionarReferencia(campo.regra.kind, campo.regra.key);
-      if (!campo.regraKind) continue;
+      // Mesmo fluxo de extrairEscolhas: campos sem valor não criam escolha;
+      // campo.regra é exclusivo e não deve também cair no ramo regraKind.
       const valor = dados[campo.id];
       if (valor === undefined || valor === null) continue;
+      if (campo.regra) {
+        adicionarReferencia(campo.regra.kind, campo.regra.key);
+        continue;
+      }
+      if (!campo.regraKind) continue;
       if (campo.tipo === "selecao_nivel") {
         const itens = Array.isArray(valor) ? valor : [];
         for (const item of itens) {
-          if (typeof item !== "object" || item === null) continue;
+          if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
           const key = (item as Record<string, unknown>).key;
+          if (typeof key !== "string" || !key) continue;
           adicionarReferencia(campo.regraKind, key);
         }
       } else {
