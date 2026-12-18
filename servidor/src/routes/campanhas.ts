@@ -586,9 +586,11 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   const usuariosRaw = req.query.usuarios;
   const somenteAtivos = req.query.somenteAtivos === "1";
   const somenteElegiveis = req.query.somenteElegiveis === "1";
+  const excluirRemovidos = req.query.excluirRemovidos === "1";
   const consultaSobDemanda = buscaRaw !== undefined || limiteRaw !== undefined
     || offsetRaw !== undefined || idsRaw !== undefined || usuariosRaw !== undefined
-    || req.query.somenteAtivos !== undefined || req.query.somenteElegiveis !== undefined;
+    || req.query.somenteAtivos !== undefined || req.query.somenteElegiveis !== undefined
+    || req.query.excluirRemovidos !== undefined;
 
   const mapearMembros = (rows: { membership: typeof memberships.$inferSelect; user: typeof users.$inferSelect }[]) =>
     rows.map((r) => ({
@@ -625,6 +627,7 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
     || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
     || (req.query.somenteAtivos !== undefined && req.query.somenteAtivos !== "1")
     || (req.query.somenteElegiveis !== undefined && req.query.somenteElegiveis !== "1")
+    || (req.query.excluirRemovidos !== undefined && req.query.excluirRemovidos !== "1")
     || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
     || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
     || busca.length > 120) {
@@ -661,6 +664,7 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   }
   // Filtros são cumulativos: elegibilidade significa membro ativo e não Mestre.
   if (somenteAtivos || somenteElegiveis) filtros.push(eq(memberships.status, "ativo"));
+  if (excluirRemovidos) filtros.push(ne(memberships.status, "removido"));
   if (somenteElegiveis) filtros.push(ne(memberships.role, "mestre"));
 
   if (busca) {
@@ -682,9 +686,16 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
     return;
   }
   const temMais = rows.length > limite;
+  const [contagemMestres] = await db.select({ total: sql<number>`count(*)` })
+    .from(memberships)
+    .where(and(
+      eq(memberships.campaignId, req.params.campaignId),
+      eq(memberships.role, "mestre"),
+      eq(memberships.status, "ativo"),
+    ));
   res.json({
     membros: mapearMembros(rows.slice(0, limite)),
-    paginacao: { limite, offset, temMais },
+    paginacao: { limite, offset, temMais, mestresAtivos: contagemMestres?.total ?? 0 },
   });
 });
 
