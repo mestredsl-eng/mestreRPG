@@ -894,7 +894,7 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
       )}
       {carregandoOfertas ? (
         <p className="meta">Carregando ofertas…</p>
-      ) : ofertas.length === 0 ? (
+      ) : erroOfertas ? null : ofertas.length === 0 ? (
         <p className="meta">{categoriaFiltro === "todas"
           ? "Nenhuma oferta ativa nesta loja."
           : "Nenhum produto cadastrado nesta categoria."}</p>
