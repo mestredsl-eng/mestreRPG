@@ -334,6 +334,7 @@ try {
   await cenarioFlags({ ...NENHUMA, compraVenda: true }, [
     ["Inventário", async (page) => {
       t("cv-on: Comprar… presente", (await contar(page, "Comprar…")) === 1);
+      t("cv-on: Adicionar ausente sem permissao adicionaItens", (await contar(page, "Adicionar")) === 0);
       t("cv-on: Vender presente", (await contar(page, "Vender")) > 0);
       t("cv-on: Estornar compra presente", (await contar(page, "Estornar compra")) > 0);
     }],
