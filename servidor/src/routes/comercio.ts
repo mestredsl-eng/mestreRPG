@@ -653,6 +653,39 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const b = comprarSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
 
+  // Replay idempotente é resolvido antes do gate mutável; acesso ao
+  // personagem já foi validado acima e continua obrigatório.
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
+comercioPersonagemRouter.post("/comprar", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) {
+    const st = acesso.erro === 404 ? 404 : acesso.erro === 409 ? 409 : 403;
+    res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
+    return;
+  }
+  const { personagem, ehMestre } = acesso;
+  const campaignId = personagem.campaignId;
+  const b = comprarSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
+  // Gate Internet — validado antes de qualquer efeito
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
+comercioPersonagemRouter.post("/comprar", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) {
+    const st = acesso.erro === 404 ? 404 : acesso.erro === 409 ? 409 : 403;
+    res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
+    return;
+  }
+  const { personagem, ehMestre } = acesso;
+  const campaignId = personagem.campaignId;
+  const b = comprarSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
   // Gate Internet — validado antes de qualquer efeito
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
@@ -673,6 +706,10 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
     res.status(409).json({ erro: "request_id_divergente" });
     return;
   }
+
+  // Gate Internet — exigido apenas para operações novas.
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
@@ -1128,6 +1165,36 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const gate = await gateInternet(personagem);
   if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
+comercioPersonagemRouter.post("/vender", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) {
+    const st = acesso.erro === 404 ? 404 : acesso.erro === 409 ? 409 : 403;
+    res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
+    return;
+  }
+  const { personagem, ehMestre } = acesso;
+  const campaignId = personagem.campaignId;
+  const b = venderSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
+comercioPersonagemRouter.post("/vender", async (req, res) => {
+  const acesso = await acessoPersonagem(req);
+  if ("erro" in acesso) {
+    const st = acesso.erro === 404 ? 404 : acesso.erro === 409 ? 409 : 403;
+    res.status(st).json({ erro: st === 404 ? "Personagem não encontrado" : st === 409 ? "Personagem arquivado" : "Sem acesso" });
+    return;
+  }
+  const { personagem, ehMestre } = acesso;
+  const campaignId = personagem.campaignId;
+  const b = venderSchema.safeParse(req.body ?? {});
+  if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
+
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
+
   const fp = fingerprint({ op: "vender", seller: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, item: b.data.inventoryEntryId, qty: b.data.qty });
   const userId = req.usuario!.id;
   const pedidoExistente = await db.select().from(shopOrders)
@@ -1143,6 +1210,9 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
     res.status(409).json({ erro: "request_id_divergente" });
     return;
   }
+
+  const gate = await gateInternet(personagem);
+  if (!gate.elegivel) { res.status(403).json({ erro: "internet_indisponivel", motivos: gate.motivos }); return; }
 
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
