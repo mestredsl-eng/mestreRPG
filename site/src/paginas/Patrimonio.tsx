@@ -1159,6 +1159,8 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const [lista, setLista] = useState<Veiculo[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
+  const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
+  const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
   const [novo, setNovo] = useState<VeiculoInput>({ name: "", kind: "carro" });
@@ -1169,18 +1171,61 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   // criar/editar usa jogadorEditaVeiculos — a UI espelha essa distinção.
   const podeRemover = souMestre || permissoes?.removeItens === true;
 
+  const geracaoVeiculos = useRef(0);
+  const geracaoAcervo = useRef(0);
+  const geracaoRequisitos = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoVeiculos.current;
     try {
-      const [v, acervoResp, reqs] = await Promise.all([
-        api.listarVeiculos(characterId),
-        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
-        api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
-      ]);
-      setLista(v.veiculos); setAcervo(acervoResp.acervo.filter((e) => e.regra.kind === "veiculo"));
-      setRequisitos(reqs.requisitos);
-    } catch (e) { aoErro(e); }
-  }, [characterId, campaignId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+      const v = await api.listarVeiculos(characterId);
+      if (geracao === geracaoVeiculos.current) setLista(v.veiculos);
+    } catch (e) {
+      if (geracao === geracaoVeiculos.current) aoErro(e);
+    }
+  }, [characterId, aoErro]);
+  const carregarAcervo = useCallback(async () => {
+    const geracao = ++geracaoAcervo.current;
+    setAcervo([]);
+    try {
+      const resposta = await api.listarAcervoItens(campaignId);
+      if (geracao === geracaoAcervo.current) setAcervo(resposta.acervo.filter((e) => e.regra.kind === "veiculo"));
+    } catch {
+      if (geracao === geracaoAcervo.current) setAcervo([]);
+    }
+  }, [campaignId]);
+  const carregarRequisitos = useCallback(async () => {
+    const geracao = ++geracaoRequisitos.current;
+    setRequisitos({});
+    setErroRequisitos(null);
+    setCarregandoRequisitos(true);
+    try {
+      const resposta = await api.listarRequisitosPatrimonio(characterId);
+      if (geracao === geracaoRequisitos.current) setRequisitos(resposta.requisitos);
+    } catch (e) {
+      if (geracao === geracaoRequisitos.current) {
+        setRequisitos({});
+        setErroRequisitos(e instanceof Error ? e.message : "Não foi possível verificar os requisitos dos veículos.");
+      }
+    } finally {
+      if (geracao === geracaoRequisitos.current) setCarregandoRequisitos(false);
+    }
+  }, [characterId]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoVeiculos.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
+  useEffect(() => {
+    void carregarAcervo();
+    return () => { geracaoAcervo.current += 1; };
+  }, [carregarAcervo]);
+  useEffect(() => {
+    void carregarRequisitos();
+    return () => { geracaoRequisitos.current += 1; };
+  }, [carregarRequisitos]);
 
   const tipoVeiculoAcervo = (el: AcervoCatalogoItem): string => {
     const nome = el.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -1247,6 +1292,15 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </select>
           </label>
         </div>
+        {erroRequisitos && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroRequisitos}</p>
+            <button type="button" className="secundario" disabled={carregandoRequisitos} onClick={() => void carregarRequisitos()}>
+              Tentar verificar requisitos novamente
+            </button>
+          </div>
+        )}
+        {carregandoRequisitos && <p className="meta" role="status">Verificando requisitos dos veículos…</p>}
         {novo.regra && (() => {
           const el = acervo.find((x) => x.regra!.key === novo.regra!.key);
           const d = novo.regra ? requisitos[`${novo.regra.kind}:${novo.regra.key}`] : undefined;
@@ -1268,7 +1322,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </p>
           );
         })()}
-        <button type="submit" disabled={!!(novo.regra && requisitos[`${novo.regra.kind}:${novo.regra.key}`] && !requisitos[`${novo.regra.kind}:${novo.regra.key}`].ok)}>Adicionar veículo</button>
+        <button type="submit" disabled={!!(novo.regra && !requisitos[`${novo.regra.kind}:${novo.regra.key}`]?.ok)}>Adicionar veículo</button>
       </form>
       )}
       <table className="tabela tabela-responsiva">
