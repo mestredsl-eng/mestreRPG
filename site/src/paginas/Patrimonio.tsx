@@ -48,12 +48,16 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   // E durante recarregamentos por `regras:atualizadas`: enquanto a config
   // nova não confirma, nenhum controle dependente de autorização aparece.
   const [permissoes, setPermissoes] = useState<PermissoesPatrimonio | null>(null);
+  const [carregandoPermissoes, setCarregandoPermissoes] = useState(true);
+  const [erroPermissoes, setErroPermissoes] = useState<string | null>(null);
   const permissoesGeracao = useRef(0);
   const recarregarRef = useRef<{ fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> }>({}).current;
 
   const carregarPermissoes = useCallback(async () => {
     const geracao = ++permissoesGeracao.current;
     setPermissoes(null);
+    setErroPermissoes(null);
+    setCarregandoPermissoes(true);
     try {
       const r = await api.obterConfigRegras(campaignId);
       if (geracao !== permissoesGeracao.current) return;
@@ -69,9 +73,12 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         compraVenda: fin.jogadorCompraVenda ?? PERMISSOES_PADRAO.compraVenda,
         pix: fin.jogadorPix ?? PERMISSOES_PADRAO.pix,
       });
-    } catch {
-      // Falha da geração vigente mantém fail-closed; falha antiga não
-      // pode alterar a permissão que uma consulta mais nova está resolvendo.
+    } catch (e) {
+      if (geracao === permissoesGeracao.current) {
+        setErroPermissoes(e instanceof Error ? e.message : "Não foi possível carregar as permissões do Patrimônio.");
+      }
+    } finally {
+      if (geracao === permissoesGeracao.current) setCarregandoPermissoes(false);
     }
   }, [campaignId]);
 
@@ -79,6 +86,8 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     if (pausado) {
       permissoesGeracao.current += 1;
       setPermissoes(null);
+      setErroPermissoes(null);
+      setCarregandoPermissoes(false);
       return;
     }
     void carregarPermissoes();
@@ -169,6 +178,14 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         ))}
       </div>
       {erro && <p className="erro">{erro}</p>}
+      {!souMestre && erroPermissoes && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroPermissoes}</p>
+          <button type="button" className="secundario" disabled={carregandoPermissoes} onClick={() => void carregarPermissoes()}>
+            {carregandoPermissoes ? "Carregando…" : "Tentar carregar permissões novamente"}
+          </button>
+        </div>
+      )}
       {aba === "inventario" && <div role="tabpanel" id="painel-pat-inventario" aria-labelledby="aba-pat-inventario"><Inventario characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} pausado={pausado} /></div>}
       {aba === "equipamentos" && <div role="tabpanel" id="painel-pat-equipamentos" aria-labelledby="aba-pat-equipamentos"><Equipamentos characterId={characterId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
       {aba === "veiculos" && <div role="tabpanel" id="painel-pat-veiculos" aria-labelledby="aba-pat-veiculos"><Veiculos characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
