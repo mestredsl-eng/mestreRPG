@@ -203,7 +203,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   // A Internet abre primeiro apenas a lista de lojas. Histórico, financeiro
   // e inventário são consultados somente quando a aba correspondente é aberta.
   const tratarErroLeitura = useCallback((e: unknown, fallback: string) => {
-    if (e instanceof ApiError && e.status === 403) {
+    if (e instanceof ApiError && e.status === 403 && e.message === "internet_indisponivel") {
       void carregarGate();
       return;
     }
