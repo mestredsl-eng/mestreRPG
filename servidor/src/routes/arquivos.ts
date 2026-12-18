@@ -304,9 +304,9 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     const nomeOriginal = textoArquivoParaBuscaSql(files.fileName);
     const descricao = textoArquivoParaBuscaSql(files.description);
     conds.push(sql`(
-      ${nome} LIKE ${padrao} ESCAPE '\\\\'
-      OR ${nomeOriginal} LIKE ${padrao} ESCAPE '\\\\'
-      OR ${descricao} LIKE ${padrao} ESCAPE '\\\\'
+      ${nome} LIKE ${padrao} ESCAPE '\\'
+      OR ${nomeOriginal} LIKE ${padrao} ESCAPE '\\'
+      OR ${descricao} LIKE ${padrao} ESCAPE '\\'
     )`);
   }
   if (cursor) {
