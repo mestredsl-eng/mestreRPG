@@ -948,6 +948,31 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
     if (!gm) { res.status(403).json({ erro: "Sem vínculo de gestor nesta empresa" }); return; }
   }
 
+  // Idempotência é consultada antes de revalidar o estado mutável das lojas.
+  // Um retry de operação já concluída continua sendo replay mesmo que uma
+  // loja tenha fechado ou que a configuração de destino tenha mudado depois.
+  const fp = fingerprint({
+    op: "compra_para_empresa",
+    companyId: b.data.companyId,
+    destinoShopId: b.data.destinoShopId,
+    shopId: req.params.shopId,
+    accountId: b.data.accountId,
+    items: b.data.items,
+  });
+  const pedidoExistente = await db.select().from(shopOrders)
+    .where(and(
+      eq(shopOrders.campaignId, campaignId),
+      eq(shopOrders.createdBy, userId),
+      eq(shopOrders.direction, "compra_para_empresa"),
+      eq(shopOrders.requestId, b.data.requestId),
+    )).limit(1);
+  if (pedidoExistente[0]) {
+    const fpAnt = (pedidoExistente[0].data as Record<string, unknown>)?.fingerprint;
+    if (fpAnt === fp) { res.json({ id: pedidoExistente[0].id, replay: true }); return; }
+    res.status(409).json({ erro: "request_id_divergente" });
+    return;
+  }
+
   const [loja] = await db.select().from(shops)
     .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
@@ -961,19 +986,6 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
   // seria decrementada e, usando o estoque lido antes da baixa, incrementada
   // de volta acima do saldo original (ou seja, a operação criaria estoque).
   if (destino.id === loja.id) { res.status(400).json({ erro: "destino_igual_origem" }); return; }
-
-  const fp = fingerprint({ op: "compra_para_empresa", companyId: empresa.id, destinoShopId: destino.id, shopId: loja.id, accountId: b.data.accountId, items: b.data.items });
-  const pedidoExistente = await db.select().from(shopOrders)
-    .where(and(
-      eq(shopOrders.campaignId, campaignId), eq(shopOrders.createdBy, userId),
-      eq(shopOrders.direction, "compra_para_empresa"), eq(shopOrders.requestId, b.data.requestId),
-    )).limit(1);
-  if (pedidoExistente[0]) {
-    const fpAnt = (pedidoExistente[0].data as Record<string, unknown>)?.fingerprint;
-    if (fpAnt === fp) { res.json({ id: pedidoExistente[0].id, replay: true }); return; }
-    res.status(409).json({ erro: "request_id_divergente" });
-    return;
-  }
 
   const regras = await carregarRegras(campaignId);
   const agora = new Date();
