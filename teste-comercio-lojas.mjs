@@ -487,6 +487,10 @@ try {
       templatesCatalogo.push(id);
     }
     inserir.run(crypto.randomUUID(), campId, "zz-cat-inativo", "Busca volume", "Inativo", "{}", 0, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-100%match", "Caráteres especiais", "Percentual literal", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-100Xmatch", "Caráteres especiais", "Curinga percentual", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-under_score", "Caráteres especiais", "Sublinhado literal", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-underXscore", "Caráteres especiais", "Curinga sublinhado", "{}", 1, agora, agora);
     db.close();
   }
   const catalogoPagina1 = await req(BASE, "GET",
@@ -519,6 +523,18 @@ try {
     buscaCategoriaCatalogo.status === 200 && buscaCategoriaCatalogo.json?.itens?.length === 10
       && buscaCategoriaCatalogo.json?.paginacao?.temMais === true,
     JSON.stringify(buscaCategoriaCatalogo.json?.paginacao));
+  const buscaPercentualLiteral = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=100%25match&limite=10`, { cookie: mestre });
+  t("busca do catálogo trata % como caractere literal",
+    buscaPercentualLiteral.status === 200 && buscaPercentualLiteral.json?.itens?.length === 1
+      && buscaPercentualLiteral.json?.itens?.[0]?.name === "zz-cat-literal-100%match",
+    JSON.stringify(buscaPercentualLiteral.json?.itens?.map((item) => item.name)));
+  const buscaSublinhadoLiteral = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=under_score&limite=10`, { cookie: mestre });
+  t("busca do catálogo trata _ como caractere literal",
+    buscaSublinhadoLiteral.status === 200 && buscaSublinhadoLiteral.json?.itens?.length === 1
+      && buscaSublinhadoLiteral.json?.itens?.[0]?.name === "zz-cat-literal-under_score",
+    JSON.stringify(buscaSublinhadoLiteral.json?.itens?.map((item) => item.name)));
   const limiteCatalogoInvalido = await req(BASE, "GET",
     `/campaigns/${campId}/inventario/buscar?limite=51`, { cookie: mestre });
   t("busca do catálogo rejeita limite acima de 50", limiteCatalogoInvalido.status === 400,
