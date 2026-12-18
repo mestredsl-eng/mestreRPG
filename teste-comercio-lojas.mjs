@@ -17,7 +17,20 @@ const sec = (n) => console.log("\n== " + n + " ==");
 sec("concorrência das buscas sob demanda");
 const campanhaUiSrc = readFileSync(new URL("./site/src/paginas/Campanha.tsx", import.meta.url), "utf8");
 const campanhaRouteSrc = readFileSync(new URL("./servidor/src/routes/campanhas.ts", import.meta.url), "utf8");
+const catalogoRouteSrc = readFileSync(new URL("./servidor/src/routes/catalogo.ts", import.meta.url), "utf8");
 const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const blocoAcervoLeve = (() => {
+  const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
+  const f = catalogoRouteSrc.indexOf("/** Acervo separado do catálogo", i);
+  return i >= 0 && f > i ? catalogoRouteSrc.slice(i, f) : "";
+})();
+t("Acervo consulta só item/veículo e nomes dos pré-requisitos referenciados",
+  !!blocoAcervoLeve
+    && blocoAcervoLeve.includes('inArray(ruleDefinitions.kind, ["item", "veiculo"])')
+    && blocoAcervoLeve.includes("referencias.values()")
+    && blocoAcervoLeve.includes("lote = refs.slice(inicio, inicio + 200)")
+    && !blocoAcervoLeve.includes("carregarRegras(campaignId)"),
+  blocoAcervoLeve.slice(0, 500));
 const blocoBuscaCatalogo = (() => {
   const i = internetUiSrc.indexOf('value={catalogoBusca}');
   const f = internetUiSrc.indexOf('/>', i);
