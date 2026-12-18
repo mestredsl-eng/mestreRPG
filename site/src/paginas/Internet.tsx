@@ -277,18 +277,28 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       // Inventário e equipamentos são dados obrigatórios para oferecer venda:
       // falhar fechado evita deixar a tela presa em "Carregando…" ou permitir
       // que um item equipado apareça como vendável por falta da consulta.
-      const [fin, inv, eq] = await Promise.all([
-        api.obterContasFinanceiro(characterId),
+      const [invResult, eqResult, finResult] = await Promise.allSettled([
         api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
         api.listarEquipamentos(characterId),
+        api.obterContasFinanceiro(characterId),
       ]);
       if (geracao !== inventarioGeracao.current) return;
-      setContas(fin.contas);
-      setContasCarregadas(true);
-      setItens(inv.itens);
-      setPaginacaoInventarioVenda(inv.paginacao);
-      setEquipamentos(eq.equipamentos);
+      // Inventário + equipamentos são obrigatórios para identificar itens
+      // vendáveis. Contas são independentes: sua falha não deve esconder a
+      // lista, mas mantém o checkout bloqueado até haver conta disponível.
+      if (invResult.status === "rejected") throw invResult.reason;
+      if (eqResult.status === "rejected") throw eqResult.reason;
+      setItens(invResult.value.itens);
+      setPaginacaoInventarioVenda(invResult.value.paginacao);
+      setEquipamentos(eqResult.value.equipamentos);
       setVendaCarregada(true);
+      if (finResult.status === "fulfilled") {
+        setContas(finResult.value.contas);
+        setContasCarregadas(true);
+      } else {
+        setContas([]);
+        tratarErroLeitura(finResult.reason, "Não foi possível carregar as contas financeiras.");
+      }
     } catch (e) {
       if (geracao === inventarioGeracao.current) {
         const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os dados para venda.";
