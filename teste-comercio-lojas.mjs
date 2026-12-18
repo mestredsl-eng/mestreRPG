@@ -77,7 +77,7 @@ const blocoGestorUnico = (() => {
 })();
 t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são relançadas",
   !!blocoGestorUnico
-    && blocoGestorUnico.includes("shop_managers\\\\.shop_id,\\\\s*shop_managers\\\\.membership_id")
+    && blocoGestorUnico.includes("shop_managers\\.shop_id,\\s*shop_managers\\.membership_id")
     && comercioRouteSrc.includes("if (ehGestorJaVinculado(e))")
     && comercioRouteSrc.includes("throw e;"),
   blocoGestorUnico);
