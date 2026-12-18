@@ -509,10 +509,14 @@ arquivosRouter.get("/mapas", requirePapel("mestre"), async (req, res) => {
     ...(!ids ? [eq(files.status, "aprovado")] : []),
     sql`${files.mimeType} LIKE 'image/%'`,
     ...(ids ? [inArray(files.id, ids)] : []),
-    ...(!ids && busca ? [or(
-      sql`${files.displayName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
-      sql`${files.fileName} LIKE ${"%" + busca.replace(/[%_]/g, "") + "%"}`,
-    )!] : []),
+    ...(!ids && busca ? [(() => {
+      const q = busca.replace(/[\\%_]/g, (char) => `\\${char}`);
+      const padrao = `%${q}%`;
+      return or(
+        sql`${files.displayName} LIKE ${padrao} ESCAPE '\\\\'`,
+        sql`${files.fileName} LIKE ${padrao} ESCAPE '\\\\'`,
+      )!;
+    })()] : []),
     ...(!ids && cursor ? [or(
       lt(files.createdAt, new Date(cursor.ms)),
       and(eq(files.createdAt, new Date(cursor.ms)), lt(files.id, cursor.id)),
