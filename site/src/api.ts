@@ -263,7 +263,7 @@ export const api = {
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
   buscarMembros: (id: string, opcoes: {
     busca?: string; limite?: number; offset?: number; somenteAtivos?: boolean;
-    somenteElegiveis?: boolean; ids?: string[]; usuarios?: string[];
+    somenteElegiveis?: boolean; excluirRemovidos?: boolean; ids?: string[]; usuarios?: string[];
   } = {}) => {
     const params = new URLSearchParams();
     if (opcoes.busca) params.set("busca", opcoes.busca);
@@ -271,12 +271,13 @@ export const api = {
     if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
     if (opcoes.somenteAtivos) params.set("somenteAtivos", "1");
     if (opcoes.somenteElegiveis) params.set("somenteElegiveis", "1");
+    if (opcoes.excluirRemovidos) params.set("excluirRemovidos", "1");
     if (opcoes.ids?.length) params.set("ids", opcoes.ids.join(","));
     if (opcoes.usuarios?.length) params.set("usuarios", opcoes.usuarios.join(","));
     const query = params.toString();
     return requisicao<{
       membros: Membro[];
-      paginacao?: { limite: number; offset: number; temMais: boolean };
+      paginacao?: { limite: number; offset: number; temMais: boolean; mestresAtivos?: number };
     }>(`/campaigns/${id}/members${query ? `?${query}` : ""}`);
   },
   atualizarMembro: (campaignId: string, membershipId: string, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) =>
