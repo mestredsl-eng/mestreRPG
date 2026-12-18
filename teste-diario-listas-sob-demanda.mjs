@@ -35,7 +35,7 @@ const checks = [
   ["IDs de destinatários previamente escolhidos são reconsultados por usuário sem exigir vínculo ativo", /api\.buscarMembros\(campaignId, \{ usuarios: usuariosParaResolver \}\)/.test(src)],
   ["reconsulta de destinatários substitui status antigo e remove registros não encontrados", /const selecionadosIds = new Set\(usuariosParaResolver\)/.test(src) && /atuais\.filter\(\(m\) => !selecionadosIds\.has\(m\.userId\)\)/.test(src) && /porUsuario\.set\(membro\.userId, membro\)/.test(src)], 
   ["destinatários inativos já selecionados continuam visíveis e podem ser removidos", /membros\.filter\(\(m\) => m\.status === "ativo" \|\| form\.recipients\.includes\(m\.userId\)\)/.test(src) && /inativo — desmarque para remover/.test(src)],
-  ["resultados combinados de página e IDs são deduplicados por userId", /const porUsuario = new Map\\(base\\.map\\(\\(m\\) => \\[m\\.userId, m\\]\\)\\)/.test(src) && /for \\(const membro of recebidos\\) porUsuario\\.set\\(membro\\.userId, membro\\)/.test(src)],
+  ["resultados combinados de página e IDs são deduplicados por userId", /const porUsuario = new Map\(base\.map\(\(m\) => \[m\.userId, m\]\)\)/.test(src) && /for \(const membro of recebidos\) porUsuario\.set\(membro\.userId, membro\)/.test(src)],
   ["seletor oferece carregar destinatários seguintes", /membrosTemMais &&[\s\S]*Carregar mais destinatários/.test(src)],
   ["regra de compartilhamento do jogador é consultada só ao abrir formulário", /if \(papel === "jogador"\) await carregarRegrasNotas\(\)/.test(src)],
   ["Diário usa a projeção de configuração em vez do catálogo completo", src.includes("api.obterConfigRegras(campaignId)") && !src.includes("api.obterRegras(campaignId)")],
