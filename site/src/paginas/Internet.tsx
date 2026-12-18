@@ -1516,6 +1516,8 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
     return () => {
       gestaoMontadaRef.current = false;
       gestoresNomesGeracao.current += 1;
+      catalogoGeracao.current += 1;
+      membrosGeracao.current += 1;
     };
   }, []);
   const [membershipId, setMembershipId] = useState("");
