@@ -203,10 +203,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         for (const membro of recebidos) porUsuario.set(membro.userId, membro);
         return [...porUsuario.values()];
       });
-      if (pagina) {
       setMembrosOffset(offset + pagina.membros.length);
       setMembrosTemMais(pagina.paginacao?.temMais === true);
-      }
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
     } finally {
