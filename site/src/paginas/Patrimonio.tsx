@@ -190,6 +190,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const equipReqIds = useRef(new Map<string, string>()).current;
   // Cada recarga da primeira página invalida páginas que ainda estejam em voo.
   const geracaoInventario = useRef(0);
+  const geracaoAuxiliares = useRef(0);
+  const geracaoRequisitos = useRef(0);
   useEffect(() => {
     const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 250);
     return () => window.clearTimeout(temporizador);
@@ -204,6 +206,37 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     } catch (e) { aoErro(e); }
   };
 
+  const carregarAuxiliares = useCallback(async () => {
+    const geracao = ++geracaoAuxiliares.current;
+    setAcervo([]);
+    setCategoriasCatalogo([]);
+    try {
+      const [acervoResp, categoriasResp] = await Promise.all([
+        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
+        api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
+      ]);
+      if (geracao !== geracaoAuxiliares.current) return;
+      setAcervo(acervoResp.acervo);
+      setCategoriasCatalogo(categoriasResp.categorias);
+    } catch {
+      if (geracao === geracaoAuxiliares.current) {
+        setAcervo([]);
+        setCategoriasCatalogo([]);
+      }
+    }
+  }, [campaignId]);
+
+  const carregarRequisitos = useCallback(async () => {
+    const geracao = ++geracaoRequisitos.current;
+    setRequisitos({});
+    try {
+      const resposta = await api.listarRequisitosPatrimonio(characterId);
+      if (geracao === geracaoRequisitos.current) setRequisitos(resposta.requisitos);
+    } catch {
+      if (geracao === geracaoRequisitos.current) setRequisitos({});
+    }
+  }, [characterId]);
+
   const carregar = useCallback(async () => {
     const geracao = ++geracaoInventario.current;
     // Uma recarga da primeira página invalida imediatamente qualquer append pendente.
@@ -211,18 +244,15 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     setErroInventario(null);
     setCarregandoInventario(true);
     try {
-      const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
-        api.listarInventarioPagina(characterId, { limite: 50, offset: 0, q: buscaAplicada || undefined, categoria: filtroCat || undefined }),
-        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
-        api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
-        api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
-      ]);
+      const inv = await api.listarInventarioPagina(characterId, {
+        limite: 50, offset: 0,
+        q: buscaAplicada || undefined,
+        categoria: filtroCat || undefined,
+      });
       if (geracao !== geracaoInventario.current) return;
       setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
       setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
       setCategoriasInventario(inv.categorias);
-      setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
-      setRequisitos(reqs.requisitos);
     } catch (e) {
       if (geracao === geracaoInventario.current) {
         setErroInventario(e instanceof Error ? e.message : "Não foi possível carregar o inventário.");
@@ -230,7 +260,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     } finally {
       if (geracao === geracaoInventario.current) setCarregandoInventario(false);
     }
-  }, [characterId, campaignId, buscaAplicada, filtroCat]);
+  }, [characterId, buscaAplicada, filtroCat]);
 
   const carregarMaisInventario = useCallback(async () => {
     if (!temMaisInventario || carregandoMaisInventario) return;
@@ -278,6 +308,17 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     try { setFin(await api.obterContasFinanceiro(characterId)); }
     catch (e) { aoErro(e); }
   }, [characterId, aoErro]);
+
+  useEffect(() => {
+    if (pausado) return;
+    void carregarAuxiliares();
+    return () => { geracaoAuxiliares.current += 1; };
+  }, [carregarAuxiliares, pausado]);
+  useEffect(() => {
+    if (pausado) return;
+    void carregarRequisitos();
+    return () => { geracaoRequisitos.current += 1; };
+  }, [carregarRequisitos, pausado]);
 
   useEffect(() => {
     if (pausado) {
