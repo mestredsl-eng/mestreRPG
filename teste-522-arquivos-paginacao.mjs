@@ -1,6 +1,7 @@
 // Regressão de escala e sigilo da Biblioteca de Arquivos.
 // A paginação keyset precisa filtrar permissões no SQL antes do LIMIT.
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
@@ -13,10 +14,20 @@ const BASE = `http://127.0.0.1:${PORTA}`;
 let proc;
 let pass = 0;
 let fail = 0;
+const arquivosRouteSrc = readFileSync("servidor/src/routes/arquivos.ts", "utf8");
+const blocoMapas = (() => {
+  const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/mapas"');
+  const j = arquivosRouteSrc.indexOf('arquivosRouter.get("/:fileId"', i);
+  return i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+})();
 const t = (nome, ok, detalhe = "") => {
   if (ok) { pass++; console.log("  ok", nome); }
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
+
+t("busca do catálogo de mapas preserva % e _ como caracteres literais",
+  blocoMapas.includes("busca.replace(/[\\\\%_]/g") && blocoMapas.includes("ESCAPE"),
+  blocoMapas.slice(0, 700));
 
 try {
   await prepararBanco(BANCO);
