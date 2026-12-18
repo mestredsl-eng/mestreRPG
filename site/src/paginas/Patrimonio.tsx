@@ -1183,6 +1183,8 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [lista, setLista] = useState<Equipamento[]>([]);
+  const [carregandoEquipamentos, setCarregandoEquipamentos] = useState(true);
+  const [erroEquipamentos, setErroEquipamentos] = useState<string | null>(null);
   const podeEditar = souMestre || permissoes?.editaEquipamentos === true;
   const [slots, setSlots] = useState<string[]>([]);
   const [busca, setBusca] = useState("");
@@ -1193,14 +1195,20 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
   const geracaoEquipamentos = useRef(0);
   const carregar = useCallback(async () => {
     const geracao = ++geracaoEquipamentos.current;
+    setErroEquipamentos(null);
+    setCarregandoEquipamentos(true);
     try {
       const r = await api.listarEquipamentos(characterId);
       if (geracao !== geracaoEquipamentos.current) return;
       setLista(r.equipamentos); setSlots(r.slots);
     } catch (e) {
-      if (geracao === geracaoEquipamentos.current) aoErro(e);
+      if (geracao === geracaoEquipamentos.current) {
+        setErroEquipamentos(e instanceof Error ? e.message : "Não foi possível carregar os equipamentos.");
+      }
+    } finally {
+      if (geracao === geracaoEquipamentos.current) setCarregandoEquipamentos(false);
     }
-  }, [characterId, aoErro]);
+  }, [characterId]);
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
@@ -1220,6 +1228,15 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
       <div className="linha filtros-lista">
         <input type="search" placeholder="Buscar equipamento…" aria-label="Buscar equipamento" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>
+      {carregandoEquipamentos && lista.length === 0 && <p className="meta" role="status">Carregando equipamentos…</p>}
+      {erroEquipamentos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroEquipamentos}</p>
+          <button type="button" className="secundario" disabled={carregandoEquipamentos} onClick={() => void carregar()}>
+            Tentar carregar equipamentos novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         {slots.length > 0 && slots.map((s) => {
           const ocupado = lista.find((e) => e.slot === s && e.equipped);
@@ -1266,7 +1283,7 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
               </td>
             </tr>
           ))}
-          {lista.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento.</td></tr>}
+          {!carregandoEquipamentos && !erroEquipamentos && lista.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento.</td></tr>}
           {lista.length > 0 && visiveis.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento corresponde à busca.</td></tr>}
         </tbody>
       </table>
@@ -1282,6 +1299,8 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   recarregarRef: { fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> };
 }) {
   const [lista, setLista] = useState<Veiculo[]>([]);
+  const [carregandoVeiculos, setCarregandoVeiculos] = useState(true);
+  const [erroVeiculos, setErroVeiculos] = useState<string | null>(null);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [carregandoAcervo, setCarregandoAcervo] = useState(true);
   const [erroAcervo, setErroAcervo] = useState<string | null>(null);
@@ -1303,13 +1322,19 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const geracaoRequisitos = useRef(0);
   const carregar = useCallback(async () => {
     const geracao = ++geracaoVeiculos.current;
+    setErroVeiculos(null);
+    setCarregandoVeiculos(true);
     try {
       const v = await api.listarVeiculos(characterId);
       if (geracao === geracaoVeiculos.current) setLista(v.veiculos);
     } catch (e) {
-      if (geracao === geracaoVeiculos.current) aoErro(e);
+      if (geracao === geracaoVeiculos.current) {
+        setErroVeiculos(e instanceof Error ? e.message : "Não foi possível carregar os veículos.");
+      }
+    } finally {
+      if (geracao === geracaoVeiculos.current) setCarregandoVeiculos(false);
     }
-  }, [characterId, aoErro]);
+  }, [characterId]);
   const carregarAcervo = useCallback(async () => {
     const geracao = ++geracaoAcervo.current;
     setAcervo([]);
@@ -1404,6 +1429,15 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   return (
     <div>
+      {carregandoVeiculos && lista.length === 0 && <p className="meta" role="status">Carregando veículos…</p>}
+      {erroVeiculos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroVeiculos}</p>
+          <button type="button" className="secundario" disabled={carregandoVeiculos} onClick={() => void carregar()}>
+            Tentar carregar veículos novamente
+          </button>
+        </div>
+      )}
       <div className="linha filtros-lista">
         <input type="search" placeholder="Buscar veículo…" aria-label="Buscar veículo" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <select aria-label="Filtrar por tipo de veículo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
@@ -1504,7 +1538,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
               <td>{!somenteLeitura && podeRemover && <button className="perigo" onClick={() => setConfirmandoVeiculo(v)}>×</button>}</td>
             </tr>
           ))}
-          {lista.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo.</td></tr>}
+          {!carregandoVeiculos && !erroVeiculos && lista.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo.</td></tr>}
           {lista.length > 0 && visiveis.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo corresponde à busca.</td></tr>}
         </tbody>
       </table>
@@ -1554,19 +1588,27 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [fin, setFin] = useState<Financeiro | null>(null);
+  const [carregandoFin, setCarregandoFin] = useState(true);
+  const [erroFin, setErroFin] = useState<string | null>(null);
   const [estornando, setEstornando] = useState<TransacaoFinanceira | null>(null);
   const [ocupadoEstorno, setOcupadoEstorno] = useState(false);
 
   const geracaoFinanceiro = useRef(0);
   const carregar = useCallback(async () => {
     const geracao = ++geracaoFinanceiro.current;
+    setErroFin(null);
+    setCarregandoFin(true);
     try {
       const resposta = await api.obterFinanceiro(characterId);
       if (geracao === geracaoFinanceiro.current) setFin(resposta);
     } catch (e) {
-      if (geracao === geracaoFinanceiro.current) aoErro(e);
+      if (geracao === geracaoFinanceiro.current) {
+        setErroFin(e instanceof Error ? e.message : "Não foi possível carregar o histórico financeiro.");
+      }
+    } finally {
+      if (geracao === geracaoFinanceiro.current) setCarregandoFin(false);
     }
-  }, [characterId, aoErro]);
+  }, [characterId]);
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
@@ -1576,7 +1618,14 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
     };
   }, [carregar, recarregarRef]);
 
-  if (!fin) return <p className="meta">Carregando…</p>;
+  if (!fin) return erroFin ? (
+    <div role="alert" className="estado-feedback estado-erro">
+      <p>{erroFin}</p>
+      <button type="button" className="secundario" disabled={carregandoFin} onClick={() => void carregar()}>
+        Tentar carregar histórico financeiro novamente
+      </button>
+    </div>
+  ) : <p className="meta" role="status">Carregando…</p>;
   const cfg = fin.config;
   // Issue #165: permissões granulares — criar conta, movimentar (compra/venda),
   // PIX entre personagens e transferência entre contas próprias são independentes.
@@ -1632,6 +1681,14 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   return (
     <div>
+      {erroFin && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroFin}</p>
+          <button type="button" className="secundario" disabled={carregandoFin} onClick={() => void carregar()}>
+            Tentar atualizar histórico financeiro novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         {fin.contas.map((c) => (
           <span key={c.id} className="tag">
@@ -1924,6 +1981,8 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [itens, setItens] = useState<ItemCatalogo[]>([]);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(true);
+  const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [novo, setNovo] = useState<ItemCatalogoInput>({ name: "", category: "" });
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -1934,15 +1993,21 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   const geracaoCatalogo = useRef(0);
   const carregar = useCallback(async () => {
     const geracao = ++geracaoCatalogo.current;
+    setErroCatalogo(null);
+    setCarregandoCatalogo(true);
     try {
       const r = await api.listarCatalogo(campaignId);
       if (geracao !== geracaoCatalogo.current) return;
       setItens(r.itens);
       setAcervo((r.acervo ?? []).filter((el) => el.regra.kind === "item"));
     } catch (e) {
-      if (geracao === geracaoCatalogo.current) aoErro(e);
+      if (geracao === geracaoCatalogo.current) {
+        setErroCatalogo(e instanceof Error ? e.message : "Não foi possível carregar o catálogo.");
+      }
+    } finally {
+      if (geracao === geracaoCatalogo.current) setCarregandoCatalogo(false);
     }
-  }, [campaignId, aoErro]);
+  }, [campaignId]);
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
@@ -1973,6 +2038,15 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   return (
     <div>
       <p className="meta">Itens do catálogo da campanha — disponíveis para adicionar rapidamente ao inventário dos personagens.</p>
+      {carregandoCatalogo && itens.length === 0 && <p className="meta" role="status">Carregando catálogo…</p>}
+      {erroCatalogo && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroCatalogo}</p>
+          <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void carregar()}>
+            Tentar carregar catálogo novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>
@@ -2090,7 +2164,7 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
               </td>
             </tr>
           );})}
-          {visiveis.length === 0 && <tr><td colSpan={5} className="meta">Catálogo vazio.</td></tr>}
+          {!carregandoCatalogo && !erroCatalogo && visiveis.length === 0 && <tr><td colSpan={5} className="meta">Catálogo vazio.</td></tr>}
         </tbody>
       </table>
       {confirmandoItem && (
