@@ -26,10 +26,11 @@ const t = (nome, ok, detalhe = "") => {
 };
 
   t("busca do catálogo de mapas preserva % e _ como caracteres literais",
-    blocoMapas.includes(String.raw`ESCAPE '\\'`) && blocoMapas.includes(String.raw`ESCAPE '\\'`) && !blocoMapas.includes(String.raw`ESCAPE '\\\\'`),
+    blocoMapas.includes("busca.replace(/[\\\\%_]/g")
+      && blocoMapas.includes(String.raw`ESCAPE '\\'`)
+      && blocoMapas.includes(String.raw`ESCAPE '\\'`)
+      && !blocoMapas.includes(String.raw`ESCAPE '\\\\'`),
     blocoMapas.slice(0, 700));
-  blocoMapas.includes("busca.replace(/[\\\\%_]/g") && blocoMapas.includes(String.raw`ESCAPE \\`) && blocoMapas.includes(String.raw`ESCAPE \\`) && !blocoMapas.includes(String.raw`ESCAPE \\\\`),
-  blocoMapas.slice(0, 700));
 
 try {
   await prepararBanco(BANCO);
