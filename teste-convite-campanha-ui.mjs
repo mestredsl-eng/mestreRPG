@@ -24,6 +24,18 @@ const ok = (nome, cond, extra = "") => {
 
 const FORMATO_CODIGO = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const srcCampanha = readFileSync("site/src/paginas/Campanha.tsx", "utf8");
+
+const blocoInvalidarExtras = (() => {
+  const i = srcCampanha.indexOf("const invalidarExtras = useCallback");
+  const j = srcCampanha.indexOf("const carregarMembros", i);
+  return i >= 0 && j > i ? srcCampanha.slice(i, j) : "";
+})();
+if (!blocoInvalidarExtras.includes("setMembros([])")
+  || !blocoInvalidarExtras.includes("setMembrosOffset(0)")
+  || !blocoInvalidarExtras.includes("setMembrosTemMais(false)")
+  || !blocoInvalidarExtras.includes("setConvites([])")) {
+  throw new Error("A invalidação em tempo real precisa limpar snapshots e cursores de membros/convites.");
+}
 let browser = null;
 let proc = null;
 let code = null;
