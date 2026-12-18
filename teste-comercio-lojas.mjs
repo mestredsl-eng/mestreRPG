@@ -81,6 +81,14 @@ t("filtro da vitrine normaliza categorias legadas e remove opções duplicadas",
     && blocoFiltroCategoriaOfertas.includes("trim(coalesce(${shopOffers.category}, '')) = ''")
     && blocoFiltroCategoriaOfertas.includes("new Set(categorias.map((c) => c.categoria?.trim())"),
   blocoFiltroCategoriaOfertas.slice(0, 500));
+t("rota de ofertas rejeita categoria ausente mal tipada ou acima do limite",
+  !!blocoFiltroCategoriaOfertas
+    && blocoFiltroCategoriaOfertas.includes("categoriaRaw !== undefined")
+    && blocoFiltroCategoriaOfertas.includes("typeof categoriaRaw !== \"string\"")
+    && blocoFiltroCategoriaOfertas.includes("categoriaRaw.trim().length > 120")
+    && blocoFiltroCategoriaOfertas.includes("categoria_invalida"),
+  blocoFiltroCategoriaOfertas.slice(0, 1800));
+
 const blocoAcervoLeve = (() => {
   const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
   const f = catalogoRouteSrc.indexOf("/** Acervo separado do catálogo", i);
