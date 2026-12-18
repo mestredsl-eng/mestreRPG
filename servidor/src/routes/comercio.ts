@@ -467,13 +467,6 @@ comercioLojasRouter.post("/lojas/:shopId/contas", requirePapel("mestre", "jogado
   if ("erro" in acesso) { res.status(acesso.erro ?? 403).json({ erro: "Loja não encontrada ou sem permissão" }); return; }
   const b = contaLojaSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos" }); return; }
-  if (b.data.papel === "caixa") {
-    const existentes = await db.select({ id: financialAccounts.id, data: financialAccounts.data })
-      .from(financialAccounts).where(eq(financialAccounts.shopId, acesso.loja.id));
-    if (existentes.some((c) => (c.data as Record<string, unknown>)?.papel === "caixa")) {
-      res.status(409).json({ erro: "caixa_ja_existe" }); return;
-    }
-  }
   const configRegras = await carregarConfigRegrasCompleta(req.params.campaignId as string);
   const cfg = configRegras.financeiro;
   const casas = cfg.casasDecimais;
@@ -496,26 +489,41 @@ comercioLojasRouter.post("/lojas/:shopId/contas", requirePapel("mestre", "jogado
   }
   const id = crypto.randomUUID();
   const agora = new Date();
-  // Conta + lançamento saldo_inicial na MESMA transação (titular =
-  // estabelecimento: character_id NULL + shop_id). Saldo zero não gera
-  // lançamento — mesmo contrato de patrimonium.ts.
-  db.transaction((tx) => {
-    tx.insert(financialAccounts).values({
-      id, characterId: null, shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
-      type: b.data.type, name: b.data.name, currency: moeda,
-      balanceCents: saldoInicial,
-      data: { papel: b.data.papel }, createdAt: agora, updatedAt: agora,
-    }).run();
-    if (saldoInicial !== 0) {
-      tx.insert(moneyTransactions).values({
-        id: crypto.randomUUID(), shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
-        kind: "saldo_inicial", amount: saldoInicial / 10 ** casas, currency: moeda,
-        account: b.data.type, accountId: id, amountCents: saldoInicial,
-        balanceBeforeCents: 0, balanceAfterCents: saldoInicial,
-        description: "Saldo inicial", createdBy: req.usuario!.id, createdAt: agora,
+  // A unicidade do caixa é verificada DENTRO da mesma transação síncrona
+  // da criação: dois gestores que enviem ao mesmo tempo não podem observar
+  // ambos "nenhum caixa" fora da transação e criar caixas duplicados.
+  try {
+    db.transaction((tx) => {
+      if (b.data.papel === "caixa") {
+        const existentes = tx.select({ id: financialAccounts.id, data: financialAccounts.data })
+          .from(financialAccounts).where(eq(financialAccounts.shopId, acesso.loja.id)).all();
+        if (existentes.some((c) => (c.data as Record<string, unknown>)?.papel === "caixa")) {
+          throw new ErroComercio(409, "caixa_ja_existe");
+        }
+      }
+      tx.insert(financialAccounts).values({
+        id, characterId: null, shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
+        type: b.data.type, name: b.data.name, currency: moeda,
+        balanceCents: saldoInicial,
+        data: { papel: b.data.papel }, createdAt: agora, updatedAt: agora,
       }).run();
+      if (saldoInicial !== 0) {
+        tx.insert(moneyTransactions).values({
+          id: crypto.randomUUID(), shopId: acesso.loja.id, campaignId: req.params.campaignId as string,
+          kind: "saldo_inicial", amount: saldoInicial / 10 ** casas, currency: moeda,
+          account: b.data.type, accountId: id, amountCents: saldoInicial,
+          balanceBeforeCents: 0, balanceAfterCents: saldoInicial,
+          description: "Saldo inicial", createdBy: req.usuario!.id, createdAt: agora,
+        }).run();
+      }
+    });
+  } catch (e) {
+    if (e instanceof ErroComercio && e.codigo === "caixa_ja_existe") {
+      res.status(409).json({ erro: "caixa_ja_existe" });
+      return;
     }
-  });
+    throw e;
+  }
   await audit(req, "comercio.conta.criada", { shopId: acesso.loja.id, accountId: id });
   res.status(201).json({ id });
 });
