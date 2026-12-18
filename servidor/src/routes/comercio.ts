@@ -1194,7 +1194,8 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
+  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
+  if (excecaoHorario === false) return;
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
