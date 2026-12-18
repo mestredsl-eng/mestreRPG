@@ -19,6 +19,17 @@ const campanhaUiSrc = readFileSync(new URL("./site/src/paginas/Campanha.tsx", im
 const campanhaRouteSrc = readFileSync(new URL("./servidor/src/routes/campanhas.ts", import.meta.url), "utf8");
 const catalogoRouteSrc = readFileSync(new URL("./servidor/src/routes/catalogo.ts", import.meta.url), "utf8");
 const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const comercioRouteSrc = readFileSync(new URL("./servidor/src/routes/comercio.ts", import.meta.url), "utf8");
+const blocoColisaoPedido = (() => {
+  const i = comercioRouteSrc.indexOf("function ehColisaoPedido(");
+  const f = comercioRouteSrc.indexOf("\\n}", i);
+  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f + 2) : "";
+})();
+t("idempotência só captura UNIQUE da chave composta de shop_orders",
+  /shop_orders\\\\\\.campaign_id,\\\\s\\*shop_orders\\\\\\.created_by,\\\\s\\*shop_orders\\\\\\.direction,\\\\s\\*shop_orders\\\\\\.request_id/.test(blocoColisaoPedido)
+    && !blocoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
+    && !/UNIQUE constraint failed: shop_orders(?!\\\\\\.campaign_id)/.test(blocoColisaoPedido),
+  blocoColisaoPedido);
 const blocoAcervoLeve = (() => {
   const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
   const f = catalogoRouteSrc.indexOf("/** Acervo separado do catálogo", i);
