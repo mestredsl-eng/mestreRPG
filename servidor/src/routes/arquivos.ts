@@ -296,7 +296,7 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   if (status) conds.push(eq(files.status, status));
   if (pasta === "raiz") conds.push(isNull(files.folderId));
   else if (pasta && pasta !== "todos") conds.push(eq(files.folderId, pasta));
-  if (categoria) conds.push(eq(files.category, categoria));
+  if (categoria) conds.push(sql`trim(coalesce(${files.category}, '')) = ${categoria}`);
   if (busca) {
     const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
     const padrao = `%${q}%`;
