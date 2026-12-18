@@ -145,6 +145,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     }
   }, [campaignId, souMestre, cursorPendentes, carregandoMaisPendentes]);
 
+  useEffect(() => {
+    // A página anterior não pertence aos filtros novos; não a exiba enquanto
+    // o cursor filtrado está sendo consultado.
+    setArquivos([]);
+    setCursorArquivos(null);
+    setCarregando(true);
+    setErro(null);
+  }, [campaignId, pastaAtual, buscaAplicada, filtroCat]);
+
   useEffect(() => { void carregar(); }, [carregar]);
   // Issue #67: upload/moderação/edição/exclusão de outro membro atualiza a lista.
   useSincronizacaoCampanha(["arquivos:atualizados"], () => void carregar());
