@@ -1312,23 +1312,40 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
-    recarregarRef.aux = carregarAcervo;
-    recarregarRef.regras = carregarRequisitos;
     return () => {
       geracaoVeiculos.current += 1;
       if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
+
+  // Acervo e requisitos só são necessários quando o formulário de inclusão
+  // está disponível. Leitores e jogadores sem permissão não baixam o catálogo.
+  useEffect(() => {
+    if (somenteLeitura || !podeEditar) {
+      geracaoAcervo.current += 1;
+      geracaoRequisitos.current += 1;
+      setAcervo([]);
+      setRequisitos({});
+      setErroAcervo(null);
+      setErroRequisitos(null);
+      setCarregandoAcervo(false);
+      setCarregandoRequisitos(false);
+      if (recarregarRef.aux === carregarAcervo) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+      return;
+    }
+
+    recarregarRef.aux = carregarAcervo;
+    recarregarRef.regras = carregarRequisitos;
+    void carregarAcervo();
+    void carregarRequisitos();
+    return () => {
+      geracaoAcervo.current += 1;
+      geracaoRequisitos.current += 1;
       if (recarregarRef.aux === carregarAcervo) recarregarRef.aux = undefined;
       if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, carregarAcervo, carregarRequisitos, recarregarRef]);
-  useEffect(() => {
-    void carregarAcervo();
-    return () => { geracaoAcervo.current += 1; };
-  }, [carregarAcervo]);
-  useEffect(() => {
-    void carregarRequisitos();
-    return () => { geracaoRequisitos.current += 1; };
-  }, [carregarRequisitos]);
+  }, [carregarAcervo, carregarRequisitos, podeEditar, somenteLeitura, recarregarRef]);
 
   const tipoVeiculoAcervo = (el: AcervoCatalogoItem): string => {
     const nome = el.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
