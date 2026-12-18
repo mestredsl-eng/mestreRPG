@@ -96,6 +96,12 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
       void recarregarRef.fn?.();
       void recarregarRef.aux?.();
     };
+    // Os requisitos do Acervo dependem dos níveis/escolhas da ficha, não só
+    // do catálogo. Recalcula quando o personagem desta tela é atualizado.
+    const aoPersonagemAtualizado = (evento?: { characterId?: string }) => {
+      if (evento?.characterId !== characterId) return;
+      void recarregarRef.regras?.();
+    };
     // Qualquer alteração de regras (inclusive permissões granulares)
     // dispara refetch fail-closed — a UI nunca exibe controle cuja
     // autorização ainda não foi reconfirmada pelo servidor.
@@ -109,10 +115,12 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     };
     socket.on("patrimonio:atualizado", aoPatrimonio);
     socket.on("inventario:atualizado", aoInventario);
+    socket.on("personagens:atualizados", aoPersonagemAtualizado);
     socket.on("regras:atualizadas", aoRegras);
     return () => {
       socket.off("patrimonio:atualizado", aoPatrimonio);
       socket.off("inventario:atualizado", aoInventario);
+      socket.off("personagens:atualizados", aoPersonagemAtualizado);
       socket.off("regras:atualizadas", aoRegras);
       socket.emit("sair-campanha", campaignId);
     };
