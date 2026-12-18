@@ -327,7 +327,12 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
     ...(!incluirInativas ? [eq(shopOffers.isActive, true)] : []),
     ...(!podeGerenciar ? [ofertaAindaVigente] : []),
   ];
-  const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
+  const categoriaRaw = req.query.categoria;
+  if (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoriaRaw.trim().length > 120)) {
+    res.status(400).json({ erro: "categoria_invalida" });
+    return;
+  }
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
   if (categoria === "__sem_categoria__") {
     filtros.push(sql`trim(coalesce(${shopOffers.category}, '')) = ''`);
   } else if (categoria) {
