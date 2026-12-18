@@ -615,7 +615,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
             {pedidos.map((p) => (
               <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => void abrirRecibo(p.id)}>
                 <div className="linha-entre">
-                  <strong>{lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
+                  <strong>{p.shopName ?? lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
                   <span className="meta">{new Date(p.createdAt).toLocaleString("pt-BR")}</span>
                 </div>
                 <p className="meta">
