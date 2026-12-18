@@ -1056,16 +1056,9 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
               ))}
             </select>
           </label>
-          {erroContas ? (
-            <div role="alert">
-              <p className="erro">Não foi possível consultar suas contas: {erroContas}</p>
-              <button type="button" className="secundario" onClick={aoRecarregarContas}>
-                Tentar carregar contas novamente
-              </button>
-            </div>
-          ) : contas.length === 0 ? (
+          {contas.length === 0 && (
             <p className="meta">Nenhuma conta financeira — crie uma no painel Patrimônio &gt; Dinheiro.</p>
-          ) : null}
+          )}
           <p><strong>Total: {fmtMoeda(total, oferta.currency)}</strong></p>
           {erroLocal && <p className="erro" role="alert">{erroLocal}</p>}
           {incerto && (
@@ -1314,9 +1307,16 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
               ))}
             </select>
           </label>
-          {contas.length === 0 && (
+          {erroContas ? (
+            <div role="alert">
+              <p className="erro">Não foi possível consultar suas contas: {erroContas}</p>
+              <button type="button" className="secundario" onClick={aoRecarregarContas}>
+                Tentar carregar contas novamente
+              </button>
+            </div>
+          ) : contas.length === 0 ? (
             <p className="meta">Nenhuma conta financeira — crie uma no painel Patrimônio &gt; Dinheiro.</p>
-          )}
+          ) : null}
           <p><strong>Total estimado: {fmtMoeda(total, "BRL")}</strong> <span className="meta">(o servidor confirma o valor final)</span></p>
           {erroLocal && <p className="erro" role="alert">{erroLocal}</p>}
           {incerto && (
