@@ -1509,6 +1509,15 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [carregandoMembros, setCarregandoMembros] = useState(false);
   const [erroMembros, setErroMembros] = useState<string | null>(null);
   const membrosGeracao = useRef(0);
+  const gestoresNomesGeracao = useRef(0);
+  const gestaoMontadaRef = useRef(false);
+  useEffect(() => {
+    gestaoMontadaRef.current = true;
+    return () => {
+      gestaoMontadaRef.current = false;
+      gestoresNomesGeracao.current += 1;
+    };
+  }, []);
   const [membershipId, setMembershipId] = useState("");
   const [managerRole, setManagerRole] = useState<"gestor" | "proprietario">("gestor");
   const [accountName, setAccountName] = useState("Caixa da loja");
@@ -1613,9 +1622,11 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   }, [membrosBuscaAberta, buscaMembros, carregarMembros]);
 
   const carregarNomesGestores = useCallback(async (ids: string[]) => {
+    if (!gestaoMontadaRef.current) return;
+    const geracao = ++gestoresNomesGeracao.current;
     const unicos = [...new Set(ids)].filter(Boolean);
     if (!unicos.length) {
-      setMembrosGestores([]);
+      if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current) setMembrosGestores([]);
       return;
     }
     try {
@@ -1624,11 +1635,14 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
           api.buscarMembros(campaignId, { ids: unicos.slice(i * 100, (i + 1) * 100) }),
         ),
       );
+      if (!gestaoMontadaRef.current || geracao !== gestoresNomesGeracao.current) return;
       setMembrosGestores(respostas.flatMap((resposta) => resposta.membros));
     } catch {
       // A gestão continua funcional mesmo quando a etiqueta nominal falha;
       // o membershipId segue disponível para identificar o vínculo.
-      setMembrosGestores([]);
+      if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current) {
+        setMembrosGestores([]);
+      }
     }
   }, [campaignId]);
 
