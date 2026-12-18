@@ -98,7 +98,7 @@ async function acervoItensDaCampanha(campaignId: string) {
     };
     for (const prerequisito of definicao.prerequisitos ?? []) {
       if (typeof prerequisito.kind !== "string" || typeof prerequisito.key !== "string") continue;
-      referencias.set(\`${prerequisito.kind}:${prerequisito.key}\`, {
+      referencias.set(`${prerequisito.kind}:${prerequisito.key}`, {
         kind: prerequisito.kind,
         key: prerequisito.key,
       });
@@ -123,7 +123,7 @@ async function acervoItensDaCampanha(campaignId: string) {
       .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), filtro))
       .all();
     for (const encontrado of encontrados) {
-      nomes.set(\`${encontrado.kind}:${encontrado.key}\`, encontrado.name);
+      nomes.set(`${encontrado.kind}:${encontrado.key}`, encontrado.name);
     }
   }
 
@@ -142,7 +142,7 @@ async function acervoItensDaCampanha(campaignId: string) {
       ...dadosEconomicosDefinicao(elemento.definition),
       prerequisitos: (definicao.prerequisitos ?? []).flatMap((p) => {
         if (typeof p.kind !== "string" || typeof p.key !== "string") return [];
-        const chave = \`${p.kind}:${p.key}\`;
+        const chave = `${p.kind}:${p.key}`;
         return [{
           kind: p.kind,
           key: p.key,
