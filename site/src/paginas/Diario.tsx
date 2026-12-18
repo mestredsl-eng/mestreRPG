@@ -39,7 +39,6 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const [carregandoMembros, setCarregandoMembros] = useState(false);
   const [carregandoArquivos, setCarregandoArquivos] = useState(false);
   const personagensCarregadosRef = useRef(false);
-  const membrosCarregadosRef = useRef(false);
   const arquivosCarregadosRef = useRef(false);
   const recursosGeracaoRef = useRef(0);
   const personagensCarregandoRef = useRef(false);
@@ -172,11 +171,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const carregarMembros = useCallback(async (anexar = false, usuariosSelecionados: string[] = []) => {
     const g = recursosGeracaoRef.current;
     const offset = anexar ? membrosOffset : 0;
-    const precisaPagina = anexar || !membrosCarregadosRef.current;
     // Reconsulta todos os IDs já selecionados para obter o status atual do vínculo,
     // mesmo quando a pessoa já estava na página ativa carregada anteriormente.
     const usuariosParaResolver = anexar ? [] : [...new Set(usuariosSelecionados)].filter(Boolean);
-    if (!precisaPagina && usuariosParaResolver.length === 0) return;
     // Uma edição/seleção nova substitui a consulta anterior; sua resposta não pode
     // preencher a lista de destinatários de outro formulário.
     const consulta = ++membrosConsultaGeracaoRef.current;
@@ -185,9 +182,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     setCarregandoMembros(true);
     try {
       const [pagina, selecionados] = await Promise.all([
-        precisaPagina
-          ? api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true })
-          : Promise.resolve(null),
+        api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true }),
         usuariosParaResolver.length
           ? api.buscarMembros(campaignId, { usuarios: usuariosParaResolver })
           : Promise.resolve({ membros: [] as Membro[] }),
@@ -195,26 +190,23 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       if (g !== recursosGeracaoRef.current || consulta !== membrosConsultaGeracaoRef.current) return;
 
       const recebidos = [
-        ...(pagina?.membros ?? []).filter((m) => m.status === "ativo"),
+        ...pagina.membros.filter((m) => m.status === "ativo"),
         // IDs já selecionados são resolvidos mesmo se o vínculo foi bloqueado/removido.
         // Assim a pessoa pode retirar o destinatário antigo antes de salvar.
         ...selecionados.membros.filter((m) => usuariosParaResolver.includes(m.userId)),
       ].filter((m) => m.userId !== undefined);
       setMembros((atuais) => {
         const selecionadosIds = new Set(usuariosParaResolver);
-        const base = anexar || membrosCarregadosRef.current
-          ? atuais.filter((m) => !selecionadosIds.has(m.userId))
-          : [];
+        const base = anexar ? atuais.filter((m) => !selecionadosIds.has(m.userId)) : [];
         const porUsuario = new Map<string, Membro>(base.map((m): [string, Membro] => [m.userId, m]));
         // IDs direcionados substituem o snapshot antigo e refletem bloqueio/remoção recente.
         for (const membro of recebidos) porUsuario.set(membro.userId, membro);
         return [...porUsuario.values()];
       });
       if (pagina) {
-        setMembrosOffset(offset + pagina.membros.length);
-        setMembrosTemMais(pagina.paginacao?.temMais === true);
+      setMembrosOffset(offset + pagina.membros.length);
+      setMembrosTemMais(pagina.paginacao?.temMais === true);
       }
-      membrosCarregadosRef.current = true;
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
     } finally {
@@ -223,7 +215,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         setCarregandoMembros(false);
       }
     }
-  }, [campaignId, membros, membrosOffset]);
+  }, [campaignId, membrosOffset]);
 
   const carregarArquivos = useCallback(async () => {
     if (arquivosCarregadosRef.current || arquivosCarregandoRef.current) return;
@@ -276,7 +268,6 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     // Dados auxiliares pertencem à campanha atual e só são buscados quando
     // o formulário ou o seletor de anexos realmente precisa deles.
     personagensCarregadosRef.current = papel === "espectador";
-    membrosCarregadosRef.current = false;
     arquivosCarregadosRef.current = false;
     setMembrosOffset(0);
     setMembrosTemMais(false);
