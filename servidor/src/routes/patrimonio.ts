@@ -395,7 +395,7 @@ patrimonioRouter.get("/inventario", async (req, res) => {
       OR instr(lower(coalesce(${inventoryEntries.description}, '')), ${termo}) > 0
     )`);
   }
-  if (categoria) filtros.push(eq(inventoryEntries.category, categoria));
+  if (categoria) filtros.push(sql`trim(coalesce(${inventoryEntries.category}, '')) = ${categoria}`);
   const filtro = and(...filtros);
   const linhas = await db.select().from(inventoryEntries)
     .where(filtro)
