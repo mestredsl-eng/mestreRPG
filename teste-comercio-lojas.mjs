@@ -70,6 +70,18 @@ t("B2B consulta requestId e resolve replay antes de validar lojas mutáveis",
     && blocoCompraEmpresa.includes("shopId: req.params.shopId"),
   blocoCompraEmpresa.slice(0, 1800));
 
+const blocoGestorUnico = (() => {
+  const i = comercioRouteSrc.indexOf("function ehGestorJaVinculado(");
+  const j = comercioRouteSrc.indexOf("\\n}", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
+})();
+t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são relançadas",
+  !!blocoGestorUnico
+    && blocoGestorUnico.includes("shop_managers\\\\.shop_id,\\\\s*shop_managers\\\\.membership_id")
+    && comercioRouteSrc.includes("if (ehGestorJaVinculado(e))")
+    && comercioRouteSrc.includes("throw e;"),
+  blocoGestorUnico);
+
 const blocoFiltroCategoriaOfertas = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
   const f = comercioRouteSrc.indexOf("\ncomercioLojasRouter.post(\"/lojas\"", i);
