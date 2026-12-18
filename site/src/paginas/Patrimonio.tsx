@@ -48,12 +48,15 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   // E durante recarregamentos por `regras:atualizadas`: enquanto a config
   // nova não confirma, nenhum controle dependente de autorização aparece.
   const [permissoes, setPermissoes] = useState<PermissoesPatrimonio | null>(null);
+  const permissoesGeracao = useRef(0);
   const recarregarRef = useRef<{ fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> }>({}).current;
 
   const carregarPermissoes = useCallback(async () => {
+    const geracao = ++permissoesGeracao.current;
     setPermissoes(null);
     try {
       const r = await api.obterConfigRegras(campaignId);
+      if (geracao !== permissoesGeracao.current) return;
       const cfg = r.config;
       const pat = cfg.patrimonio ?? {};
       const fin = cfg.financeiro ?? {};
@@ -66,12 +69,20 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         compraVenda: fin.jogadorCompraVenda ?? PERMISSOES_PADRAO.compraVenda,
         pix: fin.jogadorPix ?? PERMISSOES_PADRAO.pix,
       });
-    } catch { /* permanece null → fail-closed */ }
+    } catch {
+      // Falha da geração vigente mantém fail-closed; falha antiga não
+      // pode alterar a permissão que uma consulta mais nova está resolvendo.
+    }
   }, [campaignId]);
 
   useEffect(() => {
-    if (pausado) return;
+    if (pausado) {
+      permissoesGeracao.current += 1;
+      setPermissoes(null);
+      return;
+    }
     void carregarPermissoes();
+    return () => { permissoesGeracao.current += 1; };
   }, [carregarPermissoes, pausado]);
 
   const avisoErro = (e: unknown) => setErro(e instanceof Error ? e.message : "Erro");
