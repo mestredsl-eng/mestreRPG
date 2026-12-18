@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, like, ne, or } from "drizzle-orm";
+import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
@@ -575,6 +575,24 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
 
 // ---- Participantes ----
 
+function textoUsuarioParaBuscaSql(
+  coluna: typeof users.displayName | typeof users.username,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
+
 /** GET /api/campaigns/:campaignId/members — lista participantes com dados do usuário.
  *  Sem parâmetros mantém o contrato legado. A busca paginada é usada por
  *  seletores que precisam encontrar um membro sem baixar a campanha inteira. */
@@ -668,8 +686,17 @@ campanhasRouter.get("/:campaignId/members", requirePapel("mestre", "jogador", "e
   if (somenteElegiveis) filtros.push(ne(memberships.role, "mestre"));
 
   if (busca) {
-    const termo = `%${busca}%`;
-    filtros.push(or(like(users.displayName, termo), like(users.username, termo))!);
+    // SQLite lower()/LIKE não fazem case-folding de acentos sem ICU.
+    // Reproduzimos o comportamento unicode esperado e escapamos curingas
+    // para %, _ e barra invertida serem pesquisados como texto literal.
+    const q = busca.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+    const termo = `%${q}%`;
+    const nome = textoUsuarioParaBuscaSql(users.displayName);
+    const usuario = textoUsuarioParaBuscaSql(users.username);
+    filtros.push(or(
+      sql`${nome} LIKE ${termo} ESCAPE '\\'`,
+      sql`${usuario} LIKE ${termo} ESCAPE '\\'`,
+    )!);
   }
 
   const rows = await db.select({ membership: memberships, user: users })
