@@ -121,6 +121,13 @@ function ehColisaoPedido(e: unknown): boolean {
   return /UNIQUE constraint failed: shop_orders\.campaign_id,\s*shop_orders\.created_by,\s*shop_orders\.direction,\s*shop_orders\.request_id/.test(err?.message ?? "");
 }
 
+/** Só a chave única (shop_id,membership_id) representa gestor duplicado.
+ *  Falhas de FK/IO/locks não podem ser mascaradas como conflito de vínculo. */
+function ehGestorJaVinculado(e: unknown): boolean {
+  const err = e as { message?: string } | null;
+  return /UNIQUE constraint failed: shop_managers\\.shop_id,\\s*shop_managers\\.membership_id/.test(err?.message ?? "");
+}
+
 /** Resolve a colisão relendo o pedido vencedor NO MESMO ESCOPO
  *  (campanha+ator+direção+requestId — matriz #289). Retorna true se respondeu. */
 async function resolverColisaoPedido(
@@ -425,8 +432,12 @@ comercioLojasRouter.post("/lojas/:shopId/gestores", requirePapel("mestre"), asyn
   const id = crypto.randomUUID();
   try {
     await db.insert(shopManagers).values({ id, shopId: loja.id, campaignId: loja.campaignId, membershipId: m.id, role: b.data.role, createdAt: new Date() }).run();
-  } catch {
-    res.status(409).json({ erro: "Gestor já vinculado" }); return;
+  } catch (e) {
+    if (ehGestorJaVinculado(e)) {
+      res.status(409).json({ erro: "Gestor já vinculado" });
+      return;
+    }
+    throw e;
   }
   await audit(req, "comercio.gestor.vinculado", { shopId: loja.id, membershipId: m.id, role: b.data.role });
   res.status(201).json({ id });
