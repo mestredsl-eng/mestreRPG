@@ -1158,7 +1158,7 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
 
   const precoUnit = precoUnitarioItem(item);
   const lojasAbertas = lojas.filter((l) => l.isOpen);
-  const shopIdEfetivo = shopId || lojasAbertas[0]?.id || "";
+  const shopIdEfetivo = lojasAbertas.find((loja) => loja.id === shopId)?.id ?? lojasAbertas[0]?.id ?? "";
   const accountIdEfetivo = contas.find((conta) => conta.id === accountId)?.id ?? contas[0]?.id ?? "";
   const maxQty = Math.floor(item.quantity);
   const total = (precoUnit ?? 0) * qty;
