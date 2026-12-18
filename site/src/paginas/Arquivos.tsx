@@ -348,7 +348,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
                 </div>
               </li>
             ))}
-            {!filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
+            {!carregando && !erro && !filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
           </ul>
           {cursorArquivos && (
             <div className="linha-entre" aria-live="polite">
