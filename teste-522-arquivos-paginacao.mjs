@@ -25,6 +25,22 @@ const t = (nome, ok, detalhe = "") => {
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
 
+  t("busca textual da Biblioteca mantém equivalência Unicode para maiúsculas acentuadas",
+    (() => {
+      const hi = arquivosRouteSrc.indexOf("function textoArquivoParaBuscaSql(");
+      const he = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel', hi);
+      const helper = hi >= 0 && he > hi ? arquivosRouteSrc.slice(hi, he) : "";
+      const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel');
+      const j = arquivosRouteSrc.indexOf('/** POST /api/campaigns/:cid/arquivos/upload', i);
+      const bloco = i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+      return helper.includes('["Á", "á"]') && helper.includes('["Ã", "ã"]') && helper.includes('["Ç", "ç"]')
+        && bloco.includes("busca.toLowerCase().replace(")
+        && bloco.includes("textoArquivoParaBuscaSql(files.displayName)")
+        && bloco.includes("textoArquivoParaBuscaSql(files.fileName)")
+        && bloco.includes("textoArquivoParaBuscaSql(files.description)");
+    })(),
+    arquivosRouteSrc.slice(0, 500));
+
   t("busca do catálogo de mapas preserva % e _ como caracteres literais",
     blocoMapas.includes("busca.replace(/[\\\\%_]/g")
       && blocoMapas.includes(String.raw`ESCAPE '\\'`)
