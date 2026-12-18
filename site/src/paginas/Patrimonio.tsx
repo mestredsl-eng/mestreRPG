@@ -101,6 +101,9 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
     // autorização ainda não foi reconfirmada pelo servidor.
     const aoRegras = () => {
       void carregarPermissoes();
+      // Atualiza também o conteúdo da aba ativa (equipamentos, veículos,
+      // financeiro ou catálogo), além das listas auxiliares do Acervo.
+      void recarregarRef.fn?.();
       void recarregarRef.aux?.();
       void recarregarRef.regras?.();
     };
