@@ -54,6 +54,8 @@ const checks = [
   ["Biblioteca limpa a página antiga e carrega com spinner ao mudar filtros/cursor", /setArquivos\(\[\]\);\s*setCursorArquivos\(null\);\s*setCarregando\(true\);\s*setErro\(null\);/.test(arquivosUiSrc) && /\[campaignId, pastaAtual, buscaAplicada, filtroCat\]/.test(arquivosUiSrc)],
   ["Patrimônio usa config SQL leve para permissões", patrimonioSrc.includes("api.obterConfigRegras(campaignId)") && !patrimonioSrc.includes("api.obterRegras(campaignId)")],
   ["Mesa usa config SQL leve para o mínimo D10", mesaSrc.includes("api.obterConfigRegras(campaignId)") && !mesaSrc.includes("api.obterRegras(campaignId)")],
+  ["Mesa não duplica carga antes e depois do ACK mesa:entrar", !mesaSrc.includes("useEffect(() => { recarregarCompleta(); }, [recarregarCompleta]);") && /if \(r\?\.ok\) \{[\s\S]*recarregarCompleta\(\);/.test(mesaSrc)],
+  ["Mesa não consulta lista de personagens quando o papel confirmado é espectador", /papelRef\.current === "espectador"\s*\?\s*Promise\.resolve\(\{ personagens: \[\] as PersonagemResumo\[\] \}\)\s*:\s*api\.listarPersonagens\(campaignId\)/.test(mesaSrc)],
   ["suite unitária testa defaults, flags explícitas e compatibilidade dos dispositivos", readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("normalizarConfigRegras") && readFileSync("servidor/testes/regras-config.test.ts", "utf8").includes("telefone_rugged")],
   ["CI executa a suite unitária de normalização de regras", ciSrc.includes("npx tsx --test servidor/testes/regras-config.test.ts")],
   ["formulário usa o valor recém-buscado da regra, sem depender de render intermediário", /jogadorCompartilhaRef\.current = permitido/.test(src) && /papel === "jogador" && !jogadorCompartilhaRef\.current/.test(src)],
