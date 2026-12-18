@@ -75,6 +75,15 @@ const blocoGestorUnico = (() => {
   const j = comercioRouteSrc.indexOf("\\n}", i);
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
 })();
+t("fingerprint da venda LOJA-B inclui preço unitário esperado",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
+    const j = comercioRouteSrc.indexOf('comercioPersonagemRouter.get("/elegibilidade"', i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    return /op: "vender",[\\s\\S]*expectedUnitCents: b\\.data\\.expectedUnitCents \\?\\? null/.test(bloco);
+  })(),
+  "fingerprint da venda");
+
 t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são relançadas",
   !!blocoGestorUnico
     && blocoGestorUnico.includes("shop_managers\\.shop_id,\\s*shop_managers\\.membership_id")
