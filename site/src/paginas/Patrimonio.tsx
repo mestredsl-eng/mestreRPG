@@ -181,6 +181,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
+  const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
+  const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
   const [novo, setNovo] = useState<ItemInventarioInput>({ name: "", quantity: 1 });
@@ -237,11 +239,18 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const carregarRequisitos = useCallback(async () => {
     const geracao = ++geracaoRequisitos.current;
     setRequisitos({});
+    setErroRequisitos(null);
+    setCarregandoRequisitos(true);
     try {
       const resposta = await api.listarRequisitosPatrimonio(characterId);
       if (geracao === geracaoRequisitos.current) setRequisitos(resposta.requisitos);
-    } catch {
-      if (geracao === geracaoRequisitos.current) setRequisitos({});
+    } catch (e) {
+      if (geracao === geracaoRequisitos.current) {
+        setRequisitos({});
+        setErroRequisitos(e instanceof Error ? e.message : "Não foi possível verificar os requisitos do Acervo.");
+      }
+    } finally {
+      if (geracao === geracaoRequisitos.current) setCarregandoRequisitos(false);
     }
   }, [characterId]);
 
@@ -465,6 +474,15 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
           <p>{erroInventario}</p>
           <button type="button" className="secundario" disabled={carregandoInventario} onClick={() => void carregar()}>
             {carregandoInventario ? "Carregando…" : "Tentar carregar inventário novamente"}
+          </button>
+        </div>
+      )}
+      {!pausado && carregandoRequisitos && <p className="meta" role="status">Verificando requisitos do Acervo…</p>}
+      {!pausado && erroRequisitos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroRequisitos}</p>
+          <button type="button" className="secundario" disabled={carregandoRequisitos} onClick={() => void carregarRequisitos()}>
+            Tentar verificar requisitos do Acervo novamente
           </button>
         </div>
       )}
