@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, eq, inArray, like, or } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { itemTemplates, inventoryEntries, ruleDefinitions, ruleSets } from "../db/schema.js";
@@ -175,6 +175,24 @@ catalogoRouter.get("/acervo", requirePapel("mestre", "jogador", "espectador"), a
   res.json({ acervo: await acervoItensDaCampanha(req.params.campaignId) });
 });
 
+/** Busca em texto literal, mantendo equivalência Unicode sem depender de ICU no SQLite. */
+function textoCatalogoParaBuscaSql(
+  coluna: typeof itemTemplates.name | typeof itemTemplates.category,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
 /** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
 catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
   const buscaRaw = req.query.busca;
@@ -198,10 +216,13 @@ catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), a
     eq(itemTemplates.isActive, true),
   ];
   if (busca) {
-    const termo = `%${busca}%`;
+    const termo = busca.toLowerCase();
+    const nome = textoCatalogoParaBuscaSql(itemTemplates.name);
+    const categoria = textoCatalogoParaBuscaSql(itemTemplates.category);
+    // instr() trata %, _ e barra invertida como caracteres literais.
     filtros.push(or(
-      like(itemTemplates.name, termo),
-      like(itemTemplates.category, termo),
+      sql`instr(${nome}, ${termo}) > 0`,
+      sql`instr(${categoria}, ${termo}) > 0`,
     )!);
   }
   // A busca roda no SQLite e a projeção retorna somente os campos usados pelo
