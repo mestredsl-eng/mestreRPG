@@ -202,7 +202,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         const base = anexar || membrosCarregadosRef.current
           ? atuais.filter((m) => !selecionadosIds.has(m.userId))
           : [];
-        const porUsuario = new Map(base.map((m) => [m.userId, m]));
+        const porUsuario = new Map<string, Membro>(base.map((m): [string, Membro] => [m.userId, m]));
         // IDs direcionados substituem o snapshot antigo e refletem bloqueio/remoção recente.
         for (const membro of recebidos) porUsuario.set(membro.userId, membro);
         return [...porUsuario.values()];
