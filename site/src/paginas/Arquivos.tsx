@@ -213,10 +213,10 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     if (falhas.length) {
       const detalhe = falhas.slice(0, 5).join("; ");
       const restantes = falhas.length > 5 ? `; e mais ${falhas.length - 5} falha(s)` : "";
-      setErro(`${enviados} de ${selecionados.length} arquivo(s) enviado(s). Falhas: ${detalhe}${restantes}`);
+      const erroUpload = `${enviados} de ${selecionados.length} arquivo(s) enviado(s). Falhas: ${detalhe}${restantes}`;
+      setErro((atual) => atual ? `${atual} ${erroUpload}` : erroUpload);
       if (enviados > 0) setMsg(`${enviados} arquivo(s) enviado(s); ${falhas.length} falharam.`);
     } else {
-      setErro(null);
       setMsg("Envio concluído.");
     }
     if (enviados > 0) window.setTimeout(() => setMsg(null), 3000);
