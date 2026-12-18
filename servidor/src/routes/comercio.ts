@@ -1150,7 +1150,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   const b = venderSchema.safeParse(req.body ?? {});
   if (!b.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: b.error.issues }); return; }
 
-  const fp = fingerprint({ op: "vender", seller: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, item: b.data.inventoryEntryId, qty: b.data.qty });
+  const fp = fingerprint({ op: "vender", seller: personagem.id, shopId: b.data.shopId, accountId: b.data.accountId, item: b.data.inventoryEntryId, qty: b.data.qty, expectedUnitCents: b.data.expectedUnitCents ?? null });
   const userId = req.usuario!.id;
   const pedidoExistente = await db.select().from(shopOrders)
     .where(and(
