@@ -180,6 +180,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
   const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
+  const [carregandoAcervo, setCarregandoAcervo] = useState(true);
+  const [erroAcervo, setErroAcervo] = useState<string | null>(null);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
   const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
   const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
@@ -220,19 +222,27 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     const geracao = ++geracaoAuxiliares.current;
     setAcervo([]);
     setCategoriasCatalogo([]);
+    setErroAcervo(null);
+    setCarregandoAcervo(true);
     try {
-      const [acervoResp, categoriasResp] = await Promise.all([
-        api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
-        api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
+      const [resultadoAcervo, resultadoCategorias] = await Promise.allSettled([
+        api.listarAcervoItens(campaignId),
+        api.listarCategoriasCatalogo(campaignId),
       ]);
       if (geracao !== geracaoAuxiliares.current) return;
-      setAcervo(acervoResp.acervo);
-      setCategoriasCatalogo(categoriasResp.categorias);
-    } catch {
-      if (geracao === geracaoAuxiliares.current) {
+      if (resultadoAcervo.status === "fulfilled") {
+        setAcervo(resultadoAcervo.value.acervo);
+      } else {
         setAcervo([]);
-        setCategoriasCatalogo([]);
+        setErroAcervo(resultadoAcervo.reason instanceof Error
+          ? resultadoAcervo.reason.message
+          : "Não foi possível carregar o Acervo.");
       }
+      setCategoriasCatalogo(resultadoCategorias.status === "fulfilled"
+        ? resultadoCategorias.value.categorias
+        : []);
+    } finally {
+      if (geracao === geracaoAuxiliares.current) setCarregandoAcervo(false);
     }
   }, [campaignId]);
 
@@ -453,6 +463,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
           if (el) setNovo({ name: el.nome, quantity: 1, category: el.categoria ?? undefined, regra: el.regra });
         }}>
           <option value="">Cadastro livre…</option>
+          {!carregandoAcervo && !erroAcervo && acervoItens.length === 0 && <option value="" disabled>Nenhum item disponível no Acervo</option>}
           {acervoItens.map((el) => {
             const d = dispDe(el.regra);
             return <option key={el.regra.key} value={el.regra.key}>{el.nome}{d && d.prerequisitos.length ? ` — ${d.prerequisitos.map((p) => `${p.nome} ${p.nivelAtual}/${p.minLevel}`).join(" + ")}` : el.prerequisitos.length ? ` — exige ${el.prerequisitos.map((p) => `${p.nome} ${p.minLevel}`).join(" + ")}` : ""}</option>;
@@ -469,6 +480,15 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       </form>
       )}
       {!pausado && carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
+      {!pausado && carregandoAcervo && <p className="meta" role="status">Carregando Acervo…</p>}
+      {!pausado && erroAcervo && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroAcervo}</p>
+          <button type="button" className="secundario" disabled={carregandoAcervo} onClick={() => void carregarAuxiliares()}>
+            Tentar carregar Acervo novamente
+          </button>
+        </div>
+      )}
       {!pausado && erroInventario && (
         <div role="alert" className="estado-feedback estado-erro">
           <p>{erroInventario}</p>
@@ -1194,6 +1214,8 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
 }) {
   const [lista, setLista] = useState<Veiculo[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
+  const [carregandoAcervo, setCarregandoAcervo] = useState(true);
+  const [erroAcervo, setErroAcervo] = useState<string | null>(null);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
   const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
   const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
@@ -1222,11 +1244,18 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const carregarAcervo = useCallback(async () => {
     const geracao = ++geracaoAcervo.current;
     setAcervo([]);
+    setErroAcervo(null);
+    setCarregandoAcervo(true);
     try {
       const resposta = await api.listarAcervoItens(campaignId);
       if (geracao === geracaoAcervo.current) setAcervo(resposta.acervo.filter((e) => e.regra.kind === "veiculo"));
-    } catch {
-      if (geracao === geracaoAcervo.current) setAcervo([]);
+    } catch (e) {
+      if (geracao === geracaoAcervo.current) {
+        setAcervo([]);
+        setErroAcervo(e instanceof Error ? e.message : "Não foi possível carregar o Acervo de veículos.");
+      }
+    } finally {
+      if (geracao === geracaoAcervo.current) setCarregandoAcervo(false);
     }
   }, [campaignId]);
   const carregarRequisitos = useCallback(async () => {
@@ -1311,6 +1340,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
               if (el) setNovo({ name: el.nome, kind: tipoVeiculoAcervo(el), regra: el.regra });
             }}>
               <option value="">Cadastro livre…</option>
+              {!carregandoAcervo && !erroAcervo && acervo.length === 0 && <option value="" disabled>Nenhum veículo disponível no Acervo</option>}
               {acervo.map((el) => <option key={el.regra.key} value={el.regra.key}>{el.nome}{el.prerequisitos.length ? ` — exige ${el.prerequisitos.map((pr) => `${pr.nome} ${pr.minLevel}`).join(" + ")}` : ""}</option>)}
             </select>
           </label>
@@ -1332,6 +1362,15 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </select>
           </label>
         </div>
+        {carregandoAcervo && <p className="meta" role="status">Carregando Acervo de veículos…</p>}
+        {erroAcervo && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroAcervo}</p>
+            <button type="button" className="secundario" disabled={carregandoAcervo} onClick={() => void carregarAcervo()}>
+              Tentar carregar Acervo novamente
+            </button>
+          </div>
+        )}
         {erroRequisitos && (
           <div role="alert" className="estado-feedback estado-erro">
             <p>{erroRequisitos}</p>
