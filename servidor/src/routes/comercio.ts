@@ -1376,12 +1376,14 @@ comercioPersonagemRouter.get("/pedidos", async (req, res) => {
   const listaBase = db.select({
     id: shopOrders.id,
     shopId: shopOrders.shopId,
+    shopName: shops.name,
     totalCents: shopOrders.totalCents,
     currency: shopOrders.currency,
     status: shopOrders.status,
     direction: shopOrders.direction,
     createdAt: shopOrders.createdAt,
   }).from(shopOrders)
+    .leftJoin(shops, and(eq(shops.id, shopOrders.shopId), eq(shops.campaignId, shopOrders.campaignId)))
     .where(and(...filtros))
     .orderBy(desc(shopOrders.createdAt), desc(shopOrders.id));
 
