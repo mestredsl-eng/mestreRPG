@@ -161,6 +161,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [carregandoInventario, setCarregandoInventario] = useState(true);
   const [erroInventario, setErroInventario] = useState<string | null>(null);
   const [offsetInventario, setOffsetInventario] = useState(0);
+  const [categoriasInventario, setCategoriasInventario] = useState<string[]>([]);
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [temMaisInventario, setTemMaisInventario] = useState(false);
   const [carregandoMaisInventario, setCarregandoMaisInventario] = useState(false);
   const [pesoTotal, setPesoTotal] = useState<number | null>(null);
@@ -188,6 +190,10 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const equipReqIds = useRef(new Map<string, string>()).current;
   // Cada recarga da primeira página invalida páginas que ainda estejam em voo.
   const geracaoInventario = useRef(0);
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 250);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
   const equiparUnidade = async (itemId: string) => {
     if (!equipReqIds.has(itemId)) equipReqIds.set(itemId, crypto.randomUUID());
     const rid = equipReqIds.get(itemId)!;
@@ -206,7 +212,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     setCarregandoInventario(true);
     try {
       const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
-        api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
+        api.listarInventarioPagina(characterId, { limite: 50, offset: 0, q: buscaAplicada || undefined, categoria: filtroCat || undefined }),
         api.listarAcervoItens(campaignId).catch(() => ({ acervo: [] as AcervoCatalogoItem[] })),
         api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
@@ -214,6 +220,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       if (geracao !== geracaoInventario.current) return;
       setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
       setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
+      setCategoriasInventario(inv.categorias);
       setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
       setRequisitos(reqs.requisitos);
     } catch (e) {
@@ -223,7 +230,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     } finally {
       if (geracao === geracaoInventario.current) setCarregandoInventario(false);
     }
-  }, [characterId, campaignId]);
+  }, [characterId, campaignId, buscaAplicada, filtroCat]);
 
   const carregarMaisInventario = useCallback(async () => {
     if (!temMaisInventario || carregandoMaisInventario) return;
@@ -233,6 +240,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       const pagina = await api.listarInventarioPagina(characterId, {
         limite: 50,
         offset: offsetInventario,
+        q: buscaAplicada || undefined,
+        categoria: filtroCat || undefined,
       });
       if (geracao !== geracaoInventario.current) return;
       setItens((atuais) => {
@@ -247,7 +256,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     } finally {
       if (geracao === geracaoInventario.current) setCarregandoMaisInventario(false);
     }
-  }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
+  }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro, buscaAplicada, filtroCat]);
 
   const abrirCompra = useCallback(async () => {
     if (carregandoCatalogo) return;
@@ -307,11 +316,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       .map((p) => `${p.nome} nível ${p.minLevel} — personagem: ${p.nivelAtual}${p.atendido ? "" : " ✗"}`)
       .join(" + ");
   };
-  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...categoriasCatalogo])].sort();
-  const visiveis = itens.filter((i) =>
-    (!filtroCat || i.category === filtroCat) &&
-    (!busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.description ?? "").toLowerCase().includes(busca.toLowerCase()))
-  );
+  const categorias = [...new Set([...categoriasInventario, ...categoriasCatalogo])].sort();
+  const visiveis = itens;
 
   // Issue #165: cada ação consulta a permissão granular exata. O mestre
   // mantém capacidade administrativa; somenteLeitura continua barreira total.
@@ -363,8 +369,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         </p>
       )}
       <div className="linha">
-        <input placeholder="Buscar item…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <select aria-label="Filtrar por categoria" value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}>
+        <input placeholder="Buscar item…" value={busca} onChange={(e) => { geracaoInventario.current += 1; setItens([]); setOffsetInventario(0); setTemMaisInventario(false); setCarregandoMaisInventario(false); setCarregandoInventario(true); setErroInventario(null); setBusca(e.target.value); }} />
+        <select aria-label="Filtrar por categoria" value={filtroCat} onChange={(e) => { geracaoInventario.current += 1; setItens([]); setOffsetInventario(0); setTemMaisInventario(false); setCarregandoMaisInventario(false); setCarregandoInventario(true); setErroInventario(null); setFiltroCat(e.target.value); }}>
           <option value="">Todas as categorias</option>
           {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
