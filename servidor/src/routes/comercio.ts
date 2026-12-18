@@ -125,7 +125,7 @@ function ehColisaoPedido(e: unknown): boolean {
  *  Falhas de FK/IO/locks não podem ser mascaradas como conflito de vínculo. */
 function ehGestorJaVinculado(e: unknown): boolean {
   const err = e as { message?: string } | null;
-  return /UNIQUE constraint failed: shop_managers\\.shop_id,\\s*shop_managers\\.membership_id/.test(err?.message ?? "");
+  return /UNIQUE constraint failed: shop_managers\.shop_id,\s*shop_managers\.membership_id/.test(err?.message ?? "");
 }
 
 /** Resolve a colisão relendo o pedido vencedor NO MESMO ESCOPO
