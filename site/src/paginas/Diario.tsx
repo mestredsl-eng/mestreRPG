@@ -207,7 +207,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       setMembrosOffset(offset + pagina.membros.length);
       setMembrosTemMais(pagina.paginacao?.temMais === true);
     } catch (e) {
-      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
+      if (g === recursosGeracaoRef.current && consulta === membrosConsultaGeracaoRef.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
+      }
     } finally {
       if (g === recursosGeracaoRef.current && consulta === membrosConsultaGeracaoRef.current) {
         membrosCarregandoRef.current = false;
