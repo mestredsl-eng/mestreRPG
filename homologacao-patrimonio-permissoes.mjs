@@ -343,9 +343,9 @@ try {
       // três recursos somente após o clique e antes de abrir o modal.
       const requisicoesAcervo = [];
       const rotasPreparacaoCompra = new Set([
-        `/campaigns/${ids.campId}/inventario/acervo`,
         `/characters/${PJ1}/patrimonio/requisitos`,
         `/campaigns/${ids.campId}/inventario`,
+        `/campaigns/${ids.campId}/inventario/acervo`,
       ]);
       page.on("request", (request) => {
         const url = new URL(request.url());
@@ -361,14 +361,15 @@ try {
         return response.request().method() === "GET"
           && url.pathname.replace(/^\/api(?=\/)/, "") === path;
       }, { timeout: 10000 });
-      const respostaAcervo = esperarPreparacao(`/campaigns/${ids.campId}/inventario/acervo`);
       const respostaRequisitos = esperarPreparacao(`/characters/${PJ1}/patrimonio/requisitos`);
       const respostaCatalogo = esperarPreparacao(`/campaigns/${ids.campId}/inventario`);
       await page.getByRole("button", { name: "Comprar…", exact: true }).click();
-      const [acervo, requisitos, catalogo] = await Promise.all([respostaAcervo, respostaRequisitos, respostaCatalogo]);
-      t("cv-on: clique em Comprar… carrega Acervo, requisitos e catálogo",
-        acervo.ok() && requisitos.ok() && catalogo.ok(),
-        JSON.stringify({ acervo: acervo.status(), requisitos: requisitos.status(), catalogo: catalogo.status() }));
+      const [requisitos, catalogo] = await Promise.all([respostaRequisitos, respostaCatalogo]);
+      const catalogoJson = await catalogo.json();
+      t("cv-on: clique em Comprar… carrega catálogo com Acervo e requisitos",
+        requisitos.ok() && catalogo.ok()
+          && Array.isArray(catalogoJson?.itens) && Array.isArray(catalogoJson?.acervo),
+        JSON.stringify({ requisitos: requisitos.status(), catalogo: catalogo.status(), acervoItens: catalogoJson?.acervo?.length }));
       await page.getByRole("heading", { name: "Comprar item", exact: true }).waitFor({ timeout: 10000 });
       t("cv-on: modal de compra abre somente após preparar os dados", true);
       await page.getByRole("button", { name: "Cancelar", exact: true }).click();
