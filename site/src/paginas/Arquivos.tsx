@@ -192,15 +192,34 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
 
   const enviar = async (files: FileList | null) => {
     if (!files?.length) return;
-    setEnviando(true); setErro(null);
-    for (const f of Array.from(files)) {
-      try {
-        await api.enviarArquivo(campaignId, f, { folderId: pastaAtual && pastaAtual !== "__todos" ? pastaAtual : null });
-      } catch (e) { setErro(e instanceof Error ? e.message : `Falha ao enviar ${f.name}`); }
+    const selecionados = Array.from(files);
+    const falhas: string[] = [];
+    let enviados = 0;
+    setEnviando(true); setErro(null); setMsg(null);
+    try {
+      for (const f of selecionados) {
+        try {
+          await api.enviarArquivo(campaignId, f, { folderId: pastaAtual && pastaAtual !== "__todos" ? pastaAtual : null });
+          enviados += 1;
+        } catch (e) {
+          falhas.push(`${f.name}: ${e instanceof Error ? e.message : "falha no envio"}`);
+        }
+      }
+    } finally {
+      setEnviando(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
-    setEnviando(false); inputRef.current && (inputRef.current.value = "");
     await carregar();
-    setMsg("Envio concluído."); setTimeout(() => setMsg(null), 3000);
+    if (falhas.length) {
+      const detalhe = falhas.slice(0, 5).join("; ");
+      const restantes = falhas.length > 5 ? `; e mais ${falhas.length - 5} falha(s)` : "";
+      setErro(`${enviados} de ${selecionados.length} arquivo(s) enviado(s). Falhas: ${detalhe}${restantes}`);
+      if (enviados > 0) setMsg(`${enviados} arquivo(s) enviado(s); ${falhas.length} falharam.`);
+    } else {
+      setErro(null);
+      setMsg("Envio concluído.");
+    }
+    if (enviados > 0) window.setTimeout(() => setMsg(null), 3000);
   };
 
   const salvarPasta = async () => {
