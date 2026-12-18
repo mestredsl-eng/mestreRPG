@@ -173,10 +173,10 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     const g = recursosGeracaoRef.current;
     const offset = anexar ? membrosOffset : 0;
     const precisaPagina = anexar || !membrosCarregadosRef.current;
-    const jaCarregados = new Set(membros.map((m) => m.userId));
-    const usuariosFaltantes = anexar ? [] : [...new Set(usuariosSelecionados)]
-      .filter((id) => id && !jaCarregados.has(id));
-    if (!precisaPagina && usuariosFaltantes.length === 0) return;
+    // Reconsulta todos os IDs já selecionados para obter o status atual do vínculo,
+    // mesmo quando a pessoa já estava na página ativa carregada anteriormente.
+    const usuariosParaResolver = anexar ? [] : [...new Set(usuariosSelecionados)].filter(Boolean);
+    if (!precisaPagina && usuariosParaResolver.length === 0) return;
 
     membrosCarregandoRef.current = true;
     setCarregandoMembros(true);
@@ -185,8 +185,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         precisaPagina
           ? api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true })
           : Promise.resolve(null),
-        usuariosFaltantes.length
-          ? api.buscarMembros(campaignId, { usuarios: usuariosFaltantes })
+        usuariosParaResolver.length
+          ? api.buscarMembros(campaignId, { usuarios: usuariosParaResolver })
           : Promise.resolve({ membros: [] as Membro[] }),
       ]);
       if (g !== recursosGeracaoRef.current) return;
@@ -195,17 +195,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         ...(pagina?.membros ?? []).filter((m) => m.status === "ativo"),
         // IDs já selecionados são resolvidos mesmo se o vínculo foi bloqueado/removido.
         // Assim a pessoa pode retirar o destinatário antigo antes de salvar.
-        ...selecionados.membros.filter((m) => usuariosFaltantes.includes(m.userId)),
+        ...selecionados.membros.filter((m) => usuariosParaResolver.includes(m.userId)),
       ].filter((m) => m.userId !== undefined);
       setMembros((atuais) => {
-        const base = anexar || membrosCarregadosRef.current ? atuais : [];
-        const ids = new Set(base.map((m) => m.userId));
-        const novos = recebidos.filter((m) => {
-          if (ids.has(m.userId)) return false;
-          ids.add(m.userId);
-          return true;
-        });
-        return [...base, ...novos];
+        const selecionadosIds = new Set(usuariosParaResolver);
+        const base = anexar || membrosCarregadosRef.current
+          ? atuais.filter((m) => !selecionadosIds.has(m.userId))
+          : [];
+        const porUsuario = new Map(base.map((m) => [m.userId, m]));
+        // IDs direcionados substituem o snapshot antigo e refletem bloqueio/remoção recente.
+        for (const membro of recebidos) porUsuario.set(membro.userId, membro);
+        return [...porUsuario.values()];
       });
       if (pagina) {
         setMembrosOffset(offset + pagina.membros.length);
