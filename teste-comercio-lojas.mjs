@@ -80,38 +80,51 @@ const blocoGateHorario = (() => {
   const j = comercioRouteSrc.indexOf("const comprarSchema", i);
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
 })();
-t("gate de horário não grava evento civil antes da operação", !!blocoGateHorario
-  && blocoGateHorario.includes("ExcecaoHorarioComercial | null | false")
-  && blocoGateHorario.includes("return { motivo: justificativa, mundoMs }")
-  && !blocoGateHorario.includes("db.transaction(")
-  && !blocoGateHorario.includes("registrarEventoCivil("),
+const blocoValidarHorarioNaTx = (() => {
+  const i = comercioRouteSrc.indexOf("function validarHorarioComercialNaTx(");
+  const j = comercioRouteSrc.indexOf("\n}", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
+})();
+t("gate de horário apenas produz autorização, sem consultar relógio ou gravar eventos",
+  !!blocoGateHorario
+    && blocoGateHorario.includes("ExcecaoHorarioComercial | null")
+    && blocoGateHorario.includes("return ehMestre && forcarMestre === true")
+    && !blocoGateHorario.includes("mundoAgoraCampanha(")
+    && !blocoGateHorario.includes("db.transaction(")
+    && !blocoGateHorario.includes("registrarEventoCivil("),
   blocoGateHorario);
+t("loja e horário são revalidados no snapshot da transação e a exceção é gravada nela",
+  !!blocoValidarHorarioNaTx
+    && blocoValidarHorarioNaTx.includes("tx.select({ id: shops.id, isOpen: shops.isOpen, data: shops.data })")
+    && blocoValidarHorarioNaTx.includes("mundoAgoraNaTx(tx, campaignId)")
+    && blocoValidarHorarioNaTx.includes("lojaAbertaEmMundo(loja.data, mundoMs)")
+    && blocoValidarHorarioNaTx.includes('throw new ErroComercio(409, "loja_fora_horario")')
+    && blocoValidarHorarioNaTx.includes('acao: "comercio.horario_excecao"')
+    && blocoValidarHorarioNaTx.includes("registrarEventoCivil(tx"),
+  blocoValidarHorarioNaTx);
 
-const validarExcecaoAtomica = (inicio, fim) => {
+const validarHorarioNoInicioDaTx = (inicio, fim, primeiroAcesso) => {
   const i = comercioRouteSrc.indexOf(inicio);
   const j = comercioRouteSrc.indexOf(fim, i);
   const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
   const tx = bloco.indexOf("db.transaction((tx) =>");
-  const gravacao = bloco.indexOf('if (excecaoHorario) {');
-  const evento = bloco.indexOf('acao: "comercio.horario_excecao"', gravacao);
-  const fechamentoTx = bloco.indexOf("\n    });", tx);
+  const validar = bloco.indexOf("validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario)");
+  const acesso = bloco.indexOf(primeiroAcesso, tx);
   return tx >= 0
-    && bloco.includes("const excecaoHorario = gateHorarioComercial(")
-    && bloco.includes("if (excecaoHorario === false) return;")
-    && gravacao > tx
-    && evento > gravacao
-    && fechamentoTx > evento
-    && bloco.indexOf("shopOrders).values") < gravacao;
+    && bloco.includes("const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo)")
+    && validar > tx
+    && acesso > validar
+    && !bloco.includes("if (!loja.isOpen)");
 };
-t("LOJA-A registra exceção de horário dentro da transação da compra",
-  validarExcecaoAtomica('comercioPersonagemRouter.post("/comprar"', "type DbTx"),
-  "compra + evento em uma transação");
-t("LOJA-B registra exceção de horário dentro da transação da venda",
-  validarExcecaoAtomica('comercioPersonagemRouter.post("/vender"', 'comercioPersonagemRouter.get("/elegibilidade"'),
-  "venda + evento em uma transação");
-t("B2B registra exceção de horário dentro da transação da compra institucional",
-  validarExcecaoAtomica('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"', "const venderSchema"),
-  "compra empresarial + evento em uma transação");
+t("LOJA-A revalida horário antes de ler conta/estoque e no mesmo commit do pedido",
+  validarHorarioNoInicioDaTx('comercioPersonagemRouter.post("/comprar"', "type DbTx", "conta do comprador"),
+  "compra + validação transacional");
+t("LOJA-B revalida horário antes de ler inventário/contas na transação",
+  validarHorarioNoInicioDaTx('comercioPersonagemRouter.post("/vender"', 'comercioPersonagemRouter.get("/elegibilidade"', "const [item]"),
+  "venda + validação transacional");
+t("B2B revalida horário antes de ler a conta da empresa na transação",
+  validarHorarioNoInicioDaTx('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"', "const venderSchema", "const [contaEmpresa]"),
+  "B2B + validação transacional");
 
 t("B2B valida destino antes de registrar exceção de horário",
   (() => {
