@@ -233,9 +233,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [ocupadoItem, setOcupadoItem] = useState(false);
   const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
   const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true);
-  // O Acervo também é necessário para a compra, cuja permissão é independente
-  // da inclusão manual de itens no inventário.
-  const podeCarregarAcervo = !somenteLeitura && (podeAdicionar || podeOperar);
+  // A carga automática do Acervo só é necessária para o formulário visível
+  // de inclusão. Quem só pode comprar consulta Acervo/requisitos ao abrir a compra.
+  const podeCarregarAcervo = !somenteLeitura && podeAdicionar;
   const [fin, setFin] = useState<Pick<Financeiro, "config" | "contas"> | null>(null);
   const [comprando, setComprando] = useState(false);
   const [vendendo, setVendendo] = useState<ItemInventario | null>(null);
@@ -366,18 +366,37 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const abrirCompra = useCallback(async () => {
     if (carregandoCatalogo) return;
     setCarregandoCatalogo(true);
+    const prepararAcervo = !podeAdicionar;
+    if (prepararAcervo) {
+      setCarregandoAcervo(true);
+      setCarregandoRequisitos(true);
+      setErroAcervo(null);
+      setErroRequisitos(null);
+    }
     try {
-      // O catálogo continua sob demanda, mas é atualizado a cada abertura:
-      // mudanças do Mestre não podem deixar preços/overrides antigos no modal.
-      const r = await api.listarCatalogo(campaignId);
-      setCatalogo(r.itens);
+      // O catálogo e, para quem não tem acesso ao formulário Adicionar,
+      // Acervo/requisitos são consultados somente ao abrir a compra.
+      const [rCatalogo, rAcervo, rRequisitos] = await Promise.all([
+        api.listarCatalogo(campaignId),
+        prepararAcervo ? api.listarAcervoItens(campaignId) : Promise.resolve(null),
+        prepararAcervo ? api.listarRequisitosPatrimonio(characterId) : Promise.resolve(null),
+      ]);
+      if (rAcervo) setAcervo(rAcervo.acervo);
+      if (rRequisitos) setRequisitos(rRequisitos.requisitos);
+      setCatalogo(rCatalogo.itens);
       setComprando(true);
     } catch (e) {
+      // Sem catálogo, Acervo ou cálculo de requisitos, não abra uma compra
+      // com estado parcial: a UI deve falhar fechada.
       aoErro(e);
     } finally {
+      if (prepararAcervo) {
+        setCarregandoAcervo(false);
+        setCarregandoRequisitos(false);
+      }
       setCarregandoCatalogo(false);
     }
-  }, [campaignId, carregandoCatalogo, aoErro]);
+  }, [campaignId, characterId, podeAdicionar, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
     try { setFin(await api.obterContasFinanceiro(characterId)); }
