@@ -45,6 +45,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const membrosCarregandoRef = useRef(false);
   const membrosConsultaGeracaoRef = useRef(0);
   const arquivosCarregandoRef = useRef(false);
+  const arquivosRecarregarPendenteRef = useRef(false);
   const [anexando, setAnexando] = useState<string | null>(null);
   const [editando, setEditando] = useState<Anotacao | null>(null);
   const [novo, setNovo] = useState(false);
@@ -215,8 +216,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     }
   }, [campaignId, membrosOffset]);
 
-  const carregarArquivos = useCallback(async () => {
-    if (arquivosCarregadosRef.current || arquivosCarregandoRef.current) return;
+  const carregarArquivos = useCallback(async (forcar = false) => {
+    if ((!forcar && arquivosCarregadosRef.current) || arquivosCarregandoRef.current) return;
     arquivosCarregandoRef.current = true;
     const g = recursosGeracaoRef.current;
     setCarregandoArquivos(true);
@@ -230,11 +231,28 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
     } finally {
       if (g === recursosGeracaoRef.current) {
+        const recarregar = arquivosRecarregarPendenteRef.current;
+        arquivosRecarregarPendenteRef.current = false;
         arquivosCarregandoRef.current = false;
         setCarregandoArquivos(false);
+        if (recarregar) {
+          arquivosCarregadosRef.current = false;
+          void carregarArquivos(true);
+        }
       }
     }
   }, [campaignId]);
+
+  useSincronizacaoCampanha(["arquivos:atualizados"], () => {
+    // Mantém a carga lazy: sem abrir o seletor, não busca arquivos.
+    if (!arquivosCarregadosRef.current && !arquivosCarregandoRef.current) return;
+    if (arquivosCarregandoRef.current) {
+      arquivosRecarregarPendenteRef.current = true;
+      return;
+    }
+    arquivosCarregadosRef.current = false;
+    void carregarArquivos(true);
+  });
 
   const carregarMaisArquivos = useCallback(async () => {
     if (!cursorArquivos || arquivosCarregandoRef.current) return;
@@ -253,11 +271,17 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
     } finally {
       if (g === recursosGeracaoRef.current) {
+        const recarregar = arquivosRecarregarPendenteRef.current;
+        arquivosRecarregarPendenteRef.current = false;
         arquivosCarregandoRef.current = false;
         setCarregandoArquivos(false);
+        if (recarregar) {
+          arquivosCarregadosRef.current = false;
+          void carregarArquivos(true);
+        }
       }
     }
-  }, [campaignId, cursorArquivos]);
+  }, [campaignId, cursorArquivos, carregarArquivos]);
 
   useEffect(() => {
     recursosGeracaoRef.current += 1;
@@ -267,6 +291,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     // o formulário ou o seletor de anexos realmente precisa deles.
     personagensCarregadosRef.current = papel === "espectador";
     arquivosCarregadosRef.current = false;
+    arquivosRecarregarPendenteRef.current = false;
     setMembrosOffset(0);
     setMembrosTemMais(false);
     personagensCarregandoRef.current = false;
