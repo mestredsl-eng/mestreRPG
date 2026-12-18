@@ -232,6 +232,10 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [confirmandoItem, setConfirmandoItem] = useState<ItemInventario | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
   const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
+  const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true);
+  // O Acervo também é necessário para a compra, cuja permissão é independente
+  // da inclusão manual de itens no inventário.
+  const podeCarregarAcervo = !somenteLeitura && (podeAdicionar || podeOperar);
   const [fin, setFin] = useState<Pick<Financeiro, "config" | "contas"> | null>(null);
   const [comprando, setComprando] = useState(false);
   const [vendendo, setVendendo] = useState<ItemInventario | null>(null);
@@ -381,7 +385,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   }, [characterId, aoErro]);
 
   useEffect(() => {
-    if (pausado || somenteLeitura || !podeAdicionar) {
+    if (pausado || !podeCarregarAcervo) {
       geracaoAuxiliares.current += 1;
       setAcervo([]);
       setCategoriasCatalogo([]);
@@ -391,9 +395,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregarAuxiliares();
     return () => { geracaoAuxiliares.current += 1; };
-  }, [carregarAuxiliares, pausado, somenteLeitura, podeAdicionar]);
+  }, [carregarAuxiliares, pausado, podeCarregarAcervo]);
   useEffect(() => {
-    if (pausado || somenteLeitura || !podeAdicionar) {
+    if (pausado || !podeCarregarAcervo) {
       geracaoRequisitos.current += 1;
       setRequisitos({});
       setErroRequisitos(null);
@@ -402,7 +406,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregarRequisitos();
     return () => { geracaoRequisitos.current += 1; };
-  }, [carregarRequisitos, pausado, somenteLeitura, podeAdicionar]);
+  }, [carregarRequisitos, pausado, podeCarregarAcervo]);
 
   useEffect(() => {
     if (pausado) {
@@ -413,7 +417,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregar();
     recarregarRef.fn = carregar;
-    if (!somenteLeitura && podeAdicionar) {
+    if (podeCarregarAcervo) {
       recarregarRef.aux = carregarAuxiliares;
       recarregarRef.regras = carregarRequisitos;
     } else {
@@ -426,7 +430,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
       if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
     };
-  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, somenteLeitura, podeAdicionar]);
+  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, podeCarregarAcervo]);
   useEffect(() => {
     if (pausado) return;
     api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
@@ -475,7 +479,6 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   };
 
   const qtd = (_item: ItemInventario, data: Record<string, unknown>) => Number(data.valueCents ?? 0);
-  const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true);
   // Compra registrada com pagar=false: sem transação financeira, o
   // estorno só é localizável pelo operacaoId gravado nos dados do item.
   const compraSemPagamento = (item: ItemInventario) => {
@@ -533,8 +536,14 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         <input placeholder="Peso (kg)" type="number" min="0" step="any" value={novo.weight ?? ""} onChange={(e) => setNovo({ ...novo, weight: e.target.value === "" ? undefined : Number(e.target.value) })} style={{ width: 110 }} />
         <input placeholder="Local" value={novo.location ?? ""} onChange={(e) => setNovo({ ...novo, location: e.target.value })} />
         <button type="submit" disabled={!podeAdicionar || !!(novo.regra && !dispDe(novo.regra)?.ok)}>Adicionar</button>
-        {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
+      )}
+      {podeOperar && (
+        <div className="linha">
+          <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>
+            {carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}
+          </button>
+        </div>
       )}
       {!pausado && carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
       {!pausado && carregandoAcervo && <p className="meta" role="status">Carregando Acervo…</p>}
