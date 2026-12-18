@@ -104,6 +104,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [itens, setItens] = useState<ItemInventario[] | null>(null);
   const [erroVenda, setErroVenda] = useState<string | null>(null);
+  const [erroContasVenda, setErroContasVenda] = useState<string | null>(null);
   const [paginacaoInventarioVenda, setPaginacaoInventarioVenda] = useState({ limite: 50, offset: 0, temMais: false });
   const [carregandoMaisItens, setCarregandoMaisItens] = useState(false);
   const inventarioGeracao = useRef(0);
@@ -273,6 +274,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
     const geracao = ++inventarioGeracao.current;
     setCarregandoMaisItens(false);
     setErroVenda(null);
+    setErroContasVenda(null);
     try {
       // Inventário e equipamentos são dados obrigatórios para oferecer venda:
       // falhar fechado evita deixar a tela presa em "Carregando…" ou permitir
@@ -295,8 +297,13 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       if (finResult.status === "fulfilled") {
         setContas(finResult.value.contas);
         setContasCarregadas(true);
+        setErroContasVenda(null);
       } else {
         setContas([]);
+        setContasCarregadas(false);
+        const mensagem = finResult.reason instanceof Error
+          ? finResult.reason.message : "Não foi possível carregar as contas financeiras.";
+        setErroContasVenda(mensagem);
         tratarErroLeitura(finResult.reason, "Não foi possível carregar as contas financeiras.");
       }
     } catch (e) {
@@ -305,6 +312,23 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         setErroVenda(mensagem);
         tratarErroLeitura(e, "Não foi possível carregar os dados para venda.");
       }
+    }
+  }, [characterId, tratarErroLeitura]);
+
+  const recarregarContasVenda = useCallback(async () => {
+    const geracao = inventarioGeracao.current;
+    setErroContasVenda(null);
+    try {
+      const fin = await api.obterContasFinanceiro(characterId);
+      if (geracao !== inventarioGeracao.current) return;
+      setContas(fin.contas);
+      setContasCarregadas(true);
+    } catch (e) {
+      if (geracao !== inventarioGeracao.current) return;
+      setContas([]);
+      setContasCarregadas(false);
+      setErroContasVenda(e instanceof Error ? e.message : "Não foi possível carregar as contas financeiras.");
+      tratarErroLeitura(e, "Não foi possível carregar as contas financeiras.");
     }
   }, [characterId, tratarErroLeitura]);
 
@@ -564,6 +588,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           equipado={itemEquipado(vendendoItem, equipamentos)}
           lojas={lojas ?? []}
           contas={contas}
+          erroContas={erroContasVenda}
+          aoRecarregarContas={() => void recarregarContasVenda()}
           temMaisLojas={paginacaoLojas.temMais}
           carregandoMaisLojas={carregandoMaisLojas}
           aoCarregarMaisLojas={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
@@ -1033,9 +1059,16 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
               ))}
             </select>
           </label>
-          {contas.length === 0 && (
+          {erroContas ? (
+            <div role="alert">
+              <p className="erro">Não foi possível consultar suas contas: {erroContas}</p>
+              <button type="button" className="secundario" onClick={aoRecarregarContas}>
+                Tentar carregar contas novamente
+              </button>
+            </div>
+          ) : contas.length === 0 ? (
             <p className="meta">Nenhuma conta financeira — crie uma no painel Patrimônio &gt; Dinheiro.</p>
-          )}
+          ) : null}
           <p><strong>Total: {fmtMoeda(total, oferta.currency)}</strong></p>
           {erroLocal && <p className="erro" role="alert">{erroLocal}</p>}
           {incerto && (
@@ -1101,13 +1134,15 @@ function Recibo({ pedido, nomeLoja, aoFechar }: { pedido: PedidoComercio; nomeLo
  *  único por tentativa; timeout/rede preserva o requestId para
  *  verificação idempotente. Lojas/contas chegam prontas do componente
  *  pai (gate de Internet já avaliado como elegível). */
-function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, temMaisLojas, carregandoMaisLojas, aoCarregarMaisLojas, aoFechar, aoConcluido, aoErro }: {
+function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, erroContas, aoRecarregarContas, temMaisLojas, carregandoMaisLojas, aoCarregarMaisLojas, aoFechar, aoConcluido, aoErro }: {
   characterId: string;
   campaignId: string;
   item: ItemInventario;
   equipado: boolean;
   lojas: LojaComercio[];
   contas: ContaFinanceira[];
+  erroContas: string | null;
+  aoRecarregarContas: () => void;
   temMaisLojas: boolean;
   carregandoMaisLojas: boolean;
   aoCarregarMaisLojas: () => void;
