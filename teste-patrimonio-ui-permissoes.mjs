@@ -36,6 +36,8 @@ const checks = [
   ["NovaConta esconde saldo/limite sem compraVenda", /podeDefinirValor && \(\s*<input placeholder="Saldo inicial"/],
   ["nenhum acesso direto a permissoes sem optional chaining", !/permissoes\.(adicionaItens|removeItens|editaEquipamentos|editaVeiculos|criaContas|compraVenda|pix)\b/.test(src)],
   ["inventário inicial limita a 50 itens", /listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\)/.test(src)],
+  ["falha na primeira página do inventário não é mostrada como inventário vazio e oferece retry", /erroInventario && \([\s\S]*Tentar carregar inventário novamente[\s\S]*carregar\(\)/.test(src) && /setErroInventario\(e instanceof Error/.test(src)],
+  ["inventário só mostra vazio após resposta bem-sucedida", /!carregandoInventario && !erroInventario && visiveis\.length === 0/.test(src)],
   ["inventário mantém continuação paginada", /Carregar mais 50 itens/.test(src) && /pagina\.paginacao\.temMais/.test(src)],
   ["recarga da primeira página incrementa a geração e invalida appends pendentes", (() => { const i = src.indexOf("const carregar = useCallback(async () => {", src.indexOf("function Inventario(")); const j = src.indexOf("const abrirCompra", i); const bloco = i >= 0 && j > i ? src.slice(i, j) : ""; return bloco.includes("const geracao = ++geracaoInventario.current") && bloco.includes("if (geracao !== geracaoInventario.current) return;") && bloco.includes("if (geracao === geracaoInventario.current) setCarregandoMaisInventario(false);"); })()],
   ["limpeza do Inventário invalida requisições pendentes", /geracaoInventario\.current \+= 1;[\s\S]{0,130}recarregarRef\.fn === carregar/.test(src)],
