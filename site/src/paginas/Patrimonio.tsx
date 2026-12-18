@@ -162,7 +162,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   characterId: string; campaignId: string; souMestre: boolean; somenteLeitura?: boolean;
   permissoes: PermissoesPatrimonio | null;
   aoErro: (e: unknown) => void;
-  recarregarRef: { fn?: () => Promise<void> };
+  recarregarRef: { fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> };
   pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
@@ -1172,7 +1172,7 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
 function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, permissoes, aoErro, recarregarRef }: {
   characterId: string; campaignId: string; souMestre: boolean; somenteLeitura?: boolean; permissoes: PermissoesPatrimonio | null;
   aoErro: (e: unknown) => void;
-  recarregarRef: { fn?: () => Promise<void> };
+  recarregarRef: { fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> };
 }) {
   const [lista, setLista] = useState<Veiculo[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
