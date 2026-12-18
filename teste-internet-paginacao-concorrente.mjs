@@ -43,6 +43,7 @@ const checks = [
   ["loja selecionada precisa continuar aberta na lista atual", /const shopIdEfetivo = lojasAbertas\.find\(\(loja\) => loja\.id === shopId\)\?\.id \?\? lojasAbertas\[0\]\?\.id \?\? ""/.test(src)],
   ["checkout consulta os saldos atuais a cada abertura, sem cache compartilhado", /const carregarContasCheckout = useCallback\(async \(\) => \{[\s\S]*api\.obterContasFinanceiro\(characterId\)[\s\S]*return fin\.contas;[\s\S]*\}, \[characterId\]\)/.test(src) && !src.includes("if (contasCarregadas) return contas")],
   ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
+  ["recibo preserva o nome da loja mesmo fora da primeira página da vitrine", /nomeLoja=\{pedidos\?\.find\(\(p\) => p\.id === recibo\.id\)\?\.shopName \?\? lojas\?\.find/.test(src)],
 ];
 
 let falhas = 0;
