@@ -158,6 +158,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
+  const [carregandoInventario, setCarregandoInventario] = useState(true);
+  const [erroInventario, setErroInventario] = useState<string | null>(null);
   const [offsetInventario, setOffsetInventario] = useState(0);
   const [temMaisInventario, setTemMaisInventario] = useState(false);
   const [carregandoMaisInventario, setCarregandoMaisInventario] = useState(false);
@@ -200,6 +202,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     const geracao = ++geracaoInventario.current;
     // Uma recarga da primeira página invalida imediatamente qualquer append pendente.
     setCarregandoMaisInventario(false);
+    setErroInventario(null);
+    setCarregandoInventario(true);
     try {
       const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
         api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
@@ -213,9 +217,13 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
       setRequisitos(reqs.requisitos);
     } catch (e) {
-      if (geracao === geracaoInventario.current) aoErro(e);
+      if (geracao === geracaoInventario.current) {
+        setErroInventario(e instanceof Error ? e.message : "Não foi possível carregar o inventário.");
+      }
+    } finally {
+      if (geracao === geracaoInventario.current) setCarregandoInventario(false);
     }
-  }, [characterId, campaignId, aoErro]);
+  }, [characterId, campaignId]);
 
   const carregarMaisInventario = useCallback(async () => {
     if (!temMaisInventario || carregandoMaisInventario) return;
@@ -386,6 +394,15 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         {podeOperar && <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void abrirCompra()}>{carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}</button>}
       </form>
       )}
+      {carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
+      {erroInventario && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroInventario}</p>
+          <button type="button" className="secundario" disabled={carregandoInventario} onClick={() => void carregar()}>
+            {carregandoInventario ? "Carregando…" : "Tentar carregar inventário novamente"}
+          </button>
+        </div>
+      )}
       {novo.regra && (() => {
         const el = acervoItens.find((x) => x.regra!.key === novo.regra!.key);
         const d = dispDe(novo.regra);
@@ -446,7 +463,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
               </td>
             </tr>
           ))}
-          {visiveis.length === 0 && <tr><td colSpan={6} className="meta">Inventário vazio.</td></tr>}
+          {!carregandoInventario && !erroInventario && visiveis.length === 0 && <tr><td colSpan={6} className="meta">Inventário vazio.</td></tr>}
         </tbody>
       </table>
       <div className="cartoes-registro">
@@ -500,7 +517,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
             )}
           </div>
         ))}
-        {visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
+        {!carregandoInventario && !erroInventario && visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
       </div>
       {temMaisInventario && (
         <div className="linha" style={{ marginTop: 12 }}>
