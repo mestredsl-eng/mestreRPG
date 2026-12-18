@@ -152,7 +152,11 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
     try {
       const resposta = await api.buscarMembros(id, { limite: 50, offset, excluirRemovidos: true });
       if (g !== membrosGeracao.current) return;
-      setMembros((atuais) => anexar ? [...atuais, ...resposta.membros] : resposta.membros);
+      setMembros((atuais) => {
+        const base = anexar ? atuais : [];
+        const ids = new Set(base.map((m) => m.membershipId));
+        return [...base, ...resposta.membros.filter((m) => !ids.has(m.membershipId))];
+      });
       setMembrosOffset(offset + resposta.membros.length);
       setMembrosTemMais(resposta.paginacao?.temMais === true);
       setMembrosMestresAtivos(resposta.paginacao?.mestresAtivos ?? 0);
