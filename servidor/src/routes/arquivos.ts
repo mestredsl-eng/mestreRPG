@@ -204,7 +204,7 @@ arquivosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
   const pediuPaginacao = limiteRaw !== undefined || req.query.cursor !== undefined;
   let limite = 50;
   if (limiteRaw !== undefined) {
-    const valorLimite = typeof limiteRaw === "string" && /^\\d+$/.test(limiteRaw)
+    const valorLimite = typeof limiteRaw === "string" && /^\d+$/.test(limiteRaw)
       ? Number(limiteRaw)
       : Number.NaN;
     if (!Number.isSafeInteger(valorLimite) || valorLimite < 1 || valorLimite > 200) {
