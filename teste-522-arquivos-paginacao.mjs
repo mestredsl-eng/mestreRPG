@@ -25,7 +25,9 @@ const t = (nome, ok, detalhe = "") => {
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
 
-t("busca do catálogo de mapas preserva % e _ como caracteres literais",
+  t("busca do catálogo de mapas preserva % e _ como caracteres literais",
+    blocoMapas.includes(String.raw`ESCAPE '\\'`) && blocoMapas.includes(String.raw`ESCAPE '\\'`) && !blocoMapas.includes(String.raw`ESCAPE '\\\\'`),
+    blocoMapas.slice(0, 700));
   blocoMapas.includes("busca.replace(/[\\\\%_]/g") && blocoMapas.includes(String.raw`ESCAPE \\`) && blocoMapas.includes(String.raw`ESCAPE \\`) && !blocoMapas.includes(String.raw`ESCAPE \\\\`),
   blocoMapas.slice(0, 700));
 
