@@ -632,24 +632,17 @@ const itemCompraSchema = z.object({
  *  (loja.horario_excecao) na mesma resposta do checkout. */
 interface ExcecaoHorarioComercial {
   motivo: string;
-  mundoMs: number;
 }
 
-/** Valida o gate do horário sem gravar efeitos colaterais. A exceção só será
- *  registrada dentro da transação do pedido, para rollback junto com compra,
- *  venda ou operação B2B caso qualquer etapa posterior falhe. */
+/** Produz a autorização de exceção sem consultar o relógio ou gravar eventos.
+ *  isOpen/horário de mundo serão revalidados dentro da transação do pedido. */
 function gateHorarioComercial(
-  res: Response, loja: typeof shops.$inferSelect, campaignId: string,
   ehMestre: boolean, forcarMestre: boolean | undefined, motivo: string | undefined,
-): ExcecaoHorarioComercial | null | false {
-  const mundoMs = mundoAgoraCampanha(campaignId);
-  if (lojaAbertaEmMundo(loja.data, mundoMs)) return null;
+): ExcecaoHorarioComercial | null {
   const justificativa = motivo?.trim();
-  if (!ehMestre || forcarMestre !== true || !justificativa) {
-    res.status(409).json({ erro: "loja_fora_horario" });
-    return false;
-  }
-  return { motivo: justificativa, mundoMs };
+  return ehMestre && forcarMestre === true && justificativa
+    ? { motivo: justificativa }
+    : null;
 }
 
 const comprarSchema = z.object({
@@ -704,9 +697,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
-  if (excecaoHorario === false) return;
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
@@ -717,6 +708,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       // conta do comprador (re-lê dentro da tx)
       const [contaComprador] = tx.select().from(financialAccounts)
         .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.characterId, personagem.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
@@ -862,13 +854,6 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
           depois: { shopId: loja.id, attendantEmploymentId, totalCents },
         });
       }
-      if (excecaoHorario) {
-        registrarEventoCivil(tx, {
-          campaignId, atorId: userId, acao: "comercio.horario_excecao",
-          entidade: "shop", entidadeId: loja.id,
-          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
-        });
-      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
@@ -883,6 +868,32 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 });
 
 type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Revalida loja/horário com o snapshot transacional. A exceção só é gravada
+ *  quando a loja realmente está fora do horário no instante do pedido e é
+ *  revertida junto com estoque, contas, ledger e recibo em caso de falha. */
+function validarHorarioComercialNaTx(
+  tx: DbTx, shopId: string, campaignId: string, userId: string,
+  excecao: ExcecaoHorarioComercial | null,
+): void {
+  const [loja] = tx.select({ id: shops.id, isOpen: shops.isOpen, data: shops.data })
+    .from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.campaignId, campaignId)))
+    .limit(1)
+    .all();
+  if (!loja) throw new ErroComercio(404, "loja_nao_encontrada");
+  if (!loja.isOpen) throw new ErroComercio(409, "loja_fechada");
+
+  const mundoMs = mundoAgoraNaTx(tx, campaignId);
+  if (lojaAbertaEmMundo(loja.data, mundoMs)) return;
+  if (!excecao) throw new ErroComercio(409, "loja_fora_horario");
+
+  registrarEventoCivil(tx, {
+    campaignId, atorId: userId, acao: "comercio.horario_excecao",
+    entidade: "shop", entidadeId: loja.id,
+    depois: { motivo: excecao.motivo, mundoMs },
+  });
+}
 
 /** Efeito 4 da matriz LB1 (#289): o item vendido entra no estoque
  *  comercial da loja NA MESMA transação do pagamento/baixa — qualquer
@@ -1012,7 +1023,6 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
   const [loja] = await db.select().from(shops)
     .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
 
   const [destino] = await db.select().from(shops)
     .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
@@ -1024,8 +1034,7 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
 
   // Registra exceção de horário só depois de validar todos os alvos da
   // operação; pedido inválido não deve deixar evento civil órfão.
-  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
-  if (excecaoHorario === false) return;
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
@@ -1036,6 +1045,7 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       const [contaEmpresa] = tx.select().from(financialAccounts)
         .where(and(eq(financialAccounts.id, b.data.accountId), eq(financialAccounts.companyId, empresa.id), eq(financialAccounts.campaignId, campaignId))).limit(1).all();
       if (!contaEmpresa) throw new ErroComercio(404, "conta_nao_encontrada");
@@ -1128,13 +1138,6 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
         status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "compra_para_empresa", destinoShopId: destino.id }, createdAt: agora,
       }).run();
-      if (excecaoHorario) {
-        registrarEventoCivil(tx, {
-          campaignId, atorId: userId, acao: "comercio.horario_excecao",
-          entidade: "shop", entidadeId: loja.id,
-          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
-        });
-      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
@@ -1193,9 +1196,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
-  if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
-  if (excecaoHorario === false) return;
+  const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo);
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
@@ -1206,6 +1207,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
   try {
     db.transaction((tx) => {
+      validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario);
       const [item] = tx.select().from(inventoryEntries)
         .where(and(eq(inventoryEntries.id, b.data.inventoryEntryId), eq(inventoryEntries.characterId, personagem.id))).limit(1).all();
       if (!item) {
@@ -1323,13 +1325,6 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
         totalCents, currency: contaVendedor.currency, status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "venda_para_loja" }, createdAt: agora,
       }).run();
-      if (excecaoHorario) {
-        registrarEventoCivil(tx, {
-          campaignId, atorId: userId, acao: "comercio.horario_excecao",
-          entidade: "shop", entidadeId: loja.id,
-          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
-        });
-      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
