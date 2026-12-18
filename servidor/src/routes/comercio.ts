@@ -13,7 +13,7 @@ import {
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership } from "../lib/permissoes.js";
-import { carregarRegras } from "../lib/regras.js";
+import { carregarConfigRegrasCompleta } from "../lib/regras.js";
 import { gateInternetDoPersonagem } from "../lib/gate-internet.js";
 import { emitirCampanha, emitirComercioInternet } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
@@ -474,8 +474,8 @@ comercioLojasRouter.post("/lojas/:shopId/contas", requirePapel("mestre", "jogado
       res.status(409).json({ erro: "caixa_ja_existe" }); return;
     }
   }
-  const regras = await carregarRegras(req.params.campaignId as string);
-  const cfg = regras.config.financeiro;
+  const configRegras = await carregarConfigRegrasCompleta(req.params.campaignId as string);
+  const cfg = configRegras.financeiro;
   const casas = cfg.casasDecimais;
   const saldoInicial = Math.round((b.data.balanceReais ?? 0) * 10 ** casas);
   const moeda = b.data.currency ?? cfg.moedaPrincipal;
@@ -696,7 +696,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
   if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
-  const regras = await carregarRegras(campaignId);
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -779,12 +779,12 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
       // saldo do comprador
       const novoComprador = contaComprador.balanceCents - totalCents;
-      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+      const piso = configRegras.financeiro.permitirSaldoNegativo ? -Infinity
         : -(contaComprador.type === "cartao_credito" ? (contaComprador.creditLimitCents ?? 0) : 0);
       if (novoComprador < piso) throw new ErroComercio(422, "saldo_insuficiente");
       const novoCaixa = caixa.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       // pernas do ledger incluem o escopo (requestId+direção+ator) — o
@@ -1004,7 +1004,7 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
   // de volta acima do saldo original (ou seja, a operação criaria estoque).
   if (destino.id === loja.id) { res.status(400).json({ erro: "destino_igual_origem" }); return; }
 
-  const regras = await carregarRegras(campaignId);
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -1066,12 +1066,12 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
       const moedas = new Set([contaEmpresa.currency, caixa.currency]);
       if (moedas.size > 1) throw new ErroComercio(409, "moedas_divergentes");
       const novoEmpresa = contaEmpresa.balanceCents - totalCents;
-      const piso = regras.config.financeiro.permitirSaldoNegativo ? -Infinity
+      const piso = configRegras.financeiro.permitirSaldoNegativo ? -Infinity
         : -(contaEmpresa.type === "cartao_credito" ? (contaEmpresa.creditLimitCents ?? 0) : 0);
       if (novoEmpresa < piso) throw new ErroComercio(422, "saldo_insuficiente");
       const novoCaixa = caixa.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       const escopoTx = `${b.data.requestId}:compra_empresa:${userId}`;
@@ -1166,7 +1166,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
   if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
 
-  const regras = await carregarRegras(campaignId);
+  const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
   const orderId = crypto.randomUUID();
   const txIds: string[] = [];
@@ -1240,11 +1240,11 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
       // saldo do caixa da loja (pode ficar negativo só se config permitir)
       const novoCaixa = caixa.balanceCents - totalCents;
-      const pisoCaixa = regras.config.financeiro.permitirSaldoNegativo ? -Infinity : 0;
+      const pisoCaixa = configRegras.financeiro.permitirSaldoNegativo ? -Infinity : 0;
       if (novoCaixa < pisoCaixa) throw new ErroComercio(422, "caixa_insuficiente");
       const novoVendedor = contaVendedor.balanceCents + totalCents;
 
-      const casas = regras.config.financeiro.casasDecimais;
+      const casas = configRegras.financeiro.casasDecimais;
       const txOut = crypto.randomUUID(); const txIn = crypto.randomUUID();
       txIds.push(txOut, txIn);
       const escopoTx = `${b.data.requestId}:venda_para_loja:${userId}`;
