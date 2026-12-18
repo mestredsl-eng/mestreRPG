@@ -184,6 +184,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   // Idempotência de equipar: uma intenção = um requestId, reutilizado em
   // duplo clique e retries; uma nova ação após sucesso gera outro ID.
   const equipReqIds = useRef(new Map<string, string>()).current;
+  // Cada recarga da primeira página invalida páginas que ainda estejam em voo.
+  const geracaoInventario = useRef(0);
   const equiparUnidade = async (itemId: string) => {
     if (!equipReqIds.has(itemId)) equipReqIds.set(itemId, crypto.randomUUID());
     const rid = equipReqIds.get(itemId)!;
@@ -195,6 +197,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   };
 
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoInventario.current;
+    // Uma recarga da primeira página invalida imediatamente qualquer append pendente.
+    setCarregandoMaisInventario(false);
     try {
       const [inv, acervoResp, categoriasResp, reqs] = await Promise.all([
         api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
@@ -202,21 +207,26 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         api.listarCategoriasCatalogo(campaignId).catch(() => ({ categorias: [] as string[] })),
         api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
       ]);
+      if (geracao !== geracaoInventario.current) return;
       setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
       setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
       setAcervo(acervoResp.acervo); setCategoriasCatalogo(categoriasResp.categorias);
       setRequisitos(reqs.requisitos);
-    } catch (e) { aoErro(e); }
+    } catch (e) {
+      if (geracao === geracaoInventario.current) aoErro(e);
+    }
   }, [characterId, campaignId, aoErro]);
 
   const carregarMaisInventario = useCallback(async () => {
     if (!temMaisInventario || carregandoMaisInventario) return;
+    const geracao = geracaoInventario.current;
     setCarregandoMaisInventario(true);
     try {
       const pagina = await api.listarInventarioPagina(characterId, {
         limite: 50,
         offset: offsetInventario,
       });
+      if (geracao !== geracaoInventario.current) return;
       setItens((atuais) => {
         const ids = new Set(atuais.map((item) => item.id));
         return [...atuais, ...pagina.itens.filter((item) => !ids.has(item.id))];
@@ -225,9 +235,9 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       setTemMaisInventario(pagina.paginacao.temMais);
       setPesoTotal(pagina.pesoTotal); setPesoMax(pagina.pesoMaximo); setPesoExcedido(pagina.pesoExcedido);
     } catch (e) {
-      aoErro(e);
+      if (geracao === geracaoInventario.current) aoErro(e);
     } finally {
-      setCarregandoMaisInventario(false);
+      if (geracao === geracaoInventario.current) setCarregandoMaisInventario(false);
     }
   }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro]);
 
@@ -259,6 +269,10 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     }
     void carregar();
     recarregarRef.fn = carregar;
+    return () => {
+      geracaoInventario.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
   }, [carregar, recarregarRef, pausado]);
   useEffect(() => {
     if (pausado) return;
