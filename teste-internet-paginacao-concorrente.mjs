@@ -36,7 +36,8 @@ const checks = [
   ["seletor de venda permite carregar lojas posteriores", /temMaisLojas && \([\s\S]*onClick=\{aoCarregarMaisLojas\}[\s\S]*Carregar mais lojas/.test(src)],
   ["seletor de venda continua no cursor da próxima página", /aoCarregarMaisLojas=\{\(\) => void carregarLojas\(paginacaoLojas\.offset \+ paginacaoLojas\.limite, true\)\}/.test(src)],
   ["carga inicial da gestão invalida a geração anterior", /const geracao = \+\+ofertasGestaoGeracao\.current/.test(efeitoGestao) && /geracao === ofertasGestaoGeracao\.current/.test(efeitoGestao)],
-  ["falha ao carregar inventário/equipamentos de venda não é engolida", /try \{[\s\S]*api\.listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\),[\s\S]*api\.listarEquipamentos\(characterId\)/.test(carregarVenda) && /catch \(e\)/.test(carregarVenda) && /setErroVenda\(mensagem\)/.test(carregarVenda)],
+  ["inventário e equipamentos de venda são tratados como dependências obrigatórias", /Promise\.allSettled\(\[[\s\S]*api\.listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\),[\s\S]*api\.listarEquipamentos\(characterId\)/.test(carregarVenda) && /invResult\.status === "rejected"/.test(carregarVenda) && /eqResult\.status === "rejected"/.test(carregarVenda) && /setErroVenda\(mensagem\)/.test(carregarVenda)],
+  ["falha de contas não esconde inventário íntegro nem habilita checkout sem conta", /setVendaCarregada\(true\);[\s\S]*if \(finResult\.status === "fulfilled"\)/.test(carregarVenda) && /setContas\(\[\]\);[\s\S]*tratarErroLeitura\(finResult\.reason/.test(carregarVenda) && /disabled=\{enviando \|\| !shopIdEfetivo \|\| !accountIdEfetivo \|\| lojasAbertas\.length === 0\}/.test(src)],
   ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
 ];
 
