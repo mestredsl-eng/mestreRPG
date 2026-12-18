@@ -82,6 +82,18 @@ t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são rel
     && comercioRouteSrc.includes("throw e;"),
   blocoGestorUnico);
 
+t("caixa único é verificado dentro da transação que insere conta e saldo inicial",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/contas"');
+    const j = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/contas"', i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    const tx = bloco.indexOf("db.transaction((tx) =>");
+    const guard = bloco.indexOf('throw new ErroComercio(409, "caixa_ja_existe")');
+    const insert = bloco.indexOf("tx.insert(financialAccounts)");
+    return tx >= 0 && guard > tx && guard < insert && bloco.includes("tx.select({ id: financialAccounts.id, data: financialAccounts.data })");
+  })(),
+  "verificação de caixa atômica");
+
 t("rotas financeiras do comércio carregam apenas config, sem materializar rule_definitions",
   !comercioRouteSrc.includes("carregarRegras(")
     && (comercioRouteSrc.match(/carregarConfigRegrasCompleta\\(/g) ?? []).length === 4
