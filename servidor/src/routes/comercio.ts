@@ -1002,7 +1002,6 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
     .where(and(eq(shops.id, req.params.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
 
   const [destino] = await db.select().from(shops)
     .where(and(eq(shops.id, b.data.destinoShopId), eq(shops.campaignId, campaignId))).limit(1);
@@ -1011,6 +1010,10 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
   // seria decrementada e, usando o estoque lido antes da baixa, incrementada
   // de volta acima do saldo original (ou seja, a operação criaria estoque).
   if (destino.id === loja.id) { res.status(400).json({ erro: "destino_igual_origem" }); return; }
+
+  // Registra exceção de horário só depois de validar todos os alvos da
+  // operação; pedido inválido não deve deixar evento civil órfão.
+  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
