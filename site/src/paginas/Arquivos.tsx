@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ArquivoBiblioteca, type CampanhaResumo, type PastaBiblioteca } from "../api";
 import { ModalConfirmar } from "../Modal";
 import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
@@ -161,14 +161,8 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     return partes.join(" / ");
   }, [pastas]);
 
-  const filtrados = useMemo(() => arquivos.filter((a) => {
-    if (pastaAtual === "__todos") return true;
-    if (pastaAtual && a.folderId !== pastaAtual) return false;
-    if (!pastaAtual && a.folderId) return false;
-    if (busca && !`${a.displayName} ${a.fileName} ${a.description ?? ""}`.toLowerCase().includes(busca.toLowerCase())) return false;
-    if (filtroCat && a.category !== filtroCat) return false;
-    return true;
-  }), [arquivos, pastaAtual, busca, filtroCat]);
+  // Busca, pasta e categoria já são aplicadas pelo SQL antes do cursor.
+  const filtrados = arquivos;
 
   const enviar = async (files: FileList | null) => {
     if (!files?.length) return;
