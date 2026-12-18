@@ -44,6 +44,7 @@ const checks = [
   ["checkout consulta os saldos atuais a cada abertura, sem cache compartilhado", /const carregarContasCheckout = useCallback\(async \(\) => \{[\s\S]*api\.obterContasFinanceiro\(characterId\)[\s\S]*return fin\.contas;[\s\S]*\}, \[characterId\]\)/.test(src) && !src.includes("if (contasCarregadas) return contas")],
   ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
   ["recibo preserva o nome da loja mesmo fora da primeira página da vitrine", /nomeLoja=\{pedidos\?\.find\(\(p\) => p\.id === recibo\.id\)\?\.shopName \?\? lojas\?\.find/.test(src)],
+  ["falha ao carregar ofertas apresenta ação explícita de nova tentativa", /erroOfertas && \([\s\S]*Tentar carregar ofertas novamente[\s\S]*carregarOfertas\(0, false\)/.test(src)],
 ];
 
 let falhas = 0;
