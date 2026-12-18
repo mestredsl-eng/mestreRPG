@@ -22,6 +22,7 @@ const ok = (nome, cond, extra = "") => {
 };
 
 const FORMATO_CODIGO = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const srcCampanha = readFileSync("site/src/paginas/Campanha.tsx", "utf8");
 let browser = null;
 let proc = null;
 let code = null;
@@ -174,6 +175,7 @@ try {
   const membroLinha = linhasMembros.filter({ hasText: "convidada_ui" }).first();
   await membroLinha.waitFor({ timeout: 10000 });
   const membroTexto = await membroLinha.innerText();
+  ok("UI deduplica participantes por membershipId ao anexar uma página", /const ids = new Set\(base\.map\(\(m\) => m\.membershipId\)\);[\s\S]*resposta\.membros\.filter\(\(m\) => !ids\.has\(m\.membershipId\)\)/.test(srcCampanha));
   ok("segunda página anexa o restante sem duplicar membros",
     dadosPagina2.membros?.length > 0 && nomesMembros.length === 59
       && new Set(nomesMembros.map((nome) => nome.trim())).size === nomesMembros.length);
