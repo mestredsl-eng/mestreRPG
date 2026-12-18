@@ -30,6 +30,23 @@ t("idempotência só captura UNIQUE da chave composta de shop_orders",
     && !blocoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
     && !blocoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
   blocoColisaoPedido);
+
+const blocoCompraEmpresa = (() => {
+  const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
+  const j = comercioRouteSrc.indexOf("const venderSchema =", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("B2B consulta requestId e resolve replay antes de validar lojas mutáveis",
+  !!blocoCompraEmpresa
+    && blocoCompraEmpresa.indexOf("companyManagers") < blocoCompraEmpresa.indexOf("const pedidoExistente")
+    && blocoCompraEmpresa.indexOf("const pedidoExistente") < blocoCompraEmpresa.indexOf("if (!loja.isOpen)")
+    && blocoCompraEmpresa.indexOf("const pedidoExistente") < blocoCompraEmpresa.indexOf("destino.id === loja.id")
+    && blocoCompraEmpresa.indexOf('res.json({ id: pedidoExistente[0].id, replay: true })') < blocoCompraEmpresa.indexOf("if (!loja.isOpen)")
+    && blocoCompraEmpresa.includes("companyId: b.data.companyId")
+    && blocoCompraEmpresa.includes("destinoShopId: b.data.destinoShopId")
+    && blocoCompraEmpresa.includes("shopId: req.params.shopId"),
+  blocoCompraEmpresa.slice(0, 1800));
+
 const blocoFiltroCategoriaOfertas = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
   const f = comercioRouteSrc.indexOf("\ncomercioLojasRouter.post(\"/lojas\"", i);
