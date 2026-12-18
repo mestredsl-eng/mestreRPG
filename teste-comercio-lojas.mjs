@@ -15,6 +15,8 @@ const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } els
 const sec = (n) => console.log("\n== " + n + " ==");
 
 sec("concorrência das buscas sob demanda");
+const campanhaUiSrc = readFileSync(new URL("./site/src/paginas/Campanha.tsx", import.meta.url), "utf8");
+const campanhaRouteSrc = readFileSync(new URL("./servidor/src/routes/campanhas.ts", import.meta.url), "utf8");
 const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
 const blocoBuscaCatalogo = (() => {
   const i = internetUiSrc.indexOf('value={catalogoBusca}');
@@ -55,6 +57,15 @@ t("paginação da vitrine elimina ofertas repetidas por ID",
   blocoBuscaOfertas.includes("new Set(atuais.map((oferta) => oferta.id))")
     && blocoBuscaOfertas.includes("r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))"),
   blocoBuscaOfertas);
+t("aba Participantes exclui removidos antes de paginar",
+  campanhaUiSrc.includes("excluirRemovidos: true")
+    && campanhaRouteSrc.includes('req.query.excluirRemovidos === "1"')
+    && campanhaRouteSrc.includes("ne(memberships.status, \"removido\")"),
+  "a paginação não desperdiça vagas com vínculos ocultos");
+t("proteção do último Mestre usa contagem global, não temMais da página",
+  (campanhaUiSrc.match(/membrosMestresAtivos <= 1/g) ?? []).length === 2
+    && campanhaRouteSrc.includes("mestresAtivos: contagemMestres?.total ?? 0"),
+  "a contagem independe do offset e da quantidade de jogadores");
 
 const DIR = dirTeste("comercio-lojas");
 const BANCO = `${DIR}/teste.db`;
@@ -105,10 +116,18 @@ try {
     JSON.stringify(membrosPagina2.json?.paginacao));
   const dbMembrosFiltro = abrirDb(BANCO);
   dbMembrosFiltro.prepare("update memberships set status='removido' where id=?").run(j2.membershipId);
+  const userJ2 = dbMembrosFiltro.prepare("select user_id as userId from memberships where id=?").get(j2.membershipId)?.userId;
   const membrosSemRemovidos = await req(BASE, "GET",
     `/campaigns/${campId}/members?excluirRemovidos=1&limite=50&offset=0`, { cookie: mestre });
+  const membroInativoSelecionado = await req(BASE, "GET",
+    `/campaigns/${campId}/members?usuarios=${encodeURIComponent(userJ2)}`, { cookie: mestre });
   dbMembrosFiltro.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
   dbMembrosFiltro.close();
+  t("consulta pontual por destinatário recupera vínculo inativo já selecionado",
+    membroInativoSelecionado.status === 200
+      && membroInativoSelecionado.json?.membros?.length === 1
+      && membroInativoSelecionado.json.membros[0].status === "removido",
+    JSON.stringify(membroInativoSelecionado.json?.membros?.map((m) => m.status)));
   t("paginação administrativa exclui vínculos removidos sem descartar pendentes/bloqueados",
     membrosSemRemovidos.status === 200
       && membrosSemRemovidos.json?.membros?.every((m) => m.status !== "removido")
