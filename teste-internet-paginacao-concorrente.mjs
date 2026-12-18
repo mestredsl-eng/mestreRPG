@@ -17,6 +17,11 @@ const ofertas = inicioOfertas >= 0 && fimOfertas > inicioOfertas
   ? src.slice(inicioOfertas, fimOfertas)
   : "";
 const efeitoGestao = src.slice(inicioGestao);
+const inicioVenda = src.indexOf("const carregarVenda = useCallback(async");
+const fimVenda = src.indexOf("\n  }, [characterId, tratarErroLeitura]);", inicioVenda);
+const carregarVenda = inicioVenda >= 0 && fimVenda > inicioVenda
+  ? src.slice(inicioVenda, fimVenda)
+  : "";
 
 const checks = [
   ["lista principal de lojas usa geração própria", src.includes("const lojasGeracao = useRef(0)")],
@@ -31,6 +36,8 @@ const checks = [
   ["seletor de venda permite carregar lojas posteriores", /temMaisLojas && \([\s\S]*onClick=\{aoCarregarMaisLojas\}[\s\S]*Carregar mais lojas/.test(src)],
   ["seletor de venda continua no cursor da próxima página", /aoCarregarMaisLojas=\{\(\) => void carregarLojas\(paginacaoLojas\.offset \+ paginacaoLojas\.limite, true\)\}/.test(src)],
   ["carga inicial da gestão invalida a geração anterior", /const geracao = \+\+ofertasGestaoGeracao\.current/.test(efeitoGestao) && /geracao === ofertasGestaoGeracao\.current/.test(efeitoGestao)],
+  ["falha ao carregar inventário/equipamentos de venda não é engolida", /try \{[\s\S]*api\.listarInventarioPagina\(characterId, \{ limite: 50, offset: 0 \}\),[\s\S]*api\.listarEquipamentos\(characterId\)/.test(carregarVenda) && /catch \(e\)/.test(carregarVenda) && /setErroVenda\(mensagem\)/.test(carregarVenda)],
+  ["falha inicial da aba Vender mostra erro e permite tentar novamente", /itens === null \? \(erroVenda \? \([\s\S]*Tentar carregar novamente[\s\S]*carregarVenda\(\)/.test(src)],
 ];
 
 let falhas = 0;
