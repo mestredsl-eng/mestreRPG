@@ -30,6 +30,17 @@ t("idempotência só captura UNIQUE da chave composta de shop_orders",
     && !blocoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
     && !blocoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
   blocoColisaoPedido);
+const blocoFiltroCategoriaOfertas = (() => {
+  const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
+  const f = comercioRouteSrc.indexOf("\ncomercioLojasRouter.post(\"/lojas\"", i);
+  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f) : "";
+})();
+t("filtro da vitrine normaliza categorias legadas e remove opções duplicadas",
+  !!blocoFiltroCategoriaOfertas
+    && blocoFiltroCategoriaOfertas.includes("trim(coalesce(${shopOffers.category}, '')) = ${categoria}")
+    && blocoFiltroCategoriaOfertas.includes("trim(coalesce(${shopOffers.category}, '')) = ''")
+    && blocoFiltroCategoriaOfertas.includes("new Set(categorias.map((c) => c.categoria?.trim())"),
+  blocoFiltroCategoriaOfertas.slice(0, 500));
 const blocoAcervoLeve = (() => {
   const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
   const f = catalogoRouteSrc.indexOf("/** Acervo separado do catálogo", i);
