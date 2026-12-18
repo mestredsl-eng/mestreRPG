@@ -5,6 +5,7 @@
 // aparece na aba Participantes com o papel esperado.
 // O código do convite NUNCA é impresso (stdout/screenshots).
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
