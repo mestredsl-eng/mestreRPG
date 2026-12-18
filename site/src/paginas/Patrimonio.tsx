@@ -239,7 +239,11 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
 
   const carregar = useCallback(async () => {
     const geracao = ++geracaoInventario.current;
-    // Uma recarga da primeira página invalida imediatamente qualquer append pendente.
+    // Só a consulta efetivamente aplicada invalida a página atual: o texto
+    // digitado pode voltar ao filtro vigente antes do debounce terminar.
+    setItens([]);
+    setOffsetInventario(0);
+    setTemMaisInventario(false);
     setCarregandoMaisInventario(false);
     setErroInventario(null);
     setCarregandoInventario(true);
@@ -410,8 +414,8 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         </p>
       )}
       <div className="linha">
-        <input placeholder="Buscar item…" value={busca} onChange={(e) => { geracaoInventario.current += 1; setItens([]); setOffsetInventario(0); setTemMaisInventario(false); setCarregandoMaisInventario(false); setCarregandoInventario(true); setErroInventario(null); setBusca(e.target.value); }} />
-        <select aria-label="Filtrar por categoria" value={filtroCat} onChange={(e) => { geracaoInventario.current += 1; setItens([]); setOffsetInventario(0); setTemMaisInventario(false); setCarregandoMaisInventario(false); setCarregandoInventario(true); setErroInventario(null); setFiltroCat(e.target.value); }}>
+        <input placeholder="Buscar item…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <select aria-label="Filtrar por categoria" value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}>
           <option value="">Todas as categorias</option>
           {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
