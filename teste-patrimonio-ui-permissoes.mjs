@@ -33,7 +33,7 @@ const checks = [
   ["estorno usa permissoes.compraVenda", /!somenteLeitura && \(souMestre \|\| permissoes\?\.compraVenda === true\) &&/],
   ["não usa fallback antigo de jogadorCompraVenda", !src.includes("fin?.config.jogadorCompraVenda") && !src.includes("cfg.jogadorCompraVenda")],
   ["adiciona itens gateado", /podeAdicionar = souMestre \|\| permissoes\?\.adicionaItens === true/],
-  ["Comprar fica disponível sem a permissão de adicionar itens", (() => { const i = src.indexOf("function Inventario("); const j = src.indexOf("// ================= EQUIPAMENTOS =================", i); const bloco = i >= 0 && j > i ? src.slice(i, j) : ""; return bloco.includes("const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true)") && bloco.includes("</form>\n      )}\n      {podeOperar && (") && bloco.includes("Carregando catálogo…") && bloco.includes("Comprar…"); })()],
+  ["Comprar fica disponível sem a permissão de adicionar itens", (() => { const i = src.indexOf("function Inventario("); const j = src.indexOf("// ================= EQUIPAMENTOS =================", i); const bloco = i >= 0 && j > i ? src.slice(i, j) : ""; return bloco.includes("const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true)") && bloco.includes("</form>\n      )}\n      {podeOperar && (") && bloco.includes("disabled={carregandoCatalogo || carregandoAcervo || carregandoRequisitos}") && bloco.includes("Carregando catálogo…") && bloco.includes("Comprar…"); })()],
   ["remove itens gateado", /podeRemover = souMestre \|\| permissoes\?\.removeItens === true/],
   ["equipamentos gateado", /permissoes\?\.editaEquipamentos === true/],
   ["veículos gateado", /permissoes\?\.editaVeiculos === true/],
