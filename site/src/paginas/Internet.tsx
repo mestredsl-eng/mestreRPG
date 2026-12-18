@@ -811,6 +811,9 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
   const [erroOfertas, setErroOfertas] = useState<string | null>(null);
   // Cada consulta invalida respostas anteriores (ex.: troca rápida de categoria).
   const ofertasGeracao = useRef(0);
+  const checkoutGeracao = useRef(0);
+  const lojaGeracao = useRef(0);
+  const vitrineMontadaRef = useRef(false);
 
   const carregarOfertas = useCallback(async (offset = 0, anexar = false) => {
     const geracao = ++ofertasGeracao.current;
@@ -846,30 +849,46 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
   }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);
 
   useEffect(() => {
+    vitrineMontadaRef.current = true;
     void carregarOfertas(0, false);
-    return () => { ofertasGeracao.current += 1; };
+    return () => {
+      vitrineMontadaRef.current = false;
+      ofertasGeracao.current += 1;
+      checkoutGeracao.current += 1;
+      lojaGeracao.current += 1;
+    };
   }, [carregarOfertas]);
 
   const abrirCheckout = async (oferta: OfertaComercio) => {
+    const geracao = ++checkoutGeracao.current;
     setCarregandoContas(true);
     aoErro(null);
     try {
       const disponiveis = await carregarContas();
+      if (!vitrineMontadaRef.current || geracao !== checkoutGeracao.current) return;
       setContasCheckout(disponiveis);
       setOfertaSel(oferta);
     } catch (e) {
-      aoErro(e instanceof Error ? e.message : "Não foi possível carregar as contas de pagamento.");
+      if (vitrineMontadaRef.current && geracao === checkoutGeracao.current) {
+        aoErro(e instanceof Error ? e.message : "Não foi possível carregar as contas de pagamento.");
+      }
     } finally {
-      setCarregandoContas(false);
+      if (vitrineMontadaRef.current && geracao === checkoutGeracao.current) {
+        setCarregandoContas(false);
+      }
     }
   };
 
   const recarregarLoja = useCallback(async () => {
+    const geracao = ++lojaGeracao.current;
     try {
       const { loja: atual } = await api.comercioLoja(loja.campaignId, characterId, loja.id);
+      if (!vitrineMontadaRef.current || geracao !== lojaGeracao.current) return;
       setLojaAtual(atual);
     } catch { /* mantém os dados já carregados */ }
-    await carregarOfertas(0, false);
+    if (vitrineMontadaRef.current && geracao === lojaGeracao.current) {
+      await carregarOfertas(0, false);
+    }
   }, [loja.campaignId, loja.id, characterId, carregarOfertas]);
 
   if (ofertaSel) {
@@ -879,7 +898,7 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
         characterId={characterId}
         oferta={ofertaSel}
         contas={contasCheckout}
-        aoVoltar={() => setOfertaSel(null)}
+        aoVoltar={() => { checkoutGeracao.current += 1; setOfertaSel(null); }}
         aoConcluido={aoConcluido}
         aoPrecoMudou={async (precoAtual) => {
           setOfertaSel({ ...ofertaSel, priceCents: precoAtual });
