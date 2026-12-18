@@ -31,6 +31,29 @@ t("idempotência só captura UNIQUE da chave composta de shop_orders",
     && !blocoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
   blocoColisaoPedido);
 
+const blocoCompraPersonagem = (() => {
+  const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/comprar"');
+  const j = comercioRouteSrc.indexOf("type DbTx =", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("compra de personagem resolve replay antes do gate Internet",
+  !!blocoCompraPersonagem
+    && blocoCompraPersonagem.indexOf("const acesso = await acessoPersonagem(req)") < blocoCompraPersonagem.indexOf("const pedidoExistente")
+    && blocoCompraPersonagem.indexOf("const pedidoExistente") < blocoCompraPersonagem.indexOf("const gate = await gateInternet(personagem)")
+    && blocoCompraPersonagem.indexOf("res.json({ id: pedidoExistente[0].id, replay: true })") < blocoCompraPersonagem.indexOf("const gate = await gateInternet(personagem)"),
+  blocoCompraPersonagem.slice(0, 1500));
+const blocoVendaPersonagem = (() => {
+  const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
+  const j = comercioRouteSrc.indexOf('comercioPersonagemRouter.get("/elegibilidade"', i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("venda de personagem resolve replay antes do gate Internet",
+  !!blocoVendaPersonagem
+    && blocoVendaPersonagem.indexOf("const acesso = await acessoPersonagem(req)") < blocoVendaPersonagem.indexOf("const pedidoExistente")
+    && blocoVendaPersonagem.indexOf("const pedidoExistente") < blocoVendaPersonagem.indexOf("const gate = await gateInternet(personagem)")
+    && blocoVendaPersonagem.indexOf("res.json({ id: pedidoExistente[0].id, replay: true })") < blocoVendaPersonagem.indexOf("const gate = await gateInternet(personagem)"),
+  blocoVendaPersonagem.slice(0, 1500));
+
 const blocoCompraEmpresa = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
   const j = comercioRouteSrc.indexOf("const venderSchema =", i);
