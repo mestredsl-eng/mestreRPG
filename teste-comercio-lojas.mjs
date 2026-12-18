@@ -2105,6 +2105,75 @@ try {
     pedidoB2BNaoCriado === undefined,
     JSON.stringify(pedidoB2BNaoCriado));
 
+  // Uma compra válida entre duas lojas da mesma empresa valida também o
+  // replay depois que o estado mutável da loja vendedora muda.
+  const shopDestinoB2BId = crypto.randomUUID();
+  const ofertaDestinoB2BId = crypto.randomUUID();
+  const requestB2BSucessoId = `b2b-replay-loja-${Date.now()}`;
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare(
+      "insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,'mercadoria',1,?,'{}',?,?)",
+    ).run(shopDestinoB2BId, campId, "Loja destino B2B", empresaB2BId, agora, agora);
+    db.prepare(
+      "insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,category,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,1,'{}',?,?)",
+    ).run(ofertaDestinoB2BId, shopDestinoB2BId, campId, templateB2BId, "Oferta destino B2B", "Teste", "Estoque receptor", 1250, "BRL", 4, agora, agora);
+    db.close();
+  }
+  const lerSnapshotReplayB2B = () => comDb(BANCO, (db) => ({
+    estoqueOrigem: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaB2BId)?.stock_qty,
+    estoqueDestino: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaDestinoB2BId)?.stock_qty,
+    saldoEmpresa: db.prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaB2BId)?.balance_cents,
+    saldoCaixa: db.prepare("select balance_cents from financial_accounts where id=? and shop_id=?").get(caixaId, shopId)?.balance_cents,
+    transacoes: db.prepare("select count(*) c from money_transactions where campaign_id=?").get(campId).c,
+    pedidos: db.prepare("select count(*) c from shop_orders where campaign_id=?").get(campId).c,
+  }));
+  const compraValidaB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopDestinoB2BId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BSucessoId,
+      },
+    });
+  const snapshotCompraB2B = lerSnapshotReplayB2B();
+  t("compra B2B válida debita empresa e transfere estoque para a segunda loja",
+    compraValidaB2B.status === 201
+      && snapshotCompraB2B.estoqueOrigem === 8
+      && snapshotCompraB2B.estoqueDestino === 6
+      && snapshotCompraB2B.saldoEmpresa === 97500
+      && snapshotCompraB2B.pedidos === depoisAutoCompraB2B.pedidos + 1,
+    `${compraValidaB2B.status} ${JSON.stringify(snapshotCompraB2B)}`);
+
+  comDb(BANCO, (db) => {
+    db.prepare("update shops set is_open=0 where id=?").run(shopId);
+  });
+  const replayCompraB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopDestinoB2BId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BSucessoId,
+      },
+    });
+  const snapshotReplayB2B = lerSnapshotReplayB2B();
+  t("retry B2B devolve replay mesmo após a loja vendedora fechar",
+    replayCompraB2B.status === 200
+      && replayCompraB2B.json?.id === compraValidaB2B.json?.id
+      && replayCompraB2B.json?.replay === true,
+    `${replayCompraB2B.status} ${JSON.stringify(replayCompraB2B.json)}`);
+  t("replay B2B não repete estoque, saldo, lançamentos ou pedido",
+    JSON.stringify(snapshotReplayB2B) === JSON.stringify(snapshotCompraB2B),
+    `antes=${JSON.stringify(snapshotCompraB2B)} depois=${JSON.stringify(snapshotReplayB2B)}`);
+
+
   sec("resumo");
   console.log(`\n${pass} passaram, ${fail} falharam`);
   if (fail) process.exitCode = 1;
