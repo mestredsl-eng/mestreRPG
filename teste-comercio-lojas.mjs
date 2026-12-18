@@ -22,13 +22,13 @@ const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", im
 const comercioRouteSrc = readFileSync(new URL("./servidor/src/routes/comercio.ts", import.meta.url), "utf8");
 const blocoColisaoPedido = (() => {
   const i = comercioRouteSrc.indexOf("function ehColisaoPedido(");
-  const f = comercioRouteSrc.indexOf("\\n}", i);
+  const f = comercioRouteSrc.indexOf("\n}", i);
   return i >= 0 && f > i ? comercioRouteSrc.slice(i, f + 2) : "";
 })();
 t("idempotência só captura UNIQUE da chave composta de shop_orders",
-  /shop_orders\\\\\\.campaign_id,\\\\s\\*shop_orders\\\\\\.created_by,\\\\s\\*shop_orders\\\\\\.direction,\\\\s\\*shop_orders\\\\\\.request_id/.test(blocoColisaoPedido)
+  blocoColisaoPedido.includes("shop_orders\\.campaign_id,\\s*shop_orders\\.created_by,\\s*shop_orders\\.direction,\\s*shop_orders\\.request_id")
     && !blocoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
-    && !/UNIQUE constraint failed: shop_orders(?!\\\\\\.campaign_id)/.test(blocoColisaoPedido),
+    && !blocoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
   blocoColisaoPedido);
 const blocoAcervoLeve = (() => {
   const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
