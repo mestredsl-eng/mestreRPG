@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 
 const src = readFileSync("site/src/paginas/Internet.tsx", "utf8");
+const internetUiSrc = src;
 const inicioLojas = src.indexOf("const carregarLojas = useCallback(async");
 const fimLojas = src.indexOf("\n  }, [campaignId, characterId, tratarErroLeitura]);", inicioLojas);
 const lojas = inicioLojas >= 0 && fimLojas > inicioLojas
