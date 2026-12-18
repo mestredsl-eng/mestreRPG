@@ -109,7 +109,7 @@ class ErroComercio extends Error {
   constructor(public status: number, public codigo: string, public detalhes?: unknown) { super(codigo); }
 }
 
-/** Colisão UNIQUE em shop_orders(campaign_id,request_id): duas requisições
+/** Colisão UNIQUE em shop_orders(campaign_id,created_by,direction,request_id): duas requisições
  *  simultâneas com o mesmo requestId passam juntas pelo pré-check e uma
  *  perde na inserção dentro da transação. O rollback já aconteceu — relê
  *  o vencedor: fingerprint igual → replay; divergente → 409. Nunca 500. */
@@ -118,7 +118,7 @@ function ehColisaoPedido(e: unknown): boolean {
   // Não basta SQLITE_CONSTRAINT_UNIQUE: outras tabelas também podem
   // violar UNIQUE durante a transação. Só a chave idempotente de pedido
   // (campaign_id, created_by, direction, request_id) pode ser tratada como replay.
-  return /UNIQUE constraint failed: shop_orders\\.campaign_id,\\s*shop_orders\\.created_by,\\s*shop_orders\\.direction,\\s*shop_orders\\.request_id/.test(err?.message ?? "");
+  return /UNIQUE constraint failed: shop_orders\.campaign_id,\s*shop_orders\.created_by,\s*shop_orders\.direction,\s*shop_orders\.request_id/.test(err?.message ?? "");
 }
 
 /** Resolve a colisão relendo o pedido vencedor NO MESMO ESCOPO
