@@ -73,7 +73,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     setCarregandoMaisPendentes(false);
     const pasta = pastaAtual === null ? "raiz" : pastaAtual === "__todos" ? "todos" : pastaAtual;
     try {
-      const [a, p, filaPendentes] = await Promise.all([
+      const [resultadoArquivos, resultadoPastas, resultadoPendentes] = await Promise.allSettled([
         api.listarArquivos(campaignId, {
           q: buscaAplicada || undefined,
           pasta,
@@ -86,13 +86,30 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
           : Promise.resolve({ arquivos: [] as ArquivoBiblioteca[], nextCursor: null }),
       ]);
       if (g !== geracao.current) return;
+      // A lista filtrada é a fonte principal da biblioteca. Falha nas pastas
+      // ou na fila de moderação não deve apagar/ocultar arquivos que chegaram.
+      if (resultadoArquivos.status === "rejected") throw resultadoArquivos.reason;
+      const a = resultadoArquivos.value;
       setArquivos(a.arquivos);
       setCursorArquivos(a.nextCursor);
-      setPastas(p.pastas);
-      setPendentes(filaPendentes.arquivos);
-      setCursorPendentes(filaPendentes.nextCursor);
       setJogadoresEnviam(a.config.jogadoresEnviam);
-      setErro(null);
+
+      const falhasAuxiliares: string[] = [];
+      if (resultadoPastas.status === "fulfilled") {
+        setPastas(resultadoPastas.value.pastas);
+      } else {
+        setPastas([]);
+        falhasAuxiliares.push("Não foi possível carregar as pastas.");
+      }
+      if (resultadoPendentes.status === "fulfilled") {
+        setPendentes(resultadoPendentes.value.arquivos);
+        setCursorPendentes(resultadoPendentes.value.nextCursor);
+      } else {
+        setPendentes([]);
+        setCursorPendentes(null);
+        falhasAuxiliares.push("Não foi possível carregar a fila de moderação.");
+      }
+      setErro(falhasAuxiliares.length ? falhasAuxiliares.join(" ") : null);
       registrarSyncOk(campaignId, "arquivos");
     } catch (e) {
       if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar");
