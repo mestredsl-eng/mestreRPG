@@ -103,6 +103,21 @@ try {
     limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
     JSON.stringify(limiteFracionado.json));
 
+  const limiteVazio = await R(c.cookieMestre, "?limite=");
+  t("limite vazio é rejeitado como 400 em vez de virar página implícita", limiteVazio.status === 400 && limiteVazio.json?.erro === "limite_invalido");
+  const limiteZero = await R(c.cookieMestre, "?limite=0");
+  t("limite zero é rejeitado como 400", limiteZero.status === 400 && limiteZero.json?.erro === "limite_invalido");
+  const limiteAcimaMaximo = await R(c.cookieMestre, "?limite=201");
+  t("limite acima do máximo é rejeitado como 400", limiteAcimaMaximo.status === 400 && limiteAcimaMaximo.json?.erro === "limite_invalido");
+  const buscaRepetida = await R(c.cookieMestre, "?q=um&q=dois&limite=10");
+  t("parâmetros de busca repetidos são rejeitados como 400", buscaRepetida.status === 400 && buscaRepetida.json?.erro === "filtro_invalido");
+  const buscaLonga = await R(c.cookieMestre, `?q=${"a".repeat(121)}&limite=10`);
+  t("busca acima de 120 caracteres é rejeitada como 400", buscaLonga.status === 400 && buscaLonga.json?.erro === "filtro_invalido");
+  const categoriaRepetida = await R(c.cookieMestre, "?categoria=a&categoria=b&limite=10");
+  t("categoria repetida é rejeitada como 400 em vez de ignorar o filtro", categoriaRepetida.status === 400 && categoriaRepetida.json?.erro === "filtro_invalido");
+  const statusInvalido = await R(c.cookieMestre, "?status=qualquer&limite=10");
+  t("status inválido é rejeitado como 400", statusInvalido.status === 400 && statusInvalido.json?.erro === "filtro_invalido");
+
   const primeira = await R(c.cookieMestre, "?categoria=paginacao&limite=20&pasta=raiz");
   t("primeira página limita arquivos sem varrer a biblioteca inteira", primeira.status === 200 && primeira.json?.arquivos?.length === 20,
     JSON.stringify(primeira.json?.arquivos?.length));
