@@ -119,7 +119,7 @@ t("rotas financeiras do comércio carregam apenas config, sem materializar rule_
     && comercioRouteSrc.split("carregarConfigRegrasCompleta(").length === 5
     && comercioRouteSrc.includes("const cfg = configRegras.financeiro;")
     && comercioRouteSrc.includes("configRegras.financeiro.permitirSaldoNegativo"),
-  comercioRouteSrc.split("\n")
+  comercioRouteSrc.split("\n").filter((linha) => linha.includes("carregarConfigRegrasCompleta") || linha.includes("carregarRegras(")).join("\n"));
 
 const blocoFiltroCategoriaOfertas = (() => {
   const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
