@@ -630,23 +630,26 @@ const itemCompraSchema = z.object({
  *  `shops.data.horario` só pode ser furado por membro mestre com
  *  forcarMestre+motivo — a exceção vira evento civil público
  *  (loja.horario_excecao) na mesma resposta do checkout. */
+interface ExcecaoHorarioComercial {
+  motivo: string;
+  mundoMs: number;
+}
+
+/** Valida o gate do horário sem gravar efeitos colaterais. A exceção só será
+ *  registrada dentro da transação do pedido, para rollback junto com compra,
+ *  venda ou operação B2B caso qualquer etapa posterior falhe. */
 function gateHorarioComercial(
   res: Response, loja: typeof shops.$inferSelect, campaignId: string,
-  ehMestre: boolean, userId: string, forcarMestre: boolean | undefined, motivo: string | undefined,
-): boolean {
-  if (lojaAbertaEmMundo(loja.data, mundoAgoraCampanha(campaignId))) return true;
+  ehMestre: boolean, forcarMestre: boolean | undefined, motivo: string | undefined,
+): ExcecaoHorarioComercial | null | false {
+  const mundoMs = mundoAgoraCampanha(campaignId);
+  if (lojaAbertaEmMundo(loja.data, mundoMs)) return null;
   const justificativa = motivo?.trim();
   if (!ehMestre || forcarMestre !== true || !justificativa) {
     res.status(409).json({ erro: "loja_fora_horario" });
     return false;
   }
-  const mundoMs = mundoAgoraCampanha(campaignId);
-  db.transaction((tx) => registrarEventoCivil(tx, {
-    campaignId, atorId: userId, acao: "comercio.horario_excecao",
-    entidade: "shop", entidadeId: loja.id,
-    depois: { motivo: justificativa, mundoMs },
-  }));
-  return true;
+  return { motivo: justificativa, mundoMs };
 }
 
 const comprarSchema = z.object({
@@ -702,7 +705,8 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
   const [loja] = await db.select().from(shops).where(and(eq(shops.id, b.data.shopId), eq(shops.campaignId, campaignId))).limit(1);
   if (!loja) { res.status(404).json({ erro: "Loja não encontrada" }); return; }
   if (!loja.isOpen) { res.status(409).json({ erro: "loja_fechada" }); return; }
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, req.usuario!.id, b.data.forcarMestre, b.data.motivo)) return;
+  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
+  if (excecaoHorario === false) return;
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
@@ -856,6 +860,13 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
           campaignId, acao: "comercio.pedido_atendido_npc",
           entidade: "shop_order", entidadeId: orderId,
           depois: { shopId: loja.id, attendantEmploymentId, totalCents },
+        });
+      }
+      if (excecaoHorario) {
+        registrarEventoCivil(tx, {
+          campaignId, atorId: userId, acao: "comercio.horario_excecao",
+          entidade: "shop", entidadeId: loja.id,
+          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
         });
       }
     });
@@ -1013,7 +1024,8 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
 
   // Registra exceção de horário só depois de validar todos os alvos da
   // operação; pedido inválido não deve deixar evento civil órfão.
-  if (!gateHorarioComercial(res, loja, campaignId, ehMestre, userId, b.data.forcarMestre, b.data.motivo)) return;
+  const excecaoHorario = gateHorarioComercial(res, loja, campaignId, ehMestre, b.data.forcarMestre, b.data.motivo);
+  if (excecaoHorario === false) return;
 
   const configRegras = await carregarConfigRegrasCompleta(campaignId);
   const agora = new Date();
@@ -1116,6 +1128,13 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
         status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "compra_para_empresa", destinoShopId: destino.id }, createdAt: agora,
       }).run();
+      if (excecaoHorario) {
+        registrarEventoCivil(tx, {
+          campaignId, atorId: userId, acao: "comercio.horario_excecao",
+          entidade: "shop", entidadeId: loja.id,
+          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
+        });
+      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
@@ -1303,6 +1322,13 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
         totalCents, currency: contaVendedor.currency, status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "venda_para_loja" }, createdAt: agora,
       }).run();
+      if (excecaoHorario) {
+        registrarEventoCivil(tx, {
+          campaignId, atorId: userId, acao: "comercio.horario_excecao",
+          entidade: "shop", entidadeId: loja.id,
+          depois: { motivo: excecaoHorario.motivo, mundoMs: excecaoHorario.mundoMs },
+        });
+      }
     });
   } catch (e) {
     if (e instanceof ErroComercio) { res.status(e.status).json({ erro: e.codigo, detalhes: e.detalhes }); return; }
