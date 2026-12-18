@@ -1017,7 +1017,14 @@ export async function carregarConfigRegrasCompleta(campaignId: string): Promise<
 }
 
 export async function carregarConfigRegras(campaignId: string): Promise<ConfigRegrasLeitura> {
-  return projetarConfigRegrasLeitura(await carregarConfigRegrasCompleta(campaignId));
+  const db = getDb();
+  const [rs] = await db.select({ config: ruleSets.config })
+    .from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  // Projeta a partir da configuração persistida; compartilha a normalização
+  // canônica, sem carregar rule_definitions nem criar ruleset.
+  return projetarConfigRegrasLeitura(rs?.config);
 }
 
 /**
