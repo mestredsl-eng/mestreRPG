@@ -41,6 +41,19 @@ const t = (nome, ok, detalhe = "") => {
     })(),
     arquivosRouteSrc.slice(0, 500));
 
+  t("busca textual da Biblioteca usa ESCAPE SQL de um único caractere em todos os campos",
+    (() => {
+      const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel');
+      const j = arquivosRouteSrc.indexOf("/** POST /api/campaigns/:cid/arquivos/upload", i);
+      const bloco = i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+      const escape = "ESCAPE '" + "\\\\" + "'";
+      const duplo = "ESCAPE '" + "\\\\\\\\" + "'";
+      return (bloco.match(/ESCAPE/g) ?? []).length === 3
+        && bloco.split(escape).length - 1 === 3
+        && !bloco.includes(duplo);
+    })(),
+    arquivosRouteSrc.slice(0, 500));
+
   t("busca do catálogo de mapas preserva % e _ como caracteres literais",
     blocoMapas.includes("busca.replace(/[\\\\%_]/g")
       && blocoMapas.includes(String.raw`ESCAPE '\\'`)
