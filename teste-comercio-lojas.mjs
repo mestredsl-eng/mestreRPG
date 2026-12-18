@@ -25,10 +25,12 @@ const blocoColisaoPedido = (() => {
   const f = comercioRouteSrc.indexOf("\n}", i);
   return i >= 0 && f > i ? comercioRouteSrc.slice(i, f + 2) : "";
 })();
+const retornoColisaoPedido = blocoColisaoPedido.slice(blocoColisaoPedido.indexOf("return "));
 t("idempotência só captura UNIQUE da chave composta de shop_orders",
   blocoColisaoPedido.includes("shop_orders\\.campaign_id,\\s*shop_orders\\.created_by,\\s*shop_orders\\.direction,\\s*shop_orders\\.request_id")
-    && !blocoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
-    && !blocoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
+    && retornoColisaoPedido.includes("return /UNIQUE constraint failed: shop_orders")
+    && !retornoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
+    && !retornoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
   blocoColisaoPedido);
 
 const blocoCompraPersonagem = (() => {
@@ -60,14 +62,20 @@ const blocoCompraEmpresa = (() => {
   return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
 })();
 t("B2B consulta requestId e resolve replay antes de validar lojas mutáveis",
-  !!blocoCompraEmpresa
-    && blocoCompraEmpresa.indexOf("companyManagers") < blocoCompraEmpresa.indexOf("const pedidoExistente")
-    && blocoCompraEmpresa.indexOf("const pedidoExistente") < blocoCompraEmpresa.indexOf("if (!loja.isOpen)")
-    && blocoCompraEmpresa.indexOf("const pedidoExistente") < blocoCompraEmpresa.indexOf("destino.id === loja.id")
-    && blocoCompraEmpresa.indexOf('res.json({ id: pedidoExistente[0].id, replay: true })') < blocoCompraEmpresa.indexOf("if (!loja.isOpen)")
-    && blocoCompraEmpresa.includes("companyId: b.data.companyId")
-    && blocoCompraEmpresa.includes("destinoShopId: b.data.destinoShopId")
-    && blocoCompraEmpresa.includes("shopId: req.params.shopId"),
+  (() => {
+    const pedido = blocoCompraEmpresa.indexOf("const pedidoExistente");
+    const loja = blocoCompraEmpresa.indexOf("const [loja] = await db.select().from(shops)");
+    const destino = blocoCompraEmpresa.indexOf("const [destino] = await db.select().from(shops)");
+    const replay = blocoCompraEmpresa.indexOf('res.json({ id: pedidoExistente[0].id, replay: true })');
+    const horarioTx = blocoCompraEmpresa.indexOf("validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario)");
+    return !!blocoCompraEmpresa
+      && blocoCompraEmpresa.indexOf("companyManagers") < pedido
+      && pedido >= 0 && loja > pedido && destino > pedido && horarioTx > pedido && replay > pedido
+      && replay < loja && replay < destino && replay < horarioTx
+      && blocoCompraEmpresa.includes("companyId: b.data.companyId")
+      && blocoCompraEmpresa.includes("destinoShopId: b.data.destinoShopId")
+      && blocoCompraEmpresa.includes("shopId: req.params.shopId");
+  })(),
   blocoCompraEmpresa.slice(0, 1800));
 
 const blocoGestorUnico = (() => {
@@ -857,7 +865,7 @@ try {
 
   const replayVenda = await req(BASE, "POST", `/characters/${charOk}/comercio/vender`, {
     cookie: j1.cookie,
-    body: { shopId, inventoryEntryId: invId, qty: 1, accountId: contaId, requestId: "venda-001" },
+    body: { shopId, inventoryEntryId: invId, qty: 1, accountId: contaId, expectedUnitCents: 4000, requestId: "venda-001" },
   });
   t("replay venda → mesmo pedido", replayVenda.status === 200 && replayVenda.json?.id === venda.json?.id, JSON.stringify(replayVenda.json));
 
@@ -2309,9 +2317,14 @@ try {
       && snapshotCompraB2B.pedidos === depoisAutoCompraB2B.pedidos + 1,
     `${compraValidaB2B.status} ${JSON.stringify(snapshotCompraB2B)}`);
 
-  comDb(BANCO, (db) => {
-    db.prepare("update shops set is_open=0 where id=?").run(shopId);
-  });
+  {
+    const db = abrirDb(BANCO);
+    try {
+      db.prepare("update shops set is_open=0 where id=?").run(shopId);
+    } finally {
+      db.close();
+    }
+  }
   const replayCompraB2B = await req(BASE, "POST",
     `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
       cookie: mestre,
