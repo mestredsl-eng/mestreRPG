@@ -44,6 +44,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   const recursosGeracaoRef = useRef(0);
   const personagensCarregandoRef = useRef(false);
   const membrosCarregandoRef = useRef(false);
+  const membrosConsultaGeracaoRef = useRef(0);
   const arquivosCarregandoRef = useRef(false);
   const [anexando, setAnexando] = useState<string | null>(null);
   const [editando, setEditando] = useState<Anotacao | null>(null);
@@ -169,7 +170,6 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   }, [campaignId, cursorPersonagens, carregandoMaisPersonagens, papel, souMestre]);
 
   const carregarMembros = useCallback(async (anexar = false, usuariosSelecionados: string[] = []) => {
-    if (membrosCarregandoRef.current) return;
     const g = recursosGeracaoRef.current;
     const offset = anexar ? membrosOffset : 0;
     const precisaPagina = anexar || !membrosCarregadosRef.current;
@@ -177,6 +177,9 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     // mesmo quando a pessoa já estava na página ativa carregada anteriormente.
     const usuariosParaResolver = anexar ? [] : [...new Set(usuariosSelecionados)].filter(Boolean);
     if (!precisaPagina && usuariosParaResolver.length === 0) return;
+    // Uma edição/seleção nova substitui a consulta anterior; sua resposta não pode
+    // preencher a lista de destinatários de outro formulário.
+    const consulta = ++membrosConsultaGeracaoRef.current;
 
     membrosCarregandoRef.current = true;
     setCarregandoMembros(true);
@@ -189,7 +192,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
           ? api.buscarMembros(campaignId, { usuarios: usuariosParaResolver })
           : Promise.resolve({ membros: [] as Membro[] }),
       ]);
-      if (g !== recursosGeracaoRef.current) return;
+      if (g !== recursosGeracaoRef.current || consulta !== membrosConsultaGeracaoRef.current) return;
 
       const recebidos = [
         ...(pagina?.membros ?? []).filter((m) => m.status === "ativo"),
@@ -215,7 +218,7 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     } catch (e) {
       if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
     } finally {
-      if (g === recursosGeracaoRef.current) {
+      if (g === recursosGeracaoRef.current && consulta === membrosConsultaGeracaoRef.current) {
         membrosCarregandoRef.current = false;
         setCarregandoMembros(false);
       }
