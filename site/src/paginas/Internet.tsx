@@ -298,6 +298,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         setContas(finResult.value.contas);
         setContasCarregadas(true);
         setErroContasVenda(null);
+        setErro(null);
       } else {
         setContas([]);
         setContasCarregadas(false);
@@ -323,6 +324,7 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       if (geracao !== inventarioGeracao.current) return;
       setContas(fin.contas);
       setContasCarregadas(true);
+      setErro(null);
     } catch (e) {
       if (geracao !== inventarioGeracao.current) return;
       setContas([]);
@@ -1162,7 +1164,7 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
   const precoUnit = precoUnitarioItem(item);
   const lojasAbertas = lojas.filter((l) => l.isOpen);
   const shopIdEfetivo = shopId || lojasAbertas[0]?.id || "";
-  const accountIdEfetivo = accountId || contas[0]?.id || "";
+  const accountIdEfetivo = contas.find((conta) => conta.id === accountId)?.id ?? contas[0]?.id ?? "";
   const maxQty = Math.floor(item.quantity);
   const total = (precoUnit ?? 0) * qty;
 
