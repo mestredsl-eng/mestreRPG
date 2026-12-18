@@ -74,6 +74,20 @@ t("digitar novo participante invalida a geração anterior e limpa opção obsol
     && blocoBuscaMembros.includes('setMembershipId("")'),
   blocoBuscaMembros);
 
+const blocoNomesGestores = (() => {
+  const i = internetUiSrc.indexOf("const carregarNomesGestores = useCallback");
+  const j = internetUiSrc.indexOf("const atualizar = async", i);
+  return i >= 0 && j > i ? internetUiSrc.slice(i, j) : "";
+})();
+t("nomes dos gestores descartam respostas antigas e não atualizam após desmontagem",
+  blocoNomesGestores.includes("const geracao = ++gestoresNomesGeracao.current")
+    && blocoNomesGestores.includes("if (!gestaoMontadaRef.current || geracao !== gestoresNomesGeracao.current) return;")
+    && blocoNomesGestores.includes("if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current)")
+    && internetUiSrc.includes("gestoresNomesGeracao.current += 1;")
+    && internetUiSrc.includes("gestaoMontadaRef.current = false;"),
+  blocoNomesGestores);
+
+
 const blocoBuscaOfertas = (() => {
   const i = internetUiSrc.indexOf("const carregarOfertas = useCallback");
   const f = internetUiSrc.indexOf("\n  }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);", i);
