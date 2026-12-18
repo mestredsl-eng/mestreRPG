@@ -40,13 +40,6 @@ const PERMISSOES_PADRAO: PermissoesPatrimonio = {
   adicionaItens: true, removeItens: false, editaEquipamentos: true,
   editaVeiculos: true, criaContas: true, compraVenda: true, pix: true,
 };
-interface ConfigPermissoes {
-  patrimonio?: Partial<{
-    jogadorAdicionaItens: boolean; jogadorRemoveItens: boolean;
-    jogadorEditaEquipamentos: boolean; jogadorEditaVeiculos: boolean; jogadorCriaContas: boolean;
-  }>;
-  financeiro?: { jogadorCompraVenda?: boolean; jogadorPix?: boolean };
-}
 
 export default function Patrimonio({ characterId, campaignId, souMestre, somenteLeitura = false, pausado = false }: Props) {
   const [aba, setAba] = useState<Aba>("inventario");
@@ -55,13 +48,20 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
   // E durante recarregamentos por `regras:atualizadas`: enquanto a config
   // nova não confirma, nenhum controle dependente de autorização aparece.
   const [permissoes, setPermissoes] = useState<PermissoesPatrimonio | null>(null);
-  const recarregarRef = useRef<{ fn?: () => Promise<void> }>({}).current;
+  const [carregandoPermissoes, setCarregandoPermissoes] = useState(true);
+  const [erroPermissoes, setErroPermissoes] = useState<string | null>(null);
+  const permissoesGeracao = useRef(0);
+  const recarregarRef = useRef<{ fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> }>({}).current;
 
   const carregarPermissoes = useCallback(async () => {
+    const geracao = ++permissoesGeracao.current;
     setPermissoes(null);
+    setErroPermissoes(null);
+    setCarregandoPermissoes(true);
     try {
-      const r = await api.obterRegras(campaignId);
-      const cfg = (r.config ?? {}) as unknown as ConfigPermissoes;
+      const r = await api.obterConfigRegras(campaignId);
+      if (geracao !== permissoesGeracao.current) return;
+      const cfg = r.config;
       const pat = cfg.patrimonio ?? {};
       const fin = cfg.financeiro ?? {};
       setPermissoes({
@@ -73,31 +73,63 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         compraVenda: fin.jogadorCompraVenda ?? PERMISSOES_PADRAO.compraVenda,
         pix: fin.jogadorPix ?? PERMISSOES_PADRAO.pix,
       });
-    } catch { /* permanece null → fail-closed */ }
+    } catch (e) {
+      if (geracao === permissoesGeracao.current) {
+        setErroPermissoes(e instanceof Error ? e.message : "Não foi possível carregar as permissões do Patrimônio.");
+      }
+    } finally {
+      if (geracao === permissoesGeracao.current) setCarregandoPermissoes(false);
+    }
   }, [campaignId]);
 
   useEffect(() => {
-    if (pausado) return;
+    if (pausado) {
+      permissoesGeracao.current += 1;
+      setPermissoes(null);
+      setErroPermissoes(null);
+      setCarregandoPermissoes(false);
+      return;
+    }
     void carregarPermissoes();
+    return () => { permissoesGeracao.current += 1; };
   }, [carregarPermissoes, pausado]);
 
-  const avisoErro = (e: unknown) => setErro(e instanceof Error ? e.message : "Erro");
+  const avisoErro = useCallback((e: unknown) => setErro(e instanceof Error ? e.message : "Erro"), []);
 
   useEffect(() => {
     if (pausado) return;
     const socket = getSocket();
     socket.emit("entrar-campanha", campaignId, () => undefined);
-    const aoMudar = () => recarregarRef.fn?.();
+    const aoPatrimonio = () => { void recarregarRef.fn?.(); };
+    const aoInventario = () => {
+      void recarregarRef.fn?.();
+      void recarregarRef.aux?.();
+    };
+    // Os requisitos do Acervo dependem dos níveis/escolhas da ficha, não só
+    // do catálogo. Recalcula quando o personagem desta tela é atualizado.
+    const aoPersonagemAtualizado = (evento?: { characterId?: string }) => {
+      if (evento?.characterId !== characterId) return;
+      void recarregarRef.regras?.();
+    };
     // Qualquer alteração de regras (inclusive permissões granulares)
     // dispara refetch fail-closed — a UI nunca exibe controle cuja
     // autorização ainda não foi reconfirmada pelo servidor.
-    const aoRegras = () => void carregarPermissoes();
-    socket.on("patrimonio:atualizado", aoMudar);
-    socket.on("inventario:atualizado", aoMudar);
+    const aoRegras = () => {
+      void carregarPermissoes();
+      // Atualiza também o conteúdo da aba ativa (equipamentos, veículos,
+      // financeiro ou catálogo), além das listas auxiliares do Acervo.
+      void recarregarRef.fn?.();
+      void recarregarRef.aux?.();
+      void recarregarRef.regras?.();
+    };
+    socket.on("patrimonio:atualizado", aoPatrimonio);
+    socket.on("inventario:atualizado", aoInventario);
+    socket.on("personagens:atualizados", aoPersonagemAtualizado);
     socket.on("regras:atualizadas", aoRegras);
     return () => {
-      socket.off("patrimonio:atualizado", aoMudar);
-      socket.off("inventario:atualizado", aoMudar);
+      socket.off("patrimonio:atualizado", aoPatrimonio);
+      socket.off("inventario:atualizado", aoInventario);
+      socket.off("personagens:atualizados", aoPersonagemAtualizado);
       socket.off("regras:atualizadas", aoRegras);
       socket.emit("sair-campanha", campaignId);
     };
@@ -146,6 +178,14 @@ export default function Patrimonio({ characterId, campaignId, souMestre, somente
         ))}
       </div>
       {erro && <p className="erro">{erro}</p>}
+      {!souMestre && erroPermissoes && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroPermissoes}</p>
+          <button type="button" className="secundario" disabled={carregandoPermissoes} onClick={() => void carregarPermissoes()}>
+            {carregandoPermissoes ? "Carregando…" : "Tentar carregar permissões novamente"}
+          </button>
+        </div>
+      )}
       {aba === "inventario" && <div role="tabpanel" id="painel-pat-inventario" aria-labelledby="aba-pat-inventario"><Inventario characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} pausado={pausado} /></div>}
       {aba === "equipamentos" && <div role="tabpanel" id="painel-pat-equipamentos" aria-labelledby="aba-pat-equipamentos"><Equipamentos characterId={characterId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
       {aba === "veiculos" && <div role="tabpanel" id="painel-pat-veiculos" aria-labelledby="aba-pat-veiculos"><Veiculos characterId={characterId} campaignId={campaignId} souMestre={souMestre} somenteLeitura={somenteLeitura} permissoes={permissoes} aoErro={avisoErro} recarregarRef={recarregarRef} /></div>}
@@ -161,16 +201,29 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   characterId: string; campaignId: string; souMestre: boolean; somenteLeitura?: boolean;
   permissoes: PermissoesPatrimonio | null;
   aoErro: (e: unknown) => void;
-  recarregarRef: { fn?: () => Promise<void> };
+  recarregarRef: { fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> };
   pausado?: boolean;
 }) {
   const [itens, setItens] = useState<ItemInventario[]>([]);
+  const [carregandoInventario, setCarregandoInventario] = useState(true);
+  const [erroInventario, setErroInventario] = useState<string | null>(null);
+  const [offsetInventario, setOffsetInventario] = useState(0);
+  const [categoriasInventario, setCategoriasInventario] = useState<string[]>([]);
+  const [buscaAplicada, setBuscaAplicada] = useState("");
+  const [temMaisInventario, setTemMaisInventario] = useState(false);
+  const [carregandoMaisInventario, setCarregandoMaisInventario] = useState(false);
   const [pesoTotal, setPesoTotal] = useState<number | null>(null);
   const [pesoMax, setPesoMax] = useState<number | null>(null);
   const [pesoExcedido, setPesoExcedido] = useState(false);
   const [catalogo, setCatalogo] = useState<{ id: string; name: string; category: string | null; data: Record<string, unknown> }[]>([]);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
+  const [categoriasCatalogo, setCategoriasCatalogo] = useState<string[]>([]);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
+  const [carregandoAcervo, setCarregandoAcervo] = useState(true);
+  const [erroAcervo, setErroAcervo] = useState<string | null>(null);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
+  const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
+  const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
   const [novo, setNovo] = useState<ItemInventarioInput>({ name: "", quantity: 1 });
@@ -178,7 +231,12 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   const [slots, setSlots] = useState<string[]>([]);
   const [confirmandoItem, setConfirmandoItem] = useState<ItemInventario | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
-  const [fin, setFin] = useState<Financeiro | null>(null);
+  const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
+  const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true);
+  // A carga automática do Acervo só é necessária para o formulário visível
+  // de inclusão. Quem só pode comprar consulta Acervo/requisitos ao abrir a compra.
+  const podeCarregarAcervo = !somenteLeitura && podeAdicionar;
+  const [fin, setFin] = useState<Pick<Financeiro, "config" | "contas"> | null>(null);
   const [comprando, setComprando] = useState(false);
   const [vendendo, setVendendo] = useState<ItemInventario | null>(null);
   const [estornandoItem, setEstornandoItem] = useState<ItemInventario | null>(null);
@@ -186,6 +244,14 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   // Idempotência de equipar: uma intenção = um requestId, reutilizado em
   // duplo clique e retries; uma nova ação após sucesso gera outro ID.
   const equipReqIds = useRef(new Map<string, string>()).current;
+  // Cada recarga da primeira página invalida páginas que ainda estejam em voo.
+  const geracaoInventario = useRef(0);
+  const geracaoAuxiliares = useRef(0);
+  const geracaoRequisitos = useRef(0);
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => setBuscaAplicada(busca.trim()), 250);
+    return () => window.clearTimeout(temporizador);
+  }, [busca]);
   const equiparUnidade = async (itemId: string) => {
     if (!equipReqIds.has(itemId)) equipReqIds.set(itemId, crypto.randomUUID());
     const rid = equipReqIds.get(itemId)!;
@@ -196,35 +262,198 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
     } catch (e) { aoErro(e); }
   };
 
-  const carregar = useCallback(async () => {
+  const carregarAuxiliares = useCallback(async () => {
+    const geracao = ++geracaoAuxiliares.current;
+    setAcervo([]);
+    setCategoriasCatalogo([]);
+    setErroAcervo(null);
+    setCarregandoAcervo(true);
     try {
-      const [inv, cat, reqs] = await Promise.all([
-        api.listarInventario(characterId),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
-        api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
+      const [resultadoAcervo, resultadoCategorias] = await Promise.allSettled([
+        api.listarAcervoItens(campaignId),
+        api.listarCategoriasCatalogo(campaignId),
       ]);
-      setItens(inv.itens); setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
-      setCatalogo(cat.itens); setAcervo(cat.acervo ?? []);
-      setRequisitos(reqs.requisitos);
-    } catch (e) { aoErro(e); }
-  }, [characterId, campaignId, aoErro]);
+      if (geracao !== geracaoAuxiliares.current) return;
+      if (resultadoAcervo.status === "fulfilled") {
+        setAcervo(resultadoAcervo.value.acervo);
+      } else {
+        setAcervo([]);
+        setErroAcervo(resultadoAcervo.reason instanceof Error
+          ? resultadoAcervo.reason.message
+          : "Não foi possível carregar o Acervo.");
+      }
+      setCategoriasCatalogo(resultadoCategorias.status === "fulfilled"
+        ? resultadoCategorias.value.categorias
+        : []);
+    } finally {
+      if (geracao === geracaoAuxiliares.current) setCarregandoAcervo(false);
+    }
+  }, [campaignId]);
+
+  const carregarRequisitos = useCallback(async () => {
+    const geracao = ++geracaoRequisitos.current;
+    setRequisitos({});
+    setErroRequisitos(null);
+    setCarregandoRequisitos(true);
+    try {
+      const resposta = await api.listarRequisitosPatrimonio(characterId);
+      if (geracao === geracaoRequisitos.current) setRequisitos(resposta.requisitos);
+    } catch (e) {
+      if (geracao === geracaoRequisitos.current) {
+        setRequisitos({});
+        setErroRequisitos(e instanceof Error ? e.message : "Não foi possível verificar os requisitos do Acervo.");
+      }
+    } finally {
+      if (geracao === geracaoRequisitos.current) setCarregandoRequisitos(false);
+    }
+  }, [characterId]);
+
+  const carregar = useCallback(async () => {
+    const geracao = ++geracaoInventario.current;
+    // Só a consulta efetivamente aplicada invalida a página atual: o texto
+    // digitado pode voltar ao filtro vigente antes do debounce terminar.
+    setItens([]);
+    setOffsetInventario(0);
+    setTemMaisInventario(false);
+    setCarregandoMaisInventario(false);
+    setErroInventario(null);
+    setCarregandoInventario(true);
+    try {
+      const inv = await api.listarInventarioPagina(characterId, {
+        limite: 50, offset: 0,
+        q: buscaAplicada || undefined,
+        categoria: filtroCat || undefined,
+      });
+      if (geracao !== geracaoInventario.current) return;
+      setItens(inv.itens); setOffsetInventario(inv.itens.length); setTemMaisInventario(inv.paginacao.temMais);
+      setPesoTotal(inv.pesoTotal); setPesoMax(inv.pesoMaximo); setPesoExcedido(inv.pesoExcedido);
+      setCategoriasInventario(inv.categorias);
+    } catch (e) {
+      if (geracao === geracaoInventario.current) {
+        setErroInventario(e instanceof Error ? e.message : "Não foi possível carregar o inventário.");
+      }
+    } finally {
+      if (geracao === geracaoInventario.current) setCarregandoInventario(false);
+    }
+  }, [characterId, buscaAplicada, filtroCat]);
+
+  const carregarMaisInventario = useCallback(async () => {
+    if (!temMaisInventario || carregandoMaisInventario) return;
+    const geracao = geracaoInventario.current;
+    setCarregandoMaisInventario(true);
+    try {
+      const pagina = await api.listarInventarioPagina(characterId, {
+        limite: 50,
+        offset: offsetInventario,
+        q: buscaAplicada || undefined,
+        categoria: filtroCat || undefined,
+      });
+      if (geracao !== geracaoInventario.current) return;
+      setItens((atuais) => {
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...pagina.itens.filter((item) => !ids.has(item.id))];
+      });
+      setOffsetInventario(offsetInventario + pagina.itens.length);
+      setTemMaisInventario(pagina.paginacao.temMais);
+      setPesoTotal(pagina.pesoTotal); setPesoMax(pagina.pesoMaximo); setPesoExcedido(pagina.pesoExcedido);
+    } catch (e) {
+      if (geracao === geracaoInventario.current) aoErro(e);
+    } finally {
+      if (geracao === geracaoInventario.current) setCarregandoMaisInventario(false);
+    }
+  }, [characterId, offsetInventario, temMaisInventario, carregandoMaisInventario, aoErro, buscaAplicada, filtroCat]);
+
+  const abrirCompra = useCallback(async () => {
+    if (carregandoCatalogo) return;
+    setCarregandoCatalogo(true);
+    const prepararAcervo = !podeAdicionar;
+    if (prepararAcervo) {
+      setCarregandoAcervo(true);
+      setCarregandoRequisitos(true);
+      setErroAcervo(null);
+      setErroRequisitos(null);
+    }
+    try {
+      // O catálogo e, para quem não tem acesso ao formulário Adicionar,
+      // Acervo/requisitos são consultados somente ao abrir a compra.
+      const [rCatalogo, rRequisitos] = await Promise.all([
+        api.listarCatalogo(campaignId),
+        prepararAcervo ? api.listarRequisitosPatrimonio(characterId) : Promise.resolve(null),
+      ]);
+      // GET /inventario já inclui o Acervo. Reutilize a resposta para não
+      // transferir a mesma lista novamente por GET /inventario/acervo.
+      if (prepararAcervo) setAcervo(rCatalogo.acervo ?? []);
+      if (rRequisitos) setRequisitos(rRequisitos.requisitos);
+      setCatalogo(rCatalogo.itens);
+      setComprando(true);
+    } catch (e) {
+      // Sem catálogo, Acervo ou cálculo de requisitos, não abra uma compra
+      // com estado parcial: a UI deve falhar fechada.
+      aoErro(e);
+    } finally {
+      if (prepararAcervo) {
+        setCarregandoAcervo(false);
+        setCarregandoRequisitos(false);
+      }
+      setCarregandoCatalogo(false);
+    }
+  }, [campaignId, characterId, podeAdicionar, carregandoCatalogo, aoErro]);
 
   const carregarFin = useCallback(async () => {
-    try { setFin(await api.obterFinanceiro(characterId)); }
+    try { setFin(await api.obterContasFinanceiro(characterId)); }
     catch (e) { aoErro(e); }
   }, [characterId, aoErro]);
 
   useEffect(() => {
+    if (pausado || !podeCarregarAcervo) {
+      geracaoAuxiliares.current += 1;
+      setAcervo([]);
+      setCategoriasCatalogo([]);
+      setErroAcervo(null);
+      setCarregandoAcervo(false);
+      return;
+    }
+    void carregarAuxiliares();
+    return () => { geracaoAuxiliares.current += 1; };
+  }, [carregarAuxiliares, pausado, podeCarregarAcervo]);
+  useEffect(() => {
+    if (pausado || !podeCarregarAcervo) {
+      geracaoRequisitos.current += 1;
+      setRequisitos({});
+      setErroRequisitos(null);
+      setCarregandoRequisitos(false);
+      return;
+    }
+    void carregarRequisitos();
+    return () => { geracaoRequisitos.current += 1; };
+  }, [carregarRequisitos, pausado, podeCarregarAcervo]);
+
+  useEffect(() => {
     if (pausado) {
-      recarregarRef.fn = undefined;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
       return;
     }
     void carregar();
     recarregarRef.fn = carregar;
-  }, [carregar, recarregarRef, pausado]);
+    if (podeCarregarAcervo) {
+      recarregarRef.aux = carregarAuxiliares;
+      recarregarRef.regras = carregarRequisitos;
+    } else {
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+    }
+    return () => {
+      geracaoInventario.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+      if (recarregarRef.aux === carregarAuxiliares) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+    };
+  }, [carregar, carregarAuxiliares, carregarRequisitos, recarregarRef, pausado, podeCarregarAcervo]);
   useEffect(() => {
     if (pausado) return;
-    api.listarEquipamentos(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
+    api.listarSlotsEquipamento(characterId).then((r) => setSlots(r.slots)).catch(() => undefined);
   }, [characterId, pausado]);
   useEffect(() => {
     if (pausado) return;
@@ -247,15 +476,11 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
       .map((p) => `${p.nome} nível ${p.minLevel} — personagem: ${p.nivelAtual}${p.atendido ? "" : " ✗"}`)
       .join(" + ");
   };
-  const categorias = [...new Set([...itens.map((i) => i.category).filter(Boolean) as string[], ...catalogo.map((c) => c.category).filter(Boolean) as string[]])].sort();
-  const visiveis = itens.filter((i) =>
-    (!filtroCat || i.category === filtroCat) &&
-    (!busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.description ?? "").toLowerCase().includes(busca.toLowerCase()))
-  );
+  const categorias = [...new Set([...categoriasInventario, ...categoriasCatalogo])].sort();
+  const visiveis = itens;
 
   // Issue #165: cada ação consulta a permissão granular exata. O mestre
   // mantém capacidade administrativa; somenteLeitura continua barreira total.
-  const podeAdicionar = souMestre || permissoes?.adicionaItens === true;
   const podeRemover = souMestre || permissoes?.removeItens === true;
   const podeEquiparItem = souMestre || permissoes?.editaEquipamentos === true;
   const podeReceberDeOutros = souMestre || permissoes?.adicionaItens === true;
@@ -274,7 +499,6 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
   };
 
   const qtd = (_item: ItemInventario, data: Record<string, unknown>) => Number(data.valueCents ?? 0);
-  const podeOperar = !somenteLeitura && (souMestre || permissoes?.compraVenda === true);
   // Compra registrada com pagar=false: sem transação financeira, o
   // estorno só é localizável pelo operacaoId gravado nos dados do item.
   const compraSemPagamento = (item: ItemInventario) => {
@@ -310,7 +534,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         </select>
       </div>
 
-      {!somenteLeitura && (
+      {!somenteLeitura && podeAdicionar && (
       <form className="formulario linha" onSubmit={submeterNovo}>
         <select aria-label="Item do Acervo" value={novo.regra?.key ?? ""} onChange={(e) => {
           const key = e.target.value;
@@ -319,6 +543,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
           if (el) setNovo({ name: el.nome, quantity: 1, category: el.categoria ?? undefined, regra: el.regra });
         }}>
           <option value="">Cadastro livre…</option>
+          {!carregandoAcervo && !erroAcervo && acervoItens.length === 0 && <option value="" disabled>Nenhum item disponível no Acervo</option>}
           {acervoItens.map((el) => {
             const d = dispDe(el.regra);
             return <option key={el.regra.key} value={el.regra.key}>{el.nome}{d && d.prerequisitos.length ? ` — ${d.prerequisitos.map((p) => `${p.nome} ${p.nivelAtual}/${p.minLevel}`).join(" + ")}` : el.prerequisitos.length ? ` — exige ${el.prerequisitos.map((p) => `${p.nome} ${p.minLevel}`).join(" + ")}` : ""}</option>;
@@ -330,9 +555,42 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         <datalist id="cats-inv">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
         <input placeholder="Peso (kg)" type="number" min="0" step="any" value={novo.weight ?? ""} onChange={(e) => setNovo({ ...novo, weight: e.target.value === "" ? undefined : Number(e.target.value) })} style={{ width: 110 }} />
         <input placeholder="Local" value={novo.location ?? ""} onChange={(e) => setNovo({ ...novo, location: e.target.value })} />
-        <button type="submit" disabled={!podeAdicionar || !!(novo.regra && dispDe(novo.regra) && !dispDe(novo.regra)!.ok)}>Adicionar</button>
-        {podeOperar && <button type="button" className="secundario" onClick={() => setComprando(true)}>Comprar…</button>}
+        <button type="submit" disabled={!podeAdicionar || !!(novo.regra && !dispDe(novo.regra)?.ok)}>Adicionar</button>
       </form>
+      )}
+      {podeOperar && (
+        <div className="linha">
+          <button type="button" className="secundario" disabled={carregandoCatalogo || carregandoAcervo || carregandoRequisitos} onClick={() => void abrirCompra()}>
+            {carregandoCatalogo ? "Carregando catálogo…" : "Comprar…"}
+          </button>
+        </div>
+      )}
+      {!pausado && carregandoInventario && itens.length === 0 && <p className="meta" role="status">Carregando inventário…</p>}
+      {!pausado && carregandoAcervo && <p className="meta" role="status">Carregando Acervo…</p>}
+      {!pausado && erroAcervo && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroAcervo}</p>
+          <button type="button" className="secundario" disabled={carregandoAcervo} onClick={() => void carregarAuxiliares()}>
+            Tentar carregar Acervo novamente
+          </button>
+        </div>
+      )}
+      {!pausado && erroInventario && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroInventario}</p>
+          <button type="button" className="secundario" disabled={carregandoInventario} onClick={() => void carregar()}>
+            {carregandoInventario ? "Carregando…" : "Tentar carregar inventário novamente"}
+          </button>
+        </div>
+      )}
+      {!pausado && carregandoRequisitos && <p className="meta" role="status">Verificando requisitos do Acervo…</p>}
+      {!pausado && erroRequisitos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroRequisitos}</p>
+          <button type="button" className="secundario" disabled={carregandoRequisitos} onClick={() => void carregarRequisitos()}>
+            Tentar verificar requisitos do Acervo novamente
+          </button>
+        </div>
       )}
       {novo.regra && (() => {
         const el = acervoItens.find((x) => x.regra!.key === novo.regra!.key);
@@ -394,7 +652,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
               </td>
             </tr>
           ))}
-          {visiveis.length === 0 && <tr><td colSpan={6} className="meta">Inventário vazio.</td></tr>}
+          {!carregandoInventario && !erroInventario && visiveis.length === 0 && <tr><td colSpan={6} className="meta">Inventário vazio.</td></tr>}
         </tbody>
       </table>
       <div className="cartoes-registro">
@@ -448,8 +706,16 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
             )}
           </div>
         ))}
-        {visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
+        {!carregandoInventario && !erroInventario && visiveis.length === 0 && <p className="meta">Inventário vazio.</p>}
       </div>
+      {temMaisInventario && (
+        <div className="linha" style={{ marginTop: 12 }}>
+          <span className="meta">Exibindo {itens.length} itens carregados.</span>
+          <button type="button" className="secundario" disabled={carregandoMaisInventario} onClick={() => void carregarMaisInventario()}>
+            {carregandoMaisInventario ? "Carregando…" : "Carregar mais 50 itens"}
+          </button>
+        </div>
+      )}
       {confirmandoItem && (
         <ModalConfirmar
           titulo="Remover item"
@@ -589,6 +855,7 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
               <input type="search" value={buscaDestino} onChange={(e) => {
                 invalidarBuscaDestinos();
                 setBuscaDestino(e.target.value);
+                setCursorDestinos(null);
               }} placeholder="Nome do personagem…" />
             </label>
             <label>Para
@@ -637,7 +904,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
   catalogo: { id: string; name: string; category: string | null; data: Record<string, unknown> }[];
   acervo?: AcervoCatalogoItem[];
   requisitos?: Record<string, DisponibilidadeAcervo>;
-  fin: Financeiro | null;
+  fin: Pick<Financeiro, "config" | "contas"> | null;
   aoErro: (e: unknown) => void;
   aoOk: () => Promise<void>;
   aoFechar: () => void;
@@ -850,7 +1117,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
 function ModalVenda({ characterId, item, fin, aoErro, aoOk, aoFechar }: {
   characterId: string;
   item: ItemInventario;
-  fin: Financeiro | null;
+  fin: Pick<Financeiro, "config" | "contas"> | null;
   aoErro: (e: unknown) => void;
   aoOk: () => Promise<void>;
   aoFechar: () => void;
@@ -945,6 +1212,8 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [lista, setLista] = useState<Equipamento[]>([]);
+  const [carregandoEquipamentos, setCarregandoEquipamentos] = useState(true);
+  const [erroEquipamentos, setErroEquipamentos] = useState<string | null>(null);
   const podeEditar = souMestre || permissoes?.editaEquipamentos === true;
   const [slots, setSlots] = useState<string[]>([]);
   const [busca, setBusca] = useState("");
@@ -952,13 +1221,31 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
   const [slot, setSlot] = useState("");
   const [descricao, setDescricao] = useState("");
 
+  const geracaoEquipamentos = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoEquipamentos.current;
+    setErroEquipamentos(null);
+    setCarregandoEquipamentos(true);
     try {
       const r = await api.listarEquipamentos(characterId);
+      if (geracao !== geracaoEquipamentos.current) return;
       setLista(r.equipamentos); setSlots(r.slots);
-    } catch (e) { aoErro(e); }
-  }, [characterId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+    } catch (e) {
+      if (geracao === geracaoEquipamentos.current) {
+        setErroEquipamentos(e instanceof Error ? e.message : "Não foi possível carregar os equipamentos.");
+      }
+    } finally {
+      if (geracao === geracaoEquipamentos.current) setCarregandoEquipamentos(false);
+    }
+  }, [characterId]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoEquipamentos.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
 
   const q = busca.trim().toLowerCase();
   const visiveis = lista.filter((eq) =>
@@ -970,6 +1257,15 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
       <div className="linha filtros-lista">
         <input type="search" placeholder="Buscar equipamento…" aria-label="Buscar equipamento" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>
+      {carregandoEquipamentos && lista.length === 0 && <p className="meta" role="status">Carregando equipamentos…</p>}
+      {erroEquipamentos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroEquipamentos}</p>
+          <button type="button" className="secundario" disabled={carregandoEquipamentos} onClick={() => void carregar()}>
+            Tentar carregar equipamentos novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         {slots.length > 0 && slots.map((s) => {
           const ocupado = lista.find((e) => e.slot === s && e.equipped);
@@ -1016,7 +1312,7 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
               </td>
             </tr>
           ))}
-          {lista.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento.</td></tr>}
+          {!carregandoEquipamentos && !erroEquipamentos && lista.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento.</td></tr>}
           {lista.length > 0 && visiveis.length === 0 && <tr><td colSpan={4} className="meta">Nenhum equipamento corresponde à busca.</td></tr>}
         </tbody>
       </table>
@@ -1029,11 +1325,17 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
 function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, permissoes, aoErro, recarregarRef }: {
   characterId: string; campaignId: string; souMestre: boolean; somenteLeitura?: boolean; permissoes: PermissoesPatrimonio | null;
   aoErro: (e: unknown) => void;
-  recarregarRef: { fn?: () => Promise<void> };
+  recarregarRef: { fn?: () => Promise<void>; aux?: () => Promise<void>; regras?: () => Promise<void> };
 }) {
   const [lista, setLista] = useState<Veiculo[]>([]);
+  const [carregandoVeiculos, setCarregandoVeiculos] = useState(true);
+  const [erroVeiculos, setErroVeiculos] = useState<string | null>(null);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
+  const [carregandoAcervo, setCarregandoAcervo] = useState(true);
+  const [erroAcervo, setErroAcervo] = useState<string | null>(null);
   const [requisitos, setRequisitos] = useState<Record<string, DisponibilidadeAcervo>>({});
+  const [carregandoRequisitos, setCarregandoRequisitos] = useState(true);
+  const [erroRequisitos, setErroRequisitos] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
   const [novo, setNovo] = useState<VeiculoInput>({ name: "", kind: "carro" });
@@ -1044,18 +1346,95 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
   // criar/editar usa jogadorEditaVeiculos — a UI espelha essa distinção.
   const podeRemover = souMestre || permissoes?.removeItens === true;
 
+  const geracaoVeiculos = useRef(0);
+  const geracaoAcervo = useRef(0);
+  const geracaoRequisitos = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoVeiculos.current;
+    setErroVeiculos(null);
+    setCarregandoVeiculos(true);
     try {
-      const [v, cat, reqs] = await Promise.all([
-        api.listarVeiculos(characterId),
-        api.listarCatalogo(campaignId).catch((): { itens: never[]; categorias: never[]; acervo: AcervoCatalogoItem[] } => ({ itens: [], categorias: [], acervo: [] })),
-        api.listarRequisitosPatrimonio(characterId).catch(() => ({ requisitos: {} })),
-      ]);
-      setLista(v.veiculos); setAcervo((cat.acervo ?? []).filter((e) => e.regra.kind === "veiculo"));
-      setRequisitos(reqs.requisitos);
-    } catch (e) { aoErro(e); }
-  }, [characterId, campaignId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+      const v = await api.listarVeiculos(characterId);
+      if (geracao === geracaoVeiculos.current) setLista(v.veiculos);
+    } catch (e) {
+      if (geracao === geracaoVeiculos.current) {
+        setErroVeiculos(e instanceof Error ? e.message : "Não foi possível carregar os veículos.");
+      }
+    } finally {
+      if (geracao === geracaoVeiculos.current) setCarregandoVeiculos(false);
+    }
+  }, [characterId]);
+  const carregarAcervo = useCallback(async () => {
+    const geracao = ++geracaoAcervo.current;
+    setAcervo([]);
+    setErroAcervo(null);
+    setCarregandoAcervo(true);
+    try {
+      const resposta = await api.listarAcervoItens(campaignId);
+      if (geracao === geracaoAcervo.current) setAcervo(resposta.acervo.filter((e) => e.regra.kind === "veiculo"));
+    } catch (e) {
+      if (geracao === geracaoAcervo.current) {
+        setAcervo([]);
+        setErroAcervo(e instanceof Error ? e.message : "Não foi possível carregar o Acervo de veículos.");
+      }
+    } finally {
+      if (geracao === geracaoAcervo.current) setCarregandoAcervo(false);
+    }
+  }, [campaignId]);
+  const carregarRequisitos = useCallback(async () => {
+    const geracao = ++geracaoRequisitos.current;
+    setRequisitos({});
+    setErroRequisitos(null);
+    setCarregandoRequisitos(true);
+    try {
+      const resposta = await api.listarRequisitosPatrimonio(characterId);
+      if (geracao === geracaoRequisitos.current) setRequisitos(resposta.requisitos);
+    } catch (e) {
+      if (geracao === geracaoRequisitos.current) {
+        setRequisitos({});
+        setErroRequisitos(e instanceof Error ? e.message : "Não foi possível verificar os requisitos dos veículos.");
+      }
+    } finally {
+      if (geracao === geracaoRequisitos.current) setCarregandoRequisitos(false);
+    }
+  }, [characterId]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoVeiculos.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
+
+  // Acervo e requisitos só são necessários quando o formulário de inclusão
+  // está disponível. Leitores e jogadores sem permissão não baixam o catálogo.
+  useEffect(() => {
+    if (somenteLeitura || !podeEditar) {
+      geracaoAcervo.current += 1;
+      geracaoRequisitos.current += 1;
+      setAcervo([]);
+      setRequisitos({});
+      setErroAcervo(null);
+      setErroRequisitos(null);
+      setCarregandoAcervo(false);
+      setCarregandoRequisitos(false);
+      if (recarregarRef.aux === carregarAcervo) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+      return;
+    }
+
+    recarregarRef.aux = carregarAcervo;
+    recarregarRef.regras = carregarRequisitos;
+    void carregarAcervo();
+    void carregarRequisitos();
+    return () => {
+      geracaoAcervo.current += 1;
+      geracaoRequisitos.current += 1;
+      if (recarregarRef.aux === carregarAcervo) recarregarRef.aux = undefined;
+      if (recarregarRef.regras === carregarRequisitos) recarregarRef.regras = undefined;
+    };
+  }, [carregarAcervo, carregarRequisitos, podeEditar, somenteLeitura, recarregarRef]);
 
   const tipoVeiculoAcervo = (el: AcervoCatalogoItem): string => {
     const nome = el.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -1079,6 +1458,15 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   return (
     <div>
+      {carregandoVeiculos && lista.length === 0 && <p className="meta" role="status">Carregando veículos…</p>}
+      {erroVeiculos && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroVeiculos}</p>
+          <button type="button" className="secundario" disabled={carregandoVeiculos} onClick={() => void carregar()}>
+            Tentar carregar veículos novamente
+          </button>
+        </div>
+      )}
       <div className="linha filtros-lista">
         <input type="search" placeholder="Buscar veículo…" aria-label="Buscar veículo" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <select aria-label="Filtrar por tipo de veículo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
@@ -1101,6 +1489,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
               if (el) setNovo({ name: el.nome, kind: tipoVeiculoAcervo(el), regra: el.regra });
             }}>
               <option value="">Cadastro livre…</option>
+              {!carregandoAcervo && !erroAcervo && acervo.length === 0 && <option value="" disabled>Nenhum veículo disponível no Acervo</option>}
               {acervo.map((el) => <option key={el.regra.key} value={el.regra.key}>{el.nome}{el.prerequisitos.length ? ` — exige ${el.prerequisitos.map((pr) => `${pr.nome} ${pr.minLevel}`).join(" + ")}` : ""}</option>)}
             </select>
           </label>
@@ -1122,6 +1511,24 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </select>
           </label>
         </div>
+        {carregandoAcervo && <p className="meta" role="status">Carregando Acervo de veículos…</p>}
+        {erroAcervo && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroAcervo}</p>
+            <button type="button" className="secundario" disabled={carregandoAcervo} onClick={() => void carregarAcervo()}>
+              Tentar carregar Acervo novamente
+            </button>
+          </div>
+        )}
+        {erroRequisitos && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroRequisitos}</p>
+            <button type="button" className="secundario" disabled={carregandoRequisitos} onClick={() => void carregarRequisitos()}>
+              Tentar verificar requisitos novamente
+            </button>
+          </div>
+        )}
+        {carregandoRequisitos && <p className="meta" role="status">Verificando requisitos dos veículos…</p>}
         {novo.regra && (() => {
           const el = acervo.find((x) => x.regra!.key === novo.regra!.key);
           const d = novo.regra ? requisitos[`${novo.regra.kind}:${novo.regra.key}`] : undefined;
@@ -1143,7 +1550,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </p>
           );
         })()}
-        <button type="submit" disabled={!!(novo.regra && requisitos[`${novo.regra.kind}:${novo.regra.key}`] && !requisitos[`${novo.regra.kind}:${novo.regra.key}`].ok)}>Adicionar veículo</button>
+        <button type="submit" disabled={!!(novo.regra && !requisitos[`${novo.regra.kind}:${novo.regra.key}`]?.ok)}>Adicionar veículo</button>
       </form>
       )}
       <table className="tabela tabela-responsiva">
@@ -1160,7 +1567,6 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
               <td>{!somenteLeitura && podeRemover && <button className="perigo" onClick={() => setConfirmandoVeiculo(v)}>×</button>}</td>
             </tr>
           ))}
-          {lista.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo.</td></tr>}
           {lista.length > 0 && visiveis.length === 0 && <tr><td colSpan={7} className="meta">Nenhum veículo corresponde à busca.</td></tr>}
         </tbody>
       </table>
@@ -1177,7 +1583,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </div>
           </div>
         ))}
-        {lista.length === 0 && <p className="meta">Nenhum veículo.</p>}
+        {!carregandoVeiculos && !erroVeiculos && lista.length === 0 && <p className="meta">Nenhum veículo.</p>}
         {lista.length > 0 && visiveis.length === 0 && <p className="meta">Nenhum veículo corresponde à busca.</p>}
       </div>
       {confirmandoVeiculo && (
@@ -1210,82 +1616,44 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [fin, setFin] = useState<Financeiro | null>(null);
-  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
-  const [cursorContasOutros, setCursorContasOutros] = useState<string | null>(null);
-  const [carregandoMaisContasOutros, setCarregandoMaisContasOutros] = useState(false);
-  const geracaoContasOutros = useRef(0);
+  const [carregandoFin, setCarregandoFin] = useState(true);
+  const [erroFin, setErroFin] = useState<string | null>(null);
   const [estornando, setEstornando] = useState<TransacaoFinanceira | null>(null);
   const [ocupadoEstorno, setOcupadoEstorno] = useState(false);
 
+  const geracaoFinanceiro = useRef(0);
   const carregar = useCallback(async () => {
-    const geracao = ++geracaoContasOutros.current;
-    setContasOutros([]);
-    setCursorContasOutros(null);
-    setCarregandoMaisContasOutros(false);
+    const geracao = ++geracaoFinanceiro.current;
+    setErroFin(null);
+    setCarregandoFin(true);
     try {
-      const f = await api.obterFinanceiro(characterId);
-      if (geracao !== geracaoContasOutros.current) return;
-      setFin(f);
-      // Busca somente uma página por vez. O cursor permite alcançar os
-      // destinatários além dos primeiros 11 sem voltar a consultar toda a campanha.
-      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11 });
-      if (geracao !== geracaoContasOutros.current) return;
-      const outros = pagina.personagens.filter((p) => p.id !== characterId);
-      const todas: { conta: ContaFinanceira; personagem: string }[] = [];
-      for (const p of outros) {
-        if (geracao !== geracaoContasOutros.current) return;
-        try {
-          const pf = await api.obterFinanceiro(p.id);
-          if (geracao !== geracaoContasOutros.current) return;
-          for (const c of pf.contas) todas.push({ conta: c, personagem: p.name });
-        } catch { /* sem acesso */ }
-      }
-      if (geracao !== geracaoContasOutros.current) return;
-      setContasOutros(todas);
-      setCursorContasOutros(pagina.nextCursor);
+      const resposta = await api.obterFinanceiro(characterId);
+      if (geracao === geracaoFinanceiro.current) setFin(resposta);
     } catch (e) {
-      if (geracao === geracaoContasOutros.current) aoErro(e);
-    }
-  }, [characterId, campaignId, aoErro]);
-
-  const carregarMaisContasOutros = useCallback(async () => {
-    if (!cursorContasOutros || carregandoMaisContasOutros) return;
-    const geracao = geracaoContasOutros.current;
-    const cursor = cursorContasOutros;
-    setCarregandoMaisContasOutros(true);
-    try {
-      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11, cursor });
-      if (geracao !== geracaoContasOutros.current) return;
-      const outros = pagina.personagens.filter((p) => p.id !== characterId);
-      const novas: { conta: ContaFinanceira; personagem: string }[] = [];
-      for (const p of outros) {
-        if (geracao !== geracaoContasOutros.current) return;
-        try {
-          const pf = await api.obterFinanceiro(p.id);
-          if (geracao !== geracaoContasOutros.current) return;
-          for (const c of pf.contas) novas.push({ conta: c, personagem: p.name });
-        } catch { /* sem acesso */ }
+      if (geracao === geracaoFinanceiro.current) {
+        setErroFin(e instanceof Error ? e.message : "Não foi possível carregar o histórico financeiro.");
       }
-      if (geracao !== geracaoContasOutros.current) return;
-      setContasOutros((atuais) => {
-        const ids = new Set(atuais.map((item) => item.conta.id));
-        return [...atuais, ...novas.filter((item) => !ids.has(item.conta.id))];
-      });
-      setCursorContasOutros(pagina.nextCursor);
-    } catch (e) {
-      if (geracao === geracaoContasOutros.current) aoErro(e);
     } finally {
-      if (geracao === geracaoContasOutros.current) setCarregandoMaisContasOutros(false);
+      if (geracao === geracaoFinanceiro.current) setCarregandoFin(false);
     }
-  }, [campaignId, characterId, cursorContasOutros, carregandoMaisContasOutros, aoErro]);
-
+  }, [characterId]);
   useEffect(() => {
     void carregar();
     recarregarRef.fn = carregar;
-    return () => { geracaoContasOutros.current += 1; };
+    return () => {
+      geracaoFinanceiro.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
   }, [carregar, recarregarRef]);
 
-  if (!fin) return <p className="meta">Carregando…</p>;
+  if (!fin) return erroFin ? (
+    <div role="alert" className="estado-feedback estado-erro">
+      <p>{erroFin}</p>
+      <button type="button" className="secundario" disabled={carregandoFin} onClick={() => void carregar()}>
+        Tentar carregar histórico financeiro novamente
+      </button>
+    </div>
+  ) : <p className="meta" role="status">Carregando…</p>;
   const cfg = fin.config;
   // Issue #165: permissões granulares — criar conta, movimentar (compra/venda),
   // PIX entre personagens e transferência entre contas próprias são independentes.
@@ -1296,7 +1664,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
   const podeDefinirValor = souMestre || permissoes?.compraVenda === true;
   const mostrarTransferir = souMestre ||
     (podeMesmaConta && fin.contas.length > 0) ||
-    (podePix && (contasOutros.length > 0 || cursorContasOutros !== null));
+    podePix;
   // O backend escala os inteiros financeiros por 10 ** casasDecimais (não sempre por 100).
   const fmt = (unidades: number | null | undefined) =>
     unidades === null || unidades === undefined ? "—" : (unidades / 10 ** cfg.casasDecimais).toFixed(cfg.casasDecimais);
@@ -1341,6 +1709,14 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
 
   return (
     <div>
+      {erroFin && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroFin}</p>
+          <button type="button" className="secundario" disabled={carregandoFin} onClick={() => void carregar()}>
+            Tentar atualizar histórico financeiro novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         {fin.contas.map((c) => (
           <span key={c.id} className="tag">
@@ -1354,7 +1730,7 @@ function Dinheiro({ characterId, campaignId, souMestre, somenteLeitura = false, 
       {!somenteLeitura && <>
       {podeCriarConta && <NovaConta characterId={characterId} cfg={cfg} podeDefinirValor={podeDefinirValor} aoErro={aoErro} aoOk={carregar} />}
       {podeMovimentar && <Movimentar characterId={characterId} contas={fin.contas} souMestre={souMestre} aoErro={aoErro} aoOk={carregar} />}
-      {mostrarTransferir && <Transferir characterId={characterId} contas={fin.contas} contasOutros={contasOutros} cursorOutros={cursorContasOutros} carregandoMaisOutros={carregandoMaisContasOutros} carregarMaisOutros={carregarMaisContasOutros} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
+      {mostrarTransferir && <Transferir characterId={characterId} campaignId={campaignId} contas={fin.contas} souMestre={souMestre} podePix={podePix} podeMesmaConta={podeMesmaConta} aoErro={aoErro} aoOk={carregar} />}
       </>}
 
       <h4>Histórico financeiro</h4>
@@ -1494,21 +1870,95 @@ function Movimentar({ characterId, contas, souMestre, aoErro, aoOk }: {
   );
 }
 
-function Transferir({ characterId, contas, contasOutros, cursorOutros, carregandoMaisOutros, carregarMaisOutros, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
-  characterId: string; contas: ContaFinanceira[]; contasOutros: { conta: ContaFinanceira; personagem: string }[];
-  cursorOutros: string | null; carregandoMaisOutros: boolean; carregarMaisOutros: () => Promise<void>;
+function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeMesmaConta, aoErro, aoOk }: {
+  characterId: string; campaignId: string; contas: ContaFinanceira[];
   souMestre: boolean; podePix: boolean; podeMesmaConta: boolean;
   aoErro: (e: unknown) => void; aoOk: () => Promise<void>;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [contasOutros, setContasOutros] = useState<{ conta: ContaFinanceira; personagem: string }[]>([]);
+  const [cursorOutros, setCursorOutros] = useState<string | null>(null);
+  const [destinosCarregados, setDestinosCarregados] = useState(false);
+  const [carregandoDestinos, setCarregandoDestinos] = useState(false);
+  const geracaoDestinos = useRef(0);
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [valor, setValor] = useState(0);
   const [descricao, setDescricao] = useState("");
   const destinoEhOutro = contasOutros.some((o) => o.conta.id === destino);
+
+  const buscarContasDaPagina = async (personagens: PersonagemResumo[], geracao: number) => {
+    // A página traz 11 personagens para compensar a ficha atual quando
+    // ela está nela. Se não estiver, os 11 restantes também são destinos
+    // válidos; nunca cortar a última pessoa antes de avançar o cursor.
+    const resultados = await Promise.all(personagens
+      .filter((p) => p.id !== characterId)
+      .map(async (p) => {
+        try {
+          const contaResp = await api.obterContasFinanceiro(p.id);
+          return contaResp.contas.map((conta) => ({ conta, personagem: p.name }));
+        } catch {
+          return [];
+        }
+      }));
+    if (geracao !== geracaoDestinos.current) return null;
+    return resultados.flat();
+  };
+
+  const alternar = async () => {
+    const abrir = !aberto;
+    setAberto(abrir);
+    if (!abrir) {
+      geracaoDestinos.current += 1;
+      setCarregandoDestinos(false);
+      return;
+    }
+    if (!podePix || destinosCarregados || carregandoDestinos) return;
+    const geracao = ++geracaoDestinos.current;
+    setCarregandoDestinos(true);
+    try {
+      // A primeira página é consultada somente quando o modal PIX é aberto.
+      // O limite 11 permite remover a ficha atual sem perder a continuação.
+      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11 });
+      if (geracao !== geracaoDestinos.current) return;
+      const contasPagina = await buscarContasDaPagina(pagina.personagens, geracao);
+      if (contasPagina === null || geracao !== geracaoDestinos.current) return;
+      setContasOutros(contasPagina);
+      setCursorOutros(pagina.nextCursor);
+      setDestinosCarregados(true);
+    } catch (e) {
+      if (geracao === geracaoDestinos.current) aoErro(e);
+    } finally {
+      if (geracao === geracaoDestinos.current) setCarregandoDestinos(false);
+    }
+  };
+
+  const carregarMaisDestinos = async () => {
+    if (!cursorOutros || carregandoDestinos) return;
+    const geracao = geracaoDestinos.current;
+    const cursor = cursorOutros;
+    setCarregandoDestinos(true);
+    try {
+      const pagina = await api.listarPersonagens(campaignId, false, { limite: 11, cursor });
+      if (geracao !== geracaoDestinos.current) return;
+      const contasPagina = await buscarContasDaPagina(pagina.personagens, geracao);
+      if (contasPagina === null || geracao !== geracaoDestinos.current) return;
+      setContasOutros((atuais) => {
+        const ids = new Set(atuais.map((item) => item.conta.id));
+        return [...atuais, ...contasPagina.filter((item) => !ids.has(item.conta.id))];
+      });
+      setCursorOutros(pagina.nextCursor);
+      setDestinosCarregados(true);
+    } catch (e) {
+      if (geracao === geracaoDestinos.current) aoErro(e);
+    } finally {
+      if (geracao === geracaoDestinos.current) setCarregandoDestinos(false);
+    }
+  };
+
   return (
     <div className="linha">
-      <button className="secundario" onClick={() => setAberto(!aberto)}>Transferir (PIX fictício)</button>
+      <button type="button" className="secundario" aria-expanded={aberto} onClick={() => void alternar()}>Transferir (PIX fictício)</button>
       {aberto && (
         <form className="formulario linha" onSubmit={async (e: FormEvent) => {
           e.preventDefault();
@@ -1525,25 +1975,27 @@ function Transferir({ characterId, contas, contasOutros, cursorOutros, carregand
           <select aria-label="Conta de destino" value={destino} onChange={(e) => setDestino(e.target.value)} required>
             <option value="">Para…</option>
             {podeMesmaConta && (
-            <optgroup label="Minhas contas">
-              {contas.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.currency})</option>)}
-            </optgroup>
+              <optgroup label="Minhas contas">
+                {contas.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.currency})</option>)}
+              </optgroup>
             )}
             {podePix && (
-            <optgroup label="Outros personagens">
-              {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
-            </optgroup>
+              <optgroup label="Outros personagens">
+                {carregandoDestinos && <option value="" disabled>Carregando contas…</option>}
+                {!carregandoDestinos && destinosCarregados && contasOutros.length === 0 && cursorOutros === null && <option value="" disabled>Nenhuma conta disponível</option>}
+                {contasOutros.map((o) => <option key={o.conta.id} value={o.conta.id}>{o.personagem} — {o.conta.name} ({o.conta.currency})</option>)}
+              </optgroup>
             )}
           </select>
           {podePix && cursorOutros && (
-            <button type="button" className="secundario" disabled={carregandoMaisOutros}
-              onClick={() => void carregarMaisOutros()}>
-              {carregandoMaisOutros ? "Carregando…" : "Carregar mais destinatários PIX"}
+            <button type="button" className="secundario" disabled={carregandoDestinos}
+              onClick={() => void carregarMaisDestinos()}>
+              {carregandoDestinos ? "Carregando…" : "Carregar mais destinatários PIX"}
             </button>
           )}
           <input placeholder="Valor" type="number" min="0.01" step="0.01" value={valor || ""} onChange={(e) => setValor(Number(e.target.value))} required style={{ width: 100 }} />
           <input placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
-          <button type="submit">Enviar</button>
+          <button type="submit" disabled={!origem || !destino || carregandoDestinos}>Enviar</button>
         </form>
       )}
       {destinoEhOutro && !souMestre && <span className="meta">(transferência para outro personagem)</span>}
@@ -1551,13 +2003,14 @@ function Transferir({ characterId, contas, contasOutros, cursorOutros, carregand
   );
 }
 
-// ================= CATÁLOGO (mestre) =================
 
 function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recarregarRef }: {
   campaignId: string; souMestre: boolean; somenteLeitura?: boolean; aoErro: (e: unknown) => void;
   recarregarRef: { fn?: () => Promise<void> };
 }) {
   const [itens, setItens] = useState<ItemCatalogo[]>([]);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(true);
+  const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
   const [acervo, setAcervo] = useState<AcervoCatalogoItem[]>([]);
   const [novo, setNovo] = useState<ItemCatalogoInput>({ name: "", category: "" });
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -1565,14 +2018,32 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   const [confirmandoItem, setConfirmandoItem] = useState<ItemCatalogo | null>(null);
   const [ocupadoItem, setOcupadoItem] = useState(false);
 
+  const geracaoCatalogo = useRef(0);
   const carregar = useCallback(async () => {
+    const geracao = ++geracaoCatalogo.current;
+    setErroCatalogo(null);
+    setCarregandoCatalogo(true);
     try {
       const r = await api.listarCatalogo(campaignId);
+      if (geracao !== geracaoCatalogo.current) return;
       setItens(r.itens);
       setAcervo((r.acervo ?? []).filter((el) => el.regra.kind === "item"));
-    } catch (e) { aoErro(e); }
-  }, [campaignId, aoErro]);
-  useEffect(() => { void carregar(); recarregarRef.fn = carregar; }, [carregar, recarregarRef]);
+    } catch (e) {
+      if (geracao === geracaoCatalogo.current) {
+        setErroCatalogo(e instanceof Error ? e.message : "Não foi possível carregar o catálogo.");
+      }
+    } finally {
+      if (geracao === geracaoCatalogo.current) setCarregandoCatalogo(false);
+    }
+  }, [campaignId]);
+  useEffect(() => {
+    void carregar();
+    recarregarRef.fn = carregar;
+    return () => {
+      geracaoCatalogo.current += 1;
+      if (recarregarRef.fn === carregar) recarregarRef.fn = undefined;
+    };
+  }, [carregar, recarregarRef]);
 
   const visiveis = itens.filter((i) => !busca || i.name.toLowerCase().includes(busca.toLowerCase()) || (i.category ?? "").toLowerCase().includes(busca.toLowerCase()));
   const editarItemCatalogo = (item: ItemCatalogo) => {
@@ -1595,6 +2066,15 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
   return (
     <div>
       <p className="meta">Itens do catálogo da campanha — disponíveis para adicionar rapidamente ao inventário dos personagens.</p>
+      {carregandoCatalogo && itens.length === 0 && <p className="meta" role="status">Carregando catálogo…</p>}
+      {erroCatalogo && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroCatalogo}</p>
+          <button type="button" className="secundario" disabled={carregandoCatalogo} onClick={() => void carregar()}>
+            Tentar carregar catálogo novamente
+          </button>
+        </div>
+      )}
       <div className="linha">
         <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>
@@ -1712,7 +2192,7 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
               </td>
             </tr>
           );})}
-          {visiveis.length === 0 && <tr><td colSpan={5} className="meta">Catálogo vazio.</td></tr>}
+          {!carregandoCatalogo && !erroCatalogo && visiveis.length === 0 && <tr><td colSpan={5} className="meta">Catálogo vazio.</td></tr>}
         </tbody>
       </table>
       {confirmandoItem && (

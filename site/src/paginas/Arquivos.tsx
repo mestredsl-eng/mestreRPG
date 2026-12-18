@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ArquivoBiblioteca, type CampanhaResumo, type PastaBiblioteca } from "../api";
 import { ModalConfirmar } from "../Modal";
 import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
@@ -73,7 +73,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     setCarregandoMaisPendentes(false);
     const pasta = pastaAtual === null ? "raiz" : pastaAtual === "__todos" ? "todos" : pastaAtual;
     try {
-      const [a, p, filaPendentes] = await Promise.all([
+      const [resultadoArquivos, resultadoPastas, resultadoPendentes] = await Promise.allSettled([
         api.listarArquivos(campaignId, {
           q: buscaAplicada || undefined,
           pasta,
@@ -86,13 +86,30 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
           : Promise.resolve({ arquivos: [] as ArquivoBiblioteca[], nextCursor: null }),
       ]);
       if (g !== geracao.current) return;
+      // A lista filtrada é a fonte principal da biblioteca. Falha nas pastas
+      // ou na fila de moderação não deve apagar/ocultar arquivos que chegaram.
+      if (resultadoArquivos.status === "rejected") throw resultadoArquivos.reason;
+      const a = resultadoArquivos.value;
       setArquivos(a.arquivos);
       setCursorArquivos(a.nextCursor);
-      setPastas(p.pastas);
-      setPendentes(filaPendentes.arquivos);
-      setCursorPendentes(filaPendentes.nextCursor);
       setJogadoresEnviam(a.config.jogadoresEnviam);
-      setErro(null);
+
+      const falhasAuxiliares: string[] = [];
+      if (resultadoPastas.status === "fulfilled") {
+        setPastas(resultadoPastas.value.pastas);
+      } else {
+        setPastas([]);
+        falhasAuxiliares.push("Não foi possível carregar as pastas.");
+      }
+      if (resultadoPendentes.status === "fulfilled") {
+        setPendentes(resultadoPendentes.value.arquivos);
+        setCursorPendentes(resultadoPendentes.value.nextCursor);
+      } else {
+        setPendentes([]);
+        setCursorPendentes(null);
+        falhasAuxiliares.push("Não foi possível carregar a fila de moderação.");
+      }
+      setErro(falhasAuxiliares.length ? falhasAuxiliares.join(" ") : null);
       registrarSyncOk(campaignId, "arquivos");
     } catch (e) {
       if (g === geracao.current) setErro(e instanceof Error ? e.message : "Erro ao carregar");
@@ -145,6 +162,15 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     }
   }, [campaignId, souMestre, cursorPendentes, carregandoMaisPendentes]);
 
+  useEffect(() => {
+    // A página anterior não pertence aos filtros novos; não a exiba enquanto
+    // o cursor filtrado está sendo consultado.
+    setArquivos([]);
+    setCursorArquivos(null);
+    setCarregando(true);
+    setErro(null);
+  }, [campaignId, pastaAtual, buscaAplicada, filtroCat]);
+
   useEffect(() => { void carregar(); }, [carregar]);
   // Issue #67: upload/moderação/edição/exclusão de outro membro atualiza a lista.
   useSincronizacaoCampanha(["arquivos:atualizados"], () => void carregar());
@@ -161,26 +187,39 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
     return partes.join(" / ");
   }, [pastas]);
 
-  const filtrados = useMemo(() => arquivos.filter((a) => {
-    if (pastaAtual === "__todos") return true;
-    if (pastaAtual && a.folderId !== pastaAtual) return false;
-    if (!pastaAtual && a.folderId) return false;
-    if (busca && !`${a.displayName} ${a.fileName} ${a.description ?? ""}`.toLowerCase().includes(busca.toLowerCase())) return false;
-    if (filtroCat && a.category !== filtroCat) return false;
-    return true;
-  }), [arquivos, pastaAtual, busca, filtroCat]);
+  // Busca, pasta e categoria já são aplicadas pelo SQL antes do cursor.
+  const filtrados = arquivos;
 
   const enviar = async (files: FileList | null) => {
     if (!files?.length) return;
-    setEnviando(true); setErro(null);
-    for (const f of Array.from(files)) {
-      try {
-        await api.enviarArquivo(campaignId, f, { folderId: pastaAtual && pastaAtual !== "__todos" ? pastaAtual : null });
-      } catch (e) { setErro(e instanceof Error ? e.message : `Falha ao enviar ${f.name}`); }
+    const selecionados = Array.from(files);
+    const falhas: string[] = [];
+    let enviados = 0;
+    setEnviando(true); setErro(null); setMsg(null);
+    try {
+      for (const f of selecionados) {
+        try {
+          await api.enviarArquivo(campaignId, f, { folderId: pastaAtual && pastaAtual !== "__todos" ? pastaAtual : null });
+          enviados += 1;
+        } catch (e) {
+          falhas.push(`${f.name}: ${e instanceof Error ? e.message : "falha no envio"}`);
+        }
+      }
+    } finally {
+      setEnviando(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
-    setEnviando(false); inputRef.current && (inputRef.current.value = "");
     await carregar();
-    setMsg("Envio concluído."); setTimeout(() => setMsg(null), 3000);
+    if (falhas.length) {
+      const detalhe = falhas.slice(0, 5).join("; ");
+      const restantes = falhas.length > 5 ? `; e mais ${falhas.length - 5} falha(s)` : "";
+      const erroUpload = `${enviados} de ${selecionados.length} arquivo(s) enviado(s). Falhas: ${detalhe}${restantes}`;
+      setErro((atual) => atual ? `${atual} ${erroUpload}` : erroUpload);
+      if (enviados > 0) setMsg(`${enviados} arquivo(s) enviado(s); ${falhas.length} falharam.`);
+    } else {
+      setMsg("Envio concluído.");
+    }
+    if (enviados > 0) window.setTimeout(() => setMsg(null), 3000);
   };
 
   const salvarPasta = async () => {
@@ -348,7 +387,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
                 </div>
               </li>
             ))}
-            {!filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
+            {!carregando && !erro && !filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
           </ul>
           {cursorArquivos && (
             <div className="linha-entre" aria-live="polite">

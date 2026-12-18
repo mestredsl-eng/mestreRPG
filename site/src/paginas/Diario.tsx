@@ -28,15 +28,25 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
     : papel === "mestre" || papel === "jogador");
   const [anotacoes, setAnotacoes] = useState<Anotacao[]>([]);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
+  const [membros, setMembros] = useState<Membro[]>([]);
+  const [membrosOffset, setMembrosOffset] = useState(0);
+  const [membrosTemMais, setMembrosTemMais] = useState(false);
+  const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
   const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
-  const geracaoPersonagens = useRef(0);
-  const [membros, setMembros] = useState<Membro[]>([]);
-  const [arquivos, setArquivos] = useState<ArquivoBiblioteca[]>([]);
   const [cursorArquivos, setCursorArquivos] = useState<string | null>(null);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMembros, setCarregandoMembros] = useState(false);
   const [carregandoArquivos, setCarregandoArquivos] = useState(false);
+  const personagensCarregadosRef = useRef(false);
+  const arquivosCarregadosRef = useRef(false);
+  const recursosGeracaoRef = useRef(0);
+  const personagensCarregandoRef = useRef(false);
+  const membrosCarregandoRef = useRef(false);
+  const membrosConsultaGeracaoRef = useRef(0);
+  const arquivosCarregandoRef = useRef(false);
+  const arquivosRecarregarPendenteRef = useRef(false);
   const [anexando, setAnexando] = useState<string | null>(null);
-  const geracaoArquivos = useRef(0);
   const [editando, setEditando] = useState<Anotacao | null>(null);
   const [novo, setNovo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -53,6 +63,10 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   // desliga, o jogador só pode usar visibilidade "privada" (o backend
   // responde 403 para qualquer compartilhamento).
   const [jogadorCompartilha, setJogadorCompartilha] = useState(true);
+  const jogadorCompartilhaRef = useRef(true);
+  const [preparandoFormulario, setPreparandoFormulario] = useState(false);
+  const preparandoFormularioRef = useRef(false);
+  const regrasNotasCarregadasRef = useRef(false);
   const compartilhamentoBloqueado = papel === "jogador" && !jogadorCompartilha;
 
   // Geração da carga: respostas de requisições antigas (ex.: troca de aba
@@ -82,84 +96,58 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
   useEffect(() => {
     setBusca(""); setFiltroVis(""); setFiltroCat(""); setFiltroImportantes(false); setFiltroData("");
   }, [aba]);
-  useEffect(() => {
-    // UX-1 (#132): espectador não consulta /characters. Para jogador,
-    // o servidor limita a consulta aos próprios personagens; o Mestre
-    // carrega a população em páginas de 100 sob demanda.
-    const geracao = ++geracaoPersonagens.current;
-    setPersonagens([]);
-    setCursorPersonagens(null);
-    setCarregandoMaisPersonagens(false);
-    if (papel === "espectador") {
-    } else {
-      void api.listarPersonagens(campaignId, false, {
-        ...(!souMestre ? { tipo: "jogador" as const } : {}),
-        limite: 100,
-      }).then((pagina) => {
-        if (geracao !== geracaoPersonagens.current) return;
-        setPersonagens(pagina.personagens.filter((p) => p.ehEu || souMestre));
-        setCursorPersonagens(pagina.nextCursor);
-      }).catch(() => {
-        if (geracao === geracaoPersonagens.current) setPersonagens([]);
-      });
+  const carregarRegrasNotas = useCallback(async () => {
+    if (papel !== "jogador" || regrasNotasCarregadasRef.current) return;
+    const g = recursosGeracaoRef.current;
+    try {
+      const r = await api.obterConfigRegras(campaignId);
+      if (g !== recursosGeracaoRef.current) return;
+      const permitido = r.config.notas?.jogadorCompartilha !== false;
+      jogadorCompartilhaRef.current = permitido;
+      setJogadorCompartilha(permitido);
+      regrasNotasCarregadasRef.current = true;
+    } catch {
+      // Mantém o comportamento anterior: falha de leitura não bloqueia o
+      // formulário. O backend continua validando qualquer compartilhamento.
+      if (g === recursosGeracaoRef.current) {
+        jogadorCompartilhaRef.current = true;
+        setJogadorCompartilha(true);
+      }
     }
-    api.listarMembros(campaignId).then((r) => setMembros(r.membros.filter((m) => m.status === "ativo" && m.userId !== undefined))).catch(() => {});
-    api.obterRegras(campaignId).then((r) => setJogadorCompartilha(r.config.notas?.jogadorCompartilha !== false)).catch(() => {});
-  }, [campaignId, souMestre, papel]);
+  }, [campaignId, papel]);
 
-  // Biblioteca só é consultada quando o usuário abre o seletor de anexo.
-  // A API já aplica visibilidade e paginação keyset antes de enviar dados.
-  useEffect(() => {
-    const geracao = ++geracaoArquivos.current;
-    setArquivos([]);
-    setCursorArquivos(null);
-    if (!anexando) {
-      setCarregandoArquivos(false);
+  const carregarPersonagens = useCallback(async () => {
+    if (personagensCarregadosRef.current || personagensCarregandoRef.current) return;
+    if (papel === "espectador") {
+      setPersonagens([]);
+      personagensCarregadosRef.current = true;
       return;
     }
-    setCarregandoArquivos(true);
-    void api.listarArquivos(campaignId, { status: "aprovado", limite: 50 })
-      .then((pagina) => {
-        if (geracao !== geracaoArquivos.current) return;
-        setArquivos(pagina.arquivos);
-        setCursorArquivos(pagina.nextCursor);
-      })
-      .catch((e) => {
-        if (geracao === geracaoArquivos.current) {
-          setErro(e instanceof Error ? e.message : "Não foi possível carregar a biblioteca.");
-        }
-      })
-      .finally(() => {
-        if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
-      });
-  }, [campaignId, anexando]);
-
-  const carregarMaisArquivos = useCallback(async () => {
-    if (!anexando || !cursorArquivos || carregandoArquivos) return;
-    const geracao = geracaoArquivos.current;
-    setCarregandoArquivos(true);
+    personagensCarregandoRef.current = true;
+    const g = recursosGeracaoRef.current;
+    setCarregandoPersonagens(true);
     try {
-      const pagina = await api.listarArquivos(campaignId, {
-        status: "aprovado", limite: 50, cursor: cursorArquivos,
+      const r = await api.listarPersonagens(campaignId, false, {
+        ...(!souMestre ? { tipo: "jogador" as const } : {}),
+        limite: 100,
       });
-      if (geracao !== geracaoArquivos.current) return;
-      setArquivos((atuais) => {
-        const ids = new Set(atuais.map((arquivo) => arquivo.id));
-        return [...atuais, ...pagina.arquivos.filter((arquivo) => !ids.has(arquivo.id))];
-      });
-      setCursorArquivos(pagina.nextCursor);
+      if (g !== recursosGeracaoRef.current) return;
+      setPersonagens(r.personagens.filter((p) => p.ehEu || souMestre));
+      setCursorPersonagens(r.nextCursor);
+      personagensCarregadosRef.current = true;
     } catch (e) {
-      if (geracao === geracaoArquivos.current) {
-        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
-      }
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os personagens.");
     } finally {
-      if (geracao === geracaoArquivos.current) setCarregandoArquivos(false);
+      if (g === recursosGeracaoRef.current) {
+        personagensCarregandoRef.current = false;
+        setCarregandoPersonagens(false);
+      }
     }
-  }, [campaignId, anexando, cursorArquivos, carregandoArquivos]);
+  }, [campaignId, papel, souMestre]);
 
   const carregarMaisPersonagens = useCallback(async () => {
     if (!cursorPersonagens || carregandoMaisPersonagens || papel === "espectador") return;
-    const geracao = geracaoPersonagens.current;
+    const g = recursosGeracaoRef.current;
     const cursor = cursorPersonagens;
     setCarregandoMaisPersonagens(true);
     try {
@@ -168,27 +156,189 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
         limite: 100,
         cursor,
       });
-      if (geracao !== geracaoPersonagens.current) return;
+      if (g !== recursosGeracaoRef.current) return;
       setPersonagens((atuais) => {
         const ids = new Set(atuais.map((p) => p.id));
         return [...atuais, ...pagina.personagens.filter((p) => (p.ehEu || souMestre) && !ids.has(p.id))];
       });
       setCursorPersonagens(pagina.nextCursor);
     } catch (e) {
-      if (geracao === geracaoPersonagens.current) {
-        setErro(e instanceof Error ? e.message : "Erro ao carregar mais personagens");
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens.");
+    } finally {
+      if (g === recursosGeracaoRef.current) setCarregandoMaisPersonagens(false);
+    }
+  }, [campaignId, cursorPersonagens, carregandoMaisPersonagens, papel, souMestre]);
+
+  const carregarMembros = useCallback(async (anexar = false, usuariosSelecionados: string[] = []) => {
+    const g = recursosGeracaoRef.current;
+    const offset = anexar ? membrosOffset : 0;
+    // Reconsulta todos os IDs já selecionados para obter o status atual do vínculo,
+    // mesmo quando a pessoa já estava na página ativa carregada anteriormente.
+    const usuariosParaResolver = anexar ? [] : [...new Set(usuariosSelecionados)].filter(Boolean);
+    // Uma edição/seleção nova substitui a consulta anterior; sua resposta não pode
+    // preencher a lista de destinatários de outro formulário.
+    const consulta = ++membrosConsultaGeracaoRef.current;
+
+    membrosCarregandoRef.current = true;
+    setCarregandoMembros(true);
+    try {
+      const [pagina, selecionados] = await Promise.all([
+        api.buscarMembros(campaignId, { limite: 50, offset, somenteAtivos: true }),
+        usuariosParaResolver.length
+          ? api.buscarMembros(campaignId, { usuarios: usuariosParaResolver })
+          : Promise.resolve({ membros: [] as Membro[] }),
+      ]);
+      if (g !== recursosGeracaoRef.current || consulta !== membrosConsultaGeracaoRef.current) return;
+
+      const recebidos = [
+        ...pagina.membros.filter((m) => m.status === "ativo"),
+        // IDs já selecionados são resolvidos mesmo se o vínculo foi bloqueado/removido.
+        // Assim a pessoa pode retirar o destinatário antigo antes de salvar.
+        ...selecionados.membros.filter((m) => usuariosParaResolver.includes(m.userId)),
+      ].filter((m) => m.userId !== undefined);
+      setMembros((atuais) => {
+        const selecionadosIds = new Set(usuariosParaResolver);
+        const base = anexar ? atuais.filter((m) => !selecionadosIds.has(m.userId)) : [];
+        const porUsuario = new Map<string, Membro>(base.map((m): [string, Membro] => [m.userId, m]));
+        // IDs direcionados substituem o snapshot antigo e refletem bloqueio/remoção recente.
+        for (const membro of recebidos) porUsuario.set(membro.userId, membro);
+        return [...porUsuario.values()];
+      });
+      setMembrosOffset(offset + pagina.membros.length);
+      setMembrosTemMais(pagina.paginacao?.temMais === true);
+    } catch (e) {
+      if (g === recursosGeracaoRef.current && consulta === membrosConsultaGeracaoRef.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar os participantes.");
       }
     } finally {
-      if (geracao === geracaoPersonagens.current) setCarregandoMaisPersonagens(false);
+      if (g === recursosGeracaoRef.current && consulta === membrosConsultaGeracaoRef.current) {
+        membrosCarregandoRef.current = false;
+        setCarregandoMembros(false);
+      }
     }
-  }, [campaignId, souMestre, papel, cursorPersonagens, carregandoMaisPersonagens]);
+  }, [campaignId, membrosOffset]);
 
-  const abrirEdicao = (n: Anotacao | null) => {
-    setEditando(n);
-    setNovo(n === null);
-    setForm(n
-      ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: compartilhamentoBloqueado ? "privada" : n.visibility, recipients: (n.recipients ?? []) as string[] }
-      : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: "privada", recipients: [] });
+  const carregarArquivos = useCallback(async (forcar = false) => {
+    if ((!forcar && arquivosCarregadosRef.current) || arquivosCarregandoRef.current) return;
+    arquivosCarregandoRef.current = true;
+    const g = recursosGeracaoRef.current;
+    setCarregandoArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, { status: "aprovado", limite: 50 });
+      if (g !== recursosGeracaoRef.current) return;
+      setArquivos(pagina.arquivos.filter((a) => a.status === "aprovado"));
+      setCursorArquivos(pagina.nextCursor);
+      arquivosCarregadosRef.current = true;
+    } catch (e) {
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar os arquivos.");
+    } finally {
+      if (g === recursosGeracaoRef.current) {
+        const recarregar = arquivosRecarregarPendenteRef.current;
+        arquivosRecarregarPendenteRef.current = false;
+        arquivosCarregandoRef.current = false;
+        setCarregandoArquivos(false);
+        if (recarregar) {
+          arquivosCarregadosRef.current = false;
+          void carregarArquivos(true);
+        }
+      }
+    }
+  }, [campaignId]);
+
+  useSincronizacaoCampanha(["arquivos:atualizados"], () => {
+    // Mantém a carga lazy: sem abrir o seletor, não busca arquivos.
+    if (!arquivosCarregadosRef.current && !arquivosCarregandoRef.current) return;
+    if (arquivosCarregandoRef.current) {
+      arquivosRecarregarPendenteRef.current = true;
+      return;
+    }
+    arquivosCarregadosRef.current = false;
+    void carregarArquivos(true);
+  });
+
+  const carregarMaisArquivos = useCallback(async () => {
+    if (!cursorArquivos || arquivosCarregandoRef.current) return;
+    const g = recursosGeracaoRef.current;
+    arquivosCarregandoRef.current = true;
+    setCarregandoArquivos(true);
+    try {
+      const pagina = await api.listarArquivos(campaignId, { status: "aprovado", limite: 50, cursor: cursorArquivos });
+      if (g !== recursosGeracaoRef.current) return;
+      setArquivos((atuais) => {
+        const ids = new Set(atuais.map((a) => a.id));
+        return [...atuais, ...pagina.arquivos.filter((a) => a.status === "aprovado" && !ids.has(a.id))];
+      });
+      setCursorArquivos(pagina.nextCursor);
+    } catch (e) {
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível carregar mais arquivos.");
+    } finally {
+      if (g === recursosGeracaoRef.current) {
+        const recarregar = arquivosRecarregarPendenteRef.current;
+        arquivosRecarregarPendenteRef.current = false;
+        arquivosCarregandoRef.current = false;
+        setCarregandoArquivos(false);
+        if (recarregar) {
+          arquivosCarregadosRef.current = false;
+          void carregarArquivos(true);
+        }
+      }
+    }
+  }, [campaignId, cursorArquivos, carregarArquivos]);
+
+  useEffect(() => {
+    recursosGeracaoRef.current += 1;
+    preparandoFormularioRef.current = false;
+    setPreparandoFormulario(false);
+    // Dados auxiliares pertencem à campanha atual e só são buscados quando
+    // o formulário ou o seletor de anexos realmente precisa deles.
+    personagensCarregadosRef.current = papel === "espectador";
+    arquivosCarregadosRef.current = false;
+    arquivosRecarregarPendenteRef.current = false;
+    setMembrosOffset(0);
+    setMembrosTemMais(false);
+    personagensCarregandoRef.current = false;
+    membrosCarregandoRef.current = false;
+    arquivosCarregandoRef.current = false;
+    setPersonagens([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    setMembros([]);
+    setArquivos([]);
+    setCursorArquivos(null);
+    setCarregandoPersonagens(false);
+    setCarregandoMembros(false);
+    setCarregandoArquivos(false);
+    jogadorCompartilhaRef.current = true;
+    setJogadorCompartilha(true);
+    regrasNotasCarregadasRef.current = false;
+  }, [campaignId, papel]);
+
+  const abrirEdicao = async (n: Anotacao | null) => {
+    if (preparandoFormularioRef.current) return;
+    const g = recursosGeracaoRef.current;
+    preparandoFormularioRef.current = true;
+    setPreparandoFormulario(true);
+    try {
+      if (papel === "jogador") await carregarRegrasNotas();
+      if (g !== recursosGeracaoRef.current) return;
+      if (aba === "diario") void carregarPersonagens();
+      const visibilidade = n
+        ? (papel === "jogador" && !jogadorCompartilhaRef.current ? "privada" : n.visibility)
+        : "privada";
+      setEditando(n);
+      setNovo(n === null);
+      setForm(n
+        ? { title: n.title, content: n.content, category: n.category ?? "livre", characterId: n.characterId ?? "", important: !!n.important, visibility: visibilidade, recipients: (n.recipients ?? []) as string[] }
+        : { title: "", content: "", category: aba === "mestre" ? "planejamento" : "livre", characterId: "", important: false, visibility: visibilidade, recipients: [] });
+      if (visibilidade === "selecionada") void carregarMembros(false, n?.recipients ?? []);
+    } catch (e) {
+      if (g === recursosGeracaoRef.current) setErro(e instanceof Error ? e.message : "Não foi possível preparar o formulário.");
+    } finally {
+      if (g === recursosGeracaoRef.current) {
+        preparandoFormularioRef.current = false;
+        setPreparandoFormulario(false);
+      }
+    }
   };
 
   const salvar = async () => {
@@ -279,8 +429,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                   const sel = personagens.find((p) => p.id === form.characterId);
                   return sel ? <AvatarRetrato retrato={sel.retrato} nome={sel.name} tamanho={28} /> : null;
                 })()}
-                <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })}>
-                  <option value="">Sem personagem vinculado</option>
+                <select value={form.characterId} onChange={(e) => setForm({ ...form, characterId: e.target.value })} disabled={carregandoPersonagens}>
+                  <option value="">{carregandoPersonagens ? "Carregando personagens…" : "Sem personagem vinculado"}</option>
                   {form.characterId && !personagens.some((p) => p.id === form.characterId) && (
                     <option value={form.characterId}>Personagem vinculado (fora das páginas carregadas)</option>
                   )}
@@ -294,7 +444,11 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
                 )}
               </span>
             )}
-            <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value as Anotacao["visibility"] })}>
+            <select aria-label="Visibilidade da anotação" value={form.visibility} onChange={(e) => {
+              const visibility = e.target.value as Anotacao["visibility"];
+              setForm({ ...form, visibility });
+              if (visibility === "selecionada") void carregarMembros(false, form.recipients);
+            }}>
               {(compartilhamentoBloqueado ? VISIBILIDADES.filter((v) => v.v === "privada") : VISIBILIDADES).map((v) => <option key={v.v} value={v.v}>{v.l}</option>)}
             </select>
             <label><input type="checkbox" checked={form.important} onChange={(e) => setForm({ ...form, important: e.target.checked })} /> Importante</label>
@@ -304,13 +458,24 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
           )}
           {form.visibility === "selecionada" && (
             <div className="linha">
-              {membros.map((m) => (
-                <label key={m.membershipId}>
-                  <input type="checkbox" checked={form.recipients.includes(m.userId)}
-                    onChange={(e) => setForm({ ...form, recipients: e.target.checked ? [...form.recipients, m.userId] : form.recipients.filter((r) => r !== m.userId) })} />
-                  {" "}{m.displayName ?? m.username}
-                </label>
-              ))}
+              {carregandoMembros && <span className="meta">Carregando participantes…</span>}
+              {!carregandoMembros && membros.length === 0 && <span className="meta">Nenhum participante disponível.</span>}
+              {!carregandoMembros && membros
+                .filter((m) => m.status === "ativo" || form.recipients.includes(m.userId))
+                .map((m) => (
+                  <label key={m.membershipId}>
+                    <input type="checkbox" checked={form.recipients.includes(m.userId)}
+                      onChange={(e) => setForm({ ...form, recipients: e.target.checked ? [...form.recipients, m.userId] : form.recipients.filter((r) => r !== m.userId) })} />
+                    {" "}{m.displayName ?? m.username}
+                    {m.status !== "ativo" && <span className="meta"> (inativo — desmarque para remover)</span>}
+                  </label>
+                ))}
+              {membrosTemMais && (
+                <button type="button" className="secundario" disabled={carregandoMembros}
+                  onClick={() => void carregarMembros(true)}>
+                  {carregandoMembros ? "Carregando…" : "Carregar mais destinatários"}
+                </button>
+              )}
             </div>
           )}
           <div className="linha">
@@ -321,8 +486,8 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
       )}
 
       {!novo && !editando && podeEscrever && (
-        <button className="secundario" onClick={() => abrirEdicao(null)}>
-          {aba === "mestre" ? "Nova anotação do mestre" : "Nova anotação"}
+        <button className="secundario" disabled={preparandoFormulario} onClick={() => void abrirEdicao(null)}>
+          {preparandoFormulario ? "Preparando formulário…" : aba === "mestre" ? "Nova anotação do mestre" : "Nova anotação"}
         </button>
       )}
 
@@ -365,27 +530,32 @@ export default function Diario({ campaignId, campanha }: { campaignId: string; c
             )}
             {n.ehMinha && anexando === n.id && (
               <div className="linha">
-                <select autoFocus value="" onChange={(e) => void anexar(n.id, e.target.value)}>
+                <select autoFocus value="" disabled={carregandoArquivos} onChange={(e) => void anexar(n.id, e.target.value)} onBlur={() => setAnexando(null)}>
                   <option value="">Escolher arquivo da biblioteca…</option>
+                  {carregandoArquivos && <option value="" disabled>Carregando arquivos…</option>}
+                  {!carregandoArquivos && arquivos.length === 0 && <option value="" disabled>Nenhum arquivo aprovado.</option>}
                   {arquivos.map((a) => <option key={a.id} value={a.id}>{a.displayName}</option>)}
                 </select>
-                {carregandoArquivos && <span className="meta" role="status">Carregando arquivos…</span>}
                 {cursorArquivos && (
                   <button type="button" className="secundario" disabled={carregandoArquivos}
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => void carregarMaisArquivos()}>
                     {carregandoArquivos ? "Carregando…" : "Carregar mais arquivos"}
                   </button>
                 )}
-                <button type="button" className="secundario" onClick={() => setAnexando(null)}>Fechar</button>
               </div>
             )}
             <div className="linha">
               <span className="dica">{new Date(n.updatedAt).toLocaleString("pt-BR")}</span>
               {n.ehMinha && (
                 <>
-                  <button className="secundario" onClick={() => setAnexando(anexando === n.id ? null : n.id)}>Anexar</button>
+                  <button className="secundario" onClick={() => {
+                    const proximo = anexando === n.id ? null : n.id;
+                    setAnexando(proximo);
+                    if (proximo) void carregarArquivos();
+                  }}>Anexar</button>
                   <button className="secundario" onClick={() => alternarImportante(n)}>{n.important ? "Desmarcar" : "Marcar importante"}</button>
-                  <button className="secundario" onClick={() => abrirEdicao(n)}>Editar</button>
+                  <button className="secundario" disabled={preparandoFormulario} onClick={() => void abrirEdicao(n)}>Editar</button>
                   <button className="secundario" onClick={() => setConfirmando(n)}>Excluir</button>
                 </>
               )}

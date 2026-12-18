@@ -1,5 +1,5 @@
 import { Router, type Request } from "express";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -13,13 +13,15 @@ import {
   itemTemplates,
   sheetVersions,
   memberships,
+  ruleSets,
+  ruleDefinitions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
 import { requireLeasePersonagem } from "../lib/permissoes.js";
 import { somenteEnviados } from "../lib/parcial.js";
-import { carregarRegras, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
-import { estruturaFichaSchema } from "../lib/ficha.js";
+import { carregarRegras, montarRegrasCampanha, carregarConfigRegrasCompleta, configRegrasSchema, avaliarPrerequisitosAquisicao, dadosEconomicosDefinicao, dadosEconomicosRegistro, CAMPOS_ECONOMICOS_ACERVO, type ElementoRegra } from "../lib/regras.js";
+import { estruturaFichaSchema, todosCampos } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import {
@@ -54,8 +56,11 @@ async function acessoOuErro(req: Request, res: import("express").Response): Prom
 }
 
 async function configPatrimonio(campaignId: string) {
-  const regras = await carregarRegras(campaignId);
-  return regras.config;
+  // Rotas que só precisam de configuração não devem materializar todas as
+  // rule_definitions nem criar ruleset como efeito colateral de uma leitura.
+  // Aquisições e consultas do Acervo continuam chamando carregarRegras()
+  // explicitamente nos pontos em que a biblioteca é realmente necessária.
+  return carregarConfigRegrasCompleta(campaignId);
 }
 
 // ---------- Pré-requisitos do Acervo em aquisições de patrimônio ----------
@@ -297,12 +302,88 @@ const itemSchema = z.object({
  *  pelo motor canônico. A UI consome sem duplicar regras. */
 patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
-  const regras = await carregarRegras(a.personagem.campaignId);
-  const elementos = [...regras.porKind.entries()]
-    .filter(([kind]) => kind === "item" || kind === "veiculo")
-    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false));
+  const [ruleset] = await db.select().from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, a.personagem.campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  // Sem ruleset ativo não há catálogo canônico para exibir. Esta leitura
+  // não deve criar ruleset nem materializar todo o catálogo como efeito lateral.
+  if (!ruleset) { res.json({ requisitos: {} }); return; }
   const estrutura = await estruturaDoPersonagem(a.personagem);
   const dados = (a.personagem.data ?? {}) as Record<string, unknown>;
+
+  // Primeiro lê somente itens/veículos, que são os candidatos apresentados
+  // pelo Acervo. Os demais tipos só entram se forem pré-requisitos ou escolhas
+  // efetivamente presentes na ficha deste personagem.
+  const elementosBase = await db.select().from(ruleDefinitions)
+    .where(and(
+      eq(ruleDefinitions.ruleSetId, ruleset.id),
+      inArray(ruleDefinitions.kind, ["item", "veiculo"]),
+    ))
+    .all();
+  const baseMap = new Map<string, typeof elementosBase[number]>();
+  for (const elemento of elementosBase) baseMap.set(`${elemento.kind}:${elemento.key}`, elemento);
+
+  const referencias = new Map<string, { kind: string; key: string }>();
+  const adicionarReferencia = (kind: unknown, key: unknown) => {
+    if (typeof kind !== "string" || !kind || typeof key !== "string" || !key) return;
+    const chave = `${kind}:${key}`;
+    if (!baseMap.has(chave)) referencias.set(chave, { kind, key });
+  };
+  for (const elemento of elementosBase) {
+    const definition = elemento.definition as { prerequisitos?: unknown } | null;
+    const prerequisitos = Array.isArray(definition?.prerequisitos) ? definition.prerequisitos : [];
+    for (const prerequisito of prerequisitos) {
+      if (typeof prerequisito !== "object" || prerequisito === null) continue;
+      const referencia = prerequisito as { kind?: unknown; key?: unknown };
+      adicionarReferencia(referencia.kind, referencia.key);
+    }
+  }
+  if (estrutura) {
+    for (const campo of todosCampos(estrutura)) {
+      // Mesmo fluxo de extrairEscolhas: campos sem valor não criam escolha;
+      // campo.regra é exclusivo e não deve também cair no ramo regraKind.
+      const valor = dados[campo.id];
+      if (valor === undefined || valor === null) continue;
+      if (campo.regra) {
+        adicionarReferencia(campo.regra.kind, campo.regra.key);
+        continue;
+      }
+      if (!campo.regraKind) continue;
+      if (campo.tipo === "selecao_nivel") {
+        const itens = Array.isArray(valor) ? valor : [];
+        for (const item of itens) {
+          if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+          const key = (item as Record<string, unknown>).key;
+          if (typeof key !== "string" || !key) continue;
+          adicionarReferencia(campo.regraKind, key);
+        }
+      } else {
+        const opcoes = Array.isArray(valor) ? valor : valor ? [valor] : [];
+        for (const opcao of opcoes) adicionarReferencia(campo.regraKind, String(opcao));
+      }
+    }
+  }
+
+  const definicoes = new Map(baseMap);
+  const refs = [...referencias.values()];
+  // Cada par usa dois parâmetros SQL; lotes de 200 ficam abaixo do teto
+  // conservador de variáveis do SQLite sem ler definições não referenciadas.
+  for (let inicio = 0; inicio < refs.length; inicio += 200) {
+    const lote = refs.slice(inicio, inicio + 200);
+    const condicoes = lote.map((ref) => and(
+      eq(ruleDefinitions.kind, ref.kind),
+      eq(ruleDefinitions.key, ref.key),
+    ));
+    const filtro = condicoes.length === 1 ? condicoes[0] : or(...condicoes);
+    if (!filtro) continue;
+    const encontrados = await db.select().from(ruleDefinitions)
+      .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), filtro))
+      .all();
+    for (const elemento of encontrados) definicoes.set(`${elemento.kind}:${elemento.key}`, elemento);
+  }
+  const regras = montarRegrasCampanha(ruleset, [...definicoes.values()]);
+  const elementos = [...(regras.porKind.get("item") ?? []), ...(regras.porKind.get("veiculo") ?? [])]
+    .filter((e) => e.definition.disponivel !== false);
   const mapa: Record<string, {
     ok: boolean; nome: string; categoria: string | null;
     prerequisitos: { kind: string; key: string; nome: string; minLevel: number; nivelAtual: number; atendido: boolean; inexistente?: boolean; indisponivel?: boolean }[];
@@ -342,19 +423,105 @@ patrimonioRouter.get("/patrimonio/requisitos", async (req, res) => {
   res.json({ requisitos: mapa });
 });
 
-/** GET /api/characters/:id/inventario */
+// SQLite lower() sem ICU só converte ASCII. A busca antiga era feita
+// em JavaScript (Unicode); converta as maiúsculas acentuadas do português
+// depois de lower() para preservar "Água" ↔ "água" no filtro SQL.
+function textoInventarioParaBuscaSql(
+  coluna: typeof inventoryEntries.name | typeof inventoryEntries.description,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
+/** GET /api/characters/:id/inventario
+ *  O contrato legado sem query continua integral. A aba Internet usa
+ *  limite/offset para listar pilhas sem transferir o inventário todo. */
 patrimonioRouter.get("/inventario", async (req, res) => {
   const a = await acessoOuErro(req, res); if (!a) return;
-  const itens = await db.select().from(inventoryEntries).where(eq(inventoryEntries.characterId, a.personagem.id)).orderBy(inventoryEntries.name);
   const config = await configPatrimonio(a.personagem.campaignId);
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const buscaRaw = req.query.q;
+  const categoriaRaw = req.query.categoria;
+
+  if (limiteRaw === undefined && offsetRaw === undefined && buscaRaw === undefined && categoriaRaw === undefined) {
+    const itens = await db.select().from(inventoryEntries)
+      .where(eq(inventoryEntries.characterId, a.personagem.id))
+      .orderBy(inventoryEntries.name);
+    const pesoTotal = config.patrimonio.pesoAtivo
+      ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
+      : null;
+    res.json({
+      itens,
+      pesoTotal,
+      pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
+      pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
+    });
+    return;
+  }
+
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const categoria = typeof categoriaRaw === "string" ? categoriaRaw.trim() : "";
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || (buscaRaw !== undefined && (typeof buscaRaw !== "string" || busca.length > 120))
+    || (categoriaRaw !== undefined && (typeof categoriaRaw !== "string" || categoria.length > 120))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    res.status(400).json({ erro: "paginacao_inventario_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtroPersonagem = eq(inventoryEntries.characterId, a.personagem.id);
+  const filtros = [filtroPersonagem];
+  if (busca) {
+    const termo = busca.toLowerCase();
+    const nomeNormalizado = textoInventarioParaBuscaSql(inventoryEntries.name);
+    const descricaoNormalizada = textoInventarioParaBuscaSql(inventoryEntries.description);
+    filtros.push(sql`(
+      instr(${nomeNormalizado}, ${termo}) > 0
+      OR instr(${descricaoNormalizada}, ${termo}) > 0
+    )`);
+  }
+  if (categoria) filtros.push(sql`trim(coalesce(${inventoryEntries.category}, '')) = ${categoria}`);
+  const filtro = and(...filtros);
+  const linhas = await db.select().from(inventoryEntries)
+    .where(filtro)
+    .orderBy(asc(inventoryEntries.name), asc(inventoryEntries.id))
+    .limit(limite + 1)
+    .offset(offset);
+  const categoriasBrutas = await db.selectDistinct({ categoria: inventoryEntries.category })
+    .from(inventoryEntries)
+    .where(eq(inventoryEntries.characterId, a.personagem.id))
+    .orderBy(asc(inventoryEntries.category));
+  const categorias = [...new Set(categoriasBrutas
+    .map((linha) => linha.categoria?.trim())
+    .filter((valor): valor is string => !!valor))];
   const pesoTotal = config.patrimonio.pesoAtivo
-    ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
+    ? (await db.select({
+        total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
+      }).from(inventoryEntries).where(filtroPersonagem))[0]?.total ?? 0
     : null;
+  const temMais = linhas.length > limite;
   res.json({
-    itens,
+    itens: linhas.slice(0, limite),
+    categorias,
     pesoTotal,
     pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
     pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
+    paginacao: { limite, offset, temMais },
   });
 });
 
@@ -689,6 +856,12 @@ const equipSchema = z.object({
   regra: regraRefSchema.optional(),
   ignorarPrerequisitos: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).default({}),
+});
+
+patrimonioRouter.get("/equipamentos/slots", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  const config = await configPatrimonio(a.personagem.campaignId);
+  res.json({ slots: config.patrimonio.slotsEquipamento });
 });
 
 patrimonioRouter.get("/equipamentos", async (req, res) => {
@@ -1177,6 +1350,20 @@ patrimonioRouter.get("/financeiro", async (req, res) => {
       // a partir do inteiro escalado, sem um segundo arredondamento.
       amountCents: t.amountCents ?? (Number.isFinite(t.amount) ? paraCentavos(t.amount, casas) : null),
     })),
+  });
+});
+
+/** GET /api/characters/:id/financeiro/contas — somente contas e saldos.
+ *  Checkout/venda não precisam transferir o extrato de transações. */
+patrimonioRouter.get("/financeiro/contas", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  const config = await configPatrimonio(a.personagem.campaignId);
+  const contas = await db.select().from(financialAccounts)
+    .where(eq(financialAccounts.characterId, a.personagem.id));
+  const casas = config.financeiro.casasDecimais;
+  res.json({
+    config: config.financeiro,
+    contas: contas.map((conta) => ({ ...conta, saldo: deCentavos(conta.balanceCents, casas) })),
   });
 });
 

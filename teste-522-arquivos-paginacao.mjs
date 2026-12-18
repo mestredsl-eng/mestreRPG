@@ -1,6 +1,7 @@
 // Regressão de escala e sigilo da Biblioteca de Arquivos.
 // A paginação keyset precisa filtrar permissões no SQL antes do LIMIT.
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
@@ -13,10 +14,52 @@ const BASE = `http://127.0.0.1:${PORTA}`;
 let proc;
 let pass = 0;
 let fail = 0;
+const arquivosRouteSrc = readFileSync("servidor/src/routes/arquivos.ts", "utf8");
+const blocoMapas = (() => {
+  const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/mapas"');
+  const j = arquivosRouteSrc.indexOf('arquivosRouter.get("/:fileId"', i);
+  return i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+})();
 const t = (nome, ok, detalhe = "") => {
   if (ok) { pass++; console.log("  ok", nome); }
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
+
+  t("busca textual da Biblioteca mantém equivalência Unicode para maiúsculas acentuadas",
+    (() => {
+      const hi = arquivosRouteSrc.indexOf("function textoArquivoParaBuscaSql(");
+      const he = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel', hi);
+      const helper = hi >= 0 && he > hi ? arquivosRouteSrc.slice(hi, he) : "";
+      const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel');
+      const j = arquivosRouteSrc.indexOf('/** POST /api/campaigns/:cid/arquivos/upload', i);
+      const bloco = i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+      return helper.includes('["Á", "á"]') && helper.includes('["Ã", "ã"]') && helper.includes('["Ç", "ç"]')
+        && bloco.includes("busca.toLowerCase().replace(")
+        && bloco.includes("textoArquivoParaBuscaSql(files.displayName)")
+        && bloco.includes("textoArquivoParaBuscaSql(files.fileName)")
+        && bloco.includes("textoArquivoParaBuscaSql(files.description)");
+    })(),
+    arquivosRouteSrc.slice(0, 500));
+
+  t("busca textual da Biblioteca usa ESCAPE SQL de um único caractere em todos os campos",
+    (() => {
+      const i = arquivosRouteSrc.indexOf('arquivosRouter.get("/", requirePapel');
+      const j = arquivosRouteSrc.indexOf("/** POST /api/campaigns/:cid/arquivos/upload", i);
+      const bloco = i >= 0 && j > i ? arquivosRouteSrc.slice(i, j) : "";
+      const escape = "ESCAPE '" + "\\\\" + "'";
+      const duplo = "ESCAPE '" + "\\\\\\\\" + "'";
+      return (bloco.match(/ESCAPE/g) ?? []).length === 3
+        && bloco.split(escape).length - 1 === 3
+        && !bloco.includes(duplo);
+    })(),
+    arquivosRouteSrc.slice(0, 500));
+
+  t("busca do catálogo de mapas preserva % e _ como caracteres literais",
+    blocoMapas.includes("busca.toLowerCase().replace(/[\\\\%_]/g")
+      && blocoMapas.includes(String.raw`ESCAPE '\\'`)
+      && blocoMapas.includes(String.raw`ESCAPE '\\'`)
+      && !blocoMapas.includes(String.raw`ESCAPE '\\\\'`),
+    blocoMapas.slice(0, 700));
 
 try {
   await prepararBanco(BANCO);
@@ -31,7 +74,7 @@ try {
     personagemMestre: false,
   });
   const db = abrirDb(BANCO);
-  const ids = { publicos: [], privados: [], pendentes: [], rejeitados: [] };
+  const ids = { publicos: [], privados: [], pendentes: [], rejeitados: [], buscaLiteral: [] };
   try {
     const agora = Date.now();
     const insert = db.prepare(`insert into files
@@ -59,6 +102,12 @@ try {
           uploadedBy: c.adminId, category: "paginacao", createdAt: agora + i,
         }));
       }
+      ids.buscaLiteral.push(
+        inserir({ displayName: "Percentual 100% literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "Percentual 100X literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "Sublinhado_item literal", uploadedBy: c.adminId, category: "busca-literal" }),
+        inserir({ displayName: "SublinhadoXitem literal", uploadedBy: c.adminId, category: "busca-literal" }),
+      );
       ids.privados.push(
         inserir({ displayName: "Privado do Mestre", uploadedBy: c.adminId, visibility: "mestre", category: "sigilo" }),
         inserir({ displayName: "Selecionado jogador um por user", uploadedBy: c.adminId, visibility: "selecionada", recipients: [c.jogadores.um.id], category: "sigilo" }),
@@ -91,6 +140,34 @@ try {
   t("limite fracionário é rejeitado como 400 sem erro interno",
     limiteFracionado.status === 400 && limiteFracionado.json?.erro === "limite_invalido",
     JSON.stringify(limiteFracionado.json));
+
+  const limiteVazio = await R(c.cookieMestre, "?limite=");
+  t("limite vazio é rejeitado como 400 em vez de virar página implícita", limiteVazio.status === 400 && limiteVazio.json?.erro === "limite_invalido");
+  const limiteZero = await R(c.cookieMestre, "?limite=0");
+  t("limite zero é rejeitado como 400", limiteZero.status === 400 && limiteZero.json?.erro === "limite_invalido");
+  const limiteAcimaMaximo = await R(c.cookieMestre, "?limite=201");
+  t("limite acima do máximo é rejeitado como 400", limiteAcimaMaximo.status === 400 && limiteAcimaMaximo.json?.erro === "limite_invalido");
+  const buscaRepetida = await R(c.cookieMestre, "?q=um&q=dois&limite=10");
+  t("parâmetros de busca repetidos são rejeitados como 400", buscaRepetida.status === 400 && buscaRepetida.json?.erro === "filtro_invalido");
+  const buscaLonga = await R(c.cookieMestre, `?q=${"a".repeat(121)}&limite=10`);
+  t("busca acima de 120 caracteres é rejeitada como 400", buscaLonga.status === 400 && buscaLonga.json?.erro === "filtro_invalido");
+  const categoriaRepetida = await R(c.cookieMestre, "?categoria=a&categoria=b&limite=10");
+  t("categoria repetida é rejeitada como 400 em vez de ignorar o filtro", categoriaRepetida.status === 400 && categoriaRepetida.json?.erro === "filtro_invalido");
+  const statusInvalido = await R(c.cookieMestre, "?status=qualquer&limite=10");
+  t("status inválido é rejeitado como 400", statusInvalido.status === 400 && statusInvalido.json?.erro === "filtro_invalido");
+
+  const buscaPercentualLiteral = await R(c.cookieMestre, "?q=100%25&limite=10");
+  t("percentual na busca é literal e não funciona como curinga LIKE",
+    buscaPercentualLiteral.status === 200
+      && buscaPercentualLiteral.json?.arquivos?.length === 1
+      && buscaPercentualLiteral.json.arquivos[0].displayName === "Percentual 100% literal",
+    JSON.stringify(buscaPercentualLiteral.json?.arquivos?.map((a) => a.displayName)));
+  const buscaSublinhadoLiteral = await R(c.cookieMestre, "?q=%5Fitem&limite=10");
+  t("sublinhado na busca é literal e não funciona como curinga LIKE",
+    buscaSublinhadoLiteral.status === 200
+      && buscaSublinhadoLiteral.json?.arquivos?.length === 1
+      && buscaSublinhadoLiteral.json.arquivos[0].displayName === "Sublinhado_item literal",
+    JSON.stringify(buscaSublinhadoLiteral.json?.arquivos?.map((a) => a.displayName)));
 
   const primeira = await R(c.cookieMestre, "?categoria=paginacao&limite=20&pasta=raiz");
   t("primeira página limita arquivos sem varrer a biblioteca inteira", primeira.status === 200 && primeira.json?.arquivos?.length === 20,
