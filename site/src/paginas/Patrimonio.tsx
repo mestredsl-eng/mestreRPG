@@ -1554,7 +1554,7 @@ function Veiculos({ characterId, campaignId, souMestre, somenteLeitura = false, 
             </div>
           </div>
         ))}
-        {lista.length === 0 && <p className="meta">Nenhum veículo.</p>}
+        {!carregandoVeiculos && !erroVeiculos && lista.length === 0 && <p className="meta">Nenhum veículo.</p>}
         {lista.length > 0 && visiveis.length === 0 && <p className="meta">Nenhum veículo corresponde à busca.</p>}
       </div>
       {confirmandoVeiculo && (
