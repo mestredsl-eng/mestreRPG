@@ -329,9 +329,9 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
   ];
   const categoria = typeof req.query.categoria === "string" ? req.query.categoria.trim() : "";
   if (categoria === "__sem_categoria__") {
-    filtros.push(or(isNull(shopOffers.category), eq(shopOffers.category, ""))!);
+    filtros.push(sql`trim(coalesce(${shopOffers.category}, '')) = ''`);
   } else if (categoria) {
-    filtros.push(eq(shopOffers.category, categoria));
+    filtros.push(sql`trim(coalesce(${shopOffers.category}, '')) = ${categoria}`);
   }
   const where = and(...filtros);
   const [contagem] = await db.select({ total: sql<number>`count(*)` })
@@ -355,7 +355,7 @@ comercioLojasRouter.get("/lojas/:shopId/ofertas", requirePapel("mestre", "jogado
       emEstoque: o.stockQty === null || o.stockQty > 0,
       expirada: ofertaVencidaEmMundo(o.data, mundo),
     })),
-    categorias: categorias.map((c) => c.categoria?.trim()).filter((c): c is string => !!c),
+    categorias: [...new Set(categorias.map((c) => c.categoria?.trim()).filter((c): c is string => !!c))],
     paginacao: {
       total: contagem?.total ?? 0,
       limite,
