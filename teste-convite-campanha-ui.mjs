@@ -27,7 +27,7 @@ const srcCampanha = readFileSync("site/src/paginas/Campanha.tsx", "utf8");
 
 const blocoInvalidarExtras = (() => {
   const i = srcCampanha.indexOf("const invalidarExtras = useCallback");
-  const j = srcCampanha.indexOf("const carregarMembros", i);
+  const j = srcCampanha.indexOf("  useEffect(() => {", i);
   return i >= 0 && j > i ? srcCampanha.slice(i, j) : "";
 })();
 if (!blocoInvalidarExtras.includes("setMembros([])")
