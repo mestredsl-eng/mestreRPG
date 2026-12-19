@@ -78,6 +78,35 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     }
   }, [campaignId]);
 
+  const carregarPopulacaoCompleta = useCallback(async () => {
+    const minhaGeracao = geracao.current;
+    let cursorAtual = pagina?.proximoCursor ?? undefined;
+    if (!cursorAtual || !pagina?.temMais) return;
+    setCarregandoMais(true);
+    setErro(null);
+    try {
+      let acumulados = [...npcs];
+      while (cursorAtual) {
+        const resposta = await api.mapaPopulacaoMestre(campaignId, {
+          cursor: cursorAtual,
+          limite: 200,
+        });
+        if (minhaGeracao !== geracao.current) return;
+        const ids = new Set(acumulados.map((npc) => npc.id));
+        acumulados = [...acumulados, ...resposta.npcs.filter((npc) => !ids.has(npc.id))];
+        setNpcs(acumulados);
+        setPagina(resposta);
+        cursorAtual = resposta.temMais ? resposta.proximoCursor ?? undefined : undefined;
+      }
+    } catch (e) {
+      if (minhaGeracao === geracao.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar toda a população NPC.");
+      }
+    } finally {
+      if (minhaGeracao === geracao.current) setCarregandoMais(false);
+    }
+  }, [campaignId, npcs, pagina]);
+
   useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
@@ -301,6 +330,12 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
             <button type="button" className="secundario" disabled={carregandoMais}
               onClick={() => void carregar(pagina.proximoCursor ?? undefined, true)}>
               {carregandoMais ? "Carregando…" : "Carregar mais NPCs"}
+            </button>
+          )}
+          {pagina?.temMais && pagina.proximoCursor && (
+            <button type="button" className="secundario" disabled={carregandoMais}
+              onClick={() => void carregarPopulacaoCompleta()}>
+              {carregandoMais ? "Carregando população…" : "Carregar população completa"}
             </button>
           )}
           {npcDetalhe && (
