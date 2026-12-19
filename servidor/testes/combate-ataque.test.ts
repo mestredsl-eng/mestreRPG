@@ -171,7 +171,7 @@ describe("resolverAtaque — alvo Vampiro em torpor", () => {
 
   const ataque = (naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural") =>
     resolverAtaque({
-      atacante: combatente({ ab: 3, luta: 3 }),
+      atacante: combatente({ ab: 3, luta: 3, cor: 3 }),
       defensor: combatente({
         esq: 5,
         nat: "Vampiro",
@@ -207,7 +207,7 @@ describe("resolverAtaque — alvo Vampiro em torpor", () => {
 
   it("não amplia a exceção especial para Vampiros fora do torpor", () => {
     const r = resolverAtaque({
-      atacante: combatente({ ab: 3, luta: 3 }),
+      atacante: combatente({ ab: 3, luta: 3, cor: 3 }),
       defensor: combatente({ esq: 0 }),
       especieAlvo: "V",
       arma: {
