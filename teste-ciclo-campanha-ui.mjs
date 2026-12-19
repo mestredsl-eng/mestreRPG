@@ -626,7 +626,7 @@ try {
     await abrirCampanha(p, "Campanha UI B");
     await p.getByRole("button", { name: "Editar campanha" }).click();
     await p.locator('label:has-text("Status") select').selectOption("concluida");
-    await p.getByRole("button", { name: "Salvar" }).click();
+    await p.getByRole("button", { name: "Salvar", exact: true }).click();
     await p.waitForTimeout(1000);
     const corpo = await p.locator("body").textContent();
     ok("U7. status Concluída refletido na UI (campanha isolada)", /Concluída/.test(corpo ?? ""));
