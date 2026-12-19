@@ -128,7 +128,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     const dados = { [CHAVE_VAMPIRO]: raiz() };
     const morte = avaliarMorteComRegraDoCaixaoNaTx(
       txSemConsulta,
-      { campaignId: "campanha-1", templateVersionId: null },
+      { id: "vampiro-1", campaignId: "campanha-1", templateVersionId: null },
       dados,
       { hpAtual: 0, em: "2026-12-14T12:00:00.000Z", causa: "Dano letal" },
     );
@@ -205,6 +205,8 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     );
     assert.equal(duracaoTorporNoites(0), null);
     assert.equal(duracaoTorporNoites(1.5), null);
+    assert.equal(duracaoTorporNoites(Number.MAX_SAFE_INTEGER), null,
+      "geração que faria overflow ao somar +2 não possui duração segura");
   });
 
   it("durante torpor aceita só dano especial e bloqueia metadata incoerente", () => {
