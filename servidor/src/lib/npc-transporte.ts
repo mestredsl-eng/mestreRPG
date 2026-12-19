@@ -8,7 +8,7 @@ import {
   cobrarTarifaCorridaNaTx,
   contaCorridaNaTx,
   contaPlataformaNaTx,
-  motoristaNpcDisponivelNaTx,
+  motoristasNpcDisponiveisNaTx,
   plataformaNaTx,
   proximaTransicaoCorrida,
   tarifaCentsNaTx,
@@ -169,45 +169,39 @@ export function selecionarTransporteNpcNaTx(
 
   const plataforma = plataformaNaTx(tx, campaignId);
   if (typeof plataforma !== "string") {
-    const motorista = motoristaNpcDisponivelNaTx(
+    const motoristas = motoristasNpcDisponiveisNaTx(
       tx, campaignId, plataforma.company.id, undefined, characterId, origemPlaceId,
     );
-    if (motorista) {
-      const elegiveis = veiculosElegiveisMotoristaNaTx(tx, campaignId, motorista.id, mundoMs);
-      const ativas = tx.select({ data: rideRequests.data }).from(rideRequests).where(and(
-        eq(rideRequests.campaignId, campaignId),
-        inArray(rideRequests.status, [...STATUS_CORRIDA_ATIVOS]),
-      )).all();
-      const idsOcupados = new Set(ativas.map((corrida) =>
-        ((corrida.data ?? {}) as Record<string, unknown>).veiculo_id).filter((id): id is string => typeof id === "string"));
-      const veiculo = tx.select().from(vehicles).where(and(
-        eq(vehicles.campaignId, campaignId), inArray(vehicles.id, [...elegiveis]),
-      )).all().filter((v) => {
-        const data = (v.data ?? {}) as Record<string, unknown>;
-        const locatario = locatarioAtualNaTx(v);
-        const kind = (v.kind ?? "").trim().toLocaleLowerCase();
-        if (kind !== "carro" && kind !== "moto") return false;
-        if (data.estacionamento || data.npc_viagem_ativa || idsOcupados.has(v.id)) return false;
-        if (locatario && locatario !== motorista.id) return false;
-        const consumo = km * consumoPorKmNaTx(v);
-        return Number.isFinite(consumo) && fuelLevelNaTx(v) >= consumo;
-      }).sort((a, b) => a.id.localeCompare(b.id))[0];
-      if (veiculo) {
-        const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
-        const tarifa = tarifaCentsNaTx(km, params);
-        const tempo = distribuirDuracao(edgesKm, params.velocidadeKmh);
-        if (tempo && Math.round(tarifa.minEstimado * 60_000) === tempo.etaMs && tarifa.tarifaCents >= 0) {
-          const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
-          if (typeof pagadora !== "string" && pagadora.balanceCents >= tarifa.tarifaCents) {
-            options.push({
-              modo: "app_transporte", km, etaMs: tempo.etaMs,
-              custoCents: tarifa.tarifaCents,
-              duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-              vehicleId: veiculo.id, driverId: motorista.id, rideId: null, tripId: null,
-              velocidadeKmh: params.velocidadeKmh,
-            });
-          }
-        }
+    const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
+    const tarifa = tarifaCentsNaTx(km, params);
+    const tempoApp = distribuirDuracao(edgesKm, params.velocidadeKmh);
+    const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
+    if (tempoApp && tempoApp.etaMs === Math.round(tarifa.minEstimado * 60_000)
+      && typeof pagadora !== "string" && pagadora.balanceCents >= tarifa.tarifaCents) {
+      for (const motorista of motoristas) {
+        const elegiveis = veiculosElegiveisMotoristaNaTx(tx, campaignId, motorista.id, mundoMs);
+        const veiculosMotorista = tx.select().from(vehicles).where(and(
+          eq(vehicles.campaignId, campaignId), inArray(vehicles.id, [...elegiveis]),
+        )).all().sort((a, b) => a.id.localeCompare(b.id));
+        const veiculo = veiculosMotorista.find((v) => {
+          const data = (v.data ?? {}) as Record<string, unknown>;
+          const locatario = locatarioAtualNaTx(v);
+          const kind = (v.kind ?? "").trim().toLocaleLowerCase();
+          if (kind !== "carro" && kind !== "moto") return false;
+          if (data.estacionamento || veiculoOcupadoNaTx(tx, campaignId, v.id)) return false;
+          if (locatario && locatario !== motorista.id) return false;
+          const consumo = km * consumoPorKmNaTx(v);
+          return Number.isFinite(consumo) && fuelLevelNaTx(v) >= consumo;
+        });
+        if (!veiculo) continue;
+        options.push({
+          modo: "app_transporte", km, etaMs: tempoApp.etaMs,
+          custoCents: tarifa.tarifaCents,
+          duracaoPorArestaMs: tempoApp.duracaoPorArestaMs,
+          vehicleId: veiculo.id, driverId: motorista.id, rideId: null, tripId: null,
+          velocidadeKmh: params.velocidadeKmh,
+        });
+        break;
       }
     }
   }
