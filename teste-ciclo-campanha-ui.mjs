@@ -187,9 +187,11 @@ try {
         && velocidadeSalvaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 5);
     const velocidadeLimpaUi = await salvarTransporteUi("");
     const velocidadeLimpaJson = await velocidadeLimpaUi.json();
+    const velocidadeFinalNoCampo = await velocidadeCaminhadaUi.inputValue();
     ok("Mestre desativa caminhada limpando o campo",
       velocidadeLimpaUi.status() === 200
-        && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null);
+        && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null,
+      `status=${velocidadeLimpaUi.status()} campo=${JSON.stringify(velocidadeFinalNoCampo)} settings=${JSON.stringify(velocidadeLimpaJson?.campanha?.settings)} body=${JSON.stringify(velocidadeLimpaJson)?.slice(0, 500)}`);
 
     const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
     const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
