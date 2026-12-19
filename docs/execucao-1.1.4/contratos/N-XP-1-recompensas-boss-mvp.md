@@ -36,6 +36,7 @@ Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos servi
 - A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
 - Não há cálculo de moeda/XP, peso, bônus por morte/último golpe nem concessão. O módulo é apenas sumarização explicável; nenhuma alteração de saldo ou ledger ocorre.
 - `servidor/testes/xp-contribuicao-combate.test.ts` cobre dano aplicado vs. dano bruto, retry, participação por rodada, ausência de atribuição por último golpe, ausência de requestId e truncamento.
+- Uma membership pode aparecer em resoluções com personagens distintos: cada ficha mantém métrica separada e conserva o mesmo `atorId`/membership como vínculo. Essa evidência não soma personagens nem marca a membership como ambígua; a etapa de cálculo futura deve ranquear as fichas e selecionar somente a de maior contribuição (empate: primeira participação), conforme ruling do Dono.
 - A CI da branch inclui `npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts`.
 
 **Limite declarado:** o snapshot de participantes preserva membershipId para jogadores, não um userId histórico imutável por resolução. O serviço futuro deve resolver/registrar identidade anti-farm de forma consistente no momento da proposta; não fundir automaticamente personagens apenas por nome nem confiar em titularidade atual para reescrever fatos passados.
