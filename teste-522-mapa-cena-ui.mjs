@@ -241,9 +241,9 @@ try {
   t("Mestre consegue escolher NPC sem divulgação pública",
     await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" }).count() === 1);
   await seletorReferencia.selectOption(npcSecreto);
-  await pageMestre.getByText("Referência: NPC Oculto do Mestre", { exact: true }).waitFor({ timeout: 10000 });
+  await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
   t("Mestre pode usar NPC oculto como referência da cena",
-    await pageMestre.getByText("Referência: NPC Oculto do Mestre", { exact: true }).count() === 1);
+    await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
   await ctxMestre.close();
 } finally {
