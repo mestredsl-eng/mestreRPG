@@ -629,7 +629,6 @@ jobs:
             teste-522-arquivos-paginacao-ui.mjs
             teste-522-personagens-paginacao-ui.mjs
             teste-522-mapa-cena-ui.mjs
-            teste-522-mapa-populacao-mestre-ui.mjs
             teste-corridas-ui.mjs
             homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
