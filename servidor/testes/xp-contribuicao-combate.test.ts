@@ -202,6 +202,26 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumo.participantes, []);
   });
 
+  it("marca evidência incompleta quando uma membership aparece em dois personagens", () => {
+    const segundaFicha = ataque({
+      requestId: "atk-membership-outro-personagem",
+      hash: "hash-membership-outro-personagem",
+      em: "2026-12-14T12:01:00.000Z",
+      rodada: 2,
+      atacante: {
+        atorId: "membership-j1",
+        nome: "Jogador 1",
+        characterId: "char-j1-alternativo",
+      },
+    });
+    const resumo = resumirContribuicaoCombate(participantes, [ataque(), segundaFicha]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1,
+      "a ambiguidade da membership deve ser registrada uma única vez");
+    assert.equal(resumo.resolucoesLidas, 2);
+  });
+
   it("marca evidência incompleta quando acerto com dano declarado não tem delta de HP", () => {
     const resumo = resumirContribuicaoCombate(participantes, [
       ataque({ danoHp: null }),
