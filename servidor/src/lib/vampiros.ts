@@ -148,7 +148,12 @@ export function contarNoitesCompletasDoTorpor(
 
 export type NaturezaDanoEspecial = "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
 
-/** Durante torpor, dano comum não altera HP; só as quatro fontes aprovadas. */
+/**
+ * Durante torpor, dano comum não altera HP; só as quatro fontes aprovadas.
+ * Cain ainda não tem identidade canônica criada pela frente #566. Não inferir
+ * imunidade solar pela geração: até existir o singleton/ID de Cain, todo
+ * Vampiro atualmente cadastrado (inclusive qualquer geração 1) é vulnerável.
+ */
 export function podeSofrerDanoDuranteTorpor(
   dados: Record<string, unknown>,
   natureza: NaturezaDanoEspecial | null | undefined,
@@ -195,6 +200,17 @@ export function materializarTorporVampiricoNaTx(
     const estado = lerEstadoVampiro(dados);
     if (!estado || !estado.torporDentroCaixao || estado.torporInicioMundoMs === null
       || estado.caixaoDestruidoEm || morteVigente(dados)) {
+      resultado.bloqueados++;
+      continue;
+    }
+    const caixao = tx.select().from(inventoryEntries).where(and(
+      eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
+      eq(inventoryEntries.characterId, personagem.id),
+    )).limit(1).get();
+    const marcadorCaixao = caixao ? lerMarcadorCaixaoVampirico(caixao.data) : null;
+    if (!caixao || !marcadorCaixao
+      || marcadorCaixao.ownerCharacterId !== personagem.id
+      || marcadorCaixao.inventoryEntryId !== caixao.id) {
       resultado.bloqueados++;
       continue;
     }
