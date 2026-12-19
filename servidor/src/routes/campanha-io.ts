@@ -80,6 +80,9 @@ const lugaresPacoteSchema = z.array(z.object({
 
 /** Garante que todas as entidades do pacote pertencem ao campaignId declarado (anti-adulteração). */
 function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
+  // Pacotes legados omitem o domínio inteiro; nunca aceite só o ledger de mortes.
+  // inserirEstado só importa deathOccurrences quando mapMarkers está presente.
+  if (estado.mapMarkers === undefined && estado.deathOccurrences !== undefined) return false;
   const lugares = lugaresPacoteSchema.safeParse(estado.worldPlaces);
   if (!lugares.success) return false;
   const ids = new Set<string>();
@@ -105,6 +108,7 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   const rotasCoerentes = validarWorldRoutesPacote(estado.worldRoutes, cid, estado.worldPlaces, estado.files) === null;
   const referenciasMarcadores = {
     lugarIds: new Set((estado.worldPlaces ?? []).map((l) => l.id)),
+    deathOccurrenceIds: new Set((estado.deathOccurrences ?? []).map((o) => o.id)),
     personagemIds: new Set(estado.characters.map((p) => p.id)),
   };
   return colecoesCoerentes && lugaresCoerentes && rotasCoerentes
