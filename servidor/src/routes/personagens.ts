@@ -13,7 +13,8 @@ import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturez
 import { resolverNaturezaSangue } from "../lib/sangue.js";
 import {
   CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
-  processarCascataLinhagemVampiricaNaTx,
+  processarCascataLinhagemVampiricaNaTx, podeSofrerDanoDuranteTorpor,
+  type NaturezaDanoEspecial,
 } from "../lib/vampiros.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -1502,6 +1503,7 @@ const hpSchema = z.object({
   acao: z.enum(["dano", "recuperar", "ajuste"]),
   quantidade: z.number().optional(),
   motivo: z.string().max(300).optional(),
+  naturezaDanoEspecial: z.enum(["fogo", "luz_solar", "consagrado", "sobrenatural"]).optional(),
   // v1.1.4 contadores de mortes: vínculo declarado PELO MESTRE entre o
   // evento letal e os personagens algozes/suspeitos (crédito integral
   // por ocorrência, contrato §2.2.5–2.2.6). Só tem efeito quando o HP
@@ -1548,6 +1550,11 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     res.status(403).json({ erro: "Atribuição de morte exige permissão de mestre" });
     return;
   }
+  if (body.data.naturezaDanoEspecial
+    && (!ehMestre || body.data.acao !== "dano")) {
+    res.status(403).json({ erro: "Classificação de dano especial é exclusiva do Mestre e só vale para dano" });
+    return;
+  }
   let atribuidos: { characterId: string; papel?: "responsavel" | "suspeito" }[] = [];
   if (pedidas.length) {
     const ids = [...new Set(pedidas.map((a) => a.characterId))];
@@ -1589,6 +1596,15 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { sumiu = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
+    if ((dadosTx.__vampiro as Record<string, unknown> | undefined)?.torporDentroCaixao === true) {
+      const natureza = body.data.acao === "dano"
+        ? body.data.naturezaDanoEspecial as NaturezaDanoEspecial | undefined
+        : undefined;
+      if (body.data.acao !== "dano" || !podeSofrerDanoDuranteTorpor(dadosTx, natureza)) {
+        erroHp = "vampiro_em_torpor_protegido";
+        return;
+      }
+    }
     const maxTx = hpMaximo(cfg, estrutura, dadosTx);
     if (maxTx === null) { erroHp = "maximo"; return; }
     const estado = lerHp(dadosTx);
