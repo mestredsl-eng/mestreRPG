@@ -25,14 +25,62 @@ Fichas/espécie existentes, `__morte` e `avaliarMorte` em `morte.ts`, ocorrênci
 - As duas ordens (HP 0 antes do caixão; caixão destruído antes do HP 0) convergem para um helper transacional que consulta o mesmo vínculo. Só a convergência dos dois fatos cria a epoch canônica `__morte` e ocorrência única.
 - Export/import/restore devem conservar os dados reservados e reconciliar a referência fraca ao item; se o item faltar sem evento de destruição, falhar fechado (não presumir caixão destruído).
 
-### Rulings de regra necessários antes do retorno
-O contrato atual diz “retorna na noite seguinte”, mas não define HP ao retornar nem a regra temporal precisa para reconhecer a próxima noite no relógio do mundo. Esses valores/condições não podem ser inventados na implementação. A implementação pode persistir o estado pendente e provar que não houve morte definitiva enquanto o caixão existe; o efeito de retorno fica bloqueado até o ruling TG/Dono.
+### Rulings do Dono — torpor, caixão e despertar (2026-12-19)
+
+As decisões abaixo foram fornecidas explicitamente pelo Dono e substituem as lacunas de regra anteriores. São vinculantes para a implementação; não são evidência de que o código já esteja pronto.
+
+### Duração por geração
+
+| Geração | Duração do torpor |
+|---:|---:|
+| 1ª | 1 noite |
+| 2ª | 2 noites |
+| 3ª | 3 noites |
+| 4ª | 4 noites |
+| 5ª | 5 noites |
+| 6ª | 6 noites |
+| 7ª | 7 noites |
+| 8ª | 8 noites |
+| 9ª | 9 noites |
+| 10ª | 12 noites |
+| 11ª | 13 noites |
+| 12ª | 14 noites |
+| 13ª | 15 noites |
+
+Regra geral: para gerações de 1 a 9, a duração é igual ao número da geração. A partir da 10ª, a duração é geração + 2 noites (10ª = 12; 11ª = 13; 12ª = 14; e assim sucessivamente).
+
+A contagem começa quando o vampiro é colocado dentro do próprio caixão. O tempo deve ser contado pelo relógio canônico do mundo/N-VIVO, sem criar um relógio paralelo.
+
+### Consciência e dano durante o torpor
+
+- O vampiro permanece consciente, mas não consegue se movimentar.
+- Durante o torpor, somente danos especiais podem afetá-lo: fogo, luz solar, armas ou objetos consagrados e poderes/ataques sobrenaturais.
+- Esses danos são aplicados normalmente, mas não despertam o vampiro; ele continua em torpor.
+- Se chegar a 0 pontos de vida durante o torpor, permanece em torpor até o fim do prazo.
+
+### Despertar e sangue
+
+- Ao terminar o prazo, o vampiro desperta automaticamente, exceto se ainda estiver com 0 pontos de vida.
+- Se estiver com 0 pontos de vida ao fim do prazo, precisa receber 1 ponto de sangue para despertar.
+- Esse sangue pode vir de qualquer criatura, exceto outro vampiro. Sangue armazenado também é válido, e qualquer método de fornecimento funciona.
+- Ao despertar por esse método, retorna com 1 ponto de vida. A recuperação dos demais pontos segue as regras normais de cura.
+
+### Transporte e interrupção
+
+- O vampiro pode ser transportado dentro do próprio caixão.
+- Abrir o caixão sem retirar o vampiro de dentro não interrompe o torpor.
+- Transportar o vampiro sem o caixão interrompe o torpor e descarta todo o progresso já acumulado.
+- A nova contagem integral só começa quando o vampiro é colocado novamente dentro do próprio caixão.
+
+### Consequência para a implementação
+
+O domínio deve persistir o início efetivo da contagem na colocação do vampiro no caixão, consumir o prazo por geração usando o relógio canônico e processar despertar/sangue/HP de forma transacional e idempotente. A interrupção por retirada do caixão deve zerar o progresso; o retorno ao caixão inicia um prazo integral novo. Não tratar apenas o timestamp atual de HP 0 como se provasse quando o vampiro foi colocado no caixão.
 
 ## Estado da implementação nesta branch
 
 HEAD funcional em desenvolvimento: geração do vínculo progenitor/caixão e gate de morte estão implementados em código, ainda sujeitos à CI/homologação.
 
-- Novo domínio `servidor/src/lib/vampiros.ts`: lê metadata reservada estrita, identifica espécie pela ficha/ruleset canônicos, exige destruição explícita para converter HP 0 em morte definitiva e centraliza a criação da epoch/notícia/auditoria/ocorrência. Quando HP chega a zero com caixão intacto, grava `__vampiro.torporIniciadoEm` na mesma transação; retries preservam o primeiro instante. Esse campo registra o fato, mas não agenda retorno, não altera HP e não substitui o ruling TG/Dono.
+- Novo domínio `servidor/src/lib/vampiros.ts`: lê metadata reservada estrita, identifica espécie pela ficha/ruleset canônicos, exige destruição explícita para converter HP 0 em morte definitiva e centraliza a criação da epoch/notícia/auditoria/ocorrência. Quando HP chega a zero com caixão intacto, grava `__vampiro.torporIniciadoEm` na mesma transação; retries preservam o primeiro instante. Esse campo ainda não representa a colocação física no caixão nem agenda retorno ou altera HP. A regra agora está decidida na seção de rulings; falta integrar o estado e o tick ao relógio canônico.
 - `POST /api/characters/:id/patrimonio/vampiro/caixao` (via router de patrimônio): Mestre vincula um item existente do próprio inventário; raiz recebe geração 1, descendente recebe geração do progenitor + 1. Vínculo rejeita personagem não Vampiro, item compartilhado/reutilizado/equipado, progenitor morto ou linhagem órfã/cíclica.
 - `PATCH`, transferência e equipagem bloqueiam o item-caixão; `DELETE` exige Mestre e grava a destruição no personagem na mesma transação antes de excluir o item. Se HP já for 0, a mesma transação gera a morte definitiva; se HP ainda for maior que 0, a destruição persiste e a morte só será criada quando HP chegar a 0.
 - Escritores de HP em `routes/personagens.ts` e `lib/combate-vida.ts` usam o gate canônico. A cascata percorre apenas relações progenitor→descendente persistidas, cria epochs/ocorrências canônicas para descendentes vivos e não altera HP nem divulga a causa sobrenatural na notícia pública.
@@ -43,7 +91,7 @@ HEAD funcional em desenvolvimento: geração do vínculo progenitor/caixão e ga
 - Homologar os dois caminhos (HP→caixão e caixão→HP), exclusão atômica, retry, restore interno/externo, campanha cruzada, pai/filho, cadeia de linhagem, NPC e regressões gerais.
 - Confirmar o comportamento de cascata quando um descendente já está morto/revertido e provar que ancestrais/irmãos não são afetados.
 - Cain único por campanha, HP >500, +2 e sigilo completo permanecem no escopo da #566; não duplicar a implementação aqui nem anunciar esse requisito como entregue.
-- O retorno na noite seguinte continua bloqueado por ausência de ruling TG/Dono para HP ao retornar e definição temporal da próxima noite.
+- Implementar o ciclo de torpor e despertar conforme o ruling do Dono acima: duração por geração, início ao colocar no caixão, interrupção/reset ao retirar, danos especiais sem despertar, exigência de 1 ponto de sangue em HP 0 e retorno com 1 HP.
 - Não há regra numérica por geração; não introduzir bônus por geração sem adjudicação.
 
 ## Escopo desta PR
@@ -60,7 +108,7 @@ Não inventar modificadores numéricos para gerações superiores; a diferença 
 ## Aceite
 Testes em ordem HP→caixão e caixão→HP; caixão de terceiro não satisfaz requisito; retry não duplica morte; cascata encerra apenas descendentes da linhagem; backup/snapshot/restore mantém vínculos e histórico. Também exigir teste de transferência/edição/redução do item-caixão bloqueada e prova de que a exclusão intencional registra a destruição atomicamente.
 
-**Bloqueio de regra:** retorno na noite seguinte não pode ser concluído até existir ruling para HP de retorno e definição temporal da noite. A ausência de fluxo de nascimento/parentesco não autoriza inventar reprodução ou tabela genealógica; manter essa parte marcada como pendente, se o domínio não for fornecido.
+**Ruling de torpor resolvido em 2026-12-19:** duração por geração, início/pausa/reset no caixão, danos especiais, condição de despertar, sangue e HP de retorno estão definidos na seção acima. O bloqueio restante é de implementação e homologação, não de decisão de regra. A ausência de fluxo de nascimento/parentesco não autoriza inventar reprodução ou tabela genealógica; manter essa parte marcada como pendente, se o domínio não for fornecido.
 
 ## Governança
 PAI implementa; FILHO homologa independentemente; INTER audita efeitos colaterais, segurança e escopo; TG adjudica lacuna real de regra; GerExec controla CI, upgrade e integração. Merge somente após os gates obrigatórios no mesmo SHA.
