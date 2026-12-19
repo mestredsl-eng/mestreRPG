@@ -79,7 +79,13 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    {id:"purpose-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"finalidade",targetId:"__all__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
   ]).run();
   const more=view("jogador","mp","pc") as Record<string,unknown>;
-  assert.equal((more.localizacao as Record<string,unknown>).id,"prop");
+  assert.equal((more.localizacao as Record<string,unknown>).enderecoLivre,null);
+  assert.equal("id" in (more.localizacao as Record<string,unknown>),false,
+    "grant de endereço não revela ID interno de imóvel");
+  assert.equal("worldPlaceId" in (more.localizacao as Record<string,unknown>),false,
+    "grant de endereço não contorna ACL cartográfica");
+  assert.equal("territoryId" in (more.localizacao as Record<string,unknown>),false,
+    "grant de endereço não revela ID interno de território");
   assert.equal(more.finalidade,"Investigar fenômenos sobrenaturais.");
   assert.equal("equipe" in more,false);
   const master=view("mestre","mm") as Record<string,unknown>;

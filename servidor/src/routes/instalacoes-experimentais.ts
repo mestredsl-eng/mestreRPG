@@ -8,7 +8,7 @@ import {
   experimentalInstallationAccess,experimentalInstallationAssets,
   experimentalInstallationStaff,experimentalInstallationSubjects,
   experimentalInstallationTasks,experimentalInstallations,factionMembers,
-  factions,inventoryEntries,moneyTransactions,properties,vehicles,
+  factions,inventoryEntries,moneyTransactions,properties,territories,vehicles,worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel,type MembershipInfo } from "../lib/permissoes.js";
@@ -53,6 +53,19 @@ instalacoesExperimentaisRouter.post("/",requirePapel("mestre"),(req,res)=>{
       eq(properties.id,d.propertyId),eq(properties.campaignId,cid(req)),
     )).limit(1).all();
     if(!property)return {status:404,codigo:"imovel_nao_encontrado_na_campanha"};
+    if(property.worldPlaceId){
+      const [place]=tx.select({id:worldPlaces.id,arquivado:worldPlaces.arquivado}).from(worldPlaces).where(and(
+        eq(worldPlaces.id,property.worldPlaceId),eq(worldPlaces.campaignId,cid(req)),
+      )).limit(1).all();
+      if(!place)return {status:409,codigo:"lugar_do_imovel_inexistente"};
+      if(place.arquivado)return {status:409,codigo:"lugar_do_imovel_arquivado"};
+    }
+    if(property.territoryId){
+      const [territory]=tx.select({id:territories.id}).from(territories).where(and(
+        eq(territories.id,property.territoryId),eq(territories.campaignId,cid(req)),
+      )).limit(1).all();
+      if(!territory)return {status:409,codigo:"territorio_do_imovel_inexistente"};
+    }
     const [company]=d.companyId?tx.select().from(companies).where(and(
       eq(companies.id,d.companyId),eq(companies.campaignId,cid(req)),eq(companies.status,"ativo"),
     )).limit(1).all():[undefined];

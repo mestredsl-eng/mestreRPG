@@ -61,12 +61,22 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
     }).from(experimentalInstallationStaff).where(eq(experimentalInstallationStaff.id,staffId)).limit(1).all()[0]??null:null,
   };
   if(mestre||scopes.has("localizacao")){
-    view.localizacao=tx.select({
+    const [property]=tx.select({
       id:properties.id,tipo:properties.tipo,descricao:properties.descricao,
       enderecoLivre:properties.enderecoLivre,worldPlaceId:properties.worldPlaceId,territoryId:properties.territoryId,
     }).from(properties).where(and(
       eq(properties.id,installation.propertyId),eq(properties.campaignId,ctx.campaignId),
-    )).limit(1).all()[0]??null;
+    )).limit(1).all();
+    // IDs cartográficos permanecem internos. A integração com mapa deve
+    // resolver visibilidade pelo serviço canônico de percepção, não pelo grant
+    // textual de localização desta instalação.
+    view.localizacao=mestre
+      ? property??null
+      : property?{
+          tipo:property.tipo,
+          descricao:property.descricao,
+          enderecoLivre:property.enderecoLivre,
+        }:null;
   }
   if(mestre||scopes.has("finalidade"))view.finalidade=installation.purpose;
   if(mestre||scopes.has("equipe")){
