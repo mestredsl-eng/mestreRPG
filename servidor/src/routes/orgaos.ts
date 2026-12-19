@@ -227,10 +227,17 @@ orgaosRouter.get("/", requirePapel("mestre", "jogador", "espectador"), (req, res
   let cursor: { nome: string; id: string } | null = null;
   if (pediuPaginacao && req.query.cursor !== undefined) {
     const raw = typeof req.query.cursor === "string" ? req.query.cursor : "";
-    if (!raw || raw.length > 600) return erro(res, 400, "cursor_invalido");
+    if (!raw || raw.length > 600 || !/^[A-Za-z0-9_-]+$/.test(raw)) {
+      return erro(res, 400, "cursor_invalido");
+    }
     try {
-      const decoded = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-      if (!decoded || typeof decoded.nome !== "string" || !decoded.nome
+      const bytes = Buffer.from(raw, "base64url");
+      const texto = bytes.toString("utf8");
+      if (Buffer.from(texto, "utf8").toString("base64url") !== raw) throw new Error("base64url_nao_canonico");
+      const decoded = JSON.parse(texto);
+      if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)
+        || Object.keys(decoded).some((k) => k !== "nome" && k !== "id")
+        || typeof decoded.nome !== "string" || !decoded.nome
         || decoded.nome.length > 200 || typeof decoded.id !== "string"
         || !decoded.id || decoded.id.length > 128) throw new Error("cursor");
       cursor = { nome: decoded.nome, id: decoded.id };
