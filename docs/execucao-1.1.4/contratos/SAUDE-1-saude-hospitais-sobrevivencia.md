@@ -51,6 +51,18 @@ Definir um sistema de saúde integrado ao mundo persistente, aos NPCs, aos jogad
 - Indisponibilidade deve produzir espera, encaminhamento, transferência ou recusa justificada; não criar capacidade ilimitada.
 - Cirurgias, tratamentos, reabilitação e recuperação consomem tempo de jogo e recursos compatíveis com o evento.
 
+### Reserva concorrente e ciclo de vida do atendimento
+
+- Cada atendimento é um episódio persistente com paciente, unidade, equipe responsável, origem/chamado, prioridade, estado, início/fim do mundo e histórico de transições.
+- Estados mínimos: solicitado, triagem, aguardando, reservado, em atendimento, observação, internado, transferência solicitada, transferido, alta, cancelado e encerrado. Transições inválidas ou após estado terminal são recusadas.
+- Triagem registra gravidade, sinais observáveis no jogo, prioridade, responsável, instante e justificativa. Mudança de prioridade gera novo evento; não reordena silenciosamente o histórico.
+- Leito, sala, equipamento, profissional e insumos necessários são recursos finitos. Reservar todos os recursos obrigatórios e registrar o atendimento deve ser uma única transação; duas admissões concorrentes não podem ocupar a mesma vaga ou reservar a mesma equipe/equipamento em horários incompatíveis.
+- Reserva tem validade/estado explícito. Cancelamento, alta, transferência, óbito ou recusa libera os recursos correspondentes uma única vez; o evento de liberação referencia o atendimento e não apaga a ocupação anterior.
+- Transferência exige unidade de origem, destino aceito, transporte/equipe quando necessário e confirmação de entrega. Durante a transferência, o paciente permanece vinculado ao episódio e não pode ocupar simultaneamente leitos incompatíveis em duas unidades.
+- Falta de recurso produz espera, encaminhamento, transferência ou recusa justificada. O sistema não pode criar leito, equipe, equipamento ou medicamento para satisfazer uma reserva.
+- A evolução clínica decorre de eventos e regras explícitas do jogo, com autor/origem e instante; resposta narrativa ou simples passagem de tela não concede alta, cura, cirurgia ou mudança de condição.
+- Reprocessamento de chamado, triagem, procedimento, alta ou transferência usa idempotência e preserva o episódio original, sem criar segundo atendimento nem liberar recurso duas vezes.
+
 ### Saúde dos NPCs e jogadores
 - Estados de saúde, ferimentos, doenças e condições devem ser persistentes e evoluir por eventos e tempo de jogo.
 - Necessidades de atendimento podem disparar decisões autônomas dos NPCs, levando em conta gravidade, distância, dinheiro, cobertura, disponibilidade e transporte.
@@ -70,6 +82,14 @@ Definir um sistema de saúde integrado ao mundo persistente, aos NPCs, aos jogad
 - Fornecimento, compras, consumo hospitalar e cobrança devem refletir no estoque e no livro financeiro sem duplicidade.
 - Custos e formas de cobertura podem variar entre sistema público, pagamento privado, plano e seguro, conforme regras configuradas.
 - Falta de medicamentos, materiais, energia ou profissionais reduz a capacidade real e pode suspender procedimentos.
+
+### Integridade de estoque clínico
+
+- Medicamentos, materiais e bolsas/itens clínicos usam lotes ou unidades rastreáveis quando aplicável, com quantidade, validade, origem, armazenamento e estado (disponível, reservado, consumido, vencido, recolhido ou descartado).
+- Prescrição/procedimento reserva somente quantidade disponível e compatível; consumo reduz o mesmo lote reservado e registra paciente/atendimento, profissional, quantidade e instante.
+- Lote vencido, recolhido, contaminado ou indisponível não pode ser dispensado/consumido. Ajustes e perdas exigem motivo e trilha de auditoria.
+- Compra, recebimento, transferência entre unidades, dispensação, consumo e descarte são movimentos distintos de estoque integrados ao ledger; repetição não duplica entrada, saída ou pagamento.
+- Contas e cobertura financeira do atendimento não alteram prontuário ou tratamento por conta própria. Recusa por custo deve seguir regra explícita da campanha e ser registrada sem apagar a necessidade clínica.
 
 ### Doenças contagiosas e prevenção
 - A propagação deve ser simulada por regras explícitas de exposição, transmissão, período, suscetibilidade e medidas preventivas definidas no jogo.
@@ -110,6 +130,11 @@ Definir um sistema de saúde integrado ao mundo persistente, aos NPCs, aos jogad
 13. Eventos de saúde integram mapa, transporte, NPCs e serviços públicos sem duplicar chamadas.
 14. O Mestre consegue corrigir dados e controlar operações sem perder histórico.
 15. A simulação continua de forma controlada quando não há jogadores na região, com limites de processamento definidos.
+16. Duas admissões concorrentes não reservam o mesmo leito, profissional ou equipamento; a transação perdedora recebe indisponibilidade real.
+17. Cancelamento, alta, óbito e transferência liberam cada recurso uma única vez e preservam o histórico do atendimento.
+18. Transferência mantém o vínculo do paciente ao episódio e não duplica ocupação simultânea em unidades incompatíveis.
+19. Lote vencido/recolhido não pode ser dispensado; reserva e consumo reduzem estoque exatamente uma vez.
+20. Resposta narrativa, reprocessamento ou chamada repetida não concede cura/alta nem duplica atendimento, procedimento, estoque ou cobrança.
 
 ## Dados, segurança e validação
 
