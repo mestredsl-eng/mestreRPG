@@ -391,7 +391,7 @@ function aplicarViagemTrabalhoNaTx(
   }
   const decorridas = Math.max(0, Math.min(routeIds.length, novoPasso));
   if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
-  const novoPasso = decorridas;
+  novoPasso = decorridas;
   const novoPlaceId = placeIds[novoPasso];
   const chegada = novoPasso === routeIds.length;
   const novoViagem = chegada
