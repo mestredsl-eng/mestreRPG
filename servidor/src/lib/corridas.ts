@@ -108,10 +108,10 @@ export function tarifaCentsNaTx(
  *  plataforma + nenhuma corrida em status ativo designada a ele.
  *  Seleção determinística: employment.createdAt, character.id —
  *  mesmo padrão processarComoNpcNaTx, sem LLM. */
-export function motoristaNpcDisponivelNaTx(
+export function motoristasNpcDisponiveisNaTx(
   tx: Tx, campaignId: string, plataformaCompanyId: string,
   excetoRideId?: string, excetoCharacterId?: string, origemPlaceId?: string,
-): typeof characters.$inferSelect | null {
+): (typeof characters.$inferSelect)[] {
   const rows = tx.select({ character: characters, employmentId: employments.id, empCreated: employments.createdAt })
     .from(employments)
     .innerJoin(characters, eq(characters.id, employments.characterId))
@@ -122,7 +122,9 @@ export function motoristaNpcDisponivelNaTx(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
     )).all()
-    .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0) || x.character.id.localeCompare(y.character.id));
+    .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0)
+      || x.character.id.localeCompare(y.character.id));
+  const disponiveis: (typeof characters.$inferSelect)[] = [];
   for (const r of rows) {
     if (excetoCharacterId && r.character.id === excetoCharacterId) continue;
     if (origemPlaceId && r.character.currentPlaceId !== origemPlaceId) continue;
@@ -133,9 +135,18 @@ export function motoristaNpcDisponivelNaTx(
         inArray(rideRequests.status, [...STATUS_CORRIDA_ATIVOS]),
         ...(excetoRideId ? [sql`${rideRequests.id} != ${excetoRideId}`] : []),
       )).limit(1).all()[0];
-    if (!ocupada) return r.character;
+    if (!ocupada) disponiveis.push(r.character);
   }
-  return null;
+  return disponiveis;
+}
+
+export function motoristaNpcDisponivelNaTx(
+  tx: Tx, campaignId: string, plataformaCompanyId: string,
+  excetoRideId?: string, excetoCharacterId?: string, origemPlaceId?: string,
+): typeof characters.$inferSelect | null {
+  return motoristasNpcDisponiveisNaTx(
+    tx, campaignId, plataformaCompanyId, excetoRideId, excetoCharacterId, origemPlaceId,
+  )[0] ?? null;
 }
 
 /** Passageiro = personagem do usuário. Sem id → resolve único
