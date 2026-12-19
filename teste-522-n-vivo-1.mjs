@@ -623,7 +623,13 @@ try {
     JSON.stringify({ viagem: dadosSanitarioApos50.__viagem,
       cursor: dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria }));
   for (const id of outrosNpcs) exec("update characters set is_npc=1 where id=?", id);
-  exec("update characters set status='pendente' where id in (?,?)", npcSanitarioApos50, npcSanitarioSegundo);
+  // Os dois NPCs sintéticos concluíram a regressão. Não os deixe na fila
+  // como viagens pendentes depois de remover os destinos/arestas da fixture.
+  for (const id of [npcSanitarioApos50, npcSanitarioSegundo]) {
+    const { __viagem: _viagemTeste, __simulacao: _simulacaoTeste, ...dadosLimpos } = lerDados(id);
+    exec("update characters set is_npc=0,status='pendente',data=? where id=?",
+      JSON.stringify(dadosLimpos), id);
+  }
   exec("delete from world_routes where id in (?,?)", rotaSanitarioAlemDaPagina, rotaSanitarioSegundoNpc);
   exec(`delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?, ?)`,
     ...idsSemRotaSanitaria, destinoSanitarioAlemDaPagina, destinoSanitarioSegundoNpc);
