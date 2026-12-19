@@ -86,9 +86,9 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
       {id:"gereaberta",campaignId:"c1",factionId:"secret",factionMemberId:"fmreaberta",targetType:"existencia",
         targetId:"__existencia__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
     ]).run();
-    /*
-
-    */
+    assert.equal(view("jogador","ma","secret","pcdraft"),null,"concessão ligada a personagem em rascunho não libera existência");
+    const reaberta=view("jogador","ma","secret","pcreaberta") as {faccao:{id:string}};
+    assert.equal(reaberta.faccao.id,"secret","personagem reaberto permanece elegível conforme a regra canônica");
     const withExist=view("jogador","ma","secret","pca") as {
       faccao:Record<string,unknown>;minhaFiliacao:Record<string,unknown>;
       conhecimentos:{id:string}[];evidencias?:unknown[];
