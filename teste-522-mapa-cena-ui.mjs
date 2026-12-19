@@ -95,6 +95,14 @@ try {
       npcSecreto, c.campId, c.membMestre, null, "NPC Oculto do Mestre",
       JSON.stringify({
         segredoInterno: "OUTRO-SEGREDO-NAO-PODE-VAZAR",
+        __viagem: {
+          status: "pendente",
+          finalidade: "sanitario",
+          destinoPlaceId: lugarC,
+          placeIds: [lugarIsolado, lugarC],
+          routeIds: [rotaCD],
+          passo: 0,
+        },
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
@@ -155,6 +163,17 @@ try {
   t("API do jogador entrega somente a pista descoberta",
     dadosJogador.marcadores?.some((x) => x.id === markerConhecido)
       && !dadosJogador.marcadores?.some((x) => x.id === markerNaoDescoberto));
+
+  const projMestre = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosMestre = await projMestre.json();
+  t("Mestre vê espera por modalidade e finalidade do NPC",
+    projMestre.status === 200
+      && dadosMestre.proprio?.deslocamento?.estado === "aguardando"
+      && dadosMestre.proprio.deslocamento.finalidade === "sanitario"
+      && dadosMestre.proprio.deslocamento.objetivoPlaceId === null);
 
   browser = await chromium.launch();
   const ctxJogador = await browser.newContext({ viewport: { width: 1366, height: 900 } });
