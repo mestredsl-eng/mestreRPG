@@ -25,8 +25,8 @@ import {
 } from "./vehicles.js";
 
 export interface OpcaoTransporteNpc {
-  modo: "caminhada" | "bicicleta" | "veiculo_proprio" | "veiculo_compartilhado" | "veiculo_alugado" | "app_transporte";
-  km: number;
+  modo: "caminhada" | "bicicleta" | "veiculo_proprio" | "veiculo_compartilhado" | "veiculo_alugado" | "app_transporte" | "transporte_publico";
+  km: number | null;
   etaMs: number;
   custoCents: number;
   duracaoPorArestaMs: number[];
@@ -303,86 +303,196 @@ export function iniciarTransporteNpcNaTx(
   const vehicleId = opcoes.vehicleId;
   const tripId = crypto.randomUUID();
   let rideId: string | null = null;
-  if (vehicleId) {
-    const vehicle = tx.select().from(vehicles).where(and(
-      eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
-    )).get();
-    if (!vehicle || veiculoOcupadoNaTx(tx, campaignId, vehicleId)) {
-      throw new Error("veiculo_indisponivel_no_inicio_da_viagem");
-    }
-    const data = (vehicle.data ?? {}) as Record<string, unknown>;
-    tx.update(vehicles).set({
-      data: { ...data, npc_viagem_ativa: { characterId, tripId, inicioMundoMs: mundoMs } },
-      updatedAt: new Date(),
-    }).where(eq(vehicles.id, vehicleId)).run();
-  }
+  let bookingId: string | null = null;
+  let inicioMundoMs = opcoes.inicioMundoMs ?? mundoMs;
 
-  if (opcoes.modo === "app_transporte") {
-    if (!opcoes.driverId) throw new Error("corrida_app_sem_motorista");
-    const plataforma = plataformaNaTx(tx, campaignId);
-    if (typeof plataforma === "string") throw new Error("plataforma_app_indisponivel");
-    const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
-    const estimativa = tarifaCentsNaTx(opcoes.km, params);
-    const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
-    if (typeof pagadora === "string" || pagadora.balanceCents < estimativa.tarifaCents) {
-      throw new Error("saldo_insuficiente");
+  if (opcoes.modo === "transporte_publico") {
+    const transitRouteId = opcoes.transitRouteId;
+    if (!transitRouteId || !Number.isSafeInteger(inicioMundoMs) || inicioMundoMs < mundoMs) {
+      throw new Error("horario_transporte_publico_invalido");
     }
-    contaPlataformaNaTx(tx, campaignId, plataforma.company.id);
-    let status = "solicitada";
-    for (const verbo of ["aceitar", "a_caminho", "iniciar"]) {
-      const proximo = proximaTransicaoCorrida(status, verbo);
-      if (!proximo) throw new Error("transicao_corrida_invalida");
-      status = proximo;
+    const rota = tx.select().from(transitRoutes).where(and(
+      eq(transitRoutes.id, transitRouteId),
+      eq(transitRoutes.campaignId, campaignId),
+      eq(transitRoutes.origemPlaceId, origemPlaceId),
+      eq(transitRoutes.destinoPlaceId, destinoPlaceId),
+    )).get();
+    const dadosRota = (rota?.dados ?? {}) as Record<string, unknown>;
+    const horarios = Array.isArray(rota?.horariosMundoMs) ? rota.horariosMundoMs : [];
+    const duracaoMs = typeof dadosRota.duracao_ms === "number"
+      && Number.isSafeInteger(dadosRota.duracao_ms) && dadosRota.duracao_ms > 0
+      ? dadosRota.duracao_ms : null;
+    const tarifa = rota && Number.isSafeInteger(rota.tarifaCents) && rota.tarifaCents >= 0
+      ? rota.tarifaCents : null;
+    const capacidade = rota && Number.isSafeInteger(rota.capacidade) && rota.capacidade > 0
+      ? rota.capacidade : 0;
+    if (!rota || duracaoMs !== opcoes.etaMs || tarifa !== opcoes.custoCents
+      || !horarios.includes(inicioMundoMs) || !capacidade) {
+      throw new Error("transporte_publico_indisponivel_no_embarque");
     }
-    rideId = crypto.randomUUID();
-    const requestId = "npc:" + characterId + ":" + tripId;
-    tx.insert(rideRequests).values({
-      id: rideId, campaignId,
-      passageiroCharacterId: characterId,
-      motoristaCharacterId: opcoes.driverId,
-      origemPlaceId, destinoPlaceId,
-      distanciaKm: opcoes.km,
-      tarifaCents: estimativa.tarifaCents,
-      comissaoCents: estimativa.comissaoCents,
-      status,
-      aceiteAteMundoMs: mundoMs,
-      inicioMundoMs: mundoMs,
-      fimPrevistoMundoMs: mundoMs + opcoes.etaMs,
-      startedMundoMs: mundoMs,
-      endedMundoMs: null,
-      cancelamentoCents: 0,
-      motivo: null,
-      plataformaCompanyId: plataforma.company.id,
+    const fimMundoMs = inicioMundoMs + duracaoMs;
+    if (!Number.isSafeInteger(fimMundoMs)) throw new Error("janela_transporte_publico_invalida");
+    const ocupacoes = tx.select({ vagas: bookings.vagas }).from(bookings).where(and(
+      eq(bookings.campaignId, campaignId),
+      eq(bookings.resourceType, "transit_route"),
+      eq(bookings.resourceId, rota.id),
+      inArray(bookings.status, ["aberta", "confirmada", "em_curso"]),
+      lt(bookings.startMundoMs, fimMundoMs),
+      gt(bookings.endMundoMs, inicioMundoMs),
+    )).all().reduce((soma, reserva) => soma + reserva.vagas, 0);
+    if (ocupacoes + 1 > capacidade) throw new Error("transporte_publico_lotado");
+
+    let pagadora: ReturnType<typeof contaCorridaNaTx> | null = null;
+    let contaDestinoId: string | null = null;
+    if (tarifa > 0) {
+      pagadora = contaCorridaNaTx(tx, campaignId, characterId);
+      if (typeof pagadora === "string" || pagadora.balanceCents < tarifa) {
+        throw new Error("saldo_insuficiente_transporte_publico");
+      }
+      const contaDestinoConfig = typeof dadosRota.conta_destino_id === "string"
+        ? dadosRota.conta_destino_id : null;
+      if (contaDestinoConfig) {
+        contaDestinoId = tx.select({ id: financialAccounts.id }).from(financialAccounts).where(and(
+          eq(financialAccounts.id, contaDestinoConfig),
+          eq(financialAccounts.campaignId, campaignId),
+        )).get()?.id ?? null;
+      } else {
+        const territorioId = tx.select({ territoryId: worldPlaces.territoryId }).from(worldPlaces).where(and(
+          eq(worldPlaces.id, origemPlaceId), eq(worldPlaces.campaignId, campaignId),
+        )).get()?.territoryId;
+        if (territorioId) {
+          try { contaDestinoId = erarioTerritorioNaTx(tx, campaignId, territorioId).id; } catch { contaDestinoId = null; }
+        }
+      }
+      if (!contaDestinoId) throw new Error("conta_destino_transporte_publico_indisponivel");
+      const destino = tx.select().from(financialAccounts).where(and(
+        eq(financialAccounts.id, contaDestinoId),
+        eq(financialAccounts.campaignId, campaignId),
+      )).get();
+      if (!destino) throw new Error("conta_destino_transporte_publico_indisponivel");
+      const request = "npc-transit:" + characterId + ":" + tripId;
+      pernaFolha(tx, pagadora.id, campaignId, {
+        kind: "reserva", amountCents: -tarifa,
+        requestId: request + ":out", counterparty: destino.name,
+      });
+      pernaFolha(tx, destino.id, campaignId, {
+        kind: "reserva", amountCents: tarifa,
+        requestId: request + ":in", counterparty: pagadora.name,
+      });
+    }
+
+    bookingId = crypto.randomUUID();
+    const requestId = "npc-transit:" + characterId + ":" + tripId;
+    tx.insert(bookings).values({
+      id: bookingId,
+      campaignId,
       requestId,
       payloadHash: null,
-      data: {
-        motorista_tipo: "npc", veiculo_id: vehicleId,
-        min_estimado: estimativa.minEstimado,
-        tarifa_params: {
-          base_cents: params.baseCents, por_km_cents: params.porKmCents,
-          por_min_cents: params.porMinCents, comissao_bp: params.comissaoBp,
-          velocidade_media_kmh: params.velocidadeKmh,
-        },
-        origem_simulacao_npc: true, viagemId: tripId,
-      },
-      createdAt: new Date(), updatedAt: new Date(),
+      resourceType: "transit_route",
+      resourceId: rota.id,
+      resourceLabel: rota.tipo,
+      customerType: "npc",
+      customerId: characterId,
+      nomeConvidado: null,
+      vagas: 1,
+      capacidade: null,
+      startMundoMs: inicioMundoMs,
+      endMundoMs: fimMundoMs,
+      status: "confirmada",
+      precoCentavos: tarifa,
+      sinalCentavos: tarifa > 0 ? tarifa : null,
+      contaDestinoId,
+      contaPagadoraId: typeof pagadora === "string" || pagadora === null ? null : pagadora.id,
+      pagoCentavos: tarifa,
+      politicaCancelamento: { reembolsavel: true },
+      dadosRestritos: false,
+      dados: { origem_simulacao_npc: true, tripId },
+      atendenteId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     }).run();
+  } else {
+    if (vehicleId) {
+      const vehicle = tx.select().from(vehicles).where(and(
+        eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+      )).get();
+      if (!vehicle || veiculoOcupadoNaTx(tx, campaignId, vehicleId)) {
+        throw new Error("veiculo_indisponivel_no_inicio_da_viagem");
+      }
+      const data = (vehicle.data ?? {}) as Record<string, unknown>;
+      tx.update(vehicles).set({
+        data: { ...data, npc_viagem_ativa: { characterId, tripId, inicioMundoMs: mundoMs } },
+        updatedAt: new Date(),
+      }).where(eq(vehicles.id, vehicleId)).run();
+    }
+
+    if (opcoes.modo === "app_transporte") {
+      if (!opcoes.driverId || opcoes.km === null) throw new Error("corrida_app_sem_motorista_ou_distancia");
+      const plataforma = plataformaNaTx(tx, campaignId);
+      if (typeof plataforma === "string") throw new Error("plataforma_app_indisponivel");
+      const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
+      const estimativa = tarifaCentsNaTx(opcoes.km, params);
+      const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
+      if (typeof pagadora === "string" || pagadora.balanceCents < estimativa.tarifaCents) {
+        throw new Error("saldo_insuficiente");
+      }
+      contaPlataformaNaTx(tx, campaignId, plataforma.company.id);
+      let status = "solicitada";
+      for (const verbo of ["aceitar", "a_caminho", "iniciar"]) {
+        const proximo = proximaTransicaoCorrida(status, verbo);
+        if (!proximo) throw new Error("transicao_corrida_invalida");
+        status = proximo;
+      }
+      rideId = crypto.randomUUID();
+      const requestId = "npc:" + characterId + ":" + tripId;
+      tx.insert(rideRequests).values({
+        id: rideId, campaignId,
+        passageiroCharacterId: characterId,
+        motoristaCharacterId: opcoes.driverId,
+        origemPlaceId, destinoPlaceId,
+        distanciaKm: opcoes.km,
+        tarifaCents: estimativa.tarifaCents,
+        comissaoCents: estimativa.comissaoCents,
+        status,
+        aceiteAteMundoMs: mundoMs,
+        inicioMundoMs: mundoMs,
+        fimPrevistoMundoMs: mundoMs + opcoes.etaMs,
+        startedMundoMs: mundoMs,
+        endedMundoMs: null,
+        cancelamentoCents: 0,
+        motivo: null,
+        plataformaCompanyId: plataforma.company.id,
+        requestId,
+        payloadHash: null,
+        data: {
+          motorista_tipo: "npc", veiculo_id: vehicleId,
+          min_estimado: estimativa.minEstimado,
+          tarifa_params: {
+            base_cents: params.baseCents, por_km_cents: params.porKmCents,
+            por_min_cents: params.porMinCents, comissao_bp: params.comissaoBp,
+            velocidade_media_kmh: params.velocidadeKmh,
+          },
+          origem_simulacao_npc: true, viagemId: tripId,
+        },
+        createdAt: new Date(), updatedAt: new Date(),
+      }).run();
+    }
   }
 
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
     action: "npc.transporte", detail: {
       npcId: characterId, resultado: "iniciado", modo: opcoes.modo,
-      vehicleId, rideId, mundoMs, sequencia,
+      vehicleId, rideId, bookingId, mundoMs, inicioMundoMs, sequencia,
     }, createdAt: new Date(),
   }).run();
-  return { ...opcoes, rideId, tripId };
+  return { ...opcoes, rideId, tripId, bookingId, inicioMundoMs };
 }
 
 export function concluirTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, tripId: string,
   modo: string, vehicleId: string | null, km: number, rideId: string | null,
-  mundoMs: number, sequencia: string,
+  bookingId: string | null, mundoMs: number, sequencia: string,
 ): boolean {
   const vehicle = vehicleId ? tx.select().from(vehicles).where(and(
     eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
@@ -399,6 +509,13 @@ export function concluirTransporteNpcNaTx(
   if (rideId && (!ride || ride.status !== "em_andamento"
     || ride.passageiroCharacterId !== characterId || ride.motoristaCharacterId === characterId)) return false;
 
+  const booking = bookingId ? tx.select().from(bookings).where(and(
+    eq(bookings.id, bookingId), eq(bookings.campaignId, campaignId),
+    eq(bookings.resourceType, "transit_route"), eq(bookings.customerType, "npc"),
+    eq(bookings.customerId, characterId),
+  )).get() : null;
+  if (bookingId && (!booking || !["confirmada", "em_curso", "realizada"].includes(booking.status))) return false;
+
   if (ride) {
     try {
       const contaPlat = contaPlataformaNaTx(tx, campaignId, ride.plataformaCompanyId);
@@ -411,6 +528,10 @@ export function concluirTransporteNpcNaTx(
     }).where(and(eq(rideRequests.id, ride.id), eq(rideRequests.status, "em_andamento"))).run();
   }
 
+  if (booking) {
+    tx.update(bookings).set({ status: "realizada", updatedAt: new Date() })
+      .where(eq(bookings.id, booking.id)).run();
+  }
   if (vehicle) {
     if (modo !== "bicicleta") registrarConsumoViagemNaTx(tx, vehicle, km, tripId);
     const atuais = (tx.select({ data: vehicles.data }).from(vehicles)
@@ -421,7 +542,7 @@ export function concluirTransporteNpcNaTx(
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
     action: "npc.transporte", detail: {
-      npcId: characterId, resultado: "concluido", modo, vehicleId, rideId, mundoMs, sequencia,
+      npcId: characterId, resultado: "concluido", modo, vehicleId, rideId, bookingId, mundoMs, sequencia,
     }, createdAt: new Date(),
   }).run();
   return true;
@@ -430,7 +551,7 @@ export function concluirTransporteNpcNaTx(
 export function cancelarTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, tripId: string | null,
   modo: string | null, vehicleId: string | null, rideId: string | null,
-  mundoMs: number, motivo: string,
+  bookingId: string | null, mundoMs: number, motivo: string,
 ): void {
   if (rideId) {
     const ride = tx.select().from(rideRequests).where(and(
@@ -441,6 +562,38 @@ export function cancelarTransporteNpcNaTx(
         status: "cancelada_pelo_motorista", endedMundoMs: mundoMs,
         motivo, updatedAt: new Date(),
       }).where(eq(rideRequests.id, rideId)).run();
+    }
+  }
+  if (bookingId) {
+    const booking = tx.select().from(bookings).where(and(
+      eq(bookings.id, bookingId), eq(bookings.campaignId, campaignId),
+      eq(bookings.customerType, "npc"), eq(bookings.customerId, characterId),
+    )).get();
+    if (booking && booking.status !== "cancelada") {
+      const reembolso = Math.max(0, Math.min(booking.pagoCentavos, booking.precoCentavos ?? 0));
+      if (reembolso > 0 && booking.contaPagadoraId && booking.contaDestinoId) {
+        const pagadora = tx.select().from(financialAccounts).where(and(
+          eq(financialAccounts.id, booking.contaPagadoraId),
+          eq(financialAccounts.campaignId, campaignId),
+        )).get();
+        const destino = tx.select().from(financialAccounts).where(and(
+          eq(financialAccounts.id, booking.contaDestinoId),
+          eq(financialAccounts.campaignId, campaignId),
+        )).get();
+        if (pagadora && destino) {
+          const request = "npc-transit-cancel:" + booking.id;
+          pernaFolha(tx, destino.id, campaignId, {
+            kind: "estorno", amountCents: -reembolso, requestId: request + ":out",
+            counterparty: pagadora.name,
+          });
+          pernaFolha(tx, pagadora.id, campaignId, {
+            kind: "estorno", amountCents: reembolso, requestId: request + ":in",
+            counterparty: destino.name,
+          });
+        }
+      }
+      tx.update(bookings).set({ status: "cancelada", updatedAt: new Date() })
+        .where(eq(bookings.id, booking.id)).run();
     }
   }
   if (vehicleId && tripId) {
@@ -459,7 +612,7 @@ export function cancelarTransporteNpcNaTx(
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
     action: "npc.transporte", detail: {
-      npcId: characterId, resultado: "cancelado", modo, vehicleId, rideId, mundoMs, motivo,
+      npcId: characterId, resultado: "cancelado", modo, vehicleId, rideId, bookingId, mundoMs, motivo,
     }, createdAt: new Date(),
   }).run();
 }
