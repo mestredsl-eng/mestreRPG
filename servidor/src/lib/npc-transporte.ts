@@ -32,6 +32,7 @@ export interface OpcaoTransporteNpc {
   vehicleId: string | null;
   driverId: string | null;
   rideId: string | null;
+  tripId: string | null;
 }
 
 interface OpcaoInterna extends OpcaoTransporteNpc {
@@ -133,7 +134,7 @@ function opcoesVeiculosNpcNaTx(
     opcoes.push({
       modo, km, etaMs: tempo.etaMs, custoCents: 0,
       duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-      vehicleId: vehicle.id, driverId: null, rideId: null, velocidadeKmh: velocidade,
+      vehicleId: vehicle.id, driverId: null, rideId: null, tripId: null, velocidadeKmh: velocidade,
     });
   }
   return opcoes;
@@ -160,7 +161,7 @@ export function selecionarTransporteNpcNaTx(
     if (tempo) options.push({
       modo: "caminhada", km, etaMs: tempo.etaMs, custoCents: 0,
       duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-      vehicleId: null, driverId: null, rideId: null, velocidadeKmh: velocidadeCaminhada,
+      vehicleId: null, driverId: null, rideId: null, tripId: null, velocidadeKmh: velocidadeCaminhada,
     });
   }
 
@@ -202,7 +203,7 @@ export function selecionarTransporteNpcNaTx(
               modo: "app_transporte", km, etaMs: tempo.etaMs,
               custoCents: tarifa.tarifaCents,
               duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-              vehicleId: veiculo.id, driverId: motorista.id, rideId: null,
+              vehicleId: veiculo.id, driverId: motorista.id, rideId: null, tripId: null,
               velocidadeKmh: params.velocidadeKmh,
             });
           }
@@ -300,7 +301,7 @@ export function iniciarTransporteNpcNaTx(
       vehicleId, rideId, mundoMs, sequencia,
     }, createdAt: new Date(),
   }).run();
-  return { ...opcoes, rideId };
+  return { ...opcoes, rideId, tripId };
 }
 
 export function concluirTransporteNpcNaTx(
