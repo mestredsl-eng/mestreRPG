@@ -29,6 +29,8 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   ]).run();
   db.insert(schema.characters).values([
    {id:"pc",campaignId:"c1",membershipId:"mp",name:"Jogador",data:{},overrides:{},status:"aprovada",isNpc:false,createdAt:now,updatedAt:now},
+   {id:"pcdraft",campaignId:"c1",membershipId:"mp",name:"Jogador em rascunho",data:{},overrides:{},status:"rascunho",isNpc:false,createdAt:now,updatedAt:now},
+   {id:"pcreaberta",campaignId:"c1",membershipId:"mp",name:"Jogador reaberto",data:{},overrides:{},status:"reaberta",isNpc:false,createdAt:now,updatedAt:now},
    {id:"npc",campaignId:"c1",membershipId:"mm",name:"Funcionário",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
    {id:"subject",campaignId:"c1",membershipId:"mm",name:"Observado",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
   ]).run();
@@ -44,6 +46,7 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   }).run();
   db.insert(schema.experimentalInstallationStaff).values([
    {id:"sp",campaignId:"c1",installationId:"lab",characterId:"pc",functionKey:"analista",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
+   {id:"spdraft",campaignId:"c1",installationId:"lab",characterId:"pcdraft",functionKey:"analista",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
    {id:"sn",campaignId:"c1",installationId:"lab",characterId:"npc",functionKey:"logística",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
   ]).run();
   db.insert(schema.experimentalInstallationTasks).values({
@@ -71,10 +74,19 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   const view=(role:"mestre"|"jogador",membershipId:string,characterId?:string)=>
    db.transaction(tx=>projetarInstalacaoNaTx(tx,{campaignId:"c1",installationId:"lab",membershipId,role,characterId}));
   assert.equal(view("jogador","mp","pc"),null,"sem grant de existência não há descoberta");
-  db.insert(schema.experimentalInstallationAccess).values({
-   id:"exist-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"existencia",targetId:"__existencia__",
-   status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now,
-  }).run();
+  assert.equal(view("jogador","mp","pcdraft"),null,
+    "personagem em rascunho não consulta instalação mesmo com equipe e grant ativos");
+  const {personagemJogavelNaTx}=await import("../src/lib/instalacoes-experimentais.js");
+  assert.equal(db.transaction(tx=>personagemJogavelNaTx(tx,"c1","mp","pcdraft")),false,
+    "rascunho não passa pelo helper compartilhado de elegibilidade");
+  assert.equal(db.transaction(tx=>personagemJogavelNaTx(tx,"c1","mp","pcreaberta")),true,
+    "personagem reaberto continua elegível para acesso de jogador");
+  db.insert(schema.experimentalInstallationAccess).values([
+   {id:"exist-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"existencia",targetId:"__existencia__",
+    status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
+   {id:"exist-draft",campaignId:"c1",installationId:"lab",staffId:"spdraft",scope:"existencia",targetId:"__existencia__",
+    status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
+  ]).run();
   const restricted=view("jogador","mp","pc") as Record<string,unknown>;
   assert.equal((restricted.instalacao as Record<string,unknown>).codename,"Unidade Norte");
   assert.equal("localizacao" in restricted,false);assert.equal("finalidade" in restricted,false);
