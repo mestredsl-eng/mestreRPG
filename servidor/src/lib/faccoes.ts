@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
 import { characters, factionAccessGrants, factionEvidence, factionKnowledge, factionMembers, factions } from "../db/schema.js";
 
@@ -28,6 +28,7 @@ export function projetarFaccaoNaTx(tx: Tx, ctx: ContextoVisaoFaccao) {
         eq(characters.id, ctx.characterId),
         eq(characters.campaignId, ctx.campaignId),
         eq(characters.membershipId, ctx.membershipId),
+        inArray(characters.status, ["aprovada", "reaberta"]),
         eq(characters.isNpc, false),
       )).limit(1).all();
     if (!personagem) return null;
