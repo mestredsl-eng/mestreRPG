@@ -117,5 +117,6 @@ Estado atual: sumarização parcial de contribuição implementada; fórmula/val
 
 
 ### Parâmetros ainda não adjudicados
+- A tabela de recompensa-base é **configurável pelo Mestre em cada campanha**, sem valor global obrigatório. Cada campanha deve manter sua própria configuração, validada e versionada; a configuração deve respeitar a ordem **Boss < MVP < DEUS**. A ausência de configuração válida deve bloquear a proposta automática, sem inventar ou usar silenciosamente um valor padrão.
 - Permanecem em aberto a fórmula numérica, os valores absolutos das bases e as diferenças/multiplicadores numéricos entre categorias (incluindo quanto MVP supera Boss e quanto DEUS supera MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
