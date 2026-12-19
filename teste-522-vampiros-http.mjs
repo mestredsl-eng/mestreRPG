@@ -342,6 +342,130 @@ try {
   assert.equal(recolocarNoCaixao.status, 200);
   assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, true);
 
+  // Deslocamento físico: a decisão do Mestre declara se o caixão
+  // acompanha o vampiro. O contexto livre do solicitante não pode forçar
+  // a preservação do torpor.
+  const vampiroTransporte = await criarVampiro(c, "Vampiro transporte com caixão");
+  const caixaoTransporte = await criarCaixao(c, vampiroTransporte, "Caixão transporte");
+  assert.equal((await vincular(c, vampiroTransporte, caixaoTransporte)).status, 201);
+  const locaisTransporte = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const rotasTransporte = [[0, 1], [1, 2]];
+  const agoraTransporte = Date.now();
+  dbRun(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    locaisTransporte[0], c.campId, "Origem torpor", "poi", "livre", "{}", 0, agoraTransporte, agoraTransporte,
+  );
+  dbRun(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    locaisTransporte[1], c.campId, "Destino torpor", "poi", "livre", "{}", 0, agoraTransporte, agoraTransporte,
+  );
+  dbRun(
+    "insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    locaisTransporte[2], c.campId, "Destino sem caixão", "poi", "livre", "{}", 0, agoraTransporte, agoraTransporte,
+  );
+  dbRun("update characters set current_place_id=? where id=?", locaisTransporte[0], vampiroTransporte);
+  for (const [origemIndex, destinoIndex] of rotasTransporte) {
+    dbRun(
+      "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,geometria,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+      crypto.randomUUID(), c.campId, locaisTransporte[origemIndex], locaisTransporte[destinoIndex],
+      "rua", "bidirecional", "livre", "publica", "[]", 0, agoraTransporte, agoraTransporte,
+    );
+  }
+
+  const colocarTransporte = await req(BASE, "POST",
+    `/characters/${vampiroTransporte}/vampiro/torpor`, {
+      cookie: c.cookieMestre, body: { acao: "colocar" },
+    });
+  assert.equal(colocarTransporte.status, 200);
+  const inicioTransporte = dados(vampiroTransporte).__vampiro.torporInicioMundoMs;
+
+  const criarPedidoTransporte = async (destino, requestId, contexto = {}) => req(
+    BASE, "POST", `/campaigns/${c.campId}/personagens/${vampiroTransporte}/deslocamento`, {
+      cookie: c.cookieMestre,
+      body: { toPlaceId: destino, modo: "caminhada", requestId, contexto },
+    },
+  );
+  const decidirPedidoTransporte = async (id, body) => req(
+    BASE, "POST", `/campaigns/${c.campId}/deslocamentos/${id}/decidir`, {
+      cookie: c.cookieMestre, body,
+    },
+  );
+  const iniciarPedidoTransporte = async (id) => req(
+    BASE, "POST", `/campaigns/${c.campId}/deslocamentos/${id}/iniciar`, {
+      cookie: c.cookieMestre, body: {},
+    },
+  );
+  const concluirPedidoTransporte = async (id) => req(
+    BASE, "POST", `/campaigns/${c.campId}/deslocamentos/${id}/concluir`, {
+      cookie: c.cookieMestre, body: {},
+    },
+  );
+
+  let pedidoTransporte = await criarPedidoTransporte(
+    locaisTransporte[1], "vampiro-caixao-acompanha-001",
+    { transportaCaixaoPessoal: false },
+  );
+  assert.equal(pedidoTransporte.status, 201,
+    `pedido com caixão: ${JSON.stringify(pedidoTransporte.json)}`);
+  let idPedidoTransporte = pedidoTransporte.json.deslocamento.id;
+  let decisaoTransporte = await decidirPedidoTransporte(idPedidoTransporte, {
+    acao: "autorizar", transportaCaixaoPessoal: true,
+  });
+  assert.equal(decisaoTransporte.status, 200,
+    `Mestre confirma caixão no transporte: ${JSON.stringify(decisaoTransporte.json)}`);
+  let inicioPedidoTransporte = await iniciarPedidoTransporte(idPedidoTransporte);
+  assert.equal(inicioPedidoTransporte.status, 200,
+    `iniciar viagem com caixão: ${JSON.stringify(inicioPedidoTransporte.json)}`);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporDentroCaixao, true);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporInicioMundoMs, inicioTransporte,
+    "viagem com o próprio caixão preserva o início e o progresso do torpor");
+  let fimPedidoTransporte = await concluirPedidoTransporte(idPedidoTransporte);
+  assert.equal(fimPedidoTransporte.status, 200,
+    `concluir viagem com caixão: ${JSON.stringify(fimPedidoTransporte.json)}`);
+
+  // Na viagem seguinte o Mestre não declara o caixão como carga. A retirada
+  // ocorre no início efetivo do deslocamento, e o progresso não acompanha.
+  pedidoTransporte = await criarPedidoTransporte(
+    locaisTransporte[2], "vampiro-caixao-nao-acompanha-002",
+    { transportaCaixaoPessoal: true },
+  );
+  assert.equal(pedidoTransporte.status, 201);
+  idPedidoTransporte = pedidoTransporte.json.deslocamento.id;
+  decisaoTransporte = await decidirPedidoTransporte(idPedidoTransporte, { acao: "autorizar" });
+  assert.equal(decisaoTransporte.status, 200);
+  inicioPedidoTransporte = await iniciarPedidoTransporte(idPedidoTransporte);
+  assert.equal(inicioPedidoTransporte.status, 200,
+    `iniciar viagem sem caixão: ${JSON.stringify(inicioPedidoTransporte.json)}`);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporDentroCaixao, false);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporInicioMundoMs, null,
+    "viagem sem o caixão zera o progresso iniciado anteriormente");
+
+  // Reposicionamento administrativo também não pode preservar torpor por
+  // padrão. Só a declaração explícita do Mestre, com o item pessoal íntegro,
+  // mantém a contagem.
+  const recolocarTransporte = await req(BASE, "POST",
+    `/characters/${vampiroTransporte}/vampiro/torpor`, {
+      cookie: c.cookieMestre, body: { acao: "colocar" },
+    });
+  assert.equal(recolocarTransporte.status, 200);
+  const inicioReposicao = dados(vampiroTransporte).__vampiro.torporInicioMundoMs;
+  const reposicionarComCaixao = await req(BASE, "POST",
+    `/campaigns/${c.campId}/personagens/${vampiroTransporte}/reposicionar`, {
+      cookie: c.cookieMestre,
+      body: { placeId: locaisTransporte[0], transportaCaixaoPessoal: true },
+    });
+  assert.equal(reposicionarComCaixao.status, 200,
+    `reposicionar com caixão: ${JSON.stringify(reposicionarComCaixao.json)}`);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporInicioMundoMs, inicioReposicao);
+  const reposicionarSemCaixao = await req(BASE, "POST",
+    `/campaigns/${c.campId}/personagens/${vampiroTransporte}/reposicionar`, {
+      cookie: c.cookieMestre, body: { placeId: locaisTransporte[1] },
+    });
+  assert.equal(reposicionarSemCaixao.status, 200,
+    `reposicionar sem caixão: ${JSON.stringify(reposicionarSemCaixao.json)}`);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporDentroCaixao, false);
+  assert.equal(dados(vampiroTransporte).__vampiro.torporInicioMundoMs, null);
+
   // Dano/cura comuns não passam pelo endpoint de HP durante torpor.
   // A chama e o ataque sobrenatural passam, mas não encerram o torpor.
   const fichaTorporTeste = dados(raizHpPrimeiro);
