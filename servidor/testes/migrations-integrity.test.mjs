@@ -398,8 +398,16 @@ test("recupera SQL/snapshot órfãos quando a queda ocorreu antes do commit do j
     }));
     marcarPublicacaoPendente(f.root, ["0055_tentativa_interrompida"]);
 
-    const recuperacao = recuperarPublicacaoPendente(f.root);
+    const diretoriosSincronizados = [];
+    const recuperacao = recuperarPublicacaoPendente(f.root, (diretorio) => {
+      diretoriosSincronizados.push(diretorio);
+    });
     assert.deepEqual(recuperacao, { encontrada: true, recuperada: true, confirmada: false });
+    assert.deepEqual(diretoriosSincronizados, [
+      f.root,
+      path.join(f.root, "meta"),
+      path.join(f.root, "meta"),
+    ], "sincroniza raiz e meta antes de remover o manifesto, depois sincroniza meta novamente");
     assert.equal(fs.existsSync(sql), false);
     assert.equal(fs.existsSync(snapshot), false);
     assert.deepEqual(fs.readFileSync(path.join(f.root, "meta", "_journal.json")), journalAntes);
@@ -408,6 +416,79 @@ test("recupera SQL/snapshot órfãos quando a queda ocorreu antes do commit do j
   } finally {
     f.close();
   }
+});
+
+
+test("falha ao sincronizar remoções de SQL/snapshot preserva o manifesto pendente", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_falha_fsync.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-pendente", prevId: "id-54", tables: {},
+    }));
+    marcarPublicacaoPendente(f.root, ["0055_falha_fsync"]);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root, (diretorio) => {
+        if (diretorio === path.join(f.root, "meta")) throw new Error("fsync meta negado");
+      }),
+      /fsync meta negado/,
+    );
+    assert.equal(fs.existsSync(sql), false);
+    assert.equal(fs.existsSync(snapshot), false);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
+      "sem fsync das remoções, o manifesto continua sendo a instrução para repetir a recuperação");
+  } finally {
+    f.close();
+  }
+});
+
+test("falha ao sincronizar remoção do manifesto restaura seus bytes originais", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_falha_manifesto.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "SELECT 1;\\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-pendente", prevId: "id-54", tables: {},
+    }));
+    marcarPublicacaoPendente(f.root, ["0055_falha_manifesto"]);
+    const manifestoPath = path.join(f.root, "meta", ".generate-pending.json");
+    const manifestoOriginal = fs.readFileSync(manifestoPath);
+    let chamadasMeta = 0;
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root, (diretorio) => {
+        if (diretorio === path.join(f.root, "meta") && ++chamadasMeta === 2) {
+          throw new Error("fsync final meta negado");
+        }
+      }),
+      /Falha ao sincronizar a remoção do manifesto; manifesto preservado/,
+    );
+    assert.deepEqual(fs.readFileSync(manifestoPath), manifestoOriginal);
+  } finally {
+    f.close();
+  }
+});
+
+test("rollback do db:generate restaura journal e sincroniza exclusões antes de limpar manifesto", () => {
+  const fonte = fs.readFileSync(new URL("../scripts/db-generate.mjs", import.meta.url), "utf8");
+  const inicioCatch = fonte.lastIndexOf("} catch (erro) {");
+  const fimCatch = fonte.indexOf("} finally {", inicioCatch);
+  assert.ok(inicioCatch >= 0 && fimCatch > inicioCatch, "catch/finally do gerador precisam existir");
+  const bloco = fonte.slice(inicioCatch, fimCatch);
+  const restaurarJournal = bloco.indexOf("substituirArquivoAtomico(path.join(migrationsDir, \"meta\", \"_journal.json\"), journalOriginal)");
+  const removerArtefatos = bloco.indexOf("fs.rmSync(arquivo, { force: true })");
+  const sincronizarDiretorios = bloco.indexOf("fsyncDiretorio(diretorio)");
+  const limparManifesto = bloco.indexOf("limparPublicacaoPendente(migrationsDir)");
+  assert.ok(restaurarJournal >= 0, "o journal anterior é restaurado");
+  assert.ok(removerArtefatos > restaurarJournal, "não remove artefatos antes do journal antigo estar durável");
+  assert.ok(sincronizarDiretorios > removerArtefatos, "sincroniza diretórios após remover artefatos");
+  assert.ok(limparManifesto > sincronizarDiretorios, "só limpa manifesto após sincronizar as remoções");
+  assert.match(bloco, /if \(journalRestaurado && rollbackDuravel\)/,
+    "qualquer falha de rollback/sync mantém o manifesto para próxima execução");
 });
 
 test("preserva artefatos quando o journal já confirmou a nova migration", () => {
