@@ -412,14 +412,15 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       return;
     }
     if (temMarcador && reconciliar) {
-      const marcadorDeOutro = marcadorAtual !== null
-        && marcadorAtual.ownerCharacterId !== personagem.id;
+      const marcadorPertenceAOutroItemOuPessoa = marcadorAtual !== null
+        && (marcadorAtual.ownerCharacterId !== personagem.id
+          || marcadorAtual.inventoryEntryId !== item.id);
       const marcadorCorrompidoSemVinculoProva = marcadorAtual === null
         && estadoAntigo?.caixaoInventoryEntryId !== item.id;
-      if (marcadorDeOutro || marcadorCorrompidoSemVinculoProva) {
-        // Um marcador válido de terceiro nunca pode ser tomado. Marcador
-        // ilegível só é reparável quando a metadata antiga válida prova que
-        // ESTE item já era o caixão pessoal do personagem.
+      if (marcadorPertenceAOutroItemOuPessoa || marcadorCorrompidoSemVinculoProva) {
+        // Um marcador válido de terceiro/outro item nunca pode ser tomado.
+        // Marcador ilegível só é reparável quando a metadata antiga válida
+        // prova que ESTE item já era o caixão pessoal do personagem.
         falha = "marcador_caixao_pertence_a_outro_ou_invalido";
         return;
       }
