@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { substituirArquivoAtomico } from "./arquivo-atomico.mjs";
 import { fsyncDiretorio } from "./fsync-diretorio.mjs";
+import { validarPastaMigracoes } from "./validar-migrations.mjs";
 
 const NOME_MARCADOR = ".generate-pending.json";
 const VERSAO_MARCADOR = 1;
@@ -139,6 +140,19 @@ export function recuperarPublicacaoPendente(migrationsDir, sincronizarDiretorio 
     // estar duráveis antes de retirar o manifesto que permite repeti-las.
     for (const diretorio of diretoriosAlterados) sincronizarDiretorio(diretorio);
   }
+  // A mera presença da tag não prova que o journal/SQL/snapshot formam
+  // uma cadeia coerente. Só remova a única instrução de recuperação depois
+  // que o validador integral confirmar o estado final, tanto após rollback
+  // de órfãos quanto após uma publicação cujo rename do journal ocorreu.
+  const integridade = validarPastaMigracoes(migrationsDir);
+  if (!integridade.ok) {
+    throw new Error(
+      "Publicação pendente não foi reconciliada: a cadeia de migrations continua inválida; "
+      + "manifesto preservado para nova tentativa/intervenção: "
+      + integridade.erros.join("; "),
+    );
+  }
+
   limparPublicacaoPendente(migrationsDir, sincronizarDiretorio);
   return { encontrada: true, recuperada: !confirmada, confirmada };
 }
