@@ -31,7 +31,7 @@ Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. 
 Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos serviços de XP.
 
 ## Implementação parcial publicada nesta branch
-- `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, defesas/esquivas, rodadas e janela temporal.
+- `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, dano absorvido por proteção/armadura, defesas/esquivas, rodadas e janela temporal. O dano absorvido é validado por `bruto - proteção = final` (limitado ao bruto); imunidade de espécie não é convertida em proteção.
 - Retry com requestId é contado uma vez. Resolução legada sem requestId é preservada como linha separada, mas marca a evidência `resolucoes_sem_request_id` como incompleta; não se usa heurística temporal que possa apagar um ataque legítimo.
 - A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
 - Não há cálculo de moeda/XP, peso, bônus por morte/último golpe nem concessão. O módulo é apenas sumarização explicável; nenhuma alteração de saldo ou ledger ocorre.
@@ -56,7 +56,8 @@ A proposta pode descrever, por personagem:
 1. ataques efetivamente resolvidos e aprovados por rodada;
 2. etapas D10 concluídas e resultados persistidos;
 3. dano final efetivamente aplicado ao alvo (não o bruto antes de armadura);
-4. defesa/esquiva efetiva e dano evitado quando a resolução gravada o comprovar;
+4. dano bruto efetivamente absorvido pela proteção/armadura do defensor, sem contar proteção excedente ao bruto nem imunidade passiva de espécie;
+5. defesa/esquiva efetiva e dano evitado quando a resolução gravada o comprovar;
 5. participação distribuída ao longo de rodadas, evitando que um único último golpe determine a recompensa;
 6. vínculo do personagem ao ator e campanha no snapshot original.
 
