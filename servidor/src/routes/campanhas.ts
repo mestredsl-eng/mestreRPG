@@ -393,7 +393,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
       : [];
     const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
 
-    const npcs = estados.map(({ npc, estado, proximaParadaId }) => ({
+    const npcs = estados.map(({ npc, estado, proximaParadaId, geometriaTrecho }) => ({
       id: npc.id,
       nome: npc.nome,
       status: npc.status,
@@ -410,6 +410,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
         proximaParada: proximaParadaId
           ? lugarPorId.get(proximaParadaId) ?? null
           : null,
+        geometriaTrecho,
       } : null,
     }));
 
