@@ -34,6 +34,16 @@ const ROTULO_TIPO_PISTA: Record<string, string> = {
   ocorrencia: "Ocorrência",
 };
 
+const ROTULO_MODO_TRANSPORTE: Record<string, string> = {
+  caminhada: "a pé",
+  bicicleta: "de bicicleta",
+  veiculo_proprio: "em veículo próprio",
+  veiculo_compartilhado: "em veículo compartilhado",
+  veiculo_alugado: "em veículo alugado",
+  app_transporte: "por aplicativo",
+  transporte_publico: "em transporte público",
+};
+
 function coordenadaValida(x: unknown, y: unknown): x is number {
   return typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1
     && typeof y === "number" && Number.isFinite(y) && y >= 0 && y <= 1;
@@ -347,10 +357,23 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     }
     const p = personagensVisiveis.find((personagem) => personagem.id === selecao.id);
     if (!p) return null;
+    const deslocamento = p.deslocamento;
+    const lugarOrigemTrecho = deslocamento?.origemTrechoPlaceId
+      ? lugarPorId.get(deslocamento.origemTrechoPlaceId)?.nome : null;
+    const lugarDestinoTrecho = deslocamento?.destinoTrechoPlaceId
+      ? lugarPorId.get(deslocamento.destinoTrechoPlaceId)?.nome : null;
+    const objetivo = deslocamento?.objetivoPlaceId
+      ? lugarPorId.get(deslocamento.objetivoPlaceId)?.nome : null;
     const linhas = [
       p.self ? "Seu personagem" : p.papel === "npc" ? "NPC" : "Jogador",
       p.especie ? `Espécie: ${p.especie}` : "",
       p.emprego ? `Atividade: ${p.emprego}` : "",
+      deslocamento?.estado === "em_transito" ? "Em deslocamento" : "",
+      deslocamento?.estado === "aguardando" ? "Aguardando transporte/ETA (Mestre)" : "",
+      deslocamento?.modoTransporte ? `Modalidade: ${ROTULO_MODO_TRANSPORTE[deslocamento.modoTransporte] ?? deslocamento.modoTransporte}` : "",
+      deslocamento?.finalidade ? `Finalidade: ${deslocamento.finalidade}` : "",
+      lugarOrigemTrecho && lugarDestinoTrecho ? `Trecho observado: ${lugarOrigemTrecho} → ${lugarDestinoTrecho}` : "",
+      objetivo ? `Objetivo visível ao Mestre: ${objetivo}` : "",
     ].filter(Boolean);
     return { titulo: p.self ? `Você — ${p.nome}` : p.nome, subtitulo: linhas[0], texto: linhas.slice(1).join(" · ") || "Nenhum detalhe adicional disponível." };
   }, [selecao, lugarPorId, marcadoresNaCena, personagensVisiveis]);
@@ -452,11 +475,16 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
 
                 {camadaCaminhos && caminhosNaCena.length > 0 && (
                   <svg className="mapa-cena-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Rotas da cena">
-                    {caminhosNaCena.map((caminho) => (
-                      <polyline key={caminho.id}
-                        points={caminho.geometria.map((p) => `${p.x * 100},${p.y * 100}`).join(" ")}
-                        className="mapa-cena-rota" />
-                    ))}
+                    {caminhosNaCena.map((caminho) => {
+                      const emUso = personagensVisiveis.some((personagem) =>
+                        personagem.deslocamento?.estado === "em_transito"
+                          && personagem.deslocamento.routeId === caminho.id);
+                      return (
+                        <polyline key={caminho.id}
+                          points={caminho.geometria.map((p) => `${p.x * 100},${p.y * 100}`).join(" ")}
+                          className={emUso ? "mapa-cena-rota em-uso" : "mapa-cena-rota"} />
+                      );
+                    })}
                   </svg>
                 )}
 
@@ -484,7 +512,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                       title={personagem.self ? `Você — ${personagem.nome}` : personagem.nome}
                       onClick={() => setSelecao({ tipo: "personagem", id: personagem.id })}>
                       <span aria-hidden="true">{personagem.papel === "npc" ? "N" : personagem.self ? "◎" : "J"}</span>
-                      <small>{personagem.self ? "Você" : personagem.nome}</small>
+                      <small>{personagem.self ? "Você" : personagem.nome}{personagem.deslocamento?.estado === "em_transito" ? " · em trânsito" : personagem.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}</small>
                     </button>
                   );
                 })}
@@ -522,7 +550,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                 <button key={p.id} type="button" className="mapa-cena-lista-item"
                   onClick={() => setSelecao({ tipo: "personagem", id: p.id })}>
                   <span>{p.self ? "Você" : p.nome}</span>
-                  <small>{p.papel === "npc" ? "NPC" : "Jogador"}{p.placeId && !coordenadaLugar(lugarPorId.get(p.placeId), mapaId) ? " · sem posição neste mapa" : ""}</small>
+                  <small>{p.papel === "npc" ? "NPC" : "Jogador"}{p.deslocamento?.estado === "em_transito" ? " · em trânsito" : p.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}{p.deslocamento?.modoTransporte ? ` · ${ROTULO_MODO_TRANSPORTE[p.deslocamento.modoTransporte] ?? p.deslocamento.modoTransporte}` : ""}{p.placeId && !coordenadaLugar(lugarPorId.get(p.placeId), mapaId) ? " · sem posição neste mapa" : ""}</small>
                 </button>
               ))}
               <h4>Pistas conhecidas</h4>
