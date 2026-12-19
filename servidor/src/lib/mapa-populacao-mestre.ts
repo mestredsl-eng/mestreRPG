@@ -58,10 +58,10 @@ export function projetarEstadoNpcMapa(data: unknown, lugarAtualId: string | null
     && passo !== null && passo >= 0 && passo < placeIds.length
     && placeIds[passo] === lugarAtualId
     && placeIds.at(-1) === optionalString(viagem.destinoPlaceId);
-  const proximoPlaceId = status === "em_transito" && rotaValida && passo! < placeIds!.length - 1
-    ? placeIds![passo! + 1]
+  const proximoPlaceId = status === "em_transito" && rotaValida && passo !== null && placeIds
+    ? placeIds[passo + 1] ?? null
     : null;
-  const totalEtapas = rotaValida ? routeIds!.length : null;
+  const totalEtapas = rotaValida && routeIds ? routeIds.length : null;
 
   return {
     atividade: {
