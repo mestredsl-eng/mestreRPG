@@ -12,6 +12,7 @@ import {
 } from "./recuperar-publicacao-migrations.mjs";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
 import { copiarArtefatoNovo } from "./copiar-artefato-novo.mjs";
+import { fsyncDiretorio } from "./fsync-diretorio.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
@@ -177,20 +178,52 @@ export default defineConfig({
       : `drizzle-kit generate: ${novosSql[0]} gerada e validada; ${final.total} migrations; snapshot promovido a v7.`,
   );
 } catch (erro) {
-  for (const arquivo of criadosNaOrigem) fs.rmSync(arquivo, { force: true });
   const journalOriginal = antesBytes.get("meta/_journal.json");
   let journalRestaurado = false;
   if (journalOriginal) {
     try {
+      // Primeiro torna o journal anterior durável. Só depois é seguro apagar
+      // SQL/snapshots publicados: uma queda nunca deve deixar journal novo
+      // confirmando artefatos que o rollback já removeu.
       substituirArquivoAtomico(path.join(migrationsDir, "meta", "_journal.json"), journalOriginal);
       journalRestaurado = true;
     } catch (erroRestauracao) {
       console.error("Falha ao restaurar o journal anterior após erro:", erroRestauracao?.message ?? erroRestauracao);
     }
   }
-  // Se o rollback do journal falhar, preserva o manifesto para a próxima
-  // execução decidir com segurança entre commit concluído e órfãos removíveis.
-  if (journalRestaurado) limparPublicacaoPendente(migrationsDir);
+
+  let rollbackDuravel = journalRestaurado;
+  if (journalRestaurado) {
+    const diretoriosAlterados = new Set();
+    for (const arquivo of criadosNaOrigem) {
+      try {
+        fs.rmSync(arquivo, { force: true });
+        diretoriosAlterados.add(path.dirname(arquivo));
+      } catch (erroRemocao) {
+        rollbackDuravel = false;
+        console.error("Falha ao remover artefato da publicação revertida:", arquivo, erroRemocao?.message ?? erroRemocao);
+      }
+    }
+    // Persistir as remoções da raiz e de meta/ antes de descartar o marcador.
+    for (const diretorio of diretoriosAlterados) {
+      try {
+        fsyncDiretorio(diretorio);
+      } catch (erroSync) {
+        rollbackDuravel = false;
+        console.error("Falha ao sincronizar diretório após rollback:", diretorio, erroSync?.message ?? erroSync);
+      }
+    }
+  }
+
+  // Se o journal não foi restaurado ou alguma remoção/sincronização falhou,
+  // preserve o manifesto para a recuperação idempotente na próxima execução.
+  if (journalRestaurado && rollbackDuravel) {
+    try {
+      limparPublicacaoPendente(migrationsDir);
+    } catch (erroManifesto) {
+      console.error("Falha ao concluir a limpeza do manifesto; recuperação pendente preservada:", erroManifesto?.message ?? erroManifesto);
+    }
+  }
   console.error(erro?.message ?? erro);
   process.exitCode = 1;
 } finally {
