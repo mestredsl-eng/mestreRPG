@@ -142,8 +142,12 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
               )}
               <div className="linha">
                 <button type="button" className="mini perigo" disabled={ocupado} onClick={() => void agir("dano")}>Dano</button>
-                <button type="button" className="mini" disabled={ocupado} onClick={() => void agir("recuperar")}>Recuperar</button>
-                <button type="button" className="mini secundario" disabled={ocupado} onClick={() => void agir("ajuste")}>Ajuste ±</button>
+                {vida.torporDentroCaixao !== true && (
+                  <>
+                    <button type="button" className="mini" disabled={ocupado} onClick={() => void agir("recuperar")}>Recuperar</button>
+                    <button type="button" className="mini secundario" disabled={ocupado} onClick={() => void agir("ajuste")}>Ajuste ±</button>
+                  </>
+                )}
               </div>
             </div>
           )}
