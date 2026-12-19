@@ -1,0 +1,60 @@
+type JsonObject = Record<string, unknown>;
+
+function objectOrEmpty(value: unknown): JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as JsonObject
+    : {};
+}
+
+function optionalString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function optionalInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+/** Projeção administrativa mínima do estado de vida de um NPC.
+ * Nunca retorna a ficha/data bruta, memória, segredos ou credenciais. */
+export function projetarEstadoNpcMapa(data: unknown): {
+  atividade: {
+    acao: string | null;
+    motivo: string | null;
+    mundoMs: number | null;
+    desdeMundoMs: number | null;
+    atualizadoEm: string | null;
+  };
+  deslocamento: {
+    status: "pendente" | "em_transito";
+    finalidade: string | null;
+    modoTransporte: string | null;
+    destinoPlaceId: string | null;
+    passo: number | null;
+    motivo: string | null;
+  } | null;
+} {
+  const raiz = objectOrEmpty(data);
+  const simulacao = objectOrEmpty(raiz.__simulacao);
+  const viagem = objectOrEmpty(raiz.__viagem);
+  const status = viagem.status === "pendente" || viagem.status === "em_transito"
+    ? viagem.status
+    : null;
+
+  return {
+    atividade: {
+      acao: optionalString(simulacao.acao),
+      motivo: optionalString(simulacao.motivo),
+      mundoMs: optionalInteger(simulacao.mundoMs),
+      desdeMundoMs: optionalInteger(simulacao.desdeMundoMs),
+      atualizadoEm: optionalString(simulacao.ultimoAvancoEm),
+    },
+    deslocamento: status ? {
+      status,
+      finalidade: optionalString(viagem.finalidade),
+      modoTransporte: optionalString(viagem.modoTransporte),
+      destinoPlaceId: optionalString(viagem.destinoPlaceId),
+      passo: optionalInteger(viagem.passo),
+      motivo: optionalString(viagem.motivo),
+    } : null,
+  };
+}
