@@ -55,7 +55,7 @@ export function projetarEstadoNpcMapa(data: unknown, lugarAtualId: string | null
   // canônico atual e a quantidade de rotas corresponde aos pontos da rota.
   const rotaValida = !!placeIds && !!routeIds
     && routeIds.length === placeIds.length - 1
-    && passo !== null && passo >= 0 && passo < placeIds.length
+    && passo !== null && passo >= 0 && passo < routeIds.length
     && placeIds[passo] === lugarAtualId
     && placeIds.at(-1) === optionalString(viagem.destinoPlaceId);
   const proximoPlaceId = status === "em_transito" && rotaValida && passo !== null && placeIds
