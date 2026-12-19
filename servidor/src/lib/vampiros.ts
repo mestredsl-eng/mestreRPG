@@ -153,10 +153,21 @@ export function podeSofrerDanoDuranteTorpor(
   dados: Record<string, unknown>,
   natureza: NaturezaDanoEspecial | null | undefined,
 ): boolean {
-  const estado = lerEstadoVampiro(dados);
-  if (!estado?.torporDentroCaixao) return true;
-  return natureza === "fogo" || natureza === "luz_solar"
-    || natureza === "consagrado" || natureza === "sobrenatural";
+  const bruto = objeto(dados[CHAVE_VAMPIRO]);
+  if (!bruto) return true;
+  // Metadata que afirma estar no caixão mas não valida integralmente
+  // nunca libera dano comum por falha de parsing.
+  if (bruto.torporDentroCaixao === true) {
+    const estado = lerEstadoVampiro(dados);
+    if (!estado || !estado.torporDentroCaixao) return false;
+    return natureza === "fogo" || natureza === "luz_solar"
+      || natureza === "consagrado" || natureza === "sobrenatural";
+  }
+  if (bruto.torporDentroCaixao !== undefined && bruto.torporDentroCaixao !== false) return false;
+  if (bruto.torporInicioMundoMs !== undefined
+    && bruto.torporInicioMundoMs !== null
+    && (typeof bruto.torporInicioMundoMs !== "number" || !Number.isSafeInteger(bruto.torporInicioMundoMs))) return false;
+  return true;
 }
 
 export interface ResultadoTorporMaterializado {
@@ -407,6 +418,10 @@ export function marcarCaixaoVampiricoDestruidoNaTx(
     ...estado,
     caixaoDestruidoEm: opts.em,
     caixaoDestruidoPor: opts.actorId,
+    // Caixão destruído não mantém o vampiro em torpor nem conserva prazo.
+    torporIniciadoEm: null,
+    torporDentroCaixao: false,
+    torporInicioMundoMs: null,
   };
   const novosDados = { ...dados, [CHAVE_VAMPIRO]: novoEstado };
   const em = new Date(opts.em);
