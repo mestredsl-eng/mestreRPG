@@ -813,7 +813,7 @@ try {
   await pM.waitForFunction(() => {
     const select = document.querySelectorAll("form.formulario select")[2];
     return !!select && Array.from(select.options).some((option) =>
-      /Computador\\s*\\(4\\)/.test(option.textContent ?? ""));
+      /Computador\s*\(4\)/.test(option.textContent ?? ""));
   }, null, { timeout: 15000 });
   const opcoesCampoNpc = await selCampo.locator("option").allTextContents();
   t("UI. ficha do NPC selecionado carrega campos elegíveis",
