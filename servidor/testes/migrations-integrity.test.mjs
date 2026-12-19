@@ -594,6 +594,35 @@ test("preserva artefatos quando o journal já confirmou a nova migration", () =>
   }
 });
 
+test("não limpa manifesto quando a tag consta no journal mas a cadeia prevId está corrompida", () => {
+  const f = fixture();
+  try {
+    const sql = path.join(f.root, "0055_prev_id_invalido.sql");
+    const snapshot = path.join(f.root, "meta", "0055_snapshot.json");
+    fs.writeFileSync(sql, "-- migration confirmada\nSELECT 1;\n");
+    fs.writeFileSync(snapshot, JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-55", prevId: "id-que-nao-e-o-anterior", tables: {},
+    }));
+    f.entries.push({
+      idx: 55, version: "7", when: 1055, tag: "0055_prev_id_invalido", breakpoints: true,
+    });
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0055_prev_id_invalido"]);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /cadeia de migrations continua inválida.*prevId quebrada/s,
+    );
+    assert.equal(fs.existsSync(sql), true,
+      "não apagar artefatos quando o journal os confirma e a recuperação exige intervenção");
+    assert.equal(fs.existsSync(snapshot), true);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
+      "o manifesto permanece até a cadeia inteira ser validada");
+  } finally {
+    f.close();
+  }
+});
+
 test("não limpa manifesto quando journal confirma migration mas SQL/snapshot sumiram", () => {
   const f = fixture();
   try {
