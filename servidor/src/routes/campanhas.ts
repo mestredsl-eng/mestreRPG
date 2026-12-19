@@ -36,6 +36,7 @@ import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import { projetarEstadoNpcMapa } from "../lib/mapa-populacao-mestre.js";
+import { caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
   paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
@@ -324,14 +325,32 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
 
     const temMais = linhas.length > limite;
     const paginaNpcs = linhas.slice(0, limite);
-    const idsLugares = [...new Set(paginaNpcs.flatMap((npc) => {
+    const estados = paginaNpcs.map((npc) => {
       const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
-      return [
-        npc.currentPlaceId,
-        estado.deslocamento?.destinoPlaceId ?? null,
-        estado.deslocamento?.proximoPlaceId ?? null,
-      ].filter((id): id is string => typeof id === "string" && id.length > 0);
-    }))];
+      let proximaParadaId: string | null = null;
+      if (estado.deslocamento?.status === "em_transito"
+        && npc.currentPlaceId && estado.deslocamento.destinoPlaceId) {
+        const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
+          ? npc.data as Record<string, unknown> : {};
+        const viagem = raiz.__viagem !== null && typeof raiz.__viagem === "object" && !Array.isArray(raiz.__viagem)
+          ? raiz.__viagem as Record<string, unknown> : {};
+        const caminhoValido = caminhoAprovadoValidoNaTx(
+          tx,
+          req.params.campaignId,
+          npc.currentPlaceId,
+          estado.deslocamento.destinoPlaceId,
+          { placeIds: viagem.placeIds, routeIds: viagem.routeIds },
+          true,
+        );
+        if (caminhoValido) proximaParadaId = estado.deslocamento.proximoPlaceId;
+      }
+      return { npc, estado, proximaParadaId };
+    });
+    const idsLugares = [...new Set(estados.flatMap(({ npc, estado, proximaParadaId }) => [
+      npc.currentPlaceId,
+      estado.deslocamento?.destinoPlaceId ?? null,
+      proximaParadaId,
+    ].filter((id): id is string => typeof id === "string" && id.length > 0)))];
 
     const lugares = idsLugares.length > 0
       ? tx.select({
@@ -350,25 +369,24 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
       : [];
     const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
 
-    const npcs = paginaNpcs.map((npc) => {
-      const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
-      return {
-        id: npc.id,
-        nome: npc.nome,
-        status: npc.status,
-        lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
-        atividade: estado.atividade,
-        deslocamento: estado.deslocamento ? {
-          ...estado.deslocamento,
-          destino: estado.deslocamento.destinoPlaceId
-            ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
-            : null,
-          proximaParada: estado.deslocamento.proximoPlaceId
-            ? lugarPorId.get(estado.deslocamento.proximoPlaceId) ?? null
-            : null,
-        } : null,
-      };
-    });
+    const npcs = estados.map(({ npc, estado, proximaParadaId }) => ({
+      id: npc.id,
+      nome: npc.nome,
+      status: npc.status,
+      lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
+      atividade: estado.atividade,
+      deslocamento: estado.deslocamento ? {
+        ...estado.deslocamento,
+        proximoPlaceId: proximaParadaId,
+        totalEtapas: proximaParadaId ? estado.deslocamento.totalEtapas : null,
+        destino: estado.deslocamento.destinoPlaceId
+          ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
+          : null,
+        proximaParada: proximaParadaId
+          ? lugarPorId.get(proximaParadaId) ?? null
+          : null,
+      } : null,
+    }));
 
     return {
       npcs,
