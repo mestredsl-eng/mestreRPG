@@ -221,7 +221,8 @@ try {
       marcarGetNovo(respostaNova.status());
       await route.fulfill({ response: respostaNova });
     };
-    await p.route((url) => url.pathname === `/api/campaigns/${campId}`, rotaResync);
+    const matcherResync = (url) => url.pathname === `/api/campaigns/${campId}`;
+    await p.route(matcherResync, rotaResync);
     const atualizacaoExterna = await req(BASE, "PATCH", `/campaigns/${campId}`, {
       cookie: cookieMestre, body: { description: "resync concorrente de transporte" },
     });
@@ -254,7 +255,7 @@ try {
     ok("GET antigo entregue por último não sobrescreve o PATCH mais recente",
       velocidadeAposGetAntigo === "8" && velocidadePersistidaCorrida === 8,
       `campo=${velocidadeAposGetAntigo} banco=${velocidadePersistidaCorrida}`);
-    await p.unroute((url) => url.pathname === `/api/campaigns/${campId}`, rotaResync);
+    await p.unroute(matcherResync, rotaResync);
 
     const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
     const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
