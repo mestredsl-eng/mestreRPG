@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   calcularDuracaoNpcPorAresta,
+  distanciasFisicasEmKm,
   ordenarOpcoesTransporteNpc,
   proximaPartidaTransportePublico,
   type OpcaoTransporteNpc,
@@ -22,6 +23,17 @@ describe("N-VIVO-5 — estimativa e escolha de transporte", () => {
     assert.ok(resultado);
     assert.equal(resultado.duracaoPorArestaMs.reduce((soma, valor) => soma + valor, 0), resultado.etaMs);
     assert.ok(resultado.duracaoPorArestaMs.every((valor) => valor > 0));
+  });
+
+  it("converte somente distâncias físicas positivas e inteiras de metros para km", () => {
+    assert.deepEqual(distanciasFisicasEmKm([1000, 1250, 500]), [1, 1.25, 0.5]);
+    assert.equal(distanciasFisicasEmKm([]), null);
+    assert.equal(distanciasFisicasEmKm([null]), null);
+    assert.equal(distanciasFisicasEmKm([1000, undefined]), null);
+    assert.equal(distanciasFisicasEmKm([0]), null);
+    assert.equal(distanciasFisicasEmKm([-5]), null);
+    assert.equal(distanciasFisicasEmKm([1.5]), null);
+    assert.equal(distanciasFisicasEmKm([Number.MAX_SAFE_INTEGER]), null);
   });
 
   it("recusa ETA quando faltam velocidade ou distâncias físicas válidas", () => {
