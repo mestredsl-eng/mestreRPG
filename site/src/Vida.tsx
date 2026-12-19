@@ -84,6 +84,7 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
         torporDentroCaixao: r.dentroCaixao,
         podeClassificarDanoEspecial: r.dentroCaixao,
       } : v));
+      setNaturezaDanoEspecial("");
     } catch (e) {
       aoErro?.(e instanceof Error ? e.message : "Erro ao alterar torpor");
     } finally {
