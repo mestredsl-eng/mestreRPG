@@ -303,11 +303,22 @@ export function concluirTransporteNpcNaTx(
   modo: string, vehicleId: string | null, km: number, rideId: string | null,
   mundoMs: number, sequencia: string,
 ): boolean {
-  if (rideId) {
-    const ride = tx.select().from(rideRequests).where(and(
-      eq(rideRequests.id, rideId), eq(rideRequests.campaignId, campaignId),
-    )).get();
-    if (!ride || ride.status !== "em_andamento" || ride.passageiroCharacterId !== characterId) return false;
+  const vehicle = vehicleId ? tx.select().from(vehicles).where(and(
+    eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+  )).get() : null;
+  if (vehicleId) {
+    const reserva = ((vehicle?.data ?? {}) as Record<string, unknown>).npc_viagem_ativa;
+    if (!vehicle || !reserva || typeof reserva !== "object"
+      || (reserva as { tripId?: unknown }).tripId !== tripId) return false;
+  }
+
+  const ride = rideId ? tx.select().from(rideRequests).where(and(
+    eq(rideRequests.id, rideId), eq(rideRequests.campaignId, campaignId),
+  )).get() : null;
+  if (rideId && (!ride || ride.status !== "em_andamento"
+    || ride.passageiroCharacterId !== characterId || ride.motoristaCharacterId === characterId)) return false;
+
+  if (ride) {
     try {
       const contaPlat = contaPlataformaNaTx(tx, campaignId, ride.plataformaCompanyId);
       cobrarTarifaCorridaNaTx(tx, campaignId, ride, undefined, null, "npc-viagem:" + ride.id, contaPlat);
@@ -318,19 +329,13 @@ export function concluirTransporteNpcNaTx(
       status: "concluida", endedMundoMs: mundoMs, updatedAt: new Date(),
     }).where(and(eq(rideRequests.id, ride.id), eq(rideRequests.status, "em_andamento"))).run();
   }
-  if (vehicleId) {
-    const vehicle = tx.select().from(vehicles).where(and(
-      eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
-    )).get();
-    if (!vehicle) return false;
-    const data = (vehicle.data ?? {}) as Record<string, unknown>;
-    const reserva = data.npc_viagem_ativa as { tripId?: unknown } | undefined;
-    if (reserva?.tripId !== tripId) return false;
+
+  if (vehicle) {
     if (modo !== "bicicleta") registrarConsumoViagemNaTx(tx, vehicle, km, tripId);
     const atuais = (tx.select({ data: vehicles.data }).from(vehicles)
-      .where(eq(vehicles.id, vehicleId)).get()?.data ?? {}) as Record<string, unknown>;
+      .where(eq(vehicles.id, vehicleId!)).get()?.data ?? {}) as Record<string, unknown>;
     const { npc_viagem_ativa: _reserva, ...resto } = atuais;
-    tx.update(vehicles).set({ data: resto, updatedAt: new Date() }).where(eq(vehicles.id, vehicleId)).run();
+    tx.update(vehicles).set({ data: resto, updatedAt: new Date() }).where(eq(vehicles.id, vehicleId!)).run();
   }
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
