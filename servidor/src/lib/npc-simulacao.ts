@@ -605,6 +605,12 @@ export function materializarSimulacaoNpcNaTx(
       // senão o cursor avançaria sobre uma linha nunca avaliada e ela
       // ficaria permanentemente atrás da fila (furo de cobertura).
       if (acoesRestantes() <= 0) break;
+      // O orçamento de BFS é global ao avanço. Se um NPC o esgotar,
+      // pare antes do próximo candidato: cursorFinal deve ficar no NPC
+      // atual para que o próximo avanço comece pelo seguinte. Continuar
+      // com limiteTentativas=0 faria os demais não progredirem e o primeiro
+      // NPC voltaria a consumir todo o orçamento em cada avanço.
+      if (tentativasSanitariasRestantes <= 0) break;
       apos = p.id;
       cursorFinal = p.id;
       let savepoint: string | null = null;
