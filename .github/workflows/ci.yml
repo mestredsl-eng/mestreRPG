@@ -12,6 +12,7 @@ on:
       - feat/mesa-virtual-mapas-tokens
       - feat/mesa-virtual-nevoa-backend
       - feat/mesa-virtual-nevoa-frontend
+      - feat/n-mapa-5-mapa-cena-jogadores-npcs # base da visão mundial NPC empilhada sobre N-MAPA-5
       - feat/convites-internos-guilda-api
       - feat/guilda-responsavel-backend
       - feat/issue-186-sangue-core
@@ -243,6 +244,8 @@ jobs:
           npm run test:editor-cartografico-http --workspace servidor
       - name: Testes de integridade do pacote de marcadores e ocorrências de morte
         run: npx tsx --test servidor/testes/map-markers.test.ts
+      - name: Testes da projeção administrativa segura da população NPC
+        run: npx tsx --test servidor/testes/mapa-populacao-mestre.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4
@@ -626,6 +629,7 @@ jobs:
             teste-522-arquivos-paginacao-ui.mjs
             teste-522-personagens-paginacao-ui.mjs
             teste-522-mapa-cena-ui.mjs
+            teste-522-mapa-populacao-mestre-ui.mjs
             teste-corridas-ui.mjs
             homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
