@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CHAVE_VAMPIRO,
+  CHAVE_CAIXAO_VAMPIRICO,
   ehItemCaixaoPessoal,
   avaliarMorteComRegraDoCaixaoNaTx,
   colocarVampiroNoCaixao,
@@ -26,7 +27,26 @@ const raiz = (): EstadoVampiro => ({
   torporInicioMundoMs: null,
 });
 
-const txSemConsulta = {} as never;
+const txComCaixaoIntegro = {
+  select: () => ({
+    from: () => ({
+      where: () => ({
+        limit: () => ({
+          all: () => [{
+            id: "caixao-raiz",
+            characterId: "vampiro-1",
+            data: {
+              [CHAVE_CAIXAO_VAMPIRICO]: {
+                ownerCharacterId: "vampiro-1",
+                inventoryEntryId: "caixao-raiz",
+              },
+            },
+          }],
+        }),
+      }),
+    }),
+  }),
+} as never;
 
 describe("N-VAMP — estado canônico de linhagem e caixão", () => {
   it("aceita raiz de primeira geração e descendente acima do progenitor", () => {
@@ -127,7 +147,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
   it("HP zero com caixão intacto não cria morte nem inicia o relógio do torpor", () => {
     const dados = { [CHAVE_VAMPIRO]: raiz() };
     const morte = avaliarMorteComRegraDoCaixaoNaTx(
-      txSemConsulta,
+      txComCaixaoIntegro,
       { id: "vampiro-1", campaignId: "campanha-1", templateVersionId: null },
       dados,
       { hpAtual: 0, em: "2026-12-14T12:00:00.000Z", causa: "Dano letal" },
@@ -137,7 +157,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporInicioMundoMs, null);
     assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, null);
     const retry = avaliarMorteComRegraDoCaixaoNaTx(
-      txSemConsulta,
+      txComCaixaoIntegro,
       { campaignId: "campanha-1", templateVersionId: null },
       morte.dados,
       { hpAtual: 0, em: "2026-12-14T12:05:00.000Z", causa: "Dano repetido" },
@@ -246,7 +266,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       caixaoDestruidoPor: "mestre-1",
     };
     const morte = avaliarMorteComRegraDoCaixaoNaTx(
-      txSemConsulta,
+      txComCaixaoIntegro,
       { campaignId: "campanha-1", templateVersionId: null },
       { [CHAVE_VAMPIRO]: destruido },
       { hpAtual: 0, em: "2026-12-14T12:02:00.000Z", causa: "Destruição do caixão pessoal" },
@@ -265,7 +285,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       __morte: [{ em: "2026-12-14T12:02:00.000Z", causa: "Destruição do caixão pessoal", revertidaEm: null }],
     };
     const morte = avaliarMorteComRegraDoCaixaoNaTx(
-      txSemConsulta,
+      txComCaixaoIntegro,
       { campaignId: "campanha-1", templateVersionId: null },
       dados,
       { hpAtual: 0, em: "2026-12-14T12:03:00.000Z" },
