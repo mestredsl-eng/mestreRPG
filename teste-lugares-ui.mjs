@@ -30,6 +30,24 @@ const callbackConflito = inicioCallbackConflito >= 0 && fimCallbackConflito > in
 t("recuperação de conflito acompanha personagem e papel atuais",
   callbackConflito.includes("}, [campaignId, personagemId, souMestre]);"));
 
+const inicioCallbackMaisCaminhos = fonteLugares.indexOf("const carregarMaisCaminhos = useCallback");
+const fimCallbackMaisCaminhos = fonteLugares.indexOf("  useEffect(() => {", inicioCallbackMaisCaminhos);
+const callbackMaisCaminhos = inicioCallbackMaisCaminhos >= 0 && fimCallbackMaisCaminhos > inicioCallbackMaisCaminhos
+  ? fonteLugares.slice(inicioCallbackMaisCaminhos, fimCallbackMaisCaminhos)
+  : "";
+const inicioEfeitoCaminhos = fonteLugares.lastIndexOf("  useEffect(() => {", fonteLugares.indexOf("void api.caminhosPagina(campaignId, { limite: 50 })"));
+const fimEfeitoCaminhos = fonteLugares.indexOf("}, [campaignId, editorAberto, souMestre]);", inicioEfeitoCaminhos);
+const efeitoCaminhos = inicioEfeitoCaminhos >= 0 && fimEfeitoCaminhos > inicioEfeitoCaminhos
+  ? fonteLugares.slice(inicioEfeitoCaminhos, fimEfeitoCaminhos)
+  : "";
+t("paginação de caminhos descarta respostas da campanha/editor anterior",
+  callbackMaisCaminhos.includes("const geracao = geracaoCaminhos.current;")
+  && callbackMaisCaminhos.includes("if (geracao !== geracaoCaminhos.current) return;")
+  && callbackMaisCaminhos.includes("if (geracao === geracaoCaminhos.current) setCarregandoMaisCaminhos(false);")
+  && efeitoCaminhos.includes("const geracao = ++geracaoCaminhos.current;")
+  && efeitoCaminhos.includes("geracaoCaminhos.current += 1;")
+  && efeitoCaminhos.includes("if (!ativo || geracao !== geracaoCaminhos.current) return;"));
+
 async function login(page) {
   await page.goto(BASE);
   await page.getByLabel("Usuário").fill("mestre_teste");
