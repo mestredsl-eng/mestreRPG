@@ -124,3 +124,133 @@ A implementação pode usar processamento por eventos, agendas e atualização p
 Este contrato não afirma que os recursos já existem. A implementação deve primeiro auditar e reutilizar os sistemas existentes de mapa/NAV, territórios, locais, NPCs/N-VIVO, empregos, economia/ledger, transporte, ocorrências, polícia e serviços públicos. Não duplicar subsistemas nem alterar a geografia definida da campanha.
 
 Separar a implementação em entregas pequenas e testáveis. Manter esta PR em Draft até que os fluxos cobertos pelos critérios de aceite estejam implementados, revisados e homologados.
+
+
+## Ampliação integral — catálogo urbano, simulação da população e ciclo de vida
+
+Esta ampliação torna explícitos os domínios que não podem ficar implícitos no termo genérico “NPC vivo”. O sistema deverá tratar a cidade como um conjunto de entidades conectadas por localização, tempo, capacidade, serviços e relações. Cada fluxo precisa alterar estado persistido e ser verificável pelo Mestre.
+
+### A. Cadastro urbano e inventário de instalações
+
+O cadastro urbano deve abranger, quando os dados existirem ou forem cadastrados pelo Mestre:
+- Residências individuais, apartamentos, casas, prédios, conjuntos habitacionais, dormitórios, hotéis, motéis, pensões, albergues, abrigos e alojamentos.
+- Comércio de varejo e atacado, mercados, mercearias, shoppings, lojas de conveniência, feiras, galerias, depósitos, armazéns e centros logísticos.
+- Restaurantes, bares, cafés, padarias, lanchonetes, casas noturnas, clubes, espaços de entretenimento e serviços de alimentação.
+- Empresas, escritórios, fábricas, indústrias, oficinas, concessionárias, postos, fazendas, centros de distribuição e canteiros de obra.
+- Escolas, universidades, creches, bibliotecas, museus, centros culturais, cinemas, teatros, estádios, academias e clubes esportivos.
+- Hospitais, clínicas, postos de saúde, laboratórios, farmácias, ambulatórios, unidades veterinárias e serviços de acolhimento.
+- Delegacias, postos policiais, fóruns, tribunais, unidades de custódia, presídios, repartições e demais órgãos públicos.
+- Quartéis de bombeiros, bases de resgate, abrigos de defesa civil, instalações municipais, depósitos e centros operacionais.
+- Cemitérios, necrotérios, funerárias, crematórios, locais de culto e centros comunitários.
+- Estações, terminais, paradas, pontos de táxi, garagens, estacionamentos, oficinas, pontos de abastecimento, portos, aeroportos e infraestrutura de transporte.
+- Redes, subestações, antenas, centrais, reservatórios, estações de tratamento, galerias, hidrantes, bocas de lobo e demais ativos de infraestrutura disponíveis.
+- Parques, praças, jardins, áreas verdes, florestas, corpos d’água e áreas naturais efetivamente confirmadas.
+
+Cada instalação deve declarar tipo primário e funções secundárias, situação operacional, endereço, território, horários, capacidade conhecida, responsável, fonte, confiança, identificador externo e histórico. O mesmo estabelecimento não pode ser duplicado apenas por aparecer em mais de uma fonte. Um ponto sem endereço/posição confirmados permanece em estado desconhecido ou pendente, sem coordenada fabricada.
+
+### B. Estrutura espacial de edifícios e interiores
+
+- Distinguir endereço, terreno, edifício, bloco, andar, unidade, cômodo, entrada, acesso de serviço, garagem e espaço comum.
+- Registrar a relação entre imóvel e território da campanha sem criar uma hierarquia territorial alternativa.
+- Um edifício pode conter múltiplos usos, estabelecimentos e residências, mas cada unidade ocupável precisa de identificação e capacidade próprias.
+- Entradas, portas, escadas, elevadores, corredores, passagens, portões e acessos restritos definem caminhos válidos. Não permitir deslocamento entre interiores sem conexão ou autorização.
+- Locais subterrâneos, secretos ou restritos podem existir sem projeção pública; conhecimento de endereço, entrada e finalidade deve seguir ACL e percepção.
+- Acessibilidade, escadas, elevadores, rampas e bloqueios devem afetar rotas de NPCs com necessidades específicas.
+- O Mestre pode registrar a posição de um local sem mapa de fundo, mas deve ficar explícito que a posição é manual e não uma coordenada importada.
+
+### C. População e geração de NPCs
+
+- A campanha configura população inicial por espécie/natureza, tier, faixa etária, relevância, território e outros parâmetros autorizados pelo Mestre. Quantidades não são inventadas pelo sistema após a configuração.
+- Geração de NPC deve ser idempotente: reiniciar o gerador, importar dados ou restaurar backup não cria cópias da mesma pessoa.
+- NPC possui identidade persistente, origem, nome, aparência descritiva não sensível, espécie/natureza, tier, idade, estado de vida, residência, profissão, recursos, equipamentos, relações, família, objetivos, conhecimentos e histórico, respeitando o nível de detalhe necessário.
+- A fábrica deve utilizar catálogos e Acervo existentes. Nunca preencher inventário, veículo, dinheiro, poder, defeito ou equipamento com dados aleatórios só para completar ficha.
+- Regras de espécie, poderes, defeitos, morte, linhagem, habilidades e recursos especiais permanecem no ruleset e serviços canônicos; CIDADE-1 não cria uma segunda ficha nem um segundo motor de regras.
+- Dados incompletos ficam explicitamente pendentes; a geração não pode converter ausência de informação em atributo factual.
+- NPC comum, relevante, atuante, Boss, MVP e DEUS devem usar os níveis/tier já aprovados, sem confundir tier, natureza e papel social.
+- O sistema deve suportar NPCs sem posição, sem endereço conhecido, desempregados, desabrigados, hospitalizados, custodiados, desaparecidos ou arquivados sem quebrar a simulação.
+
+### D. Ciclo de vida e relações de família
+
+- Estados de vida incluem nascimento/criação inicial, infância, juventude, idade adulta, envelhecimento, doença, incapacidade temporária, morte, morte definitiva e arquivamento, conforme regras da campanha.
+- Nascimento, parentesco, filiação, adoção, tutoria, casamento, separação, dependência e guarda devem ser relações explícitas e auditáveis.
+- NPCs podem formar família e domicílios, dividir orçamento, habitação, tarefas, compromissos e cuidados de dependentes.
+- Mudanças de residência e relações precisam atualizar vínculos sem apagar eventos anteriores.
+- Morte de NPC não apaga histórico, relações, bens, contratos, denúncias, fatos presenciados ou pendências; cada domínio aplica suas regras para sucessão, transferência e encerramento.
+- A simulação não pode envelhecer, adoecer, mover ou matar NPC durante pausa/desligamento nem aplicar catch-up retroativo ao retornar.
+
+### E. Necessidades, saúde e bem-estar cotidiano
+
+- Considerar fome, hidratação, sanitário, sono, higiene, descanso, saúde, segurança, abrigo, sociabilidade e outras necessidades que o ruleset/campanha habilitar.
+- Necessidades são atualizadas por tempo de mundo ativo e ações reais; a taxa e prioridade devem vir da regra canônica, não de valores duplicados no módulo da cidade.
+- Vampiros e outras naturezas especiais usam necessidades próprias quando definidas; não forçar necessidades fisiológicas incompatíveis nem criar equivalências não aprovadas.
+- O NPC identifica opções realmente existentes e alcançáveis: casa, banheiro, mercado, restaurante, posto de saúde, hospital, abrigo ou serviço. A existência de um tipo genérico na cidade não prova que exista uma unidade disponível.
+- A decisão considera distância, rota, horário, capacidade, dinheiro, estoque, estado de saúde, risco, transporte, vínculo e urgência.
+- Se não houver opção válida, o NPC pode esperar, improvisar apenas quando houver ação/regra válida, pedir ajuda, procurar alternativa ou sofrer consequência definida; nunca teletransportar ou consumir recurso sem aquisição/posse.
+- A chegada é pré-condição para consumir serviço de destino. Viagens interrompidas, canceladas ou com rota inválida não podem consumir o serviço como se a chegada tivesse ocorrido.
+
+### F. Rotinas, agenda e compromissos
+
+- Cada NPC pode ter agenda semanal e exceções pontuais, incluindo sono, higiene, refeições, trabalho, estudo, deslocamentos, compras, lazer, consultas, compromissos familiares e tarefas.
+- Agenda é contextual: turno de trabalho, idade, profissão, distância, clima, saúde, feriados, eventos, relações e recursos alteram prioridade e execução.
+- Compromissos possuem janela, duração, local, prioridade, participantes, pré-condições, estado e resultado.
+- Conflitos de agenda devem ser resolvidos por prioridade e decisão do NPC, podendo atrasar, cancelar, reagendar ou faltar com motivo persistido.
+- NPCs não devem estar simultaneamente em dois locais ou executando ações incompatíveis.
+- Rotinas recorrentes não podem gerar trabalho, pagamento, consumo, relacionamento ou evento duplicado em cada tick.
+
+### G. Trabalho e vida profissional
+
+- Profissão exige função, qualificação, local, vínculo empregatício, jornada, salário, instrumentos/equipamentos necessários, autorização, escala e supervisor quando aplicável.
+- O NPC só executa atividade para a qual possui qualificação e os equipamentos/autorizações exigidos pela matriz profissão × equipamento.
+- Ponto, presença, atraso, ausência, licença, folga, afastamento, demissão, promoção, mudança de função e pagamento devem ser rastreáveis.
+- Salário decorre de vínculo e período trabalhado segundo contrato; não criar dinheiro por presença fictícia nem pagar duplicado em reexecução.
+- Desemprego pode disparar procura de vagas, entrevistas, treinamento, bicos e ajuste de despesas, mas contratação depende de vaga, requisitos e aceite.
+- Local fechado, sem energia, sem estoque, sem equipe ou interditado não pode continuar operando normalmente.
+
+### H. Mobilidade e deslocamento cotidiano
+
+- Caminhada, transporte público, táxi, aplicativo, moto, carro, bicicleta, carona e veículos de serviço devem ser escolhidos somente quando modalidade, ativo, motorista, rota e condição estiverem disponíveis.
+- Viagem guarda origem canônica, destino, caminho/trecho, modalidade, duração/ETA, estado, motivo, recursos reservados e histórico.
+- O NPC permanece em trânsito até chegada válida; atualiza a localização canônica apenas conforme progresso confirmado pelo motor NAV.
+- Mudança de destino, interrupção, acidente, bloqueio, veículo indisponível, falta de combustível ou perda de autorização gera replanejamento/cancelamento auditado.
+- Não presumir velocidade ou conectividade de rota onde grafo físico não existe; sem rota válida, informar bloqueio ou falta de dados.
+
+### I. Comportamento, objetivos e autonomia limitada
+
+- NPCs possuem objetivos de curto, médio e longo prazo, prioridades, preferências, receios, vínculos, personalidade, memória e limites de conhecimento.
+- O planejador escolhe somente ações permitidas por regras, contexto, alcance, horário, capacidade, recursos, autorização e risco.
+- Cada ação tem proposta, validação, execução, resultado e evento persistido. Narrativa não substitui alteração real do estado.
+- NPC pode falhar, desistir, mudar de ideia, mentir, negociar, adiar, procurar ajuda e escolher alternativas sem garantir sucesso.
+- A autonomia cria histórias secundárias e consequências, mas nunca altera a história central nem decisões exclusivas do Mestre.
+- Segredos e objetivos de organizações permanecem compartimentados por personagem/facção; ser membro ou trabalhar em um local não concede conhecimento automático.
+
+### J. Processamento, escalabilidade e consistência
+
+- O processamento deve usar ciclos orçamentados por campanha, relevância, proximidade, atividade e prioridade; não executar um agente de IA por NPC a cada segundo.
+- População numerosa deve usar paginação/keyset, projeção mínima, filas duráveis e atualizações incrementais. Nunca carregar todas as fichas, locais ou memórias numa única consulta de tela.
+- A simulação de NPC fora de foco pode ser agregada, desde que preserve resultados determinísticos e reconciliação quando voltar à cena; não pode inventar eventos detalhados impossíveis de justificar.
+- Jobs e eventos precisam de chave idempotente, estado retomável, retry controlado, dead-letter/erro auditável e cancelamento seguro.
+- Escritas de localização, recursos, agenda, pagamentos e relacionamentos devem ser atômicas quando compõem uma ação.
+- Congelamento salva checkpoint consistente e impede progresso de relógio, necessidades, viagens, folha, estoque e eventos. Descongelamento é explícito e retoma do mesmo instante lógico.
+- Exportação, importação, snapshot e restore devem preservar identidade, estado, vínculos, agendas, rotinas, conhecimento e histórico, sem duplicações.
+
+### K. Visão e operações do Mestre
+
+- O Mestre pode localizar NPC por nome, ID, endereço, território, profissão, atividade, espécie conhecida, situação, vínculo, organização e estado de vida.
+- O Mestre pode inspecionar rotina atual/próxima, necessidades, residência, trabalho, agenda, viagem, relações, recursos, histórico e motivos de decisões.
+- O Mestre pode corrigir dados, criar/arquivar NPC, alterar endereço/posição, mover, interromper viagem, atribuir tarefa, ajustar agenda e intervir em evento, sempre com autor, motivo e antes/depois.
+- Jogadores não podem usar endpoints ou filtros administrativos para descobrir população global, destino privado, ficha, segredo ou posição de NPC não perceptível.
+- A tela deve distinguir Jogador e NPC, NPC sem localização, NPC em viagem, NPC indisponível, NPC oculto e NPC visível ao observador.
+
+### L. Critérios adicionais de aceite
+
+1. Um NPC percorre um dia de rotina com estados persistidos e sem ações incompatíveis simultâneas.
+2. Necessidades consomem tempo e recursos segundo o motor canônico; a pausa congela todos os efeitos.
+3. NPC procura e usa apenas moradia, emprego, transporte, comércio e serviços realmente disponíveis.
+4. Vínculos de residência, emprego, família, propriedade e organização são consistentes e auditáveis.
+5. Viagens usam NAV real, avançam por trechos e não teleportam nem concluem antes da chegada.
+6. Falhas de rota, estabelecimento fechado, falta de dinheiro, estoque, profissional ou veículo produzem alternativa/espera/falha rastreável.
+7. NPCs possuem conhecimento individual; informação não se propaga globalmente sem canal/evento.
+8. Geração, ciclos, pagamentos, consumo, eventos e restauração são idempotentes.
+9. O Mestre consegue consultar e corrigir o estado completo sem expor essa projeção ao jogador.
+10. Testes de carga cobrem população grande, paginação, orçamento por ciclo, atrasos, retentativas, pausa, crash e restore.
+
