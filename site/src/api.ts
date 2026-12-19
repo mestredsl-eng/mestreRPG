@@ -2727,6 +2727,11 @@ export interface NpcPopulacaoMapaMestre {
     motivo: string | null;
     destino: LugarMapaMestre | null;
     proximaParada: LugarMapaMestre | null;
+    geometriaTrecho: {
+      routeId: string;
+      mapaFileId: string;
+      pontos: { x: number; y: number }[];
+    } | null;
   } | null;
 }
 
