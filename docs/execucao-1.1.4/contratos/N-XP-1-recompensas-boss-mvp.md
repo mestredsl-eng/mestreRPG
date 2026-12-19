@@ -1,10 +1,10 @@
-# Contrato — N-XP-1: sugestão de XP para desafios Boss/MVP
+# Contrato — N-XP-1: sugestão de XP para desafios Boss/MVP/DEUS
 
 Target release: v1.1.4  
 Refs #522, #286
 
 ## Objetivo
-Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
+Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP/DEUS, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
 
 ## Reuso obrigatório
 Progressão XP, ledger/histórico, encontros e iniciativa C1, cadeia C2–C4, tier NPC, personagens, participação/ações persistidas e permissões do Mestre.
@@ -22,7 +22,7 @@ Progressão XP, ledger/histórico, encontros e iniciativa C1, cadeia C2–C4, ti
 Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. Não inventar tabela numérica: derivar sugestão do sistema de XP atual e de contrato TG, deixando parâmetros sem fonte formal bloqueados para adjudicação. O Mestre conserva a decisão final.
 
 ## Aceite
-- Propostas para Boss e MVP com trilha de cálculo.
+- Propostas para Boss, MVP e DEUS com trilha de cálculo.
 - Sem alteração de XP antes da confirmação; rejeitar/editar não altera saldo.
 - Aprovação repetida/replay não duplica lançamento.
 - Testes de participação, múltiplos personagens/contas, farm, encontro repetido e isolamento de campanha.
@@ -72,8 +72,8 @@ Regras de proteção:
 - A proposta deve congelar o snapshot da evidência e a versão do cálculo, com requestId idempotente, para que retry/reabertura do encontro não altere a base histórica.
 
 ### Dependências
-- A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP depende de #566 validada e parâmetros TG/Dono.
-- Boss, MVP e DEUS são elegíveis à mesma estrutura de recompensa de XP, incluindo Cain. A regra de categoria DEUS não cria fórmula ou bônus distinto: aplica os mesmos critérios de contribuição, dificuldade e risco definidos para Boss/MVP.
+- A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
+- Boss, MVP e DEUS são elegíveis à mesma estrutura de recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A categoria continua sendo um dos fatores do montante total; seu efeito numérico específico ainda não foi adjudicado.
 
 Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
 
