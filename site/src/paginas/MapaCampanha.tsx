@@ -75,13 +75,16 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [camadaPistas, setCamadaPistas] = useState(true);
   const [camadaCaminhos, setCamadaCaminhos] = useState(true);
   const geracao = useRef(0);
+  const geracaoPersonagens = useRef(0);
 
   const personagensElegiveis = useMemo(
     () => personagens.filter((p) => STATUS_ATIVOS.has(p.status)),
     [personagens],
   );
 
-  const carregarPersonagens = useCallback(async (cursor?: string, acumular = false) => {
+  const carregarPersonagens = useCallback(async (
+    cursor?: string, acumular = false, minhaGeracao = geracaoPersonagens.current,
+  ) => {
     setCarregandoPersonagens(true);
     try {
       const pagina = await api.listarPersonagens(campaignId, false, {
@@ -95,6 +98,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         for (const p of pagina.personagens) porId.set(p.id, p);
         return [...porId.values()];
       });
+      if (minhaGeracao !== geracaoPersonagens.current) return;
       setCursorPersonagens(pagina.nextCursor ?? null);
       if (!souMestre) {
         const proprio = pagina.personagens.find((p) => p.ehEu && !p.isNpc && STATUS_ATIVOS.has(p.status));
@@ -107,13 +111,16 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         );
       }
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível consultar os personagens.");
+      if (minhaGeracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível consultar os personagens.");
+      }
     } finally {
-      setCarregandoPersonagens(false);
+      if (minhaGeracao === geracaoPersonagens.current) setCarregandoPersonagens(false);
     }
   }, [campaignId, souMestre]);
 
   useEffect(() => {
+    const minhaGeracao = ++geracaoPersonagens.current;
     setPersonagens([]);
     setPersonagemId(null);
     setCursorPersonagens(null);
@@ -122,7 +129,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setCaminhos([]);
     setMapaId(null);
     setErro(null);
-    void carregarPersonagens();
+    void carregarPersonagens(undefined, false, minhaGeracao);
   }, [carregarPersonagens]);
 
   useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
