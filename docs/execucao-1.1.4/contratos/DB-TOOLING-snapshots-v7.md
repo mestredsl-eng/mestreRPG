@@ -34,6 +34,9 @@ A pasta original só recebe novos artefatos depois da geração em staging e da 
 6. `servidor/testes/migrations-integrity.test.mjs` e `servidor/testes/drizzle-snapshot-bridge.test.mjs`: regressões para integridade histórica, conversão temporária, restauração byte a byte, migration nova, incompatibilidade estrutural e versões inválidas.
 7. `servidor/package.json`: roteia `db:check` pelo wrapper e inclui a ponte na suíte `test:db-migrations`.
 8. `.github/workflows/ci.yml`: executa testes estruturais, check, prova de ausência de drift/geração sintética e `db:generate` no-op com o schema corrente.
+9. `servidor/scripts/recuperar-publicacao-migrations.mjs`: journal só confirma uma tag única e final; recovery valida a cadeia completa antes de retirar o manifesto e não apaga snapshot se o índice estiver ocupado por tag histórica.
+10. `db:check` e `db:verify-generate` recusam executar quando `meta/.generate-pending.json` existe. São verificações somente leitura: não alteram nem tentam recuperar a pasta real. A recuperação é feita exclusivamente pelo `db:generate`, sob lock exclusivo.
+11. O validador exige `when` como timestamp inteiro seguro não negativo e `breakpoints` boolean em cada entrada do journal.
 
 ## Comandos
 
@@ -59,7 +62,7 @@ A implementação está publicada na branch desta PR. A PR permanece Draft até 
 
 A execução completa de `db:generate` agora adquire `servidor/.drizzle-generate.lock` antes de consultar ou recuperar o manifesto pendente. O lock é criado por `mkdir` atômico e registra PID/token do proprietário; outra execução falha antes de tocar em staging, journal, SQL ou snapshots. O lock fica fora de `migrations/` para nunca ser copiado para a cadeia nem aparecer no manifesto de artefatos.
 
-Um lock órfão não é removido automaticamente. Depois de confirmar que o PID terminou, o operador remove manualmente `servidor/.drizzle-generate.lock`; a execução seguinte processa o manifesto pendente e recupera os artefatos interrompidos. Isso prefere intervenção explícita a arriscar apagar arquivos enquanto outra geração ainda está ativa. A suíte de integridade cobre concorrência no mesmo processo, liberação idempotente e bloqueio órfão fail-closed.
+Um lock órfão não é removido automaticamente. Depois de confirmar que o PID terminou, o operador remove manualmente `servidor/.drizzle-generate.lock`; a execução seguinte processa o manifesto pendente e recupera os artefatos interrompidos. Comandos de check/verify detectam o manifesto pendente e falham sem mutar a pasta; o operador deve executar `db:generate` para a recuperação transacional. O manifesto e os diretórios/temporários de staging são ignorados pelo Git, mas SQL/snapshots que possam ser órfãos permanecem visíveis até a recuperação reconciliá-los. Isso prefere intervenção explícita a arriscar apagar arquivos enquanto outra geração ainda está ativa. A suíte de integridade cobre concorrência no mesmo processo, liberação idempotente e bloqueio órfão fail-closed.
 
 ### Janela de inicialização e recuperação manual
 
