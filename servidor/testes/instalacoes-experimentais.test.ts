@@ -111,6 +111,10 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
     "rebaixamento Mestre→jogador é visto dentro da nova transação");
   assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,identidadeMestre)?.role),"jogador",
     "papel atual é retornado, nunca reutiliza o snapshot antigo");
+  assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,{...identidadeMestre,campaignId:"outra-campanha"})),null,
+    "membership de outra campanha não satisfaz a autorização");
+  assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,{...identidadeMestre,userId:"outro-usuario"})),null,
+    "membership de outra conta não satisfaz a autorização");
   db.update(schema.memberships).set({status:"bloqueado"}).where(eq(schema.memberships.id,"mm")).run();
   assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,identidadeMestre)),null,
     "membership bloqueada não autoriza leitura nem escrita");
