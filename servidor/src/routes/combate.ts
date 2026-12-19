@@ -30,6 +30,7 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
+import { hpAtualEfetivo } from "../lib/vida.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -926,7 +927,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         ...dadosProtecaoArmadura(equipadosAlvo),
         ...dadosProtecaoNaturalEspecie(especieAlvo),
       ];
-      const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
+      const hpAntes = hpAtualEfetivo(
+        fichaAlvo.regras.config.hp, fichaAlvo.estrutura, fichaAlvo.dadosRow,
+      );
       const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
       const defesaPermitida = !usoAlvo.reacao;
 
