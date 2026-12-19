@@ -1298,18 +1298,44 @@ function hashFolhaLote(companyId: string, obrigacaoIds: string[]): string {
 }
 
 /** GET /:id/folha — mestre ou gestor DA empresa. Materializa as
- *  obrigações devidas até o mundo atual (lazy) e devolve o livro-razão
- *  privado do ciclo. */
+ *  obrigações devidas até o mundo atual (lazy); paginação é opt-in para
+ *  preservar o contrato legado sem parâmetros. */
 empresasRouter.get("/:id/folha", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
   const cid = campanhaId(req);
-  const obrigacoes = await db.transaction((tx) => {
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
+  const resultado = await db.transaction((tx) => {
     gerarObrigacoesFolhaNaTx(tx, cid, ac.empresa.id);
-    return tx.select().from(payrollObligations)
-      .where(and(eq(payrollObligations.campaignId, cid), eq(payrollObligations.companyId, ac.empresa.id)))
-      .orderBy(payrollObligations.periodIndex, payrollObligations.createdAt).all();
+    const filtro = and(
+      eq(payrollObligations.campaignId, cid),
+      eq(payrollObligations.companyId, ac.empresa.id),
+    );
+    const contagem = pagina
+      ? tx.select({ total: sql<number>`count(*)` }).from(payrollObligations).where(filtro).get()
+      : undefined;
+    let consulta = tx.select().from(payrollObligations).where(filtro)
+      .orderBy(
+        payrollObligations.periodIndex,
+        payrollObligations.createdAt,
+        payrollObligations.id,
+      );
+    const obrigacoes = pagina
+      ? consulta.limit(pagina.limite).offset(pagina.offset).all()
+      : consulta.all();
+    return { obrigacoes, total: contagem?.total ?? 0 };
   });
-  res.json({ obrigacoes });
+  if (!pagina) { res.json({ obrigacoes: resultado.obrigacoes }); return; }
+  res.json({
+    obrigacoes: resultado.obrigacoes,
+    paginacao: {
+      total: resultado.total,
+      limite: pagina.limite,
+      offset: pagina.offset,
+      temMais: pagina.offset + resultado.obrigacoes.length < resultado.total,
+    },
+  });
 });
 
 /** POST /:id/folha/pagar — liquida um lote de obrigações PENDENTES da
