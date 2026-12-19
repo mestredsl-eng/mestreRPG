@@ -233,7 +233,7 @@ try {
   const abaMapaJogador = pageJogador.getByRole("tab", { name: "Mapa" });
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
-  await pageJogador.getByRole("heading", { name: "Mapa da cena" }).waitFor({ timeout: 15000 });
+  await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   t("jogador não recebe painel de população mundial", await pageJogador.getByRole("heading", { name: "Visão mundial — população NPC" }).count() === 0);
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
@@ -278,7 +278,7 @@ try {
   await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
-  await pageMestre.getByRole("heading", { name: "Mapa da cena" }).waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
   t("Mestre vê painel mundial com NPCs além da cena de referência",
     await pageMestre.getByText("NPC Visível da Cena", { exact: true }).count() > 0
@@ -327,9 +327,9 @@ try {
   t("Mestre consegue escolher NPC sem divulgação pública",
     await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" }).count() === 1);
   await seletorReferencia.selectOption(npcSecreto);
-  await pageMestre.getByText("Referência: NPC Oculto do Mestre", { exact: true }).waitFor({ timeout: 10000 });
+  await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
   t("Mestre pode usar NPC oculto como referência da cena",
-    await pageMestre.getByText("Referência: NPC Oculto do Mestre", { exact: true }).count() === 1);
+    await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
   await ctxMestre.close();
 } finally {
