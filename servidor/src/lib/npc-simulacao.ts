@@ -685,7 +685,7 @@ export function materializarSimulacaoNpcNaTx(
                     ? buscarDestinoSanitarioNpcNaTx(
                         tx, campaignId, placeIdAtual, cursorBuscaSanitaria, tentativasSanitariasRestantes,
                       )
-                    : { destino: null, cursor: cursorBuscaSanitaria, tentativas: 0 };
+                    : { destino: null, cursor: cursorBuscaSanitaria, lugaresExaminados: 0 };
                   tentativasSanitariasRestantes = Math.max(0, tentativasSanitariasRestantes - buscaSanitaria.lugaresExaminados);
                   cursorBuscaSanitaria = buscaSanitaria.cursor;
                   const destinoSanitario = buscaSanitaria.destino;
