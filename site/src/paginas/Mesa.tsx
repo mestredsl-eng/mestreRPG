@@ -1076,10 +1076,10 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
             <h2>Mesa — {sessaoAtual.name}</h2>
             <button className="secundario" onClick={aoSair}>Sair da mesa</button>
           </div>
-          {erro
-            ? <p className="erro">{erro}</p>
-            : restKey > restKeyAplicadoRef.current
-              ? <p className="erro">Campanha restaurada — validando novamente o acesso à mesa…</p>
+          {restKey > restKeyAplicadoRef.current
+            ? <p className="erro">Campanha restaurada — validando novamente o acesso à mesa…</p>
+            : erro
+              ? <p className="erro">{erro}</p>
               : null}
         </section>
       </div>
