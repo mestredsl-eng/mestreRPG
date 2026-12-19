@@ -27,6 +27,18 @@ Representar a mobilidade urbana como parte viva e integrada da cidade, conectand
 - Jogadores podem dirigir veículos autorizados, chamar transporte e contratar entregas.
 - Corridas e entregas geram cobranças, pagamentos, ganhos e registros financeiros coerentes; não criar dinheiro sem lançamento correspondente.
 
+## 3.1. Ciclo de vida, reserva e liquidação de viagens
+
+- Corridas, viagens coletivas, entregas e serviços de motoboy são entidades distintas, com tipo, solicitante, prestador/condutor, origem, destino, rota, preço/regra tarifária e chave de origem próprios.
+- Cada serviço mantém estados explícitos e transições válidas. Para transporte sob demanda, no mínimo: solicitada → aceita → aguardando embarque → em percurso → concluída; cancelada e interrompida são desfechos alternativos com motivo, autor e instante do mundo.
+- Aceite reserva atomicamente o condutor e o veículo pelo intervalo/serviço. Um mesmo condutor ou veículo não pode aceitar viagens incompatíveis sobrepostas; concorrência deve resultar em uma única reserva vencedora, sem duplicar corrida.
+- O condutor deve estar ativo, habilitado para a modalidade e disponível. O veículo deve pertencer ao personagem, ser alugado/cedido por contrato válido ou integrar frota organizacional ativa; associação administrativa a uma frota não concede automaticamente acesso ao veículo.
+- Reserva empresarial exige titularidade da empresa, campanha correta, estado ativo e autorização operacional do condutor para aquela viagem. Transferir, desativar ou indisponibilizar o ativo invalida novas partidas e deve interromper/replanejar viagens em curso conforme regra explícita.
+- Embarque, partida, progresso, chegada e cancelamento atualizam o mesmo registro da viagem e a posição derivada da rota; não criar cópias de veículo/NPC nem teletransportar o passageiro.
+- Tarifa deve indicar regra aplicada e componentes (base, distância, tempo, adicionais, desconto e cancelamento). Cobrança e recebimento são liquidados atomicamente no ledger; cancelamento/devolução usa lançamento compensatório e política definida, sem cobrar duas vezes.
+- Se rota, veículo, motorista, combustível/carga ou destino se tornar indisponível, o serviço passa para estado de espera, replanejamento, interrupção ou cancelamento justificado. Não inventar percurso ou ETA para ocultar ausência de dados.
+- Prioridade emergencial só substitui a fila normal quando o tipo do veículo e a ocorrência justificarem; registrar quem autorizou, rota, preempções e efeitos sobre serviços deslocados.
+
 ## 4. Veículos e manutenção
 - Veículos possuem identidade, proprietário/responsável, categoria, estado, localização conhecida, consumo e condição operacional.
 - Veículos a combustão precisam de combustível; elétricos precisam de energia/carga.
@@ -63,6 +75,14 @@ Representar a mobilidade urbana como parte viva e integrada da cidade, conectand
 - POL-2A/POL-2B e sistema de ocorrências: fiscalização, jurisdição, evidências e consequências.
 - Mapa/NAV/N-VIVO: rotas, posição, visibilidade, proximidade e movimentação.
 
+## 9.1. Concorrência e transições
+
+- Toda mudança de estado deve validar estado anterior, ator autorizado e reservas na mesma transação; chamadas repetidas usam idempotência e retornam o serviço já criado/atualizado.
+- Uma corrida concluída não pode ser concluída novamente nem gerar segunda cobrança/recebimento. Uma corrida cancelada não pode avançar para embarque ou percurso.
+- Reservas possuem expiração ou política de liberação explícita quando o condutor não comparece; liberar recursos não apaga histórico.
+- Replanejamento preserva origem, destino e trajeto anterior no histórico e cria nova versão da rota; não reescrever silenciosamente a trajetória.
+- Eventos de viagem devem manter sincronizados o serviço, a disponibilidade de condutor/veículo, o mapa/NAV e os lançamentos financeiros, com rollback se uma parte obrigatória falhar.
+
 ## 9. Persistência, integridade e desempenho
 - Operações devem ser idempotentes quando repetidas e preservar histórico/auditoria.
 - Não duplicar viagens, cobranças, pagamentos, veículos ou eventos por reprocessamento.
@@ -83,6 +103,11 @@ Representar a mobilidade urbana como parte viva e integrada da cidade, conectand
 9. Mapa respeita proximidade, percepção e permissões; não revela NPCs ocultos.
 10. Simulação continua sem jogadores conectados e mantém desempenho por atualização seletiva.
 11. Testes cobrem rotas, estados, pagamentos, idempotência, permissões, falhas e persistência em banco descartável.
+12. Um condutor e veículo não conseguem aceitar simultaneamente viagens incompatíveis; concorrência reserva apenas uma delas.
+13. Transições inválidas (por exemplo, cancelada → em percurso ou concluída → cobrada novamente) são recusadas.
+14. Frota empresarial exige empresa ativa, campanha correta e autorização operacional do condutor; desativação/transferência é revalidada.
+15. Cancelamento, interrupção e conclusão conciliam tarifa, recebimento e devolução no ledger sem duplicidade.
+16. Perda de veículo, combustível, rota ou destino produz espera, replanejamento ou interrupção registrada, sem posição inventada.
 
 ## Fora do escopo deste contrato
 Este documento não autoriza inventar dados geográficos, povoar automaticamente locais sem fonte, alterar a estrutura territorial da campanha, modificar o banco real, nem declarar implementação concluída. A implementação deve ser dividida em mudanças pequenas, revisadas e testadas.
