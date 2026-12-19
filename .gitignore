@@ -24,6 +24,16 @@ npm-debug.log*
 
 logs/
 
+# Estado e temporários locais do Drizzle (podem permanecer após crash).
+# O manifesto/lock são usados para recuperação; SQL/snapshots órfãos
+# continuam visíveis no git status para não ocultar artefatos a reconciliar.
+servidor/.drizzle-generate.lock/
+servidor/.drizzle-generate-*/
+servidor/.drizzle-check-*/
+servidor/.drizzle-verify-*/
+servidor/migrations/meta/.generate-pending.json
+servidor/migrations/meta/.*.tmp
+
 # Sandboxes de teste locais
 teste-sandbox-*/
 
