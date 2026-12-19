@@ -23,6 +23,7 @@ import {
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
+import { reconciliarIdsOcorrenciasMorteEmConflito } from "./mortes.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
@@ -1739,6 +1740,7 @@ export function inserirWorldPlacesPacote(tx: Tx, campaignId: string, rows: World
 }
 
 export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: OrigemEstado; chaveAssinatura?: Buffer | null; campanhaIdOrigem?: string | null } = {}): RelatorioSaneamento {
+  const substituirDominioMarcadores = dados.mapMarkers !== undefined;
   const origem: OrigemEstado = opts.origem ?? "externa";
   const rel = relatorioSaneamentoVazio(origem);
   const chars = (dados.characters ?? []) as Record<string, unknown>[];
@@ -1821,7 +1823,7 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // v1.1.4 contadores de mortes: ocorrências viajam no pacote —
   // saneadas (estado/categoria válidos) e inseridas após characters
   // (refs de vítima/atribuídos são fracas — sem FK).
-  const mortesOk = (dados.deathOccurrences ?? []).map((o) => ({
+  const mortesOk = (substituirDominioMarcadores ? (dados.deathOccurrences ?? []) : []).map((o) => ({
     ...o,
     estado: o.estado === "anulada" ? "anulada" : "ativa",
     categoria: o.categoria === "H" || o.categoria === "MH" || o.categoria === "V" || o.categoria === "L" ? o.categoria : null,
@@ -1829,12 +1831,37 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     causa: typeof o.causa === "string" ? o.causa : null,
     atribuidosJson: Array.isArray(o.atribuidosJson) ? o.atribuidosJson : [],
   }));
-  inserir(tx, deathOccurrences, mortesOk);
+  // death_occurrences.id é PK global (não composta por campaign_id).
+  // Pacote importado em outra campanha pode colidir com uma ocorrência externa;
+  // remapeie somente IDs ocupados e preserve a referência nos map_markers.
+  const idsOcorrenciasPacote = mortesOk.map((o) => o.id);
+  const idsOcorrenciasOcupados = new Set<string>();
+  for (let inicio = 0; inicio < idsOcorrenciasPacote.length; inicio += 900) {
+    const lote = idsOcorrenciasPacote.slice(inicio, inicio + 900);
+    const existentes = tx.select({ id: deathOccurrences.id }).from(deathOccurrences)
+      .where(inArray(deathOccurrences.id, lote)).all();
+    for (const existente of existentes) idsOcorrenciasOcupados.add(existente.id);
+  }
+  const ocorrenciasReconciliadas = reconciliarIdsOcorrenciasMorteEmConflito(
+    mortesOk, idsOcorrenciasOcupados,
+  );
+  inserir(tx, deathOccurrences, ocorrenciasReconciliadas.rows);
+
   const personagensDoPacote = new Set(chars
     .map((row) => typeof row.id === "string" ? row.id : null)
     .filter((id): id is string => id !== null));
+  const marcadoresComOcorrenciasRemapeadas = (substituirDominioMarcadores ? (dados.mapMarkers ?? []) : []).map((marcador) => {
+    if (marcador.deathOccurrenceId === null) return marcador;
+    const deathOccurrenceId = ocorrenciasReconciliadas.idPorOriginal.get(marcador.deathOccurrenceId);
+    if (!deathOccurrenceId) {
+      throw new Error(
+        `Marcador ${marcador.id} referencia ocorrência de morte ausente no pacote: ${marcador.deathOccurrenceId}`,
+      );
+    }
+    return { ...marcador, deathOccurrenceId };
+  });
   const marcadoresSemDescobridoresOrfaos = reconciliarDescobridoresAusentes(
-    dados.mapMarkers ?? [], personagensDoPacote,
+    marcadoresComOcorrenciasRemapeadas, personagensDoPacote,
   );
   // IDs são PK globais, embora os marcadores pertençam a campanhas isoladas.
   // Um snapshot antigo pode precisar restaurar um ID que outra campanha já
@@ -2077,14 +2104,18 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // self-ref parent_id). Linhas já capturadas no início da tx.
     limpar(npcMemoria, eq(npcMemoria.campaignId, campaignId));
     limpar(campaignTimeline, eq(campaignTimeline.campaignId, campaignId));
-    // v1.1.4: ocorrências de morte fazem parte do pacote — limpas
-    // aqui e recriadas por inserirEstado (não são domínio preservado).
-    limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
-    // P1-2 (#411) / #555: um pacote legado sem mapMarkers não pode apagar os
-    // marcadores que já estão na campanha — só limpa e recria quando o pacote
-    // traz os seus próprios marcadores.
+    // mapMarkers e deathOccurrences formam um domínio referencial:
+    // marcador de cadáver/evidência pode apontar para uma ocorrência.
+    // Pacote legado sem mapMarkers preserva os marcadores existentes; precisa
+    // preservar também as ocorrências, ou a restauração criaria links órfãos.
+    // Quando o pacote declara mapMarkers (inclusive []), declara o domínio
+    // completo e ambas as coleções são substituídas na mesma transação.
+    const substituirDominioMarcadores = dados.mapMarkers !== undefined;
+    if (substituirDominioMarcadores) {
+      limpar(deathOccurrences, eq(deathOccurrences.campaignId, campaignId));
+    }
     let versaoRestauro = Date.now();
-    if (dados.mapMarkers) {
+    if (substituirDominioMarcadores) {
       const ultimaVersao = tx.select({ ms: sql<number>`coalesce(max(${mapMarkers.updatedAt}), 0)` })
         .from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)).get()!;
       versaoRestauro = Math.max(Date.now(), ultimaVersao.ms + 1);

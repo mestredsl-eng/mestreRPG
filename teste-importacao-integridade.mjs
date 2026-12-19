@@ -914,6 +914,75 @@ try {
     db.prepare("select detail from audit_logs where action='campanha.importada' order by created_at desc limit 1").get());
   check(!!auditoria && JSON.stringify(auditoria.detail ?? "").includes("saneamento"), "audit() campanha.importada inclui saneamento");
 
+  // ---------- pacote legado sem o domínio mapa/mortes ----------
+  // mapMarkers e deathOccurrences são opcionais para compatibilidade.
+  // Se ambos faltarem, restore deve preservar as duas tabelas como unidade:
+  // apagar a ocorrência enquanto mantém o marcador criaria referência órfã.
+  const morteLegadaId = randomUUID();
+  const marcadorLegadoId = randomUUID();
+  // Fixture exige escrita: comDb() abre readonly para asserções.
+  const dbFixtureLegado = abrirDb(banco);
+  try {
+    dbFixtureLegado.prepare(`insert into death_occurrences
+      (id,campaign_id,victim_character_id,morte_em,especie_rotulo,categoria,causa,estado,atribuicoes_json,request_id,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(
+        morteLegadaId, campId, idSnap, AGORA, "Humano", "H", "teste de compatibilidade",
+        "ativa", "[]", null, Date.now(), Date.now(),
+      );
+    dbFixtureLegado.prepare(`insert into map_markers
+      (id,campaign_id,tipo,titulo,descricao,place_id,death_occurrence_id,pos_x,pos_y,visibilidade,descoberto_por,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(
+        marcadorLegadoId, campId, "cadaver", "Marcador legado", "", null, morteLegadaId,
+        null, null, "mestre", "[]", 0, Date.now(), Date.now(),
+      );
+  } finally {
+    dbFixtureLegado.close();
+  }
+  const pacoteLegadoExportado = await req(base, "GET", `/campaigns/${campId}/exportar`, { cookie: cookieMestre });
+  check(pacoteLegadoExportado.status === 200, "exportar pacote-base para regressão de compatibilidade");
+  const pacoteParcialOcorrencias = JSON.parse(JSON.stringify(pacoteLegadoExportado.json));
+  check(Array.isArray(pacoteParcialOcorrencias.estado.deathOccurrences)
+    && pacoteParcialOcorrencias.estado.deathOccurrences.some((o) => o.id === morteLegadaId),
+  "pacote parcial mantém ocorrências de morte antes de remover mapMarkers");
+  delete pacoteParcialOcorrencias.estado.mapMarkers;
+  const importarParcialNova = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteParcialOcorrencias, modo: "nova" },
+  });
+  check(importarParcialNova.status === 400,
+    `restore nova rejeita deathOccurrences sem mapMarkers: ${importarParcialNova.status}`);
+  const importarParcialSubstituir = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteParcialOcorrencias, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  check(importarParcialSubstituir.status === 400,
+    `restore substituir rejeita deathOccurrences sem mapMarkers: ${importarParcialSubstituir.status}`);
+  const preservadoAposParcial = comDb(banco, (db) => ({
+    morte: db.prepare("select id from death_occurrences where id=? and campaign_id=?").get(morteLegadaId, campId),
+    marcador: db.prepare("select id,death_occurrence_id from map_markers where id=? and campaign_id=?").get(marcadorLegadoId, campId),
+  }));
+  check(!!preservadoAposParcial.morte, "pacote parcial rejeitado não altera ocorrência local");
+  check(preservadoAposParcial.marcador?.death_occurrence_id === morteLegadaId,
+    "pacote parcial rejeitado não altera marcador nem vínculo local");
+  const pacoteSemMapa = JSON.parse(JSON.stringify(pacoteLegadoExportado.json));
+  delete pacoteSemMapa.estado.deathOccurrences;
+  delete pacoteSemMapa.estado.mapMarkers;
+  const importarPacoteLegado = await req(base, "POST", "/campaigns/importar", {
+    cookie: cookieMestre,
+    body: { pacote: pacoteSemMapa, modo: "substituir", campaignId: campId, confirmacao: "SUBSTITUIR" },
+  });
+  check(importarPacoteLegado.status === 200,
+    `restore legado sem mapa/mortes: ${importarPacoteLegado.status} ${JSON.stringify(importarPacoteLegado.json)?.slice(0, 250)}`);
+  const preservadoLegado = comDb(banco, (db) => ({
+    morte: db.prepare("select id from death_occurrences where id=? and campaign_id=?").get(morteLegadaId, campId),
+    marcador: db.prepare("select id,death_occurrence_id from map_markers where id=? and campaign_id=?").get(marcadorLegadoId, campId),
+  }));
+  check(!!preservadoLegado.morte, "restore sem coleção de mapa preserva a ocorrência de morte existente");
+  check(preservadoLegado.marcador?.death_occurrence_id === morteLegadaId,
+    "restore sem coleção de mapa preserva marcador e sua referência à ocorrência");
+
   console.log(`\n${ok} ok, ${falhas} falhas`);
   if (falhas) process.exitCode = 1;
 } catch (e) {
