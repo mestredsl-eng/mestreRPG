@@ -201,6 +201,7 @@ describe("resolverAtaque — alvo Vampiro em torpor", () => {
       assert.equal(r.imunidade, false, natureza);
       assert.equal(r.dano?.final, 9, natureza);
       assert.equal(r.defesa.teste, null, "alvo em torpor não esquiva");
+      assert.equal(r.defesa.motivo, "alvo_em_torpor_imovel");
     }
   });
 
