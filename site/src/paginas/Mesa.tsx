@@ -222,15 +222,15 @@ export default function Mesa({ campaignId, campanha }: Props) {
     const socket = getSocket();
     const aoRestaurada = (d: { campaignId?: string }) => {
       if (d?.campaignId !== campaignId) return;
+      // Invalida a visão montada ANTES da consulta assíncrona: se listar
+      // sessões falhar, o VTT pré-restore não pode continuar visível.
+      setRestKey((k) => k + 1);
       void carregar().then((lista) => {
         if (!lista) return;
         setAtiva((atual) => {
           if (!atual) return atual;
           const mantida = lista.find((s) => s.id === atual.id) ?? null;
-          // ID preservado: MesaView permanece, mas restKey força a
-          // recarga completa do estado autoritativo pós-restore
-          if (mantida) setRestKey((k) => k + 1);
-          return mantida; // ID substituído → volta à lista
+          return mantida; // ID preservado revalida via ACK; ID removido desmonta
         });
       });
     };
@@ -563,12 +563,25 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     setErro(null);
   }, [sessao.id]);
 
-  // Restauração com ID preservado: limpa imediatamente qualquer estado em
-  // memória. A carga autoritativa acontece uma única vez após o novo ACK
-  // mesa:entrar (o efeito de entrada também depende de restKey).
+  // Restauração da campanha invalida a visão anterior imediatamente.
+  // Só o ACK mesa:entrar pode retirar o bloqueio e instalar o novo vttState.
   useEffect(() => {
     if (restKey > 0) {
-      setMensagens([]); setTestes([]); setRolagens([]); setTurnos({ ordem: [], atual: -1, ativo: false });
+      setEntradaFalhou(true);
+      setVisaoBloqueada(true);
+      setPodeEnviar(false);
+      setMensagens([]);
+      setTestes([]);
+      setRolagens([]);
+      setTurnos({ ordem: [], atual: -1, ativo: false });
+      setTimer(null);
+      setMembros([]);
+      setPersonagens([]);
+      personagensRef.current = [];
+      setOnline([]);
+      setPendente(null);
+      setSessaoAtual((atual) => ({ ...atual, vttState: null }));
+      setErro("Campanha restaurada — validando novamente o acesso à mesa…");
     }
   }, [restKey]);
 
@@ -856,7 +869,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         if (!ativo || tentativa !== tentativaEntrada) return;
         entradaPendente = false;
         if (r?.ok) {
+          // O ACK é o primeiro estado de mesa filtrado após a restauração.
+          // Só aqui a visão pode voltar a ser exibida.
           setEntradaFalhou(false);
+          setVisaoBloqueada(false);
+          setErro(null);
           if (r.papel) { papelRef.current = r.papel; setPapel(r.papel); }
           if (typeof r.podeEnviar === "boolean") setPodeEnviar(r.podeEnviar);
           if (r.turnos) setTurnos(r.turnos);
