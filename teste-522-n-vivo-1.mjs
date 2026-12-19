@@ -517,7 +517,7 @@ try {
     q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA
       && moradorForaChegou.__viagem?.status === "pendente"
       && moradorForaChegou.__viagem?.finalidade === "residencia"
-      && moradorForaChegou.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico",
+      && moradorForaChegou.__simulacao?.motivo === "deslocamento_pendente_sem_modalidade_disponivel",
     JSON.stringify({ viagem: moradorForaChegou.__viagem, sim: moradorForaChegou.__simulacao }));
   const dadosMortoEmViagem = lerDados(npcMoradorMortoEmViagem);
   t("J-10c NPC morto cancela viagem e não é teleportado",
@@ -538,7 +538,7 @@ try {
       && sanitarioChegou.__viagem?.status === "pendente"
       && sanitarioChegou.__viagem?.finalidade === "sanitario"
       && sanitarioChegou.necessidades?.sanitario > 0
-      && sanitarioChegou.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico",
+      && sanitarioChegou.__simulacao?.motivo === "deslocamento_pendente_sem_modalidade_disponivel",
     JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
 
   const simCasaDia = lerSimulacao(npcMorador);
