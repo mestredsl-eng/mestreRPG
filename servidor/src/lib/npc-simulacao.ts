@@ -386,6 +386,9 @@ function aplicarViagemTrabalhoNaTx(
   let novoPasso = 0;
   for (let i = 0; i < duracoes.length; i++) {
     tempoAcumulado += duracoes[i] as number;
+    if (!Number.isSafeInteger(tempoAcumulado)) {
+      return cancelar("tempo_estimado_canonico_invalido");
+    }
     if (tempoDecorrido >= tempoAcumulado) novoPasso = i + 1;
     else break;
   }
