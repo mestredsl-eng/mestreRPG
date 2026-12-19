@@ -33,6 +33,7 @@ import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
+import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx } from "./npc-transporte.js";
 import { DIA_MUNDO_MS } from "./relogio-mundo.js";
 import {
   faixaDeNecessidade,
@@ -251,6 +252,10 @@ interface ViagemGravada {
   inicioMundoMs?: unknown;
   duracaoPorArestaMs?: unknown;
   modoTransporte?: unknown;
+  vehicleId?: unknown;
+  rideId?: unknown;
+  tripId?: unknown;
+  kmEstimado?: unknown;
   motivo?: unknown;
 }
 
@@ -273,6 +278,14 @@ function cancelarViagemNaTx(
   dados: Record<string, unknown>, viagem: ViagemGravada,
   motivo: string, mundoMs: number, sequencia: string,
 ): void {
+  cancelarTransporteNpcNaTx(
+    tx, campaignId, characterId,
+    typeof viagem.tripId === "string" ? viagem.tripId : null,
+    typeof viagem.modoTransporte === "string" ? viagem.modoTransporte : null,
+    typeof viagem.vehicleId === "string" ? viagem.vehicleId : null,
+    typeof viagem.rideId === "string" ? viagem.rideId : null,
+    mundoMs, motivo,
+  );
   const novosDados = {
     ...dados,
     __viagem: {
@@ -310,13 +323,13 @@ function aplicarViagemTrabalhoNaTx(
 ): ResultadoViagem | null {
   const bruta = dados.__viagem;
   if (!bruta || typeof bruta !== "object" || Array.isArray(bruta)) return null;
-  const v = bruta as ViagemGravada;
+  let v = bruta as ViagemGravada;
   if (v.status !== "em_transito" && v.status !== "pendente") return null;
-  const pendente = v.status === "pendente";
+  let pendente = v.status === "pendente";
   const placeIds = idsStringArray(v.placeIds);
   const routeIds = idsStringArray(v.routeIds);
   const passo = typeof v.passo === "number" && Number.isSafeInteger(v.passo) ? v.passo : 0;
-  const inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
+  let inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
   const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
   const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
@@ -360,13 +373,33 @@ function aplicarViagemTrabalhoNaTx(
   const valido = caminhoAprovadoValidoNaTx(tx, campaignId, placeIds[0], destino, { placeIds, routeIds }, false);
   if (!valido) return cancelar("caminho_invalidado");
   if (pendente) {
-    // Sem modalidade disponível + ETA canônico, a viagem não inicia.
-    // Posição e necessidade ficam intactas; caminho/acesso/vínculo foram
-    // revalidados neste tick e a disponibilidade será reavaliada depois.
-    return {
-      dados, placeId: placeIdAtual,
-      evento: { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" },
+    const opcao = selecionarTransporteNpcNaTx(
+      tx, campaignId, characterId, placeIdAtual!, destino, placeIds, mundoMs,
+    );
+    if (!opcao) {
+      return {
+        dados: { ...dados, __viagem: { ...v, motivo: "sem_modalidade_com_eta_e_recursos_disponiveis" } },
+        placeId: placeIdAtual,
+        evento: { acao: "ocioso", motivo: "deslocamento_pendente_sem_modalidade_disponivel" },
+      };
+    }
+    const iniciado = iniciarTransporteNpcNaTx(
+      tx, campaignId, characterId, placeIdAtual!, destino, mundoMs, sequencia, opcao,
+    );
+    v = {
+      ...v,
+      status: "em_transito",
+      inicioMundoMs: mundoMs,
+      duracaoPorArestaMs: iniciado.duracaoPorArestaMs,
+      modoTransporte: iniciado.modo,
+      vehicleId: iniciado.vehicleId,
+      rideId: iniciado.rideId,
+      tripId: iniciado.tripId,
+      kmEstimado: iniciado.km,
+      motivo: "modalidade_real_selecionada",
     };
+    pendente = false;
+    inicio = mundoMs;
   }
   const duracoes = v.duracaoPorArestaMs;
   const modo = v.modoTransporte;
@@ -393,12 +426,35 @@ function aplicarViagemTrabalhoNaTx(
     else break;
   }
   const decorridas = Math.max(0, Math.min(routeIds.length, novoPasso));
-  if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
+  if (decorridas <= passo) return {
+    dados: { ...dados, __viagem: v },
+    placeId: placeIdAtual,
+    evento: { acao: "viajar", motivo: "em_transito" },
+  };
   novoPasso = decorridas;
   const novoPlaceId = placeIds[novoPasso];
   const chegada = novoPasso === routeIds.length;
+  const tripId = typeof v.tripId === "string" ? v.tripId : null;
+  const vehicleId = typeof v.vehicleId === "string" ? v.vehicleId : null;
+  const rideId = typeof v.rideId === "string" ? v.rideId : null;
+  const kmEstimado = typeof v.kmEstimado === "number" && Number.isFinite(v.kmEstimado) ? v.kmEstimado : 0;
+  if (chegada) {
+    const concluido = concluirTransporteNpcNaTx(
+      tx, campaignId, characterId, tripId ?? "", String(modo), vehicleId,
+      kmEstimado, rideId, mundoMs, sequencia,
+    );
+    if (!concluido) {
+      return {
+        dados: { ...dados, __viagem: v },
+        placeId: placeIdAtual,
+        evento: { acao: "ocioso", motivo: "chegada_aguardando_regularizacao_transporte" },
+      };
+    }
+  }
   const novoViagem = chegada
-    ? { status: "concluida", finalidade, employmentId, propertyId, destinoPlaceId: destino, chegadaMundoMs: mundoMs, motivo: "chegada_validada" }
+    ? { status: "concluida", finalidade, employmentId, propertyId, destinoPlaceId: destino,
+        chegadaMundoMs: mundoMs, motivo: "chegada_validada", modoTransporte: modo,
+        vehicleId, rideId, tripId, kmEstimado }
     : { ...v, finalidade, passo: novoPasso, ultimoAvancoMundoMs: mundoMs };
   const novosDados = { ...dados, __viagem: novoViagem };
   tx.update(characters).set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
