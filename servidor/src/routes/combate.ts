@@ -86,6 +86,7 @@ const cenaAtaqueSchema = z.object({
   linhaDeVisao: z.boolean(),
   cobertura: z.enum(["nenhuma", "parcial", "total"]),
   ajusteDados: z.number().int().min(-20).max(20).optional(),
+  naturezaDanoEspecial: z.enum(["fogo", "luz_solar", "consagrado", "sobrenatural"]).optional(),
   motivo: z.string().trim().min(1).max(300),
 }).strict();
 
@@ -902,7 +903,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         if (!tipoCadastro) fail(422, "arma_sem_tipo_cadastrado");
         if (tipoCadastro !== d.arma.tipo) fail(422, "arma_tipo_divergente");
         tipoArmaEfetivo = tipoCadastro;
-        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name);
+        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name, regras);
         if (!arma.danoMaximo || arma.danoMaximo <= 0) fail(422, "arma_sem_dano_cadastrado");
         // C-AMMO: arma de fogo exige tipo de munição declarado e
         // estoque compatível no inventário do atacante.
@@ -949,6 +950,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           campaignId, characterId: fichaAlvo.characterId,
           delta: -resultado.dano.final,
           motivo: `Combate — ${arma.rotulo ?? tipoArmaEfetivo}`,
+          naturezaDanoEspecial: arma.naturezaDanoEspecial ?? cenaEfetiva?.naturezaDanoEspecial ?? null,
           autorId: req.usuario!.id,
           autorNome: req.usuario!.displayName || req.usuario!.username,
         });
