@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import {
-  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,projetarInstalacaoNaTx,
+  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,
 } from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
@@ -234,11 +234,8 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
     if(m.role!=="mestre"){
       if(d.status==="cancelada")return {status:403,codigo:"somente_mestre_cancela_tarefa"};
       if(!d.characterId)return {status:400,codigo:"personagem_obrigatorio"};
-      const [person]=tx.select({id:characters.id}).from(characters).where(and(
-        eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
-        eq(characters.membershipId,m.id),eq(characters.isNpc,false),
-      )).limit(1).all();
-      if(!person)return {status:404,codigo:"personagem_nao_encontrado"};
+      if(!personagemJogavelNaTx(tx,cid(req),m.id,d.characterId))
+        return {status:404,codigo:"personagem_nao_encontrado"};
       if(!task.assignedStaffId)return {status:403,codigo:"tarefa_nao_atribuida"};
       const [staff]=tx.select({id:experimentalInstallationStaff.id}).from(experimentalInstallationStaff).where(and(
         eq(experimentalInstallationStaff.id,task.assignedStaffId),
