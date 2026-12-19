@@ -260,41 +260,66 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   const cid = req.params.campaignId;
   const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
   if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
-  const membership = await getMembership(cid, req.usuario!.id);
-  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
-  const ehMestre = membership.role === "mestre";
-  const [p] = await db.select().from(characters)
-    .where(and(eq(characters.id, personagemId), eq(characters.campaignId, cid))).limit(1);
-  if (!p) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
-  if (p.status === "arquivado") { res.status(409).json({ erro: "personagem_arquivado" }); return; }
-  if (!ehMestre) {
-    // Somente jogador ativo consulta a própria ficha de jogador.
-    // Espectador não pode reaproveitar personagem antigo; NPC nunca é
-    // consultável pelo endpoint de habitante, mesmo se uma FK estiver
-    // acidentalmente ligada à membership do caller.
-    if (membership.role !== "jogador" || p.isNpc || p.membershipId !== membership.id) {
-      res.status(403).json({ erro: "Sem acesso" });
-      return;
-    }
-  }
-  const visaoMestre = req.query.visao === "mestre";
-  if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
   const pagina = paginaMarcadoresSchema.safeParse(req.query);
   if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
+
+  // Membership, titularidade da ficha e projeção são avaliadas no mesmo
+  // snapshot SQLite. Rebaixamento/bloqueio concorrente não pode ocorrer
+  // entre um check fora da TX e a leitura dos dados perceptíveis.
   const saida = db.transaction((tx) => {
+    const membership = tx.select({
+      id: memberships.id, role: memberships.role, status: memberships.status,
+    }).from(memberships).where(and(
+      eq(memberships.campaignId, cid),
+      eq(memberships.userId, req.usuario!.id),
+    )).limit(1).all()[0];
+    if (!membership || membership.status !== "ativo") {
+      return { status: 403, erro: "Sem acesso" } as const;
+    }
+
+    const ehMestre = membership.role === "mestre";
+    const p = tx.select({
+      id: characters.id, status: characters.status,
+      isNpc: characters.isNpc, membershipId: characters.membershipId,
+    }).from(characters).where(and(
+      eq(characters.id, personagemId),
+      eq(characters.campaignId, cid),
+    )).limit(1).all()[0];
+    if (!p) return { status: 404, erro: "Personagem não encontrado" } as const;
+    if (p.status === "arquivado") {
+      return { status: 409, erro: "personagem_arquivado" } as const;
+    }
+
+    // Só Mestre consulta visão administrativa; habitante exige jogador
+    // ativo + ficha própria não-NPC pertencente à membership atual.
+    const visaoMestre = req.query.visao === "mestre";
+    if (visaoMestre && !ehMestre) {
+      return { status: 403, erro: "visao_mestre_proibida" } as const;
+    }
+    if (!ehMestre && (membership.role !== "jogador" || p.isNpc || p.membershipId !== membership.id)) {
+      return { status: 403, erro: "Sem acesso" } as const;
+    }
+
     const proj = entidadesVisiveisNaTx(tx, {
       campaignId: cid,
       characterId: personagemId,
       opcoes: visaoMestre ? { visaoMestre: true } : {},
     });
-    if (!proj) return null;
+    if (!proj) return { status: 404, erro: "Personagem não perceptível" } as const;
     const marcadores = visaoMestre
       ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
       : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
-    return { ...proj, ...marcadores, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
+    return {
+      resposta: {
+        ...proj, ...marcadores,
+        fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)),
+        visao: visaoMestre ? "mestre" as const : "habitante" as const,
+      },
+    } as const;
   });
-  if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
-  res.json(saida);
+  if ("status" in saida) { res.status(saida.status).json({ erro: saida.erro }); return; }
+  res.json(saida.resposta);
+
 });
 
 // Sem personagem obrigatório para operação administrativa no editor.
