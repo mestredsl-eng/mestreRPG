@@ -380,7 +380,7 @@ function aplicarViagemTrabalhoNaTx(
   }
   if (pendente) {
     const opcao = selecionarTransporteNpcNaTx(
-      tx, campaignId, characterId, placeIdAtual!, destino, placeIds, mundoMs,
+      tx, campaignId, characterId, placeIdAtual!, destino, placeIds, routeIds, mundoMs,
     );
     if (!opcao) {
       return {
