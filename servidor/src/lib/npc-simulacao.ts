@@ -599,6 +599,7 @@ export function materializarSimulacaoNpcNaTx(
     const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina);
     const trabalhos = trabalhosAtivosNpcNaTx(tx, campaignId, pagina.map((p) => p.id));
     const horaAtualMundo = horaMundo(mundoMs);
+    let pararPorOrcamentoSanitario = false;
 
     for (const p of pagina) {
       // Budget cheio ⇒ para ANTES de marcar o candidato como examinado:
@@ -610,7 +611,10 @@ export function materializarSimulacaoNpcNaTx(
       // atual para que o próximo avanço comece pelo seguinte. Continuar
       // com limiteTentativas=0 faria os demais não progredirem e o primeiro
       // NPC voltaria a consumir todo o orçamento em cada avanço.
-      if (tentativasSanitariasRestantes <= 0) break;
+      if (tentativasSanitariasRestantes <= 0) {
+        pararPorOrcamentoSanitario = true;
+        break;
+      }
       apos = p.id;
       cursorFinal = p.id;
       let savepoint: string | null = null;
@@ -879,6 +883,10 @@ export function materializarSimulacaoNpcNaTx(
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }
     }
+    // Não buscar páginas adicionais quando o BFS sanitário zerou:
+    // o cursor ficou no último NPC realmente examinado e os próximos
+    // pertencem ao próximo avanço (round-robin), sem gastar o teto de leituras.
+    if (pararPorOrcamentoSanitario) break;
     if (pagina.length < limite) {
       if (cursorId && voltas === 0) { voltas = 1; apos = null; ate = cursorId; continue; }
       break;
