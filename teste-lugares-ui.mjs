@@ -23,7 +23,7 @@ const t = (nome, ok, detalhe = "") => {
 
 const fonteLugares = readFileSync("site/src/paginas/Lugares.tsx", "utf8");
 const inicioCallbackConflito = fonteLugares.indexOf("const buscarVersaoAtualMarcador = useCallback");
-const fimCallbackConflito = fonteLugares.indexOf("\\n  useEffect", inicioCallbackConflito);
+const fimCallbackConflito = fonteLugares.indexOf("  useEffect(() => {", inicioCallbackConflito);
 const callbackConflito = inicioCallbackConflito >= 0 && fimCallbackConflito > inicioCallbackConflito
   ? fonteLugares.slice(inicioCallbackConflito, fimCallbackConflito)
   : "";
