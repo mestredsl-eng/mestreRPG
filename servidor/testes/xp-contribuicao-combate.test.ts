@@ -373,6 +373,70 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(Number.isSafeInteger(jogador?.danoAplicado), true);
   });
 
+  it("credíta ao defensor somente a parcela do dano bruto absorvida por proteção", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 4, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    const atacante = resumo.participantes.find(p => p.characterId === "char-j1");
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(atacante?.danoAplicado, 6);
+    assert.equal(defensor?.danoRecebido, 6);
+    assert.equal(defensor?.danoAbsorvido, 4,
+      "a proteção absorvida é contribuição defensiva do alvo");
+  });
+
+  it("limita absorção ao dano bruto quando a proteção excede o golpe", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 15, final: 0 },
+        },
+        danoHp: null,
+      }),
+    ]);
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.participantes.find(p => p.characterId === "char-j1")?.danoAplicado, 0);
+    assert.equal(defensor?.danoRecebido, 0);
+    assert.equal(defensor?.danoAbsorvido, 10,
+      "não pode pontuar cinco pontos de proteção que excederam o golpe");
+  });
+
+  it("não confunde imunidade de espécie com dano absorvido por armadura", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          motivo: "imunidade_especie",
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: true,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 0 },
+        },
+        danoHp: null,
+      }),
+    ]);
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(defensor?.danoAbsorvido, 0,
+      "imunidade passiva não vira contribuição de proteção");
+    assert.equal(defensor?.danoRecebido, 0);
+  });
+
   it("registra rodada e horário do alvo atingido mesmo sem rolagem de defesa", () => {
     const em = "2026-12-14T12:07:00.000Z";
     const resumo = resumirContribuicaoCombate(participantes, [
