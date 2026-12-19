@@ -11,6 +11,7 @@ import { adquirirBloqueioGeracao } from "../scripts/bloqueio-geracao.mjs";
 import {
   marcarPublicacaoPendente,
   recuperarPublicacaoPendente,
+  exigirSemPublicacaoPendente,
 } from "../scripts/recuperar-publicacao-migrations.mjs";
 
 test("snapshot 0105 preserva a FK de resposta criada pela migration 0104", () => {
@@ -165,6 +166,25 @@ function fixture() {
   saveJournal();
   return { root, entries, saveJournal, close: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
+
+test("comandos somente leitura falham fechado quando existe manifesto de publicação pendente", () => {
+  const f = fixture();
+  try {
+    assert.doesNotThrow(() => exigirSemPublicacaoPendente(f.root));
+    marcarPublicacaoPendente(f.root, ["0055_publicacao_interrompida"]);
+    assert.throws(
+      () => exigirSemPublicacaoPendente(f.root),
+      /Existe manifesto de publicação Drizzle pendente.*somente leitura.*db:generate/s,
+    );
+    assert.equal(
+      fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")),
+      true,
+      "o check não modifica nem remove a instrução que o db:generate precisa recuperar",
+    );
+  } finally {
+    f.close();
+  }
+});
 
 test("aceita cadeia linear com snapshots v6/v7 e lacunas históricas de idx", () => {
   const f = fixture();
