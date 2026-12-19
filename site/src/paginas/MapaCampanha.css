@@ -96,6 +96,12 @@
   stroke-dasharray: 1.8 1.4;
   vector-effect: non-scaling-stroke;
 }
+.mapa-cena-rota.em-uso {
+  stroke: #ffcf67;
+  stroke-width: 1.35;
+  stroke-dasharray: 2.4 1;
+  filter: drop-shadow(0 0 2px rgba(255, 207, 103, .75));
+}
 .mapa-cena-ponto {
   position: absolute;
   z-index: 2;
