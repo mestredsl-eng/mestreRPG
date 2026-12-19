@@ -553,9 +553,9 @@ try {
   const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
   t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
 
-  // Regressão P3: o destino alcançável deve continuar elegível mesmo depois
-  // de mais de 50 instalações sanitárias sem rota, sem materializar a lista inteira.
-  const idsSemRotaSanitaria = Array.from({ length: 51 }, (_, i) =>
+  // Regressão P2: no máximo 64 candidatas/BFSs por avanço, com cursor
+  // persistido para retomar a busca sem repetir toda a população de serviços.
+  const idsSemRotaSanitaria = Array.from({ length: 65 }, (_, i) =>
     `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`);
   const destinoSanitarioAlemDaPagina = "00000000-0000-4000-8000-000000000200";
   const rotaSanitarioAlemDaPagina = crypto.randomUUID();
@@ -565,29 +565,50 @@ try {
       idsSemRotaSanitaria[i], cid, `Sanitário sem rota ${i + 1}`, "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
   }
   exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
-    destinoSanitarioAlemDaPagina, cid, "Sanitário alcançável após 50 candidatos", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+    destinoSanitarioAlemDaPagina, cid, "Sanitário alcançável após o cursor", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
   exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
     rotaSanitarioAlemDaPagina, cid, placeA, destinoSanitarioAlemDaPagina, "rua", "bidirecional", "livre", "publica", agora, agora);
-  const npcSanitarioApos50 = novoChar("NPC sanitário além da primeira página", {
+  const npcSanitarioApos50 = novoChar("NPC sanitário além do orçamento", {
     place: placeA,
     dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
   });
+  const outrosNpcs = qa("select id from characters where campaign_id=? and is_npc=1 and id<>?", cid, npcSanitarioApos50)
+    .map((row) => row.id);
+  for (const id of outrosNpcs) exec("update characters set is_npc=0 where id=?", id);
   const settingsBuscaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsBusca = typeof settingsBuscaRaw === "string" ? JSON.parse(settingsBuscaRaw) : (settingsBuscaRaw ?? {});
   exec("update campaigns set settings=? where id=?", JSON.stringify({
     ...settingsBusca, npcSimBudget: 256,
     npcSimulacao: { ...(settingsBusca.npcSimulacao ?? {}), cursorCharacterId: null },
   }), cid);
-  r = await avanca("nv5-sanitario-alem-de-50", 1);
+
+  r = await avanca("nv5-sanitario-orcamento-parte-1", 1);
+  const dadosBuscaParcial = lerDados(npcSanitarioApos50);
+  t("J-10b1 busca sanitária para após 64 tentativas e persiste cursor",
+    r.status === 200
+      && dadosBuscaParcial.__viagem?.status !== "em_transito"
+      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeA
+      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoPlaceId === idsSemRotaSanitaria[63],
+    JSON.stringify({ status: r.status, viagem: dadosBuscaParcial.__viagem,
+      cursor: dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria }));
+
+  const settingsBusca2Raw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsBusca2 = typeof settingsBusca2Raw === "string" ? JSON.parse(settingsBusca2Raw) : (settingsBusca2Raw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsBusca2,
+    npcSimulacao: { ...(settingsBusca2.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-sanitario-orcamento-parte-2", 1);
   const dadosSanitarioApos50 = lerDados(npcSanitarioApos50);
-  t("J-10b1 busca sanitário pagina além de 50 candidatos e encontra rota elegível",
+  t("J-10b2 retoma do cursor no próximo avanço e encontra serviço após 65 candidatas",
     r.status === 200
       && dadosSanitarioApos50.__viagem?.status === "em_transito"
       && dadosSanitarioApos50.__viagem?.finalidade === "sanitario"
       && dadosSanitarioApos50.__viagem?.destinoPlaceId === destinoSanitarioAlemDaPagina
-      && q1("select current_place_id p from characters where id=?", npcSanitarioApos50)?.p === placeA
-      && dadosSanitarioApos50.necessidades?.sanitario > 0,
-    JSON.stringify({ status: r.status, viagem: dadosSanitarioApos50.__viagem, local: q1("select current_place_id p from characters where id=?", npcSanitarioApos50)?.p, necessidades: dadosSanitarioApos50.necessidades }));
+      && dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria == null,
+    JSON.stringify({ status: r.status, viagem: dadosSanitarioApos50.__viagem,
+      cursor: dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria }));
+  for (const id of outrosNpcs) exec("update characters set is_npc=1 where id=?", id);
   exec("update characters set status='pendente' where id=?", npcSanitarioApos50);
   exec("delete from world_routes where id=?", rotaSanitarioAlemDaPagina);
   exec(`delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?)`,
