@@ -375,7 +375,6 @@ try {
 
   const morteAnteriorAtiva = "2026-12-14T08:00:00.000Z";
   const morteAnteriorRevertida = "2026-12-14T08:10:00.000Z";
-  const revertidaEm = "2026-12-14T08:20:00.000Z";
   const agoraSeed = Date.now();
   const semearMorteAnterior = (characterId, em, reversao) => {
     const estado = dados(characterId);
@@ -390,7 +389,15 @@ try {
     );
   };
   semearMorteAnterior(descendenteJaMorto, morteAnteriorAtiva, null);
-  semearMorteAnterior(descendenteRessuscitado, morteAnteriorRevertida, revertidaEm);
+  semearMorteAnterior(descendenteRessuscitado, morteAnteriorRevertida, null);
+  const reversaoAnterior = await req(
+    BASE, "POST", `/characters/${descendenteRessuscitado}/ressuscitar`,
+    { cookie: c.cookieMestre, body: { motivo: "Preparar regressão da cascata profunda" } },
+  );
+  assert.equal(reversaoAnterior.status, 200, "o descendente deve ser ressuscitado pela rota canônica");
+  assert.equal(morte(descendenteRessuscitado), 0);
+  assert.ok(dados(descendenteRessuscitado).__morte[0].revertidaEm,
+    "a epoch anterior deve permanecer no histórico como revertida");
 
   const danoAlvoProfundo = await danoLetal(c, alvoProfundo);
   assert.equal(danoAlvoProfundo.status, 200, "HP zero do progenitor inicia torpor com caixão intacto");
