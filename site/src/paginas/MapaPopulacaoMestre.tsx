@@ -79,6 +79,95 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   }, [campaignId]);
 
 
+
+  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
+    if (evento === "campanha:restaurada") {
+      if (!payload || typeof payload !== "object"
+        || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
+    }
+    geracao.current += 1;
+    void carregar();
+  });
+
+  useEffect(() => {
+    geracao.current += 1;
+    void carregar();
+    return () => { geracao.current += 1; };
+  }, [carregar, atualizacao]);
+
+  const idsMapas = useMemo(() => [...new Set(
+    npcs.flatMap((npc) => {
+      const lugar = npc.lugarAtual;
+      return lugar?.mapaFileId && coordenadaValida(lugar.posX, lugar.posY)
+        ? [lugar.mapaFileId]
+        : [];
+    }),
+  )].sort(), [npcs]);
+
+  useEffect(() => {
+    if (idsMapas.length === 0) {
+      setNomesMapas(new Map());
+      setMapaId(null);
+      return;
+    }
+    setMapaId((anterior) => anterior && idsMapas.includes(anterior) ? anterior : idsMapas[0]);
+    let ativo = true;
+    void api.listarImagensMapa(campaignId, { ids: idsMapas })
+      .then((resposta) => {
+        if (!ativo) return;
+        setNomesMapas(new Map(resposta.arquivos.map((arquivo) => [
+          arquivo.id, arquivo.displayName || arquivo.fileName,
+        ])));
+      })
+      .catch(() => {
+        if (ativo) setNomesMapas(new Map());
+      });
+    return () => { ativo = false; };
+  }, [campaignId, idsMapas]);
+
+  const npcsFiltrados = useMemo(() => {
+    const termo = busca.trim().toLocaleLowerCase();
+    return npcs.filter((npc) => {
+      if (filtro === "em_transito" && npc.deslocamento?.status !== "em_transito") return false;
+      if (filtro === "pendente" && npc.deslocamento?.status !== "pendente") return false;
+      if (filtro === "trabalhando" && npc.atividade.acao !== "trabalhar") return false;
+      if (filtro === "sem_local" && npc.lugarAtual) return false;
+      if (!termo) return true;
+      return [npc.nome, npc.id, npc.lugarAtual?.nome, npc.atividade.acao, npc.atividade.motivo]
+        .some((valor) => valor?.toLocaleLowerCase().includes(termo));
+    });
+  }, [npcs, filtro, busca]);
+
+  const npcDetalhe = npcSelecionado ? npcs.find((npc) => npc.id === npcSelecionado) ?? null : null;
+
+  const pontos = useMemo(() => npcsFiltrados.flatMap((npc) => {
+    const lugar = npc.lugarAtual;
+    if (!npc.participaCamadaViva || !mapaId || !lugar || lugar.arquivado
+      || lugar.mapaFileId !== mapaId || !coordenadaValida(lugar.posX, lugar.posY)) return [];
+    return [{ npc, x: lugar.posX, y: lugar.posY as number }];
+  }), [npcsFiltrados, mapaId]);
+
+  const semPosicao = npcs.filter((npc) => !npc.lugarAtual
+    || !npc.lugarAtual.mapaFileId
+    || !coordenadaValida(npc.lugarAtual.posX, npc.lugarAtual.posY)).length;
+
+  const trechos = useMemo(() => npcsFiltrados.flatMap((npc) => {
+    const atual = npc.lugarAtual;
+    const proxima = npc.deslocamento?.proximaParada;
+    const geometria = npc.deslocamento?.geometriaTrecho;
+    if (!npc.participaCamadaViva || npc.deslocamento?.status !== "em_transito"
+      || !mapaId || !atual || !proxima || !geometria
+      || atual.mapaFileId !== mapaId || proxima.mapaFileId !== mapaId
+      || geometria.mapaFileId !== mapaId || geometria.pontos.length < 2
+      || !geometria.pontos.every((ponto) => coordenadaValida(ponto.x, ponto.y))) return [];
+    return [{ id: npc.id, pontos: geometria.pontos }];
+  }), [npcsFiltrados, mapaId]);
+
+  const atualizar = () => {
+    geracao.current += 1;
+    setAtualizacao((valor) => valor + 1);
+  };
+
   return (
     <section className="cartao mapa-populacao">
       <div className="mapa-cena-titulo">
@@ -101,7 +190,6 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
         <strong>{npcs.length} NPC(s) carregado(s)</strong>
         <span>{semPosicao} sem mapa/coordenadas cadastrados</span>
         {pagina?.temMais && <span>Há mais NPCs para carregar.</span>}
-        {pagina?.temMais && <span>Carregue a população completa para incluir todos os NPCs no mapa e na busca.</span>}
       </div>
 
       <div className="mapa-populacao-controles">
@@ -140,8 +228,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                   <svg className="mapa-populacao-rotas" viewBox="0 0 100 100"
                     preserveAspectRatio="none" aria-label="Próxima aresta de viagem confirmada dos NPCs">
                     {trechos.map((trecho) => (
-                      <polyline key={trecho.id}
-                        points={trecho.pontos.map((ponto) => `${ponto.x * 100},${ponto.y * 100}`).join(" ")} />
+                      <line key={trecho.id} x1={trecho.x1 * 100} y1={trecho.y1 * 100}
+                        x2={trecho.x2 * 100} y2={trecho.y2 * 100} />
                     ))}
                   </svg>
                 )}
@@ -207,6 +295,12 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
               </tbody>
             </table>
           </div>
+          {pagina?.temMais && pagina.proximoCursor && (
+            <button type="button" className="secundario" disabled={carregandoMais}
+              onClick={() => void carregar(pagina.proximoCursor ?? undefined, true)}>
+              {carregandoMais ? "Carregando…" : "Carregar mais NPCs"}
+            </button>
+          )}
           {npcDetalhe && (
             <section className="mapa-populacao-detalhe" aria-label={`Detalhes de ${npcDetalhe.nome}`}>
               <h3>{npcDetalhe.nome}</h3>
