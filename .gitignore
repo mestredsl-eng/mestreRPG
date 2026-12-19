@@ -24,6 +24,9 @@ npm-debug.log*
 
 logs/
 
+# Lock local de geração de migrations (pode permanecer após encerramento abrupto)
+servidor/.drizzle-generate.lock/
+
 # Sandboxes de teste locais
 teste-sandbox-*/
 
