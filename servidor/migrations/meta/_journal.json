@@ -736,6 +736,13 @@
       "when": 1797681600000,
       "tag": "0106_soc1_faccoes_conhecimento_acl",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797720000000,
+      "tag": "0107_exp1_instalacoes_compartimentadas",
+      "breakpoints": true
     }
   ]
 }

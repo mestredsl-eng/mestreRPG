@@ -18,7 +18,8 @@
     "test:editor-cartografico": "tsx --test testes/editor-cartografico.test.ts",
     "test:editor-cartografico-http": "tsx --test testes/editor-cartografico-http.test.ts",
     "test:config-env": "tsx --test testes/config-env.test.ts",
-    "test:faccoes": "tsx --test testes/faccoes.test.ts"
+    "test:faccoes": "tsx --test testes/faccoes.test.ts",
+    "test:instalacoes": "tsx --test testes/instalacoes-experimentais.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "12.9.0",
