@@ -553,8 +553,8 @@ try {
   const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
   t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
 
-  // Regressão P2: no máximo 64 candidatas/BFSs por avanço, com cursor
-  // persistido para retomar a busca sem repetir toda a população de serviços.
+  // Regressão P2: o teto de 64 é contado por linhas de world_places lidas,
+  // inclusive as que não são serviço sanitário, e o rowid persiste por NPC.
   const idsSemRotaSanitaria = Array.from({ length: 65 }, (_, i) =>
     `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`);
   const destinoSanitarioSegundoNpc = "00000000-0000-4000-8000-000000000050";
@@ -596,15 +596,29 @@ try {
     npcSimulacao: { ...(settingsBusca.npcSimulacao ?? {}), cursorCharacterId: null },
   }), cid);
 
+  const cursorRowIdEsperado = q1(
+    "select rowid as rowId from world_places where campaign_id=? order by rowid limit 1 offset 63", cid,
+  )?.rowId;
+  const planoBuscaSanitaria = qa(
+    "EXPLAIN QUERY PLAN SELECT rowid,id,campaign_id,nome,tipo,place_type_id,acesso,arquivado,data FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid LIMIT ?",
+    cid, 0, 64,
+  ).map((x) => x.detail ?? "").join(" | ");
+  t("J-10b0 keyset sanitário usa índice da campanha sem sort global",
+    planoBuscaSanitaria.includes("world_places_campaign_idx")
+      && !planoBuscaSanitaria.includes("USE TEMP B-TREE"),
+    planoBuscaSanitaria);
+
   r = await avanca("nv5-sanitario-orcamento-parte-1", 1);
   const dadosBuscaParcial = lerDados(npcSanitarioApos50);
-  t("J-10b1 busca sanitária para após 64 tentativas e persiste cursor",
+  t("J-10b1 busca sanitária examina no máximo 64 linhas e persiste o rowid exato",
     r.status === 200
       && dadosBuscaParcial.__viagem?.status !== "em_transito"
       && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeA
-      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoPlaceId === idsSemRotaSanitaria[62],
+      && Number.isSafeInteger(dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoRowId)
+      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === cursorRowIdEsperado,
     JSON.stringify({ status: r.status, viagem: dadosBuscaParcial.__viagem,
-      cursor: dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria }));
+      cursor: dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria,
+      cursorRowIdEsperado, planoBuscaSanitaria }));
 
   r = await avanca("nv5-sanitario-orcamento-parte-2", 1);
   const dadosSanitarioApos50 = lerDados(npcSanitarioApos50);
@@ -615,7 +629,7 @@ try {
       && dadosSanitarioSegundo.__viagem?.finalidade === "sanitario"
       && dadosSanitarioSegundo.__viagem?.destinoPlaceId === destinoSanitarioSegundoNpc,
     JSON.stringify({ status: r.status, viagemSegundo: dadosSanitarioSegundo.__viagem }));
-  t("J-10b2b primeiro NPC retoma seu cursor e encontra o serviço após 65 candidatas",
+  t("J-10b2b primeiro NPC retoma seu rowid e encontra o serviço além da primeira página",
     dadosSanitarioApos50.__viagem?.status === "em_transito"
       && dadosSanitarioApos50.__viagem?.finalidade === "sanitario"
       && dadosSanitarioApos50.__viagem?.destinoPlaceId === destinoSanitarioAlemDaPagina
