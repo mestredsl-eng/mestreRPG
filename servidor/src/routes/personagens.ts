@@ -13,7 +13,7 @@ import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturez
 import { resolverNaturezaSangue } from "../lib/sangue.js";
 import {
   CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
-  processarCascataLinhagemVampiricaNaTx, podeSofrerDanoDuranteTorpor,
+  processarCascataLinhagemVampiricaNaTx, podeSofrerDanoDuranteTorpor, lerEstadoVampiro,
   type NaturezaDanoEspecial,
 } from "../lib/vampiros.js";
 
@@ -379,11 +379,23 @@ function montarFicha(
   // Cálculo por leitor em vida.vidaParaFicha — mesma regra usada pelos
   // tokens da Mesa Virtual (NPC lido por não-mestre/não-dono calcula HP
   // sobre a visão filtrada dos campos).
-  const vida = vidaParaFicha({
+  const vidaBase = vidaParaFicha({
     isNpc: personagem.isNpc, ehMestre, ehDono,
     dados, campos: campos as Record<string, unknown>,
     estrutura, estruturaFiltrada, regras,
   });
+  const estadoVampiroFicha = lerEstadoVampiro(dados);
+  const podeGerenciarTorpor = ehMestre && !!estadoVampiroFicha
+    && !estadoVampiroFicha.caixaoDestruidoEm && !morteVigente(dados);
+  const emTorporFicha = ehMestre && estadoVampiroFicha?.torporDentroCaixao === true;
+  const vida = vidaBase ? {
+    ...vidaBase,
+    // Controles sobrenaturais são Mestre-only; não projetar estado de
+    // torpor nem a possibilidade de classificar dano a outros observadores.
+    podeGerenciarTorpor,
+    torporDentroCaixao: emTorporFicha,
+    podeClassificarDanoEspecial: emTorporFicha,
+  } : null;
 
   // O dono pode não receber o campo de natureza quando ele é privado ao
   // Mestre. Entregamos somente os gates efetivos, nunca o valor/categoria
