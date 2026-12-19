@@ -16,7 +16,7 @@ function optionalInteger(value: unknown): number | null {
 
 /** Projeção administrativa mínima do estado de vida de um NPC.
  * Nunca retorna a ficha/data bruta, memória, segredos ou credenciais. */
-export function projetarEstadoNpcMapa(data: unknown): {
+export function projetarEstadoNpcMapa(data: unknown, lugarAtualId: string | null = null): {
   atividade: {
     acao: string | null;
     motivo: string | null;
@@ -46,12 +46,22 @@ export function projetarEstadoNpcMapa(data: unknown): {
     && viagem.placeIds.every((id) => typeof id === "string" && id.length > 0)
     ? viagem.placeIds as string[]
     : null;
-  const passo = optionalInteger(viagem.passo);
-  const proximoPlaceId = status === "em_transito"
-    && placeIds && passo !== null && passo >= 0 && passo < placeIds.length - 1
-    ? placeIds[passo + 1]
+  const routeIds = Array.isArray(viagem.routeIds)
+    && viagem.routeIds.every((id) => typeof id === "string" && id.length > 0)
+    ? viagem.routeIds as string[]
     : null;
-  const totalEtapas = placeIds ? placeIds.length - 1 : null;
+  const passo = optionalInteger(viagem.passo);
+  // Só desenhar a próxima aresta se a fotografia da viagem bate com o local
+  // canônico atual e a quantidade de rotas corresponde aos pontos da rota.
+  const rotaValida = !!placeIds && !!routeIds
+    && routeIds.length === placeIds.length - 1
+    && passo !== null && passo >= 0 && passo < placeIds.length
+    && placeIds[passo] === lugarAtualId
+    && placeIds.at(-1) === optionalString(viagem.destinoPlaceId);
+  const proximoPlaceId = status === "em_transito" && rotaValida && passo! < placeIds!.length - 1
+    ? placeIds![passo! + 1]
+    : null;
+  const totalEtapas = rotaValida ? routeIds!.length : null;
 
   return {
     atividade: {
