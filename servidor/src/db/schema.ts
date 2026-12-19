@@ -1852,6 +1852,134 @@ export const factionEvidence = sqliteTable("faction_evidence", {
   index("faction_evidence_knowledge_idx").on(t.campaignId, t.factionId, t.knowledgeId, t.recordedAt, t.id),
 ]);
 
+// EXP-1: os dados da instalação são separados da fachada, do emprego e do conhecimento.
+export const experimentalInstallations = sqliteTable("experimental_installations", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "restrict" }),
+  companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
+  codename: text("codename").notNull(),
+  purpose: text("purpose").notNull(),
+  category: text("category"),
+  status: text("status").notNull().default("configurada"),
+  secrecy: text("secrecy").notNull().default("restrita"),
+  notes: text("notes"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdByMembershipId: text("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("experimental_installations_status_check", sql`status IN ('configurada','ativa','suspensa','encerrada')`),
+  check("experimental_installations_secrecy_check", sql`secrecy IN ('restrita','sigilosa','compartimentada')`),
+  uniqueIndex("experimental_installations_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("experimental_installations_campaign_status_idx").on(t.campaignId, t.status, t.id),
+  index("experimental_installations_faction_idx").on(t.campaignId, t.factionId),
+  index("experimental_installations_property_idx").on(t.campaignId, t.propertyId),
+]);
+
+export const experimentalInstallationStaff = sqliteTable("experimental_installation_staff", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull().references(() => experimentalInstallations.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  employmentId: text("employment_id").references(() => employments.id, { onDelete: "set null" }),
+  factionMemberId: text("faction_member_id").references(() => factionMembers.id, { onDelete: "set null" }),
+  functionKey: text("function_key"),
+  status: text("status").notNull().default("ativo"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  addedByMembershipId: text("added_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("experimental_installation_staff_status_check", sql`status IN ('ativo','suspenso','encerrado')`),
+  uniqueIndex("experimental_installation_staff_active_idx").on(t.installationId, t.characterId).where(sql`status = 'ativo'`),
+  uniqueIndex("experimental_installation_staff_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("experimental_installation_staff_installation_idx").on(t.campaignId, t.installationId, t.status),
+  index("experimental_installation_staff_character_idx").on(t.campaignId, t.characterId),
+]);
+
+export const experimentalInstallationAccess = sqliteTable("experimental_installation_access", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull().references(() => experimentalInstallations.id, { onDelete: "cascade" }),
+  staffId: text("staff_id").notNull().references(() => experimentalInstallationStaff.id, { onDelete: "cascade" }),
+  scope: text("scope").notNull(),
+  targetId: text("target_id").notNull().default("__all__"),
+  status: text("status").notNull().default("ativa"),
+  reason: text("reason"),
+  grantedByMembershipId: text("granted_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  revokedByMembershipId: text("revoked_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  grantedAt: integer("granted_at", { mode: "timestamp_ms" }).notNull(),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+}, (t) => [
+  check("experimental_installation_access_scope_check", sql`scope IN ('existencia','localizacao','tarefa','equipe','recursos','finalidade','sujeitos')`),
+  check("experimental_installation_access_status_check", sql`status IN ('ativa','revogada')`),
+  check("experimental_installation_access_target_check", sql`(scope = 'existencia' AND target_id = '__existencia__') OR (scope = 'tarefa') OR (scope IN ('localizacao','equipe','recursos','finalidade','sujeitos') AND target_id = '__all__')`),
+  uniqueIndex("experimental_installation_access_active_idx").on(t.staffId, t.scope, t.targetId).where(sql`status = 'ativa'`),
+  index("experimental_installation_access_installation_idx").on(t.campaignId, t.installationId, t.status),
+  index("experimental_installation_access_staff_idx").on(t.campaignId, t.staffId, t.status),
+]);
+
+export const experimentalInstallationTasks = sqliteTable("experimental_installation_tasks", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull().references(() => experimentalInstallations.id, { onDelete: "cascade" }),
+  assignedStaffId: text("assigned_staff_id").references(() => experimentalInstallationStaff.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  instructions: text("instructions").notNull(),
+  status: text("status").notNull().default("pendente"),
+  priority: integer("priority").notNull().default(0),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdByMembershipId: text("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("experimental_installation_tasks_status_check", sql`status IN ('pendente','em_andamento','concluida','cancelada','bloqueada')`),
+  uniqueIndex("experimental_installation_tasks_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("experimental_installation_tasks_installation_idx").on(t.campaignId, t.installationId, t.status, t.id),
+  index("experimental_installation_tasks_staff_idx").on(t.assignedStaffId, t.status),
+]);
+
+export const experimentalInstallationAssets = sqliteTable("experimental_installation_assets", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull().references(() => experimentalInstallations.id, { onDelete: "cascade" }),
+  resourceType: text("resource_type").notNull(),
+  resourceId: text("resource_id").notNull(),
+  status: text("status").notNull().default("vinculado"),
+  notes: text("notes"),
+  linkedByMembershipId: text("linked_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [
+  check("experimental_installation_assets_type_check", sql`resource_type IN ('vehicle','inventory','equipment','money_transaction')`),
+  check("experimental_installation_assets_status_check", sql`status IN ('vinculado','removido')`),
+  uniqueIndex("experimental_installation_assets_resource_idx").on(t.installationId, t.resourceType, t.resourceId),
+  index("experimental_installation_assets_installation_idx").on(t.campaignId, t.installationId, t.status),
+]);
+
+export const experimentalInstallationSubjects = sqliteTable("experimental_installation_subjects", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull().references(() => experimentalInstallations.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  relation: text("relation").notNull(),
+  status: text("status").notNull().default("ativo"),
+  notes: text("notes"),
+  recordedByMembershipId: text("recorded_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("experimental_installation_subjects_relation_check", sql`relation IN ('observado','retido','em_estudo','liberado','transferido')`),
+  check("experimental_installation_subjects_status_check", sql`status IN ('ativo','encerrado')`),
+  uniqueIndex("experimental_installation_subjects_active_idx").on(t.installationId, t.characterId).where(sql`status = 'ativo'`),
+  index("experimental_installation_subjects_installation_idx").on(t.campaignId, t.installationId, t.status),
+]);
+
 export const orgMemberAvaliacoes = sqliteTable("org_member_avaliacoes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
