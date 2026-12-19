@@ -138,11 +138,11 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
 
   const npcDetalhe = npcSelecionado ? npcs.find((npc) => npc.id === npcSelecionado) ?? null : null;
 
-  const pontos = useMemo(() => npcs.flatMap((npc) => {
+  const pontos = useMemo(() => npcsFiltrados.flatMap((npc) => {
     const lugar = npc.lugarAtual;
     if (!mapaId || !lugar || lugar.mapaFileId !== mapaId || !coordenadaValida(lugar.posX, lugar.posY)) return [];
     return [{ npc, x: lugar.posX, y: lugar.posY as number }];
-  }), [npcs, mapaId]);
+  }), [npcsFiltrados, mapaId]);
 
   const semPosicao = npcs.filter((npc) => !npc.lugarAtual
     || !npc.lugarAtual.mapaFileId
@@ -288,7 +288,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                 <dt>Último avanço</dt><dd>{npcDetalhe.atividade.atualizadoEm ?? "Não registrado"}</dd>
                 {npcDetalhe.lugarAtual?.mapaFileId && coordenadaValida(npcDetalhe.lugarAtual.posX, npcDetalhe.lugarAtual.posY) && <>
                   <dt>Coordenadas cadastradas</dt>
-                  <dd>X {npcDetalhe.lugarAtual.posX.toFixed(4)} · Y {npcDetalhe.lugarAtual.posY.toFixed(4)}</dd>
+                  <dd>X {npcDetalhe.lugarAtual.posX.toFixed(4)} · Y {(npcDetalhe.lugarAtual.posY as number).toFixed(4)}</dd>
                   <dt>Mapa associado</dt><dd>{nomesMapas.get(npcDetalhe.lugarAtual.mapaFileId) ?? npcDetalhe.lugarAtual.mapaFileId}</dd>
                 </>}
                 <dt>Deslocamento</dt>
