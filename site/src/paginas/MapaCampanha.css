@@ -57,13 +57,11 @@
   overflow: hidden;
   border-radius: .5rem;
   background: #10151d;
-  min-height: 14rem;
 }
 .mapa-cena-imagem {
   display: block;
   width: 100%;
   height: auto;
-  min-height: 14rem;
   object-fit: contain;
 }
 .mapa-cena-sem-imagem {
