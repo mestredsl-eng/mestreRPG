@@ -30,7 +30,7 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
-import { ehItemCaixaoPessoal } from "../lib/vampiros.js";
+import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -668,6 +668,19 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       if (!atorId) fail(409, "sem_vez");
       if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
         fail(403, "nao_e_sua_vez");
+      }
+      const participantes = e.participantes as ParticipanteResolvido[];
+      const participante = participantes.find((p) => p.atorId === atorId);
+      if (!participante) fail(422, "participante_invalido");
+      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante);
+      if (!fichaMovimento) fail(422, "ficha_indisponivel");
+      const dadosVampiro = fichaMovimento.dadosRow.__vampiro;
+      if (dadosVampiro && typeof dadosVampiro === "object" && !Array.isArray(dadosVampiro)) {
+        const estadoVampiro = lerEstadoVampiro(fichaMovimento.dadosRow);
+        if ((dadosVampiro as Record<string, unknown>).torporDentroCaixao === true
+          || (!estadoVampiro && (dadosVampiro as Record<string, unknown>).torporInicioMundoMs != null)) {
+          fail(409, "vampiro_em_torpor_imovel");
+        }
       }
       const econ = economiaNaTx(e);
       const uso = econ.porAtor[atorId] ?? {};
