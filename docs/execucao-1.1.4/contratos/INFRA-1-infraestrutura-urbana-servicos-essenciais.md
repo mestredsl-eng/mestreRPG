@@ -40,6 +40,15 @@ Definir infraestrutura urbana persistente, espacialmente coerente e operacional,
 - Redes podem atravessar territórios existentes, mas não alteram a hierarquia territorial da campanha.
 - Uma instalação só é considerada conectada quando existir ligação explícita e operacional à rede pertinente; proximidade geográfica não implica abastecimento.
 
+### Topologia, dependências e propagação de falhas
+
+- Cada serviço/ativo declara tipo de conexão, nó de origem, caminho de distribuição, direção, capacidade, compatibilidade, área atendida e dependências necessárias. Instalação não é atendida apenas por estar próxima de uma rede.
+- O fornecimento é calculado sobre um caminho operacional explícito desde a fonte até a instalação. Trecho desconectado, fechado, incompatível, sem capacidade ou em manutenção interrompe ou limita somente os consumidores dependentes daquele caminho.
+- Falhas propagam pelos vínculos cadastrados: desligar uma subestação afeta os nós/instalações dependentes; não desligar automaticamente toda a cidade nem afetar consumidores sem ligação confirmada.
+- Redundância, alimentação alternativa, gerador, rota de contingência e comutação só existem quando cadastrados e operacionais. A comutação registra causa, caminho anterior/novo, limite, tempo de transição e consumidores afetados; não presumir redundância.
+- Topologia alterada pelo Mestre ou por importação externa gera nova versão com autoria, fonte, instante e comparação anterior/posterior. Reprocessar uma falha usa a versão e os ativos atingidos no momento do evento, preservando o impacto histórico.
+- Estado do serviço deve distinguir conectado, disponível, limitado, interrompido, sem ligação conhecida e desconhecido. Ausência de leitura não significa consumo zero, falha confirmada ou abastecimento normal.
+
 ### Capacidade, consumo e cobrança
 - Residências, empresas, hospitais e instituições possuem demanda/consumo por serviço, medido por períodos da simulação.
 - Cada trecho, nó ou unidade operacional tem capacidade finita. Sobrecarga deve produzir efeitos segundo regras determinísticas (redução, interrupção ou degradação), nunca capacidade infinita ou falha arbitrária.
@@ -79,6 +88,15 @@ Definir infraestrutura urbana persistente, espacialmente coerente e operacional,
 - Manutenção preventiva segue agenda; falhas imprevistas geram atendimento emergencial. Reparo deve atualizar ativos e disponibilidade sem apagar o histórico.
 - Não permitir que a mesma equipe ou recurso seja escalado para atendimentos simultâneos incompatíveis.
 
+### Chamados técnicos, reserva e execução de reparos
+
+- Chamado vincula ativo/trecho afetado, serviço, sintomas/evidência, prioridade, solicitante, responsável, território e estado, com histórico de triagem, atribuição, deslocamento, execução, validação e encerramento.
+- Atribuir um reparo reserva equipe, veículo, ferramenta, material e janela de trabalho necessários. Uma equipe ou recurso não pode executar chamados incompatíveis simultaneamente.
+- Iniciar reparo exige equipe presente/atribuída, ativo identificável e material disponível; consumo de material, custo, indisponibilidade e tempo são registrados no mesmo evento operacional.
+- Reparo não restaura automaticamente todo o domínio: cada ativo reparado passa por teste/validação e só então retorna ao estado operacional; consumidores downstream são restaurados conforme caminho e capacidade reais.
+- Cancelar, interromper ou reatribuir chamado libera reservas uma única vez e mantém as tentativas anteriores no histórico. Repetir encerramento não duplica serviço, pagamento ou restauração.
+- Obras ou reparos podem exigir isolamento de trecho e bloqueio viário sincronizados com mapa/transportes; término remove apenas os bloqueios vinculados ao chamado/obra que foi concluído.
+
 ### Controle do Mestre e mapa
 - O Mestre pode cadastrar, posicionar, editar, ativar/desativar, interromper e reparar redes, trechos, ativos, instalações, equipes e ocorrências.
 - Edições manuais devem registrar autoria, data, motivo e versão anterior, e não podem ser sobrescritas por sincronização externa.
@@ -113,6 +131,11 @@ Definir infraestrutura urbana persistente, espacialmente coerente e operacional,
 13. Manutenções preventivas e corretivas alteram o estado operacional e o histórico do ativo.
 14. O Mestre consegue administrar redes e serviços pelo mapa, com permissões, auditoria e preservação de dados manuais.
 15. A simulação continua fora da presença de jogadores, respeitando limites de processamento e evitando duplicidade em reinicializações.
+16. Uma instalação só recebe serviço quando existe caminho explícito, compatível e operacional desde a fonte; proximidade não cria conexão.
+17. Falha em ativo afeta apenas dependências registradas e restauração segue os caminhos alternativos realmente cadastrados.
+18. Redundância/gerador não configurado não é presumido; falha de leitura permanece desconhecida, não vira disponibilidade ou consumo inventado.
+19. Equipes e materiais são reservados atomicamente para reparos; concorrência não atribui o mesmo recurso a chamados incompatíveis.
+20. Reparar ativo exige validação antes de restaurar consumidores e preserva bloqueios, custos e histórico sem duplicidade.
 
 ## Dados, segurança e validação
 
