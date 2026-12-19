@@ -544,16 +544,12 @@ export function materializarSimulacaoNpcNaTx(
       try {
         const dadosOriginais = dadosPersonagem(p.data);
         if (morteVigente(dadosOriginais)) continue;
-        const vampiroBruto = dadosOriginais.__vampiro;
+        const vampiroTemMetadata = Object.prototype.hasOwnProperty.call(dadosOriginais, "__vampiro");
         const vampiroEstado = lerEstadoVampiro(dadosOriginais);
-        // Vampiro em torpor não consome necessidades, trabalha, denuncia
-        // ou avança viagem por conta própria. Metadata de torpor incoerente
+        // Vampiro no caixão não consome necessidades, trabalha, denuncia
+        // ou avança viagem por conta própria. Metadata reservada inválida
         // também falha fechado e não autoriza movimento autônomo.
-        if ((vampiroBruto && typeof vampiroBruto === "object" && !Array.isArray(vampiroBruto)
-          && ((vampiroBruto as Record<string, unknown>).torporDentroCaixao === true
-            || ((vampiroBruto as Record<string, unknown>).torporInicioMundoMs !== undefined
-              && (vampiroBruto as Record<string, unknown>).torporInicioMundoMs !== null)))
-          || (vampiroBruto && !vampiroEstado)) {
+        if (vampiroTemMetadata && (!vampiroEstado || vampiroEstado.torporDentroCaixao)) {
           telemetria.pulados++;
           continue;
         }
