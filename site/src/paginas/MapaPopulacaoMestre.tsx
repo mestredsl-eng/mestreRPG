@@ -42,6 +42,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const [mapaId, setMapaId] = useState<string | null>(null);
   const [nomesMapas, setNomesMapas] = useState<Map<string, string>>(new Map());
   const [filtro, setFiltro] = useState("todos");
+  const [busca, setBusca] = useState("");
+  const [npcSelecionado, setNpcSelecionado] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [carregandoMais, setCarregandoMais] = useState(false);
@@ -121,13 +123,20 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     return () => { ativo = false; };
   }, [campaignId, idsMapas]);
 
-  const npcsFiltrados = useMemo(() => npcs.filter((npc) => {
-    if (filtro === "em_transito") return npc.deslocamento?.status === "em_transito";
-    if (filtro === "pendente") return npc.deslocamento?.status === "pendente";
-    if (filtro === "trabalhando") return npc.atividade.acao === "trabalhar";
-    if (filtro === "sem_local") return !npc.lugarAtual;
-    return true;
-  }), [npcs, filtro]);
+  const npcsFiltrados = useMemo(() => {
+    const termo = busca.trim().toLocaleLowerCase();
+    return npcs.filter((npc) => {
+      if (filtro === "em_transito" && npc.deslocamento?.status !== "em_transito") return false;
+      if (filtro === "pendente" && npc.deslocamento?.status !== "pendente") return false;
+      if (filtro === "trabalhando" && npc.atividade.acao !== "trabalhar") return false;
+      if (filtro === "sem_local" && npc.lugarAtual) return false;
+      if (!termo) return true;
+      return [npc.nome, npc.id, npc.lugarAtual?.nome, npc.atividade.acao, npc.atividade.motivo]
+        .some((valor) => valor?.toLocaleLowerCase().includes(termo));
+    });
+  }, [npcs, filtro, busca]);
+
+  const npcDetalhe = npcSelecionado ? npcs.find((npc) => npc.id === npcSelecionado) ?? null : null;
 
   const pontos = useMemo(() => npcs.flatMap((npc) => {
     const lugar = npc.lugarAtual;
@@ -186,6 +195,11 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
             <option value="sem_local">Sem localização</option>
           </select>
         </label>
+        <label>
+          Buscar NPC ou local
+          <input value={busca} onChange={(e) => setBusca(e.target.value)}
+            placeholder="Nome, ID, lugar ou atividade" />
+        </label>
       </div>
 
       <div className="mapa-populacao-layout">
@@ -196,12 +210,16 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                 <img className="mapa-cena-imagem" src={api.urlArquivo(campaignId, mapaId)}
                   alt={nomesMapas.get(mapaId) ?? "Mapa da campanha"} />
                 {pontos.map(({ npc, x, y }) => (
-                  <div key={npc.id} className="mapa-cena-ponto mapa-cena-npc mapa-populacao-ponto"
+                  <button key={npc.id} type="button"
+                    className={`mapa-cena-ponto mapa-cena-npc mapa-populacao-ponto${npcSelecionado === npc.id ? " selecionado" : ""}`}
                     style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
-                    title={`${npc.nome} — ${localAtual(npc)}`}>
+                    aria-label={`Selecionar ${npc.nome}`}
+                    aria-pressed={npcSelecionado === npc.id}
+                    title={`${npc.nome} — ${localAtual(npc)}`}
+                    onClick={() => setNpcSelecionado(npc.id)}>
                     <span aria-hidden="true">N</span>
                     <small>{npc.nome}</small>
-                  </div>
+                  </button>
                 ))}
               </div>
               <p className="meta mapa-cena-legenda">
@@ -226,7 +244,10 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
               <tbody>
                 {npcsFiltrados.map((npc) => (
                   <tr key={npc.id}>
-                    <td>{npc.nome}</td>
+                    <td>
+                      <button type="button" className="mapa-populacao-npc-btn"
+                        onClick={() => setNpcSelecionado(npc.id)}>{npc.nome}</button>
+                    </td>
                     <td>{localAtual(npc)}</td>
                     <td>
                       {rotuloAcao(npc.atividade.acao, npc.deslocamento)}
@@ -254,6 +275,40 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
               onClick={() => void carregar(pagina.proximoCursor ?? undefined, true)}>
               {carregandoMais ? "Carregando…" : "Carregar mais NPCs"}
             </button>
+          )}
+          {npcDetalhe && (
+            <section className="mapa-populacao-detalhe" aria-label={`Detalhes de ${npcDetalhe.nome}`}>
+              <h3>{npcDetalhe.nome}</h3>
+              <dl>
+                <dt>ID</dt><dd>{npcDetalhe.id}</dd>
+                <dt>Status</dt><dd>{npcDetalhe.status}</dd>
+                <dt>Local atual</dt><dd>{localAtual(npcDetalhe)}</dd>
+                <dt>Atividade</dt><dd>{rotuloAcao(npcDetalhe.atividade.acao, npcDetalhe.deslocamento)}</dd>
+                <dt>Motivo/ação</dt><dd>{npcDetalhe.atividade.motivo ?? "Não registrado"}</dd>
+                <dt>Último avanço</dt><dd>{npcDetalhe.atividade.atualizadoEm ?? "Não registrado"}</dd>
+                {npcDetalhe.lugarAtual?.mapaFileId && coordenadaValida(npcDetalhe.lugarAtual.posX, npcDetalhe.lugarAtual.posY) && <>
+                  <dt>Coordenadas cadastradas</dt>
+                  <dd>X {npcDetalhe.lugarAtual.posX.toFixed(4)} · Y {npcDetalhe.lugarAtual.posY.toFixed(4)}</dd>
+                  <dt>Mapa associado</dt><dd>{nomesMapas.get(npcDetalhe.lugarAtual.mapaFileId) ?? npcDetalhe.lugarAtual.mapaFileId}</dd>
+                </>}
+                <dt>Deslocamento</dt>
+                <dd>{npcDetalhe.deslocamento
+                  ? `${npcDetalhe.deslocamento.status} · ${npcDetalhe.deslocamento.finalidade ?? "finalidade não registrada"}`
+                  : "Nenhum deslocamento ativo"}</dd>
+                {npcDetalhe.deslocamento?.modoTransporte && <>
+                  <dt>Transporte</dt><dd>{npcDetalhe.deslocamento.modoTransporte}</dd>
+                </>}
+                {npcDetalhe.deslocamento?.destino && <>
+                  <dt>Destino administrativo</dt><dd>{npcDetalhe.deslocamento.destino.nome}</dd>
+                </>}
+                {npcDetalhe.deslocamento?.motivo && <>
+                  <dt>Motivo do deslocamento</dt><dd>{npcDetalhe.deslocamento.motivo}</dd>
+                </>}
+              </dl>
+              <button type="button" className="mini secundario" onClick={() => setNpcSelecionado(null)}>
+                Fechar detalhes
+              </button>
+            </section>
           )}
         </section>
       </div>
