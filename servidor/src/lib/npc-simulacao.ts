@@ -618,7 +618,7 @@ export function materializarSimulacaoNpcNaTx(
       eq(characters.isNpc, true),
       or(
         inArray(characters.status, [...STATUS_SIMULACAO]),
-        sql`json_extract(${characters.data}, '$.__viagem.status') = 'em_transito'`,
+        inArray(sql`json_extract(${characters.data}, '$.__viagem.status')`, ["em_transito", "pendente"]),
       ),
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
