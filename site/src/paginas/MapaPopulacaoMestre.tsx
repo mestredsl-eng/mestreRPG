@@ -98,7 +98,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const idsMapas = useMemo(() => [...new Set(
     npcs.flatMap((npc) => {
       const lugar = npc.lugarAtual;
-      return lugar?.mapaFileId && coordenadaValida(lugar.posX, lugar.posY)
+      return npc.participaCamadaViva && lugar && !lugar.arquivado
+        && lugar.mapaFileId && coordenadaValida(lugar.posX, lugar.posY)
         ? [lugar.mapaFileId]
         : [];
     }),
@@ -147,9 +148,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     return [{ npc, x: lugar.posX, y: lugar.posY as number }];
   }), [npcsFiltrados, mapaId]);
 
-  const semPosicao = npcs.filter((npc) => !npc.lugarAtual
-    || !npc.lugarAtual.mapaFileId
-    || !coordenadaValida(npc.lugarAtual.posX, npc.lugarAtual.posY)).length;
+  const semPosicao = npcs.filter((npc) => npc.participaCamadaViva && (!npc.lugarAtual
+    || npc.lugarAtual.arquivado || !npc.lugarAtual.mapaFileId
+    || !coordenadaValida(npc.lugarAtual.posX, npc.lugarAtual.posY))).length;
 
   const trechos = useMemo(() => npcsFiltrados.flatMap((npc) => {
     const atual = npc.lugarAtual;
@@ -157,6 +158,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     const geometria = npc.deslocamento?.geometriaTrecho;
     if (!npc.participaCamadaViva || npc.deslocamento?.status !== "em_transito"
       || !mapaId || !atual || !proxima || !geometria
+      || atual.arquivado || proxima.arquivado
       || atual.mapaFileId !== mapaId || proxima.mapaFileId !== mapaId
       || geometria.mapaFileId !== mapaId || geometria.pontos.length < 2
       || !geometria.pontos.every((ponto) => coordenadaValida(ponto.x, ponto.y))) return [];
@@ -228,8 +230,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                   <svg className="mapa-populacao-rotas" viewBox="0 0 100 100"
                     preserveAspectRatio="none" aria-label="Próxima aresta de viagem confirmada dos NPCs">
                     {trechos.map((trecho) => (
-                      <line key={trecho.id} x1={trecho.x1 * 100} y1={trecho.y1 * 100}
-                        x2={trecho.x2 * 100} y2={trecho.y2 * 100} />
+                      <polyline key={trecho.id}
+                        points={trecho.pontos.map((ponto) => `${ponto.x * 100},${ponto.y * 100}`).join(" ")} />
                     ))}
                   </svg>
                 )}
