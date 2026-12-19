@@ -154,3 +154,117 @@ Esta PR é exclusivamente documental. Não implementa clima, ecossistemas, polui
 ## Coordenação
 
 Coordenar com contratos de cidade/NPCs, transporte, infraestrutura, saúde, bombeiros/defesa civil, economia e mapa. Reutilizar modelos existentes de tempo, ocorrências, entidades espaciais, visibilidade, serviços e auditoria em vez de criar subsistemas duplicados.
+
+
+## Ampliação integral — motor ambiental, ecologia e eventos naturais
+
+O ambiente deve ser simulado como estado regional e temporal que afeta a cidade, NPCs, animais, infraestrutura e mobilidade. O sistema precisa distinguir dados reais/importados, cadastro manual do Mestre, estimativa e resultado simulado; não preencher desconhecidos com geografia fictícia.
+
+### A. Motor climático regional
+
+- Cada região pode possuir estado climático independente por instante de mundo: temperatura, umidade, pressão, precipitação, tipo de precipitação, vento/direção, nebulosidade, visibilidade e fenômenos ativos quando suportados.
+- Clima tem transições graduais, início/fim, duração, intensidade, histórico e variabilidade regional; evitar mudanças instantâneas sem evento.
+- Estações e sazonalidade dependem de calendário/localização de campanha configurados; não pressupor estação ou hemisfério sem contexto.
+- Fenômenos possíveis incluem céu limpo, nublado, garoa, chuva, chuva intensa, tempestade, granizo, neve, gelo, neblina, vento forte, calor e frio extremos, conforme cenário e dados.
+- Previsão possui janela temporal, região, confiança, fonte/modelo, horário de emissão e revisão; previsão não é observação factual.
+- Fontes externas, caso usadas, devem ter atualização, cache, licença/cobertura, fallback e política de indisponibilidade; a simulação não pode parar quando API externa falhar.
+- O Mestre pode definir clima manualmente, iniciar evento, ajustar duração/intensidade ou fixar condição, com autoria e histórico.
+
+### B. Microclima e condições locais
+
+- Edificações, sombra, pavimento, vegetação, água, altitude/relevo e densidade urbana podem influenciar condições locais somente se dados desses elementos existirem.
+- Interior e exterior podem ter condições distintas quando houver climatização, abrigo, isolamento ou ventilação cadastrados.
+- Chuva não significa automaticamente que todo interior está molhado; vazamentos e infiltração exigem condição de cobertura/estrutura.
+- Sensação térmica considera clima e proteção/atividade da pessoa conforme parâmetros de jogo.
+- NPC pode procurar sombra, abrigo, água, aquecimento ou roupa adequada se local, recurso e tempo forem válidos.
+
+### C. Percepção e visibilidade
+
+- Visibilidade depende de iluminação, clima, fumaça, poeira, obstáculos, distância, altura e capacidades do observador.
+- Mapa de jogadores deve refletir percepção autorizada e não mostrar toda a área meteorológica/ambiental se o personagem não a conhece.
+- Neblina, chuva, neve, fumaça e escuridão alteram alcance de observação, reconhecimento e condução conforme regras.
+- Som e alertas ambientais também são limitados por distância, barreiras, ruído, equipamento e canal.
+- Um observador pode perceber condição geral (ex.: chuva forte) sem conhecer medida técnica exata ou previsão futura.
+
+### D. Impacto no cotidiano e saúde
+
+- Clima pode alterar roupas, abrigo, hidratação, descanso, trabalho externo, lazer, deslocamento e decisão de transporte.
+- NPC pode cancelar evento ao ar livre, atrasar trajeto, procurar abrigo, mudar rota ou usar veículo quando disponível.
+- Calor/frio/chuva podem produzir efeitos de saúde somente conforme limites/regra; não aplicar ferimento ou doença arbitrariamente.
+- Populações vulneráveis podem ter necessidades adicionais configuradas, com cuidado e sem inferir condição sensível sem base.
+- Serviços de saúde e emergência recebem ocorrências climáticas e atendem conforme capacidade/rota.
+
+### E. Efeitos sobre transportes e infraestrutura
+
+- Chuva/neve/vento podem reduzir velocidade, aderência, visibilidade ou capacidade de via quando a regra do veículo e condição do trecho suportarem o efeito.
+- Alagamento, gelo, árvore caída, detrito, deslizamento e dano estrutural podem bloquear somente vias/trechos afetados.
+- Transporte público pode atrasar, alterar operação ou suspender trechos por segurança; passageiros recebem informação pelos canais disponíveis.
+- Tempestade pode derrubar árvore, danificar telhado, afetar energia/telecom e gerar chamados, com correlação entre ocorrências.
+- Sistemas de drenagem, reservatórios, rios e canais só influenciam enchente quando conectados e modelados.
+
+### F. Hidrologia, solo e risco de inundação
+
+- Rios, córregos, lagos, canais, reservatórios, áreas costeiras e margens só são usados quando cadastrados por fonte confirmada ou Mestre.
+- Geometria, elevação, profundidade, vazão, nível, drenagem e conexão devem carregar origem, data e confiança.
+- Inundação depende de precipitação acumulada, nível do corpo d’água, topografia, impermeabilização, drenagem, obstrução, maré quando aplicável e rede de águas pluviais modelada.
+- Extensão/profundidade do alagamento evolui no tempo e afeta entidades que realmente intersectam a área.
+- Dados insuficientes resultam em risco desconhecido ou estimativa manual, não em mapa falso.
+- Solo pode ter erosão, instabilidade, contaminação ou capacidade de absorção apenas quando propriedades estiverem definidas.
+
+### G. Vegetação e ciclo ecológico
+
+- Áreas verdes possuem limites/localização, cobertura vegetal, espécies quando conhecidas, idade/porte, estado, manutenção, risco e histórico.
+- Crescimento, floração, queda de folhas, doença, praga, seca, dano e recuperação seguem ritmo configurado e não avançam enquanto mundo estiver pausado.
+- Árvores em ruas/parques podem exigir poda, inspeção, remoção ou proteção; serviço municipal precisa de equipe, veículo, ferramenta, autorização e descarte.
+- Vegetação pode reduzir velocidade de vento/erosão, fornecer sombra/habitat ou obstruir visibilidade somente quando a regra e posição suportarem.
+- Obras, corte, desmatamento e recuperação alteram áreas e precisam de autorização/histórico, quando aplicável.
+
+### H. Fauna silvestre e doméstica
+
+- Animais silvestres têm identidade/tipo, habitat, necessidades, área de vida, rotina, alimentação, abrigo, comportamento e estado; não gerar espécies sem origem plausível.
+- Movimento respeita habitat, barreiras, alimentos, água, clima, perturbação humana e riscos.
+- Animais podem fugir, se esconder, procurar alimento, migrar localmente, reagir a ameaças e interagir com outros animais quando regra permitir.
+- Animais domésticos têm tutor, residência/base, alimentação, água, saúde, rotina, comportamento, identificação e histórico, incluindo abandono/perda quando houver evento.
+- NPCs cuidadores podem alimentar, passear, treinar, procurar, resgatar e levar animal ao serviço veterinário existente.
+- Animais perdidos podem gerar busca, anúncio, abrigo temporário e reencontro sem teleporte.
+- Saúde animal, abrigo, vacinação e atendimento devem usar serviço/unidade existente, sem confundir prontuário humano.
+
+### I. Poluição e cadeia de contaminação
+
+- Fontes possíveis: indústria, tráfego, queimada, esgoto, lixo, derramamento, obra, ruído, poeira e outras atividades registradas.
+- Cada fonte tem origem, tipo, intensidade, período, área, meio afetado, evidência, responsável e histórico.
+- Dispersão no ar considera vento e atmosfera modelados; na água considera rede/corrente/drenagem; no solo considera contato/permeabilidade definida.
+- Contaminação não salta de um lugar para outro sem vetor/caminho e não afeta toda a cidade por padrão.
+- NPCs e animais podem ser expostos conforme localização/duração e sofrer consequência compatível com o sistema de saúde.
+- Monitoramento, denúncia, fiscalização, contenção, limpeza e recuperação exigem equipamento, equipe, orçamento e tempo.
+- Resultado de análise ambiental tem coleta, amostra, método, fonte, laudo, confiança e acesso.
+
+### J. Desastres e alertas ambientais
+
+- Eventos naturais podem incluir tempestade, enchente, deslizamento, onda de calor/frio, seca, queda de árvore, incêndio florestal e outros configurados.
+- Alerta possui autoridade, região, nível, validade, canal, alcance, público e instruções; não enviar por canal sem cobertura.
+- Defesa civil e imprensa podem divulgar alertas; NPC decide agir conforme conhecimento, confiança, recursos, dependentes e rota.
+- Evacuação requer locais de destino, capacidade de abrigo, transporte e rota real; não transferir população instantaneamente.
+- O Mestre pode controlar intensidade, área, duração, consequências e encerramento do evento, mantendo histórico.
+
+### K. Incêndios naturais e recuperação ambiental
+
+- Incêndio em vegetação usa combustível vegetal, umidade, vento, relevo e barreiras cadastradas, com propagação determinística e limitada.
+- Fumaça pode reduzir visibilidade e afetar saúde em região compatível com vento e topologia.
+- Bombeiros e defesa civil recebem ocorrência correlacionada e despacham recursos reais.
+- Área queimada mantém histórico, perda de vegetação, impacto em habitat, risco de erosão e necessidade de recuperação quando modelado.
+- Replantio e restauração exigem espécie adequada, equipe, recurso, tempo e área liberada.
+
+### L. Critérios adicionais de aceite
+
+1. Estado climático varia por região e por tempo e mantém histórico.
+2. Previsões são identificadas como previsões, com validade, origem e confiança.
+3. Clima influencia comportamento, saúde, visibilidade e transporte por regras explícitas.
+4. Dados hídricos/topográficos desconhecidos não são inventados para simular enchente.
+5. Vegetação e fauna possuem habitat/estado e evoluem somente com mundo ativo.
+6. Poluição tem fonte e caminho de exposição rastreáveis.
+7. Alertas chegam apenas por canais disponíveis e com atraso plausível.
+8. Incêndios naturais usam vegetação/clima e integram resgate sem ocorrência duplicada.
+9. O Mestre distingue observado, importado, manual, estimado e simulado.
+10. Testes cobrem sazonalidade, transição, indisponibilidade externa, visibilidade, exposição, enchente, poluição, animais, alertas, incêndio e restore.
+
