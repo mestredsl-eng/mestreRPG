@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
+import { exigirSemPublicacaoPendente } from "./recuperar-publicacao-migrations.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
@@ -59,6 +60,7 @@ function validarOriginal() {
   return resultado;
 }
 
+exigirSemPublicacaoPendente(migrationsDir);
 const inicial = validarOriginal();
 const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-check-"));
 const outDir = path.join(temporario, "migrations");
