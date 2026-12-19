@@ -105,6 +105,125 @@ instalacoesExperimentaisRouter.post("/:installationId/ativar",requirePapel("mest
   res.json({ok:true,replay:r.replay??false});
 });
 
+instalacoesExperimentaisRouter.patch("/:installationId/status",requirePapel("mestre"),(req,res)=>{
+  const parsed=z.object({status:z.enum(["ativa","suspensa","encerrada"])}).strict().safeParse(req.body??{});
+  if(!parsed.success)return erro(res,400,"status_invalido");
+  const m=membership(req),status=parsed.data.status;
+  const r=db.transaction(tx=>{
+    const [installation]=tx.select().from(experimentalInstallations).where(and(
+      eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
+    )).limit(1).all();
+    if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
+    if(installation.status==="encerrada"&&status!=="encerrada")return {status:409,codigo:"instalacao_encerrada_terminal"};
+    if(installation.status===status)return {status:200,replay:true};
+    tx.update(experimentalInstallations).set({status,updatedAt:new Date()})
+      .where(eq(experimentalInstallations.id,installation.id)).run();
+    if(status!=="ativa"){
+      tx.update(experimentalInstallationAccess).set({
+        status:"revogada",revokedByMembershipId:m.id,revokedAt:new Date(),
+        reason:"instalacao_"+status,
+      }).where(and(
+        eq(experimentalInstallationAccess.installationId,installation.id),
+        eq(experimentalInstallationAccess.status,"ativa"),
+      )).run();
+    }
+    audit(tx,req,"instalacao_experimental.status.alterado",{installationId:installation.id,status});
+    return {status:200,replay:false};
+  });
+  if("codigo"in r)return erro(res,r.status,r.codigo??"erro");
+  res.json({ok:true,replay:r.replay??false});
+});
+
+instalacoesExperimentaisRouter.patch("/:installationId/equipe/:staffId",requirePapel("mestre"),(req,res)=>{
+  const parsed=z.object({status:z.enum(["ativo","suspenso","encerrado"])}).strict().safeParse(req.body??{});
+  if(!parsed.success)return erro(res,400,"status_invalido");
+  const m=membership(req),status=parsed.data.status;
+  const r=db.transaction(tx=>{
+    const [staff]=tx.select().from(experimentalInstallationStaff).where(and(
+      eq(experimentalInstallationStaff.id,req.params.staffId as string),
+      eq(experimentalInstallationStaff.campaignId,cid(req)),
+      eq(experimentalInstallationStaff.installationId,iid(req)),
+    )).limit(1).all();
+    if(!staff)return {status:404,codigo:"membro_equipe_nao_encontrado"};
+    if(staff.status==="encerrado"&&status!=="encerrado")return {status:409,codigo:"vinculo_equipe_encerrado_terminal"};
+    if(staff.status===status)return {status:200,replay:true};
+    tx.update(experimentalInstallationStaff).set({status,updatedAt:new Date()})
+      .where(eq(experimentalInstallationStaff.id,staff.id)).run();
+    if(status!=="ativo"){
+      tx.update(experimentalInstallationAccess).set({
+        status:"revogada",revokedByMembershipId:m.id,revokedAt:new Date(),
+        reason:"funcionario_"+status,
+      }).where(and(
+        eq(experimentalInstallationAccess.staffId,staff.id),
+        eq(experimentalInstallationAccess.status,"ativa"),
+      )).run();
+    }
+    audit(tx,req,"instalacao_experimental.equipe.status_alterado",{
+      installationId:iid(req),staffId:staff.id,status,
+    });
+    return {status:200,replay:false};
+  });
+  if("codigo"in r)return erro(res,r.status,r.codigo??"erro");
+  res.json({ok:true,replay:r.replay??false});
+});
+
+instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requirePapel("mestre","jogador"),(req,res)=>{
+  const parsed=z.object({
+    status:z.enum(["em_andamento","concluida","bloqueada","cancelada"]),
+    characterId:z.string().min(1).optional(),
+  }).strict().safeParse(req.body??{});
+  if(!parsed.success)return erro(res,400,"dados_invalidos");
+  const m=membership(req),d=parsed.data;
+  const r=db.transaction(tx=>{
+    const [task]=tx.select().from(experimentalInstallationTasks).where(and(
+      eq(experimentalInstallationTasks.id,req.params.taskId as string),
+      eq(experimentalInstallationTasks.campaignId,cid(req)),
+      eq(experimentalInstallationTasks.installationId,iid(req)),
+    )).limit(1).all();
+    if(!task)return {status:404,codigo:"tarefa_nao_encontrada"};
+    if(task.status==="concluida"||task.status==="cancelada")return {status:409,codigo:"tarefa_encerrada_terminal"};
+    if(m.role!=="mestre"){
+      if(d.status==="cancelada")return {status:403,codigo:"somente_mestre_cancela_tarefa"};
+      if(!d.characterId)return {status:400,codigo:"personagem_obrigatorio"};
+      const [person]=tx.select({id:characters.id}).from(characters).where(and(
+        eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
+        eq(characters.membershipId,m.id),eq(characters.isNpc,false),
+      )).limit(1).all();
+      if(!person)return {status:404,codigo:"personagem_nao_encontrado"};
+      if(!task.assignedStaffId)return {status:403,codigo:"tarefa_nao_atribuida"};
+      const [staff]=tx.select({id:experimentalInstallationStaff.id}).from(experimentalInstallationStaff).where(and(
+        eq(experimentalInstallationStaff.id,task.assignedStaffId),
+        eq(experimentalInstallationStaff.installationId,iid(req)),
+        eq(experimentalInstallationStaff.characterId,d.characterId),
+        eq(experimentalInstallationStaff.status,"ativo"),
+      )).limit(1).all();
+      if(!staff)return {status:403,codigo:"tarefa_nao_atribuida_a_personagem"};
+      const [grant]=tx.select({id:experimentalInstallationAccess.id}).from(experimentalInstallationAccess).where(and(
+        eq(experimentalInstallationAccess.staffId,staff.id),
+        eq(experimentalInstallationAccess.scope,"tarefa"),
+        eq(experimentalInstallationAccess.status,"ativa"),
+      )).all().find(x=>x.id)?[]:[];
+      const taskGrants=tx.select({targetId:experimentalInstallationAccess.targetId})
+        .from(experimentalInstallationAccess).where(and(
+          eq(experimentalInstallationAccess.staffId,staff.id),
+          eq(experimentalInstallationAccess.scope,"tarefa"),
+          eq(experimentalInstallationAccess.status,"ativa"),
+        )).all();
+      if(!taskGrants.some(g=>g.targetId==="__all__"||g.targetId===task.id))return {status:403,codigo:"tarefa_sem_permissao"};
+      void grant;
+    }
+    if(task.status===d.status)return {status:200,replay:true};
+    tx.update(experimentalInstallationTasks).set({status:d.status,updatedAt:new Date()})
+      .where(eq(experimentalInstallationTasks.id,task.id)).run();
+    audit(tx,req,"instalacao_experimental.tarefa.status_alterado",{
+      installationId:iid(req),taskId:task.id,status:d.status,actorMembershipId:m.id,
+    });
+    return {status:200,replay:false};
+  });
+  if("codigo"in r)return erro(res,r.status,r.codigo??"erro");
+  res.json({ok:true,replay:r.replay??false});
+});
+
 instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mestre"),(req,res)=>{
   const parsed=z.object({
     characterId:z.string().min(1),employmentId:z.string().min(1).nullable().optional(),

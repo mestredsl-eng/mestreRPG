@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
+import { eq } from "drizzle-orm";
 
 test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"mestre-exp1-"));
@@ -85,6 +86,11 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal((master.equipe as unknown[]).length,2);
   assert.equal((master.recursos as unknown[]).length,1);
   assert.equal((master.sujeitos as unknown[]).length,1);
+  db.update(schema.experimentalInstallationStaff).set({status:"suspenso"}).where(eq(schema.experimentalInstallationStaff.id,"sp")).run();
+  assert.equal(view("jogador","mp","pc"),null,"funcionário suspenso deixa de ter visão");
+  db.update(schema.experimentalInstallationStaff).set({status:"ativo"}).where(eq(schema.experimentalInstallationStaff.id,"sp")).run();
+  db.update(schema.experimentalInstallationAccess).set({status:"revogada"}).where(eq(schema.experimentalInstallationAccess.staffId,"sp")).run();
+  assert.equal(view("jogador","mp","pc"),null,"reativar equipe não restaura grants revogados");
  }finally{
   try{fecharBanco();}finally{
    for(const [key,value] of Object.entries(env)){
