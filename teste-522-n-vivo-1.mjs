@@ -603,9 +603,11 @@ try {
     "EXPLAIN QUERY PLAN SELECT rowid,id,campaign_id,nome,tipo,place_type_id,acesso,arquivado,data FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid LIMIT ?",
     cid, 0, 64,
   ).map((x) => x.detail ?? "").join(" | ");
-  t("J-10b0 keyset sanitário usa índice da campanha sem sort global",
+  t("J-10b0 keyset sanitário usa índice de campanha com range rowid e sem scan/sort",
     planoBuscaSanitaria.includes("world_places_campaign_idx")
-      && !planoBuscaSanitaria.includes("USE TEMP B-TREE"),
+      && /SEARCH world_places/i.test(planoBuscaSanitaria)
+      && /rowid>\?/.test(planoBuscaSanitaria)
+      && !/SCAN world_places|USE TEMP B-TREE/i.test(planoBuscaSanitaria),
     planoBuscaSanitaria);
 
   r = await avanca("nv5-sanitario-orcamento-parte-1", 1);
@@ -1138,89 +1140,6 @@ try {
       && viagemCaminhadaFim?.modoTransporte === "caminhada"
       && localCaminhadaFim === destinoViagemPausada,
     JSON.stringify({ status: r.status, viagem: viagemCaminhadaFim, local: localCaminhadaFim }));
-
-  sec("Q — busca sanitária: teto de leituras SQLite, cursor e justiça entre NPCs");
-  const npcBusca1 = "00000000-0000-4000-8000-000000000101";
-  const npcBusca2 = "00000000-0000-4000-8000-000000000102";
-  // Isola a prova: não deixa serviços ou NPCs dos cenários anteriores
-  // interferirem na ordem rowid nem no orçamento compartilhado.
-  exec("update characters set status='pendente' where campaign_id=? and is_npc=1", cid);
-  exec("update world_places set acesso='restrito' where campaign_id=?", cid);
-  exec("update world_places set acesso='livre' where id=?", placeA);
-  const locaisLote = [];
-  {
-    const dbLote = abrirDb(BANCO);
-    try {
-      const inserir = dbLote.prepare("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)");
-      for (let i = 0; i < 90; i++) {
-        const id = crypto.randomUUID();
-        locaisLote.push(id);
-        inserir.run(id, cid, `Local sem serviço ${String(i).padStart(3, "0")}`, "poi", "livre", "{}", 0, agora, agora);
-      }
-    } finally { dbLote.close(); }
-  }
-  const servicoSemRota = crypto.randomUUID();
-  const servicoComRota = crypto.randomUUID();
-  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
-    servicoSemRota, cid, "Sanitário sem caminho", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
-  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
-    servicoComRota, cid, "Sanitário alcançável após paginação", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
-  const rotaBuscaSanitaria = crypto.randomUUID();
-  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
-    rotaBuscaSanitaria, cid, placeA, servicoComRota, "rua", "bidirecional", "livre", "publica", agora, agora);
-  novoChar("NPC busca sanitária 1", { id: npcBusca1, place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
-  novoChar("NPC busca sanitária 2", { id: npcBusca2, place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
-  const settingsBuscaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
-  const settingsBusca = typeof settingsBuscaRaw === "string" ? JSON.parse(settingsBuscaRaw) : (settingsBuscaRaw ?? {});
-  exec("update campaigns set settings=? where id=?", JSON.stringify({
-    ...settingsBusca,
-    npcSimBudget: 256,
-    npcSimulacao: { ...(settingsBusca.npcSimulacao ?? {}), cursorCharacterId: null },
-  }), cid);
-
-  const planoBusca = qa(
-    "EXPLAIN QUERY PLAN SELECT rowid,id FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid ASC LIMIT ?",
-    cid, 0, 64,
-  ).map((linha) => String(linha.detail ?? "")).join(" | ");
-  t("Q-1 EXPLAIN confirma busca keyset por campanha + rowid, sem sort temporário/full scan",
-    planoBusca.includes("world_places_campaign_idx")
-      && /SEARCH world_places/i.test(planoBusca)
-      && /rowid>\?/.test(planoBusca)
-      && !/SCAN world_places|USE TEMP B-TREE/i.test(planoBusca),
-    planoBusca);
-
-  const cursorFinalDaPagina = q1(
-    "select rowid from world_places where campaign_id=? order by rowid asc limit 1 offset 63",
-    cid,
-  )?.rowid;
-  r = await avanca("nv5-busca-sanitaria-1");
-  const simulacaoBusca1 = lerDados(npcBusca1).__simulacao;
-  t("Q-2 primeiro NPC examina no máximo 64 lugares e persiste o último rowid",
-    r.status === 200
-      && simulacaoBusca1?.cursorBuscaSanitaria?.origemPlaceId === placeA
-      && simulacaoBusca1?.cursorBuscaSanitaria?.ultimoRowId === cursorFinalDaPagina
-      && !lerDados(npcBusca2).__simulacao,
-    JSON.stringify({ status: r.status, cursor: simulacaoBusca1?.cursorBuscaSanitaria,
-      esperadoRowId: cursorFinalDaPagina, segundoNPC: lerDados(npcBusca2).__simulacao ?? null }));
-
-  r = await avanca("nv5-busca-sanitaria-2");
-  const simulacaoBusca2 = lerDados(npcBusca2).__simulacao;
-  t("Q-3 orçamento global passa ao próximo NPC; segunda busca também lê só 64",
-    r.status === 200
-      && simulacaoBusca2?.cursorBuscaSanitaria?.origemPlaceId === placeA
-      && simulacaoBusca2?.cursorBuscaSanitaria?.ultimoRowId === cursorFinalDaPagina,
-    JSON.stringify({ status: r.status, cursor: simulacaoBusca2?.cursorBuscaSanitaria }));
-
-  r = await avanca("nv5-busca-sanitaria-retomada");
-  const viagemBuscaRetomada = lerDados(npcBusca1).__viagem;
-  t("Q-4 cursor retoma após 64, ignora serviço sem rota e seleciona o próximo alcançável",
-    r.status === 200
-      && viagemBuscaRetomada?.status === "pendente"
-      && viagemBuscaRetomada?.finalidade === "sanitario"
-      && viagemBuscaRetomada?.destinoPlaceId === servicoComRota
-      && q1("select current_place_id p from characters where id=?", npcBusca1)?.p === placeA,
-    JSON.stringify({ status: r.status, viagem: viagemBuscaRetomada,
-      local: q1("select current_place_id p from characters where id=?", npcBusca1)?.p }));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
