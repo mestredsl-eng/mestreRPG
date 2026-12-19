@@ -379,6 +379,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   };
   const pararVoz = () => filaVozRef.current?.parar();
   const [entradaFalhou, setEntradaFalhou] = useState(false);
+  // A mudança de restKey bloqueia a primeira renderização pós-restore,
+  // antes mesmo do useEffect limpar o estado mantido em memória.
+  const restKeyAplicadoRef = useRef(restKey);
   const [podeEnviar, setPodeEnviar] = useState(true);
   // geração de permissões: incrementa a cada mesa:permissao:atualizada —
   // respostas assíncronas de sincronização emitidas antes da mudança mais
@@ -871,6 +874,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         if (r?.ok) {
           // O ACK é o primeiro estado de mesa filtrado após a restauração.
           // Só aqui a visão pode voltar a ser exibida.
+          restKeyAplicadoRef.current = restKey;
           setEntradaFalhou(false);
           setVisaoBloqueada(false);
           setErro(null);
@@ -1062,7 +1066,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
 
   // entrada rejeitada: não apresenta a visão antiga como atual —
   // sem chat, mapa, tokens nem controles até uma nova entrada autorizada
-  if (sessaoEstadoRef.current !== sessao.id || entradaFalhou) {
+  if (sessaoEstadoRef.current !== sessao.id || entradaFalhou || restKey > restKeyAplicadoRef.current) {
     return (
       <div className="mesa-view">
         <section className="cartao">
