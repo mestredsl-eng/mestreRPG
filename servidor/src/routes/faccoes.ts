@@ -10,7 +10,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
-import { CHAVE_CONHECIMENTO_EXISTENCIA, projetarFaccaoNaTx } from "../lib/faccoes.js";
+import { CHAVE_CONHECIMENTO_EXISTENCIA, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
 
 const db = getDb();
 export const faccoesRouter = Router({ mergeParams: true });
@@ -19,6 +19,22 @@ const cid = (req: Request) => req.params.campaignId as string;
 const atual = (req: Request) => req.membership as MembershipInfo;
 const actorId = (req: Request) => req.usuario!.id;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+function membershipAtualNaTx(tx: Tx, req: Request) {
+  const snapshot = atual(req);
+  return membershipAtivaNaTx(tx,{
+    membershipId:snapshot.id,
+    campaignId:cid(req),
+    userId:actorId(req),
+  });
+}
+function mestreAtualNaTx(tx: Tx, req: Request): boolean {
+  const snapshot=atual(req);
+  return mestreAtivoNaTx(tx,{
+    membershipId:snapshot.id,
+    campaignId:cid(req),
+    userId:actorId(req),
+  });
+}
 function erro(res: Response, status: number, codigo: string) { return res.status(status).json({ erro: codigo }); }
 function auditar(tx: Tx, req: Request, action: string, detail: Record<string,unknown>) {
   tx.insert(auditLogs).values({
@@ -34,8 +50,11 @@ const pagina = z.object({
 faccoesRouter.get("/", requirePapel("mestre","jogador"), (req,res) => {
   const parsed=pagina.safeParse({limite:req.query.limite,cursor:req.query.cursor});
   if(!parsed.success) return erro(res,400,"paginacao_invalida");
-  const m=atual(req);
-  const rows=db.transaction(tx => {
+  const saida=db.transaction(tx => {
+    const m=membershipAtualNaTx(tx,req);
+    if(!m || (m.role!=="mestre" && m.role!=="jogador")) {
+      return {ok:false as const,status:403,erro:"Sem acesso"};
+    }
     const filtros=[eq(factions.campaignId,cid(req))];
     if(m.role!=="mestre") {
       filtros.push(eq(factions.status,"ativa"));
@@ -57,26 +76,39 @@ faccoesRouter.get("/", requirePapel("mestre","jogador"), (req,res) => {
         : eq(factions.discoveryScope,"campanha"));
     }
     if(parsed.data.cursor) filtros.push(gt(factions.id,parsed.data.cursor));
-    return tx.select().from(factions).where(and(...filtros)).orderBy(asc(factions.id)).limit(parsed.data.limite+1).all();
+    const rows=tx.select().from(factions).where(and(...filtros))
+      .orderBy(asc(factions.id)).limit(parsed.data.limite+1).all();
+    return {ok:true as const,role:m.role,rows};
   });
-  const mais=rows.length>parsed.data.limite;
-  const itens=rows.slice(0,parsed.data.limite);
+  if(!saida.ok) return erro(res,saida.status,saida.erro);
+  const mais=saida.rows.length>parsed.data.limite;
+  const itens=saida.rows.slice(0,parsed.data.limite);
   res.json({
-    faccoes:itens.map(f=>m.role==="mestre"?f:{
+    faccoes:itens.map(f=>saida.role==="mestre"?f:{
       id:f.id,name:f.name,category:f.category,discoveryScope:f.discoveryScope,status:f.status,
     }),
     proximoCursor:mais?itens.at(-1)?.id??null:null,
   });
 });
 faccoesRouter.get("/:factionId/visao",requirePapel("mestre","jogador"),(req,res)=>{
-  const m=atual(req);
   const characterId=typeof req.query.characterId==="string"?req.query.characterId:null;
-  if(m.role!=="mestre"&&!characterId) return erro(res,400,"personagem_obrigatorio");
-  const visao=db.transaction(tx=>projetarFaccaoNaTx(tx,{
-    campaignId:cid(req),factionId:req.params.factionId,membershipId:m.id,role:m.role,characterId,
-  }));
-  if(!visao) return erro(res,404,"faccao_nao_encontrada");
-  res.json(visao);
+  const saida=db.transaction(tx=>{
+    const m=membershipAtualNaTx(tx,req);
+    if(!m || (m.role!=="mestre" && m.role!=="jogador")) {
+      return {ok:false as const,status:403,erro:"Sem acesso"};
+    }
+    if(m.role!=="mestre"&&!characterId) {
+      return {ok:false as const,status:400,erro:"personagem_obrigatorio"};
+    }
+    const visao=projetarFaccaoNaTx(tx,{
+      campaignId:cid(req),factionId:req.params.factionId,membershipId:m.id,
+      role:m.role as "mestre"|"jogador",characterId,
+    });
+    return visao ? {ok:true as const,visao}
+      : {ok:false as const,status:404,erro:"faccao_nao_encontrada"};
+  });
+  if(!saida.ok) return erro(res,saida.status,saida.erro);
+  res.json(saida.visao);
 });
 
 const criarFaccao=z.object({
@@ -92,6 +124,7 @@ faccoesRouter.post("/",requirePapel("mestre"),(req,res)=>{
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),data=parsed.data,payloadHash=hash({actor:m.id,...parsed.data});
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     if(data.requestId) {
       const [old]=tx.select().from(factions).where(and(eq(factions.campaignId,cid(req)),eq(factions.requestId,data.requestId))).limit(1).all();
       if(old) return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
@@ -127,6 +160,7 @@ faccoesRouter.patch("/:factionId",requirePapel("mestre"),(req,res)=>{
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req);
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [f]=tx.select().from(factions).where(and(eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)))).limit(1).all();
     if(!f) return {status:404,codigo:"faccao_nao_encontrada"};
     tx.update(factions).set({...parsed.data,updatedAt:new Date()}).where(eq(factions.id,f.id)).run();
@@ -150,6 +184,7 @@ faccoesRouter.post("/:factionId/membros",requirePapel("mestre"),(req,res)=>{
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [f]=tx.select({id:factions.id}).from(factions).where(and(
       eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)),eq(factions.status,"ativa"),
     )).limit(1).all();
@@ -196,6 +231,7 @@ faccoesRouter.patch("/:factionId/membros/:memberId",requirePapel("mestre"),(req,
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req);
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [member]=tx.select().from(factionMembers).where(and(
       eq(factionMembers.id,req.params.memberId),eq(factionMembers.factionId,req.params.factionId),
       eq(factionMembers.campaignId,cid(req)),
@@ -230,6 +266,7 @@ faccoesRouter.post("/:factionId/conhecimentos",requirePapel("mestre"),(req,res)=
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [f]=tx.select({id:factions.id}).from(factions).where(and(
       eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)),eq(factions.status,"ativa"),
     )).limit(1).all();
@@ -274,6 +311,7 @@ faccoesRouter.post("/:factionId/acessos",requirePapel("mestre"),(req,res)=>{
   const m=atual(req),d=parsed.data,targetId=d.targetType==="existencia"?CHAVE_CONHECIMENTO_EXISTENCIA:d.knowledgeId!;
   const payloadHash=hash({actor:m.id,...d,targetId});
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [member]=tx.select().from(factionMembers).where(and(
       eq(factionMembers.id,d.factionMemberId),eq(factionMembers.campaignId,cid(req)),
       eq(factionMembers.factionId,req.params.factionId),eq(factionMembers.status,"ativo"),
@@ -316,6 +354,7 @@ faccoesRouter.post("/:factionId/acessos/:grantId/revogar",requirePapel("mestre")
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req);
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [grant]=tx.select().from(factionAccessGrants).where(and(
       eq(factionAccessGrants.id,req.params.grantId),eq(factionAccessGrants.campaignId,cid(req)),
       eq(factionAccessGrants.factionId,req.params.factionId),
@@ -343,6 +382,7 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
   const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [knowledge]=tx.select({id:factionKnowledge.id}).from(factionKnowledge).where(and(
       eq(factionKnowledge.id,d.knowledgeId),eq(factionKnowledge.campaignId,cid(req)),
       eq(factionKnowledge.factionId,req.params.factionId),
