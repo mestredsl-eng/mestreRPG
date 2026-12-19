@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+import { hpAtualEfetivo } from "../src/lib/vida.js";
 
 const participantes = [
   { atorId: "membership-j1", nome: "Jogador 1", tipo: "jogador", refId: "membership-j1" },
@@ -29,6 +30,40 @@ const ataque = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("N-XP-1 — evidência observável de contribuição em combate", () => {
+  it("usa HP inicial virtual como antes do dano quando __hp ainda não existe", () => {
+    const estrutura = {
+      versao: 1,
+      secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [
+        { id: "vigor", label: "Vigor", tipo: "inteiro", semantico: "vigor" },
+      ] }],
+    } as never;
+    const config = { habilitado: true, base: 10, porNivel: 2, campoId: "vigor" } as never;
+    const dadosSemHp = { vigor: 4 };
+    const hpAntes = hpAtualEfetivo(config, estrutura, dadosSemHp);
+    assert.equal(hpAntes, 18, "sem __hp, usar base + atributo × porNivel");
+
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          dano: { final: 18 },
+        },
+        danoHp: { antes: hpAntes, depois: 0, morte: false },
+      }),
+    ]);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(resumo.resolucoesContadas, 1);
+    assert.equal(resumo.participantes.find(p => p.characterId === "char-j1")?.danoAplicado, 18);
+
+    assert.equal(hpAtualEfetivo(config, estrutura, { vigor: 4, __hp: { atual: 7 } }), 7,
+      "quando há HP persistido, respeitar o atual armazenado");
+    assert.equal(hpAtualEfetivo({ ...config, habilitado: false }, estrutura, dadosSemHp), null,
+      "HP desabilitado permanece null");
+  });
+
   it("agrupa pelo characterId, conta dano aplicado e deduplica requestId", () => {
     const resumo = resumirContribuicaoCombate(participantes, [
       ataque(),
