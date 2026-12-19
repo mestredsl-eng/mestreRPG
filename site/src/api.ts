@@ -2721,9 +2721,12 @@ export interface NpcPopulacaoMapaMestre {
     finalidade: string | null;
     modoTransporte: string | null;
     destinoPlaceId: string | null;
+    proximoPlaceId: string | null;
     passo: number | null;
+    totalEtapas: number | null;
     motivo: string | null;
     destino: LugarMapaMestre | null;
+    proximaParada: LugarMapaMestre | null;
   } | null;
 }
 
