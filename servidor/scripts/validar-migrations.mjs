@@ -198,9 +198,30 @@ const executadoDiretamente = process.argv[1]
   && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (executadoDiretamente) {
-  const pasta = process.argv[2]
-    ? path.resolve(process.argv[2])
-    : fileURLToPath(new URL("../migrations/", import.meta.url));
+  const pastaPadrao = fileURLToPath(new URL("../migrations/", import.meta.url));
+  const pasta = process.argv[2] ? path.resolve(process.argv[2]) : pastaPadrao;
+  if (path.resolve(pasta) === path.resolve(pastaPadrao)) {
+    // O CLI que valida a pasta autoritativa compartilha o lock com o
+    // gerador. Sem isto, o primeiro comando de db:check poderia ler a pasta
+    // enquanto outra geração publica um journal novo.
+    const { adquirirBloqueioGeracao } = await import("./bloqueio-geracao.mjs");
+    const liberarBloqueio = adquirirBloqueioGeracao(
+      path.join(path.dirname(pastaPadrao), ".drizzle-generate.lock"),
+      { operacao: "db:check" },
+    );
+    process.once("exit", liberarBloqueio);
+
+    const manifestoPendente = path.join(pasta, "meta", ".generate-pending.json");
+    try {
+      fs.lstatSync(manifestoPendente);
+      throw new Error(
+        "Existe manifesto de publicação Drizzle pendente. Este comando é somente leitura; "
+        + "execute `npm run db:generate --workspace servidor` para recuperar a cadeia antes de validar.",
+      );
+    } catch (erro) {
+      if (erro?.code !== "ENOENT") throw erro;
+    }
+  }
   const resultado = validarPastaMigracoes(pasta);
   if (!resultado.ok) {
     console.error("Integridade da cadeia de migrations: FALHOU");
