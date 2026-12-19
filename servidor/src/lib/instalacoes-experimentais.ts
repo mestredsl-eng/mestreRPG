@@ -41,6 +41,23 @@ export function personagemJogavelNaTx(
 
 const EXISTENCIA="__existencia__";
 const TODAS="__all__";
+/** Executar tarefa exige existência autorizada E concessão da tarefa. */
+export function staffPodeExecutarTarefaNaTx(
+  tx:Tx,campaignId:string,installationId:string,staffId:string,taskId:string,
+):boolean {
+  const grants=tx.select({scope:experimentalInstallationAccess.scope,targetId:experimentalInstallationAccess.targetId})
+    .from(experimentalInstallationAccess).where(and(
+      eq(experimentalInstallationAccess.campaignId,campaignId),
+      eq(experimentalInstallationAccess.installationId,installationId),
+      eq(experimentalInstallationAccess.staffId,staffId),
+      eq(experimentalInstallationAccess.status,"ativa"),
+    )).all();
+  const existencia=grants.some(g=>g.scope==="existencia"&&g.targetId===EXISTENCIA);
+  const tarefa=grants.some(g=>g.scope==="tarefa"&&(g.targetId===TODAS||g.targetId===taskId));
+  return existencia&&tarefa;
+}
+
+
 export interface ContextoVisaoInstalacao {
   campaignId:string;installationId:string;membershipId:string;
   role:"mestre"|"jogador"|"espectador";characterId?:string|null;
