@@ -351,7 +351,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
     const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
 
     const npcs = paginaNpcs.map((npc) => {
-      const estado = projetarEstadoNpcMapa(npc.data);
+      const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
       return {
         id: npc.id,
         nome: npc.nome,
