@@ -420,6 +420,11 @@ test("fsync de diretório ignora só suporte ausente, nunca erro real de permiss
   };
   assert.throws(() => fsyncDiretorio("/migrations", permissaoNegadaNoFsync, "linux"), /EACCES/);
   assert.equal(fechado, true, "fd precisa ser fechado mesmo quando fsync falha");
+  assert.throws(
+    () => fsyncDiretorio("C:\\migrations", permissaoNegadaNoFsync, "win32"),
+    /EACCES/,
+    "EPERM pode representar limitação de fsync de diretório no Windows, mas EACCES continua sendo erro real",
+  );
 
   const semSuporteNoFsync = {
     openSync() { return 18; },
