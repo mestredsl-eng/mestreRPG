@@ -157,6 +157,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
   const [cursorCaminhos, setCursorCaminhos] = useState<string | null>(null);
   const [carregandoMaisCaminhos, setCarregandoMaisCaminhos] = useState(false);
+  const geracaoCaminhos = useRef(0);
   const [lugaresEndpoints, setLugaresEndpoints] = useState<LugarCampanha[]>([]);
   const [buscaLugaresEndpoints, setBuscaLugaresEndpoints] = useState("");
   const [buscaLugaresEndpointsAplicada, setBuscaLugaresEndpointsAplicada] = useState("");
@@ -400,9 +401,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
   const carregarMaisCaminhos = useCallback(async () => {
     if (!cursorCaminhos || carregandoMaisCaminhos) return;
+    const geracao = geracaoCaminhos.current;
     setCarregandoMaisCaminhos(true);
     try {
       const pagina = await api.caminhosPagina(campaignId, { limite: 50, cursor: cursorCaminhos });
+      if (geracao !== geracaoCaminhos.current) return;
       setCaminhos((anteriores) => {
         const porId = new Map(anteriores.map((caminho) => [caminho.id, caminho]));
         for (const caminho of pagina.caminhos) porId.set(caminho.id, caminho);
@@ -410,9 +413,11 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       });
       setCursorCaminhos(pagina.nextCursor ?? null);
     } catch (e) {
-      setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais conexões." });
+      if (geracao === geracaoCaminhos.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar mais conexões." });
+      }
     } finally {
-      setCarregandoMaisCaminhos(false);
+      if (geracao === geracaoCaminhos.current) setCarregandoMaisCaminhos(false);
     }
   }, [campaignId, cursorCaminhos, carregandoMaisCaminhos]);
 
@@ -1138,8 +1143,15 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
 
 
   useEffect(() => {
-    if (!editorAberto || !souMestre) return;
+    const geracao = ++geracaoCaminhos.current;
+    if (!editorAberto || !souMestre) {
+      setCarregandoMaisCaminhos(false);
+      return () => {
+        if (geracao === geracaoCaminhos.current) geracaoCaminhos.current += 1;
+      };
+    }
     let ativo = true;
+    setCarregandoMaisCaminhos(false);
     setEstadoArquivosMapa("carregando");
     setArquivosMapa([]);
     imagensMapaConsultadas.current.clear();
@@ -1147,13 +1159,18 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCursorImagensMapa(null);
     setCursorCaminhos(null);
     void api.caminhosPagina(campaignId, { limite: 50 }).then(({ caminhos: lista, nextCursor }) => {
-      if (!ativo) return;
+      if (!ativo || geracao !== geracaoCaminhos.current) return;
       setCaminhos(lista);
       setCursorCaminhos(nextCursor ?? null);
     }).catch((e) => {
-      if (ativo) setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
+      if (ativo && geracao === geracaoCaminhos.current) {
+        setEditorStatus({ tipo: "erro", mensagem: e instanceof Error ? e.message : "Não foi possível carregar os caminhos." });
+      }
     });
-    return () => { ativo = false; };
+    return () => {
+      ativo = false;
+      if (geracao === geracaoCaminhos.current) geracaoCaminhos.current += 1;
+    };
   }, [campaignId, editorAberto, souMestre]);
 
   const fecharEditor = () => {
