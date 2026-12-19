@@ -190,7 +190,7 @@ try {
   const abaMapaJogador = pageJogador.getByRole("tab", { name: "Mapa" });
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
-  await pageJogador.getByRole("heading", { name: "Mapa da cena" }).waitFor({ timeout: 15000 });
+  await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
@@ -234,7 +234,7 @@ try {
   await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
-  await pageMestre.getByRole("heading", { name: "Mapa da cena" }).waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
