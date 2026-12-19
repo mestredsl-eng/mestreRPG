@@ -11,17 +11,25 @@ import {
   factions,inventoryEntries,moneyTransactions,properties,territories,vehicles,worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
-import { requirePapel,type MembershipInfo } from "../lib/permissoes.js";
+import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
-import { projetarInstalacaoNaTx } from "../lib/instalacoes-experimentais.js";
+import {
+  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,projetarInstalacaoNaTx,
+} from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
 export const instalacoesExperimentaisRouter=Router({mergeParams:true});
 instalacoesExperimentaisRouter.use(requireAuth);
 const cid=(req:Request)=>req.params.campaignId as string;
 const iid=(req:Request)=>req.params.installationId as string;
-const membership=(req:Request)=>req.membership as MembershipInfo;
 const actorId=(req:Request)=>req.usuario!.id;
+const referenciaMembership=(req:Request)=>({
+  campaignId:cid(req),membershipId:req.membership!.id,userId:actorId(req),
+});
+const membroAtivoNaTx=(tx:Tx,req:Request)=>membershipAtivaInstalacaoNaTx(tx,referenciaMembership(req));
+const mestreAtualNaTx=(tx:Tx,req:Request)=>mestreAtivoInstalacaoNaTx(tx,referenciaMembership(req));
+const semMestre=()=>({status:403,codigo:"mestre_nao_ativo"} as const);
+const semMembro=()=>({status:403,codigo:"membership_inativa"} as const);
 const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 function erro(res:Response,status:number,codigo:string){return res.status(status).json({erro:codigo});}
 function audit(tx:Tx,req:Request,action:string,detail:Record<string,unknown>){
@@ -37,8 +45,11 @@ instalacoesExperimentaisRouter.post("/",requirePapel("mestre"),(req,res)=>{
     notes:z.string().max(4000).nullable().optional(),requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
+    const payloadHash=hash({actor:m.id,...d});
     if(d.requestId){
       const [old]=tx.select().from(experimentalInstallations).where(and(
         eq(experimentalInstallations.campaignId,cid(req)),eq(experimentalInstallations.requestId,d.requestId),
@@ -94,22 +105,34 @@ instalacoesExperimentaisRouter.post("/",requirePapel("mestre"),(req,res)=>{
 });
 
 instalacoesExperimentaisRouter.get("/",requirePapel("mestre"),(req,res)=>{
-  res.json({instalacoes:db.select().from(experimentalInstallations)
-    .where(eq(experimentalInstallations.campaignId,cid(req))).orderBy(experimentalInstallations.codename).all()});
+  const resultado=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req))return null;
+    return tx.select().from(experimentalInstallations)
+      .where(eq(experimentalInstallations.campaignId,cid(req))).orderBy(experimentalInstallations.codename).all();
+  });
+  if(!resultado)return erro(res,403,"mestre_nao_ativo");
+  res.json({instalacoes:resultado});
 });
 instalacoesExperimentaisRouter.get("/:installationId/visao",requirePapel("mestre","jogador"),(req,res)=>{
-  const m=membership(req),characterId=typeof req.query.characterId==="string"?req.query.characterId:null;
-  if(m.role!=="mestre"&&!characterId)return erro(res,400,"personagem_obrigatorio");
-  const view=db.transaction(tx=>projetarInstalacaoNaTx(tx,{
-    campaignId:cid(req),installationId:iid(req),membershipId:m.id,role:m.role,characterId,
-  }));
-  if(!view)return erro(res,404,"instalacao_nao_encontrada");
-  res.json(view);
+  const characterId=typeof req.query.characterId==="string"?req.query.characterId:null;
+  const resultado=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m)return {status:403 as const,codigo:"membership_inativa"};
+    if(m.role!=="mestre"&&m.role!=="jogador")return {status:403 as const,codigo:"papel_sem_acesso"};
+    if(m.role!=="mestre"&&!characterId)return {status:400 as const,codigo:"personagem_obrigatorio"};
+    const view=projetarInstalacaoNaTx(tx,{
+      campaignId:cid(req),installationId:iid(req),membershipId:m.id,role:m.role,characterId,
+    });
+    return view?{status:200 as const,view}:{status:404 as const,codigo:"instalacao_nao_encontrada"};
+  });
+  if("codigo" in resultado)return erro(res,resultado.status,resultado.codigo);
+  res.json(resultado.view);
 });
 
 instalacoesExperimentaisRouter.post("/:installationId/ativar",requirePapel("mestre"),(req,res)=>{
-  const m=membership(req);
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -127,8 +150,10 @@ instalacoesExperimentaisRouter.post("/:installationId/ativar",requirePapel("mest
 instalacoesExperimentaisRouter.patch("/:installationId/status",requirePapel("mestre"),(req,res)=>{
   const parsed=z.object({status:z.enum(["ativa","suspensa","encerrada"])}).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"status_invalido");
-  const m=membership(req),status=parsed.data.status;
+  const status=parsed.data.status;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -156,8 +181,10 @@ instalacoesExperimentaisRouter.patch("/:installationId/status",requirePapel("mes
 instalacoesExperimentaisRouter.patch("/:installationId/equipe/:staffId",requirePapel("mestre"),(req,res)=>{
   const parsed=z.object({status:z.enum(["ativo","suspenso","encerrado"])}).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"status_invalido");
-  const m=membership(req),status=parsed.data.status;
+  const status=parsed.data.status;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [staff]=tx.select().from(experimentalInstallationStaff).where(and(
       eq(experimentalInstallationStaff.id,req.params.staffId as string),
       eq(experimentalInstallationStaff.campaignId,cid(req)),
@@ -192,8 +219,11 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
     characterId:z.string().min(1).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data;
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m)return semMembro();
+    if(m.role!=="mestre"&&m.role!=="jogador")return {status:403,codigo:"papel_sem_acesso"};
     const [task]=tx.select().from(experimentalInstallationTasks).where(and(
       eq(experimentalInstallationTasks.id,req.params.taskId as string),
       eq(experimentalInstallationTasks.campaignId,cid(req)),
@@ -244,8 +274,11 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
+    const payloadHash=hash({actor:m.id,...d});
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -302,8 +335,10 @@ instalacoesExperimentaisRouter.post("/:installationId/acessos",requirePapel("mes
     targetId:z.string().min(1).max(100).optional(),reason:z.string().max(500).nullable().optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data,targetId=d.targetId??(d.scope==="existencia"?"__existencia__":"__all__");
+  const d=parsed.data,targetId=d.targetId??(d.scope==="existencia"?"__existencia__":"__all__");
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [staff]=tx.select().from(experimentalInstallationStaff).where(and(
       eq(experimentalInstallationStaff.id,d.staffId),eq(experimentalInstallationStaff.campaignId,cid(req)),
       eq(experimentalInstallationStaff.installationId,iid(req)),eq(experimentalInstallationStaff.status,"ativo"),
@@ -342,8 +377,9 @@ instalacoesExperimentaisRouter.post("/:installationId/acessos",requirePapel("mes
 instalacoesExperimentaisRouter.post("/:installationId/acessos/:grantId/revogar",requirePapel("mestre"),(req,res)=>{
   const parsed=z.object({reason:z.string().max(500).nullable().optional()}).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req);
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [grant]=tx.select().from(experimentalInstallationAccess).where(and(
       eq(experimentalInstallationAccess.id,req.params.grantId as string),
       eq(experimentalInstallationAccess.campaignId,cid(req)),eq(experimentalInstallationAccess.installationId,iid(req)),
@@ -368,8 +404,11 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
+    const payloadHash=hash({actor:m.id,...d});
     const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -447,8 +486,10 @@ instalacoesExperimentaisRouter.post("/:installationId/recursos",requirePapel("me
     resourceId:z.string().min(1),notes:z.string().max(1000).nullable().optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data;
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -479,8 +520,10 @@ instalacoesExperimentaisRouter.post("/:installationId/sujeitos",requirePapel("me
     notes:z.string().max(2000).nullable().optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success)return erro(res,400,"dados_invalidos");
-  const m=membership(req),d=parsed.data;
+  const d=parsed.data;
   const r=db.transaction(tx=>{
+    const m=membroAtivoNaTx(tx,req);
+    if(!m||m.role!=="mestre")return semMestre();
     const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
