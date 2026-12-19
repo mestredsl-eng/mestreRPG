@@ -401,6 +401,8 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       caixaoDestruidoEm: null,
       caixaoDestruidoPor: null,
       torporIniciadoEm: null,
+      torporDentroCaixao: false,
+      torporInicioMundoMs: null,
     };
     tx.update(inventoryEntries).set({ data: dadosCaixao, updatedAt: agora })
       .where(eq(inventoryEntries.id, item.id)).run();
