@@ -103,3 +103,120 @@ Intervenções do Mestre devem ser auditáveis e não apagar silenciosamente o h
 Auditar e reutilizar NPCs/N-VIVO, diálogos/IA existentes, relações, empregos, ledger, inventário/comércio, transporte, mapa/NAV, ocorrências, polícia e permissões. Não criar sistemas paralelos nem afirmar que funcionalidades estão implementadas sem testes.
 
 Manter a PR em Draft até implementação, revisão independente e homologação integral dos critérios de aceite.
+
+
+## Ampliação integral — conversação, agência, contratos sociais e ações
+
+A interação não pode ser somente uma caixa de texto que responde narrativamente. Cada interação deve reconhecer participantes, contexto, alcance, intenção, pré-condições, resultado, custo, memória e consequências persistentes. O servidor permanece autoritativo.
+
+### A. Contexto e início da interação
+
+- Interação pode ocorrer presencialmente, por telefone, SMS, aplicativo, rede social, rádio/TV ou intermediário, conforme os canais existentes.
+- Uma conversa presencial exige que os participantes estejam no mesmo local acessível ou tenham meio válido de comunicação; distância, barreiras, ruído, idioma, privacidade e urgência afetam a conversa.
+- O NPC deve estar disponível: não conversar normalmente se estiver dormindo, em cirurgia, preso, em combate, inconsciente, dirigindo, trabalhando em tarefa crítica ou sem acesso ao canal. Pode recusar, responder brevemente ou reagendar conforme contexto.
+- Participantes e assunto são identificados por personagem/entidade canônica; nenhum jogador pode agir como outro personagem sem autorização.
+- A conversa recebe contexto mínimo autorizado: personalidade, relações, fatos presenciados, memória pertinente, objetivo atual, estado emocional/regra de comportamento e dados públicos acessíveis.
+- Segredos, prontuários, fichas privadas, natureza sobrenatural e operações clandestinas nunca são incluídos no contexto por mera associação, proximidade ou cargo.
+
+### B. Diálogo e memória conversacional
+
+- O NPC mantém coerência de voz, vocabulário, conhecimento, profissão, idade ficcional, personalidade, estado e relação.
+- Diálogo distingue pergunta, afirmação, pedido, ordem, ameaça, proposta, confissão, informação, mentira, piada, negociação e encerramento.
+- O NPC pode pedir esclarecimento, responder parcialmente, mudar de assunto, não entender, recusar, mentir ou encerrar a conversa.
+- A memória registra apenas fatos relevantes e efetivamente vividos/recebidos, com origem, data de mundo, participantes, confiança e escopo de compartilhamento.
+- Conversas não são transcritas para memória infinita; sumarização preserva fatos, promessas, acordos e pendências sem transformar opinião em fato.
+- NPC pode esquecer detalhes irrelevantes, mas não deve perder sem regra uma promessa, ofensa, dívida, ameaça ou segredo crítico.
+- A mudança de personalidade/relação deve decorrer de eventos identificáveis e ser inspecionável pelo Mestre.
+
+### C. Persuasão, intimidação, mentira e negociação
+
+- Ações sociais estruturadas incluem persuadir, convencer, intimidar, ameaçar, negociar, barganhar, enganar, blefar, seduzir dentro dos limites do jogo, interrogar, pedir desculpa, reconciliar e solicitar segredo/ajuda.
+- Cada ação declara objetivo, abordagem, alvo, contexto, stakes, custo e consequência possível antes da resolução.
+- A resolução utiliza atributos, habilidades, poderes, defeitos e regras do ruleset canônico; não inventar perícia, bônus ou dificuldade paralela.
+- Considerar relação, reputação, evidências, vulnerabilidades, interesses, medo, confiança, autoridade, testemunhas, risco, urgência e conhecimento.
+- Sucesso não significa controle mental automático: o NPC pode aceitar parcialmente, impor condições, pedir garantia, adiar ou cobrar contrapartida.
+- Falha pode gerar suspeita, ressentimento, denúncia, ruptura, resistência, fuga ou perda de confiança, conforme intensidade/contexto.
+- Intimidação não substitui consentimento nem torna o NPC um fantoche; coerção pode produzir obediência aparente, resistência futura e consequências.
+- Mentira tem conteúdo, objetivo, risco de descoberta, testemunhas e evidências contraditórias. O NPC pode acreditar numa informação falsa sem que a verdade do mundo seja alterada.
+
+### D. Relações e vínculos
+
+- Relações são direcionais e podem diferir entre A→B e B→A. Não presumir que amizade, confiança ou romance sejam sempre recíprocos.
+- Dimensões possíveis: familiaridade, confiança, respeito, afeição, atração, medo, ressentimento, dívida, lealdade, rivalidade, suspeita e reputação.
+- Cada dimensão tem origem em acontecimentos observáveis, ações, promessas, favores, traições, violência, ajuda, comércio ou experiências compartilhadas.
+- Relacionamentos podem começar, evoluir, esfriar, romper, ser reatados e produzir limites/compromissos.
+- Romance e intimidade ficam restritos a personagens inequivocamente adultos e às regras de consentimento/limites da campanha; não aplicar relações automáticas com base em uma rolagem.
+- Relações familiares, profissionais, contratuais, comunitárias e de facção são vínculos distintos, com regras específicas e histórico.
+- NPC pode rejeitar aproximação, terminar relacionamento, impor limites, evitar alguém ou buscar proteção.
+
+### E. Serviços, pedidos e contratação
+
+- Pedidos de transporte, entrega, comida, hospedagem, abrigo, informação, atendimento, reparo, proteção, trabalho ou favor geram tarefa/ordem com solicitante, executor, escopo, prazo, custo, condições, local e estado.
+- Contratação exige que o NPC tenha função/qualificação, disponibilidade, autorização, recursos e interesse/aceite. Não criar profissional ou veículo para atender pedido.
+- Serviços possuem estados: proposto, negociado, aceito, agendado, em execução, concluído, recusado, cancelado, expirado ou contestado.
+- Execução atualiza posição, tempo, agenda, inventário, estoque, dinheiro, reputação e histórico conforme a ação real.
+- Cancelamento/atraso/falha gera consequência contratual ou social definida; não cobrar serviço não realizado sem cláusula autorizada.
+- Jogador pode oferecer emprego e pagar salário; demissão encerra vínculo e liquida obrigações conforme regras, sem apagar o histórico.
+- NPC pode abandonar tarefa por risco, atraso, pagamento, conflito, saúde ou prioridade pessoal, registrando motivo.
+
+### F. Comércio, troca e negociação de bens
+
+- Compra, venda, troca, aluguel e empréstimo de itens/propriedades devem validar titularidade, posse, disponibilidade, restrições, condição, estoque, preço, saldo e autorização.
+- Transferência de dinheiro e patrimônio é atômica entre as partes, com ledger e inventário canônicos; falha em uma perna reverte todas as alterações.
+- Negociação pode oferecer preço, parcelamento, garantia, prazo e contraproposta; aceitação cria transação/contrato real, não apenas texto.
+- Itens não podem ser duplicados, vendidos duas vezes, transferidos se roubados/indisponíveis sem regra ou entregues antes da conclusão logística.
+- NPC pode recusar negócio, pedir verificação, desconfiar de item, solicitar documento ou denunciar fraude.
+
+### G. Interação com grupos, organizações e facções
+
+- Jogador pode convidar NPC para grupo, equipe, associação, emprego, organização ou facção existente, se permitido.
+- Convite contém papel, autoridade, obrigações, acesso, recursos, duração e condições. Aceite não concede automaticamente segredos ou ACL não incluídos.
+- NPC pode recusar, negociar função, exigir confiança, pedir prova, sair, ser removido ou trair, com consequências e auditoria.
+- Grupos têm regras, hierarquia, objetivos, reuniões, canais, relações externas e memória coletiva limitada ao que os membros compartilham legitimamente.
+- Compartilhar uma informação com grupo registra destinatários efetivos; não atualiza NPCs ausentes ou membros sem acesso.
+
+### H. Investigação, entrevista e conhecimento
+
+- Jogadores podem perguntar sobre eventos, pessoas, lugares, rumores, pistas, empregos, rotinas e instituições, mas NPC só responde pelo que viu, ouviu, leu ou concluiu.
+- NPC pode ser testemunha, suspeito, vítima, informante, especialista, funcionário ou fonte confidencial.
+- Depoimento guarda contexto, data, origem, confiança, contradições e condições; alteração posterior não apaga o relato original.
+- Segredo pode ser revelado por confiança, negociação, prova, pagamento, pressão ou descoberta independente, conforme regra e personalidade.
+- Informações podem ser fragmentadas, incorretas ou deliberadamente falsas; o Mestre precisa distinguir verdade do mundo, conhecimento individual e alegação.
+- Interrogatório não confere acesso irrestrito a segredos nem força confissão automática.
+
+### I. Ameaça, agressão, denúncia e proteção
+
+- NPC pode reconhecer ameaça, agressão, extorsão, invasão, roubo ou tentativa de manipulação e reagir conforme percepção, capacidade, medo, vínculo e disponibilidade de ajuda.
+- Pode fugir, esconder-se, resistir, chamar ajuda, alertar terceiros, buscar abrigo, proteger dependentes ou denunciar.
+- Denúncia usa canal disponível, registra o relato como alegação e aciona fluxo de ocorrência canônico; não declara crime comprovado.
+- Reações de polícia, segurança privada, facções e testemunhas dependem do que cada entidade conhece e dos recursos existentes.
+- NPC pode guardar rancor, romper relações, bloquear contato, buscar indenização ou retaliação apenas conforme regras e limites do mundo.
+
+### J. Seguir, acompanhar e observar NPCs
+
+- Acompanhar NPC exige que jogador consiga percebê-lo e mantenha alcance/linha de visão ou outro meio válido.
+- O mapa não revela rota final, destino privado, identidade secreta, localização oculta ou estado administrativo além da projeção autorizada.
+- Perda de contato, multidão, interior, veículo, obstáculo, clima e ocultação podem interromper acompanhamento.
+- Jogador pode solicitar acompanhamento de serviço/guarda-costas quando existir contrato, vínculo, autorização e recursos.
+- NPC pode perceber que está sendo seguido e reagir conforme comportamento, experiência e evidências.
+
+### K. Ferramentas e limites do Mestre
+
+- O Mestre pode assumir controle narrativo de conversa, editar diálogo, definir objetivo, inserir falas, ajustar relação, encerrar interação e criar evento/contrato.
+- Toda intervenção deve registrar autoria, motivo, antes/depois e horário de mundo. A alteração manual não pode ser apagada por IA ou ciclo autônomo.
+- O Mestre visualiza histórico completo e projeções por personagem; jogador só acessa o que pertence a ele ou foi legitimamente compartilhado.
+- Deve existir modo de pausar resposta, cancelar ação pendente, aprovar ação de alto impacto e desfazer somente por operação administrativa explícita e auditada.
+
+### L. Critérios adicionais de aceite
+
+1. Diálogo contextual usa apenas dados autorizados e memórias com proveniência.
+2. Conversa não altera patrimônio, vínculo, localização ou estado sem transição validada.
+3. Persuasão/intimidação/engano usa o ruleset canônico e admite sucesso parcial, falha e recusa.
+4. Relações são direcionais, históricas e verificáveis; não surgem automaticamente sem evento.
+5. Contratos/serviços percorrem estados e só cobram/entregam após execução válida.
+6. Transações comerciais são atômicas e não duplicam dinheiro, item ou propriedade.
+7. Convites/grupos respeitam aceite, autoridade e ACL granular.
+8. Testemunhos e denúncias são alegações com autoria, contexto e privacidade.
+9. Acompanhamento só funciona dentro da percepção e não revela destino oculto.
+10. O Mestre pode intervir e auditar; jogadores não consultam fichas ou memórias privadas alheias.
+
