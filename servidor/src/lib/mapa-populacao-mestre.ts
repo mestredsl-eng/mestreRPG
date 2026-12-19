@@ -83,3 +83,45 @@ export function projetarEstadoNpcMapa(data: unknown, lugarAtualId: string | null
     } : null,
   };
 }
+
+export interface GeometriaTrechoMapaNpc {
+  routeId: string;
+  mapaFileId: string;
+  pontos: { x: number; y: number }[];
+}
+
+/** Usa a geometria física da aresta aprovada e orienta os pontos no sentido da viagem. */
+export function projetarGeometriaTrechoNpc(
+  aresta: {
+    id: string;
+    origemPlaceId: string;
+    destinoPlaceId: string;
+    sentido: string;
+    mapaFileId: string | null;
+    geometria: unknown;
+  },
+  origemId: string,
+  destinoId: string,
+): GeometriaTrechoMapaNpc | null {
+  if (!aresta.mapaFileId || !Array.isArray(aresta.geometria) || aresta.geometria.length < 2) return null;
+  const direta = aresta.origemPlaceId === origemId && aresta.destinoPlaceId === destinoId
+    && (aresta.sentido === "bidirecional" || aresta.sentido === "origem_para_destino");
+  const reversa = aresta.destinoPlaceId === origemId && aresta.origemPlaceId === destinoId
+    && (aresta.sentido === "bidirecional" || aresta.sentido === "destino_para_origem");
+  if (!direta && !reversa) return null;
+  const pontos = aresta.geometria.map((ponto): { x: number; y: number } | null => {
+    if (ponto === null || typeof ponto !== "object" || Array.isArray(ponto)) return null;
+    const { x, y } = ponto as Record<string, unknown>;
+    return typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1
+      && typeof y === "number" && Number.isFinite(y) && y >= 0 && y <= 1
+      ? { x, y } : null;
+  });
+  if (pontos.some((ponto) => ponto === null)) return null;
+  const validos = pontos as { x: number; y: number }[];
+  return {
+    routeId: aresta.id,
+    mapaFileId: aresta.mapaFileId,
+    pontos: reversa ? [...validos].reverse() : validos,
+  };
+}
+
