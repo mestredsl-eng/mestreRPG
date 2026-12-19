@@ -421,7 +421,7 @@ export function ehVampiroNaFicha(
 /** Confirma a espécie por estrutura publicada e ruleset da campanha. */
 export function ehVampiroNaTx(
   tx: Tx,
-  personagem: { campaignId: string; templateVersionId: string | null },
+  personagem: { id: string; campaignId: string; templateVersionId: string | null },
   dados: Record<string, unknown>,
 ): boolean {
   // A metadata foi escrita exclusivamente pelo servidor. Mesmo se a ficha
@@ -449,7 +449,7 @@ export function ehVampiroNaTx(
  */
 export function avaliarMorteComRegraDoCaixaoNaTx(
   tx: Tx,
-  personagem: { campaignId: string; templateVersionId: string | null },
+  personagem: { id: string; campaignId: string; templateVersionId: string | null },
   dados: Record<string, unknown>,
   opts: { hpAtual: number | null; em: string; causa?: string | null },
 ): ResultadoMorte {
@@ -460,7 +460,7 @@ export function avaliarMorteComRegraDoCaixaoNaTx(
       registrarInconsistenciaVampiricaNaTx(
         tx,
         personagem.campaignId,
-        (personagem as { id?: string }).id ?? "",
+        personagem.id,
         "metadata_vampirica_ausente_ou_invalida",
         opts.em,
       );
@@ -473,25 +473,25 @@ export function avaliarMorteComRegraDoCaixaoNaTx(
   if (opts.hpAtual !== null && opts.hpAtual <= 0) {
     const [caixao] = tx.select().from(inventoryEntries).where(and(
       eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
-      eq(inventoryEntries.characterId, (personagem as { id?: string }).id ?? ""),
+      eq(inventoryEntries.characterId, personagem.id),
     )).limit(1).all();
     if (!caixao) {
       registrarInconsistenciaVampiricaNaTx(
         tx,
         personagem.campaignId,
-        (personagem as { id?: string }).id ?? "",
+        personagem.id,
         "item_caixao_vinculado_ausente",
         opts.em,
       );
     } else {
       const marcador = lerMarcadorCaixaoVampirico(caixao.data);
       if (!marcador
-        || marcador.ownerCharacterId !== (personagem as { id?: string }).id
+        || marcador.ownerCharacterId !== personagem.id
         || marcador.inventoryEntryId !== caixao.id) {
         registrarInconsistenciaVampiricaNaTx(
           tx,
           personagem.campaignId,
-          (personagem as { id?: string }).id ?? "",
+          personagem.id,
           "marcador_caixao_invalido",
           opts.em,
         );
