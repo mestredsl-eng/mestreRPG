@@ -76,15 +76,6 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal(view("jogador","mp","pc"),null,"sem grant de existência não há descoberta");
   assert.equal(view("jogador","mp","pcdraft"),null,
     "personagem em rascunho não consulta instalação mesmo com equipe e grant ativos");
-  const {staffPodeExecutarTarefaNaTx}=await import("../src/lib/instalacoes-experimentais.js");
-  assert.equal(db.transaction(tx=>staffPodeExecutarTarefaNaTx(tx,"c1","lab","sp","task")),true,
-    "executar tarefa exige grants ativos de existência e da tarefa");
-  db.update(schema.experimentalInstallationAccess).set({status:"revogada"})
-    .where(eq(schema.experimentalInstallationAccess.id,"exist-grant")).run();
-  assert.equal(db.transaction(tx=>staffPodeExecutarTarefaNaTx(tx,"c1","lab","sp","task")),false,
-    "revogar existência bloqueia tarefa mesmo que o grant específico continue ativo");
-  db.update(schema.experimentalInstallationAccess).set({status:"ativa"})
-    .where(eq(schema.experimentalInstallationAccess.id,"exist-grant")).run();
 
   const {personagemJogavelNaTx}=await import("../src/lib/instalacoes-experimentais.js");
   assert.equal(db.transaction(tx=>personagemJogavelNaTx(tx,"c1","mp","pcdraft")),false,
@@ -97,6 +88,16 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    {id:"exist-draft",campaignId:"c1",installationId:"lab",staffId:"spdraft",scope:"existencia",targetId:"__existencia__",
     status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
   ]).run();
+  const {staffPodeExecutarTarefaNaTx}=await import("../src/lib/instalacoes-experimentais.js");
+  assert.equal(db.transaction(tx=>staffPodeExecutarTarefaNaTx(tx,"c1","lab","sp","task")),true,
+    "executar tarefa exige grants ativos de existência e da tarefa");
+  db.update(schema.experimentalInstallationAccess).set({status:"revogada"})
+    .where(eq(schema.experimentalInstallationAccess.id,"exist-grant")).run();
+  assert.equal(db.transaction(tx=>staffPodeExecutarTarefaNaTx(tx,"c1","lab","sp","task")),false,
+    "revogar existência bloqueia tarefa mesmo que o grant específico continue ativo");
+  db.update(schema.experimentalInstallationAccess).set({status:"ativa"})
+    .where(eq(schema.experimentalInstallationAccess.id,"exist-grant")).run();
+
   const restricted=view("jogador","mp","pc") as Record<string,unknown>;
   assert.equal((restricted.instalacao as Record<string,unknown>).codename,"Unidade Norte");
   assert.equal("localizacao" in restricted,false);assert.equal("finalidade" in restricted,false);
