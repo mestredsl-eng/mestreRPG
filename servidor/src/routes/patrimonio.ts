@@ -411,12 +411,18 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
       falha = "item_ja_vinculado";
       return;
     }
-    if (temMarcador && reconciliar
-      && marcadorAtual?.ownerCharacterId !== personagem.id) {
-      // Não permitir tomar o caixão de outro personagem, nem quando o
-      // payload do marcador está corrompido/sem proprietário verificável.
-      falha = "marcador_caixao_pertence_a_outro_ou_invalido";
-      return;
+    if (temMarcador && reconciliar) {
+      const marcadorDeOutro = marcadorAtual !== null
+        && marcadorAtual.ownerCharacterId !== personagem.id;
+      const marcadorCorrompidoSemVinculoProva = marcadorAtual === null
+        && estadoAntigo?.caixaoInventoryEntryId !== item.id;
+      if (marcadorDeOutro || marcadorCorrompidoSemVinculoProva) {
+        // Um marcador válido de terceiro nunca pode ser tomado. Marcador
+        // ilegível só é reparável quando a metadata antiga válida prova que
+        // ESTE item já era o caixão pessoal do personagem.
+        falha = "marcador_caixao_pertence_a_outro_ou_invalido";
+        return;
+      }
     }
     if (dadosItem.equipped === true || equipamentosDoItem(tx, personagem.id, item.id).length > 0) {
       falha = "caixao_nao_pode_ser_equipado";
