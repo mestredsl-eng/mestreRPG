@@ -60,10 +60,11 @@ A contagem começa quando o vampiro é colocado dentro do próprio caixão. O te
 
 ### Despertar e sangue
 
-- Ao terminar o prazo, o vampiro desperta automaticamente, exceto se ainda estiver com 0 pontos de vida.
-- Se estiver com 0 pontos de vida ao fim do prazo, precisa receber 1 ponto de sangue para despertar.
+- Contam-se somente noites completas transcorridas depois de o vampiro ser colocado dentro do próprio caixão.
+- Ao terminar o prazo, o vampiro desperta automaticamente. No despertar normal, retorna com **25% do HP máximo**, conforme ruling anterior do Dono.
+- Exceção: se chegar ao fim do prazo com 0 pontos de vida, não desperta automaticamente. Precisa receber 1 ponto de sangue para despertar.
 - Esse sangue pode vir de qualquer criatura, exceto outro vampiro. Sangue armazenado também é válido, e qualquer método de fornecimento funciona.
-- Ao despertar por esse método, retorna com 1 ponto de vida. A recuperação dos demais pontos segue as regras normais de cura.
+- Ao despertar por essa exceção de 0 HP, retorna com **1 ponto de vida**. A recuperação dos demais pontos segue as regras normais de cura. Esta condição especial não substitui os 25% do despertar normal.
 
 ### Transporte e interrupção
 
