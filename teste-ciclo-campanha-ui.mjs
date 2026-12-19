@@ -228,15 +228,23 @@ try {
     });
     ok("resync externo da campanha aceito", atualizacaoExterna.status === 200);
     await getAntigoCapturado;
+    const entregaGetNovoNoBrowser = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}`
+        && response.request().method() === "GET" && response.status() === 200;
+    });
 
     const patchCorrente = await salvarTransporteUi("8");
     const patchCorrenteJson = await patchCorrente.json();
     ok("PATCH corrente grava nova velocidade antes da resposta antiga",
       patchCorrente.status() === 200
         && patchCorrenteJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 8);
-    const statusGetNovo = await Promise.race([
-      getNovoCapturado,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("GET novo não foi emitido após PATCH")), 10000)),
+    const [statusGetNovo] = await Promise.all([
+      Promise.race([
+        getNovoCapturado,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("GET novo não foi emitido após PATCH")), 10000)),
+      ]),
+      entregaGetNovoNoBrowser,
     ]);
     ok("resync posterior recebe a configuração nova", statusGetNovo === 200);
 
