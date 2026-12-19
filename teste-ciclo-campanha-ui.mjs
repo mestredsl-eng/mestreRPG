@@ -191,6 +191,13 @@ try {
       velocidadeLimpaUi.status() === 200
         && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null);
 
+    const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
+    const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
+    await abrirCampanha(paginaJogadorTransporte);
+    ok("jogador não recebe controles de configuração de transporte",
+      await paginaJogadorTransporte.getByLabel("Velocidade de caminhada em quilômetros por hora").count() === 0);
+    await contextoJogadorTransporte.close();
+
     // Histórico: sessões e snapshots carregam 50 por página, com continuação.
     const respostaSessoes1 = p.waitForResponse((response) => {
       const url = new URL(response.url());
