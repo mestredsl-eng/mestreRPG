@@ -241,6 +241,8 @@ jobs:
         run: |
           npm run test:editor-cartografico --workspace servidor
           npm run test:editor-cartografico-http --workspace servidor
+      - name: Testes de integridade do pacote de marcadores e ocorrências de morte
+        run: npx tsx --test servidor/testes/map-markers.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4
@@ -251,6 +253,8 @@ jobs:
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
         run: npx tsx --test servidor/testes/caminhos.test.ts
+      - name: Testes de concorrência e debounce do autosave (EXP-3)
+        run: npx tsx --test servidor/testes/autosave-concorrencia-restauracao.test.ts servidor/testes/autosave-debounce.test.ts
       - name: Homologação SQLite e HTTP do grafo físico + NAV (N-MAPA-3)
         run: node teste-522-n-mapa-3.mjs
       - name: Testes unitários da classificação de tier NPC (N-TIER-1)
