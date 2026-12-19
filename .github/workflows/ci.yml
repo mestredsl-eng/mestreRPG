@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
+      - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
