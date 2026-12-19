@@ -883,10 +883,10 @@ export function materializarSimulacaoNpcNaTx(
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }
     }
-    // Não buscar páginas adicionais quando o BFS sanitário zerou:
-    // o cursor ficou no último NPC realmente examinado e os próximos
-    // pertencem ao próximo avanço (round-robin), sem gastar o teto de leituras.
-    if (pararPorOrcamentoSanitario) break;
+    // Não buscar páginas adicionais quando o BFS sanitário zerou, mesmo
+    // se o NPC que consumiu o orçamento foi o último desta página:
+    // os próximos pertencem ao próximo avanço (round-robin).
+    if (pararPorOrcamentoSanitario || tentativasSanitariasRestantes <= 0) break;
     if (pagina.length < limite) {
       if (cursorId && voltas === 0) { voltas = 1; apos = null; ate = cursorId; continue; }
       break;
