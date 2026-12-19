@@ -269,6 +269,8 @@ jobs:
         run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
+      - name: Testes EXP-1 de instalações compartimentadas
+        run: npm run test:instalacoes --workspace servidor
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
