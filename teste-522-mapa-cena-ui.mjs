@@ -207,6 +207,27 @@ try {
       && !JSON.stringify(dadosPopulacaoCompleta).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosPopulacaoCompleta).includes("LOCAL-ULTRA-PRIVADO"));
 
+  const consultaNpcComoJogador = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("jogador não consulta NPC controlado pelo Mestre", consultaNpcComoJogador.status === 403,
+    `status=${consultaNpcComoJogador.status}`);
+
+  const dbPapel = abrirDb(BANCO);
+  try {
+    dbPapel.prepare("update memberships set role='espectador' where id=?").run(jogador.membershipId);
+    const consultaEspectador = await fetch(
+      `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    t("espectador não consulta a projeção mesmo conservando personagem aprovado",
+      consultaEspectador.status === 403, `status=${consultaEspectador.status}`);
+  } finally {
+    dbPapel.prepare("update memberships set role='jogador' where id=?").run(jogador.membershipId);
+    dbPapel.close();
+  }
+
   const projMestre = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,
     { headers: { cookie: c.cookieMestre } },
