@@ -101,6 +101,19 @@ function filtrarAcessoHabitante(
   return visiveis;
 }
 
+export interface DeslocamentoVisivel {
+  estado: "em_transito" | "aguardando";
+  /** Modalidade só é revelada a quem pode observar o trecho ou ao Mestre. */
+  modoTransporte: string | null;
+  /** Finalidade é informação administrativa; nunca projetada ao habitante. */
+  finalidade: string | null;
+  origemTrechoPlaceId: string | null;
+  destinoTrechoPlaceId: string | null;
+  /** Objetivo final nunca é revelado ao habitante, mesmo fora do alcance. */
+  objetivoPlaceId: string | null;
+  routeId: string | null;
+}
+
 export interface PersonagemVisivel {
   id: string;
   nome: string;
@@ -110,6 +123,7 @@ export interface PersonagemVisivel {
   especie: string | null;          // null quando não autorizada
   especieCategoria: CategoriaMorte | null;
   emprego: string | null;          // cargo ativo resumido ou null
+  deslocamento: DeslocamentoVisivel | null;
 }
 
 export interface ProjecaoVisivel {
@@ -152,6 +166,75 @@ interface LugarRow {
 function dadosDe(data: unknown): Record<string, unknown> {
   return data && typeof data === "object" && !Array.isArray(data)
     ? data as Record<string, unknown> : {};
+}
+
+const MODOS_TRANSPORTE_VALIDOS = new Set([
+  "caminhada", "bicicleta", "veiculo_proprio", "veiculo_compartilhado",
+  "veiculo_alugado", "app_transporte", "transporte_publico",
+]);
+
+/**
+ * Projeta apenas o estado físico observável da viagem atual do NPC.
+ * Não expõe o objetivo final, finalidade ou plano pendente a habitantes.
+ * O próximo trecho só é identificável se origem e destino já pertencem ao
+ * alcance perceptível do observador.
+ */
+function deslocamentoVisivelDe(
+  personagem: LinhaPersonagem,
+  alcance: ReadonlySet<string>,
+  visaoMestre: boolean,
+): DeslocamentoVisivel | null {
+  if (!personagem.isNpc) return null;
+  const viagem = dadosDe(dadosDe(personagem.data).__viagem);
+  const estado = viagem.status;
+  const finalidadeBruta = viagem.finalidade;
+  const finalidade = finalidadeBruta === "trabalho" || finalidadeBruta === "residencia"
+    || finalidadeBruta === "sanitario" ? finalidadeBruta : null;
+  const objetivo = typeof viagem.destinoPlaceId === "string" ? viagem.destinoPlaceId : null;
+
+  if (estado === "pendente") {
+    if (!visaoMestre) return null;
+    return {
+      estado: "aguardando",
+      modoTransporte: null,
+      finalidade,
+      origemTrechoPlaceId: null,
+      destinoTrechoPlaceId: null,
+      objetivoPlaceId: objetivo && alcance.has(objetivo) ? objetivo : null,
+      routeId: null,
+    };
+  }
+  if (estado !== "em_transito") return null;
+
+  const placeIds = Array.isArray(viagem.placeIds)
+    && viagem.placeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.placeIds as string[] : null;
+  const routeIds = Array.isArray(viagem.routeIds)
+    && viagem.routeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.routeIds as string[] : null;
+  const passo = viagem.passo;
+  if (!placeIds || !routeIds || typeof passo !== "number" || !Number.isSafeInteger(passo)
+    || passo < 0 || passo >= routeIds.length
+    || routeIds.length !== placeIds.length - 1
+    || placeIds[passo] !== personagem.currentPlaceId) return null;
+
+  const origemTrechoPlaceId = placeIds[passo];
+  const destinoTrechoPlaceId = placeIds[passo + 1];
+  const trechoVisivel = alcance.has(origemTrechoPlaceId) && alcance.has(destinoTrechoPlaceId);
+  const podeObservarModalidade = visaoMestre || trechoVisivel;
+  const modoBruto = viagem.modoTransporte;
+  const modoTransporte = podeObservarModalidade && typeof modoBruto === "string"
+    && MODOS_TRANSPORTE_VALIDOS.has(modoBruto) ? modoBruto : null;
+
+  return {
+    estado: "em_transito",
+    modoTransporte,
+    finalidade: visaoMestre ? finalidade : null,
+    origemTrechoPlaceId: trechoVisivel ? origemTrechoPlaceId : null,
+    destinoTrechoPlaceId: trechoVisivel ? destinoTrechoPlaceId : null,
+    objetivoPlaceId: visaoMestre && objetivo && alcance.has(objetivo) ? objetivo : null,
+    routeId: trechoVisivel ? routeIds[passo] : null,
+  };
 }
 
 /** Busca SÓ os lugares necessários à projeção: os placeIds informados.
@@ -296,6 +379,7 @@ export function entidadesVisiveisNaTx(
       papel: l.isNpc ? "npc" : "jogador", self,
       especie: esp.especie, especieCategoria: esp.categoria,
       emprego: cargoDe.get(l.id) ?? null,
+      deslocamento: deslocamentoVisivelDe(l, alcance, visaoMestre),
     };
   };
 

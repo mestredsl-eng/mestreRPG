@@ -1,0 +1,288 @@
+// Homologação Playwright do mapa da cena: projeção individual de jogador,
+// camada de NPCs/pistas e visão administrativa do Mestre. Banco 100% temporário.
+import crypto from "node:crypto";
+import { chromium } from "playwright";
+import {
+  dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
+  criarCenario, abrirDb, encerrarServidor, limparDir,
+} from "./teste-base.mjs";
+
+const DIR = dirTeste("522-mapa-cena-ui");
+const BANCO = `${DIR}/mestre-rpg.db`;
+const PORTA = await portaLivre();
+const BASE = `http://127.0.0.1:${PORTA}`;
+const NOME_CAMPANHA = "Campanha Mapa da Cena UI";
+let proc;
+let browser;
+let pass = 0;
+let fail = 0;
+const t = (nome, ok, detalhe = "") => {
+  if (ok) { pass++; console.log("  ok", nome); }
+  else { fail++; console.log("  FALHOU", nome, detalhe); }
+};
+
+try {
+  await prepararBanco(BANCO);
+  proc = subirServidor(PORTA, {
+    banco: BANCO,
+    arquivos: `${DIR}/arquivos`,
+    backups: `${DIR}/backups`,
+  });
+  proc.stderr.on("data", () => {});
+  await esperarSaudavel(BASE, proc);
+
+  const c = await criarCenario(BASE, BANCO, {
+    campanha: NOME_CAMPANHA,
+    ficha: false,
+    personagemMestre: false,
+    jogadores: { j1: "mapa_cena_jogador" },
+  });
+  const jogador = c.jogadores.j1;
+  const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena");
+  const npcVisivel = crypto.randomUUID();
+  const npcSecreto = crypto.randomUUID();
+  const lugarA = crypto.randomUUID();
+  const lugarB = crypto.randomUUID();
+  const lugarC = crypto.randomUUID();
+  const lugarIsolado = crypto.randomUUID();
+  const rotaBC = crypto.randomUUID();
+  const rotaCD = crypto.randomUUID();
+  const markerConhecido = crypto.randomUUID();
+  const markerNaoDescoberto = crypto.randomUUID();
+  const agora = Date.now();
+  const db = abrirDb(BANCO);
+  try {
+    const inserirLugar = db.prepare(`insert into world_places
+      (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?)`);
+    inserirLugar.run(lugarA, c.campId, "Praça da Cena", "poi", "livre",
+      JSON.stringify({ vizinhos: [lugarB, lugarC] }), 0, agora, agora);
+    inserirLugar.run(lugarB, c.campId, "Beco Vizinho", "poi", "livre",
+      JSON.stringify({ vizinhos: [lugarC] }), 0, agora, agora);
+    inserirLugar.run(lugarC, c.campId, "Rua em Frente", "poi", "livre",
+      JSON.stringify({ vizinhos: [lugarIsolado] }), 0, agora, agora);
+    inserirLugar.run(lugarIsolado, c.campId, "Lugar Isolado", "poi", "livre",
+      JSON.stringify({ vizinhos: [] }), 0, agora, agora);
+
+    db.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarA, personagemJogador);
+
+    const inserirNpc = db.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?)`);
+    inserirNpc.run(
+      npcVisivel, c.campId, c.membMestre, null, "NPC Visível da Cena",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        segredoInterno: "SEGREDO-NAO-PODE-VAZAR",
+        destinoSecreto: "LOCAL-ULTRA-PRIVADO",
+        __viagem: {
+          status: "em_transito",
+          finalidade: "trabalho",
+          destinoPlaceId: lugarIsolado,
+          placeIds: [lugarB, lugarC, lugarIsolado],
+          routeIds: [rotaBC, rotaCD],
+          passo: 0,
+          inicioMundoMs: agora - 5000,
+          duracaoPorArestaMs: [60000, 120000],
+          modoTransporte: "app_transporte",
+        },
+      }),
+      "{}", "aprovada", 1, lugarB, agora, agora,
+    );
+    inserirNpc.run(
+      npcSecreto, c.campId, c.membMestre, null, "NPC Oculto do Mestre",
+      JSON.stringify({
+        segredoInterno: "OUTRO-SEGREDO-NAO-PODE-VAZAR",
+        __viagem: {
+          status: "pendente",
+          finalidade: "sanitario",
+          destinoPlaceId: lugarC,
+          placeIds: [lugarIsolado, lugarC],
+          routeIds: [rotaCD],
+          passo: 0,
+        },
+      }),
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+
+    const inserirRota = db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?)`);
+    inserirRota.run(rotaBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
+      "livre", "publica", JSON.stringify([]), 0, agora, agora);
+    inserirRota.run(rotaCD, c.campId, lugarC, lugarIsolado, "rua", "bidirecional",
+      "livre", "publica", JSON.stringify([]), 0, agora, agora);
+
+    const inserirMarcador = db.prepare(`insert into map_markers
+      (id,campaign_id,tipo,titulo,descricao,place_id,pos_x,pos_y,visibilidade,
+       descoberto_por,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    inserirMarcador.run(
+      markerConhecido, c.campId, "pista", "Pista Descoberta pelo Jogador",
+      "Vestígio conhecido pelo personagem.", lugarB, null, null,
+      "descoberta", JSON.stringify([personagemJogador]), 0, agora, agora,
+    );
+    inserirMarcador.run(
+      markerNaoDescoberto, c.campId, "evidencia", "Evidência Ainda Oculta",
+      "Esta evidência ainda não foi descoberta.", lugarB, null, null,
+      "descoberta", JSON.stringify([]), 0, agora, agora,
+    );
+  } finally {
+    db.close();
+  }
+
+  // Antes da UI: confirma o contrato do servidor que a tela consome.
+  const projJogador = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  const dadosJogador = await projJogador.json();
+  t("API do jogador retorna apenas a cena autorizada", projJogador.status === 200
+    && dadosJogador.proprio?.id === personagemJogador
+    && dadosJogador.npcs?.some((x) => x.id === npcVisivel)
+    && !dadosJogador.npcs?.some((x) => x.id === npcSecreto),
+  JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
+  const npcProjetado = dadosJogador.npcs?.find((x) => x.id === npcVisivel);
+  t("projeção expõe apenas o trecho atual observável da viagem",
+    npcProjetado?.deslocamento?.estado === "em_transito"
+      && npcProjetado.deslocamento.modoTransporte === "app_transporte"
+      && npcProjetado.deslocamento.origemTrechoPlaceId === lugarB
+      && npcProjetado.deslocamento.destinoTrechoPlaceId === lugarC
+      && npcProjetado.deslocamento.routeId === rotaBC
+      && npcProjetado.deslocamento.objetivoPlaceId === null
+      && npcProjetado.deslocamento.finalidade === null);
+  t("API do jogador não revela objetivo final nem finalidade da viagem",
+    !JSON.stringify(dadosJogador).includes(lugarIsolado)
+      && !JSON.stringify(dadosJogador).includes("trabalho"));
+  t("API do jogador não devolve dados privados do NPC",
+    !JSON.stringify(dadosJogador).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosJogador).includes("LOCAL-ULTRA-PRIVADO"));
+  t("API do jogador entrega somente a pista descoberta",
+    dadosJogador.marcadores?.some((x) => x.id === markerConhecido)
+      && !dadosJogador.marcadores?.some((x) => x.id === markerNaoDescoberto));
+  const consultaNpcComoJogador = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("jogador não consulta NPC controlado pelo Mestre", consultaNpcComoJogador.status === 403,
+    `status=${consultaNpcComoJogador.status}`);
+  const consultaRotasNpcComoJogador = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${npcSecreto}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("jogador não consulta geometria NAV usando NPC do Mestre", consultaRotasNpcComoJogador.status === 403,
+    `status=${consultaRotasNpcComoJogador.status}`);
+
+  const dbPapel = abrirDb(BANCO);
+  try {
+    dbPapel.prepare("update memberships set role='espectador' where id=?").run(jogador.membershipId);
+    const consultaEspectador = await fetch(
+      `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    t("espectador não consulta a projeção mesmo conservando personagem aprovado",
+      consultaEspectador.status === 403, `status=${consultaEspectador.status}`);
+    const consultaRotasEspectador = await fetch(
+      `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${personagemJogador}`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    t("espectador não consulta geometria NAV com personagem antigo",
+      consultaRotasEspectador.status === 403, `status=${consultaRotasEspectador.status}`);
+  } finally {
+    dbPapel.prepare("update memberships set role='jogador' where id=?").run(jogador.membershipId);
+    dbPapel.close();
+  }
+
+  const projMestre = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosMestre = await projMestre.json();
+  t("Mestre vê espera por modalidade e finalidade do NPC",
+    projMestre.status === 200
+      && dadosMestre.proprio?.deslocamento?.estado === "aguardando"
+      && dadosMestre.proprio.deslocamento.finalidade === "sanitario"
+      && dadosMestre.proprio.deslocamento.objetivoPlaceId === null);
+
+  browser = await chromium.launch();
+  const ctxJogador = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const tokenJogador = decodeURIComponent(jogador.cookie.split("=").slice(1).join("="));
+  await ctxJogador.addCookies([{ name: "mestre_rpg_session", value: tokenJogador, url: BASE }]);
+  const pageJogador = await ctxJogador.newPage();
+  const errosJogador = [];
+  pageJogador.on("pageerror", (e) => errosJogador.push(e.message));
+
+  await pageJogador.goto(BASE, { waitUntil: "networkidle" });
+  await pageJogador.getByRole("button", { name: "Campanhas" }).first().click();
+  await pageJogador.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
+  await pageJogador.locator(".abas").waitFor({ timeout: 15000 });
+  const abaMapaJogador = pageJogador.getByRole("tab", { name: "Mapa" });
+  t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
+  await abaMapaJogador.click();
+  await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
+  t("jogador vê NPC perceptível no painel de personagens",
+    await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
+  t("jogador vê o estado e a modalidade fisicamente observáveis da viagem",
+    await pageJogador.getByText(/em trânsito/).count() > 0
+      && await pageJogador.getByText(/por aplicativo/).count() > 0
+      && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
+      && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado"));
+  t("jogador vê a pista descoberta",
+    await pageJogador.getByText("Pista Descoberta pelo Jogador", { exact: true }).count() > 0);
+  t("jogador não vê NPC oculto nem dados secretos",
+    await pageJogador.getByText("NPC Oculto do Mestre", { exact: true }).count() === 0
+      && !(await pageJogador.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !(await pageJogador.locator("body").innerText()).includes("LOCAL-ULTRA-PRIVADO"));
+  t("jogador tem controle independente das camadas",
+    await pageJogador.getByLabel("NPCs", { exact: true }).count() === 1
+      && await pageJogador.getByLabel("Pistas e evidências", { exact: true }).count() === 1);
+  await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).click();
+  await pageJogador.getByRole("heading", { name: "NPC Visível da Cena" }).waitFor({ timeout: 5000 });
+  t("selecionar NPC abre o trecho de viagem que o personagem pode observar",
+    await pageJogador.getByText("NPC", { exact: true }).count() > 0
+      && await pageJogador.getByText(/Modalidade: por aplicativo/).count() === 1
+      && await pageJogador.getByText(/Trecho observado: Beco Vizinho → Rua em Frente/).count() === 1
+      && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
+      && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado")
+      && !(await pageJogador.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR"));
+  t("jogador não recebe coordenadas inventadas quando os lugares não têm mapa",
+    await pageJogador.getByText(/Nenhuma imagem vinculada a esta cena/).count() === 1
+      && await pageJogador.getByText(/sem posição neste mapa/).count() > 0);
+  t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
+  await ctxJogador.close();
+
+  const ctxMestre = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const tokenMestre = decodeURIComponent(c.cookieMestre.split("=").slice(1).join("="));
+  await ctxMestre.addCookies([{ name: "mestre_rpg_session", value: tokenMestre, url: BASE }]);
+  const pageMestre = await ctxMestre.newPage();
+  const errosMestre = [];
+  pageMestre.on("pageerror", (e) => errosMestre.push(e.message));
+  await pageMestre.goto(BASE, { waitUntil: "networkidle" });
+  await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
+  await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
+  await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
+  await seletorReferencia.waitFor({ timeout: 10000 });
+  t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
+  t("Mestre consegue escolher NPC sem divulgação pública",
+    await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" }).count() === 1);
+  await seletorReferencia.selectOption(npcSecreto);
+  await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
+  t("Mestre pode usar NPC oculto como referência da cena",
+    await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
+  t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
+  await ctxMestre.close();
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (proc) await encerrarServidor(proc);
+  limparDir(DIR);
+}
+
+console.log(`Mapa da cena UI: ${pass} aprovadas; ${fail} falhas.`);
+if (fail) process.exitCode = 1;
