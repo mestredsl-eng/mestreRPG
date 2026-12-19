@@ -101,3 +101,133 @@ Definir uma economia persistente que conecte NPCs, estabelecimentos, fornecedore
 Auditar e reutilizar ledger/economia, inventário, comércio, empresas, empregos, propriedades, bancos, transporte, veículos, mapa/NAV, serviços públicos e NPCs/N-VIVO. Não criar sistemas paralelos nem duplicar lançamentos. Parâmetros econômicos e fiscais devem ser configuráveis e auditáveis; não presumir regras fora do escopo definido para a campanha.
 
 Esta PR é um contrato de requisitos, não uma declaração de implementação. Manter Draft até implementação, revisão independente e homologação integral.
+
+
+## Ampliação integral — contabilidade, cadeia produtiva e economia de agentes
+
+A economia precisa fechar matematicamente: todo dinheiro recebido tem origem, todo pagamento tem destino, todo item movimentado tem origem/destino e toda obrigação possui estado. Não basta apresentar preços e saldos em telas.
+
+### A. Moeda, carteira, contas e ledger
+
+- Reutilizar a moeda, carteira, contas, inventário e ledger canônicos existentes. Não criar saldo paralelo em JSON, NPC wallet alternativo ou transação fora do ledger.
+- Distinguir dinheiro físico, conta bancária, crédito, dívida, valor reservado, valor pendente e valor bloqueado quando a regra/campanha suportar.
+- Toda transação registra identificador idempotente, campanha, origem, destino, valor, moeda, tipo, motivo, data de mundo, executor, contraparte e referências patrimoniais.
+- Transferências bilaterais precisam ser atômicas; ou todas as pernas são confirmadas ou nenhuma é aplicada.
+- Estorno é lançamento compensatório rastreável, nunca remoção silenciosa do histórico original.
+- Impedir saldo negativo exceto quando houver crédito/cheque especial autorizado e limite configurado.
+- Registrar tarifas, comissões, juros, multas e descontos como lançamentos explícitos.
+- Relatórios devem reconciliar saldo inicial + entradas − saídas = saldo final; qualquer diferença é erro bloqueante.
+
+### B. Orçamento pessoal e comportamento financeiro de NPC
+
+- NPC possui renda prevista/realizada, saldo disponível, reservas, despesas fixas/variáveis, dependentes, dívidas, metas e histórico financeiro.
+- Despesas podem incluir moradia, condomínio, água, energia, telefone, internet, alimentação, transporte, saúde, educação, impostos, lazer e manutenção.
+- Gasto respeita dinheiro disponível, obrigação, prioridade, prazo, crédito permitido e consequência configurada. Não comprar sem saldo ou crédito válido.
+- NPC pode economizar, planejar compras, adiar despesas, trocar fornecedor, buscar emprego, pedir empréstimo ou renegociar dívidas.
+- Prioridades variam por personalidade, saúde, família, urgência, renda e contexto. Uma necessidade essencial não deve gerar consumo ilimitado ou teletransporte a serviço.
+- Inadimplência produz aviso, multa/juros contratados, negociação, restrição ou consequência legal somente após prazos e regras válidos.
+- Transferência salarial, benefício, comissão ou pagamento por tarefa ocorre uma vez por competência/serviço, mesmo com retry e reinicialização.
+
+### C. Estabelecimentos e operação cotidiana
+
+- Cada estabelecimento possui proprietário/operador, tipo, licença/estado, endereço, horário, capacidade, instalações, equipe escalada, estoque, fornecedores, contas, preços, contratos e resultado operacional.
+- Estados possíveis: planejado, em implantação, aberto, funcionamento reduzido, temporariamente fechado, interditado, falido, vendido, abandonado ou arquivado.
+- Atendimento ao público depende de horário, funcionários presentes, equipamento, energia, água, internet quando necessária, estoque e segurança.
+- Estabelecimento pode aceitar pedido, produzir/preparar, entregar, receber pagamento, devolver, cancelar e registrar reclamação.
+- Estoque mantém produto/material, unidade, quantidade disponível, reservado, comprometido, em trânsito, danificado, vencido e ponto de reposição.
+- Venda reserva quantidade; confirmação baixa o estoque; cancelamento libera reserva; entrega transfere posse. Tudo em transação idempotente.
+- Produtos podem ter lote, validade, origem, custo, preço, condição, restrição, localização de armazenagem e histórico.
+- Perda, roubo, quebra, vencimento, contaminação e devolução são eventos distintos de venda.
+
+### D. Compras, fornecedores e cadeia de abastecimento
+
+- Fornecedores possuem cadastro, catálogo, preços, capacidade, localização, horário, contratos, confiabilidade, prazo e histórico.
+- Estabelecimento calcula necessidade de reposição por demanda, estoque mínimo, capacidade, prazo de entrega e orçamento.
+- Ordem de compra tem fornecedor, itens, quantidades, preço, impostos/taxas, prazo, pagamento, endereço de entrega e estado.
+- Estados: rascunho, solicitada, aceita, separada, expedida, em trânsito, parcialmente entregue, concluída, atrasada, cancelada ou contestada.
+- Transportador/entregador deve existir e possuir veículo, capacidade, escala, autorização, rota NAV e custo disponíveis.
+- Mercadoria em trânsito não pode estar simultaneamente disponível no estoque de origem e no destino.
+- Falha de fornecedor, bloqueio viário, acidente, ausência de motorista, falta de combustível ou evento climático pode atrasar/impedir entrega, com motivo persistido.
+- Entrega parcial atualiza apenas quantidades recebidas; divergência abre ocorrência de conferência, não completa a ordem automaticamente.
+- Escassez pode gerar substituição, reajuste, fila, fechamento temporário ou fornecedor alternativo, sem criar mercadoria fictícia.
+
+### E. Preços, procura e mercado
+
+- Preço pode considerar custo de compra/produção, impostos, margem, oferta, procura, estoque, região, concorrência, qualidade, prazo e sazonalidade.
+- Fórmula e parâmetros são configuráveis e versionados; o sistema não muda preços arbitrariamente sem registro da causa.
+- Preço histórico permite auditar alterações, promoções, inflação de campanha e diferenças regionais.
+- NPC compara preço, distância, reputação, qualidade, disponibilidade, horário e meios de pagamento conforme informação acessível.
+- Demanda vem de consumo/compra real, necessidades, população, eventos e contexto; não de multiplicador aleatório sem origem.
+- Mercados podem sofrer escassez e excesso de oferta. Estoque esgotado impede venda até reposição ou regra alternativa.
+- Preços não podem ser alterados retroativamente em transações já concluídas.
+
+### F. Folha de pagamento, contratos e emprego
+
+- Empresa possui folha por competência, contratos, função, salário, benefícios, comissões, horas, faltas, férias/licenças quando aplicáveis, encargos e comprovante.
+- Funcionário precisa de vínculo ativo, escala/jornada, presença e elegibilidade. Não pagar duas vezes por ciclo ou por reexecução.
+- Empregador precisa ter saldo/limite autorizado para pagar. Falta de fundos registra obrigação pendente, não cria dinheiro.
+- Demissão, pedido de desligamento, afastamento, promoção, mudança de cargo e rescisão registram causa, data, valores pendentes e efeitos.
+- NPC pode negociar salário, procurar outra vaga, faltar, pedir licença, fazer hora extra se autorizada e abandonar emprego.
+- Ferramentas do Mestre podem corrigir folha, vínculo e pagamento com ajuste compensatório auditável.
+
+### G. Bancos, crédito e financiamento
+
+- Bancos e cooperativas possuem agências/unidades, contas, serviços, horários, tarifas, equipe, liquidez e regras de acesso.
+- Operações incluem depósito, saque, transferência, pagamento, débito automático, empréstimo, financiamento e renegociação quando implementadas.
+- Crédito avalia renda, histórico, dívidas, garantias, risco e limite definido por regra, sem aprovação automática universal.
+- Empréstimos registram principal, juros, prazo, parcelas, vencimentos, garantias, amortização, atrasos e quitação.
+- Financiamentos de imóveis/veículos vinculam contrato ao ativo e à titularidade; inadimplência segue processo contratual/legal, não remove bem por script arbitrário.
+- Caixa eletrônico exige terminal existente, conexão/energia, disponibilidade de dinheiro e autenticação permitida; falhas podem impedir a operação.
+- Não expor saldos e transações privadas a outros jogadores ou NPCs sem permissão.
+
+### H. Empresas e propriedade comercial de jogadores
+
+- Jogador pode constituir, adquirir, vender, administrar ou encerrar negócio utilizando personagem e patrimônio canônicos.
+- Constituição exige titularidade, capital, imóvel/locação, licenças, atividade permitida e responsáveis quando aplicável.
+- Administração permite contratar/demitir, comprar estoque, definir preços, abrir/fechar, gerir fornecedores, pagar contas, investir, contratar empréstimo e consultar demonstrativos.
+- Empresa possui separação contábil de seu proprietário; retirada/distribuição de lucro é transação explícita.
+- Venda/transferência da empresa preserva contratos, funcionários, estoque, dívidas, ativos e histórico conforme acordo.
+- Fraude, roubo, desvio, lavagem fictícia, corrupção e insolvência só ocorrem como ações/registros do mundo com rastreabilidade e integração à justiça; não são ajustes invisíveis.
+
+### I. Setores econômicos específicos
+
+- Restaurantes: compra de ingredientes, estoque por lote, preparo, capacidade de cozinha, equipe, mesas, pedidos, fila, entrega, desperdício, pagamento e higiene.
+- Mercados: fornecedores, validade, reposição, caixas, filas, perdas, preço, promoções e capacidade de armazenagem.
+- Postos: combustível por tipo, tanque/capacidade, entrega, preço, bomba, pagamento, manutenção e indisponibilidade.
+- Oficinas: agendamento, diagnóstico, peças, mão de obra, orçamento, autorização do dono, reparo, teste, pagamento e devolução do veículo.
+- Hotéis: quartos, reservas, check-in/out, limpeza, manutenção, hóspedes, tarifas, ocupação e pagamentos.
+- Farmácias: estoque de produtos de saúde, exigência de prescrição quando aplicável, validade e controle de venda permitido.
+- Lojas/serviços: catálogo, variações, disponibilidade, atendimento, pedido, entrega e política de devolução.
+
+### J. Impostos, contas públicas e serviços
+
+- Tributos e taxas possuem base de cálculo, sujeito passivo, alíquota/valor, período, vencimento, isenção e órgão recebedor configurados.
+- O sistema não inventa alíquotas, legislação ou sanções. Parâmetros pertencem à campanha e devem ser auditáveis.
+- Receitas públicas podem financiar serviços, equipes e manutenção conforme orçamento e lançamentos do ledger.
+- Inadimplência e fiscalização geram notificações e processos conforme regras, sem cobrança duplicada.
+- NPCs e empresas podem consultar débitos, comprovantes, vencimentos e histórico autorizado.
+
+### K. Falhas, crise e dinâmica econômica
+
+- Falta de energia, água, internet, combustível, matéria-prima, estoque, funcionários ou transporte reduz capacidade real do negócio.
+- Evento de incêndio, enchente, interdição, greve, acidente, roubo ou manutenção altera operação e prejuízo segundo ativos afetados.
+- Empresa pode operar em capacidade reduzida, fechar temporariamente, contrair dívida, renegociar, vender ativos ou falir.
+- Falência possui estados, credores, ativos, passivos, contratos e resolução; não apaga dívidas nem transfere bens sem processo.
+- Recuperação econômica pode envolver novo investimento, fornecedor, contrato, mudança de preço e reabertura.
+- A economia evolui quando mundo ativo; pausa/desligamento congela tempo e não aplica rendimento, cobrança ou produção retroativa.
+
+### L. Auditoria, relatórios e critérios adicionais de aceite
+
+1. Cada unidade monetária movimentada pode ser rastreada até origem, destino, tipo e transação.
+2. Nenhum saldo pode ser alterado diretamente sem lançamento e trilha de auditoria.
+3. Venda, compra, entrega, folha e transferência são idempotentes e atomicamente consistentes.
+4. Estoque disponível, reservado, em trânsito e entregue nunca se duplica.
+5. Preço e tarifa usados na transação ficam congelados no registro histórico.
+6. A falta de saldo, estoque, fornecedor, funcionário ou transporte impede a operação e produz motivo claro.
+7. NPC tem orçamento e decisão financeira coerente com renda, necessidades e obrigações.
+8. Empresa com prejuízo ou dívida não recebe dinheiro fictício para continuar operando.
+9. Bancos/financiamentos aplicam limites e prazos, com privacidade de conta.
+10. Setores especializados seguem fluxos próprios, mas reutilizam estoque, ledger, contratos e entrega canônicos.
+11. Relatórios fecham matematicamente e podem ser reconciliados com eventos e extratos.
+12. Testes cobrem concorrência, retry, crash, estorno, devolução, pagamento parcial, inadimplência, insolvência, restore e ausência de duplicidade.
+
