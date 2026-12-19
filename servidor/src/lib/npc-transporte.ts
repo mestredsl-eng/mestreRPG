@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, bookings, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces,
+  auditLogs, bookings, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
 import { erarioTerritorioNaTx } from "./defesa.js";
@@ -85,25 +85,24 @@ export function ordenarOpcoesTransporteNpc<T extends Pick<
     || (a.transitRouteId ?? a.vehicleId ?? "").localeCompare(b.transitRouteId ?? b.vehicleId ?? ""));
 }
 
-function distanciaDasArestasNaTx(tx: Tx, campaignId: string, placeIds: string[]): number[] | null {
-  if (placeIds.length < 2) return null;
-  const locais = tx.select({
-    id: worldPlaces.id, posX: worldPlaces.posX, posY: worldPlaces.posY,
-  }).from(worldPlaces).where(and(
-    eq(worldPlaces.campaignId, campaignId),
-    inArray(worldPlaces.id, placeIds),
+function distanciaDasArestasNaTx(tx: Tx, campaignId: string, routeIds: string[]): number[] | null {
+  if (routeIds.length < 1) return null;
+  const rotas = tx.select({
+    id: worldRoutes.id,
+    distanciaMetros: worldRoutes.distanciaMetros,
+  }).from(worldRoutes).where(and(
+    eq(worldRoutes.campaignId, campaignId),
+    eq(worldRoutes.arquivado, false),
+    inArray(worldRoutes.id, routeIds),
   )).all();
-  const porId = new Map(locais.map((local) => [local.id, local]));
-  const settings = campanhaDataNaTx(tx, campaignId);
-  const escalaKm = typeof settings.mundo_km_diametro === "number"
-    && Number.isFinite(settings.mundo_km_diametro) && settings.mundo_km_diametro > 0
-    ? settings.mundo_km_diametro : 20;
+  const porId = new Map(rotas.map((rota) => [rota.id, rota]));
+  // routeIds segue a ordem física do caminho encontrado por NAV. Cada aresta
+  // precisa ter distância explícita; ausência de uma única medida bloqueia ETA.
   const distancias: number[] = [];
-  for (let i = 0; i < placeIds.length - 1; i++) {
-    const a = porId.get(placeIds[i]);
-    const b = porId.get(placeIds[i + 1]);
-    if (!a || !b || a.posX == null || a.posY == null || b.posX == null || b.posY == null) return null;
-    const km = Math.hypot(a.posX - b.posX, a.posY - b.posY) * escalaKm;
+  for (const routeId of routeIds) {
+    const metros = porId.get(routeId)?.distanciaMetros;
+    if (typeof metros !== "number" || !Number.isSafeInteger(metros) || metros <= 0) return null;
+    const km = metros / 1000;
     if (!Number.isFinite(km) || km <= 0) return null;
     distancias.push(km);
   }
@@ -172,7 +171,8 @@ export function selecionarTransporteNpcNaTx(
 ): OpcaoTransporteNpc | null {
   if (placeIds[0] !== origemPlaceId || placeIds.at(-1) !== destinoPlaceId) return null;
   const options: OpcaoInterna[] = [];
-  const edgesKm = distanciaDasArestasNaTx(tx, campaignId, placeIds);
+  if (routeIds.length !== placeIds.length - 1) return null;
+  const edgesKm = distanciaDasArestasNaTx(tx, campaignId, routeIds);
   const km = edgesKm?.reduce((soma, valor) => soma + valor, 0) ?? null;
 
   const settings = campanhaDataNaTx(tx, campaignId);
