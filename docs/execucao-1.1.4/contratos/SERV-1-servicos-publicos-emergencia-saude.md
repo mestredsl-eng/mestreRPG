@@ -71,3 +71,74 @@ A campanha configura quais órgãos, instalações, equipes, serviços, horário
 4. Homologar cada fluxo ponta a ponta antes de declarar SERV-1 concluído.
 
 **Estado:** contrato de domínio e aceite. Implementação funcional ainda necessária; manter esta PR Draft.
+
+
+## Ampliação transversal — operação dos serviços públicos e coordenação municipal
+
+Além das especialidades descritas neste contrato, todo serviço público deverá funcionar como órgão/instalação com autoridade, território, equipe, recursos, orçamento, atendimento, fila, indicadores e histórico. O contrato não cria unidades fictícias nem substitui contratos especializados de saúde, bombeiros, polícia e infraestrutura.
+
+### A. Catálogo de serviços públicos
+
+- Administração municipal e distrital, atendimento ao cidadão, protocolo, licenças, registros e fiscalização.
+- Limpeza urbana, coleta de resíduos, manutenção de vias, praças, iluminação e arborização.
+- Água, esgoto, drenagem, energia, telecomunicações e gestão de interrupções.
+- Saúde, vigilância sanitária, hospitais, clínicas, atendimento pré-hospitalar e campanhas de prevenção.
+- Bombeiros, salvamento, defesa civil, abrigos e gestão de desastres.
+- Polícia, fiscalização viária, segurança pública, investigação e custódia, respeitando o contrato de justiça.
+- Assistência social, acolhimento, apoio a pessoas desabrigadas, famílias vulneráveis e pessoas sem recursos, quando configurado.
+- Educação, bibliotecas, equipamentos culturais, esportivos e comunitários, conforme contrato de comunidade.
+- Serviços funerários/cemiteriais e registros administrativos correlatos, quando existentes.
+- Defesa do consumidor, fiscalização comercial, inspeção de estabelecimentos e licenciamento quando o sistema/campanha possuir regras.
+
+### B. Órgãos, instalações, equipe e autoridade
+
+- Cada órgão possui identificador, tipo, esfera/competência, sede, jurisdição, horário, responsável, hierarquia, instalações, quadro de pessoal, orçamento, recursos e estado.
+- Sede e jurisdição são conceitos distintos; território atendido precisa ser explícito.
+- Funcionários e agentes possuem função, qualificação, vínculo, escala, autoridade, equipamentos, remuneração, afastamento e histórico.
+- A autoridade de cada função limita o que pode aprovar, executar, consultar ou inspecionar.
+- Não duplicar NPC, veículo, local, equipamento ou estoque ao vinculá-lo a um órgão; usar referências ao patrimônio canônico.
+
+### C. Atendimento público e protocolo
+
+- Solicitações possuem cidadão/entidade, canal, assunto, local, documentos, prioridade, responsável, prazo, estado e histórico.
+- Fluxo geral: recebido → validado → classificado → encaminhado → em atendimento → pendente de informação/recurso → concluído/indeferido/arquivado.
+- Atendimento pode exigir pagamento/taxa, documentação, inspeção ou autorização, conforme regra configurada.
+- O solicitante pode acompanhar somente sua solicitação e informação pública; dados de terceiros e registros internos permanecem restritos.
+- Prazos, filas e capacidade dependem da equipe e do órgão; falta de recursos gera atraso explícito.
+- O Mestre pode protocolar solicitação manual ou acompanhar eventos originados por NPCs.
+
+### D. Orçamento e continuidade
+
+- Órgãos possuem orçamento, fundos, despesas, folha, contratos, manutenção, estoque e aquisições vinculados ao ledger.
+- Falta de verba, material, energia, equipe ou infraestrutura afeta serviço e prazo.
+- Despesas públicas não são ilimitadas; aquisições exigem disponibilidade, contrato e registro.
+- Emergência pode permitir prioridade ou remanejamento somente segundo regra configurada e auditada.
+- Indicadores incluem atendimentos, tempo de resposta, capacidade, pendências, falhas, incidentes e satisfação quando implementados.
+
+### E. Coordenação de ocorrências e centros de comando
+
+- Uma ocorrência pode envolver bombeiros, saúde, polícia, infraestrutura, trânsito e defesa civil, mas deve possuir um registro canônico e eventos correlacionados.
+- Centro de comando define responsável/coordenador, serviços acionados, objetivo, perímetro, recursos, canais, status e histórico.
+- Cada órgão recebe apenas os dados necessários à função; não distribuir prontuário, identidade secreta, fonte protegida ou investigação restrita a todos os participantes.
+- Despachos precisam reservar recursos sem dupla alocação; chegada e conclusão são confirmadas pelos serviços NAV/estado canônico.
+- Falta de comunicação pode atrasar coordenação e deve ser refletida no fluxo.
+
+### F. Transparência, privacidade e controle do Mestre
+
+- Registros administrativos possuem autor, data de mundo, motivo, antes/depois e órgão responsável.
+- Dados públicos, dados pessoais, sigilo operacional e evidência judicial são classificações separadas.
+- Jogador pode consultar serviços e registros públicos compatíveis; NPC só conhece o que recebeu ou observou.
+- Mestre possui visão administrativa, pode criar órgão/serviço/ocorrência, ajustar capacidade e executar correções auditadas.
+- Não inferir instituições, orçamento, equipes ou localização ausentes; cadastrar como desconhecidos até fonte ou ação do Mestre.
+
+### G. Critérios adicionais de aceite
+
+1. Órgão possui jurisdição, equipe, escala, orçamento e capacidade explícitos.
+2. Solicitação pública atravessa estados e respeita prazo, documento, custo e fila.
+3. Ocorrências multiagência usam registro canônico, correlação e ACL mínima.
+4. Recursos/equipes não são duplicados em diferentes serviços.
+5. Falta de orçamento, equipe e infraestrutura afeta operação de forma rastreável.
+6. Dados pessoais e operacionais seguem permissões por órgão e função.
+7. O Mestre pode auditar cada atendimento, despacho, gasto e alteração.
+8. Testes cobrem solicitações concorrentes, encaminhamento, autorização, falta de recurso, interrupção, recuperação e restore.
+
