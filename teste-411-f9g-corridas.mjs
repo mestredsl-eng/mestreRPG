@@ -141,6 +141,30 @@ try {
   // libera o NPC — rideOk cumpriu seu papel (asserts de plataforma)
   await R("POST", `/corridas/${rideOk}/cancelar`, { cookie: j1.cookie, body: {} });
 
+  // F9g/N-VIVO: motorista NPC morto ou arquivado não pode ser
+  // selecionado automaticamente, mesmo com vínculo ativo na plataforma.
+  exec("update characters set status='arquivado' where id=?", npcId);
+  r = await novaCorrida({ destinoPlaceId: lugBId, requestId: "f9g-sm-motorista-arquivado" });
+  const rideMotoristaArquivado = cid2(r);
+  t("NPC motorista arquivado não entra na frota automática",
+    [200, 201].includes(r.status) && !!rideMotoristaArquivado
+      && r.json?.corrida?.motoristaCharacterId == null,
+    `${r.status} ${JSON.stringify(r.json?.corrida).slice(0, 180)}`);
+  if (rideMotoristaArquivado) await R("POST", `/corridas/${rideMotoristaArquivado}/cancelar`, { cookie: j1.cookie, body: {} });
+
+  exec("update characters set status='aprovada' where id=?", npcId);
+  exec("update characters set data=? where id=?", JSON.stringify({
+    __morte: [{ em: "2026-12-19T12:00:00.000Z", causa: "regressao", revertidaEm: null }],
+  }), npcId);
+  r = await novaCorrida({ destinoPlaceId: lugBId, requestId: "f9g-sm-motorista-morto" });
+  const rideMotoristaMorto = cid2(r);
+  t("NPC motorista morto não entra na frota automática",
+    [200, 201].includes(r.status) && !!rideMotoristaMorto
+      && r.json?.corrida?.motoristaCharacterId == null,
+    `${r.status} ${JSON.stringify(r.json?.corrida).slice(0, 180)}`);
+  if (rideMotoristaMorto) await R("POST", `/corridas/${rideMotoristaMorto}/cancelar`, { cookie: j1.cookie, body: {} });
+  exec("update characters set data='{}' where id=?", npcId);
+
   const empPlat2 = await R("POST", "/companies", { cookie: mestre, body: { name: "App Dois", data: { app_transporte: true } } });
   await R("POST", `/companies/${empPlat2.json?.id}/contas`, { cookie: mestre, body: { type: "corrente", name: "C2", balanceReais: 0 } });
   r = await novaCorrida({ destinoPlaceId: lugBId, requestId: "f9g-sm-ambigua" });

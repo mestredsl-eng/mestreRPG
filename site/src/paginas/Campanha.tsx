@@ -63,6 +63,8 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", system: "", status: "preparacao" });
+  const [velocidadeCaminhada, setVelocidadeCaminhada] = useState("");
+  const [salvandoTransporte, setSalvandoTransporte] = useState(false);
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
   const [conviteForm, setConviteForm] = useState({ role: "jogador", maxUses: "", expiresInHours: "", requiresApproval: false });
   const [confirmando, setConfirmando] = useState<{ m: Membro; acao: "remover" | "transferir" } | null>(null);
@@ -135,6 +137,12 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         system: campanha.system ?? "",
         status: campanha.status,
       });
+      const settings = campanha.settings !== null && typeof campanha.settings === "object" && !Array.isArray(campanha.settings)
+        ? campanha.settings as Record<string, unknown> : {};
+      const transporte = settings.transporte !== null && typeof settings.transporte === "object" && !Array.isArray(settings.transporte)
+        ? settings.transporte as Record<string, unknown> : {};
+      const velocidade = transporte.velocidade_caminhada_kmh;
+      setVelocidadeCaminhada(typeof velocidade === "number" && Number.isFinite(velocidade) ? String(velocidade) : "");
       setErro(null);
       registrarSyncOk(id, "info");
     } catch (e) {
@@ -267,6 +275,28 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
     }
   };
 
+  const salvarTransporte = async (e: FormEvent) => {
+    e.preventDefault();
+    if (salvandoTransporte) return;
+    const valor = velocidadeCaminhada.trim() === "" ? null : Number(velocidadeCaminhada);
+    if (valor !== null && (!Number.isFinite(valor) || valor < 0.1 || valor > 30)) {
+      setErro("A velocidade de caminhada deve estar entre 0,1 e 30 km/h.");
+      return;
+    }
+    setSalvandoTransporte(true);
+    try {
+      const { campanha: atualizada } = await api.atualizarCampanha(id, {
+        transporte: { velocidadeCaminhadaKmh: valor },
+      });
+      setCampanha((anterior) => anterior ? { ...anterior, settings: atualizada.settings, updatedAt: atualizada.updatedAt } : anterior);
+      setErro(null);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar transporte");
+    } finally {
+      setSalvandoTransporte(false);
+    }
+  };
+
   const mudarMembro = async (m: Membro, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) => {
     try {
       await api.atualizarMembro(id, m.membershipId, dados);
@@ -377,6 +407,34 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
             </form>
           )}
         </section>
+        {souMestre && (
+          <section className="cartao" aria-labelledby="config-transporte-titulo">
+            <h3 id="config-transporte-titulo">Deslocamento cotidiano</h3>
+            <p className="meta">Configure a velocidade média de caminhada usada quando o Mestre cadastrar distância física nas rotas do mapa. Deixe em branco para não oferecer caminhada automaticamente.</p>
+            <form className="formulario" onSubmit={salvarTransporte}>
+              <label>
+                Velocidade de caminhada (km/h)
+                <input
+                  aria-label="Velocidade de caminhada em quilômetros por hora"
+                  type="number" min="0.1" max="30" step="0.1"
+                  value={velocidadeCaminhada}
+                  onChange={(e) => setVelocidadeCaminhada(e.target.value)}
+                  placeholder="Não configurada"
+                />
+              </label>
+              <div className="linha">
+                <button type="submit" disabled={salvandoTransporte}>
+                  {salvandoTransporte ? "Salvando…" : "Salvar transporte"}
+                </button>
+                <button type="button" className="secundario" disabled={salvandoTransporte || velocidadeCaminhada === ""}
+                  onClick={() => setVelocidadeCaminhada("")}>
+                  Limpar campo
+                </button>
+              </div>
+              <p className="meta">Faixa aceita: 0,1 a 30 km/h. O campo vazio desativa essa modalidade até o Mestre configurá-la.</p>
+            </form>
+          </section>
+        )}
         </div>
       )}
 
