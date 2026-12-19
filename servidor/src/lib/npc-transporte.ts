@@ -1,8 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, rideRequests, vehicles, worldPlaces,
+  auditLogs, bookings, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces,
 } from "../db/schema.js";
-import type { Tx } from "./folha.js";
+import { pernaFolha, type Tx } from "./folha.js";
+import { erarioTerritorioNaTx } from "./defesa.js";
 import {
   campanhaDataNaTx,
   cobrarTarifaCorridaNaTx,
@@ -33,6 +34,9 @@ export interface OpcaoTransporteNpc {
   driverId: string | null;
   rideId: string | null;
   tripId: string | null;
+  bookingId: string | null;
+  transitRouteId: string | null;
+  inicioMundoMs: number | null;
 }
 
 interface OpcaoInterna extends OpcaoTransporteNpc {
@@ -134,7 +138,8 @@ function opcoesVeiculosNpcNaTx(
     opcoes.push({
       modo, km, etaMs: tempo.etaMs, custoCents: 0,
       duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-      vehicleId: vehicle.id, driverId: null, rideId: null, tripId: null, velocidadeKmh: velocidade,
+      vehicleId: vehicle.id, driverId: null, rideId: null, tripId: null,
+      bookingId: null, transitRouteId: null, inicioMundoMs: null, velocidadeKmh: velocidade,
     });
   }
   return opcoes;
@@ -147,28 +152,28 @@ export function selecionarTransporteNpcNaTx(
   destinoPlaceId: string, placeIds: string[], mundoMs: number,
 ): OpcaoTransporteNpc | null {
   if (placeIds[0] !== origemPlaceId || placeIds.at(-1) !== destinoPlaceId) return null;
-  const edgesKm = distanciaDasArestasNaTx(tx, campaignId, placeIds);
-  if (!edgesKm) return null;
-  const km = edgesKm.reduce((soma, valor) => soma + valor, 0);
   const options: OpcaoInterna[] = [];
+  const edgesKm = distanciaDasArestasNaTx(tx, campaignId, placeIds);
+  const km = edgesKm?.reduce((soma, valor) => soma + valor, 0) ?? null;
 
   const settings = campanhaDataNaTx(tx, campaignId);
   const transporte = settings.transporte !== null && typeof settings.transporte === "object"
     ? settings.transporte as Record<string, unknown> : {};
   const velocidadeCaminhada = numeroPositivo(transporte.velocidade_caminhada_kmh);
-  if (velocidadeCaminhada) {
+  if (edgesKm && velocidadeCaminhada) {
     const tempo = distribuirDuracao(edgesKm, velocidadeCaminhada);
     if (tempo) options.push({
       modo: "caminhada", km, etaMs: tempo.etaMs, custoCents: 0,
       duracaoPorArestaMs: tempo.duracaoPorArestaMs,
-      vehicleId: null, driverId: null, rideId: null, tripId: null, velocidadeKmh: velocidadeCaminhada,
+      vehicleId: null, driverId: null, rideId: null, tripId: null,
+      bookingId: null, transitRouteId: null, inicioMundoMs: null, velocidadeKmh: velocidadeCaminhada,
     });
   }
 
-  options.push(...opcoesVeiculosNpcNaTx(tx, campaignId, characterId, mundoMs, edgesKm));
+  if (edgesKm) options.push(...opcoesVeiculosNpcNaTx(tx, campaignId, characterId, mundoMs, edgesKm));
 
   const plataforma = plataformaNaTx(tx, campaignId);
-  if (typeof plataforma !== "string") {
+  if (edgesKm && typeof plataforma !== "string") {
     const motoristas = motoristasNpcDisponiveisNaTx(
       tx, campaignId, plataforma.company.id, undefined, characterId, origemPlaceId,
     );
@@ -199,6 +204,7 @@ export function selecionarTransporteNpcNaTx(
           custoCents: tarifa.tarifaCents,
           duracaoPorArestaMs: tempoApp.duracaoPorArestaMs,
           vehicleId: veiculo.id, driverId: motorista.id, rideId: null, tripId: null,
+          bookingId: null, transitRouteId: null, inicioMundoMs: null,
           velocidadeKmh: params.velocidadeKmh,
         });
         break;
@@ -206,8 +212,83 @@ export function selecionarTransporteNpcNaTx(
     }
   }
 
+  // Transporte público: apenas serviço/horário/capacidade/duração já cadastrados.
+  // O embarque é direto origem→destino; não presume acesso a paradas intermediárias.
+  if (placeIds.length === 2) {
+    const rotas = tx.select().from(transitRoutes).where(and(
+      eq(transitRoutes.campaignId, campaignId),
+      eq(transitRoutes.origemPlaceId, origemPlaceId),
+      eq(transitRoutes.destinoPlaceId, destinoPlaceId),
+    )).all().sort((a, b) => a.id.localeCompare(b.id));
+    for (const rota of rotas) {
+      const dadosRota = (rota.dados ?? {}) as Record<string, unknown>;
+      const duracaoMs = typeof dadosRota.duracao_ms === "number"
+        && Number.isSafeInteger(dadosRota.duracao_ms) && dadosRota.duracao_ms > 0
+        ? dadosRota.duracao_ms : null;
+      const capacidade = Number.isSafeInteger(rota.capacidade) && rota.capacidade > 0
+        ? rota.capacidade : 0;
+      const tarifa = Number.isSafeInteger(rota.tarifaCents) && rota.tarifaCents >= 0
+        ? rota.tarifaCents : null;
+      const horarios = Array.isArray(rota.horariosMundoMs)
+        ? [...new Set(rota.horariosMundoMs.filter((valor): valor is number =>
+          typeof valor === "number" && Number.isSafeInteger(valor) && valor >= mundoMs))].sort((a, b) => a - b)
+        : [];
+      if (!duracaoMs || !capacidade || tarifa === null || horarios.length === 0) continue;
+      const partida = horarios[0];
+      const fim = partida + duracaoMs;
+      if (!Number.isSafeInteger(fim)) continue;
+      const ocupacoes = tx.select({ vagas: bookings.vagas }).from(bookings).where(and(
+        eq(bookings.campaignId, campaignId),
+        eq(bookings.resourceType, "transit_route"),
+        eq(bookings.resourceId, rota.id),
+        inArray(bookings.status, ["aberta", "confirmada", "em_curso"]),
+        lt(bookings.startMundoMs, fim),
+        gt(bookings.endMundoMs, partida),
+      )).all().reduce((soma, reserva) => soma + reserva.vagas, 0);
+      if (ocupacoes + 1 > capacidade) continue;
+
+      if (tarifa > 0) {
+        const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
+        if (typeof pagadora === "string" || pagadora.balanceCents < tarifa) continue;
+        let contaDestino: typeof financialAccounts.$inferSelect | null = null;
+        const contaDestinoId = typeof dadosRota.conta_destino_id === "string"
+          ? dadosRota.conta_destino_id : null;
+        if (contaDestinoId) {
+          contaDestino = tx.select().from(financialAccounts).where(and(
+            eq(financialAccounts.id, contaDestinoId),
+            eq(financialAccounts.campaignId, campaignId),
+          )).get() ?? null;
+        } else {
+          const territorioId = tx.select({ territoryId: worldPlaces.territoryId }).from(worldPlaces).where(and(
+            eq(worldPlaces.id, origemPlaceId), eq(worldPlaces.campaignId, campaignId),
+          )).get()?.territoryId;
+          if (territorioId) {
+            try { contaDestino = erarioTerritorioNaTx(tx, campaignId, territorioId); } catch { contaDestino = null; }
+          }
+        }
+        if (!contaDestino) continue;
+      }
+      options.push({
+        modo: "transporte_publico",
+        km,
+        etaMs: duracaoMs,
+        custoCents: tarifa,
+        duracaoPorArestaMs: [duracaoMs],
+        vehicleId: null,
+        driverId: null,
+        rideId: null,
+        tripId: null,
+        bookingId: null,
+        transitRouteId: rota.id,
+        inicioMundoMs: partida,
+        velocidadeKmh: Number.POSITIVE_INFINITY,
+      });
+    }
+  }
+
   options.sort((a, b) => a.etaMs - b.etaMs || a.custoCents - b.custoCents
-    || a.modo.localeCompare(b.modo) || (a.vehicleId ?? "").localeCompare(b.vehicleId ?? ""));
+    || a.modo.localeCompare(b.modo)
+    || (a.transitRouteId ?? a.vehicleId ?? "").localeCompare(b.transitRouteId ?? b.vehicleId ?? ""));
   const escolhida = options[0];
   if (!escolhida) return null;
   const { velocidadeKmh: _velocidade, ...publica } = escolhida;
