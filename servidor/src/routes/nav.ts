@@ -1449,9 +1449,12 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
     .where(and(eq(worldPlaces.id, parsed.data.placeId), eq(worldPlaces.campaignId, cid))).get();
   if (!lugar) return erro(res, 404, "lugar_inexistente");
   const agora = new Date();
-  const resultado: { movimento?: ResultadoTorporMovimento } = {};
+  const resultado: { movimento?: ResultadoTorporMovimento; erro?: string } = {};
   db.transaction((tx) => {
-    if (char.currentPlaceId !== lugar.id) {
+    const atual = tx.select({ currentPlaceId: characters.currentPlaceId }).from(characters)
+      .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).limit(1).get();
+    if (!atual) { resultado.erro = "personagem_inexistente"; return; }
+    if (atual.currentPlaceId !== lugar.id) {
       const movimento = aplicarRegraTorporAoMoverNaTx(
         tx, cid, char.id, parsed.data.transportaCaixaoPessoal === true, true,
       );
@@ -1459,7 +1462,7 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
       if (!movimento.ok) return;
     }
     tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
-      .where(eq(characters.id, char.id)).run();
+      .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).run();
     registrarEventoCivil(tx, {
       campaignId: cid, atorId: req.usuario!.id, characterId: char.id,
       acao: "deslocamento.reposicionar", entidade: "world_place", entidadeId: lugar.id,
@@ -1471,6 +1474,7 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
       },
     });
   });
+  if (resultado.erro) return erro(res, 404, resultado.erro);
   if (resultado.movimento && !resultado.movimento.ok) return erro(res, 409, resultado.movimento.erro);
   await audit(req, "nav.reposicionar", {
     characterId: char.id, placeId: lugar.id,
