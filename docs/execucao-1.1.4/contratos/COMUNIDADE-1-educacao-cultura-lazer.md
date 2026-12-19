@@ -137,3 +137,122 @@ Esta PR é exclusivamente documental. Não implementa instituições, matrícula
 ## Coordenação
 
 Coordenar com contratos de cidade/NPCs, interação social, economia, transporte, saúde, infraestrutura, clima/meio ambiente e mapa. Reutilizar modelos existentes de instituições, estabelecimentos, pessoas, agenda, eventos, grupos, finanças e auditoria para evitar subsistemas duplicados.
+
+
+## Ampliação integral — instituições, formação e participação comunitária
+
+Educação, cultura e lazer devem integrar o calendário diário dos NPCs, a economia, o transporte, as relações e a vida dos bairros. Cada atividade depende de espaço, equipe, horário, capacidade, recurso e inscrição reais.
+
+### A. Educação infantil, básica e especial
+
+- Creches e educação infantil, escolas de ensino básico, médio e técnico podem existir como instituições distintas quando cadastradas.
+- Escolas possuem direção, secretaria, professores, auxiliares, profissionais de apoio, salas, laboratórios, biblioteca, pátio, alimentação, instalações sanitárias e capacidade conforme cadastro.
+- Calendário define ano letivo, períodos, aulas, feriados, férias, provas, reuniões, atividades e reposições.
+- Matrícula vincula aluno, responsável, instituição, turma, série/etapa, turno, data, situação, documentos necessários e histórico.
+- Crianças e jovens NPCs frequentam escola considerando idade, responsável, residência, vaga, deslocamento, custo/gratuidade e regras da campanha.
+- Faltas, atrasos, transferências, abandono, mudança de residência, doença e indisponibilidade da escola atualizam situação escolar.
+- Alunos podem ter necessidade de apoio, acessibilidade ou adaptação escolar somente quando a condição estiver definida e autorizada no jogo.
+- Professores e funcionários possuem qualificação, vínculo, escala, salário, disciplinas/tarefas e carga de trabalho.
+- Aulas e avaliações registram matéria/atividade, responsável, data, frequência, resultado, nota/conceito e observações, sem inventar desempenho por ciclo.
+- Reuniões com responsáveis, orientação, recuperação, transferência e conclusão têm eventos e participantes.
+
+### B. Universidades, formação profissional e cursos livres
+
+- Universidades possuem campus, faculdades/departamentos, cursos, programas, turmas, disciplinas, docentes, calendário, pré-requisitos, matrícula, vagas e capacidade.
+- Cursos técnicos e profissionalizantes conectam aprendizagem a ocupações e qualificação profissional do catálogo de empregos.
+- Cursos livres, oficinas, aulas particulares e treinamentos possuem instrutor, duração, material, custo, horário, inscrição, presença e certificado quando aplicável.
+- NPC escolhe curso conforme objetivo, interesse, idade, orçamento, pré-requisito, distância, horário e oportunidade de trabalho.
+- Progresso educacional pode habilitar qualificação/competência somente conforme regra explícita e validação do sistema canônico de ficha.
+- Bolsas, auxílios, financiamento estudantil e mensalidades precisam de regra/contrato/ledger; não conceder benefício automático sem cadastro.
+- Abandono, reprovação, trancamento, transferência, conclusão e graduação possuem histórico e efeitos sobre agenda/emprego.
+
+### C. Administração escolar e vida estudantil
+
+- Instituição pode gerenciar matrícula, turma, lista de presença, notas, calendário, comunicação com responsáveis, documentos e eventos.
+- Aluno possui agenda e compromissos; conflitos com trabalho, saúde, transporte e família geram faltas/atrasos reais.
+- NPC pode estudar, fazer tarefa, participar de grupos, atividades extracurriculares, eventos, esportes e clubes.
+- Escolas/universidades podem ter grêmios, associações, equipes esportivas, clubes e projetos comunitários com membros e atividades.
+- Regras de privacidade impedem que jogador consulte notas, faltas, dados familiares ou histórico de aluno alheio sem autorização.
+
+### D. Bibliotecas, arquivos e centros de conhecimento
+
+- Bibliotecas possuem acervo por exemplar, mídia/formato, categoria, localização em estante, estado, disponibilidade, funcionário e regras de acesso.
+- Usuários podem pesquisar catálogo, consultar, reservar, retirar, renovar e devolver quando elegíveis.
+- Empréstimos possuem prazo, limite, multa se configurada, histórico e estado; um exemplar não pode estar simultaneamente em dois empréstimos ativos.
+- Biblioteca pode oferecer sala de estudo, computador, internet, arquivo histórico, pesquisa e eventos com capacidade e horários.
+- Arquivos e documentos raros podem ter acesso restrito, preservação, digitalização e cadeia de consulta.
+- Acervo desconhecido não deve ser fabricado. Importação de catálogo precisa de fonte e identificador.
+
+### E. Museus, galerias e patrimônio cultural
+
+- Museus possuem coleção, peças/exemplares, procedência, curadoria, conservação, exposições, empréstimos, equipe, horários, capacidade e visitantes.
+- Exposição tem curador, itens, espaço, montagem, período, custo, patrocínio, acessibilidade e segurança.
+- Galerias e espaços de arte podem receber artistas, obras, vendas, vernissages e visitas.
+- Patrimônio cultural/histórico possui cadastro, proteção, estado de conservação, restrição de acesso e histórico; não atribuir valor histórico arbitrariamente.
+- Visitas escolares e excursões possuem organização, transporte, agenda, participantes e responsável.
+
+### F. Cinema, teatro, música e entretenimento
+
+- Cinema possui salas, assentos, capacidade, filmes/programação licenciada, sessões, horários, ingresso, bilheteria, equipe, manutenção e classificação de acesso configurada.
+- Teatro/casa de espetáculo possui palco, assentos, produção, artistas, equipe técnica, ensaio, sessões, ingresso, custos e agenda.
+- Shows e apresentações possuem artistas/bandas, contratos, palco, equipamentos, equipe, segurança, divulgação, público e encerramento.
+- Programação pode ser alterada, cancelada ou esgotada por demanda, falha de equipamento, falta de equipe, clima ou ocorrência.
+- Receita, taxa, patrocínio, pagamento de artista, reembolso e custo de produção integram ledger.
+- NPC escolhe sessão/evento por interesse, horário, preço, companhia, distância, disponibilidade e conhecimento da programação.
+
+### G. Esporte e atividade física
+
+- Instalações podem incluir estádio, ginásio, quadra, piscina, academia, pista, campo, clube e centro de treinamento.
+- Cada espaço possui modalidade permitida, capacidade, equipamentos, condição, horário, equipe, instrutor, reserva, custo e regras.
+- Atividade de treino possui programa, instrutor, participantes, frequência, duração, material e progresso conforme regras de competência.
+- Competições possuem equipes/participantes, formato, calendário, árbitros, local, inscrição, premiação, público e resultado.
+- Clubes esportivos possuem membros, categorias, mensalidades, treinadores, contratos, uniforme/equipamento e agenda.
+- Acidente/lesão esportiva gera ocorrência/atendimento integrado à saúde e indisponibilidade coerente.
+
+### H. Clubes, associações e organizações comunitárias
+
+- Grupos possuem objetivo, membros, liderança, regras, estatuto, contribuições, sede/local, recursos, calendário, canais, relações e histórico.
+- Associações de bairro, grupos de moradores, clubes sociais, coletivos, grupos de voluntariado e organizações culturais podem realizar reuniões, campanhas e projetos.
+- Adesão exige convite/inscrição/aceite e, quando necessário, requisito ou contribuição; NPC pode recusar, sair ou ser removido com motivo.
+- Grupos podem ter conflitos internos, eleições, mudança de liderança, dívida, parceria e dissolução conforme regra.
+- A participação altera agenda, relações e conhecimento coletivo somente para membros/destinatários que receberam informação.
+
+### I. Praças, parques e atividades públicas
+
+- Espaços públicos possuem disponibilidade, capacidade, regras de uso, acessibilidade, manutenção, iluminação, mobiliário, limpeza e condição ambiental.
+- Atividades incluem encontros, apresentações, feiras, aulas, esporte, manifestação cultural, recreação e ações comunitárias.
+- Uso pode exigir autorização, reserva, estrutura, equipe, limpeza, segurança e pagamento/caução quando configurado.
+- Clima, interdição, obra, manutenção e risco ambiental podem impedir ou alterar atividade.
+- NPC pode usar espaço público conforme interesse, distância, segurança, horário, clima e companhia.
+
+### J. Festas, feiras e eventos comunitários
+
+- Evento possui organizador, local, data, duração, programação, público, capacidade, orçamento, fornecedor, equipe, infraestrutura, segurança, licença/autorização, divulgação e estado.
+- Eventos recorrentes usam agenda e chave idempotente; reprocessamento não duplica ocorrências ou cobranças.
+- Ingresso/inscrição reserva vaga; cancelamento e reembolso são transações rastreáveis.
+- Barracas/feirantes possuem estoque, licença, preço, equipe, energia/água quando necessárias e transações financeiras.
+- Evento gera fluxo de pessoas, transporte, comércio, ruído, limpeza, resíduos, segurança e serviços temporários conforme escala.
+- Incidentes em evento conectam ao sistema de ocorrência/saúde/polícia/bombeiros sem duplicar chamadas.
+- Participantes NPC consideram agenda, dinheiro, idade, interesse, companhia, transporte, clima, informação e segurança.
+
+### K. Vida comunitária e redes locais
+
+- NPC pode ter vizinhos, colegas, professores, colegas de turma, membros de clube, líderes comunitários, amigos e contatos de atividade.
+- Atividades recorrentes podem formar amizade, rivalidade, confiança, reputação, redes de indicação, apoio comunitário e conflitos.
+- Serviços comunitários podem incluir doação, voluntariado, campanha de arrecadação, mutirão, apoio a desalojados, tutoria e assistência, com recursos/beneficiários rastreáveis.
+- Notícias e eventos locais são conhecidos apenas por quem viu, recebeu ou consultou canal acessível.
+- Grupos e instituições podem alterar agenda, fechar, abrir, reduzir capacidade ou suspender atividade por falta de equipe, recurso ou infraestrutura.
+
+### L. Controle do Mestre e critérios adicionais de aceite
+
+1. Matrícula, turma, calendário, frequência e histórico são persistentes e privados.
+2. NPC escolar/adulto escolhe estudo e cursos conforme idade, pré-requisitos, dinheiro, agenda e deslocamento.
+3. Professores e funcionários têm escalas e salários conectados ao sistema de trabalho.
+4. Biblioteca controla cada exemplar e empréstimo de forma concorrente/idempotente.
+5. Museus e galerias preservam procedência, acesso e calendário de exposições.
+6. Cinema, teatro e esporte controlam sessões, lugares, inscrição e pagamento.
+7. Grupos comunitários mantêm membros, regras, recursos e relações.
+8. Eventos reservam local/equipe/capacidade e geram efeitos econômicos/logísticos reais.
+9. Clima, saúde, transporte e infraestrutura afetam atividades sem gerar resultados arbitrários.
+10. Testes cobrem lotação, calendário, falta, conflito de agenda, cancelamento, reembolso, empréstimo concorrente, privacidade e restore.
+
