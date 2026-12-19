@@ -927,8 +927,16 @@ export const api = {
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/concluir`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
   corridaCancelar: (cid: string, rideId: string) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/cancelar`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
-  empresaVagas: (cid: string, empresaId: string) =>
-    requisicao<{ vagas: VagaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`),
+  empresaVagas: (cid: string, empresaId: string, opcoes: { limite?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
+    if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
+    const sufixo = params.size ? `?${params.toString()}` : "";
+    return requisicao<{
+      vagas: VagaEmpresa[];
+      paginacao?: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas${sufixo}`);
+  },
   empresaVagaCriar: (cid: string, empresaId: string, dados: VagaInput) =>
     requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`, { method: "POST", body: JSON.stringify(dados) }),
   empresaVagaEditar: (cid: string, empresaId: string, vagaId: string, dados: Partial<VagaInput>) =>
