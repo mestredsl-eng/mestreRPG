@@ -106,6 +106,16 @@ Estado atual: sumarização parcial de contribuição implementada; fórmula/val
 - A contribuição mínima de uma tentativa sem efeito varia conforme o tipo de ação, a oportunidade consumida e os recursos exigidos; não há valor numérico adjudicado.
 - Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
 
+### Resoluções técnicas complementares — sem nova decisão de regra
+
+- O saldo e o histórico continuam no domínio canônico `__xp`; a concessão deve reutilizar o serviço/lote/ledger existente, Mestre-only, com transação, auditoria e idempotência. Não criar XP, moeda ou ledger paralelo.
+- A concessão canônica existente valida quantidade inteira positiva. Portanto o montante total e cada parcela lançada devem ser inteiros.
+- Para distribuir um total inteiro proporcionalmente às contribuições, usar o método dos maiores restos: calcular quotas exatas; atribuir primeiro a parte inteira de cada quota; distribuir os XP restantes pelas maiores partes fracionárias. Empate de resto: ordem cronológica da primeira participação; persistindo empate, identificador imutável do participante. Assim, a soma das parcelas é exatamente o total do encontro.
+- Para agrupar múltiplos personagens do mesmo jogador, usar o `membershipId` preservado no snapshot do encontro. Não inferir titularidade histórica pelo proprietário atual da ficha. Se faltar identidade/ordem histórica, a proposta fica incompleta em vez de escolher arbitrariamente.
+- A seleção do personagem elegível já está definida pelo Dono: maior contribuição no encontro; empate exato, primeiro personagem a participar. Nenhuma soma entre personagens e no máximo uma ficha premiada por membership.
+- A elegibilidade de morte deve ser revalidada no estado canônico no momento da aprovação; para Vampiros, não tratar HP zero/derrota como morte, pois só a destruição do caixão encerra a existência.
+
+
 ### Parâmetros ainda não adjudicados
-- Permanecem em aberto a fórmula numérica, os valores-base e diferenças numéricas entre categorias (incluindo quanto DEUS supera Boss/MVP e a relação entre Boss e MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima, critérios técnicos para comparar impacto sem dupla contagem, arredondamentos e outros detalhes numéricos.
+- Permanecem em aberto a fórmula numérica, os valores-base e diferenças numéricas entre categorias (incluindo quanto DEUS supera Boss/MVP e a relação entre Boss e MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
