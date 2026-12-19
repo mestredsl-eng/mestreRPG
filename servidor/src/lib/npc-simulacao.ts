@@ -18,7 +18,7 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
@@ -40,6 +40,7 @@ import {
   primeiroItemCompativelComNecessidadeNaTx,
   NecessidadeErro,
   satisfazerNecessidadeNaTx,
+  lugarPermiteSanitarioNaTx,
   type MedidoresNecessidade,
 } from "./necessidades.js";
 import type { Tx } from "./titularidade.js";
@@ -123,6 +124,7 @@ interface SimulacaoGravada {
   desdeMundoMs?: unknown;
   ultimaLeituraInternetMundoMs?: unknown;
   cursorNoticiasInternet?: unknown;
+  cursorBuscaSanitaria?: unknown;
   ultimaInteracaoInternetMundoMs?: unknown;
 }
 
@@ -173,9 +175,13 @@ export function ordenarNecessidadesCriticasNpc(medidores: MedidoresNecessidade):
  *  por avanço, mesmo com população grande ou muitos mortos. */
 const FATOR_PAGINA_CANDIDATOS = 4;
 const TETO_CANDIDATOS_AVANCO = 512;
+// Uma única busca sanitária não pode disparar BFSs ilimitados. O orçamento
+// é compartilhado por todos os NPCs do avanço e o cursor persiste no NPC.
+const LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO = 64;
 
 interface CandidatoNpc {
   id: string;
+  status: string;
   data: unknown;
   templateVersionId: string | null;
   currentPlaceId: string | null;
@@ -184,10 +190,10 @@ interface CandidatoNpc {
 
 interface ContextosAtividadeNpcNaTx {
   residenciaPersonagens: Set<string>;
+  residenciaPlacePorPersonagem: Map<string, string>;
 }
 
-/** Resolve somente o vínculo residencial no mesmo território/campanha.
- *  Emprego, estabelecimento, folha e rotina de expediente pertencem à #552. */
+/** Resolve o destino residencial canônico no mesmo território/campanha. */
 function contextosAtividadeNpcNaTx(
   tx: Tx,
   campaignId: string,
@@ -209,13 +215,15 @@ function contextosAtividadeNpcNaTx(
     : [];
   const propriedadePorId = new Map(propriedades.map((p) => [p.id, p]));
   const residenciaPersonagens = new Set<string>();
+  const residenciaPlacePorPersonagem = new Map<string, string>();
   for (const p of candidatos) {
-    if (!p.residencePropertyId || !p.currentPlaceId) continue;
-    if (propriedadePorId.get(p.residencePropertyId)?.worldPlaceId === p.currentPlaceId) {
-      residenciaPersonagens.add(p.id);
-    }
+    if (!p.residencePropertyId) continue;
+    const placeId = propriedadePorId.get(p.residencePropertyId)?.worldPlaceId;
+    if (!placeId) continue;
+    residenciaPlacePorPersonagem.set(p.id, placeId);
+    if (p.currentPlaceId === placeId) residenciaPersonagens.add(p.id);
   }
-  return { residenciaPersonagens };
+  return { residenciaPersonagens, residenciaPlacePorPersonagem };
 }
 
 // ---------- N-VIVO-4 (#522, contrato Dono 7668195244 + TG 7677934959) ----------
@@ -225,19 +233,24 @@ function contextosAtividadeNpcNaTx(
 // aresta validada), revalidação de vínculo+rota a cada tick, chegada ⇒
 // `currentPlaceId` = destino + jornada auditada (folha/ledger intactos).
 
-/** Duração de mundo por aresta percorrida — constante de
- *  balanceamento do mundo (não existe velocidade canônica de caminhada
- *  na v1.1.4). 30 min de mundo por trecho; adjudicação TG pendente. */
-export const NPC_VIAGEM_MS_POR_ARESTA = 30 * 60 * 1000;
+/**
+ * WorldRoutes define conectividade, não distância nem ETA. Uma viagem só
+ * pode passar de pendente para em_transito quando uma modalidade real
+ * persistir um ETA canônico por aresta; nunca inferir minutos por aresta.
+ */
 
 interface ViagemGravada {
   status?: unknown;
   employmentId?: unknown;
+  finalidade?: unknown;
+  propertyId?: unknown;
   destinoPlaceId?: unknown;
   placeIds?: unknown;
   routeIds?: unknown;
   passo?: unknown;
   inicioMundoMs?: unknown;
+  duracaoPorArestaMs?: unknown;
+  modoTransporte?: unknown;
   motivo?: unknown;
 }
 
@@ -265,6 +278,8 @@ function cancelarViagemNaTx(
     __viagem: {
       status: "cancelada", motivo, mundoMs,
       employmentId: viagem.employmentId ?? null,
+      finalidade: viagem.finalidade ?? (viagem.employmentId ? "trabalho" : null),
+      propertyId: viagem.propertyId ?? null,
       destinoPlaceId: viagem.destinoPlaceId ?? null,
     },
   };
@@ -276,6 +291,8 @@ function cancelarViagemNaTx(
     detail: {
       npcId: characterId, resultado: "cancelada", motivo, mundoMs, sequencia,
       employmentId: viagem.employmentId ?? null,
+      finalidade: viagem.finalidade ?? (viagem.employmentId ? "trabalho" : null),
+      propertyId: viagem.propertyId ?? null,
       destinoPlaceId: viagem.destinoPlaceId ?? null,
     },
     createdAt: new Date(),
@@ -289,123 +306,206 @@ function cancelarViagemNaTx(
 function aplicarViagemTrabalhoNaTx(
   tx: Tx, campaignId: string, characterId: string,
   dados: Record<string, unknown>, mundoMs: number, placeIdAtual: string | null,
-  sequencia: string,
+  sequencia: string, residencePropertyId: string | null,
 ): ResultadoViagem | null {
   const bruta = dados.__viagem;
   if (!bruta || typeof bruta !== "object" || Array.isArray(bruta)) return null;
   const v = bruta as ViagemGravada;
-  if (v.status !== "em_transito") return null;
-
+  if (v.status !== "em_transito" && v.status !== "pendente") return null;
+  const pendente = v.status === "pendente";
   const placeIds = idsStringArray(v.placeIds);
   const routeIds = idsStringArray(v.routeIds);
-  const passo = typeof v.passo === "number" && Number.isFinite(v.passo) ? Math.floor(v.passo) : 0;
-  const inicio = typeof v.inicioMundoMs === "number" && Number.isFinite(v.inicioMundoMs) ? v.inicioMundoMs : null;
+  const passo = typeof v.passo === "number" && Number.isSafeInteger(v.passo) ? v.passo : 0;
+  const inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
+  const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
+  const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
   const destino = typeof v.destinoPlaceId === "string" ? v.destinoPlaceId : null;
-
-  const invalida = () => {
-    cancelarViagemNaTx(tx, campaignId, characterId, dados, v, "viagem_invalida", mundoMs, sequencia);
+  const cancelar = (motivo: string): ResultadoViagem => {
+    cancelarViagemNaTx(tx, campaignId, characterId, dados, v, motivo, mundoMs, sequencia);
     const [fresh] = tx.select({ data: characters.data }).from(characters)
-      .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
-      .limit(1).all();
-    return {
-      dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual,
-      evento: null,
-    };
+      .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).limit(1).all();
+    return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
   };
-
-  // O NPC está sempre no lugar do passo corrente (placeIds[passo]) —
-  // placeIds[0] é a origem e só coincide no passo 0.
-  if (!employmentId || !destino || !placeIds || !routeIds || inicio === null
+  if (!finalidade || !destino || !placeIds || !routeIds || (!pendente && inicio === null)
       || placeIds.length < 2 || routeIds.length !== placeIds.length - 1
       || placeIds[passo] !== placeIdAtual || placeIds.at(-1) !== destino || passo < 0 || passo > routeIds.length) {
-    return invalida();
+    return cancelar("viagem_invalida");
   }
-
-  // Vínculo precisa continuar ativo — desligamento/falecimento da
-  // empresa cancela a jornada sem nenhuma consequência salarial.
-  const [emp] = tx.select({ id: employments.id }).from(employments).where(and(
-    eq(employments.id, employmentId),
-    eq(employments.characterId, characterId),
-    eq(employments.campaignId, campaignId),
-    eq(employments.status, "ativo"),
+  if (finalidade === "trabalho") {
+    if (!employmentId) return cancelar("viagem_invalida");
+    const [emp] = tx.select({ id: employments.id }).from(employments).where(and(
+      eq(employments.id, employmentId), eq(employments.characterId, characterId),
+      eq(employments.campaignId, campaignId), eq(employments.status, "ativo"),
+    )).limit(1).all();
+    if (!emp) return cancelar("vinculo_encerado");
+  } else if (finalidade === "residencia") {
+    if (!propertyId || propertyId !== residencePropertyId) return cancelar("vinculo_residencial_removido");
+    const [prop] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties).where(and(
+      eq(properties.id, propertyId), eq(properties.campaignId, campaignId),
+    )).limit(1).all();
+    if (!prop || prop.worldPlaceId !== destino) return cancelar("vinculo_residencial_removido");
+  }
+  const [destRow] = tx.select().from(worldPlaces).where(and(
+    eq(worldPlaces.id, destino), eq(worldPlaces.campaignId, campaignId),
   )).limit(1).all();
-  if (!emp) {
-    cancelarViagemNaTx(tx, campaignId, characterId, dados, v, "vinculo_encerado", mundoMs, sequencia);
-    const [fresh] = tx.select({ data: characters.data }).from(characters)
-      .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
-      .limit(1).all();
-    return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
+  if (!destRow || destRow.arquivado) return cancelar("destino_arquivado");
+  if (finalidade === "sanitario"
+      && (destRow.acesso !== "livre" || !lugarPermiteSanitarioNaTx(tx, destRow))) {
+    return cancelar("servico_indisponivel");
   }
-
-  // Destino arquivado cancela a jornada de trabalho — diferente da
-  // viagem aprovada N7 (que permite concluir), aqui o estabelecimento
-  // precisa continuar existindo (contrato N-VIVO-4 §5).
-  const [destRow] = tx.select({ arquivado: worldPlaces.arquivado }).from(worldPlaces)
-    .where(and(eq(worldPlaces.id, destino), eq(worldPlaces.campaignId, campaignId)))
-    .limit(1).all();
-  if (!destRow || destRow.arquivado) {
-    cancelarViagemNaTx(tx, campaignId, characterId, dados, v, "destino_arquivado", mundoMs, sequencia);
-    const [fresh] = tx.select({ data: characters.data }).from(characters)
-      .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
-      .limit(1).all();
-    return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
+  // Revalida a rota em TODO tick de mundo, inclusive enquanto a duração
+  // da aresta atual ainda não venceu. Bloqueio/arquivamento não pode ficar
+  // invisível até o próximo avanço físico do passo.
+  const valido = caminhoAprovadoValidoNaTx(tx, campaignId, placeIds[0], destino, { placeIds, routeIds }, false);
+  if (!valido) return cancelar("caminho_invalidado");
+  if (pendente) {
+    // Sem modalidade disponível + ETA canônico, a viagem não inicia.
+    // Posição e necessidade ficam intactas; caminho/acesso/vínculo foram
+    // revalidados neste tick e a disponibilidade será reavaliada depois.
+    return {
+      dados, placeId: placeIdAtual,
+      evento: { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" },
+    };
   }
-
-  const decorridas = Math.max(0, Math.min(
-    routeIds.length, Math.floor((mundoMs - inicio) / NPC_VIAGEM_MS_POR_ARESTA)));
-  if (decorridas <= passo) {
-    return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
+  const duracoes = v.duracaoPorArestaMs;
+  const modo = v.modoTransporte;
+  const modosValidos = new Set([
+    "caminhada", "bicicleta", "veiculo_proprio", "veiculo_compartilhado",
+    "veiculo_alugado", "app_transporte", "transporte_publico",
+  ]);
+  if (!Array.isArray(duracoes)
+    || duracoes.length !== routeIds.length
+    || !duracoes.every((x) => Number.isSafeInteger(x) && x > 0)
+    || typeof modo !== "string" || !modosValidos.has(modo)
+    || inicio === null) {
+    return cancelar("tempo_estimado_canonico_ausente");
   }
-
-  // Revalida o snapshot INTEIRO do trajeto antes de consumir arestas —
-  // aresta arquivada/bloqueada ou lugar intermediário inválido cancela.
-  const valido = caminhoAprovadoValidoNaTx(
-    tx, campaignId, placeIds[0], destino,
-    { placeIds, routeIds }, false,
-  );
-  if (!valido) {
-    cancelarViagemNaTx(tx, campaignId, characterId, dados, v, "caminho_invalidado", mundoMs, sequencia);
-    const [fresh] = tx.select({ data: characters.data }).from(characters)
-      .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
-      .limit(1).all();
-    return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
+  const tempoDecorrido = Math.max(0, mundoMs - inicio);
+  let tempoAcumulado = 0;
+  let novoPasso = 0;
+  for (let i = 0; i < duracoes.length; i++) {
+    tempoAcumulado += duracoes[i] as number;
+    if (!Number.isSafeInteger(tempoAcumulado)) {
+      return cancelar("tempo_estimado_canonico_invalido");
+    }
+    if (tempoDecorrido >= tempoAcumulado) novoPasso = i + 1;
+    else break;
   }
-
-  const novoPasso = decorridas;
+  const decorridas = Math.max(0, Math.min(routeIds.length, novoPasso));
+  if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
+  novoPasso = decorridas;
   const novoPlaceId = placeIds[novoPasso];
   const chegada = novoPasso === routeIds.length;
   const novoViagem = chegada
-    ? {
-        status: "concluida", employmentId, destinoPlaceId: destino,
-        chegadaMundoMs: mundoMs, motivo: "chegada_validada",
-      }
-    : { ...v, passo: novoPasso, ultimoAvancoMundoMs: mundoMs };
+    ? { status: "concluida", finalidade, employmentId, propertyId, destinoPlaceId: destino, chegadaMundoMs: mundoMs, motivo: "chegada_validada" }
+    : { ...v, finalidade, passo: novoPasso, ultimoAvancoMundoMs: mundoMs };
   const novosDados = { ...dados, __viagem: novoViagem };
-  tx.update(characters)
-    .set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
+  tx.update(characters).set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).run();
   if (chegada) {
-    tx.insert(auditLogs).values({
-      id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
-      action: "npc.viagem",
-      detail: {
-        npcId: characterId, resultado: "concluida", mundoMs, sequencia,
-        employmentId, destinoPlaceId: destino, arestas: routeIds.length,
-      },
-      createdAt: new Date(),
-    }).run();
+    tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: null, campaignId, guildId: null, action: "npc.viagem",
+      detail: { npcId: characterId, resultado: "concluida", finalidade, mundoMs, sequencia, employmentId, propertyId, destinoPlaceId: destino, arestas: routeIds.length },
+      createdAt: new Date() }).run();
   }
   const [fresh] = tx.select({ data: characters.data }).from(characters)
-    .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId)))
-    .limit(1).all();
-  return {
-    dados: dadosPersonagem(fresh?.data ?? dados),
-    placeId: novoPlaceId,
-    evento: chegada ? null : { acao: "viajar", motivo: "em_transito" },
-  };
+    .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).limit(1).all();
+  return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: novoPlaceId, evento: chegada ? null : { acao: "viajar", motivo: "em_transito" } };
 }
 
+interface CursorBuscaSanitariaNpc {
+  origemPlaceId: string;
+  /** rowid percorrido no índice world_places_campaign_idx (budget de linhas lidas). */
+  ultimoRowId: number;
+}
+
+interface ResultadoBuscaSanitariaNpc {
+  destino: { placeId: string; placeIds: string[]; routeIds: string[] } | null;
+  cursor: CursorBuscaSanitariaNpc | null;
+  lugaresExaminados: number;
+}
+
+function lerCursorBuscaSanitariaNpc(valor: unknown, origemPlaceId: string | null): CursorBuscaSanitariaNpc | null {
+  const cursor = objetoOuVazio(valor);
+  if (!origemPlaceId || cursor.origemPlaceId !== origemPlaceId
+      || typeof cursor.ultimoRowId !== "number"
+      || !Number.isSafeInteger(cursor.ultimoRowId) || cursor.ultimoRowId < 0) return null;
+  return { origemPlaceId, ultimoRowId: cursor.ultimoRowId };
+}
+
+/**
+ * Procura serviços com teto REAL de linhas lidas pelo SQLite.
+ *
+ * A consulta keyset percorre todas as linhas da campanha por rowid usando
+ * world_places_campaign_idx; só depois da leitura limitada verifica se o
+ * lugar é saneamento. Assim, uma campanha sem sanitários também consome o
+ * budget e persiste o último rowid examinado. Não há filtro JSON/OR antes do
+ * LIMIT, que poderia obrigar o SQLite a varrer a campanha inteira sem retornar
+ * candidatos. Cada página lê no máximo o saldo global de 64 lugares.
+ */
+function buscarDestinoSanitarioNpcNaTx(
+  tx: Tx,
+  campaignId: string,
+  origemPlaceId: string,
+  cursorAnterior: CursorBuscaSanitariaNpc | null,
+  limiteExaminados: number,
+): ResultadoBuscaSanitariaNpc {
+  const limite = Math.max(0, Math.min(
+    LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO,
+    Math.floor(limiteExaminados),
+  ));
+  let ultimoRowId = cursorAnterior?.origemPlaceId === origemPlaceId
+    ? cursorAnterior.ultimoRowId : 0;
+  let examinados = 0;
+  const tamanhoPagina = 50;
+
+  while (examinados < limite) {
+    const limitePagina = Math.min(tamanhoPagina, limite - examinados);
+    const pagina = tx.select({
+      rowId: sql<number>`rowid`,
+      place: worldPlaces,
+    }).from(worldPlaces)
+      // O índice secundário por campaign_id também contém rowid como
+      // desempate implícito do B-tree, permitindo keyset/ordem sem sort global.
+      .where(and(
+        eq(worldPlaces.campaignId, campaignId),
+        sql`rowid > ${ultimoRowId}`,
+      ))
+      .orderBy(sql`rowid ASC`)
+      .limit(limitePagina)
+      .all();
+
+    if (pagina.length === 0) {
+      return { destino: null, cursor: null, lugaresExaminados: examinados };
+    }
+
+    for (const linha of pagina) {
+      ultimoRowId = linha.rowId;
+      examinados++;
+      const place = linha.place;
+      if (place.id === origemPlaceId || place.arquivado || place.acesso !== "livre") continue;
+      if (!lugarPermiteSanitarioNaTx(tx, place)) continue;
+      const caminho = buscarCaminhoNaTx(tx, campaignId, origemPlaceId, place.id, {});
+      if (caminho.ok) {
+        return {
+          destino: { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds },
+          cursor: null,
+          lugaresExaminados: examinados,
+        };
+      }
+    }
+
+    if (pagina.length < limitePagina) {
+      return { destino: null, cursor: null, lugaresExaminados: examinados };
+    }
+  }
+
+  return {
+    destino: null,
+    cursor: ultimoRowId > 0 ? { origemPlaceId, ultimoRowId } : cursorAnterior,
+    lugaresExaminados: examinados,
+  };
+}
 interface DecisaoTrabalho {
   acao: AcaoNpcSimulada;
   motivo: string;
@@ -450,17 +550,17 @@ function decidirTrabalhoNpcNaTx(
     const caminho = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, local.placeId, {});
     if (!caminho.ok) continue;
     return {
-      acao: "viajar", motivo: "deslocamento_trabalho",
+      acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico",
       viagem: {
-        status: "em_transito",
+        status: "pendente",
+        finalidade: "trabalho",
         employmentId: trabalho.employmentId,
         companyId: trabalho.companyId,
         destinoPlaceId: local.placeId,
         placeIds: caminho.placeIds,
         routeIds: caminho.routeIds,
         passo: 0,
-        inicioMundoMs: mundoMs,
-        motivo: "deslocamento_trabalho",
+        motivo: "sem_eta_canonico_para_modalidade_disponivel",
       },
     };
   }
@@ -502,11 +602,13 @@ export function materializarSimulacaoNpcNaTx(
   let ate: string | null = null;        // inclusivo, só na volta
   let voltas = 0;                        // 0 = id>cursor..fim; 1 = inicio..cursor
   let cursorFinal: string | null = cursorId;
+  let tentativasSanitariasRestantes = LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO;
 
   while (acoesRestantes() > 0 && telemetria.candidatosLidos < TETO_CANDIDATOS_AVANCO) {
     const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
     const pagina = tx.select({
       id: characters.id,
+      status: characters.status,
       data: characters.data,
       currentPlaceId: characters.currentPlaceId,
       residencePropertyId: characters.residencePropertyId,
@@ -514,7 +616,10 @@ export function materializarSimulacaoNpcNaTx(
     }).from(characters).where(and(
       eq(characters.campaignId, campaignId),
       eq(characters.isNpc, true),
-      inArray(characters.status, [...STATUS_SIMULACAO]),
+      or(
+        inArray(characters.status, [...STATUS_SIMULACAO]),
+        sql`json_extract(${characters.data}, '$.__viagem.status') = 'em_transito'`,
+      ),
       ...(apos ? [gt(characters.id, apos)] : []),
       ...(ate ? [lte(characters.id, ate)] : []),
     )).orderBy(characters.id).limit(limite).all() as unknown as CandidatoNpc[];
@@ -531,18 +636,58 @@ export function materializarSimulacaoNpcNaTx(
     const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina);
     const trabalhos = trabalhosAtivosNpcNaTx(tx, campaignId, pagina.map((p) => p.id));
     const horaAtualMundo = horaMundo(mundoMs);
+    let pararPorOrcamentoSanitario = false;
 
     for (const p of pagina) {
       // Budget cheio ⇒ para ANTES de marcar o candidato como examinado:
       // senão o cursor avançaria sobre uma linha nunca avaliada e ela
       // ficaria permanentemente atrás da fila (furo de cobertura).
       if (acoesRestantes() <= 0) break;
+      // O orçamento de BFS é global ao avanço. Se um NPC o esgotar,
+      // pare antes do próximo candidato: cursorFinal deve ficar no NPC
+      // atual para que o próximo avanço comece pelo seguinte. Continuar
+      // com limiteTentativas=0 faria os demais não progredirem e o primeiro
+      // NPC voltaria a consumir todo o orçamento em cada avanço.
+      if (tentativasSanitariasRestantes <= 0) {
+        pararPorOrcamentoSanitario = true;
+        break;
+      }
       apos = p.id;
       cursorFinal = p.id;
       let savepoint: string | null = null;
       try {
         const dadosOriginais = dadosPersonagem(p.data);
-        if (morteVigente(dadosOriginais)) continue;
+        const viagemBruta = dadosOriginais.__viagem;
+        const viagemEmCurso = !!viagemBruta && typeof viagemBruta === "object"
+          && !Array.isArray(viagemBruta)
+          && ["em_transito", "pendente"].includes(String((viagemBruta as Record<string, unknown>).status));
+        const morto = morteVigente(dadosOriginais) !== null;
+        const inativo = !STATUS_SIMULACAO.includes(p.status as (typeof STATUS_SIMULACAO)[number]);
+        if (morto || inativo) {
+          if (!viagemEmCurso) continue;
+          // Viagem de NPC morto/arquivado é encerrada com trilha, sem
+          // avançar rota, consumir necessidade ou reativar a ficha.
+          savepoint = `npc_cancelamento_viagem_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
+          tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
+          try {
+            cancelarViagemNaTx(
+              tx, campaignId, p.id, dadosOriginais, viagemBruta as ViagemGravada,
+              morto ? "personagem_morto" : "personagem_inativo", mundoMs, sequencia,
+            );
+            tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+            savepoint = null;
+            telemetria.processados++;
+          } catch (erro) {
+            if (savepoint) {
+              tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
+              tx.run(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+              savepoint = null;
+            }
+            telemetria.erros++;
+            ultimoErro = String(erro instanceof Error ? erro.message : erro).slice(0, 200);
+          }
+          continue;
+        }
         const simBruta = dadosOriginais.__simulacao;
         const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
           ? simBruta as SimulacaoGravada : null;
@@ -555,77 +700,82 @@ export function materializarSimulacaoNpcNaTx(
         let dadosBase = dadosOriginais;
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
-
-        const necessidades = materializarNecessidadesPersonagemNaTx(
-          tx, campaignId,
-          { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
-          mundoMs,
-        );
+        let viagemPlanejada: Record<string, unknown> | null = null;
+        // Viagem em curso tem prioridade: só executa consumo/serviço após chegada validada.
+        let placeIdAtual = p.currentPlaceId;
+        let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
+        const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, p.residencePropertyId);
+        if (viagem) { dadosBase = viagem.dados; placeIdAtual = viagem.placeId; viagemEvento = viagem.evento; }
+        let cursorBuscaSanitaria = lerCursorBuscaSanitariaNpc(sim?.cursorBuscaSanitaria, placeIdAtual);
+        const necessidades = materializarNecessidadesPersonagemNaTx(tx, campaignId,
+          { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: placeIdAtual }, mundoMs);
         if (necessidades) {
           dadosBase = necessidades.dados;
-          for (const tipo of ordenarNecessidadesCriticasNpc(necessidades.medidores)) {
-            const itemId = tipo === "sanitario" ? undefined
-              : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
-            if (tipo !== "sanitario" && !itemId) {
-              necessidadeSemRecurso = true;
-              continue;
-            }
-            if (tipo === "sanitario" && !p.currentPlaceId) {
-              necessidadeSemRecurso = true;
-              continue;
-            }
-            try {
-              satisfazerNecessidadeNaTx(
-                tx, campaignId,
-                { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: p.currentPlaceId },
-                {
-                  tipo,
-                  ...(itemId ? { itemId } : {}),
-                  requestId: "npc:" + p.id + ":" + mundoMs + ":" + tipo,
-                  actorId: null,
-                  origemPrivadaNpc: true,
-                },
-                mundoMs,
-              );
-              const atual = tx.select({ data: characters.data }).from(characters)
-                .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId)))
-                .limit(1).all()[0];
-              dadosBase = dadosPersonagem(atual?.data ?? dadosBase);
-              acaoNecessidade = tipo;
-              break; // no máximo uma ação de consumo por NPC/tick
-            } catch (erro) {
-              if (!(erro instanceof NecessidadeErro)) throw erro;
-              necessidadeSemRecurso = true;
+          if (!viagemEvento) {
+            for (const tipo of ordenarNecessidadesCriticasNpc(necessidades.medidores)) {
+              if (tipo === "sanitario") {
+                const [localAtual] = placeIdAtual ? tx.select().from(worldPlaces).where(and(eq(worldPlaces.id, placeIdAtual), eq(worldPlaces.campaignId, campaignId))).limit(1).all() : [];
+                if (!localAtual || localAtual.arquivado || localAtual.acesso !== "livre"
+                    || !lugarPermiteSanitarioNaTx(tx, localAtual)) {
+                  const buscaSanitaria = placeIdAtual
+                    ? buscarDestinoSanitarioNpcNaTx(
+                        tx, campaignId, placeIdAtual, cursorBuscaSanitaria, tentativasSanitariasRestantes,
+                      )
+                    : { destino: null, cursor: cursorBuscaSanitaria, lugaresExaminados: 0 };
+                  tentativasSanitariasRestantes = Math.max(0, tentativasSanitariasRestantes - buscaSanitaria.lugaresExaminados);
+                  cursorBuscaSanitaria = buscaSanitaria.cursor;
+                  const destinoSanitario = buscaSanitaria.destino;
+                  if (!destinoSanitario) { necessidadeSemRecurso = true; continue; }
+                  viagemPlanejada = { status: "pendente", finalidade: "sanitario", destinoPlaceId: destinoSanitario.placeId,
+                    placeIds: destinoSanitario.placeIds, routeIds: destinoSanitario.routeIds, passo: 0,
+                    motivo: "sem_eta_canonico_para_modalidade_disponivel" };
+                  viagemEvento = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
+                  break;
+                }
+                cursorBuscaSanitaria = null;
+              }
+              const itemId = tipo === "sanitario" ? undefined : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
+              if (tipo !== "sanitario" && !itemId) { necessidadeSemRecurso = true; continue; }
+              if (!placeIdAtual) { necessidadeSemRecurso = true; continue; }
+              try {
+                satisfazerNecessidadeNaTx(tx, campaignId,
+                  { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: placeIdAtual },
+                  { tipo, ...(itemId ? { itemId } : {}), ...(tipo === "sanitario" ? { placeId: placeIdAtual } : {}),
+                    requestId: "npc:" + p.id + ":" + mundoMs + ":" + tipo, actorId: null, origemPrivadaNpc: true }, mundoMs);
+                const atual = tx.select({ data: characters.data }).from(characters)
+                  .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).limit(1).all()[0];
+                dadosBase = dadosPersonagem(atual?.data ?? dadosBase);
+                acaoNecessidade = tipo;
+                break;
+              } catch (erro) {
+                if (!(erro instanceof NecessidadeErro)) throw erro;
+                necessidadeSemRecurso = true;
+              }
             }
           }
         }
-
-        // N-VIVO-4: viagem em trânsito tem prioridade — progresso,
-        // cancelamento ou chegada (que já atualiza currentPlaceId).
-        let placeIdAtual = p.currentPlaceId;
-        let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
         let decisaoTrabalho: DecisaoTrabalho | null = null;
-        const viagem = aplicarViagemTrabalhoNaTx(
-          tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia);
-        if (viagem) {
-          dadosBase = viagem.dados;
-          placeIdAtual = viagem.placeId;
-          viagemEvento = viagem.evento;
-        }
-
         const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
-          : necessidadeSemRecurso
-            ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
-            : viagemEvento
-              ? viagemEvento
-              : trabalho
-                ? (decisaoTrabalho = decidirTrabalhoNpcNaTx(
-                    tx, campaignId, p.id, placeIdAtual, trabalho, dadosBase, mundoMs))
-                : placeIdAtual
-                  ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPersonagens.has(p.id) })
-                  : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+          : necessidadeSemRecurso ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
+          : viagemEvento ? viagemEvento
+          : trabalho ? (decisaoTrabalho = decidirTrabalhoNpcNaTx(tx, campaignId, p.id, placeIdAtual, trabalho, dadosBase, mundoMs))
+          : placeIdAtual ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPlacePorPersonagem.get(p.id) === placeIdAtual })
+          : { acao: "ocioso" as const, motivo: "sem_localizacao" };
+        const residenciaPlaceId = contextosAtividade.residenciaPlacePorPersonagem.get(p.id) ?? null;
+        const periodoSono = horaAtualMundo >= 20 || horaAtualMundo < 6;
+        if (!acaoNecessidade && !necessidadeSemRecurso && !viagemEvento && !decisaoTrabalho?.jornada
+            && (!trabalho || decisaoTrabalho?.acao === "ocioso") && periodoSono && placeIdAtual
+            && residenciaPlaceId && placeIdAtual !== residenciaPlaceId) {
+          const caminhoCasa = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, residenciaPlaceId, {});
+          if (caminhoCasa.ok) {
+            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: p.residencePropertyId,
+              destinoPlaceId: residenciaPlaceId, placeIds: caminhoCasa.placeIds, routeIds: caminhoCasa.routeIds,
+              passo: 0, motivo: "sem_eta_canonico_para_modalidade_disponivel" };
+            escolha = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
+          } else escolha = { acao: "ocioso", motivo: "sem_rota_residencia" };
+        }
 
         // POL-1B: a memória pode ser adquirida ao presenciar uma ocorrência
         // pública no local atual; denunciar só substitui a ação quando o NPC
@@ -645,17 +795,18 @@ export function materializarSimulacaoNpcNaTx(
 
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:
         // início de jornada (__viagem) e registro de jornada (__jornada).
-        if (decisaoTrabalho?.viagem) {
-          dadosBase = { ...dadosBase, __viagem: decisaoTrabalho.viagem };
+        const viagemIniciada = decisaoTrabalho?.viagem ?? viagemPlanejada;
+        if (viagemIniciada) {
+          dadosBase = { ...dadosBase, __viagem: viagemIniciada };
           tx.insert(auditLogs).values({
             id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
             action: "npc.viagem",
             detail: {
-              npcId: p.id, resultado: "iniciada", mundoMs, sequencia,
-              employmentId: decisaoTrabalho.viagem.employmentId ?? null,
-              destinoPlaceId: decisaoTrabalho.viagem.destinoPlaceId ?? null,
-              arestas: Array.isArray(decisaoTrabalho.viagem.routeIds)
-                ? decisaoTrabalho.viagem.routeIds.length : 0,
+              npcId: p.id, resultado: viagemIniciada.status === "pendente" ? "pendente_eta" : "iniciada",
+              motivo: viagemIniciada.motivo ?? null, finalidade: viagemIniciada.finalidade ?? "trabalho",
+              mundoMs, sequencia, employmentId: viagemIniciada.employmentId ?? null,
+              propertyId: viagemIniciada.propertyId ?? null, destinoPlaceId: viagemIniciada.destinoPlaceId ?? null,
+              arestas: Array.isArray(viagemIniciada.routeIds) ? viagemIniciada.routeIds.length : 0,
             },
             createdAt: new Date(),
           }).run();
@@ -734,6 +885,7 @@ export function materializarSimulacaoNpcNaTx(
             mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
             sequencia, acao: escolha.acao, localId: placeIdAtual, desdeMundoMs,
             ultimaLeituraInternetMundoMs, cursorNoticiasInternet,
+            cursorBuscaSanitaria,
             ultimaInteracaoInternetMundoMs,
           },
         };
@@ -770,6 +922,10 @@ export function materializarSimulacaoNpcNaTx(
         ultimoErro = String(e instanceof Error ? e.message : e).slice(0, 200);
       }
     }
+    // Não buscar páginas adicionais quando o BFS sanitário zerou, mesmo
+    // se o NPC que consumiu o orçamento foi o último desta página:
+    // os próximos pertencem ao próximo avanço (round-robin).
+    if (pararPorOrcamentoSanitario || tentativasSanitariasRestantes <= 0) break;
     if (pagina.length < limite) {
       if (cursorId && voltas === 0) { voltas = 1; apos = null; ate = cursorId; continue; }
       break;

@@ -1,0 +1,72 @@
+# Contrato — N-VIVO-5: deslocamento cotidiano de NPCs
+
+Target release: v1.1.4  
+Refs #522, #286, #551, #554, #561
+
+## Lacuna confirmada
+A simulação já escolhe ações de necessidades e sono, e o grafo NAV já é usado para o deslocamento ao trabalho (#561). A implementação atual não completa o deslocamento geral até residência/serviços necessários para executar essas ações. O código deve ser auditado no HEAD atualizado antes de qualquer mudança para evitar duplicar viagem já existente.
+
+## Objetivo
+Permitir que NPCs cheguem fisicamente a uma residência ou serviço elegível para cumprir necessidades e compromissos cotidianos, usando o grafo canônico e o relógio do mundo.
+
+## Reuso obrigatório
+- `npc-simulacao.ts`, `npc-trabalho.ts`, `buscarCaminhoNaTx` e validação de caminho de #554/#561.
+- `currentPlaceId`, `residencePropertyId`, lugares, saneamento, inventário e necessidades já existentes.
+- orçamento/keyset de N-VIVO-1 e ações NEC-F1 de #551.
+- relógio, pausa, auditoria, snapshot, export/import e restore atuais.
+
+## Escopo
+1. Mapear ações que já exigem deslocamento: residência/sono, alimentação, hidratação, sanitário e outros serviços existentes.
+2. Resolver destino usando vínculos canônicos da campanha; nunca inferir rota por pixels, hierarquia territorial ou vizinhança perceptiva.
+3. Planejar e persistir uma viagem idempotente, aresta a aresta, com revalidação de rota, origem/destino, NPC e acesso.
+4. Executar a ação de destino somente após chegada física validada.
+5. Cancelar/pausar viagens em rota arquivada, destino indisponível, personagem morto/arquivado, vínculo removido ou campanha pausada.
+6. Respeitar orçamento de simulação e não bloquear o tick por falha isolada.
+
+## Política de escolha automática de transporte — decisão do Dono (2026-12-19)
+
+O NPC não usa um único meio fixo. A simulação deve avaliar os meios que realmente existem e estão utilizáveis naquele momento, incluindo:
+
+- **A pé**, pelo caminho físico NAV válido.
+- **Bicicleta**, quando o personagem possuir/acessar uma bicicleta ou houver serviço de aluguel/compartilhamento efetivamente configurado na campanha.
+- **Veículo próprio, compartilhado ou alugado**, incluindo carro e moto, usando titularidade, locação, condição e disponibilidade canônicas.
+- **Corrida por aplicativo**, reutilizando o domínio existente de `ride_requests` e uma plataforma ativa `companies.data.app_transporte=true`; considerar motorista e veículo disponíveis (por exemplo, carro ou moto), tarifa e prazo. Não acoplar a simulação à marca Uber: usar a plataforma cadastrada na campanha.
+- **Transporte público agendado**, reutilizando `transit_routes`, horários, capacidade e tarifa (ônibus, trem, barco ou avião conforme a rota cadastrada).
+
+A escolha é automática entre opções viáveis, considerando origem/destino, rota/acesso, disponibilidade real do serviço/veículo, horário de partida, tempo estimado, custo que o NPC consegue pagar, recursos necessários e urgência/necessidade da viagem. Entre opções igualmente viáveis, preferir menor tempo estimado; em empate, menor custo; persistindo empate, usar ordem determinística. Não presumir veículo, dinheiro, motorista, serviço, rota ou horário que não exista.
+
+A duração não pode usar uma constante universal de 30 minutos por aresta. Deve vir do modo e dos dados canônicos da opção escolhida (distância/velocidade configuradas, duração da rota pública ou estimativa do serviço por aplicativo). Se faltarem dados indispensáveis para calcular ou validar a viagem, mantê-la pendente/sem deslocamento e registrar o motivo; não inventar velocidade nem teleportar.
+
+A bicicleta ainda não tem serviço de aluguel/compartilhamento próprio identificado nesta auditoria e não aparece como categoria padronizada no comentário de `vehicles.kind`. O campo é textual, mas isso não prova que exista catálogo, disponibilidade, velocidade ou locação de bikes. Reutilizar bicicleta própria se estiver cadastrada; qualquer serviço compartilhado exige integração/configuração canônica, sem criar uma frota fictícia.
+
+Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetivamente usados, estimativa e duração real, custo e motivo da escolha. Revalidar disponibilidade, pagamento, acesso e caminho durante a viagem. Usar os fluxos financeiros e de transporte existentes quando houver cobrança; não criar ledger ou pagamento paralelo.
+
+## Estado da implementação na PR #563 — parcial
+
+### Entregue nesta revisão
+- A busca sanitária pagina todos os `world_places` da campanha por `rowid` e consome o orçamento global por linhas efetivamente examinadas, inclusive quando não há serviço elegível. O cursor persiste o último `rowid`; a homologação cobre ausência de serviço, dois NPCs, `EXPLAIN QUERY PLAN` e retomada.
+- A duração arbitrária de 30 minutos por aresta foi removida.
+- As viagens de trabalho, residência e sanitário são gravadas como `pendente` quando não existe modalidade disponível com ETA canônico validado. A auditoria registra `pendente_eta`; não é alterado `currentPlaceId`, não há chegada simulada e a necessidade não é consumida.
+- A cada avanço, uma viagem pendente revalida vínculo, destino, acesso e o caminho completo. Rota/acesso/vínculo inválidos cancelam a pendência com motivo; morte/arquivamento também encerram a viagem.
+- Uma viagem em `em_transito` só pode avançar com `modoTransporte` válido e snapshot `duracaoPorArestaMs` positivo, seguro e de tamanho igual ao número de arestas. A soma dos tempos também é validada contra overflow. Viagem antiga sem esses dados é cancelada fail-closed, sem teleporte.
+
+### Bloqueio funcional ainda aberto
+O seletor automático não está implementado nesta PR. Ainda falta consultar e comparar, com dados reais, caminhada, bicicleta realmente acessível, veículos próprios/compartilhados/alugados, corrida via `ride_requests`/plataforma ativa e transporte público via `transit_routes`; validar disponibilidade, rota/horário, ETA, tarifa e pagamento; e persistir o modo/recursos escolhidos antes de passar de `pendente` para `em_transito`. Enquanto isso, as viagens permanecem pendentes por segurança. Não tratar o deslocamento cotidiano como funcionalmente concluído nem retirar Draft.
+
+## Não fazer
+- Não duplicar o mecanismo de viagem ao trabalho da #561.
+- Não teleportar nem creditar consumo/sono/serviço antes da chegada.
+- Não criar mapa, agenda, inventário, necessidade ou transporte paralelo.
+- Não criar fluxo de pagamento, folha/ledger ou transporte paralelo; quando a modalidade escolhida exigir cobrança, reutilizar integralmente os domínios canônicos existentes.
+
+## Aceite
+- Testes para rota válida, rota inexistente, bloqueio durante trajeto, destino arquivado, vínculo removido, pausa, morte, retry e chegada.
+- Sono só é registrado na residência; consumo só ocorre no destino/condição elegível; sem serviço, registrar impossibilidade sem inventar recurso.
+- Orçamento e round-robin permanecem limitados; nenhum NPC atravessa campanha.
+- Export/import/snapshot/restore preservam ou limpam estado transitório conforme o padrão canônico.
+- Build, suítes N-VIVO/NAV/NEC e CI verde no SHA exato; FILHO, INTER e TG homologam.
+
+## Dependências
+#551, #554 e #561 integradas. Se a auditoria mostrar que um caso já está coberto, documentar e excluir esse caso do diff.
+
+Estado atual: implementação parcial na PR #563. O orçamento real de leitura e a proteção fail-closed contra ETA inventado estão implementados; a seleção automática de modalidade e a materialização do trajeto por meios efetivamente disponíveis continuam pendentes.
