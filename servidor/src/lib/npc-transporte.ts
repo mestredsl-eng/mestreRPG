@@ -504,6 +504,86 @@ export function iniciarTransporteNpcNaTx(
   return { ...opcoes, rideId, tripId, bookingId, inicioMundoMs };
 }
 
+/** Revalida o recurso reservado em todo avanço, inclusive durante espera
+ * pelo horário e durante o trajeto. Uma reserva não sobrevive a rota/serviço
+ * removido nem a corrida cancelada por outro fluxo. */
+export function transporteNpcValidoNaTx(
+  tx: Tx, campaignId: string, characterId: string, viagem: {
+    modoTransporte?: unknown;
+    tripId?: unknown;
+    vehicleId?: unknown;
+    rideId?: unknown;
+    bookingId?: unknown;
+    transitRouteId?: unknown;
+    inicioMundoMs?: unknown;
+    duracaoPorArestaMs?: unknown;
+    destinoPlaceId?: unknown;
+    placeIds?: unknown;
+  },
+): boolean {
+  const modo = viagem.modoTransporte;
+  if (typeof modo !== "string") return false;
+  const tripId = typeof viagem.tripId === "string" ? viagem.tripId : null;
+  const vehicleId = typeof viagem.vehicleId === "string" ? viagem.vehicleId : null;
+  if (vehicleId) {
+    const vehicle = tx.select({ data: vehicles.data }).from(vehicles).where(and(
+      eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+    )).get();
+    const reserva = ((vehicle?.data ?? {}) as Record<string, unknown>).npc_viagem_ativa;
+    if (!reserva || typeof reserva !== "object"
+      || (reserva as { characterId?: unknown; tripId?: unknown }).characterId !== characterId
+      || (reserva as { tripId?: unknown }).tripId !== tripId) return false;
+  }
+  if (modo === "transporte_publico") {
+    const bookingId = typeof viagem.bookingId === "string" ? viagem.bookingId : null;
+    const routeId = typeof viagem.transitRouteId === "string" ? viagem.transitRouteId : null;
+    const start = typeof viagem.inicioMundoMs === "number" ? viagem.inicioMundoMs : null;
+    const duration = Array.isArray(viagem.duracaoPorArestaMs)
+      && viagem.duracaoPorArestaMs.length === 1
+      && typeof viagem.duracaoPorArestaMs[0] === "number"
+      ? viagem.duracaoPorArestaMs[0] : null;
+    const destination = typeof viagem.destinoPlaceId === "string" ? viagem.destinoPlaceId : null;
+    const origin = Array.isArray(viagem.placeIds) && typeof viagem.placeIds[0] === "string"
+      ? viagem.placeIds[0] : null;
+    if (!bookingId || !routeId || start === null || !duration || !origin || !destination || !tripId) return false;
+    const route = tx.select().from(transitRoutes).where(and(
+      eq(transitRoutes.id, routeId), eq(transitRoutes.campaignId, campaignId),
+      eq(transitRoutes.origemPlaceId, origin), eq(transitRoutes.destinoPlaceId, destination),
+    )).get();
+    const durationAtual = (route?.dados as Record<string, unknown> | null)?.duracao_ms;
+    if (!route || durationAtual !== duration || !Array.isArray(route.horariosMundoMs)
+      || !route.horariosMundoMs.includes(start)) return false;
+    const booking = tx.select().from(bookings).where(and(
+      eq(bookings.id, bookingId), eq(bookings.campaignId, campaignId),
+      eq(bookings.resourceType, "transit_route"), eq(bookings.resourceId, routeId),
+      eq(bookings.customerType, "npc"), eq(bookings.customerId, characterId),
+    )).get();
+    const dadosReserva = (booking?.dados ?? {}) as Record<string, unknown>;
+    return !!booking
+      && ["confirmada", "em_curso", "realizada"].includes(booking.status)
+      && booking.startMundoMs === start
+      && booking.endMundoMs === start + duration
+      && dadosReserva.tripId === tripId;
+  }
+  if (modo === "app_transporte") {
+    const rideId = typeof viagem.rideId === "string" ? viagem.rideId : null;
+    if (!rideId) return false;
+    const ride = tx.select().from(rideRequests).where(and(
+      eq(rideRequests.id, rideId), eq(rideRequests.campaignId, campaignId),
+      eq(rideRequests.passageiroCharacterId, characterId),
+    )).get();
+    return !!ride && ride.status === "em_andamento"
+      && ride.destinoPlaceId === viagem.destinoPlaceId
+      && ride.motoristaCharacterId !== characterId;
+  }
+  if (modo === "caminhada") return !vehicleId && !viagem.rideId && !viagem.bookingId;
+  if (modo === "bicicleta" || modo === "veiculo_proprio"
+    || modo === "veiculo_compartilhado" || modo === "veiculo_alugado") {
+    return !!vehicleId && !viagem.rideId && !viagem.bookingId;
+  }
+  return false;
+}
+
 export function concluirTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, tripId: string,
   modo: string, vehicleId: string | null, km: number, rideId: string | null,
