@@ -1,8 +1,33 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
-import { characters, factionAccessGrants, factionEvidence, factionKnowledge, factionMembers, factions } from "../db/schema.js";
+import { characters, factionAccessGrants, factionEvidence, factionKnowledge, factionMembers, factions, memberships } from "../db/schema.js";
 
 export const CHAVE_CONHECIMENTO_EXISTENCIA = "__existencia__";
+
+export interface ReferenciaMembershipAcl {
+  membershipId: string;
+  campaignId: string;
+  userId: string;
+}
+
+/** Revalida a membership no snapshot da mesma operação protegida. */
+export function membershipAtivaNaTx(tx: Tx, ref: ReferenciaMembershipAcl) {
+  const [membership] = tx.select({
+    id: memberships.id,
+    role: memberships.role,
+    status: memberships.status,
+  }).from(memberships).where(and(
+    eq(memberships.id, ref.membershipId),
+    eq(memberships.campaignId, ref.campaignId),
+    eq(memberships.userId, ref.userId),
+    eq(memberships.status, "ativo"),
+  )).limit(1).all();
+  return membership ?? null;
+}
+
+export function mestreAtivoNaTx(tx: Tx, ref: ReferenciaMembershipAcl): boolean {
+  return membershipAtivaNaTx(tx, ref)?.role === "mestre";
+}
 
 export interface ContextoVisaoFaccao {
   campaignId: string;
