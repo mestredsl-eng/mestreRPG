@@ -1,3 +1,5 @@
+import { morteVigente } from "./morte.js";
+
 type JsonObject = Record<string, unknown>;
 
 function objectOrEmpty(value: unknown): JsonObject {
@@ -125,3 +127,17 @@ export function projetarGeometriaTrechoNpc(
   };
 }
 
+
+
+/** NPC só integra a camada de habitantes vivos quando está jogável,
+ * sem epoch de morte vigente e fora de um lugar arquivado.
+ * Registros excluídos continuam visíveis na lista administrativa do Mestre. */
+export function participaCamadaVivaNpc(
+  status: string,
+  data: unknown,
+  lugarArquivado: boolean,
+): boolean {
+  if (status !== "aprovada" && status !== "reaberta") return false;
+  if (lugarArquivado) return false;
+  return !morteVigente(objectOrEmpty(data));
+}
