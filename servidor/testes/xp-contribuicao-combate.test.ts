@@ -202,7 +202,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumo.participantes, []);
   });
 
-  it("marca evidência incompleta quando uma membership aparece em dois personagens", () => {
+  it("preserva personagens distintos da mesma membership para seleção individual posterior", () => {
     const segundaFicha = ataque({
       requestId: "atk-membership-outro-personagem",
       hash: "hash-membership-outro-personagem",
@@ -213,13 +213,26 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
         nome: "Jogador 1",
         characterId: "char-j1-alternativo",
       },
+      danoHp: { antes: 20, depois: 15, morte: false },
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "luta", passou: true }],
+        defesa: { teste: null, esquivou: false },
+        dano: { final: 5 },
+      },
     });
     const resumo = resumirContribuicaoCombate(participantes, [ataque(), segundaFicha]);
-    assert.equal(resumo.completa, false);
-    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
-    assert.equal(resumo.resolucoesInvalidas, 1,
-      "a ambiguidade da membership deve ser registrada uma única vez");
-    assert.equal(resumo.resolucoesLidas, 2);
+    const personagemPrincipal = resumo.participantes.find(p => p.characterId === "char-j1");
+    const personagemAlternativo = resumo.participantes.find(p => p.characterId === "char-j1-alternativo");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(resumo.resolucoesContadas, 2);
+    assert.deepEqual(personagemPrincipal?.atorIds, ["membership-j1"]);
+    assert.deepEqual(personagemAlternativo?.atorIds, ["membership-j1"]);
+    assert.equal(personagemPrincipal?.danoAplicado, 10);
+    assert.equal(personagemAlternativo?.danoAplicado, 5);
+    assert.notEqual(personagemPrincipal?.characterId, personagemAlternativo?.characterId,
+      "as métricas continuam separadas: a futura distribuição escolhe um personagem, não soma ambos");
   });
 
   it("marca evidência incompleta quando acerto com dano declarado não tem delta de HP", () => {
