@@ -27,8 +27,8 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   ]).run();
   db.insert(schema.characters).values([
    {id:"pc",campaignId:"c1",membershipId:"mp",name:"Jogador",data:{},overrides:{},status:"aprovada",isNpc:false,createdAt:now,updatedAt:now},
-   {id:"npc",campaignId:"c1",membershipId:null,name:"Funcionário",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
-   {id:"subject",campaignId:"c1",membershipId:null,name:"Observado",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
+   {id:"npc",campaignId:"c1",membershipId:"mm",name:"Funcionário",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
+   {id:"subject",campaignId:"c1",membershipId:"mm",name:"Observado",data:{},overrides:{},status:"aprovada",isNpc:true,createdAt:now,updatedAt:now},
   ]).run();
   db.insert(schema.companies).values({id:"co",campaignId:"c1",name:"Instituto",status:"ativo",data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.factions).values({id:"f",campaignId:"c1",name:"Célula",discoveryScope:"concedida",status:"ativa",companyId:"co",createdAt:now,updatedAt:now}).run();
