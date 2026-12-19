@@ -674,11 +674,9 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       if (!participante) fail(422, "participante_invalido");
       const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante);
       if (!fichaMovimento) fail(422, "ficha_indisponivel");
-      const dadosVampiro = fichaMovimento.dadosRow.__vampiro;
-      if (dadosVampiro && typeof dadosVampiro === "object" && !Array.isArray(dadosVampiro)) {
+      if (Object.prototype.hasOwnProperty.call(fichaMovimento.dadosRow, "__vampiro")) {
         const estadoVampiro = lerEstadoVampiro(fichaMovimento.dadosRow);
-        if ((dadosVampiro as Record<string, unknown>).torporDentroCaixao === true
-          || (!estadoVampiro && (dadosVampiro as Record<string, unknown>).torporInicioMundoMs != null)) {
+        if (!estadoVampiro || estadoVampiro.torporDentroCaixao) {
           fail(409, "vampiro_em_torpor_imovel");
         }
       }
