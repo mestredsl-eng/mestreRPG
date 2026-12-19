@@ -420,8 +420,8 @@ try {
     "descendente com morte revertida recebe nova epoch de morte");
   assert.equal(dados(descendenteRessuscitado).__morte.length, 2,
     "a epoch anterior revertida permanece no histórico");
-  assert.equal(ocorrencias(descendenteRessuscitado), 1,
-    "a nova morte cria uma ocorrência física própria");
+  assert.equal(ocorrencias(descendenteRessuscitado), 2,
+    "a morte anterior permanece no histórico e a cascata cria uma nova ocorrência própria");
   assert.equal(morte(descendenteVivo), 1,
     "descendente ainda vivo é encerrado pela cascata");
   assert.equal(morte(raizProfunda), 0,
