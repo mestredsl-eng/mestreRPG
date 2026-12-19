@@ -259,6 +259,37 @@ test("falha antes do rename preserva o journal anterior e remove o temporário",
 
 
 
+test("falha após gravar parte do temporário mantém journal anterior intacto", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-journal-atomic-partial-"));
+  const destino = path.join(root, "_journal.json");
+  const anterior = Buffer.from('{"version":"7","entries":[{"idx":1}]}\\n');
+  const novo = Buffer.from('{"version":"7","entries":[{"idx":1},{"idx":2}]}\\n');
+  const writeFileOriginal = fs.writeFileSync;
+  try {
+    fs.writeFileSync(destino, anterior);
+    fs.writeFileSync = (alvo, conteudo, ...args) => {
+      if (typeof alvo === "number") {
+        const bytes = Buffer.isBuffer(conteudo) ? conteudo : Buffer.from(conteudo);
+        fs.writeSync(alvo, bytes.subarray(0, Math.max(1, Math.floor(bytes.length / 2))));
+        throw new Error("falha simulada após escrita parcial do temporário");
+      }
+      return writeFileOriginal(alvo, conteudo, ...args);
+    };
+
+    assert.throws(
+      () => substituirArquivoAtomico(destino, novo),
+      /falha simulada após escrita parcial do temporário/,
+    );
+    assert.deepEqual(fs.readFileSync(destino), anterior,
+      "o journal anterior não pode receber bytes parciais do temporário");
+    assert.deepEqual(fs.readdirSync(root), ["_journal.json"],
+      "o temporário parcial deve ser removido");
+  } finally {
+    fs.writeFileSync = writeFileOriginal;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("rollback conhece e remove destino criado parcialmente durante cópia", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-migration-copy-partial-"));
   const origem = path.join(root, "origem.sql");
