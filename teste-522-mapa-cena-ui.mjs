@@ -321,6 +321,9 @@ try {
       && await pageMestre.getByText(/Em trânsito|Aguardando transporte\/ETA/).count() > 0);
   const painelPopulacao = pageMestre.locator(".mapa-populacao");
   await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Visível da Cena" }).click();
+  // setState é assíncrono; aguarde o painel antes das asserções imediatas de count().
+  await painelPopulacao.getByRole("heading", { name: "NPC Visível da Cena", exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
   t("Mestre abre detalhe do NPC selecionado na visão mundial",
     await painelPopulacao.getByText("Detalhes de NPC Visível da Cena").count() === 1
       && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
