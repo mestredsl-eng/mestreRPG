@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1 sobre SOC-1)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
@@ -267,6 +268,10 @@ jobs:
         run: node teste-522-n-vivo-1.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Testes de ACL por observador de facções (SOC-1)
+        run: npm run test:faccoes --workspace servidor
+      - name: Testes EXP-1 de instalações compartimentadas
+        run: npm run test:instalacoes --workspace servidor
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
