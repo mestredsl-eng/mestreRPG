@@ -52,6 +52,28 @@ test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
   }
 });
 
+test("lock identifica a operação exclusiva que está lendo ou publicando migrations", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-operacao-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  let liberar;
+  try {
+    liberar = adquirirBloqueioGeracao(lock, { operacao: "db:verify-generate" });
+    const dono = JSON.parse(fs.readFileSync(path.join(lock, "owner.json"), "utf8"));
+    assert.equal(dono.operacao, "db:verify-generate");
+    assert.throws(
+      () => adquirirBloqueioGeracao(lock, { operacao: "db:generate" }),
+      /db:generate bloqueado: db:verify-generate já está em execução/,
+    );
+    assert.throws(
+      () => adquirirBloqueioGeracao(lock, { operacao: "db:verify-generate" }),
+      /db:verify-generate já está em execução/,
+    );
+  } finally {
+    liberar?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("falha o processo se não consegue liberar o lock que possui", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-release-fail-"));
   const lock = path.join(root, ".drizzle-generate.lock");
@@ -806,6 +828,31 @@ test("scripts de migrations mantêm temporários em diretório privado, sem nome
       );
     }
   }
+});
+
+test("checks somente leitura compartilham o lock exclusivo de db:generate", () => {
+  const ler = (nome) => fs.readFileSync(new URL(`../scripts/${nome}`, import.meta.url), "utf8");
+  for (const [nome, operacao] of [
+    ["db-check.mjs", "db:check"],
+    ["validar-geracao-migrations.mjs", "db:verify-generate"],
+  ]) {
+    const fonte = ler(nome);
+    const importarLock = fonte.indexOf('import { adquirirBloqueioGeracao } from "./bloqueio-geracao.mjs";');
+    const adquirirLock = fonte.indexOf(`{ operacao: "${operacao}" }`);
+    const registrarRelease = fonte.indexOf("process.once(\"exit\", liberarBloqueio)");
+    const verificarManifesto = fonte.indexOf("exigirSemPublicacaoPendente(migrationsDir)");
+    assert.ok(importarLock >= 0, `${nome} importa o lock comum`);
+    assert.ok(adquirirLock > importarLock, `${nome} adquire o lock com nome de operação próprio`);
+    assert.ok(registrarRelease > adquirirLock, `${nome} mantém release no exit`);
+    assert.ok(verificarManifesto > registrarRelease, `${nome} verifica manifesto somente depois de adquirir o lock`);
+  }
+
+  const validador = ler("validar-migrations.mjs");
+  const cli = validador.slice(validador.indexOf("if (executadoDiretamente)"));
+  assert.match(cli, /await import\("\.\/bloqueio-geracao\.mjs"\)/,
+    "CLI direto do validador adquire o lock sem afetar quem importa validarPastaMigracoes");
+  assert.match(cli, /process\.once\("exit", liberarBloqueio\)/);
+  assert.match(cli, /\.generate-pending\.json/);
 });
 
 test("comando de integridade de migrations está disponível na raiz", () => {
