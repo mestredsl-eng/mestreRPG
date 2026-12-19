@@ -65,6 +65,9 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const [form, setForm] = useState({ name: "", description: "", system: "", status: "preparacao" });
   const [velocidadeCaminhada, setVelocidadeCaminhada] = useState("");
   const [salvandoTransporte, setSalvandoTransporte] = useState(false);
+  // Evita que um resync iniciado pelo evento campanha:atualizada sobrescreva
+  // um valor que o Mestre está editando localmente.
+  const transporteEditadoRef = useRef(false);
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
   const [conviteForm, setConviteForm] = useState({ role: "jogador", maxUses: "", expiresInHours: "", requiresApproval: false });
   const [confirmando, setConfirmando] = useState<{ m: Membro; acao: "remover" | "transferir" } | null>(null);
@@ -125,6 +128,8 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
 
   // A entrada da campanha carrega somente seus metadados. Participantes e
   // convites são consultados quando a respectiva aba é aberta.
+  useEffect(() => { transporteEditadoRef.current = false; }, [id]);
+
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
     try {
@@ -142,7 +147,9 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       const transporte = settings.transporte !== null && typeof settings.transporte === "object" && !Array.isArray(settings.transporte)
         ? settings.transporte as Record<string, unknown> : {};
       const velocidade = transporte.velocidade_caminhada_kmh;
-      setVelocidadeCaminhada(typeof velocidade === "number" && Number.isFinite(velocidade) ? String(velocidade) : "");
+      if (!transporteEditadoRef.current) {
+        setVelocidadeCaminhada(typeof velocidade === "number" && Number.isFinite(velocidade) ? String(velocidade) : "");
+      }
       setErro(null);
       registrarSyncOk(id, "info");
     } catch (e) {
@@ -289,6 +296,8 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         transporte: { velocidadeCaminhadaKmh: valor },
       });
       setCampanha((anterior) => anterior ? { ...anterior, settings: atualizada.settings, updatedAt: atualizada.updatedAt } : anterior);
+      transporteEditadoRef.current = false;
+      setVelocidadeCaminhada(valor === null ? "" : String(valor));
       setErro(null);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar transporte");
@@ -418,7 +427,10 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   aria-label="Velocidade de caminhada em quilômetros por hora"
                   type="number" min="0.1" max="30" step="0.1"
                   value={velocidadeCaminhada}
-                  onChange={(e) => setVelocidadeCaminhada(e.target.value)}
+                  onChange={(e) => {
+                    transporteEditadoRef.current = true;
+                    setVelocidadeCaminhada(e.target.value);
+                  }}
                   placeholder="Não configurada"
                 />
               </label>
@@ -427,7 +439,10 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   {salvandoTransporte ? "Salvando…" : "Salvar transporte"}
                 </button>
                 <button type="button" className="secundario" disabled={salvandoTransporte || velocidadeCaminhada === ""}
-                  onClick={() => setVelocidadeCaminhada("")}>
+                  onClick={() => {
+                    transporteEditadoRef.current = true;
+                    setVelocidadeCaminhada("");
+                  }}>
                   Limpar campo
                 </button>
               </div>
