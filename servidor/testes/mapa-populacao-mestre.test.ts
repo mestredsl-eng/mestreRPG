@@ -22,9 +22,11 @@ test("projeção expõe atividade e viagem atuais sem devolver a ficha ou segred
       destinoPlaceId: "place-destino",
       passo: 2,
       motivo: "rota_validada",
-      routeIds: ["rota-privada"],
+      placeIds: ["place-atual", "place-proxima", "place-destino"],
+      routeIds: ["rota-1", "rota-2"],
+      passo: 0,
     },
-  });
+  }, "place-atual");
 
   assert.deepEqual(resultado, {
     atividade: {
@@ -67,6 +69,23 @@ test("viagem pendente é identificada e dados incompletos viram null", () => {
       motivo: "sem_eta_canonico",
     },
   });
+});
+
+test("próxima aresta só é projetada quando viagem coincide com o lugar atual", () => {
+  const viagem = {
+    __viagem: {
+      status: "em_transito",
+      destinoPlaceId: "destino",
+      placeIds: ["origem", "proxima", "destino"],
+      routeIds: ["r1", "r2"],
+      passo: 0,
+    },
+  };
+  assert.equal(projetarEstadoNpcMapa(viagem, "origem").deslocamento?.proximoPlaceId, "proxima");
+  assert.equal(projetarEstadoNpcMapa(viagem, "outro-lugar").deslocamento?.proximoPlaceId, null);
+  assert.equal(projetarEstadoNpcMapa({
+    __viagem: { ...viagem.__viagem, routeIds: ["r1"] },
+  }, "origem").deslocamento?.proximoPlaceId, null);
 });
 
 test("viagem concluída ou cancelada não aparece como deslocamento atual", () => {
