@@ -585,6 +585,57 @@ try {
   assert.equal(estadoDespertadoComSangue.__vampiro.torporDentroCaixao, false);
   assert.equal(estadoDespertadoComSangue.__vampiro.torporInicioMundoMs, null);
 
+  // Estados vampíricos inconsistentes são visíveis em auditoria, sem
+  // inferir morte nem criar um evento novo a cada tentativa/tick.
+  const contarInconsistencias = (characterId, motivo) => dbGet(
+    `select count(*) as n from audit_logs
+     where campaign_id=? and action='vampiro_estado_inconsistente'
+       and json_extract(detail,'$.characterId')=?
+       and json_extract(detail,'$.motivo')=?`,
+    c.campId, characterId, motivo,
+  )?.n ?? 0;
+
+  const vampiroSemMetadata = await criarVampiro(c, "Vampiro sem metadata de caixão");
+  const danoSemMetadata = await danoLetal(c, vampiroSemMetadata);
+  assert.equal(danoSemMetadata.status, 200,
+    `HP zero sem metadata: ${JSON.stringify(danoSemMetadata.json)}`);
+  assert.equal(morte(vampiroSemMetadata), 0,
+    "falta de metadata não pode ser interpretada como caixão destruído");
+  assert.equal(contarInconsistencias(
+    vampiroSemMetadata, "metadata_vampirica_ausente_ou_invalida",
+  ), 1, "metadata ausente gera uma ocorrência administrativa");
+  await danoLetal(c, vampiroSemMetadata);
+  assert.equal(contarInconsistencias(
+    vampiroSemMetadata, "metadata_vampirica_ausente_ou_invalida",
+  ), 1, "repetir a tentativa de dano não duplica a ocorrência administrativa");
+
+  const vampiroMarcadorInvalido = await criarVampiro(c, "Vampiro com marcador de caixão inválido");
+  const itemMarcadorInvalido = await criarCaixao(c, vampiroMarcadorInvalido, "Caixão marcador inválido");
+  assert.equal((await vincular(c, vampiroMarcadorInvalido, itemMarcadorInvalido)).status, 201);
+  const entradaMarcadorInvalido = await req(BASE, "POST",
+    `/characters/${vampiroMarcadorInvalido}/vampiro/torpor`, {
+      cookie: c.cookieMestre, body: { acao: "colocar" },
+    });
+  assert.equal(entradaMarcadorInvalido.status, 200);
+  dbRun("update inventory_entries set data=? where id=?",
+    JSON.stringify({}), itemMarcadorInvalido);
+
+  for (const comandoId of ["torpor-marker-invalido-001", "torpor-marker-invalido-002"]) {
+    const tickInvalido = await req(BASE, "POST",
+      `/campaigns/${c.campId}/relogio/avancar`, {
+        cookie: c.cookieMestre,
+        body: { tipo: "periodo", periodo: { horas: 1 }, comandoId },
+      });
+    assert.equal(tickInvalido.status, 200,
+      `tick com marcador de caixão inválido: ${JSON.stringify(tickInvalido.json)}`);
+  }
+  assert.equal(dados(vampiroMarcadorInvalido).__vampiro.torporDentroCaixao, true,
+    "marcador inválido bloqueia o despertar sem presumir destruição/retirada");
+  assert.equal(morte(vampiroMarcadorInvalido), 0);
+  assert.equal(contarInconsistencias(
+    vampiroMarcadorInvalido, "marcador_caixao_invalido",
+  ), 1, "ticks repetidos mantêm uma única ocorrência administrativa");
+
   console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
 } finally {
   await encerrarServidor(proc).catch(() => {});
