@@ -68,6 +68,8 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   // Evita que um resync iniciado pelo evento campanha:atualizada sobrescreva
   // um valor que o Mestre está editando localmente.
   const transporteEditadoRef = useRef(false);
+  // Invalidates GETs that started before an edit/save, even after the PATCH clears dirty state.
+  const transporteEdicaoVersaoRef = useRef(0);
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
   const [conviteForm, setConviteForm] = useState({ role: "jogador", maxUses: "", expiresInHours: "", requiresApproval: false });
   const [confirmando, setConfirmando] = useState<{ m: Membro; acao: "remover" | "transferir" } | null>(null);
@@ -128,10 +130,14 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
 
   // A entrada da campanha carrega somente seus metadados. Participantes e
   // convites são consultados quando a respectiva aba é aberta.
-  useEffect(() => { transporteEditadoRef.current = false; }, [id]);
+  useEffect(() => {
+    transporteEdicaoVersaoRef.current += 1;
+    transporteEditadoRef.current = false;
+  }, [id]);
 
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    const versaoTransporte = transporteEdicaoVersaoRef.current;
     try {
       const { campanha } = await api.obterCampanha(id);
       if (g !== geracao.current) return;
@@ -147,7 +153,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       const transporte = settings.transporte !== null && typeof settings.transporte === "object" && !Array.isArray(settings.transporte)
         ? settings.transporte as Record<string, unknown> : {};
       const velocidade = transporte.velocidade_caminhada_kmh;
-      if (!transporteEditadoRef.current) {
+      if (versaoTransporte === transporteEdicaoVersaoRef.current && !transporteEditadoRef.current) {
         setVelocidadeCaminhada(typeof velocidade === "number" && Number.isFinite(velocidade) ? String(velocidade) : "");
       }
       setErro(null);
@@ -296,6 +302,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         transporte: { velocidadeCaminhadaKmh: valor },
       });
       setCampanha((anterior) => anterior ? { ...anterior, settings: atualizada.settings, updatedAt: atualizada.updatedAt } : anterior);
+      transporteEdicaoVersaoRef.current += 1;
       transporteEditadoRef.current = false;
       setVelocidadeCaminhada(valor === null ? "" : String(valor));
       setErro(null);
@@ -428,6 +435,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                   type="number" min="0.1" max="30" step="0.1"
                   value={velocidadeCaminhada}
                   onChange={(e) => {
+                    transporteEdicaoVersaoRef.current += 1;
                     transporteEditadoRef.current = true;
                     setVelocidadeCaminhada(e.target.value);
                   }}
@@ -440,6 +448,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
                 </button>
                 <button type="button" className="secundario" disabled={salvandoTransporte || velocidadeCaminhada === ""}
                   onClick={() => {
+                    transporteEdicaoVersaoRef.current += 1;
                     transporteEditadoRef.current = true;
                     setVelocidadeCaminhada("");
                   }}>
