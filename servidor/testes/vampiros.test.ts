@@ -6,6 +6,9 @@ import {
   avaliarMorteComRegraDoCaixaoNaTx,
   colocarVampiroNoCaixao,
   retirarVampiroDoCaixao,
+  contarNoitesCompletasDoTorpor,
+  duracaoTorporNoites,
+  podeSofrerDanoDuranteTorpor,
   idsDescendentesLinhagemVampirica,
   lerEstadoVampiro,
   lerMarcadorCaixaoVampirico,
@@ -174,6 +177,49 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     const recolocado = colocarVampiroNoCaixao(retirado, 90 * 60 * 1000);
     assert.ok(recolocado);
     assert.equal(recolocado.torporInicioMundoMs, 90 * 60 * 1000);
+  });
+
+  it("conta apenas noites completas posteriores à entrada no caixão", () => {
+    const hora = 60 * 60 * 1000;
+    const dia = 24 * hora;
+    const noite = 20 * hora;
+
+    // Entrada às 22h: não conta a noite que já começou às 20h.
+    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + 10 * hora), 0);
+    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + dia + 6 * hora), 0);
+    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + dia + 20 * hora + 10 * hora), 1);
+
+    // Entrada às 20h exatas conta essa noite quando chega às 6h.
+    assert.equal(contarNoitesCompletasDoTorpor(noite, noite + 10 * hora), 1);
+    // Entrada às 5h exige a próxima noite inteira, não os 60 minutos restantes.
+    assert.equal(contarNoitesCompletasDoTorpor(5 * hora, 6 * hora), 0);
+    assert.equal(contarNoitesCompletasDoTorpor(5 * hora, dia + 6 * hora), 1);
+  });
+
+  it("aplica a duração de torpor aprovada por geração", () => {
+    assert.deepEqual(
+      Array.from({ length: 13 }, (_, i) => duracaoTorporNoites(i + 1)),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15],
+    );
+    assert.equal(duracaoTorporNoites(0), null);
+    assert.equal(duracaoTorporNoites(1.5), null);
+  });
+
+  it("durante torpor aceita só dano especial e bloqueia metadata incoerente", () => {
+    const dentro = { [CHAVE_VAMPIRO]: {
+      ...raiz(), torporDentroCaixao: true, torporInicioMundoMs: 100,
+    } };
+    assert.equal(podeSofrerDanoDuranteTorpor(dentro, null), false);
+    assert.equal(podeSofrerDanoDuranteTorpor(dentro, "fogo"), true);
+    assert.equal(podeSofrerDanoDuranteTorpor(dentro, "luz_solar"), true);
+    assert.equal(podeSofrerDanoDuranteTorpor(dentro, "consagrado"), true);
+    assert.equal(podeSofrerDanoDuranteTorpor(dentro, "sobrenatural"), true);
+    assert.equal(podeSofrerDanoDuranteTorpor({
+      [CHAVE_VAMPIRO]: { ...raiz(), torporDentroCaixao: true, torporInicioMundoMs: null },
+    }, "fogo"), false);
+    assert.equal(podeSofrerDanoDuranteTorpor({
+      [CHAVE_VAMPIRO]: { ...raiz(), torporDentroCaixao: false, torporInicioMundoMs: 100 },
+    }, "fogo"), false);
   });
 
   it("não inicia torpor se o caixão já foi destruído ou o relógio é inválido", () => {
