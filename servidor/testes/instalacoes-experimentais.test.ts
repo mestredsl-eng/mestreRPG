@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
+import { mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx } from "../src/lib/instalacoes-experimentais.js";
 
 test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"mestre-exp1-"));
@@ -102,6 +103,17 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   db.update(schema.experimentalInstallationStaff).set({status:"ativo"}).where(eq(schema.experimentalInstallationStaff.id,"sp")).run();
   db.update(schema.experimentalInstallationAccess).set({status:"revogada"}).where(eq(schema.experimentalInstallationAccess.staffId,"sp")).run();
   assert.equal(view("jogador","mp","pc"),null,"reativar equipe não restaura grants revogados");
+  const identidadeMestre={campaignId:"c1",membershipId:"mm",userId:"um"};
+  assert.equal(db.transaction(tx=>mestreAtivoInstalacaoNaTx(tx,identidadeMestre)),true,
+    "Mestre ativo é reconhecido no snapshot da transação");
+  db.update(schema.memberships).set({role:"jogador"}).where(eq(schema.memberships.id,"mm")).run();
+  assert.equal(db.transaction(tx=>mestreAtivoInstalacaoNaTx(tx,identidadeMestre)),false,
+    "rebaixamento Mestre→jogador é visto dentro da nova transação");
+  assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,identidadeMestre)?.role),"jogador",
+    "papel atual é retornado, nunca reutiliza o snapshot antigo");
+  db.update(schema.memberships).set({status:"bloqueado"}).where(eq(schema.memberships.id,"mm")).run();
+  assert.equal(db.transaction(tx=>membershipAtivaInstalacaoNaTx(tx,identidadeMestre)),null,
+    "membership bloqueada não autoriza leitura nem escrita");
  }finally{
   try{fecharBanco();}finally{
    for(const [key,value] of Object.entries(env)){
