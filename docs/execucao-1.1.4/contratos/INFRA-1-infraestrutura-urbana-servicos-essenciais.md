@@ -153,3 +153,118 @@ Esta PR é exclusivamente documental. Não implementa a infraestrutura, não alt
 ## Coordenação
 
 Integrar com os contratos de cidade/NPCs, serviços públicos, saúde, economia, transporte e mapa. Antes da implementação, auditar modelos existentes de endereços, instalações, vias, ocorrências, equipes, consumo e lançamentos financeiros para reutilizar sistemas existentes e evitar duplicação.
+
+
+## Ampliação integral — redes físicas, serviços, consumo e manutenção
+
+Infraestrutura não deve ser uma barra abstrata de “serviço disponível”. Cada rede é uma topologia com ativos e conexões, capacidade finita, dependências, consumidores, equipes e histórico. Falhas devem afetar somente entidades conectadas e dentro da área/alcance correspondente.
+
+### A. Topologia comum das redes
+
+- Modelar fontes, estações, centrais, reservatórios, subestações, linhas, dutos, nós, ramais, medidores, ligações de consumidor e pontos de entrega.
+- Cada ativo possui tipo, localização/traçado confirmado, capacidade, estado, responsável, dependências, data, manutenção, risco e histórico.
+- Cada conexão possui origem, destino, tipo de fluxo, capacidade, sentido, estado e evidência de cadastro.
+- Consumidor só recebe serviço quando sua instalação tem conexão conhecida e operacional; proximidade no mapa não implica ligação.
+- Trecho desconhecido, sem geometria ou sem vínculo deve ser marcado como lacuna; não inventar ligações, capacidade ou cobertura.
+- Redes podem compartilhar suportes/servidões apenas com vínculo explícito; falha em uma rede só afeta outra quando houver dependência modelada.
+
+### B. Energia elétrica
+
+- Fontes, geração, subestações, transformadores, linhas, distribuição, medidores, ramais e consumidores possuem capacidade e estado.
+- Energia é fornecida por ciclos/períodos segundo geração e demanda, com perdas e limites apenas quando modelados.
+- Sobrecarga pode reduzir ou interromper fornecimento em trechos afetados; priorização de cargas críticas precisa ser configurada.
+- Residências, lojas, fábricas, semáforos, iluminação, antenas, hospitais, sistemas de água e equipamentos dependem de ligação elétrica explícita.
+- Gerador possui capacidade, combustível, autonomia, partida, manutenção, carga atendida e prioridade; não substitui toda a rede automaticamente.
+- Conta deriva de consumo medido, tarifa, período, titular e estado do medidor. Ajustes manuais são auditados.
+- Queda/restauração registra origem, trecho, área, começo, duração, equipes, clientes e serviços afetados.
+
+### C. Abastecimento de água
+
+- Fontes, captação, tratamento, reservatórios, bombas, adutoras, distribuição, ramais, medidores e consumidores são componentes distintos.
+- Disponibilidade depende de conexão, pressão/capacidade configuradas, nível de reservatório, energia e estado dos ativos.
+- Falta de água pode reduzir operação de residência, restaurante, hospital, indústria, banheiro, combate a incêndio e limpeza conforme dependências.
+- Vazamento, rompimento, contaminação, baixa pressão e manutenção podem restringir trechos, gerar perdas e chamados.
+- Reservas prediais e cisternas só existem quando cadastradas e têm capacidade/consumo próprios.
+- Cobrança usa leitura/estimativa explicitamente identificada, tarifa e período; não calcular valor fictício onde não há medidor/regra.
+
+### D. Esgoto, drenagem e águas pluviais
+
+- Distinguir rede de esgoto sanitário, drenagem pluvial, canais, galerias, bocas de lobo, bombas, estações de tratamento e pontos de descarga.
+- Cada sistema tem conexão, capacidade, fluxo, estado, manutenção e área atendida confirmados.
+- Obstrução, vazamento, rompimento e sobrecarga podem causar retorno, extravasamento, alagamento ou contaminação em áreas plausíveis.
+- Chuva só gera inundação baseada em precipitação, topografia, drenagem, solo e ativos que estejam realmente cadastrados.
+- Esgoto sem coleta ou tratamento não deve ser apresentado como tratado; áreas sem cobertura ficam desconhecidas ou sem serviço.
+- Reparos e isolamento de trechos atualizam consumidores e instalações dependentes.
+
+### E. Resíduos sólidos e limpeza urbana
+
+- Geração de resíduos pode ser associada a domicílios, estabelecimentos, instalações públicas e eventos com parâmetros configurados.
+- Rotas de coleta possuem sequência de locais, frequência, horário, veículo, capacidade, equipe, destino e custo.
+- Coletor registra volume, origem, lote/categoria quando aplicável, carga, área atendida e pendência.
+- Veículo cheio, equipe ausente, rota bloqueada ou destino indisponível interrompe/adia coleta, sem descarte mágico.
+- Estações de transbordo, reciclagem, triagem, tratamento e aterros precisam existir/cadastrar-se e ter capacidade/estado reais.
+- Acúmulo de lixo pode afetar limpeza, odor, pragas, saúde e atividade econômica segundo regras e tempo definidos.
+- Limpeza de rua, praça, parque, praia ou espaço público possui escala, equipamento, equipe, produto/material, rota e execução registrada.
+
+### F. Iluminação pública
+
+- Pontos de iluminação são ativos ligados a circuito/controle, com posição, cobertura aproximada, estado, consumo e manutenção.
+- Falha de circuito ou lâmpada escurece apenas trechos atendidos; iluminação privada permanece separada.
+- Iluminação afeta visibilidade/percepção noturna, segurança, trânsito e funcionamento de espaços, sem revelar entidades não perceptíveis.
+- Equipes podem receber chamado, localizar ativo, reparar e testar retorno; material e tempo são consumidos.
+
+### G. Telecomunicações e conectividade
+
+- Modelar antenas, torres, centrais, cabos, nós, pontos de presença, provedores, redes móveis/fixas e terminais cadastrados.
+- Cobertura depende de posição, potência/configuração, obstáculos, capacidade, energia e conexão de backhaul quando modelados.
+- Serviço pode estar disponível, congestionado, instável, degradado ou interrompido por região e tecnologia.
+- Internet e telefonia não são a mesma coisa; SMS/voz podem funcionar sob condições distintas de internet móvel e aplicativos.
+- Instalações, NPCs e jogadores precisam de terminal, conta/plano e cobertura para serviços correspondentes.
+- Falhas afetam chamadas, aplicativo, pagamento, transmissão, notícia, alarme e coordenação conforme dependência real.
+
+### H. Gás, combustíveis e outras utilidades
+
+- Quando existirem na campanha, redes de gás, distribuição de combustível, aquecimento e utilidades industriais possuem fonte, armazenamento, tubulação, medidor, consumidor, capacidade, segurança e manutenção.
+- Vazamento, falha e interrupção geram ocorrência e risco localizado; não produzir efeitos globais.
+- Postos e pontos de recarga mantêm estoque por tipo, entrega, bombas, capacidade, preço e estado.
+- Consumidores pagam pelo consumo registrado; falha de fornecimento reduz operação de veículos e instalações dependentes.
+
+### I. Obras públicas e equipes técnicas
+
+- Obra tem solicitante, objetivo, projeto, localização/trecho, autorização, orçamento, cronograma, equipe, materiais, fornecedor, risco e estado.
+- Equipes técnicas possuem especialidade, turno, veículo, ferramenta, equipamento de proteção, base, disponibilidade e histórico.
+- Ordem de serviço registra diagnóstico, prioridade, responsável, recursos, janela, execução, teste e encerramento.
+- Obras podem ocupar via, reduzir faixa, fechar acesso, suspender serviço ou exigir desvio; impactos devem aparecer em NAV/transporte.
+- Reparo pode falhar ou atrasar por material, acesso, clima, equipe ou orçamento; progresso é persistido e não retroativo.
+- Inspeções preventivas podem detectar risco, desgaste ou necessidade de substituição antes de falha.
+
+### J. Dependências e continuidade de serviços
+
+- Mapear dependência real de hospitais, semáforos, escolas, mercados, bancos, antenas, bombeiros, polícia, transporte e estabelecimentos.
+- Instalação crítica pode ter contingência, gerador, reservatório, redundância ou estoque de emergência somente quando cadastrado.
+- Interrupções afetam sistemas dependentes pela cadeia de conexão; recuperação restaura em ordem conforme disponibilidade e sem resetar estado econômico.
+- Serviços podem funcionar parcialmente, em emergência, com racionamento, em manutenção ou sem atendimento ao público.
+- O Mestre visualiza propagação de falha e impacto estimado antes de aplicar alteração manual.
+
+### K. Cobrança, medição e orçamento
+
+- Consumo é medido por ligação/unidade e período com unidade física, leitura, origem e confiança.
+- Tarifa, taxa fixa, imposto, subsídio, faixa de consumo e período são configuráveis e versionados.
+- Contas têm titular, serviço, período, leitura, valor, vencimento, status, pagamento, atraso, contestação e histórico.
+- Inadimplência segue prazo/regra; corte só ocorre após procedimento configurado e afeta ligação específica.
+- Órgãos públicos e empresas possuem orçamento para energia, água, telecom, resíduos e manutenção; falta de verba pode atrasar serviço.
+- Toda cobrança/pagamento integra ledger, sem transações em duplicidade.
+
+### L. Gestão do Mestre e critérios adicionais de aceite
+
+1. Topologia representa conexões reais e distingue desconhecido de desconectado.
+2. Falha afeta somente consumidores conectados e ativos dependentes.
+3. Capacidade e demanda produzem sobrecarga determinística e explicável.
+4. Consumo, tarifa e fatura são reconciliáveis com medidores e ledger.
+5. Energia, água, esgoto, drenagem, lixo, iluminação e telecom têm estados independentes.
+6. Equipes recebem e concluem ordens de serviço com recursos, rota e horário válidos.
+7. Obras alteram NAV e operação de transporte de forma localizada.
+8. Contingência possui autonomia/estoque finitos.
+9. O Mestre pode simular falha, inspeção e reparo com preview e auditoria.
+10. Testes cobrem cadeia de dependência, falha em cascata, reconexão, cobrança, lotação, manutenção, pausa e restore.
+
