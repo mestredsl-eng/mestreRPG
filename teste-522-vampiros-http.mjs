@@ -97,6 +97,9 @@ try {
       },
     },
   });
+  // O endpoint de torpor ancora o prazo no relógio canônico; ativar a sessão
+  // antes dos primeiros pedidos garante a linha campaign_relogio_mundo.
+  await ativarMundoVivo(BASE, c.cookieMestre, c.campId);
 
   // criarCenario não devolve templateVersionId; resolve o template padrão
   // da campanha criada e injeta o identificador no contexto usado pelas rotas.
@@ -642,7 +645,7 @@ try {
 
   // Ciclo real de relógio: entrada no caixão com HP positivo é permitida;
   // no prazo, o vampiro acorda a 25% do máximo.
-  await ativarMundoVivo(BASE, c.cookieMestre, c.campId);
+
   const vampiroVinteCinco = await criarVampiro(c, "Vampiro desperta a 25 por cento");
   const caixaoVinteCinco = await criarCaixao(c, vampiroVinteCinco, "Caixão despertar 25");
   assert.equal((await vincular(c, vampiroVinteCinco, caixaoVinteCinco)).status, 201);
