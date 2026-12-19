@@ -1182,8 +1182,11 @@ try {
     "EXPLAIN QUERY PLAN SELECT rowid,id FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid ASC LIMIT ?",
     cid, 0, 64,
   ).map((linha) => String(linha.detail ?? "")).join(" | ");
-  t("Q-1 EXPLAIN confirma busca keyset pelo índice de campanha (não full scan)",
-    planoBusca.includes("world_places_campaign_idx") && /SEARCH world_places/i.test(planoBusca),
+  t("Q-1 EXPLAIN confirma busca keyset por campanha + rowid, sem sort temporário/full scan",
+    planoBusca.includes("world_places_campaign_idx")
+      && /SEARCH world_places/i.test(planoBusca)
+      && /rowid>\?/.test(planoBusca)
+      && !/SCAN world_places|USE TEMP B-TREE/i.test(planoBusca),
     planoBusca);
 
   const cursorFinalDaPagina = q1(
