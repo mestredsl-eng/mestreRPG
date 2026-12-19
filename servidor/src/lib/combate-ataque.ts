@@ -395,7 +395,11 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   // ---- Defesa do alvo (Q3=B: reação gratuita 1×/rodada) ----
   let defesa: ResultadoAtaque["defesa"];
   if (o.defesaPermitida === false) {
-    defesa = { teste: null, esquivou: false, motivo: "reacao_ja_usada" };
+    defesa = {
+      teste: null,
+      esquivou: false,
+      motivo: o.alvoEmTorpor ? "alvo_em_torpor_imovel" : "reacao_ja_usada",
+    };
   } else {
     const { pool: poolDef, generico } = poolDefesa(o.defensor);
     const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef + bonusDefensor, minimo, sortearPool);
