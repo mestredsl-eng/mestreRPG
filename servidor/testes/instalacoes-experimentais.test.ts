@@ -118,7 +118,8 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal(more.finalidade,"Investigar fenômenos sobrenaturais.");
   assert.equal("equipe" in more,false);
   const master=view("mestre","mm") as Record<string,unknown>;
-  assert.equal((master.equipe as unknown[]).length,2);
+  assert.equal((master.equipe as unknown[]).length,3,
+    "Mestre mantém visão administrativa dos três vínculos, inclusive o rascunho que não pode consultar como jogador");
   assert.equal((master.recursos as unknown[]).length,1);
   assert.equal((master.sujeitos as unknown[]).length,1);
   db.update(schema.experimentalInstallationStaff).set({status:"suspenso"}).where(eq(schema.experimentalInstallationStaff.id,"sp")).run();
