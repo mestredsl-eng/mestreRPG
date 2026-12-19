@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
 import {
   characters,experimentalInstallationAccess,experimentalInstallationAssets,
@@ -28,6 +28,17 @@ export function mestreAtivoInstalacaoNaTx(tx:Tx,ref:ReferenciaMembershipInstalac
   return membershipAtivaInstalacaoNaTx(tx,ref)?.role==="mestre";
 }
 
+/** Somente personagens aprovados/reabertos e não-NPCs podem agir pela conta de jogador. */
+export function personagemJogavelNaTx(
+  tx:Tx,campaignId:string,membershipId:string,characterId:string,
+):boolean {
+  return !!tx.select({id:characters.id}).from(characters).where(and(
+    eq(characters.id,characterId),eq(characters.campaignId,campaignId),
+    eq(characters.membershipId,membershipId),eq(characters.isNpc,false),
+    inArray(characters.status,["aprovada","reaberta"]),
+  )).limit(1).all()[0];
+}
+
 const EXISTENCIA="__existencia__";
 const TODAS="__all__";
 export interface ContextoVisaoInstalacao {
@@ -48,11 +59,7 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
   const scopes=new Set<string>(),taskGrants=new Set<string>();
   if(!mestre){
     if(!ctx.characterId)return null;
-    const [person]=tx.select({id:characters.id}).from(characters).where(and(
-      eq(characters.id,ctx.characterId),eq(characters.campaignId,ctx.campaignId),
-      eq(characters.membershipId,ctx.membershipId),eq(characters.isNpc,false),
-    )).limit(1).all();
-    if(!person)return null;
+    if(!personagemJogavelNaTx(tx,ctx.campaignId,ctx.membershipId,ctx.characterId))return null;
     const [staff]=tx.select().from(experimentalInstallationStaff).where(and(
       eq(experimentalInstallationStaff.campaignId,ctx.campaignId),
       eq(experimentalInstallationStaff.installationId,ctx.installationId),
