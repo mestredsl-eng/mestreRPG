@@ -1755,11 +1755,11 @@ export const factions = sqliteTable("factions", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("factions_discovery_scope_check", sql`discovery_scope IN ('campanha','concedida')\`),
-  check("factions_status_check", sql`status IN ('ativa','arquivada')\`),
+  check("factions_discovery_scope_check", sql`discovery_scope IN ('campanha','concedida')`),
+  check("factions_status_check", sql`status IN ('ativa','arquivada')`),
   index("factions_campaign_status_id_idx").on(t.campaignId, t.status, t.id),
   index("factions_company_idx").on(t.campaignId, t.companyId),
-  uniqueIndex("factions_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL\`),
+  uniqueIndex("factions_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
 ]);
 
 export const factionMembers = sqliteTable("faction_members", {
@@ -1777,9 +1777,9 @@ export const factionMembers = sqliteTable("faction_members", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("faction_members_status_check", sql`status IN ('ativo','suspenso','encerrado')\`),
-  uniqueIndex("faction_members_active_idx").on(t.factionId, t.characterId).where(sql`status = 'ativo'\`),
-  uniqueIndex("faction_members_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL\`),
+  check("faction_members_status_check", sql`status IN ('ativo','suspenso','encerrado')`),
+  uniqueIndex("faction_members_active_idx").on(t.factionId, t.characterId).where(sql`status = 'ativo'`),
+  uniqueIndex("faction_members_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("faction_members_campaign_faction_status_idx").on(t.campaignId, t.factionId, t.status, t.characterId),
   index("faction_members_character_idx").on(t.characterId),
 ]);
@@ -1799,10 +1799,10 @@ export const factionKnowledge = sqliteTable("faction_knowledge", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("faction_knowledge_scope_check", sql`access_scope IN ('campanha','concedida')\`),
-  check("faction_knowledge_status_check", sql`status IN ('ativo','arquivado')\`),
+  check("faction_knowledge_scope_check", sql`access_scope IN ('campanha','concedida')`),
+  check("faction_knowledge_status_check", sql`status IN ('ativo','arquivado')`),
   uniqueIndex("faction_knowledge_faction_key_idx").on(t.campaignId, t.factionId, t.key),
-  uniqueIndex("faction_knowledge_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL\`),
+  uniqueIndex("faction_knowledge_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("faction_knowledge_faction_status_idx").on(t.campaignId, t.factionId, t.status),
 ]);
 
@@ -1824,10 +1824,10 @@ export const factionAccessGrants = sqliteTable("faction_access_grants", {
   payloadHash: text("payload_hash"),
   createdAt: createdAt(),
 }, (t) => [
-  check("faction_access_target_check", sql`(target_type = 'existencia' AND target_id = '__existencia__') OR (target_type = 'conhecimento' AND target_id <> '__existencia__')\`),
-  check("faction_access_status_check", sql`status IN ('ativa','revogada')\`),
-  uniqueIndex("faction_access_grants_active_idx").on(t.factionMemberId, t.targetType, t.targetId).where(sql`status = 'ativa'\`),
-  uniqueIndex("faction_access_grants_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL\`),
+  check("faction_access_target_check", sql`(target_type = 'existencia' AND target_id = '__existencia__') OR (target_type = 'conhecimento' AND target_id <> '__existencia__')`),
+  check("faction_access_status_check", sql`status IN ('ativa','revogada')`),
+  uniqueIndex("faction_access_grants_active_idx").on(t.factionMemberId, t.targetType, t.targetId).where(sql`status = 'ativa'`),
+  uniqueIndex("faction_access_grants_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("faction_access_grants_faction_idx").on(t.campaignId, t.factionId),
   index("faction_access_grants_member_idx").on(t.campaignId, t.factionMemberId, t.status),
 ]);
@@ -1846,9 +1846,9 @@ export const factionEvidence = sqliteTable("faction_evidence", {
   payloadHash: text("payload_hash"),
   recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [
-  check("faction_evidence_source_check", sql`source_type IN ('manual','npc_memoria','publicacao','audit_log','world_place','character','external_url')\`),
-  check("faction_evidence_confidence_check", sql`confidence IN ('certeza','provavel','duvidosa')\`),
-  uniqueIndex("faction_evidence_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL\`),
+  check("faction_evidence_source_check", sql`source_type IN ('manual','npc_memoria','publicacao','audit_log','world_place','character','external_url')`),
+  check("faction_evidence_confidence_check", sql`confidence IN ('certeza','provavel','duvidosa')`),
+  uniqueIndex("faction_evidence_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("faction_evidence_knowledge_idx").on(t.campaignId, t.factionId, t.knowledgeId, t.recordedAt, t.id),
 ]);
 
