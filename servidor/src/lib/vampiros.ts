@@ -155,19 +155,13 @@ export function podeSofrerDanoDuranteTorpor(
 ): boolean {
   const bruto = objeto(dados[CHAVE_VAMPIRO]);
   if (!bruto) return true;
-  // Metadata que afirma estar no caixão mas não valida integralmente
-  // nunca libera dano comum por falha de parsing.
-  if (bruto.torporDentroCaixao === true) {
-    const estado = lerEstadoVampiro(dados);
-    if (!estado || !estado.torporDentroCaixao) return false;
-    return natureza === "fogo" || natureza === "luz_solar"
-      || natureza === "consagrado" || natureza === "sobrenatural";
-  }
-  if (bruto.torporDentroCaixao !== undefined && bruto.torporDentroCaixao !== false) return false;
-  if (bruto.torporInicioMundoMs !== undefined
-    && bruto.torporInicioMundoMs !== null
-    && (typeof bruto.torporInicioMundoMs !== "number" || !Number.isSafeInteger(bruto.torporInicioMundoMs))) return false;
-  return true;
+  const estado = lerEstadoVampiro(dados);
+  // Metadata vampírica presente mas inválida: não inferir que está fora
+  // do torpor para liberar uma mutação de HP.
+  if (!estado) return false;
+  if (!estado.torporDentroCaixao) return true;
+  return natureza === "fogo" || natureza === "luz_solar"
+    || natureza === "consagrado" || natureza === "sobrenatural";
 }
 
 export interface ResultadoTorporMaterializado {
