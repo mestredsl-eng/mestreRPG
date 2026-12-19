@@ -151,3 +151,130 @@ Esta PR não implementa funcionalidades. Também não autoriza alteração dos t
 ## Dependências e coordenação
 
 Integrar com os contratos já abertos para cidade/NPCs, interação com NPCs, economia, transporte, segurança/justiça e serviços públicos. Antes de implementação, revisar os contratos e rotas existentes para evitar duplicar sistemas de ocorrências, mapa, NPCs, estoque e finanças.
+
+
+## Ampliação integral — sistema de saúde, atendimento e continuidade clínica
+
+Saúde precisa ser um sistema integrado de atendimento e estado persistente de personagens, não apenas um local chamado hospital. Toda unidade tem capacidade finita, todo paciente percorre um fluxo e todo procedimento registra equipe, recursos, tempo e resultado conforme regras do jogo.
+
+### A. Tipos de unidades e rede de atendimento
+
+- Hospitais gerais, especializados, maternidades, hospitais infantis, centros cirúrgicos, pronto-socorros, unidades de trauma e atendimento 24h, quando cadastrados.
+- Postos de saúde, clínicas, consultórios, ambulatórios, laboratórios, centros de diagnóstico, vacinação e reabilitação.
+- Farmácias, drogarias, depósitos de suprimentos e centrais de distribuição de medicamentos.
+- Unidades de saúde pública, privada, comunitária e de atendimento de emergência podem possuir regras de acesso/custo diferentes.
+- Unidade possui especialidades, horários, área de cobertura, capacidade, equipe, leitos, salas, equipamentos, insumos, energia, água, conectividade, situação, filas e responsável.
+- Não presumir que uma unidade ofereça todas as especialidades nem que esteja aberta, equipada ou com equipe disponível.
+
+### B. Profissionais e organização do serviço
+
+- Médicos, enfermeiros, técnicos, auxiliares, paramédicos, recepcionistas, farmacêuticos, laboratoristas, cirurgiões, terapeutas, administradores e demais profissionais são NPCs com qualificação, função e vínculo.
+- Escalas incluem turno, plantão, troca, folga, ausência, afastamento, sobreaviso e horas extras quando autorizadas.
+- Uma pessoa não pode ocupar dois atendimentos incompatíveis simultaneamente.
+- Especialidade e habilitação limitam os procedimentos que cada profissional pode executar.
+- Equipes multidisciplinares podem ser necessárias para determinados procedimentos, conforme configuração do sistema.
+- Salários, custos, disponibilidade e histórico integram trabalho/economia sem duplicar folha.
+
+### C. Entrada do paciente e triagem
+
+- Entrada pode ocorrer por chegada voluntária, encaminhamento, ambulância, transferência, atendimento domiciliar ou serviço de emergência quando existir.
+- Cadastro de atendimento identifica paciente, campanha, unidade, origem, acompanhante, horário, motivo e permissões.
+- Triagem prioriza risco e gravidade, não apenas ordem de chegada; registra classificação, responsável, horário e reavaliações.
+- Paciente pode aguardar, recusar, sair, piorar, melhorar, ser transferido ou não ser aceito por falta de capacidade, com motivo.
+- Urgência exige disponibilidade de profissional, equipamento, leito/sala e insumos adequados; não criar atendimento infinito.
+- NPC inconsciente/incapacitado pode ser encaminhado por terceiro, equipe ou serviço conforme contexto.
+
+### D. Estado de saúde e evolução
+
+- Saúde do personagem deve manter estados/condições, ferimentos, sintomas/efeitos de jogo, tratamentos, limitações, recuperação, histórico e eventos relevantes.
+- Causa, gravidade, início, exposição, evolução, responsável por avaliação e grau de certeza devem ser registrados.
+- Ações médicas atualizam o estado pelo serviço canônico de HP/ferimentos/regras; não criar segundo sistema de vida em paralelo.
+- Recuperação exige tempo, repouso, tratamento e condições apropriadas conforme regra, sem cura instantânea arbitrária.
+- Ferimentos podem exigir atendimento inicial, curativo, imobilização, procedimento, cirurgia, observação, acompanhamento e reabilitação conforme regras de jogo.
+- Condições crônicas, incapacidade, alergias, necessidades de cuidado e limitações persistentes são modeladas somente quando o domínio/campanha permitir.
+- NPCs podem procurar ajuda, adiar, recusar ou não reconhecer necessidade, conforme gravidade, conhecimento, dinheiro, medo e acesso.
+
+### E. Exames, procedimentos e cirurgia
+
+- Exame possui solicitação, justificativa no jogo, profissional/unidade, equipamento, material, fila, coleta, resultado, responsável e histórico.
+- Procedimento/cirurgia reserva sala, equipe, equipamento, material, leito e tempo, e só inicia se todas as pré-condições forem atendidas.
+- Resultado pode ser inconclusivo, atrasado ou indisponível quando houver falta de recurso, conforme regras.
+- Consentimento e autorização do paciente/representante devem seguir regra de jogo; emergência pode ter procedimento excepcional configurado e auditado.
+- Procedimento consome recursos e atualiza agenda/capacidade; cancelamento libera reservas corretamente.
+- Tratamentos sucessivos podem exigir retornos, exames, receitas, acompanhamento e adesão do paciente.
+
+### F. Leitos, ocupação e fluxo hospitalar
+
+- Leitos possuem tipo, unidade, localização, estado (livre, reservado, ocupado, limpeza, manutenção, interditado), capacidade e requisitos.
+- Reserva de leito precisa ser atômica; não alocar duas internações simultâneas no mesmo leito.
+- Internação tem admissão, motivo, equipe responsável, plano, evolução, consumo, transferências, alta e desfecho.
+- Alta exige condições configuradas; saída sem alta formal é abandono/saída voluntária/transferência e deve ser registrada.
+- Unidade lotada precisa encaminhar, aguardar ou recusar com motivo; não ampliar capacidade automaticamente.
+- Limpeza e manutenção de leito/sala consomem tempo e podem reduzir disponibilidade.
+
+### G. Ambulâncias, resgate e atendimento pré-hospitalar
+
+- Chamados de saúde ligam ocorrência, paciente, localização, prioridade, solicitante, canal e histórico.
+- Ambulância possui tipo, capacidade, equipe, equipamentos, base, escala, combustível, manutenção e estado.
+- Despacho reserva equipe/veículo, seleciona rota NAV e unidade de destino adequada, considerando gravidade, distância, trânsito e disponibilidade.
+- Atendimento em campo pode estabilizar, transportar, transferir ou não conseguir atender por falta de recurso/tempo.
+- Paciente transportado fica vinculado à ambulância e viagem até chegada confirmada; não alterar local antes da conclusão real.
+- Recurso de saúde não pode ser duplicado por duas ocorrências concorrentes.
+- Integração com bombeiros e polícia mantém uma ocorrência correlacionada, sem gerar registros duplicados.
+
+### H. Farmácias e cadeia de medicamentos
+
+- Farmácia possui catálogo permitido, prescrição quando exigida, estoque, lote/validade quando aplicável, fornecedor, preço, armazenamento, equipe e horário.
+- Receita possui paciente, profissional emissor, data, validade/regra, itens e quantidade/autorização.
+- Venda exige disponibilidade, compatibilidade e validação; não permitir compra ilimitada ou produto controlado sem gate de jogo.
+- Medicamento consumido no hospital baixa estoque e registra paciente/procedimento quando aplicável.
+- Armazenamento inadequado, vencimento, recolhimento, perda, roubo e falta de fornecimento alteram disponibilidade.
+- Reposição usa ordem de compra, fornecedor, entrega e ledger do sistema de economia.
+
+### I. Planos, seguros e custo
+
+- Atendimento pode ser público, privado, por plano/seguro ou pagamento direto, conforme configuração da campanha.
+- Cobertura possui titular, dependentes, rede credenciada, serviços cobertos, limites, coparticipação, vigência e exclusões configuradas.
+- Unidade calcula custo a partir de procedimentos, insumos, equipe, diária, exames e regras de cobrança definidas.
+- Pré-autorização e contestação podem ser necessárias; ausência de cobertura afeta pagamento, não apaga necessidade clínica.
+- Dívida e cobrança integram ledger; não cobrar duas vezes por atendimento ou procedimento.
+- Atendimento de urgência e regras de acesso público devem ser explicitamente configuráveis, sem suposições legais automáticas.
+
+### J. Doenças contagiosas e saúde pública
+
+- Doença/evento contagioso possui definição de jogo, transmissibilidade, período, sintomas/efeitos, exposição, suscetibilidade e regras de recuperação, quando esses parâmetros forem aprovados.
+- Contágio ocorre por contatos/exposição possíveis e condições configuradas; não espalhar globalmente nem atribuir doença sem evento.
+- Isolamento, vacinação, higiene, proteção, alertas, rastreamento de contatos e medidas comunitárias podem reduzir risco conforme regra.
+- Autoridades de saúde podem acompanhar casos agregados e emitir alertas, respeitando privacidade dos pacientes.
+- Surtos afetam filas, capacidade, escalas, insumos, trabalho, escola, eventos e economia conforme efeitos definidos.
+- NPC pode aceitar/recusar cuidado ou medida preventiva conforme conhecimento, confiança, acesso e características do mundo.
+
+### K. Saúde mental, assistência e cuidados contínuos
+
+- Quando habilitados pelo sistema, estados de estresse, trauma, medo, luto, exaustão e necessidade de suporte devem ser tratados com cuidado e sem diagnóstico automático por texto.
+- Serviços de apoio, acompanhamento, acolhimento e assistência social podem existir como instituições/equipes cadastradas.
+- Dependentes, idosos, crianças, pessoas feridas ou incapacitadas podem necessitar cuidador, acompanhante, abrigo e transporte acessível.
+- Atendimento contínuo possui agenda, profissional, plano, adesão, faltas, evolução e encerramento.
+- Não expor dados sensíveis de saúde/assistência em mapa, feed ou consulta pública.
+
+### L. Continuidade e falhas dos serviços
+
+- Falta de energia, água, comunicação, equipe, leito, equipamento, medicamento ou manutenção reduz a capacidade e pode adiar procedimentos.
+- Geradores, reservatórios e estoques de contingência têm capacidade e autonomia limitadas e dependem de ativos reais/configurados.
+- Falha de equipamento registra causa, manutenção, impacto e previsão de retorno.
+- Transferência exige destino com capacidade, equipe, veículo e rota disponíveis.
+- Desastres e acidentes podem aumentar demanda e exigir triagem de crise, reforço e priorização.
+
+### M. Controle do Mestre e critérios adicionais de aceite
+
+1. Um paciente percorre entrada, triagem, fila, atendimento, tratamento e desfecho com estado persistido.
+2. Triagem e gravidade ordenam prioridade conforme configuração, permitindo reavaliação.
+3. Profissionais, leitos, equipamentos, salas e insumos são finitos e reservados sem concorrência inválida.
+4. Ambulância despacha e chega por rota NAV, mantendo vínculo do paciente e equipe.
+5. Medicamentos e procedimentos atualizam estoque, prontuário e ledger de modo consistente.
+6. NPC pode buscar, recusar, atrasar ou abandonar atendimento com consequências rastreáveis.
+7. Sigilo impede jogador de consultar prontuário alheio sem autorização.
+8. Falhas de infraestrutura e lotação afetam capacidade; o sistema não fabrica atendimento.
+9. Contágio usa exposições válidas e não gera propagação global.
+10. Testes cobrem triagem concorrente, leitos, transferência, prescrição, estoque, cobertura financeira, pausa, restore e auditoria.
+
