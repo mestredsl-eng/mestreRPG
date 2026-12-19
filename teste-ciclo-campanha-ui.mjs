@@ -193,6 +193,69 @@ try {
         && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null,
       `status=${velocidadeLimpaUi.status()} campo=${JSON.stringify(velocidadeFinalNoCampo)} settings=${JSON.stringify(velocidadeLimpaJson?.campanha?.settings)} body=${JSON.stringify(velocidadeLimpaJson)?.slice(0, 500)}`);
 
+    // Regressão da corrida de resync: a resposta do GET é buscada agora,
+    // mas deliberadamente entregue ao navegador só depois de um PATCH novo.
+    await salvarTransporteUi("5");
+    let liberarGetAntigo;
+    let marcarGetAntigo;
+    let marcarGetNovo;
+    const getAntigoCapturado = new Promise((resolve) => { marcarGetAntigo = resolve; });
+    const getNovoCapturado = new Promise((resolve) => { marcarGetNovo = resolve; });
+    const reterGetAntigo = new Promise((resolve) => { liberarGetAntigo = resolve; });
+    let primeiroGet = true;
+    const rotaResync = async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== `/api/campaigns/${campId}` || route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      if (primeiroGet) {
+        primeiroGet = false;
+        const respostaAntiga = await route.fetch();
+        marcarGetAntigo(true);
+        await reterGetAntigo;
+        await route.fulfill({ response: respostaAntiga });
+        return;
+      }
+      const respostaNova = await route.fetch();
+      marcarGetNovo(respostaNova.status());
+      await route.fulfill({ response: respostaNova });
+    };
+    await p.route((url) => url.pathname === `/api/campaigns/${campId}`, rotaResync);
+    const atualizacaoExterna = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+      cookie: cookieMestre, body: { description: "resync concorrente de transporte" },
+    });
+    ok("resync externo da campanha aceito", atualizacaoExterna.status === 200);
+    await getAntigoCapturado;
+
+    const patchCorrente = await salvarTransporteUi("8");
+    const patchCorrenteJson = await patchCorrente.json();
+    ok("PATCH corrente grava nova velocidade antes da resposta antiga",
+      patchCorrente.status() === 200
+        && patchCorrenteJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 8);
+    const statusGetNovo = await Promise.race([
+      getNovoCapturado,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("GET novo não foi emitido após PATCH")), 10000)),
+    ]);
+    ok("resync posterior recebe a configuração nova", statusGetNovo === 200);
+
+    const entregaGetAntigo = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}`
+        && response.request().method() === "GET" && response.status() === 200;
+    });
+    liberarGetAntigo();
+    await entregaGetAntigo;
+    const velocidadeAposGetAntigo = await velocidadeCaminhadaUi.inputValue();
+    const velocidadePersistidaCorrida = comDb(BANCO, (db) =>
+      db.prepare("select json_extract(settings, '$.transporte.velocidade_caminhada_kmh') valor from campaigns where id=?")
+        .get(campId)?.valor,
+    );
+    ok("GET antigo entregue por último não sobrescreve o PATCH mais recente",
+      velocidadeAposGetAntigo === "8" && velocidadePersistidaCorrida === 8,
+      `campo=${velocidadeAposGetAntigo} banco=${velocidadePersistidaCorrida}`);
+    await p.unroute((url) => url.pathname === `/api/campaigns/${campId}`, rotaResync);
+
     const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
     const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
     await abrirCampanha(paginaJogadorTransporte);
