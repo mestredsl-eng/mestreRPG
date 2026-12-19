@@ -1897,6 +1897,7 @@ export const worldRoutes = sqliteTable("world_routes", {
   acessoRegra: text("acesso_regra"),
   visibilidade: text("visibilidade").notNull().default("publica"), // publica|mestre
   mapaFileId: text("mapa_file_id"), // ref fraca → files.id
+  distanciaMetros: integer("distancia_metros"), // medida física informada pelo Mestre; null = desconhecida
   geometria: text("geometria", { mode: "json" }).notNull().default([]), // pontos normalizados {x,y}; só renderização
   arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
   requestId: text("request_id"),
