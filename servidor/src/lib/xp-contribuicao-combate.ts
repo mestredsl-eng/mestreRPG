@@ -130,6 +130,11 @@ export function resumirContribuicaoCombate(
   const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
+  // O snapshot antigo congela a membership, não o characterId do jogador.
+  // Uma membership associada a mais de uma ficha no mesmo encontro torna a
+  // atribuição ambígua, mesmo quando cada resolução isolada parece válida.
+  const personagemPorMembership = new Map<string, string>();
+  const membershipsAmbiguas = new Set<string>();
   let duplicatasIgnoradas = 0;
   let resolucoesContadas = 0;
   let resolucoesSemRequestId = 0;
@@ -246,6 +251,23 @@ export function resumirContribuicaoCombate(
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em) {
       resolucoesInvalidas++;
       continue;
+    }
+
+    // Para jogadores, atorId é a membership. Não há characterId imutável no
+    // snapshot legado; se a mesma membership aparece em fichas diferentes,
+    // a evidência inteira fica incompleta (não inferir titularidade atual).
+    for (const [atorId, characterId, meta] of [
+      [atorAtacante, atacanteId, atacanteMeta],
+      [atorAlvo, alvoId, alvoMeta],
+    ] as const) {
+      if (meta?.tipo !== "jogador") continue;
+      const anterior = personagemPorMembership.get(atorId);
+      if (!anterior) {
+        personagemPorMembership.set(atorId, characterId);
+      } else if (anterior !== characterId && !membershipsAmbiguas.has(atorId)) {
+        membershipsAmbiguas.add(atorId);
+        resolucoesInvalidas++;
+      }
     }
 
     // Cada resolução pode conter valores seguros individualmente, mas a
