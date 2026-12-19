@@ -35,7 +35,7 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
-import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc } from "../lib/mapa-populacao-mestre.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc } from "../lib/mapa-populacao-mestre.js";
 import { caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
@@ -397,12 +397,16 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
       id: npc.id,
       nome: npc.nome,
       status: npc.status,
+      participaCamadaViva: participaCamadaVivaNpc(
+        npc.status,
+        npc.data,
+        !!(npc.currentPlaceId && lugarPorId.get(npc.currentPlaceId)?.arquivado),
+      ),
       lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
       atividade: estado.atividade,
       deslocamento: estado.deslocamento ? {
         ...estado.deslocamento,
         proximoPlaceId: proximaParadaId,
-        geometriaTrecho,
         totalEtapas: proximaParadaId ? estado.deslocamento.totalEtapas : null,
         destino: estado.deslocamento.destinoPlaceId
           ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
