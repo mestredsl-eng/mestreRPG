@@ -257,3 +257,136 @@ Esta PR é exclusivamente documental. Não implementa canais, organizações, re
 ## Coordenação
 
 Coordenar com contratos de cidade/NPCs, interação social, segurança/justiça, serviços públicos, economia, infraestrutura, comunidade, transporte e mapa. Reutilizar modelos existentes de NPC, organizações, estabelecimentos, ocorrências, mensagens, notificações, eventos, finanças e auditoria para evitar subsistemas duplicados.
+
+
+## Ampliação integral — infraestrutura informacional, circulação e ecossistema de mídia
+
+O sistema de mídia precisa simular produção, distribuição, recepção e impacto da informação. A cidade não deve receber uma notícia inteira ao mesmo tempo: cada conteúdo percorre canais, organizações, redes de contato e aparelhos disponíveis. Verdade do mundo, evidência, relato, interpretação e crença de NPC são estados distintos.
+
+### A. Organização editorial e funcionamento empresarial
+
+- Cada veículo possui proprietário/controlador, direção, linha editorial, público, região, canais, reputação, fontes de receita, despesas, equipe, instalações e situação operacional.
+- Departamentos podem incluir pauta, reportagem, investigação, fotografia, vídeo, edição, revisão, jurídico, publicidade, tecnologia, impressão, distribuição e atendimento.
+- Redação mantém calendário, reuniões, pautas propostas/aprovadas/recusadas, prioridades, prazos, orçamento e equipe designada.
+- Profissionais têm escala, jornada, salário, especialidade, disponibilidade, equipamento, vínculo e relações.
+- Veículo pode ter conflito editorial, pressão comercial, conflito de interesse, retratação, crise de reputação, falta de verba ou fechamento temporário conforme eventos.
+- Uma pessoa não pode estar simultaneamente em duas transmissões, entrevistas ou reportagens incompatíveis.
+
+### B. Fluxo completo de conteúdo
+
+- Conteúdo percorre estados: ideia/pauta → apuração → coleta de fontes → checagem → edição → revisão/aprovação → agendamento → publicação/transmissão → distribuição → repercussão → atualização/correção/arquivamento.
+- Cada estado possui responsável, data de mundo, pendências, recursos, fontes, versões e motivo de transição.
+- O conteúdo pode ser cancelado, adiado, bloqueado por risco, revisado ou publicado parcialmente.
+- Texto, foto, vídeo, áudio, transmissão e comunicado têm formatos e limitações próprias.
+- Publicação mantém versão imutável; alteração cria nova versão ou correção associada.
+- A origem de notícia automática deve apontar para ocorrência/evento conhecido por fonte, jornalista, testemunha ou registro acessível.
+
+### C. Jornais impressos, revistas e distribuição
+
+- Edição possui fechamento editorial, seções, páginas, tiragem, preço, assinatura, anunciantes, gráfica, prazo e arquivo.
+- Gráfica possui maquinário, capacidade, papel/insumos, funcionários, fila, consumo, custo, manutenção e interrupção.
+- Exemplares impressos são lotes; distribuição registra quantidade enviada, ponto de venda, assinante, entregador, rota, venda, devolução e sobra.
+- Venda reduz estoque e gera receita; assinatura possui cliente, período, pagamento, endereço e renovação/cancelamento.
+- Entrega domiciliar e venda em banca dependem de rota e disponibilidade; não considerar que toda casa recebeu exemplar.
+- Arquivo histórico permite consultar edição/data e relacionar reportagens com acontecimentos, preservando fonte e correção.
+
+### D. Rádio, TV, streaming e podcasts em operação
+
+- Grade de programação inclui blocos, episódios, horários, equipe, convidados, duração, publicidade, audiência, repetição e arquivo.
+- Transmissão ao vivo exige estúdio/equipamento ou equipe externa, energia, canal, sinal e profissionais livres.
+- Reportagem de campo registra equipe, posição, meio de comunicação, acesso, duração, material coletado e riscos.
+- Rádio pode operar com canais distintos de internet; TV/streaming dependem da infraestrutura que estiver configurada.
+- Falha de energia, cabo, antena, backhaul, equipamento, estúdio ou profissional pode interromper uma programação específica.
+- Podcast pode ser gravado, editado, agendado, publicado e patrocinado; streaming ao vivo possui espectadores concorrentes e limite de capacidade quando configurado.
+- Arquivo de transmissão pode estar incompleto, com baixa qualidade ou sem gravação se não havia equipamento/capacidade.
+
+### E. Redes sociais e mensagens
+
+- Perfil possui conta, identidade pública, identificador, bio, imagem, seguidores, contatos, privacidade, bloqueios, preferências, reputação e histórico.
+- Conteúdo tem autor, data, formato, público, mídia, local/contexto, origem, canal, visibilidade e estado de moderação.
+- Comentários, reações, compartilhamentos, respostas, marcações, denúncias e bloqueios são eventos separados com autoria e horário.
+- Mensagens privadas exigem participação/autorização e não podem aparecer em feed público, mapa ou busca global.
+- Grupos têm regras, administradores, aprovação de membros, visibilidade, tópicos, arquivos e histórico; grupo privado não é descoberto por qualquer NPC.
+- NPCs podem escrever, revisar, apagar/arquivar conforme política, publicar, responder, bloquear e denunciar, respeitando personalidade, contexto e canal.
+- Moderação pode limitar alcance, ocultar, remover, suspender e restaurar publicação com justificativa e registro.
+- Contas falsas, impersonação, bots ou spam podem existir como eventos ficcionais, mas precisam de autoria/mecanismo e não podem ser gerados de forma indiscriminada.
+
+### F. Algoritmo de distribuição e viralização
+
+- Distribuição considera seguidores, contatos, assunto, interesse, idioma, horário, região, popularidade, reputação do emissor, histórico de engajamento e configurações de privacidade.
+- Alcance é calculado/estimado, não equivale a visualização comprovada; recepção de conteúdo precisa de evento de entrega/consulta quando a simulação depende do conhecimento individual.
+- Viralização depende de compartilhamento sucessivo, audiência, relevância e tempo; não acontece automaticamente só porque o conteúdo foi publicado.
+- Algoritmo pode produzir bolhas de informação e exposição desigual, mas não pode conceder onisciência ou revelar fonte restrita.
+- NPC pode ver, ignorar, reagir, acreditar, duvidar, pesquisar ou encaminhar conteúdo de acordo com preferências e tempo disponível.
+- Recomendação não altera a verdade factual nem torna rumor verdadeiro.
+
+### G. Jornalismo investigativo e proteção de fontes
+
+- Pauta investigativa guarda hipótese, interesse público, fontes, evidências, risco, equipe, orçamento, plano e estado.
+- Entrevista registra entrevistador, participante, consentimento/condições, perguntas/relatos permitidos, gravação e restrição de publicação.
+- Fonte anônima/confidencial tem identidade protegida por ACL separada do conteúdo publicável; o jornalista pode saber algo que editor ou público não sabe.
+- Documentos/imagens/gravações possuem origem, autenticidade, contexto, integridade, autorização e possível contestação.
+- Veículo avalia risco de publicar, direito de resposta, interesse público, sigilo judicial, segurança de fonte e privacidade.
+- Jornalista pode investigar corrupção, crime, instituição, empresa, facção ou segredo sobrenatural, mas precisa obter pistas/evidências legitimamente.
+- Publicação não substitui investigação policial, prova judicial ou autorização do Mestre; versões podem divergir.
+
+### H. Fatos, rumores, desinformação e correções
+
+- O sistema guarda quatro camadas separadas: estado verdadeiro do mundo; evidências disponíveis; conteúdo publicado/relatado; crenças/conhecimento de cada receptor.
+- Rumor tem origem, texto/alegação, região, fonte conhecida/desconhecida, confiança, alcance e histórico de transformação.
+- Rumor pode mudar ao ser repassado, perder contexto, receber exagero ou contestação; cada derivação mantém ligação à origem quando conhecida.
+- Conteúdo deliberadamente falso exige autor/causa/objetivo ou evento que o produziu; não gerar desinformação sem origem.
+- Verificação registra fontes, documentos, contradições, grau de confiança e responsável.
+- Correção/retratação referencia publicação anterior, informa alteração e tenta alcançar receptores originais conforme canal/alcance.
+- Repetição e viralidade não aumentam, por si só, veracidade.
+
+### I. Relação com acontecimentos públicos e segredos
+
+- Crime, acidente, incêndio, emergência, evento, protesto, desastre, descoberta, falência, premiação, desaparecimento e outro acontecimento pode originar cobertura se alguém ou algum sistema o tornar observável.
+- Ocorrência sigilosa, conversa privada, instalação secreta ou identidade sobrenatural não vira notícia automaticamente.
+- Jornalista precisa localizar fonte, acessar local, obter documento, entrevistar testemunha ou receber comunicado para conhecer o evento.
+- Autoridades podem emitir comunicado oficial com conteúdo, horário, região, porta-voz, canal e restrições.
+- Vazamentos são eventos com fonte, autorização, risco e conhecimento limitado; não revelar a origem ao público sem investigação.
+- Repercussão afeta cada NPC conforme exposição real e interpretação, não opinião mundial uniforme.
+
+### J. Publicidade, patrocínio e classificados
+
+- Anúncio tem anunciante, agência, canal, formato, público, região, frequência, duração, orçamento, preço, contrato, material e resultado.
+- Patrocínio identifica relação comercial com programa, evento, influenciador ou veículo.
+- Entrega de campanha é limitada à audiência/cobertura e disponibilidade do meio; interrupção pode reduzir exposição.
+- Classificados podem anunciar imóveis, veículos, trabalho, serviços, itens e eventos, com preço, validade, contato, condição, localização e estado.
+- Fraude de anúncio, oferta falsa, produto indisponível e disputa comercial geram reclamação/ocorrência quando descobertos.
+- Receita, comissão, assinatura, patrocínio, mídia paga e pagamento a criadores usam ledger e contrato.
+
+### K. Telefonia, SMS, internet, correio e notificações
+
+- Chamada telefônica possui origem/destino, número/identidade, estado, duração, custo/plano, cobertura, privacidade e histórico permitido.
+- SMS/mensagem não depende necessariamente de aplicativo de internet, mas exige serviço e rede compatíveis.
+- Internet/app requer terminal, conta, cobertura, energia e autorização; indisponibilidade afeta entrega e publicação.
+- Correio registra remetente/destinatário, endereço, conteúdo/categoria, postagem, rota, triagem, transporte, tentativa, entrega, recusa e devolução.
+- Convites, cobranças e notificações têm canal, prioridade, validade, destinatário e estado; não garantir leitura pelo receptor.
+- Notificações automáticas não devem vazar conteúdo privado em tela bloqueada ou feed sem regra de privacidade.
+
+### L. Audiência, confiança e efeitos sociais
+
+- Métricas distinguem impressão, alcance potencial, entrega, visualização, leitura, audiência ao vivo, comentário, compartilhamento, assinatura e conversão.
+- Reputação do veículo, jornalista, empresa, fonte e figura pública é contextual por assunto/região/grupo.
+- Notícia pode gerar apoio, crítica, protesto, boicote, contratação, perda de cliente, investigação, alerta e mudança de rotina conforme o que cada grupo recebeu.
+- Influenciador pode ter contratos, patrocínios, rotina de publicação, crescimento/perda de público, denúncia e conflito com marcas.
+- O NPC não recebe evento social de repercussão se não estiver no alcance, seguir o canal, receber compartilhamento ou consultar informação.
+
+### M. Controle do Mestre e critérios adicionais de aceite
+
+1. Conteúdo passa por fluxo editorial e guarda autoria, versões, fonte e horário.
+2. Mídia impressa controla tiragem, estoque, venda, assinatura e distribuição por rota.
+3. Rádio/TV/streaming dependem de equipe, equipamento, energia e cobertura.
+4. Redes sociais separam público, privado, grupos, mensagens e moderação.
+5. Algoritmos personalizam distribuição sem conhecimento global automático.
+6. Jornalismo investigativo protege fontes e preserva proveniência.
+7. Rumor, fato, evidência e crença individual permanecem separados.
+8. Correção/retratação é versionada e distribuída aos receptores possíveis.
+9. Anúncios e classificados usam orçamento, contrato, audiência e ledger.
+10. Telefonia, SMS, internet e correios possuem falhas, atrasos e cobertura diferentes.
+11. O Mestre consegue editar a verdade do mundo e controlar revelações sem vazar segredo.
+12. Testes cobrem fluxo de pauta, concorrência de profissional, queda de sinal, entrega parcial, viralização, privacidade, source protection, correção, publicidade, correio e restore.
+
