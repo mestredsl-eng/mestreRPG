@@ -10,7 +10,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
-import { CHAVE_CONHECIMENTO_EXISTENCIA, projetarFaccaoNaTx } from "../lib/faccoes.js";
+import { CHAVE_CONHECIMENTO_EXISTENCIA, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
 
 const db = getDb();
 export const faccoesRouter = Router({ mergeParams: true });
@@ -21,20 +21,19 @@ const actorId = (req: Request) => req.usuario!.id;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function membershipAtualNaTx(tx: Tx, req: Request) {
   const snapshot = atual(req);
-  const [membership] = tx.select({
-    id: memberships.id,
-    role: memberships.role,
-    status: memberships.status,
-  }).from(memberships).where(and(
-    eq(memberships.id, snapshot.id),
-    eq(memberships.campaignId, cid(req)),
-    eq(memberships.userId, actorId(req)),
-  )).limit(1).all();
-  if (!membership || membership.status !== "ativo") return null;
-  return membership;
+  return membershipAtivaNaTx(tx,{
+    membershipId:snapshot.id,
+    campaignId:cid(req),
+    userId:actorId(req),
+  });
 }
 function mestreAtualNaTx(tx: Tx, req: Request): boolean {
-  return membershipAtualNaTx(tx, req)?.role === "mestre";
+  const snapshot=atual(req);
+  return mestreAtivoNaTx(tx,{
+    membershipId:snapshot.id,
+    campaignId:cid(req),
+    userId:actorId(req),
+  });
 }
 function erro(res: Response, status: number, codigo: string) { return res.status(status).json({ erro: codigo }); }
 function auditar(tx: Tx, req: Request, action: string, detail: Record<string,unknown>) {
