@@ -89,6 +89,40 @@ describe("tipoArmaDoCadastro", () => {
   });
 });
 
+describe("combate — origem de dano especial", () => {
+  it("só aceita origem especial declarada na definição canônica do Acervo", () => {
+    const regrasEspeciais = {
+      ...regrasBase,
+      elementos: new Map([
+        ...regrasBase.elementos,
+        ["item:tocha", {
+          id: "e3", ruleSetId: "rs1", kind: "item", key: "tocha",
+          name: "Tocha consagrada", category: "Armas",
+          definition: {
+            combate: {
+              tipo: "arma_branca",
+              danoMaximo: 12,
+              danoDado: 6,
+              naturezaDanoEspecial: "consagrado",
+            },
+          },
+        }],
+      ]),
+    } as unknown as FichaCombatente["regras"];
+    const confiavel = armaDeCadastro(
+      { regra: { kind: "item", key: "tocha" }, combate: { tipo: "arma_branca", danoMaximo: 12 } },
+      "arma_branca", "Tocha consagrada", regrasEspeciais,
+    );
+    assert.equal(confiavel.naturezaDanoEspecial, "consagrado");
+
+    const metadadoLivre = armaDeCadastro({
+      combate: { tipo: "arma_branca", danoMaximo: 12, naturezaDanoEspecial: "sobrenatural" },
+    }, "arma_branca", "arma inventada", regrasEspeciais);
+    assert.equal(metadadoLivre.naturezaDanoEspecial, null,
+      "JSON livre no inventário não concede uma exceção ao torpor");
+  });
+});
+
 describe("resolverAtaque — reação de defesa 1x por rodada", () => {
   it("rola Esquiva quando defesaPermitida está habilitada", () => {
     const r = resolverAtaque({
