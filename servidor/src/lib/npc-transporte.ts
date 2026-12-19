@@ -85,6 +85,18 @@ export function ordenarOpcoesTransporteNpc<T extends Pick<
     || (a.transitRouteId ?? a.vehicleId ?? "").localeCompare(b.transitRouteId ?? b.vehicleId ?? ""));
 }
 
+export function distanciasFisicasEmKm(
+  distanciasMetros: readonly (number | null | undefined)[],
+): number[] | null {
+  if (distanciasMetros.length < 1) return null;
+  const km = distanciasMetros.map((metros) => {
+    if (typeof metros !== "number" || !Number.isSafeInteger(metros) || metros <= 0) return null;
+    const valor = metros / 1000;
+    return Number.isFinite(valor) && valor > 0 ? valor : null;
+  });
+  return km.every((valor): valor is number => valor !== null) ? km : null;
+}
+
 function distanciaDasArestasNaTx(tx: Tx, campaignId: string, routeIds: string[]): number[] | null {
   if (routeIds.length < 1) return null;
   const rotas = tx.select({
@@ -98,15 +110,7 @@ function distanciaDasArestasNaTx(tx: Tx, campaignId: string, routeIds: string[])
   const porId = new Map(rotas.map((rota) => [rota.id, rota]));
   // routeIds segue a ordem física do caminho encontrado por NAV. Cada aresta
   // precisa ter distância explícita; ausência de uma única medida bloqueia ETA.
-  const distancias: number[] = [];
-  for (const routeId of routeIds) {
-    const metros = porId.get(routeId)?.distanciaMetros;
-    if (typeof metros !== "number" || !Number.isSafeInteger(metros) || metros <= 0) return null;
-    const km = metros / 1000;
-    if (!Number.isFinite(km) || km <= 0) return null;
-    distancias.push(km);
-  }
-  return distancias;
+  return distanciasFisicasEmKm(routeIds.map((routeId) => porId.get(routeId)?.distanciaMetros));
 }
 
 function veiculoOcupadoNaTx(tx: Tx, campaignId: string, vehicleId: string): boolean {
@@ -167,7 +171,7 @@ function opcoesVeiculosNpcNaTx(
  * ETA primeiro, custo monetário depois e desempate determinístico. */
 export function selecionarTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, origemPlaceId: string,
-  destinoPlaceId: string, placeIds: string[], mundoMs: number,
+  destinoPlaceId: string, placeIds: string[], routeIds: string[], mundoMs: number,
 ): OpcaoTransporteNpc | null {
   if (placeIds[0] !== origemPlaceId || placeIds.at(-1) !== destinoPlaceId) return null;
   const options: OpcaoInterna[] = [];
