@@ -187,7 +187,9 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     // Entrada às 22h: não conta a noite que já começou às 20h.
     assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + 10 * hora), 0);
     assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + dia + 6 * hora), 0);
-    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + dia + 20 * hora + 10 * hora), 1);
+    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + dia + 10 * hora), 1);
+    // Depois de mais uma noite inteira, o contador chega a duas.
+    assert.equal(contarNoitesCompletasDoTorpor(noite + 2 * hora, noite + 2 * dia + 10 * hora), 2);
 
     // Entrada às 20h exatas conta essa noite quando chega às 6h.
     assert.equal(contarNoitesCompletasDoTorpor(noite, noite + 10 * hora), 1);
