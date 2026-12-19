@@ -832,8 +832,15 @@ patrimonioRouter.get("/inventario", async (req, res) => {
     const pesoTotal = config.patrimonio.pesoAtivo
       ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
       : null;
+    // O contrato legado sem paginação também passa pela projeção segura:
+    // a identidade server-managed do caixão nunca chega ao cliente.
+    const itensProjetados = itens.map((item) => {
+      const data = { ...((item.data ?? {}) as Record<string, unknown>) };
+      delete data[CHAVE_CAIXAO_VAMPIRICO];
+      return { ...item, data };
+    });
     res.json({
-      itens,
+      itens: itensProjetados,
       pesoTotal,
       pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
       pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
