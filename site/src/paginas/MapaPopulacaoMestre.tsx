@@ -221,6 +221,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
         <strong>{npcs.length} NPC(s) carregado(s)</strong>
         <span>{semPosicao} sem mapa/coordenadas cadastrados</span>
         {pagina?.temMais && <span>Há mais NPCs para carregar.</span>}
+        {pagina?.temMais && <span>Carregue a população completa para incluir todos os NPCs no mapa e na busca.</span>}
       </div>
 
       <div className="mapa-populacao-controles">
@@ -242,7 +243,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
           </select>
         </label>
         <label>
-          Buscar NPC ou local
+          Buscar nos NPCs carregados
           <input value={busca} onChange={(e) => setBusca(e.target.value)}
             placeholder="Nome, ID, lugar ou atividade" />
         </label>
