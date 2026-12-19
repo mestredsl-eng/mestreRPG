@@ -33,7 +33,7 @@ import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
-import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx } from "./npc-transporte.js";
+import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
 import { DIA_MUNDO_MS } from "./relogio-mundo.js";
 import {
   faixaDeNecessidade,
@@ -375,6 +375,9 @@ function aplicarViagemTrabalhoNaTx(
   // invisível até o próximo avanço físico do passo.
   const valido = caminhoAprovadoValidoNaTx(tx, campaignId, placeIds[0], destino, { placeIds, routeIds }, false);
   if (!valido) return cancelar("caminho_invalidado");
+  if (!pendente && !transporteNpcValidoNaTx(tx, campaignId, characterId, v)) {
+    return cancelar("recurso_transporte_indisponivel");
+  }
   if (pendente) {
     const opcao = selecionarTransporteNpcNaTx(
       tx, campaignId, characterId, placeIdAtual!, destino, placeIds, mundoMs,
