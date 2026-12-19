@@ -73,14 +73,15 @@ Regras de proteção:
 
 ### Dependências
 - A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
-- Boss, MVP e DEUS são elegíveis à mesma estrutura de recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A categoria continua sendo um dos fatores do montante total; seu efeito numérico específico ainda não foi adjudicado.
+- Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. **DEUS tem recompensa-base superior à de Boss e MVP.** A diferença numérica e a relação de valores entre Boss e MVP ainda não foram adjudicadas.
 
 Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
 
 ## Decisões do Dono — quiz de XP (2026-12-19)
 
 ### Elegibilidade e morte
-- NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, seguem os mesmos critérios de recompensa. A exclusão anterior de DEUS/Cain está revogada.
+- NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, são elegíveis e seguem os mesmos critérios de contribuição, dificuldade e risco. A exclusão anterior de DEUS/Cain está revogada.
+- **DEUS possui recompensa-base superior à de Boss e MVP.** Ainda não há valor, percentual ou multiplicador definido para essa superioridade.
 - A morte do mesmo indivíduo é definitiva: não aplicar cooldown ou redução progressiva por reaparecimento/derrota repetida do mesmo Boss/MVP.
 - Para vampiros, HP zero ou derrota não significam morte definitiva; o vampiro só morre quando seu caixão é destruído. A elegibilidade deve respeitar o estado canônico de torpor/morte.
 
@@ -106,5 +107,5 @@ Estado atual: sumarização parcial de contribuição implementada; fórmula/val
 - Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
 
 ### Parâmetros ainda não adjudicados
-- Permanecem em aberto a fórmula numérica, a escala/valores XP por categoria, os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima, critérios técnicos para comparar impacto sem dupla contagem, arredondamentos e outros detalhes numéricos.
+- Permanecem em aberto a fórmula numérica, os valores-base e diferenças numéricas entre categorias (incluindo quanto DEUS supera Boss/MVP e a relação entre Boss e MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima, critérios técnicos para comparar impacto sem dupla contagem, arredondamentos e outros detalhes numéricos.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
