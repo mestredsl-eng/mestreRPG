@@ -173,7 +173,7 @@ export function selecionarTransporteNpcNaTx(
   if (edgesKm) options.push(...opcoesVeiculosNpcNaTx(tx, campaignId, characterId, mundoMs, edgesKm));
 
   const plataforma = plataformaNaTx(tx, campaignId);
-  if (edgesKm && typeof plataforma !== "string") {
+  if (edgesKm && km !== null && typeof plataforma !== "string") {
     const motoristas = motoristasNpcDisponiveisNaTx(
       tx, campaignId, plataforma.company.id, undefined, characterId, origemPlaceId,
     );
@@ -271,7 +271,7 @@ export function selecionarTransporteNpcNaTx(
       options.push({
         modo: "transporte_publico",
         km,
-        etaMs: duracaoMs,
+        etaMs: partida - mundoMs + duracaoMs,
         custoCents: tarifa,
         duracaoPorArestaMs: [duracaoMs],
         vehicleId: null,
@@ -326,7 +326,8 @@ export function iniciarTransporteNpcNaTx(
       ? rota.tarifaCents : null;
     const capacidade = rota && Number.isSafeInteger(rota.capacidade) && rota.capacidade > 0
       ? rota.capacidade : 0;
-    if (!rota || duracaoMs !== opcoes.etaMs || tarifa !== opcoes.custoCents
+    if (!rota || !opcoes.duracaoPorArestaMs || opcoes.duracaoPorArestaMs.length !== 1
+      || duracaoMs !== opcoes.duracaoPorArestaMs[0] || tarifa !== opcoes.custoCents
       || !horarios.includes(inicioMundoMs) || !capacidade) {
       throw new Error("transporte_publico_indisponivel_no_embarque");
     }
