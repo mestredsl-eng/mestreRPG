@@ -124,7 +124,7 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
       "rebaixamento concorrente remove autorização administrativa");
     assert.equal(db.transaction(tx=>membershipAtivaNaTx(tx,identidadeMestre)?.role),"jogador",
       "a rota observa o papel atual, não o snapshot antigo do middleware");
-    db.update(schema.memberships).set({role:"mestre",status:"revogado",updatedAt:now})
+    db.update(schema.memberships).set({role:"mestre",status:"bloqueado",updatedAt:now})
       .where(eq(schema.memberships.id,"mm")).run();
     assert.equal(db.transaction(tx=>mestreAtivoNaTx(tx,identidadeMestre)),false,
       "membership revogada não conserva autorização Mestre");
