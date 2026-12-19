@@ -631,6 +631,30 @@ test("preserva artefatos quando o journal já confirmou a nova migration", () =>
   }
 });
 
+test("não remove snapshot histórico quando manifesto ausente reutiliza o idx já ocupado", () => {
+  const f = fixture();
+  try {
+    marcarPublicacaoPendente(f.root, ["0054_tag_diferente"]);
+    const sql = path.join(f.root, "0054_gap-historico.sql");
+    const snapshot = path.join(f.root, "meta", "0054_snapshot.json");
+    const sqlAntes = fs.readFileSync(sql);
+    const snapshotAntes = fs.readFileSync(snapshot);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /idx 54 já pertence à tag 0054_gap-historico.*nenhum artefato foi removido/s,
+    );
+    assert.deepEqual(fs.readFileSync(sql), sqlAntes,
+      "SQL histórico permanece byte a byte");
+    assert.deepEqual(fs.readFileSync(snapshot), snapshotAntes,
+      "snapshot histórico permanece byte a byte");
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true,
+      "manifesto fica preservado para intervenção manual");
+  } finally {
+    f.close();
+  }
+});
+
 test("não trata tag histórica não-final como publicação pendente confirmada", () => {
   const f = fixture();
   try {
