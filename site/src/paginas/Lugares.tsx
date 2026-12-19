@@ -1079,7 +1079,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     const distanciaInformada = caminhoDistanciaMetros.trim();
     const distanciaMetros = distanciaInformada === "" ? null : Number(distanciaInformada);
     if (distanciaMetros !== null
-      && (!/^\\d+$/.test(distanciaInformada) || !Number.isSafeInteger(distanciaMetros)
+      && (!/^\d+$/.test(distanciaInformada) || !Number.isSafeInteger(distanciaMetros)
         || distanciaMetros <= 0 || distanciaMetros > 100_000_000)) {
       setEditorStatus({ tipo: "erro", mensagem: "Informe uma distância física inteira entre 1 e 100.000.000 metros, ou deixe em branco se for desconhecida." });
       return;
