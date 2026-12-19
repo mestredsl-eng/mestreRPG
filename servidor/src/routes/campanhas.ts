@@ -325,9 +325,12 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
     const temMais = linhas.length > limite;
     const paginaNpcs = linhas.slice(0, limite);
     const idsLugares = [...new Set(paginaNpcs.flatMap((npc) => {
-      const estado = projetarEstadoNpcMapa(npc.data);
-      return [npc.currentPlaceId, estado.deslocamento?.destinoPlaceId ?? null]
-        .filter((id): id is string => typeof id === "string" && id.length > 0);
+      const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
+      return [
+        npc.currentPlaceId,
+        estado.deslocamento?.destinoPlaceId ?? null,
+        estado.deslocamento?.proximoPlaceId ?? null,
+      ].filter((id): id is string => typeof id === "string" && id.length > 0);
     }))];
 
     const lugares = idsLugares.length > 0
@@ -359,6 +362,9 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
           ...estado.deslocamento,
           destino: estado.deslocamento.destinoPlaceId
             ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
+            : null,
+          proximaParada: estado.deslocamento.proximoPlaceId
+            ? lugarPorId.get(estado.deslocamento.proximoPlaceId) ?? null
             : null,
         } : null,
       };
