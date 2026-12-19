@@ -22,6 +22,7 @@ import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
+import { lerEstadoVampiro } from "./vampiros.js";
 import {
   interagirNpcComNoticiaMemorizadaNaTx,
   lerNoticiasPublicasNpcNaTx,
@@ -543,6 +544,19 @@ export function materializarSimulacaoNpcNaTx(
       try {
         const dadosOriginais = dadosPersonagem(p.data);
         if (morteVigente(dadosOriginais)) continue;
+        const vampiroBruto = dadosOriginais.__vampiro;
+        const vampiroEstado = lerEstadoVampiro(dadosOriginais);
+        // Vampiro em torpor não consome necessidades, trabalha, denuncia
+        // ou avança viagem por conta própria. Metadata de torpor incoerente
+        // também falha fechado e não autoriza movimento autônomo.
+        if ((vampiroBruto && typeof vampiroBruto === "object" && !Array.isArray(vampiroBruto)
+          && ((vampiroBruto as Record<string, unknown>).torporDentroCaixao === true
+            || ((vampiroBruto as Record<string, unknown>).torporInicioMundoMs !== undefined
+              && (vampiroBruto as Record<string, unknown>).torporInicioMundoMs !== null)))
+          || (vampiroBruto && !vampiroEstado)) {
+          telemetria.pulados++;
+          continue;
+        }
         const simBruta = dadosOriginais.__simulacao;
         const sim = simBruta && typeof simBruta === "object" && !Array.isArray(simBruta)
           ? simBruta as SimulacaoGravada : null;
