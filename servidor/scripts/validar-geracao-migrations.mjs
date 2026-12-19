@@ -128,7 +128,19 @@ try {
   const clean = gerarNaCopia({
     bin, stageDir: semDriftDir, configPath: configSemDrift, schemaRelativo: "./src/db/schema.ts",
   });
-  if (clean.novas !== 0) throw new Error("Schema real produziu migration inesperada na cópia sem drift.");
+  if (clean.novas !== 0) {
+    const journalGerado = JSON.parse(fs.readFileSync(path.join(semDriftDir, "meta", "_journal.json"), "utf8"));
+    const novasEntradas = journalGerado.entries.slice(inicial.total);
+    const diagnosticos = novasEntradas.map((entry) => {
+      const arquivoSql = path.join(semDriftDir, `${entry.tag}.sql`);
+      const sql = fs.existsSync(arquivoSql) ? fs.readFileSync(arquivoSql, "utf8") : "<SQL ausente>";
+      return `tag=${entry.tag} idx=${entry.idx}\\n${sql.slice(0, 12000)}`;
+    });
+    throw new Error(
+      "Schema real produziu migration inesperada na cópia sem drift.\\n"
+      + diagnosticos.join("\\n--- migration adicional ---\\n"),
+    );
+  }
   verificarSemAlteracoes(antesSemDrift, manifestarArquivos(semDriftDir), "Validação sem drift");
 
   // 2. Adiciona uma tabela-sentinela APENAS numa cópia do schema, gera
