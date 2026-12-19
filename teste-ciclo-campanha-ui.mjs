@@ -168,6 +168,36 @@ try {
 
     await abrirCampanha(p);
 
+    // Configuração de deslocamento cotidiano é exclusiva do Mestre e persiste pela API.
+    const velocidadeCaminhadaUi = p.getByLabel("Velocidade de caminhada em quilômetros por hora");
+    ok("Mestre vê a configuração de velocidade de caminhada", await velocidadeCaminhadaUi.count() === 1);
+    const salvarTransporteUi = async (valor) => {
+      await velocidadeCaminhadaUi.fill(valor);
+      const resposta = p.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === `/api/campaigns/${campId}` && response.request().method() === "PATCH";
+      });
+      await p.getByRole("button", { name: "Salvar transporte", exact: true }).click();
+      return resposta;
+    };
+    const velocidadeSalvaUi = await salvarTransporteUi("5");
+    const velocidadeSalvaJson = await velocidadeSalvaUi.json();
+    ok("Mestre salva caminhada a 5 km/h pela interface",
+      velocidadeSalvaUi.status() === 200
+        && velocidadeSalvaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 5);
+    const velocidadeLimpaUi = await salvarTransporteUi("");
+    const velocidadeLimpaJson = await velocidadeLimpaUi.json();
+    ok("Mestre desativa caminhada limpando o campo",
+      velocidadeLimpaUi.status() === 200
+        && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null);
+
+    const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
+    const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
+    await abrirCampanha(paginaJogadorTransporte);
+    ok("jogador não recebe controles de configuração de transporte",
+      await paginaJogadorTransporte.getByLabel("Velocidade de caminhada em quilômetros por hora").count() === 0);
+    await contextoJogadorTransporte.close();
+
     // Histórico: sessões e snapshots carregam 50 por página, com continuação.
     const respostaSessoes1 = p.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -596,7 +626,7 @@ try {
     await abrirCampanha(p, "Campanha UI B");
     await p.getByRole("button", { name: "Editar campanha" }).click();
     await p.locator('label:has-text("Status") select').selectOption("concluida");
-    await p.getByRole("button", { name: "Salvar" }).click();
+    await p.getByRole("button", { name: "Salvar", exact: true }).click();
     await p.waitForTimeout(1000);
     const corpo = await p.locator("body").textContent();
     ok("U7. status Concluída refletido na UI (campanha isolada)", /Concluída/.test(corpo ?? ""));

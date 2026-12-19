@@ -236,15 +236,24 @@ try {
   const npcComer = novoChar("NPC Alimentação", { place: placeA, dataExtra: { ...dadosHumano({ fome: 95, hidratacao: 0, sanitario: 0 }), necessidades_colapso: true } });
   const npcBeber = novoChar("NPC Hidratação", { place: placeB, dataExtra: dadosHumano({ fome: 0, hidratacao: 75.5, sanitario: 0 }) });
   const npcSanitario = novoChar("NPC Sanitário", { place: localSanitarioId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
+  const npcSanitarioFora = novoChar("NPC Sanitário Fora", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }) });
   const npcSemRecurso = novoChar("NPC Sem Recurso", { place: placeA, dataExtra: dadosHumano({ fome: 88, hidratacao: 0, sanitario: 0 }) });
   const npcVampiro = novoChar("NPC Vampiro Sem Fome Fisiológica", { place: placeA, dataExtra: {
     nat: "Vampiro", necessidades: { fome: 95, hidratacao: 95, sanitario: 95 }, necessidades_mundo_ultimo: mundoInicial,
   } });
   const npcMorador = novoChar("NPC Morador N-VIVO-2", { place: localCasaId, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
   const npcMoradorFora = novoChar("NPC Morador Fora N-VIVO-2", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorMortoEmViagem = novoChar("NPC Morador Morto em Viagem", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
+  const npcMoradorArquivadoEmViagem = novoChar("NPC Morador Arquivado em Viagem", { place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }) });
   exec(`insert into properties (id,campaign_id,world_place_id,tipo,character_id,status,created_at,updated_at) values (?,?,?,?,?,?,?,?)`,
     propriedadeId, cid, localCasaId, "casa", npcMorador, "ocupado", agora, agora);
-  exec("update characters set residence_property_id=? where id in (?,?)", propriedadeId, npcMorador, npcMoradorFora);
+  const rotaCasa = crypto.randomUUID(), rotaSanitario = crypto.randomUUID();
+  const insRotaNpc = (id, destino) => exec(
+    `insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+    id, cid, placeA, destino, "rua", "bidirecional", "livre", "publica", agora, agora);
+  insRotaNpc(rotaCasa, localCasaId);
+  insRotaNpc(rotaSanitario, localSanitarioId);
+  exec("update characters set residence_property_id=? where id in (?,?,?,?)", propriedadeId, npcMorador, npcMoradorFora, npcMoradorMortoEmViagem, npcMoradorArquivadoEmViagem);
 
   const itemMistoBebidaId = "00000000-0000-4000-8000-000000000001";
   const itemComidaId = "00000000-0000-4000-8000-000000000004";
@@ -263,7 +272,7 @@ try {
   // Suspenda-os só durante a prova do orçamento para que um avanço de 1h
   // nunca consuma seus itens antes dos testes J-3…J-7.
   const fixturesNecessidades = [
-    npcComer, npcBeber, npcSanitario, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora,
+    npcComer, npcBeber, npcSanitario, npcSanitarioFora, npcSemRecurso, npcVampiro, npcMorador, npcMoradorFora, npcMoradorMortoEmViagem, npcMoradorArquivadoEmViagem,
   ];
   exec(`update characters set status='pendente' where id in (${fixturesNecessidades.map(() => "?").join(",")})`,
     ...fixturesNecessidades);
@@ -464,6 +473,14 @@ try {
   t("J-5 sanitário respeita serviço elegível e zera o medidor",
     dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
     JSON.stringify({ sim: dadosSanitario.__simulacao, needs: dadosSanitario.necessidades }));
+  const dadosSanitarioFora = lerDados(npcSanitarioFora);
+  t("J-5a fora do saneamento mantém viagem pendente sem ETA e não consome necessidade",
+    dadosSanitarioFora.__viagem?.status === "pendente"
+      && dadosSanitarioFora.__viagem?.finalidade === "sanitario"
+      && dadosSanitarioFora.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico"
+      && q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === placeA
+      && dadosSanitarioFora.necessidades?.sanitario > 0,
+    JSON.stringify({ viagem: dadosSanitarioFora.__viagem, sim: dadosSanitarioFora.__simulacao, necessidades: dadosSanitarioFora.necessidades }));
   t("J-6 sem item não inventa consumo nem saldo",
     dadosSemRecurso.__simulacao?.motivo === "necessidade_critica_sem_recurso" && dadosSemRecurso.necessidades?.fome === 88,
     JSON.stringify({ sim: dadosSemRecurso.__simulacao, needs: dadosSemRecurso.necessidades }));
@@ -474,11 +491,56 @@ try {
   const simCasaNoite = lerSimulacao(npcMorador);
   t("J-8 morador dorme apenas no lugar residencial canônico",
     simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId, JSON.stringify(simCasaNoite));
-  t("J-9 vínculo residencial não provoca sono fora da residência",
-    lerSimulacao(npcMoradorFora)?.acao === "ocioso", JSON.stringify(lerSimulacao(npcMoradorFora)));
+  const dadosMoradorFora = lerDados(npcMoradorFora);
+  t("J-9 retorno residencial fica pendente sem ETA canônico e não teleporta",
+    dadosMoradorFora.__viagem?.status === "pendente"
+      && dadosMoradorFora.__viagem?.finalidade === "residencia"
+      && dadosMoradorFora.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico"
+      && q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA,
+    JSON.stringify({ viagem: dadosMoradorFora.__viagem, sim: dadosMoradorFora.__simulacao }));
+
+  // Viagens residenciais devem ser canceladas se NPC morrer ou for arquivado.
+  exec("update characters set data=? where id=?", JSON.stringify({
+    ...lerDados(npcMoradorMortoEmViagem),
+    __morte: [{ em: new Date(agora).toISOString(), causa: "teste_morte_em_viagem" }],
+  }), npcMoradorMortoEmViagem);
+  exec("update characters set status='arquivado' where id=?", npcMoradorArquivadoEmViagem);
+  t("J-9a morte/arquivamento aplicados durante viagem residencial pendente",
+    lerDados(npcMoradorMortoEmViagem).__viagem?.status === "pendente"
+      && lerDados(npcMoradorArquivadoEmViagem).__viagem?.status === "pendente"
+      && q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status === "arquivado");
 
   r = await avanca("nv2-necessidades-dia", 8);
   t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
+  const moradorForaChegou = lerDados(npcMoradorFora);
+  t("J-10a avanço longo não conclui viagem residencial sem ETA nem teleporta",
+    q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA
+      && moradorForaChegou.__viagem?.status === "pendente"
+      && moradorForaChegou.__viagem?.finalidade === "residencia"
+      && moradorForaChegou.__simulacao?.motivo === "deslocamento_pendente_sem_modalidade_disponivel",
+    JSON.stringify({ viagem: moradorForaChegou.__viagem, sim: moradorForaChegou.__simulacao }));
+  const dadosMortoEmViagem = lerDados(npcMoradorMortoEmViagem);
+  t("J-10c NPC morto cancela viagem e não é teleportado",
+    dadosMortoEmViagem.__viagem?.status === "cancelada"
+      && dadosMortoEmViagem.__viagem?.motivo === "personagem_morto"
+      && q1("select current_place_id p from characters where id=?", npcMoradorMortoEmViagem)?.p === placeA,
+    JSON.stringify({ viagem: dadosMortoEmViagem.__viagem, local: q1("select current_place_id p from characters where id=?", npcMoradorMortoEmViagem)?.p }));
+  const dadosArquivadoEmViagem = lerDados(npcMoradorArquivadoEmViagem);
+  t("J-10d NPC arquivado cancela viagem sem reativação",
+    dadosArquivadoEmViagem.__viagem?.status === "cancelada"
+      && dadosArquivadoEmViagem.__viagem?.motivo === "personagem_inativo"
+      && q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status === "arquivado"
+      && q1("select current_place_id p from characters where id=?", npcMoradorArquivadoEmViagem)?.p === placeA,
+    JSON.stringify({ viagem: dadosArquivadoEmViagem.__viagem, status: q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status }));
+    const sanitarioChegou = lerDados(npcSanitarioFora);
+  t("J-10b serviço sanitário não é consumido antes de ETA canônico e chegada validada",
+    q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === placeA
+      && sanitarioChegou.__viagem?.status === "pendente"
+      && sanitarioChegou.__viagem?.finalidade === "sanitario"
+      && sanitarioChegou.necessidades?.sanitario > 0
+      && sanitarioChegou.__simulacao?.motivo === "deslocamento_pendente_sem_modalidade_disponivel",
+    JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
+
   const simCasaDia = lerSimulacao(npcMorador);
   t("J-11 residente muda de dormir para em_casa ao amanhecer",
     simCasaDia?.acao === "em_casa" && simCasaDia?.desdeMundoMs === r.json?.mundoDepois, JSON.stringify(simCasaDia));
@@ -490,6 +552,196 @@ try {
     JSON.stringify(eventosMorador));
   const dinheiroDepois = q1("select count(*) n from money_transactions where character_id=?", npcComer)?.n ?? 0;
   t("J-13 consumo de necessidades não cria transação financeira", dinheiroDepois === dinheiroAntes, `${dinheiroAntes} → ${dinheiroDepois}`);
+
+  // Regressão P2: o teto de 64 é contado por linhas de world_places lidas,
+  // inclusive as que não são serviço sanitário, e o rowid persiste por NPC.
+  const idsSemRotaSanitaria = Array.from({ length: 65 }, (_, i) =>
+    `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`);
+  const destinoSanitarioSegundoNpc = "00000000-0000-4000-8000-000000000050";
+  const rotaSanitarioSegundoNpc = crypto.randomUUID();
+  const destinoSanitarioAlemDaPagina = "00000000-0000-4000-8000-000000000200";
+  const rotaSanitarioAlemDaPagina = crypto.randomUUID();
+  exec("update world_places set arquivado=1 where id=?", localSanitarioId);
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoSanitarioSegundoNpc, cid, "Sanitário alcançável só pelo segundo NPC", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaSanitarioSegundoNpc, cid, placeB, destinoSanitarioSegundoNpc, "rua", "bidirecional", "livre", "publica", agora, agora);
+  for (let i = 0; i < idsSemRotaSanitaria.length; i++) {
+    exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+      idsSemRotaSanitaria[i], cid, `Sanitário sem rota ${i + 1}`, "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  }
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoSanitarioAlemDaPagina, cid, "Sanitário alcançável após o cursor", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaSanitarioAlemDaPagina, cid, placeA, destinoSanitarioAlemDaPagina, "rua", "bidirecional", "livre", "publica", agora, agora);
+  // IDs ordenados garantem que o NPC A seja examinado primeiro e esgote o
+  // teto; o NPC B tem um serviço alcançável antes dos 65 serviços de A.
+  const npcSanitarioApos50 = novoChar("NPC sanitário além do orçamento", {
+    id: "00000000-0000-4000-8000-000000000010",
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const npcSanitarioSegundo = novoChar("NPC sanitário que não pode sofrer starvation", {
+    id: "00000000-0000-4000-8000-000000000020",
+    place: placeB,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const outrosNpcs = qa("select id from characters where campaign_id=? and is_npc=1 and id not in (?,?)",
+    cid, npcSanitarioApos50, npcSanitarioSegundo).map((row) => row.id);
+  for (const id of outrosNpcs) exec("update characters set is_npc=0 where id=?", id);
+  const settingsBuscaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsBusca = typeof settingsBuscaRaw === "string" ? JSON.parse(settingsBuscaRaw) : (settingsBuscaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsBusca, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsBusca.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  const cursorRowIdEsperado = q1(
+    "select rowid as rowId from world_places where campaign_id=? order by rowid limit 1 offset 63", cid,
+  )?.rowId;
+  const planoBuscaSanitaria = qa(
+    "EXPLAIN QUERY PLAN SELECT rowid,id,campaign_id,nome,tipo,place_type_id,acesso,arquivado,data FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid LIMIT ?",
+    cid, 0, 64,
+  ).map((x) => x.detail ?? "").join(" | ");
+  t("J-10b0 keyset sanitário usa índice de campanha com range rowid e sem scan/sort",
+    planoBuscaSanitaria.includes("world_places_campaign_idx")
+      && /SEARCH world_places/i.test(planoBuscaSanitaria)
+      && /rowid>\?/.test(planoBuscaSanitaria)
+      && !/SCAN world_places|USE TEMP B-TREE/i.test(planoBuscaSanitaria),
+    planoBuscaSanitaria);
+
+  r = await avanca("nv5-sanitario-orcamento-parte-1", 1);
+  const dadosBuscaParcial = lerDados(npcSanitarioApos50);
+  t("J-10b1 busca sanitária examina no máximo 64 linhas e persiste o rowid exato",
+    r.status === 200
+      && dadosBuscaParcial.__viagem?.status !== "em_transito"
+      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeA
+      && Number.isSafeInteger(dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoRowId)
+      && dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === cursorRowIdEsperado,
+    JSON.stringify({ status: r.status, viagem: dadosBuscaParcial.__viagem,
+      cursor: dadosBuscaParcial.__simulacao?.cursorBuscaSanitaria,
+      cursorRowIdEsperado, planoBuscaSanitaria }));
+
+  r = await avanca("nv5-sanitario-orcamento-parte-2", 1);
+  const dadosSanitarioApos50 = lerDados(npcSanitarioApos50);
+  const dadosSanitarioSegundo = lerDados(npcSanitarioSegundo);
+  t("J-10b2a próximo NPC recebe o orçamento e registra viagem pendente para o próprio serviço",
+    r.status === 200
+      && dadosSanitarioSegundo.__viagem?.status === "pendente"
+      && dadosSanitarioSegundo.__viagem?.finalidade === "sanitario"
+      && dadosSanitarioSegundo.__viagem?.destinoPlaceId === destinoSanitarioSegundoNpc,
+    JSON.stringify({ status: r.status, viagemSegundo: dadosSanitarioSegundo.__viagem }));
+  t("J-10b2b primeiro NPC retoma seu rowid e encontra serviço além da primeira página sem ETA",
+    dadosSanitarioApos50.__viagem?.status === "pendente"
+      && dadosSanitarioApos50.__viagem?.finalidade === "sanitario"
+      && dadosSanitarioApos50.__viagem?.destinoPlaceId === destinoSanitarioAlemDaPagina
+      && dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria == null,
+    JSON.stringify({ viagem: dadosSanitarioApos50.__viagem,
+      cursor: dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria }));
+  for (const id of outrosNpcs) exec("update characters set is_npc=1 where id=?", id);
+  // Os dois NPCs sintéticos concluíram a regressão. Não os deixe na fila
+  // como viagens pendentes depois de remover os destinos/arestas da fixture.
+  for (const id of [npcSanitarioApos50, npcSanitarioSegundo]) {
+    const { __viagem: _viagemTeste, __simulacao: _simulacaoTeste, ...dadosLimpos } = lerDados(id);
+    exec("update characters set is_npc=0,status='pendente',data=? where id=?",
+      JSON.stringify(dadosLimpos), id);
+  }
+  exec("delete from world_routes where id in (?,?)", rotaSanitarioAlemDaPagina, rotaSanitarioSegundoNpc);
+  exec(`delete from world_places where id in (${idsSemRotaSanitaria.map(() => "?").join(",")}, ?, ?)`,
+    ...idsSemRotaSanitaria, destinoSanitarioAlemDaPagina, destinoSanitarioSegundoNpc);
+  exec("update world_places set arquivado=0 where id=?", localSanitarioId);
+
+  sec("J-10c — campanha sem serviço sanitário: budget continua contando leitura");
+  const sanitariosAtivosAntes = qa(
+    `select wp.id from world_places wp
+     left join place_types pt on pt.id=wp.place_type_id
+     where wp.campaign_id=? and wp.arquivado=0 and wp.acesso='livre'
+       and (pt.categoria='saneamento' or pt.slug='esgoto'
+         or json_extract(wp.data,'$.sanitario')=1)`,
+    cid,
+  ).map((x) => x.id);
+  for (const id of sanitariosAtivosAntes) {
+    exec("update world_places set arquivado=1 where id=?", id);
+  }
+  const lugaresSemServico = Array.from({ length: 130 }, (_, i) => crypto.randomUUID());
+  for (let i = 0; i < lugaresSemServico.length; i++) {
+    exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+      lugaresSemServico[i], cid, `Lugar sem serviço sanitário ${i + 1}`, "poi", "livre", "{}", 0, agora, agora);
+  }
+  const semServicoCount = q1(
+    `select count(*) n from world_places wp
+     left join place_types pt on pt.id=wp.place_type_id
+     where wp.campaign_id=? and wp.arquivado=0 and wp.acesso='livre'
+       and (pt.categoria='saneamento' or pt.slug='esgoto'
+         or json_extract(wp.data,'$.sanitario')=1)`,
+    cid,
+  )?.n ?? -1;
+  const npcSemServicoA = novoChar("NPC sem serviço sanitário A", {
+    id: "00000000-0000-4000-8000-000000000030",
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const npcSemServicoB = novoChar("NPC sem serviço sanitário B", {
+    id: "00000000-0000-4000-8000-000000000040",
+    place: placeB,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const outrosNpcsSemServico = qa(
+    "select id from characters where campaign_id=? and is_npc=1 and id not in (?,?)",
+    cid, npcSemServicoA, npcSemServicoB,
+  ).map((x) => x.id);
+  for (const id of outrosNpcsSemServico) exec("update characters set is_npc=0 where id=?", id);
+  const settingsSemServicoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsSemServico = typeof settingsSemServicoRaw === "string"
+    ? JSON.parse(settingsSemServicoRaw) : (settingsSemServicoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsSemServico,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsSemServico.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  const ultimoRowIdSemServicoEsperado = q1(
+    "select rowid as rowId from world_places where campaign_id=? order by rowid limit 1 offset 63", cid,
+  )?.rowId;
+  const planoSemServico = qa(
+    "EXPLAIN QUERY PLAN SELECT rowid,id,campaign_id,nome,tipo,place_type_id,acesso,arquivado,data FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid LIMIT ?",
+    cid, 0, 64,
+  ).map((x) => x.detail ?? "").join(" | ");
+
+  r = await avanca("nv5-sem-servico-budget-1", 1);
+  const semServicoADados = lerDados(npcSemServicoA);
+  t("J-10c1 sem sanitários elegíveis: examina 64 linhas, avança cursor e não inventa destino",
+    semServicoCount === 0
+      && r.status === 200
+      && semServicoADados.__viagem?.status !== "em_transito"
+      && semServicoADados.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeA
+      && semServicoADados.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === ultimoRowIdSemServicoEsperado,
+    JSON.stringify({ status: r.status, semServicoCount,
+      cursor: semServicoADados.__simulacao?.cursorBuscaSanitaria,
+      ultimoRowIdSemServicoEsperado, viagem: semServicoADados.__viagem }));
+
+  r = await avanca("nv5-sem-servico-budget-2", 1);
+  const semServicoBDados = lerDados(npcSemServicoB);
+  t("J-10c2 próximo NPC recebe seu budget mesmo sem nenhum serviço na campanha",
+    r.status === 200
+      && semServicoBDados.__viagem?.status !== "em_transito"
+      && semServicoBDados.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeB
+      && semServicoBDados.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === ultimoRowIdSemServicoEsperado,
+    JSON.stringify({ status: r.status, cursor: semServicoBDados.__simulacao?.cursorBuscaSanitaria,
+      ultimoRowIdSemServicoEsperado }));
+  t("J-10c3 consulta sem serviço usa índice e não ordena a campanha inteira",
+    planoSemServico.includes("world_places_campaign_idx")
+      && !planoSemServico.includes("USE TEMP B-TREE"),
+    planoSemServico);
+
+  for (const id of outrosNpcsSemServico) exec("update characters set is_npc=1 where id=?", id);
+  for (const id of [npcSemServicoA, npcSemServicoB]) {
+    const { __simulacao: _sim, __viagem: _viagem, ...dadosLimpos } = lerDados(id);
+    exec("update characters set is_npc=0,status='pendente',data=? where id=?",
+      JSON.stringify(dadosLimpos), id);
+  }
+  for (const id of lugaresSemServico) exec("delete from world_places where id=?", id);
+  for (const id of sanitariosAtivosAntes) exec("update world_places set arquivado=0 where id=?", id);
 
   // Falha no evento de atividade deve reverter a ação e o consumo do NPC.
   const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
@@ -679,6 +931,215 @@ try {
       && detalheNpcMestre.json?.data?.necessidades_mundo_ultimo === 123456789
       && detalheNpcMestre.json?.data?.taxa_necessidades_lobisomem === 1.5,
     JSON.stringify(detalheNpcMestre.json?.data));
+
+  sec("L — revalidar bloqueio NAV antes de vencer a aresta");
+  const destinoBloqueio = crypto.randomUUID();
+  const rotaBloqueio = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoBloqueio, cid, "Sanitário da rota bloqueada", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaBloqueio, cid, placeA, destinoBloqueio, "rua", "bidirecional", "livre", "publica", agora, agora);
+  // Elimina serviços alternativos deste cenário para a nova viagem ter
+  // somente o snapshot acima como caminho elegível.
+  exec("update world_places set arquivado=1 where id=?", localSanitarioId);
+  exec("update world_routes set arquivado=1 where id=?", rotaSanitario);
+  const npcRotaBloqueada = novoChar("NPC rota bloqueada antes do passo", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsRotaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsRota = typeof settingsRotaRaw === "string" ? JSON.parse(settingsRotaRaw) : (settingsRotaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsRota, npcSimBudget: 256,
+    npcSimulacao: { ...(settingsRota.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-rota-bloqueada-inicio");
+  const viagemAntesBloqueio = lerDados(npcRotaBloqueada).__viagem;
+  t("L-1 NPC mantém deslocamento NAV pendente sem ETA e sem teleporte",
+    r.status === 200 && viagemAntesBloqueio?.status === "pendente"
+      && viagemAntesBloqueio?.destinoPlaceId === destinoBloqueio
+      && q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAntesBloqueio }));
+  const relogioBloqueio = q1("select acumulado_ms,segmento_inicio_ms,vivo from campaign_relogio_mundo where campaign_id=?", cid);
+  const mundoBloqueio = (relogioBloqueio?.acumulado_ms ?? 0)
+    + (relogioBloqueio?.vivo && relogioBloqueio?.segmento_inicio_ms != null
+      ? Math.max(0, Date.now() - relogioBloqueio.segmento_inicio_ms) : 0);
+  exec("update characters set data=? where id=?", JSON.stringify({
+    ...lerDados(npcRotaBloqueada),
+    __viagem: { ...viagemAntesBloqueio, inicioMundoMs: mundoBloqueio + 2 * 60 * 60 * 1000 },
+  }), npcRotaBloqueada);
+  exec("update world_routes set arquivado=1 where id=?", rotaBloqueio);
+  r = await avanca("nv5-rota-bloqueada-sem-avanco");
+  const viagemDepoisBloqueio = lerDados(npcRotaBloqueada).__viagem;
+  t("L-2 bloqueio é cancelado no mesmo tick, antes de vencer a aresta",
+    r.status === 200 && viagemDepoisBloqueio?.status === "cancelada"
+      && viagemDepoisBloqueio?.motivo === "caminho_invalidado"
+      && q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p === placeA
+      && lerDados(npcRotaBloqueada).necessidades?.sanitario > 0,
+    JSON.stringify({ status: r.status, viagem: viagemDepoisBloqueio, local: q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p, necessidades: lerDados(npcRotaBloqueada).necessidades }));
+
+  sec("M — revalidar acesso ao serviço sanitário durante a viagem");
+  const destinoAcessoRestrito = crypto.randomUUID();
+  const rotaAcessoRestrito = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoAcessoRestrito, cid, "Sanitário que ficará restrito", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaAcessoRestrito, cid, placeA, destinoAcessoRestrito, "rua", "bidirecional", "livre", "publica", agora, agora);
+  const npcServicoRestrito = novoChar("NPC serviço sanitário que ficou restrito", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsAcessoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAcesso = typeof settingsAcessoRaw === "string" ? JSON.parse(settingsAcessoRaw) : (settingsAcessoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAcesso,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsAcesso.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-servico-acesso-inicio");
+  const viagemAcessoInicial = lerDados(npcServicoRestrito).__viagem;
+  t("M-1 NPC registra viagem pendente enquanto o serviço está livre",
+    r.status === 200 && viagemAcessoInicial?.status === "pendente"
+      && viagemAcessoInicial?.finalidade === "sanitario"
+      && viagemAcessoInicial?.destinoPlaceId === destinoAcessoRestrito
+      && q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAcessoInicial }));
+
+  exec("update world_places set acesso='restrito' where id=?", destinoAcessoRestrito);
+  r = await avanca("nv5-servico-acesso-restrito");
+  const viagemAcessoFinal = lerDados(npcServicoRestrito).__viagem;
+  t("M-2 acesso restrito cancela a viagem antes da chegada e sem satisfazer a necessidade",
+    r.status === 200
+      && viagemAcessoFinal?.status === "cancelada"
+      && viagemAcessoFinal?.motivo === "servico_indisponivel"
+      && q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p === placeA
+      && lerDados(npcServicoRestrito).necessidades?.sanitario > 0,
+    JSON.stringify({ status: r.status, viagem: viagemAcessoFinal,
+      local: q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p,
+      necessidades: lerDados(npcServicoRestrito).necessidades }));
+
+  sec("N — impedir uso local de serviço sanitário com acesso restrito");
+  const localSanitarioRestrito = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    localSanitarioRestrito, cid, "Sanitário local restrito", "poi", "restrito", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  const npcDentroServicoRestrito = novoChar("NPC dentro de serviço que ficou restrito", {
+    place: localSanitarioRestrito,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsLocalRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsLocal = typeof settingsLocalRaw === "string" ? JSON.parse(settingsLocalRaw) : (settingsLocalRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsLocal,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsLocal.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-servico-local-restrito");
+  const estadoLocalRestrito = lerDados(npcDentroServicoRestrito);
+  t("N-1 NPC no serviço restrito não satisfaz necessidade sanitária no local",
+    r.status === 200
+      && estadoLocalRestrito.__simulacao?.acao !== "sanitario"
+      && estadoLocalRestrito.necessidades?.sanitario > 0
+      && q1("select current_place_id p from characters where id=?", npcDentroServicoRestrito)?.p === localSanitarioRestrito,
+    JSON.stringify({ status: r.status, sim: estadoLocalRestrito.__simulacao,
+      viagem: estadoLocalRestrito.__viagem, necessidades: estadoLocalRestrito.necessidades }));
+
+  sec("O — viagem sanitária congela com campanha pausada e retoma pelo relógio");
+  const destinoViagemPausada = crypto.randomUUID();
+  const rotaViagemPausada = crypto.randomUUID();
+  exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    destinoViagemPausada, cid, "Sanitário para teste de pausa", "poi", "livre", JSON.stringify({ sanitario: true }), 0, agora, agora);
+  exec("insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)",
+    rotaViagemPausada, cid, placeA, destinoViagemPausada, "rua", "bidirecional", "livre", "publica", agora, agora);
+  const npcViagemPausada = novoChar("NPC viagem pausada", {
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const settingsPausaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsPausa = typeof settingsPausaRaw === "string" ? JSON.parse(settingsPausaRaw) : (settingsPausaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsPausa,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsPausa.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-viagem-pausa-inicio");
+  const viagemAntesPausa = lerDados(npcViagemPausada).__viagem;
+  t("O-1 NPC mantém deslocamento sanitário pendente antes da pausa",
+    r.status === 200
+      && viagemAntesPausa?.status === "pendente"
+      && viagemAntesPausa?.finalidade === "sanitario"
+      && viagemAntesPausa?.destinoPlaceId === destinoViagemPausada
+      && q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemAntesPausa }));
+
+  const pausarCampanha = await R("PATCH", "", { cookie: M, body: { status: "pausada" } });
+  const viagemAntesTickPausado = lerDados(npcViagemPausada).__viagem;
+  const localAntesTickPausado = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  const tickDurantePausa = await avanca("nv5-viagem-pausa-tick");
+  const viagemDurantePausa = lerDados(npcViagemPausada).__viagem;
+  const localDurantePausa = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("O-2 avanço pausado retorna 409 e não altera viagem nem posição",
+    pausarCampanha.status === 200
+      && tickDurantePausa.status === 409
+      && isDeepStrictEqual(viagemDurantePausa, viagemAntesTickPausado)
+      && localDurantePausa === localAntesTickPausado,
+    JSON.stringify({ pauseStatus: pausarCampanha.status, tickStatus: tickDurantePausa.status,
+      antes: viagemAntesTickPausado, depois: viagemDurantePausa,
+      localAntes: localAntesTickPausado, localDepois: localDurantePausa }));
+
+  const retomarCampanha = await R("PATCH", "", { cookie: M, body: { status: "andamento" } });
+  r = await avanca("nv5-viagem-retomada-uma-hora", 1);
+  const viagemAposRetomada = lerDados(npcViagemPausada).__viagem;
+  const localAposRetomada = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("O-3 após retomar, viagem segue pendente sem ETA e sem avançar posição",
+    retomarCampanha.status === 200
+      && r.status === 200
+      && viagemAposRetomada?.status === "pendente"
+      && viagemAposRetomada?.finalidade === "sanitario"
+      && localAposRetomada === placeA
+      && lerDados(npcViagemPausada).necessidades?.sanitario > 0,
+    JSON.stringify({ resumeStatus: retomarCampanha.status, tickStatus: r.status,
+      viagem: viagemAposRetomada, local: localAposRetomada,
+      necessidades: lerDados(npcViagemPausada).necessidades }));
+
+  sec("P — caminhada usa distância física e avança pelo relógio do mundo");
+  exec("update world_routes set distancia_metros=? where id=?", 1000, rotaViagemPausada);
+  const settingsCaminhadaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsCaminhada = typeof settingsCaminhadaRaw === "string"
+    ? JSON.parse(settingsCaminhadaRaw) : (settingsCaminhadaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsCaminhada,
+    npcSimBudget: 256,
+    transporte: {
+      ...(settingsCaminhada.transporte ?? {}),
+      velocidade_caminhada_kmh: 5,
+    },
+    npcSimulacao: { ...(settingsCaminhada.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-caminhada-inicio");
+  const viagemCaminhadaInicio = lerDados(npcViagemPausada).__viagem;
+  const localCaminhadaInicio = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("P-1 caminhada inicia com modalidade real, ETA de 12 minutos e sem teleporte",
+    r.status === 200
+      && viagemCaminhadaInicio?.status === "em_transito"
+      && viagemCaminhadaInicio?.modoTransporte === "caminhada"
+      && viagemCaminhadaInicio?.destinoPlaceId === destinoViagemPausada
+      && viagemCaminhadaInicio?.duracaoPorArestaMs?.length === 1
+      && viagemCaminhadaInicio?.duracaoPorArestaMs?.[0] === 12 * 60 * 1000
+      && localCaminhadaInicio === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemCaminhadaInicio, local: localCaminhadaInicio }));
+
+  r = await avanca("nv5-caminhada-chegada", 1);
+  const viagemCaminhadaFim = lerDados(npcViagemPausada).__viagem;
+  const localCaminhadaFim = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
+  t("P-2 caminhada conclui só após ETA e chega no serviço sanitário",
+    r.status === 200
+      && viagemCaminhadaFim?.status === "concluida"
+      && viagemCaminhadaFim?.modoTransporte === "caminhada"
+      && localCaminhadaFim === destinoViagemPausada,
+    JSON.stringify({ status: r.status, viagem: viagemCaminhadaFim, local: localCaminhadaFim }));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;

@@ -743,6 +743,13 @@
       "when": 1797720000000,
       "tag": "0107_exp1_instalacoes_compartimentadas",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797734400000,
+      "tag": "0108_world_route_physical_distance",
+      "breakpoints": true
     }
   ]
 }
