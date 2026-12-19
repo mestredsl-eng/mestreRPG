@@ -474,10 +474,10 @@ try {
     dadosSanitario.__simulacao?.acao === "sanitario" && dadosSanitario.necessidades?.sanitario === 0,
     JSON.stringify({ sim: dadosSanitario.__simulacao, needs: dadosSanitario.necessidades }));
   const dadosSanitarioFora = lerDados(npcSanitarioFora);
-  t("J-5a fora do saneamento inicia viagem, sem teleporte ou consumo antecipado",
-    dadosSanitarioFora.__viagem?.status === "em_transito"
+  t("J-5a fora do saneamento mantém viagem pendente sem ETA e não consome necessidade",
+    dadosSanitarioFora.__viagem?.status === "pendente"
       && dadosSanitarioFora.__viagem?.finalidade === "sanitario"
-      && dadosSanitarioFora.__simulacao?.motivo === "deslocamento_sanitario"
+      && dadosSanitarioFora.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico"
       && q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === placeA
       && dadosSanitarioFora.necessidades?.sanitario > 0,
     JSON.stringify({ viagem: dadosSanitarioFora.__viagem, sim: dadosSanitarioFora.__simulacao, necessidades: dadosSanitarioFora.necessidades }));
@@ -492,10 +492,10 @@ try {
   t("J-8 morador dorme apenas no lugar residencial canônico",
     simCasaNoite?.acao === "dormir" && simCasaNoite?.localId === localCasaId, JSON.stringify(simCasaNoite));
   const dadosMoradorFora = lerDados(npcMoradorFora);
-  t("J-9 vínculo residencial inicia retorno pelo NAV sem teleporte",
-    dadosMoradorFora.__viagem?.status === "em_transito"
+  t("J-9 retorno residencial fica pendente sem ETA canônico e não teleporta",
+    dadosMoradorFora.__viagem?.status === "pendente"
       && dadosMoradorFora.__viagem?.finalidade === "residencia"
-      && dadosMoradorFora.__simulacao?.motivo === "deslocamento_residencia"
+      && dadosMoradorFora.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico"
       && q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA,
     JSON.stringify({ viagem: dadosMoradorFora.__viagem, sim: dadosMoradorFora.__simulacao }));
 
@@ -505,19 +505,19 @@ try {
     __morte: [{ em: new Date(agora).toISOString(), causa: "teste_morte_em_viagem" }],
   }), npcMoradorMortoEmViagem);
   exec("update characters set status='arquivado' where id=?", npcMoradorArquivadoEmViagem);
-  t("J-9a morte/arquivamento aplicados durante viagem residencial",
-    lerDados(npcMoradorMortoEmViagem).__viagem?.status === "em_transito"
-      && lerDados(npcMoradorArquivadoEmViagem).__viagem?.status === "em_transito"
+  t("J-9a morte/arquivamento aplicados durante viagem residencial pendente",
+    lerDados(npcMoradorMortoEmViagem).__viagem?.status === "pendente"
+      && lerDados(npcMoradorArquivadoEmViagem).__viagem?.status === "pendente"
       && q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status === "arquivado");
 
   r = await avanca("nv2-necessidades-dia", 8);
   t("J-10 avanço até 06:00 do mundo → 200", r.status === 200, `${r.status}`);
   const moradorForaChegou = lerDados(npcMoradorFora);
-  t("J-10a retorno residencial chega fisicamente e só então registra em_casa",
-    q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === localCasaId
-      && moradorForaChegou.__viagem?.status === "concluida"
+  t("J-10a avanço longo não conclui viagem residencial sem ETA nem teleporta",
+    q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p === placeA
+      && moradorForaChegou.__viagem?.status === "pendente"
       && moradorForaChegou.__viagem?.finalidade === "residencia"
-      && moradorForaChegou.__simulacao?.acao === "em_casa",
+      && moradorForaChegou.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico",
     JSON.stringify({ viagem: moradorForaChegou.__viagem, sim: moradorForaChegou.__simulacao }));
   const dadosMortoEmViagem = lerDados(npcMoradorMortoEmViagem);
   t("J-10c NPC morto cancela viagem e não é teleportado",
@@ -533,12 +533,12 @@ try {
       && q1("select current_place_id p from characters where id=?", npcMoradorArquivadoEmViagem)?.p === placeA,
     JSON.stringify({ viagem: dadosArquivadoEmViagem.__viagem, status: q1("select status from characters where id=?", npcMoradorArquivadoEmViagem)?.status }));
     const sanitarioChegou = lerDados(npcSanitarioFora);
-  t("J-10b serviço sanitário só satisfaz após chegada física validada",
-    q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === localSanitarioId
-      && sanitarioChegou.__viagem?.status === "concluida"
+  t("J-10b serviço sanitário não é consumido antes de ETA canônico e chegada validada",
+    q1("select current_place_id p from characters where id=?", npcSanitarioFora)?.p === placeA
+      && sanitarioChegou.__viagem?.status === "pendente"
       && sanitarioChegou.__viagem?.finalidade === "sanitario"
-      && sanitarioChegou.necessidades?.sanitario === 0
-      && sanitarioChegou.__simulacao?.acao === "sanitario",
+      && sanitarioChegou.necessidades?.sanitario > 0
+      && sanitarioChegou.__simulacao?.motivo === "deslocamento_pendente_sem_eta_canonico",
     JSON.stringify({ viagem: sanitarioChegou.__viagem, sim: sanitarioChegou.__simulacao, necessidades: sanitarioChegou.necessidades }));
 
   const simCasaDia = lerSimulacao(npcMorador);
@@ -623,14 +623,14 @@ try {
   r = await avanca("nv5-sanitario-orcamento-parte-2", 1);
   const dadosSanitarioApos50 = lerDados(npcSanitarioApos50);
   const dadosSanitarioSegundo = lerDados(npcSanitarioSegundo);
-  t("J-10b2a próximo NPC recebe o orçamento e chega ao próprio serviço",
+  t("J-10b2a próximo NPC recebe o orçamento e registra viagem pendente para o próprio serviço",
     r.status === 200
-      && dadosSanitarioSegundo.__viagem?.status === "em_transito"
+      && dadosSanitarioSegundo.__viagem?.status === "pendente"
       && dadosSanitarioSegundo.__viagem?.finalidade === "sanitario"
       && dadosSanitarioSegundo.__viagem?.destinoPlaceId === destinoSanitarioSegundoNpc,
     JSON.stringify({ status: r.status, viagemSegundo: dadosSanitarioSegundo.__viagem }));
-  t("J-10b2b primeiro NPC retoma seu rowid e encontra o serviço além da primeira página",
-    dadosSanitarioApos50.__viagem?.status === "em_transito"
+  t("J-10b2b primeiro NPC retoma seu rowid e encontra serviço além da primeira página sem ETA",
+    dadosSanitarioApos50.__viagem?.status === "pendente"
       && dadosSanitarioApos50.__viagem?.finalidade === "sanitario"
       && dadosSanitarioApos50.__viagem?.destinoPlaceId === destinoSanitarioAlemDaPagina
       && dadosSanitarioApos50.__simulacao?.cursorBuscaSanitaria == null,
@@ -953,8 +953,8 @@ try {
   }), cid);
   r = await avanca("nv5-rota-bloqueada-inicio");
   const viagemAntesBloqueio = lerDados(npcRotaBloqueada).__viagem;
-  t("L-1 NPC inicia deslocamento NAV sem teleporte",
-    r.status === 200 && viagemAntesBloqueio?.status === "em_transito"
+  t("L-1 NPC mantém deslocamento NAV pendente sem ETA e sem teleporte",
+    r.status === 200 && viagemAntesBloqueio?.status === "pendente"
       && viagemAntesBloqueio?.destinoPlaceId === destinoBloqueio
       && q1("select current_place_id p from characters where id=?", npcRotaBloqueada)?.p === placeA,
     JSON.stringify({ status: r.status, viagem: viagemAntesBloqueio }));
@@ -997,8 +997,8 @@ try {
 
   r = await avanca("nv5-servico-acesso-inicio");
   const viagemAcessoInicial = lerDados(npcServicoRestrito).__viagem;
-  t("M-1 NPC inicia viagem enquanto o serviço está livre",
-    r.status === 200 && viagemAcessoInicial?.status === "em_transito"
+  t("M-1 NPC registra viagem pendente enquanto o serviço está livre",
+    r.status === 200 && viagemAcessoInicial?.status === "pendente"
       && viagemAcessoInicial?.finalidade === "sanitario"
       && viagemAcessoInicial?.destinoPlaceId === destinoAcessoRestrito
       && q1("select current_place_id p from characters where id=?", npcServicoRestrito)?.p === placeA,
@@ -1063,9 +1063,9 @@ try {
 
   r = await avanca("nv5-viagem-pausa-inicio");
   const viagemAntesPausa = lerDados(npcViagemPausada).__viagem;
-  t("O-1 NPC inicia deslocamento sanitário antes da pausa",
+  t("O-1 NPC mantém deslocamento sanitário pendente antes da pausa",
     r.status === 200
-      && viagemAntesPausa?.status === "em_transito"
+      && viagemAntesPausa?.status === "pendente"
       && viagemAntesPausa?.finalidade === "sanitario"
       && viagemAntesPausa?.destinoPlaceId === destinoViagemPausada
       && q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p === placeA,
@@ -1090,13 +1090,13 @@ try {
   r = await avanca("nv5-viagem-retomada-uma-hora", 1);
   const viagemAposRetomada = lerDados(npcViagemPausada).__viagem;
   const localAposRetomada = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
-  t("O-3 após retomar, relógio avança e viagem chega fisicamente ao serviço",
+  t("O-3 após retomar, viagem segue pendente sem ETA e sem avançar posição",
     retomarCampanha.status === 200
       && r.status === 200
-      && viagemAposRetomada?.status === "concluida"
+      && viagemAposRetomada?.status === "pendente"
       && viagemAposRetomada?.finalidade === "sanitario"
-      && localAposRetomada === destinoViagemPausada
-      && lerDados(npcViagemPausada).necessidades?.sanitario === 0,
+      && localAposRetomada === placeA
+      && lerDados(npcViagemPausada).necessidades?.sanitario > 0,
     JSON.stringify({ resumeStatus: retomarCampanha.status, tickStatus: r.status,
       viagem: viagemAposRetomada, local: localAposRetomada,
       necessidades: lerDados(npcViagemPausada).necessidades }));
