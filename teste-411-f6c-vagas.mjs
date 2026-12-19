@@ -154,6 +154,51 @@ try {
   const limiteInvalido = await RT("GET", "/folha?limite=101", { cookie: j2.cookie });
   t("folha rejeita limite acima de 100", limiteInvalido.status === 400);
 
+  // A lista de vagas e o livro-razão do gestor também precisam de
+  // paginação SQL; a leitura legada sem parâmetros mantém o contrato antigo.
+  sec("Paginação — vagas do gestor e folha da empresa");
+  for (let i = 1; i <= 55; i++) {
+    const criada = await RC("POST", `/${empA}/vagas`, {
+      cookie: cookieMestre, body: { cargo: `Vaga adicional paginação ${String(i).padStart(3, "0")}` },
+    });
+    if (criada.status !== 201) throw new Error(`seed de vaga adicional falhou: ${criada.status}`);
+  }
+  const vagasEmpresaLegado = await RC("GET", `/${empA}/vagas`, { cookie: j1.cookie });
+  t("GET legado de vagas do gestor preserva todas sem metadados",
+    vagasEmpresaLegado.status === 200 && vagasEmpresaLegado.json?.vagas?.length === 58
+      && vagasEmpresaLegado.json?.paginacao === undefined,
+    `status=${vagasEmpresaLegado.status} total=${vagasEmpresaLegado.json?.vagas?.length}`);
+  const vagasEmpresaPagina1 = await RC("GET", `/${empA}/vagas?limite=50&offset=0`, { cookie: j1.cookie });
+  const vagasEmpresaPagina2 = await RC("GET", `/${empA}/vagas?limite=50&offset=50`, { cookie: j1.cookie });
+  const idsVagasEmpresa = [
+    ...(vagasEmpresaPagina1.json?.vagas ?? []),
+    ...(vagasEmpresaPagina2.json?.vagas ?? []),
+  ].map((v) => v.id);
+  t("vagas do gestor retornam 50 + 8 em páginas SQL sem sobreposição",
+    vagasEmpresaPagina1.status === 200 && vagasEmpresaPagina1.json?.vagas?.length === 50
+      && vagasEmpresaPagina1.json?.paginacao?.total === 58
+      && vagasEmpresaPagina1.json?.paginacao?.temMais === true
+      && vagasEmpresaPagina2.status === 200 && vagasEmpresaPagina2.json?.vagas?.length === 8
+      && vagasEmpresaPagina2.json?.paginacao?.temMais === false
+      && new Set(idsVagasEmpresa).size === 58,
+    JSON.stringify({ primeira: vagasEmpresaPagina1.json?.paginacao, segunda: vagasEmpresaPagina2.json?.paginacao }));
+  const vagasEmpresaLimiteInvalido = await RC("GET", `/${empA}/vagas?limite=101`, { cookie: j1.cookie });
+  t("vagas do gestor rejeitam limite acima de 100", vagasEmpresaLimiteInvalido.status === 400);
+
+  const folhaEmpresaLegado = await RC("GET", `/${empA}/folha`, { cookie: j1.cookie });
+  t("GET legado do livro-razão da empresa não acrescenta metadados",
+    folhaEmpresaLegado.status === 200 && Array.isArray(folhaEmpresaLegado.json?.obrigacoes)
+      && folhaEmpresaLegado.json?.paginacao === undefined,
+    String(folhaEmpresaLegado.status));
+  const folhaEmpresaPagina = await RC("GET", `/${empA}/folha?limite=1&offset=0`, { cookie: j1.cookie });
+  t("livro-razão da empresa aceita página SQL limitada",
+    folhaEmpresaPagina.status === 200 && (folhaEmpresaPagina.json?.obrigacoes?.length ?? 999) <= 1
+      && folhaEmpresaPagina.json?.paginacao?.limite === 1
+      && Number.isInteger(folhaEmpresaPagina.json?.paginacao?.total),
+    JSON.stringify(folhaEmpresaPagina.json?.paginacao));
+  const folhaEmpresaLimiteInvalido = await RC("GET", `/${empA}/folha?limite=101`, { cookie: j1.cookie });
+  t("livro-razão da empresa rejeita limite acima de 100", folhaEmpresaLimiteInvalido.status === 400);
+
   r = await RC("POST", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: j1.cookie, body: { characterId: charJ2 } });
   t("candidatar personagem alheio → 404", r.status === 404, `${r.status} ${JSON.stringify(r.json).slice(0,120)}`);
   r = await RC("POST", `/${empA}/vagas/${vagaA1}/candidaturas`, { cookie: cookieMestre, body: { characterId: c.personagemMestre } });
