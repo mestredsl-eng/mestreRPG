@@ -81,7 +81,10 @@ O domínio deve persistir o início efetivo da contagem na colocação do vampir
 
 HEAD funcional em desenvolvimento: geração do vínculo progenitor/caixão e gate de morte estão implementados em código, ainda sujeitos à CI/homologação.
 
-- Novo domínio `servidor/src/lib/vampiros.ts`: lê metadata reservada estrita, identifica espécie pela ficha/ruleset canônicos, exige destruição explícita para converter HP 0 em morte definitiva e centraliza a criação da epoch/notícia/auditoria/ocorrência. Quando HP chega a zero com caixão intacto, grava `__vampiro.torporIniciadoEm` na mesma transação; retries preservam o primeiro instante. Esse campo ainda não representa a colocação física no caixão nem agenda retorno ou altera HP. A regra agora está decidida na seção de rulings; falta integrar o estado e o tick ao relógio canônico.
+- Novo domínio `servidor/src/lib/vampiros.ts`: lê metadata reservada estrita, identifica espécie pela ficha/ruleset canônicos, exige destruição explícita para converter HP 0 em morte definitiva e centraliza a criação da epoch/notícia/auditoria/ocorrência. **HP 0 não inicia o torpor**; o avaliador deixa a morte pendente sem fabricar um horário de entrada no caixão.
+- O estado server-managed `__vampiro.torporDentroCaixao` + `torporInicioMundoMs` registra explicitamente a presença no caixão e o instante do relógio de MUNDO. Snapshots antigos com `torporIniciadoEm` não são tratados como prova de entrada física; o campo fica somente para leitura compatível.
+- `POST /api/characters/:id/patrimonio/vampiro/torpor` permite ao Mestre registrar `acao: "colocar"` (exige HP 0, caixão pessoal íntegro e item vinculado) ou `acao: "retirar"`. A entrada repetida é idempotente e preserva o primeiro instante; retirar limpa o timestamp e todo o progresso, de modo que a próxima entrada inicia do zero. Ambas as transições têm auditoria transacional.
+- **Ainda não concluído:** materializar a passagem de noites completas e o despertar no avanço do relógio, incluindo HP/sangue; aplicar o filtro de danos especiais durante o torpor; e representar/homologar o transporte do vampiro dentro do caixão versus sem o caixão. Não anunciar o ciclo inteiro como pronto.
 - `POST /api/characters/:id/patrimonio/vampiro/caixao` (via router de patrimônio): Mestre vincula um item existente do próprio inventário; raiz recebe geração 1, descendente recebe geração do progenitor + 1. Vínculo rejeita personagem não Vampiro, item compartilhado/reutilizado/equipado, progenitor morto ou linhagem órfã/cíclica.
 - `PATCH`, transferência e equipagem bloqueiam o item-caixão; `DELETE` exige Mestre e grava a destruição no personagem na mesma transação antes de excluir o item. Se HP já for 0, a mesma transação gera a morte definitiva; se HP ainda for maior que 0, a destruição persiste e a morte só será criada quando HP chegar a 0.
 - Escritores de HP em `routes/personagens.ts` e `lib/combate-vida.ts` usam o gate canônico. A cascata percorre apenas relações progenitor→descendente persistidas, cria epochs/ocorrências canônicas para descendentes vivos e não altera HP nem divulga a causa sobrenatural na notícia pública.
@@ -92,14 +95,16 @@ HEAD funcional em desenvolvimento: geração do vínculo progenitor/caixão e ga
 - Homologar os dois caminhos (HP→caixão e caixão→HP), exclusão atômica, retry, restore interno/externo, campanha cruzada, pai/filho, cadeia de linhagem, NPC e regressões gerais.
 - Confirmar o comportamento de cascata quando um descendente já está morto/revertido e provar que ancestrais/irmãos não são afetados.
 - Cain único por campanha, HP >500, +2 e sigilo completo permanecem no escopo da #566; não duplicar a implementação aqui nem anunciar esse requisito como entregue.
-- Implementar o ciclo de torpor e despertar conforme o ruling do Dono acima: duração por geração, início ao colocar no caixão, interrupção/reset ao retirar, danos especiais sem despertar, exigência de 1 ponto de sangue em HP 0 e retorno com 1 HP.
+- Completar o ciclo de torpor: contar noites completas por geração pelo relógio de mundo, despertar no fim do prazo, retornar com 25% do HP máximo; se terminar em 0 HP, exigir 1 ponto de sangue válido (nunca de outro Vampiro) e despertar com 1 HP.
+- Durante o torpor, somente os danos especiais aprovados podem alterar HP; esses danos não despertam. Transporte dentro do próprio caixão preserva o progresso; transporte sem o caixão executa a mesma transição de retirada e zera o progresso.
+- A transição explícita de colocação/retirada já está implementada como endpoint Mestre-only; falta ligá-la aos fluxos físicos de transporte e homologar permissões, campanha pausada, retry e restore.
 - Não há regra numérica por geração; não introduzir bônus por geração sem adjudicação.
 
 ## Escopo desta PR
 1. Auditar como espécie, criador/progenitor, geração e propriedade de objetos já são representados.
 2. Registrar a relação progenitor→descendente e a geração: Cain é 1ª; cada descendente fica uma geração acima de seu criador.
 3. Determinar a posse/vínculo do caixão pessoal usando inventário/itens canônicos; sem caixão paralelo.
-4. Fazer a morte definitiva depender de HP 0 e destruição do caixão, em qualquer ordem. HP 0 com caixão intacto permite retorno na noite seguinte.
+4. Fazer a morte definitiva depender de HP 0 e destruição do caixão, em qualquer ordem. HP 0 com caixão intacto não cria morte definitiva nem inicia a contagem do torpor; o prazo só começa quando o vampiro é efetivamente colocado dentro do próprio caixão, e retirada sem o caixão zera o progresso.
 5. Na morte definitiva do progenitor, encerrar a linhagem descendente em cascata, com ocorrência idempotente por personagem.
 6. Preservar história, atribuição de morte e trilha de auditoria.
 
