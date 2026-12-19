@@ -274,7 +274,7 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       eq(memberships.userId, req.usuario!.id),
     )).limit(1).all()[0];
     if (!membership || membership.status !== "ativo") {
-      return { status: 403, erro: "Sem acesso" } as const;
+      return { ok: false as const, status: 403, erro: "Sem acesso" };
     }
 
     const ehMestre = membership.role === "mestre";
@@ -285,19 +285,19 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       eq(characters.id, personagemId),
       eq(characters.campaignId, cid),
     )).limit(1).all()[0];
-    if (!p) return { status: 404, erro: "Personagem não encontrado" } as const;
+    if (!p) return { ok: false as const, status: 404, erro: "Personagem não encontrado" };
     if (p.status === "arquivado") {
-      return { status: 409, erro: "personagem_arquivado" } as const;
+      return { ok: false as const, status: 409, erro: "personagem_arquivado" };
     }
 
     // Só Mestre consulta visão administrativa; habitante exige jogador
     // ativo + ficha própria não-NPC pertencente à membership atual.
     const visaoMestre = req.query.visao === "mestre";
     if (visaoMestre && !ehMestre) {
-      return { status: 403, erro: "visao_mestre_proibida" } as const;
+      return { ok: false as const, status: 403, erro: "visao_mestre_proibida" };
     }
     if (!ehMestre && (membership.role !== "jogador" || p.isNpc || p.membershipId !== membership.id)) {
-      return { status: 403, erro: "Sem acesso" } as const;
+      return { ok: false as const, status: 403, erro: "Sem acesso" };
     }
 
     const proj = entidadesVisiveisNaTx(tx, {
@@ -305,11 +305,12 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       characterId: personagemId,
       opcoes: visaoMestre ? { visaoMestre: true } : {},
     });
-    if (!proj) return { status: 404, erro: "Personagem não perceptível" } as const;
+    if (!proj) return { ok: false as const, status: 404, erro: "Personagem não perceptível" };
     const marcadores = visaoMestre
       ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
       : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
     return {
+      ok: true as const,
       resposta: {
         ...proj, ...marcadores,
         fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)),
@@ -317,7 +318,7 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       },
     } as const;
   });
-  if ("status" in saida) { res.status(saida.status).json({ erro: saida.erro }); return; }
+  if (!saida.ok) { res.status(saida.status).json({ erro: saida.erro }); return; }
   res.json(saida.resposta);
 
 });
