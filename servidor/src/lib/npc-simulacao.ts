@@ -18,8 +18,8 @@
 //    na fila;
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
-import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, employments, placeTypes, properties, worldPlaces } from "../db/schema.js";
+import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { auditLogs, campaigns, characters, employments, properties, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import {
@@ -378,94 +378,95 @@ function aplicarViagemTrabalhoNaTx(
 
 interface CursorBuscaSanitariaNpc {
   origemPlaceId: string;
-  ultimoPlaceId: string;
+  /** rowid percorrido no índice world_places_campaign_idx (budget de linhas lidas). */
+  ultimoRowId: number;
 }
 
 interface ResultadoBuscaSanitariaNpc {
   destino: { placeId: string; placeIds: string[]; routeIds: string[] } | null;
   cursor: CursorBuscaSanitariaNpc | null;
-  tentativas: number;
+  lugaresExaminados: number;
 }
 
 function lerCursorBuscaSanitariaNpc(valor: unknown, origemPlaceId: string | null): CursorBuscaSanitariaNpc | null {
   const cursor = objetoOuVazio(valor);
   if (!origemPlaceId || cursor.origemPlaceId !== origemPlaceId
-      || typeof cursor.ultimoPlaceId !== "string" || cursor.ultimoPlaceId.length === 0) return null;
-  return { origemPlaceId, ultimoPlaceId: cursor.ultimoPlaceId };
+      || typeof cursor.ultimoRowId !== "number"
+      || !Number.isSafeInteger(cursor.ultimoRowId) || cursor.ultimoRowId < 0) return null;
+  return { origemPlaceId, ultimoRowId: cursor.ultimoRowId };
 }
 
 /**
- * Procura serviços por keyset, mas limita o número total de candidatas/BFSs
- * nesta chamada. Quando o orçamento termina, devolve um cursor por NPC para
- * continuar no próximo avanço; se chega ao fim, pode dar uma única volta.
+ * Procura serviços com teto REAL de linhas lidas pelo SQLite.
+ *
+ * A consulta keyset percorre todas as linhas da campanha por rowid usando
+ * world_places_campaign_idx; só depois da leitura limitada verifica se o
+ * lugar é saneamento. Assim, uma campanha sem sanitários também consome o
+ * budget e persiste o último rowid examinado. Não há filtro JSON/OR antes do
+ * LIMIT, que poderia obrigar o SQLite a varrer a campanha inteira sem retornar
+ * candidatos. Cada página lê no máximo o saldo global de 64 lugares.
  */
 function buscarDestinoSanitarioNpcNaTx(
   tx: Tx,
   campaignId: string,
   origemPlaceId: string,
   cursorAnterior: CursorBuscaSanitariaNpc | null,
-  limiteTentativas: number,
+  limiteExaminados: number,
 ): ResultadoBuscaSanitariaNpc {
   const limite = Math.max(0, Math.min(
     LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO,
-    Math.floor(limiteTentativas),
+    Math.floor(limiteExaminados),
   ));
-  let ultimoId = cursorAnterior?.origemPlaceId === origemPlaceId
-    ? cursorAnterior.ultimoPlaceId : "";
-  let voltouAoInicio = false;
-  let tentativas = 0;
+  let ultimoRowId = cursorAnterior?.origemPlaceId === origemPlaceId
+    ? cursorAnterior.ultimoRowId : 0;
+  let examinados = 0;
   const tamanhoPagina = 50;
 
-  while (tentativas < limite) {
-    const limitePagina = Math.min(tamanhoPagina, limite - tentativas);
-    const candidatos = tx.select({ id: worldPlaces.id }).from(worldPlaces)
-      .leftJoin(placeTypes, eq(worldPlaces.placeTypeId, placeTypes.id))
-      .where(and(eq(worldPlaces.campaignId, campaignId), eq(worldPlaces.arquivado, false),
-        eq(worldPlaces.acesso, "livre"), gt(worldPlaces.id, ultimoId),
-        or(eq(placeTypes.categoria, "saneamento"), eq(placeTypes.slug, "esgoto"), sql.raw("json_extract(world_places.data, '$.sanitario') = 1"))))
-      .orderBy(asc(worldPlaces.id)).limit(limitePagina).all();
+  while (examinados < limite) {
+    const limitePagina = Math.min(tamanhoPagina, limite - examinados);
+    const pagina = tx.select({
+      rowId: sql<number>`rowid`,
+      place: worldPlaces,
+    }).from(worldPlaces)
+      // O índice secundário por campaign_id também contém rowid como
+      // desempate implícito do B-tree, permitindo keyset/ordem sem sort global.
+      .where(and(
+        eq(worldPlaces.campaignId, campaignId),
+        sql`rowid > ${ultimoRowId}`,
+      ))
+      .orderBy(sql`rowid ASC`)
+      .limit(limitePagina)
+      .all();
 
-    if (candidatos.length === 0) {
-      if (ultimoId && !voltouAoInicio) {
-        ultimoId = "";
-        voltouAoInicio = true;
-        continue;
-      }
-      return { destino: null, cursor: null, tentativas };
+    if (pagina.length === 0) {
+      return { destino: null, cursor: null, lugaresExaminados: examinados };
     }
 
-    for (const candidato of candidatos) {
-      ultimoId = candidato.id;
-      tentativas++;
-      if (candidato.id === origemPlaceId) continue;
-      const [place] = tx.select().from(worldPlaces).where(and(
-        eq(worldPlaces.id, candidato.id), eq(worldPlaces.campaignId, campaignId),
-      )).limit(1).all();
-      if (!place || place.arquivado || !lugarPermiteSanitarioNaTx(tx, place)) continue;
+    for (const linha of pagina) {
+      ultimoRowId = linha.rowId;
+      examinados++;
+      const place = linha.place;
+      if (place.id === origemPlaceId || place.arquivado || place.acesso !== "livre") continue;
+      if (!lugarPermiteSanitarioNaTx(tx, place)) continue;
       const caminho = buscarCaminhoNaTx(tx, campaignId, origemPlaceId, place.id, {});
       if (caminho.ok) {
         return {
           destino: { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds },
           cursor: null,
-          tentativas,
+          lugaresExaminados: examinados,
         };
       }
     }
 
-    if (candidatos.length < limitePagina) {
-      if (ultimoId && !voltouAoInicio) {
-        ultimoId = "";
-        voltouAoInicio = true;
-        continue;
-      }
-      return { destino: null, cursor: null, tentativas };
+    if (pagina.length < limitePagina) {
+      return { destino: null, cursor: null, lugaresExaminados: examinados };
     }
   }
 
   return {
     destino: null,
-    cursor: ultimoId ? { origemPlaceId, ultimoPlaceId: ultimoId } : cursorAnterior,
-    tentativas,
+    cursor: ultimoRowId > 0 ? { origemPlaceId, ultimoRowId } : cursorAnterior,
+    lugaresExaminados: examinados,
   };
 }
 interface DecisaoTrabalho {
@@ -685,7 +686,7 @@ export function materializarSimulacaoNpcNaTx(
                         tx, campaignId, placeIdAtual, cursorBuscaSanitaria, tentativasSanitariasRestantes,
                       )
                     : { destino: null, cursor: cursorBuscaSanitaria, tentativas: 0 };
-                  tentativasSanitariasRestantes = Math.max(0, tentativasSanitariasRestantes - buscaSanitaria.tentativas);
+                  tentativasSanitariasRestantes = Math.max(0, tentativasSanitariasRestantes - buscaSanitaria.lugaresExaminados);
                   cursorBuscaSanitaria = buscaSanitaria.cursor;
                   const destinoSanitario = buscaSanitaria.destino;
                   if (!destinoSanitario) { necessidadeSemRecurso = true; continue; }
