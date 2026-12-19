@@ -830,6 +830,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     acessoRegra: b.acessoRegra !== undefined ? b.acessoRegra?.trim() ?? null : atual.acessoRegra,
     visibilidade: b.visibilidade ?? atual.visibilidade,
     mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
+    distanciaMetros: b.distanciaMetros !== undefined ? b.distanciaMetros : atual.distanciaMetros,
     geometria: b.geometria ?? atual.geometria,
   };
   const invalido = await validarCaminhoNaCampanha(cid, {
