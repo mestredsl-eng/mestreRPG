@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, factionAccessGrants, factionEvidence,
-  factionKnowledge, factionMembers, factions, internetPublicacoes, memberships, npcMemoria, worldPlaces,
+  factionKnowledge, factionMembers, factions, internetPublicacoes, npcMemoria, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
