@@ -877,6 +877,16 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP);
       const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP);
       if (!fichaAtacante || !fichaAlvo) fail(422, "ficha_indisponivel");
+      const estadoVampiroAtacante = Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
+        ? lerEstadoVampiro(fichaAtacante.dadosRow) : null;
+      if (Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
+        && (!estadoVampiroAtacante || estadoVampiroAtacante.torporDentroCaixao)) {
+        fail(409, "vampiro_em_torpor_imovel");
+      }
+      const temMetadataVampiroAlvo = Object.prototype.hasOwnProperty.call(fichaAlvo.dadosRow, "__vampiro");
+      const estadoVampiroAlvo = temMetadataVampiroAlvo ? lerEstadoVampiro(fichaAlvo.dadosRow) : null;
+      const alvoEmTorpor = temMetadataVampiroAlvo
+        && (!estadoVampiroAlvo || estadoVampiroAlvo.torporDentroCaixao);
       const regras = fichaAtacante.regras;
       if (!regras) fail(422, "regras_indisponiveis");
 
@@ -946,12 +956,15 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       ];
       const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
       const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
-      const defesaPermitida = !usoAlvo.reacao;
+      // Em torpor, o alvo continua consciente, mas está fisicamente imóvel:
+      // não pode esquivar nem gastar reação defensiva.
+      const defesaPermitida = !usoAlvo.reacao && !alvoEmTorpor;
 
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
         especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: cenaEfetiva,
+        alvoEmTorpor,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
