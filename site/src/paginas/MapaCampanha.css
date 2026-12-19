@@ -324,7 +324,7 @@
   overflow: visible;
   pointer-events: none;
 }
-.mapa-populacao-rotas line {
+.mapa-populacao-rotas polyline {
   fill: none;
   stroke: #ffd36e;
   stroke-width: .38;
