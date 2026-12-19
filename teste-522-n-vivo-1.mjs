@@ -649,6 +649,98 @@ try {
     ...idsSemRotaSanitaria, destinoSanitarioAlemDaPagina, destinoSanitarioSegundoNpc);
   exec("update world_places set arquivado=0 where id=?", localSanitarioId);
 
+  sec("J-10c — campanha sem serviço sanitário: budget continua contando leitura");
+  const sanitariosAtivosAntes = qa(
+    `select wp.id from world_places wp
+     left join place_types pt on pt.id=wp.place_type_id
+     where wp.campaign_id=? and wp.arquivado=0 and wp.acesso='livre'
+       and (pt.categoria='saneamento' or pt.slug='esgoto'
+         or json_extract(wp.data,'$.sanitario')=1)`,
+    cid,
+  ).map((x) => x.id);
+  for (const id of sanitariosAtivosAntes) {
+    exec("update world_places set arquivado=1 where id=?", id);
+  }
+  const lugaresSemServico = Array.from({ length: 130 }, (_, i) => crypto.randomUUID());
+  for (let i = 0; i < lugaresSemServico.length; i++) {
+    exec("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+      lugaresSemServico[i], cid, `Lugar sem serviço sanitário ${i + 1}`, "poi", "livre", "{}", 0, agora, agora);
+  }
+  const semServicoCount = q1(
+    `select count(*) n from world_places wp
+     left join place_types pt on pt.id=wp.place_type_id
+     where wp.campaign_id=? and wp.arquivado=0 and wp.acesso='livre'
+       and (pt.categoria='saneamento' or pt.slug='esgoto'
+         or json_extract(wp.data,'$.sanitario')=1)`,
+    cid,
+  )?.n ?? -1;
+  const npcSemServicoA = novoChar("NPC sem serviço sanitário A", {
+    id: "00000000-0000-4000-8000-000000000030",
+    place: placeA,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const npcSemServicoB = novoChar("NPC sem serviço sanitário B", {
+    id: "00000000-0000-4000-8000-000000000040",
+    place: placeB,
+    dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const outrosNpcsSemServico = qa(
+    "select id from characters where campaign_id=? and is_npc=1 and id not in (?,?)",
+    cid, npcSemServicoA, npcSemServicoB,
+  ).map((x) => x.id);
+  for (const id of outrosNpcsSemServico) exec("update characters set is_npc=0 where id=?", id);
+  const settingsSemServicoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsSemServico = typeof settingsSemServicoRaw === "string"
+    ? JSON.parse(settingsSemServicoRaw) : (settingsSemServicoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsSemServico,
+    npcSimBudget: 256,
+    npcSimulacao: { ...(settingsSemServico.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  const ultimoRowIdSemServicoEsperado = q1(
+    "select rowid as rowId from world_places where campaign_id=? order by rowid limit 1 offset 63", cid,
+  )?.rowId;
+  const planoSemServico = qa(
+    "EXPLAIN QUERY PLAN SELECT rowid,id,campaign_id,nome,tipo,place_type_id,acesso,arquivado,data FROM world_places WHERE campaign_id=? AND rowid>? ORDER BY rowid LIMIT ?",
+    cid, 0, 64,
+  ).map((x) => x.detail ?? "").join(" | ");
+
+  r = await avanca("nv5-sem-servico-budget-1", 1);
+  const semServicoADados = lerDados(npcSemServicoA);
+  t("J-10c1 sem sanitários elegíveis: examina 64 linhas, avança cursor e não inventa destino",
+    semServicoCount === 0
+      && r.status === 200
+      && semServicoADados.__viagem?.status !== "em_transito"
+      && semServicoADados.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeA
+      && semServicoADados.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === ultimoRowIdSemServicoEsperado,
+    JSON.stringify({ status: r.status, semServicoCount,
+      cursor: semServicoADados.__simulacao?.cursorBuscaSanitaria,
+      ultimoRowIdSemServicoEsperado, viagem: semServicoADados.__viagem }));
+
+  r = await avanca("nv5-sem-servico-budget-2", 1);
+  const semServicoBDados = lerDados(npcSemServicoB);
+  t("J-10c2 próximo NPC recebe seu budget mesmo sem nenhum serviço na campanha",
+    r.status === 200
+      && semServicoBDados.__viagem?.status !== "em_transito"
+      && semServicoBDados.__simulacao?.cursorBuscaSanitaria?.origemPlaceId === placeB
+      && semServicoBDados.__simulacao?.cursorBuscaSanitaria?.ultimoRowId === ultimoRowIdSemServicoEsperado,
+    JSON.stringify({ status: r.status, cursor: semServicoBDados.__simulacao?.cursorBuscaSanitaria,
+      ultimoRowIdSemServicoEsperado }));
+  t("J-10c3 consulta sem serviço usa índice e não ordena a campanha inteira",
+    planoSemServico.includes("world_places_campaign_idx")
+      && !planoSemServico.includes("USE TEMP B-TREE"),
+    planoSemServico);
+
+  for (const id of outrosNpcsSemServico) exec("update characters set is_npc=1 where id=?", id);
+  for (const id of [npcSemServicoA, npcSemServicoB]) {
+    const { __simulacao: _sim, __viagem: _viagem, ...dadosLimpos } = lerDados(id);
+    exec("update characters set is_npc=0,status='pendente',data=? where id=?",
+      JSON.stringify(dadosLimpos), id);
+  }
+  for (const id of lugaresSemServico) exec("delete from world_places where id=?", id);
+  for (const id of sanitariosAtivosAntes) exec("update world_places set arquivado=0 where id=?", id);
+
   // Falha no evento de atividade deve reverter a ação e o consumo do NPC.
   const npcFalhaAuditoria = novoChar("NPC Falha Auditoria N-VIVO-2", {
     place: placeA, dataExtra: dadosHumano({ fome: 85, hidratacao: 0, sanitario: 0 }),
