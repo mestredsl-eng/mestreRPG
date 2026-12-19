@@ -341,6 +341,27 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumo.participantes, []);
   });
 
+  it("rejeita bruto/proteção/dano final matematicamente incoerentes", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 3, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, [],
+      "dados incoerentes não devem gerar dano aplicado nem absorção");
+  });
+
   it("marca evidência incompleta quando a soma do dano excede o inteiro seguro", () => {
     const danoPorResolucao = 8_000_000_000_000_000;
     const baseDanoSeguro = {
