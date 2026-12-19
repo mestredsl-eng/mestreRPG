@@ -24,8 +24,11 @@ import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
+import { lerHp } from "../lib/vida.js";
+import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import {
   CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, ehVampiroNaTx, lerEstadoVampiro,
+  lerMarcadorCaixaoVampirico, colocarVampiroNoCaixao, retirarVampiroDoCaixao,
   marcarCaixaoVampiricoDestruidoNaTx, registrarMorteAposDestruicaoCaixaoNaTx,
   ehItemCaixaoPessoal,
 } from "../lib/vampiros.js";
@@ -425,6 +428,109 @@ patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
   // Auditoria do vínculo já foi gravada na mesma transação do item e da ficha.
   emitir(a.personagem);
   res.status(201).json({ ok: true, ...resultadoFinal });
+});
+
+const torporCaixaoSchema = z.object({
+  acao: z.enum(["colocar", "retirar"]),
+}).strict();
+
+/**
+ * POST /api/characters/:id/patrimonio/vampiro/torpor
+ * O Mestre registra a entrada/retirada física do vampiro de seu próprio
+ * caixão. HP zero isolado, posse do item ou localização coincidente não
+ * iniciam o prazo.
+ */
+patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
+  const a = await acessoOuErro(req, res); if (!a) return;
+  if (!a.ehMestre) {
+    res.status(403).json({ erro: "Somente o Mestre pode registrar a colocação ou retirada do vampiro no caixão" });
+    return;
+  }
+  const body = torporCaixaoSchema.safeParse(req.body ?? {});
+  if (!body.success) {
+    res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues });
+    return;
+  }
+
+  let falha: string | null = null;
+  let resposta: { dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean } | null = null;
+  await db.transaction((tx) => {
+    const [personagem] = tx.select().from(characters)
+      .where(eq(characters.id, a.personagem.id)).limit(1).all();
+    if (!personagem || personagem.campaignId !== a.personagem.campaignId) {
+      falha = "personagem_sumiu";
+      return;
+    }
+    const dados = (personagem.data ?? {}) as Record<string, unknown>;
+    if (!ehVampiroNaTx(tx, personagem, dados)) { falha = "nao_vampiro"; return; }
+    const estado = lerEstadoVampiro(dados);
+    if (!estado) { falha = "linhagem_vampirica_invalida"; return; }
+    if (estado.caixaoDestruidoEm || morteVigente(dados)) { falha = "vampiro_morto"; return; }
+
+    const [item] = tx.select().from(inventoryEntries).where(and(
+      eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
+      eq(inventoryEntries.characterId, personagem.id),
+    )).limit(1).all();
+    const marcador = item ? lerMarcadorCaixaoVampirico(item.data) : null;
+    if (!item || !marcador
+      || marcador.ownerCharacterId !== personagem.id
+      || marcador.inventoryEntryId !== item.id) {
+      falha = "caixao_pessoal_indisponivel";
+      return;
+    }
+
+    let novoEstado;
+    if (body.data.acao === "colocar") {
+      if ((lerHp(dados)?.atual ?? null) !== 0) {
+        falha = "torpor_exige_hp_zero";
+        return;
+      }
+      const mundoMs = mundoAgoraNaTx(tx, personagem.campaignId);
+      novoEstado = colocarVampiroNoCaixao(estado, mundoMs);
+      if (!novoEstado) { falha = "nao_foi_possivel_iniciar_torpor"; return; }
+    } else {
+      novoEstado = retirarVampiroDoCaixao(estado);
+    }
+
+    const alterado = novoEstado.torporDentroCaixao !== estado.torporDentroCaixao
+      || novoEstado.torporInicioMundoMs !== estado.torporInicioMundoMs;
+    if (alterado) {
+      const novosDados = { ...dados, [CHAVE_VAMPIRO]: novoEstado };
+      const agora = new Date();
+      tx.update(characters).set({ data: novosDados, updatedAt: agora })
+        .where(eq(characters.id, personagem.id)).run();
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(),
+        actorId: req.usuario!.id,
+        campaignId: personagem.campaignId,
+        guildId: null,
+        action: body.data.acao === "colocar" ? "vampiro_torpor_iniciado_no_caixao" : "vampiro_torpor_interrompido",
+        detail: {
+          characterId: personagem.id,
+          inventoryEntryId: item.id,
+          dentroCaixao: novoEstado.torporDentroCaixao,
+          inicioMundoMs: novoEstado.torporInicioMundoMs,
+        },
+        createdAt: agora,
+      }).run();
+    }
+    resposta = {
+      dentroCaixao: novoEstado.torporDentroCaixao,
+      inicioMundoMs: novoEstado.torporInicioMundoMs,
+      alterado,
+    };
+  });
+
+  if (falha) {
+    const status = falha === "personagem_sumiu" || falha === "caixao_pessoal_indisponivel" ? 404
+      : falha === "nao_vampiro" ? 400
+      : 409;
+    res.status(status).json({ erro: falha });
+    return;
+  }
+  if (!resposta) { res.status(409).json({ erro: "estado_do_torpor_nao_atualizado" }); return; }
+  if (resposta.alterado) emitirCampanha(a.personagem.campaignId, "personagens:atualizados", { characterId: a.personagem.id });
+  res.json({ ok: true, ...resposta });
 });
 
 /** GET /api/characters/:id/patrimonio/requisitos — disponibilidade de
