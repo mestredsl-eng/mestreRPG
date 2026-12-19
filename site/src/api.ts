@@ -1004,6 +1004,16 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  // Visão integral e administrativa da população NPC — acesso exclusivo do Mestre.
+  mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    params.set("limite", String(opcoes.limite ?? 100));
+    return requisicao<PaginaPopulacaoMapaMestre>(
+      `/campaigns/${cid}/mapa/populacao?${params.toString()}`,
+    );
+  },
+
   // Marcadores narrativos do mapa (#555) — gestão exclusiva do Mestre.
   listarMarcadoresMapa: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams();
@@ -2681,6 +2691,56 @@ export interface MapaCenaPersonagem {
   proximoCursorMarcadores: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
+}
+
+export interface LugarMapaMestre {
+  id: string;
+  nome: string;
+  tipo: string;
+  territoryId: string | null;
+  posX: number | null;
+  posY: number | null;
+  mapaFileId: string | null;
+  arquivado: boolean;
+}
+
+export interface NpcPopulacaoMapaMestre {
+  id: string;
+  nome: string;
+  status: string;
+  participaCamadaViva: boolean;
+  lugarAtual: LugarMapaMestre | null;
+  atividade: {
+    acao: string | null;
+    motivo: string | null;
+    mundoMs: number | null;
+    desdeMundoMs: number | null;
+    atualizadoEm: string | null;
+  };
+  deslocamento: {
+    status: "pendente" | "em_transito";
+    finalidade: string | null;
+    modoTransporte: string | null;
+    destinoPlaceId: string | null;
+    proximoPlaceId: string | null;
+    passo: number | null;
+    totalEtapas: number | null;
+    motivo: string | null;
+    destino: LugarMapaMestre | null;
+    proximaParada: LugarMapaMestre | null;
+    geometriaTrecho: {
+      routeId: string;
+      mapaFileId: string;
+      pontos: { x: number; y: number }[];
+    } | null;
+  } | null;
+}
+
+export interface PaginaPopulacaoMapaMestre {
+  npcs: NpcPopulacaoMapaMestre[];
+  proximoCursor: string | null;
+  temMais: boolean;
+  limite: number;
 }
 
 export interface MarcadorMapaInput {
