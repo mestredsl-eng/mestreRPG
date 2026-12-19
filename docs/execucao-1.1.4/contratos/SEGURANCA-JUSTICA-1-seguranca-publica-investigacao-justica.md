@@ -22,6 +22,17 @@ Definir um ecossistema vivo de segurança pública e justiça integrado à popul
 - Impressões, DNA, imagens e demais vestígios só existem quando efetivamente coletados ou introduzidos pelo Mestre; não gerar provas automáticas para resolver casos.
 - Câmeras públicas/privadas têm localização, cobertura, operador, disponibilidade e retenção conhecidos. Só podem fornecer registros do campo de visão e período em que estavam operacionais.
 
+## 2.1. Integridade probatória e cadeia de custódia
+
+- Cada evidência possui identidade imutável, caso/ocorrência de origem, tipo, descrição, método de obtenção, local confirmado, instante do mundo, responsável pela coleta, testemunhas quando houver e vínculo com o item/arquivo/vestígio preservado.
+- Coleta, acondicionamento, lacre, armazenamento, acesso, transferência, análise, devolução e descarte são eventos separados e append-only. Registrar ator, instante, origem, destino, motivo, estado anterior/posterior e referência à evidência.
+- Transferência de custódia exige entrega e recebimento identificados. Não aceitar responsável ausente, sequência impossível, transferência sobreposta ou mudança de local sem evento correspondente.
+- Material digital mantém referência ao original preservado, tamanho/tipo, hash de integridade quando aplicável, origem e trilha de extração. Análises geram derivados vinculados ao original; nunca substituem silenciosamente o arquivo coletado.
+- A evidência pode estar coletada, lacrada, armazenada, em trânsito, em análise, devolvida, descartada, contestada ou com cadeia comprometida. Estado incompatível bloqueia ações que dependam de custódia válida.
+- Quebra, lacre violado, acesso não autorizado, contaminação ou divergência não apaga a evidência: registra incidente, marca a cadeia como comprometida/contestada e exige revisão fundamentada do Mestre/autoridade competente.
+- Correção de descrição, classificação ou metadado é novo evento com valor anterior, valor corrigido, autor, motivo e data; não editar nem excluir o registro histórico.
+- Acesso a evidência e prontuário investigativo é restrito por papel, jurisdição, atribuição e sigilo do caso. Consultas, exportações, cópias e alterações sensíveis também entram na auditoria.
+
 ## 3. Suspeitos, abordagens e mandados
 - Suspeitos podem ser identificados, procurados, abordados, interrogados e reconhecidos conforme evidências e regras do cenário.
 - Abordagens, buscas, apreensões e prisões registram fundamento, agentes, envolvidos, local, resultado e evidências.
@@ -64,6 +75,14 @@ Definir um ecossistema vivo de segurança pública e justiça integrado à popul
 - POL-2A/POL-2B: políticas, permissões, jurisdição, auditoria e controles existentes.
 - Mapa/NAV/N-VIVO: posição, rotas, proximidade, visibilidade e movimentação.
 
+## 9.1. Estados e autoridade processual
+
+- Cada caso, investigação, mandado e custódia possui estado explícito, autor responsável e transições permitidas. Encerramento, arquivamento, reabertura, suspensão e transferência preservam o histórico e exigem fundamento.
+- Competências, prazos, requisitos de mandado, fiança, audiência e recurso são parâmetros do sistema jurídico configurado para a campanha; não presumir legislação real nem conceder poderes a agente sem competência cadastrada.
+- Suspeito, indiciado, acusado e condenado são situações distintas. A ocorrência, denúncia, reconhecimento ou prisão não altera automaticamente o estado de culpa.
+- Mandado deve vincular autoridade emissora, fundamento, alvo, local/objeto autorizado, escopo, validade e estado de execução. Expiração, revogação ou cumprimento impede nova execução.
+- Acesso do Mestre para intervenção administrativa não apaga sigilo ou cadeia de custódia: registrar autoria, motivo e valores anteriores/posteriores, preservando as evidências originais.
+
 ## 9. Integridade, privacidade e desempenho
 - Garantir controle de acesso por papel, jurisdição e sigilo do caso; registrar consultas e alterações sensíveis.
 - Preservar cadeia de custódia e histórico imutável de eventos probatórios relevantes.
@@ -85,6 +104,12 @@ Definir um ecossistema vivo de segurança pública e justiça integrado à popul
 10. Mestre controla os elementos com auditoria; jogadores recebem apenas informação permitida.
 11. Dados ausentes não geram instalações, pessoas, provas ou coordenadas fictícias.
 12. Testes usam banco descartável e cobrem segurança, integridade e desempenho.
+13. Toda transferência de evidência exige remetente/destinatário e evento de entrega/recebimento; sequência inválida é recusada.
+14. Violação de lacre, acesso indevido ou quebra de cadeia marca a evidência como contestada/comprometida sem apagar histórico.
+15. Correções e análises preservam o original e registram autoria, motivo e vínculo com a versão anterior.
+16. Usuários sem papel, jurisdição, atribuição ou sigilo não consultam nem exportam evidência; a tentativa é negada e auditada.
+17. Mandado expirado, revogado ou fora do escopo não pode ser executado; a execução válida registra resultado e responsável.
+18. Denúncia, suspeita, prisão e acusação não produzem condenação automática; transições processuais exigem autoridade e fundamento.
 
 ## Fora do escopo
 Este contrato não autoriza alterar a geografia/territórios existentes, criar fatos probatórios automaticamente, povoar instalações fictícias, modificar o banco real da campanha ou declarar funcionalidades implementadas.
