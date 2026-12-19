@@ -25,7 +25,17 @@ Classificar denúncias/ocorrências e acionar recursos policiais existentes quan
 - C-V2/`emergencias` representa chamado e resposta emergencial; não equivale a despacho policial. Segurança privada também não equivale a órgão público `policia`.
 - O deslocamento deve reutilizar o motor NAV e a rotina cotidiana N-VIVO-5 (#563), sem criar um segundo motor de viagem.
 
-**Bloqueios para implementação:** TG/Dono ainda precisa definir como o turno/plantão é representado e quais requisitos de veículo/equipamento tornam uma equipe apta. Até haver decisão explícita e fonte canônica, a seleção deve falhar fechada ou manter o incidente pendente; nunca inferir plantão de `status="ativo"` nem inventar equipamento.
+**Regra de domínio definida para escala e recursos:**
+
+- Cada órgão policial configura sua própria escala de serviço, vinculada ao relógio do mundo e ao calendário da campanha. A escala identifica explicitamente os integrantes/matrículas designados, os dias e intervalos de serviço, incluindo intervalos que atravessem a meia-noite e exceções/afastamentos.
+- Um policial só está de serviço quando sua matrícula ativa está explicitamente coberta por uma escala vigente no instante do mundo. Pertencer ao órgão, ter mandato vigente ou possuir cargo não significa estar de plantão.
+- Estar escalado é necessário, mas não suficiente: o agente também precisa estar vivo, capaz, disponível, dentro da jurisdição/alcance operacional e sem reserva ou impedimento incompatível. Incapacidade, afastamento, indisponibilidade e participação em outra ocorrência impedem novo despacho.
+- Cada órgão configura os requisitos operacionais por categoria/tipo de ocorrência e missão. A regra indica quais funções, equipamentos e tipos de transporte são obrigatórios, opcionais ou dispensáveis; não existe exigência universal de viatura ou de um kit fixo para toda ocorrência.
+- Recurso obrigatório precisa existir de verdade, estar registrado/associado ao órgão ou equipe conforme o modelo patrimonial canônico e estar disponível. Viatura/equipamento reservado, indisponível, sem operador habilitado quando necessário ou inexistente não satisfaz o requisito.
+- A elegibilidade considera simultaneamente escala vigente, disponibilidade real, qualificação, requisitos da ocorrência, recursos existentes, jurisdição e rota NAV. A reserva dos agentes e recursos elegíveis continua atômica com a criação da viagem.
+- Configuração de escala ou regra operacional ausente/inválida não autoriza presumir plantão nem dispensar requisitos: o incidente fica pendente com motivo auditável até haver configuração válida. Não criar turnos, policiais, veículos, equipamentos ou disponibilidade por padrão.
+
+A representação persistente de escalas, atribuições e regras operacionais deve ser canônica, validada por campanha/órgão e consultada pelo serviço de despacho; não esconder dados com controle de acesso dentro de JSON institucional sem ACL.
 
 ## Concorrência e ciclo de despacho
 
@@ -40,8 +50,10 @@ Classificar denúncias/ocorrências e acionar recursos policiais existentes quan
 Não duplicar o sistema C-V2; não criar viatura sem patrimônio/estoque real; não garantir resposta; não prender/sentenciar nesta fatia; não expor relatos restritos a personagens sem autorização.
 
 ## Aceite
-- Incidente elegível pode despachar equipe; ausência de equipe/caminho/turno retorna estado pendente com justificativa.
-- Distância, jurisdição, rota bloqueada, prioridade, disponibilidade e plantão canônico afetam despacho.
+- Incidente elegível pode despachar equipe; ausência de equipe/caminho/escala/regra operacional válida retorna estado pendente com justificativa.
+- A escala é resolvida pelo relógio do mundo e pelas atribuições explícitas; vínculo ativo/mandato/cargo, isoladamente, nunca equivale a estar de serviço.
+- Regras por tipo de ocorrência definem requisitos obrigatórios/opcionais/dispensáveis de funções, equipamentos e transporte; só recursos existentes, associados e disponíveis podem satisfazê-los.
+- Distância, jurisdição, rota bloqueada, prioridade, disponibilidade, escala vigente e requisitos configurados afetam despacho.
 - Duas ocorrências concorrentes não reservam a mesma equipe/viatura; seleção, reserva e viagem são atômicas.
 - Cancelamento/falha libera reserva e orçamento uma única vez; retry/replay não duplica viagem ou débito.
 - Sem teleporte; chegada validada; campanha pausada congela fila/viagem e retomada não faz despacho retroativo em lote.
