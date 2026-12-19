@@ -682,6 +682,32 @@ test("não remove snapshot histórico quando manifesto ausente reutiliza o idx j
   }
 });
 
+test("recovery não remove snapshot quando idx do journal está corrompido", () => {
+  const f = fixture();
+  try {
+    // A tag histórica ainda aponta para 0054_snapshot.json, mas seu idx
+    // foi corrompido. O recovery não pode inferir que o snapshot é órfão
+    // e apagá-lo apenas porque o idx numérico não está mais disponível.
+    f.entries[1].idx = -1;
+    f.saveJournal();
+    marcarPublicacaoPendente(f.root, ["0054_tag_diferente"]);
+    const sqlHistorico = path.join(f.root, "0054_gap-historico.sql");
+    const snapshotHistorico = path.join(f.root, "meta", "0054_snapshot.json");
+    const sqlAntes = fs.readFileSync(sqlHistorico);
+    const snapshotAntes = fs.readFileSync(snapshotHistorico);
+
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /Journal contém idx inválido.*nenhum artefato foi removido/s,
+    );
+    assert.deepEqual(fs.readFileSync(sqlHistorico), sqlAntes);
+    assert.deepEqual(fs.readFileSync(snapshotHistorico), snapshotAntes);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true);
+  } finally {
+    f.close();
+  }
+});
+
 test("não trata tag histórica não-final como publicação pendente confirmada", () => {
   const f = fixture();
   try {
