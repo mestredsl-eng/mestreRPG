@@ -69,6 +69,10 @@ export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
   const verificarProcessoAtivo = typeof opcoes.processoAtivo === "function"
     ? opcoes.processoAtivo
     : processoAtivo;
+  const operacao = typeof opcoes.operacao === "string"
+    && /^db:[a-z0-9:-]{1,64}$/.test(opcoes.operacao)
+    ? opcoes.operacao
+    : "db:generate";
   const arquivoDono = path.join(diretorio, "owner.json");
   fs.mkdirSync(path.dirname(diretorio), { recursive: true });
 
@@ -78,13 +82,16 @@ export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
     if (erro?.code !== "EEXIST") throw erro;
 
     const dono = lerProprietario(arquivoDono);
+    const operacaoDona = typeof dono.operacao === "string" ? dono.operacao : "db:generate";
     if (verificarProcessoAtivo(dono.pid)) {
       throw new Error(
-        `db:generate já está em execução (PID ${dono.pid}); nenhuma migration foi alterada.`,
+        operacaoDona === operacao
+          ? `${operacao} já está em execução (PID ${dono.pid}); nenhuma migration foi alterada.`
+          : `${operacao} bloqueado: ${operacaoDona} já está em execução (PID ${dono.pid}); nenhuma migration foi alterada.`,
       );
     }
     throw new Error(
-      `Bloqueio órfão de db:generate (PID ${dono.pid}). Confirme que o processo terminou `
+      `Bloqueio órfão de ${operacaoDona} (PID ${dono.pid}). Confirme que o processo terminou `
       + `e remova manualmente "${diretorio}" antes de executar a recuperação.`,
     );
   }
@@ -93,6 +100,7 @@ export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
     version: VERSAO_BLOQUEIO,
     pid: process.pid,
     token: randomUUID(),
+    operacao,
     startedAt: new Date().toISOString(),
   };
 
@@ -116,7 +124,8 @@ export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
     try {
       const atual = lerProprietario(arquivoDono);
       // Nunca remove um bloqueio que tenha sido substituído por outra execução.
-      if (atual.token === dono.token && atual.pid === dono.pid) {
+      if (atual.token === dono.token && atual.pid === dono.pid
+        && (atual.operacao ?? "db:generate") === operacao) {
         fs.rmSync(diretorio, { recursive: true, force: false });
       }
     } catch (erro) {
