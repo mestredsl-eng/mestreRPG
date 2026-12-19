@@ -47,6 +47,10 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { ...raiz(), caixaoDestruidoEm: "ontem" },
       { ...raiz(), caixaoDestruidoPor: "" },
       { ...raiz(), torporIniciadoEm: "ontem" },
+      { ...raiz(), torporDentroCaixao: true, torporInicioMundoMs: null },
+      { ...raiz(), torporDentroCaixao: false, torporInicioMundoMs: 100 },
+      { ...raiz(), torporInicioMundoMs: -1 },
+      { ...raiz(), torporInicioMundoMs: 1.5 },
     ];
     for (const estado of invalido) {
       assert.equal(lerEstadoVampiro({ [CHAVE_VAMPIRO]: estado }), null);
@@ -138,6 +142,17 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     assert.equal(retry.morteNova, null);
     assert.equal((retry.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporInicioMundoMs, null,
       "retry de HP zero não pode iniciar o prazo sem entrada física no caixão");
+  });
+
+  it("não interpreta timestamp legado de HP zero como prova de entrada no caixão", () => {
+    const legado = {
+      ...raiz(),
+      torporIniciadoEm: "2026-12-14T12:00:00.000Z",
+    };
+    const estado = lerEstadoVampiro({ [CHAVE_VAMPIRO]: legado });
+    assert.ok(estado);
+    assert.equal(estado.torporDentroCaixao, false);
+    assert.equal(estado.torporInicioMundoMs, null);
   });
 
   it("inicia o torpor somente na colocação física dentro do próprio caixão", () => {
