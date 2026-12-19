@@ -268,9 +268,14 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   if (!p) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
   if (p.status === "arquivado") { res.status(409).json({ erro: "personagem_arquivado" }); return; }
   if (!ehMestre) {
-    const [membroDono] = await db.select().from(memberships)
-      .where(eq(memberships.id, p.membershipId)).limit(1);
-    if (membroDono?.userId !== req.usuario!.id) { res.status(403).json({ erro: "Sem acesso" }); return; }
+    // Somente jogador ativo consulta a própria ficha de jogador.
+    // Espectador não pode reaproveitar personagem antigo; NPC nunca é
+    // consultável pelo endpoint de habitante, mesmo se uma FK estiver
+    // acidentalmente ligada à membership do caller.
+    if (membership.role !== "jogador" || p.isNpc || p.membershipId !== membership.id) {
+      res.status(403).json({ erro: "Sem acesso" });
+      return;
+    }
   }
   const visaoMestre = req.query.visao === "mestre";
   if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
