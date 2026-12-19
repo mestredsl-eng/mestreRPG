@@ -130,11 +130,11 @@ export function resumirContribuicaoCombate(
   const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
-  // O snapshot antigo congela a membership, não o characterId do jogador.
-  // Uma membership associada a mais de uma ficha no mesmo encontro torna a
-  // atribuição ambígua, mesmo quando cada resolução isolada parece válida.
-  const personagemPorMembership = new Map<string, string>();
-  const membershipsAmbiguas = new Set<string>();
+  // Uma membership pode contribuir com mais de um personagem. O snapshot
+  // congela o ator (membershipId), enquanto cada resolução server-side grava
+  // o characterId efetivamente usado; as métricas permanecem separadas por
+  // ficha e ligadas à mesma membership para a seleção posterior do maior
+  // contribuidor (sem somar fichas).
   let duplicatasIgnoradas = 0;
   let resolucoesContadas = 0;
   let resolucoesSemRequestId = 0;
@@ -253,23 +253,11 @@ export function resumirContribuicaoCombate(
       continue;
     }
 
-    // Para jogadores, atorId é a membership. Não há characterId imutável no
-    // snapshot legado; se a mesma membership aparece em fichas diferentes,
-    // a evidência inteira fica incompleta (não inferir titularidade atual).
-    for (const [atorId, characterId, meta] of [
-      [atorAtacante, atacanteId, atacanteMeta],
-      [atorAlvo, alvoId, alvoMeta],
-    ] as const) {
-      if (meta?.tipo !== "jogador") continue;
-      const anterior = personagemPorMembership.get(atorId);
-      if (!anterior) {
-        personagemPorMembership.set(atorId, characterId);
-      } else if (anterior !== characterId && !membershipsAmbiguas.has(atorId)) {
-        membershipsAmbiguas.add(atorId);
-        resolucoesInvalidas++;
-      }
-    }
-
+    // Não rejeitar uma membership que aparece com personagens diferentes:
+    // esse é o caso legítimo previsto pelo Dono. Cada characterId mantém sua
+    // métrica individual e o atorId comum permite escolher somente o melhor
+    // personagem depois que a contribuição for calculada com pesos válidos.
+    // Nunca somar essas métricas na etapa de evidência.
     // Cada resolução pode conter valores seguros individualmente, mas a
     // soma histórica também precisa permanecer exata. Nunca publique métricas
     // arredondadas quando vários danos válidos ultrapassam MAX_SAFE_INTEGER.
