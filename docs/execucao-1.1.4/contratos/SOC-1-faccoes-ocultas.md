@@ -24,7 +24,7 @@ Empresas, responsáveis/gestores, vínculos de emprego, contas financeiras, patr
 - `shops.companyId` representa a relação 1:N entre empresa e pontos de venda. Uma loja não equivale a uma célula, instalação secreta ou membro.
 - O campo JSON `companies.data` não impõe esquema nem autorização por campo. Não colocar segredo nele enquanto qualquer rota/projeção puder serializar o objeto inteiro.
 
-**Conclusão de domínio:** os registros atuais cobrem a fachada legal, vínculos de emprego e patrimônio financeiro, mas não cobrem filiação independente, hierarquia de facção e conhecimento compartimentado por personagem/função. Portanto, não tratar todos os membros como empregados nem usar `company_managers` como ACL narrativa. Uma extensão ou domínio próprio só deve ser proposto após definir a relação entre facção real e entidade legal e provar que a projeção por observador não cabe nos vínculos existentes. Até lá, a PR permanece contrato/auditoria, sem migration nem dados secretos em `companies.data`.
+**Conclusão de domínio:** os registros existentes cobrem fachada legal, emprego e patrimônio, mas não filiação independente nem conhecimento compartimentado. `companies`, `employments` e `company_managers` continuam sendo usados para fachada, trabalho e gestão; não são a fonte da verdade da facção ou da ACL. A ausência de filiação autônoma e de concessões por observador justifica este domínio mínimo, sem duplicar contas, empregos ou patrimônio.
 
 ## Projeção de conhecimento e integridade
 
@@ -55,3 +55,14 @@ Não presumir que toda espécie pertença à mesma facção ou compartilhe agend
 - Parecer FILHO/INTER/TG e CI verde no SHA exato.
 
 Dependência: #558 para sigilo de espécie/projeções; #552/#561 para emprego, empresa e deslocamento. Estado inicial: contrato sem modelo funcional de facção.
+
+## Implementação funcional inicial na PR #607
+
+- Migration 0106 cria facções, filiações, fatos de conhecimento, concessões explícitas e evidências em tabelas distintas.
+- A empresa vinculada é apenas fachada legal opcional; empresa, gestor, emprego, cargo, função e autoridade não concedem acesso.
+- discovery_scope e access_scope usam concedida por padrão. Saber que a facção existe e conhecer cada fato são permissões separadas e revogáveis.
+- A API em /api/campaigns/:campaignId/faccoes aplica ACL no servidor e usa allowlist na visão de jogador.
+- Evidências só aparecem na projeção do Mestre. Conceder um fato nunca revela sua fonte.
+- Teste em banco temporário cobre negação por padrão, grants independentes, isolamento de campanha, personagem próprio e separação de evidência.
+
+**Limite desta fatia:** ainda não integra facções automaticamente a mapa, feed/Internet, memória de NPC, exportação seletiva ou painel visual. Esses canais continuam sem fonte de dados de facção e não devem receber segredos por companies.data, eventos gerais ou projeções não filtradas. A PR permanece Draft até revisar esses canais e homologar restore.
