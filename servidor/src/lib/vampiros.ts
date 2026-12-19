@@ -125,7 +125,8 @@ const DURACAO_NOITE_TORPOR_MS = 10 * 60 * 60 * 1000;
 /** Duração aprovada: gerações 1–9 = N noites; geração 10+ = N+2. */
 export function duracaoTorporNoites(geracao: number): number | null {
   if (!Number.isSafeInteger(geracao) || geracao < 1) return null;
-  return geracao <= 9 ? geracao : geracao + 2;
+  const noites = geracao <= 9 ? geracao : geracao + 2;
+  return Number.isSafeInteger(noites) && noites > 0 ? noites : null;
 }
 
 /**
@@ -199,8 +200,35 @@ export function materializarTorporVampiricoNaTx(
     resultado.examinados++;
     const dados = (personagem.data ?? {}) as Record<string, unknown>;
     const estado = lerEstadoVampiro(dados);
-    if (!estado || !estado.torporDentroCaixao || estado.torporInicioMundoMs === null
-      || estado.caixaoDestruidoEm || morteVigente(dados)) {
+    if (!estado) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "metadata_vampirica_invalida_durante_torpor",
+        new Date().toISOString(),
+      );
+      resultado.bloqueados++;
+      continue;
+    }
+    if (!estado.torporDentroCaixao || estado.torporInicioMundoMs === null) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "presenca_no_caixao_sem_inicio_valido",
+        new Date().toISOString(),
+      );
+      resultado.bloqueados++;
+      continue;
+    }
+    if (estado.caixaoDestruidoEm) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "caixao_destruido_com_torpor_ativo",
+        new Date().toISOString(),
+      );
+      resultado.bloqueados++;
+      continue;
+    }
+    if (morteVigente(dados)) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "personagem_morto_com_torpor_ativo",
+        new Date().toISOString(),
+      );
       resultado.bloqueados++;
       continue;
     }
@@ -208,10 +236,22 @@ export function materializarTorporVampiricoNaTx(
       eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
       eq(inventoryEntries.characterId, personagem.id),
     )).limit(1).get();
-    const marcadorCaixao = caixao ? lerMarcadorCaixaoVampirico(caixao.data) : null;
-    if (!caixao || !marcadorCaixao
+    if (!caixao) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "item_caixao_vinculado_ausente",
+        new Date().toISOString(),
+      );
+      resultado.bloqueados++;
+      continue;
+    }
+    const marcadorCaixao = lerMarcadorCaixaoVampirico(caixao.data);
+    if (!marcadorCaixao
       || marcadorCaixao.ownerCharacterId !== personagem.id
       || marcadorCaixao.inventoryEntryId !== caixao.id) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx, campaignId, personagem.id, "marcador_caixao_invalido",
+        new Date().toISOString(),
+      );
       resultado.bloqueados++;
       continue;
     }
@@ -328,6 +368,47 @@ export function materializarTorporVampiricoNaTx(
   return resultado;
 }
 
+/**
+ * Registra uma inconsistência vampírica que exige reconciliação explícita
+ * do Mestre. Deduplica por campanha + personagem + motivo para que cada
+ * avanço do relógio ou repetição de dano não crie uma linha por tick.
+ *
+ * Este evento nunca declara destruição nem morte: é apenas trilha privada
+ * de integridade para estados em que a regra de caixão não pode decidir.
+ */
+function registrarInconsistenciaVampiricaNaTx(
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  motivo: string,
+  em: string,
+): void {
+  const [existente] = tx.select({ id: auditLogs.id }).from(auditLogs).where(and(
+    eq(auditLogs.campaignId, campaignId),
+    eq(auditLogs.action, "vampiro_estado_inconsistente"),
+    sql`json_extract(${auditLogs.detail}, '$.characterId') = ${characterId}`,
+    sql`json_extract(${auditLogs.detail}, '$.motivo') = ${motivo}`,
+  )).limit(1).all();
+  if (existente) return;
+
+  const instante = new Date(em);
+  const createdAt = Number.isFinite(instante.getTime()) ? instante : new Date();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId: null,
+    campaignId,
+    guildId: null,
+    action: "vampiro_estado_inconsistente",
+    detail: {
+      characterId,
+      motivo,
+      status: "reconciliacao_mestre_pendente",
+      observadoEm: Number.isFinite(instante.getTime()) ? instante.toISOString() : null,
+    },
+    createdAt,
+  }).run();
+}
+
 /** Determina espécie pelo campo/configuração canônicos da ficha. */
 export function ehVampiroNaFicha(
   estrutura: EstruturaFicha,
@@ -374,14 +455,53 @@ export function avaliarMorteComRegraDoCaixaoNaTx(
 ): ResultadoMorte {
   if (!ehVampiroNaTx(tx, personagem, dados)) return avaliarMorte(dados, opts);
   const estado = lerEstadoVampiro(dados);
-  if (!estado?.caixaoDestruidoEm) {
-    // HP zero não inicia o prazo: somente a ação explícita de colocar o
-    // vampiro dentro do próprio caixão grava torporInicioMundoMs. Possuir
-    // o item, estar no mesmo lugar ou estar inconsciente não substitui
-    // esse evento físico.
+  if (!estado) {
+    if (opts.hpAtual !== null && opts.hpAtual <= 0) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx,
+        personagem.campaignId,
+        (personagem as { id?: string }).id ?? "",
+        "metadata_vampirica_ausente_ou_invalida",
+        opts.em,
+      );
+    }
+    // Metadata ausente/corrompida nunca prova destruição do caixão.
     return { dados, morteNova: null, primeiraMorte: false };
   }
-  return avaliarMorte(dados, opts);
+  if (estado.caixaoDestruidoEm) return avaliarMorte(dados, opts);
+
+  if (opts.hpAtual !== null && opts.hpAtual <= 0) {
+    const [caixao] = tx.select().from(inventoryEntries).where(and(
+      eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
+      eq(inventoryEntries.characterId, (personagem as { id?: string }).id ?? ""),
+    )).limit(1).all();
+    if (!caixao) {
+      registrarInconsistenciaVampiricaNaTx(
+        tx,
+        personagem.campaignId,
+        (personagem as { id?: string }).id ?? "",
+        "item_caixao_vinculado_ausente",
+        opts.em,
+      );
+    } else {
+      const marcador = lerMarcadorCaixaoVampirico(caixao.data);
+      if (!marcador
+        || marcador.ownerCharacterId !== (personagem as { id?: string }).id
+        || marcador.inventoryEntryId !== caixao.id) {
+        registrarInconsistenciaVampiricaNaTx(
+          tx,
+          personagem.campaignId,
+          (personagem as { id?: string }).id ?? "",
+          "marcador_caixao_invalido",
+          opts.em,
+        );
+      }
+    }
+  }
+
+  // HP zero com um vínculo válido e caixão íntegro continua pendente; só
+  // a destruição explícita e registrada do item autoriza a morte definitiva.
+  return { dados, morteNova: null, primeiraMorte: false };
 }
 
 /** Valida se inventory_entries.data contém o marcador servidor do caixão. */
