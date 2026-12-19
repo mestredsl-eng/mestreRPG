@@ -5,7 +5,7 @@
  * em inventory_entries.data.__caixaoVampirico. Não cria tabela de morte,
  * inventário, linhagem ou contador paralelo.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { auditLogs, characters, inventoryEntries, internetPublicacoes, sheetVersions } from "../db/schema.js";
 import type { Tx } from "./folha.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
@@ -14,7 +14,8 @@ import { categoriaEspecieMorte, registrarOcorrenciaMorteNaTx } from "./mortes.js
 import { avaliarMorte, morteVigente, noticiaMorteTexto, type ResultadoMorte } from "./morte.js";
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
-import { lerHp } from "./vida.js";
+import { aplicarHp, hpMaximo, lerHp, type EstadoHp } from "./vida.js";
+import { lerSangue, registrarAjusteSangue } from "./sangue.js";
 import { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
 export { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
 
@@ -115,6 +116,194 @@ export function retirarVampiroDoCaixao(estado: EstadoVampiro): EstadoVampiro {
     torporDentroCaixao: false,
     torporInicioMundoMs: null,
   };
+}
+
+const DIA_TORPOR_MS = 24 * 60 * 60 * 1000;
+const INICIO_NOITE_TORPOR_MS = 20 * 60 * 60 * 1000;
+const DURACAO_NOITE_TORPOR_MS = 10 * 60 * 60 * 1000;
+
+/** Duração aprovada: gerações 1–9 = N noites; geração 10+ = N+2. */
+export function duracaoTorporNoites(geracao: number): number | null {
+  if (!Number.isSafeInteger(geracao) || geracao < 1) return null;
+  return geracao <= 9 ? geracao : geracao + 2;
+}
+
+/**
+ * Conta somente noites inteiras [20:00, 06:00] que começaram depois
+ * da entrada efetiva no caixão e terminaram até o mundoAtualMs.
+ * A noite já em andamento na hora da entrada nunca conta pela metade.
+ */
+export function contarNoitesCompletasDoTorpor(
+  inicioMundoMs: number,
+  mundoAtualMs: number,
+): number {
+  if (!Number.isSafeInteger(inicioMundoMs) || inicioMundoMs < 0
+    || !Number.isSafeInteger(mundoAtualMs) || mundoAtualMs < inicioMundoMs) return 0;
+  const deslocamento = Math.ceil((inicioMundoMs - INICIO_NOITE_TORPOR_MS) / DIA_TORPOR_MS);
+  const primeiraNoiteInicio = INICIO_NOITE_TORPOR_MS + deslocamento * DIA_TORPOR_MS;
+  const primeiraNoiteFim = primeiraNoiteInicio + DURACAO_NOITE_TORPOR_MS;
+  if (mundoAtualMs < primeiraNoiteFim) return 0;
+  return Math.floor((mundoAtualMs - primeiraNoiteFim) / DIA_TORPOR_MS) + 1;
+}
+
+export type NaturezaDanoEspecial = "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
+
+/** Durante torpor, dano comum não altera HP; só as quatro fontes aprovadas. */
+export function podeSofrerDanoDuranteTorpor(
+  dados: Record<string, unknown>,
+  natureza: NaturezaDanoEspecial | null | undefined,
+): boolean {
+  const estado = lerEstadoVampiro(dados);
+  if (!estado?.torporDentroCaixao) return true;
+  return natureza === "fogo" || natureza === "luz_solar"
+    || natureza === "consagrado" || natureza === "sobrenatural";
+}
+
+export interface ResultadoTorporMaterializado {
+  examinados: number;
+  despertados: string[];
+  aguardandoSangue: string[];
+  bloqueados: number;
+}
+
+/**
+ * Executa despertar no avanço canônico do relógio, dentro da mesma tx.
+ * O ledger __sangue é a reserva armazenada: com HP 0, um ponto é debitado
+ * atomicamente; sem saldo/ledger válido, o vampiro permanece em torpor.
+ */
+export function materializarTorporVampiricoNaTx(
+  tx: Tx,
+  campaignId: string,
+  mundoMs: number,
+): ResultadoTorporMaterializado {
+  const candidatos = tx.select().from(characters).where(and(
+    eq(characters.campaignId, campaignId),
+    sql`json_extract(${characters.data}, '$.__vampiro.torporDentroCaixao') = 1`,
+  )).all();
+
+  const resultado: ResultadoTorporMaterializado = {
+    examinados: 0, despertados: [], aguardandoSangue: [], bloqueados: 0,
+  };
+  for (const personagem of candidatos) {
+    resultado.examinados++;
+    const dados = (personagem.data ?? {}) as Record<string, unknown>;
+    const estado = lerEstadoVampiro(dados);
+    if (!estado || !estado.torporDentroCaixao || estado.torporInicioMundoMs === null
+      || estado.caixaoDestruidoEm || morteVigente(dados)) {
+      resultado.bloqueados++;
+      continue;
+    }
+    const noitesNecessarias = duracaoTorporNoites(estado.geracao);
+    if (noitesNecessarias === null
+      || contarNoitesCompletasDoTorpor(estado.torporInicioMundoMs, mundoMs) < noitesNecessarias) {
+      continue;
+    }
+
+    if (!personagem.templateVersionId) {
+      resultado.bloqueados++;
+      continue;
+    }
+    const [versao] = tx.select({ structure: sheetVersions.structure })
+      .from(sheetVersions).where(eq(sheetVersions.id, personagem.templateVersionId))
+      .limit(1).all();
+    const estrutura = estruturaFichaSchema.safeParse(versao?.structure);
+    const regras = carregarRegrasSincrono(tx, campaignId);
+    if (!estrutura.success || !regras?.config?.hp) {
+      resultado.bloqueados++;
+      continue;
+    }
+    const hpMax = hpMaximo(regras.config.hp, estrutura.data, dados);
+    const hpAtual = lerHp(dados);
+    if (hpMax === null || !Number.isFinite(hpMax) || hpMax <= 0
+      || !hpAtual || !Number.isFinite(hpAtual.atual) || hpAtual.atual < 0) {
+      resultado.bloqueados++;
+      continue;
+    }
+
+    let novosDados = { ...dados };
+    let hpDestino = hpMax * 0.25;
+    if (hpAtual.atual === 0) {
+      const reserva = lerSangue(dados);
+      if (!reserva.valido || reserva.estado.saldo < 1) {
+        resultado.aguardandoSangue.push(personagem.id);
+        continue;
+      }
+      const consumo = registrarAjusteSangue(dados, {
+        personagemId: personagem.id,
+        autorId: null,
+        autorNome: "Sistema",
+        motivo: "Ponto de sangue para despertar do torpor",
+        delta: -1,
+      });
+      if (!consumo.ok) {
+        resultado.aguardandoSangue.push(personagem.id);
+        continue;
+      }
+      novosDados = consumo.dados;
+      hpDestino = 1;
+    }
+
+    const hpBase = lerHp(novosDados);
+    if (!hpBase) {
+      resultado.bloqueados++;
+      continue;
+    }
+    const delta = hpDestino - hpBase.atual;
+    const agoraIso = new Date().toISOString();
+    let hpNovo: EstadoHp = hpBase;
+    if (delta !== 0) {
+      const aplicado = aplicarHp(hpBase, hpMax, delta, {
+        em: agoraIso,
+        tipo: "recuperacao",
+        quantidade: delta,
+        motivo: hpDestino === 1
+          ? "Despertar do torpor com 1 ponto de sangue"
+          : "Despertar automático do torpor",
+        autorId: null,
+        autorNome: "Sistema",
+      });
+      if (aplicado.erro) {
+        resultado.bloqueados++;
+        continue;
+      }
+      hpNovo = aplicado.estado;
+    }
+
+    const estadoAcordado: EstadoVampiro = {
+      ...estado,
+      torporIniciadoEm: null,
+      torporDentroCaixao: false,
+      torporInicioMundoMs: null,
+    };
+    novosDados = {
+      ...novosDados,
+      __hp: hpNovo,
+      [CHAVE_VAMPIRO]: estadoAcordado,
+    };
+    const agora = new Date();
+    tx.update(characters).set({ data: novosDados, updatedAt: agora })
+      .where(eq(characters.id, personagem.id)).run();
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(),
+      actorId: null,
+      campaignId,
+      guildId: null,
+      action: "vampiro_torpor_despertado",
+      detail: {
+        characterId: personagem.id,
+        geracao: estado.geracao,
+        noitesNecessarias,
+        noitesCompletas: contarNoitesCompletasDoTorpor(estado.torporInicioMundoMs, mundoMs),
+        mundoMs,
+        hpAntes: hpAtual.atual,
+        hpDepois: hpDestino,
+        consumiuSangue: hpAtual.atual === 0,
+      },
+      createdAt: agora,
+    }).run();
+    resultado.despertados.push(personagem.id);
+  }
+  return resultado;
 }
 
 /** Determina espécie pelo campo/configuração canônicos da ficha. */
