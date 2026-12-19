@@ -420,7 +420,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
 
   let r: AvancoRelogio;
   let npcSim: TelemetriaSimulacaoNpc | null = null;
-  let torpor: ResultadoTorporMaterializado | null = null;
+  const torporResultado: { valor?: ResultadoTorporMaterializado } = {};
   try {
     r = db.transaction((tx) => {
       const res = avancarTempoNaTx(tx, cid, duracaoMs, body.data.comandoId, req.usuario!.id, body.data.tipo);
@@ -533,7 +533,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
         materializarRegeneracaoLobisomemNaTx(tx, cid, res.mundoAntes, res.mundoDepois);
         // N-VAMP: noites completas e despertar são materializados no mesmo
         // avanço do relógio; sem timer paralelo, sem catch-up offline.
-        torpor = materializarTorporVampiricoNaTx(tx, cid, res.mundoDepois);
+        torporResultado.valor = materializarTorporVampiricoNaTx(tx, cid, res.mundoDepois);
         // N-VIVO-1 (#522, contrato TG 7506791566): fatia orçamentada
         // de NPCs ativos — ação V1 = ocioso(motivo), cursor round-robin
         // em campaigns.settings, telemetria exposta na resposta.
@@ -551,7 +551,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
   }
 
   if (r.replay) { res.status(200).json({ ...(r.resultado as object), replay: true }); return; }
-  for (const characterId of torpor?.despertados ?? []) {
+  for (const characterId of torporResultado.valor?.despertados ?? []) {
     emitirCampanha(cid, "personagens:atualizados", { characterId });
   }
 
@@ -581,11 +581,11 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
   res.status(200).json({
     ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs,
     replay: false, npcSim,
-    torpor: torpor ? {
-      examinados: torpor.examinados,
-      despertados: torpor.despertados.length,
-      aguardandoSangue: torpor.aguardandoSangue.length,
-      bloqueados: torpor.bloqueados,
+    torpor: torporResultado.valor ? {
+      examinados: torporResultado.valor.examinados,
+      despertados: torporResultado.valor.despertados.length,
+      aguardandoSangue: torporResultado.valor.aguardandoSangue.length,
+      bloqueados: torporResultado.valor.bloqueados,
     } : null,
   });
 });
