@@ -14,6 +14,7 @@ import {
   sheetVersions,
   memberships,
   auditLogs,
+  campaignRelogioMundo,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { carregarPersonagemComAcesso } from "./personagens.js";
@@ -437,7 +438,7 @@ const torporCaixaoSchema = z.object({
 }).strict();
 
 /**
- * POST /api/characters/:id/patrimonio/vampiro/torpor
+ * POST /api/characters/:id/vampiro/torpor
  * O Mestre registra a entrada/retirada física do vampiro de seu próprio
  * caixão. HP zero isolado, posse do item ou localização coincidente não
  * iniciam o prazo.
@@ -487,6 +488,11 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
         falha = "torpor_exige_hp_zero";
         return;
       }
+      const relogio = tx.select({ campaignId: campaignRelogioMundo.campaignId })
+        .from(campaignRelogioMundo)
+        .where(eq(campaignRelogioMundo.campaignId, personagem.campaignId))
+        .limit(1).get();
+      if (!relogio) { falha = "relogio_mundo_indisponivel"; return; }
       const mundoMs = mundoAgoraNaTx(tx, personagem.campaignId);
       novoEstado = colocarVampiroNoCaixao(estado, mundoMs);
       if (!novoEstado) { falha = "nao_foi_possivel_iniciar_torpor"; return; }
