@@ -152,7 +152,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setCaminhos([]);
     setMapaId(null);
     void (async () => {
-      const resposta = await api.listarMarcadoresMapaPersonagem(campaignId, personagemId, {
+      const resposta = await api.mapaCenaPersonagem(campaignId, personagemId, {
         limite: 100,
         visaoMestre: souMestre,
       });
@@ -258,7 +258,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setCarregandoMais(true);
     setErro(null);
     try {
-      const pagina = await api.listarMarcadoresMapaPersonagem(campaignId, personagemId, {
+      const pagina = await api.mapaCenaPersonagem(campaignId, personagemId, {
         cursor: cursorMarcadores,
         limite: 100,
         visaoMestre: souMestre,
