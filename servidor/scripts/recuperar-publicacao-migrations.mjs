@@ -103,7 +103,17 @@ export function recuperarPublicacaoPendente(migrationsDir, sincronizarDiretorio 
     throw new Error("Journal sem entries durante recuperação de publicação pendente.");
   }
 
-  const confirmada = journal.entries.some((entry) => entry?.tag === tag);
+  const posicoesTag = journal.entries
+    .map((entry, index) => entry?.tag === tag ? index : -1)
+    .filter((index) => index >= 0);
+  if (posicoesTag.length > 0
+    && (posicoesTag.length !== 1 || posicoesTag[0] !== journal.entries.length - 1)) {
+    throw new Error(
+      `Manifesto pendente aponta para ${tag}, mas a tag não é única e última no journal; `
+      + "manifesto preservado para intervenção manual.",
+    );
+  }
+  const confirmada = posicoesTag.length === 1;
   if (confirmada) {
     // O journal só pode ser tratado como commit se ambos os artefatos ainda
     // estiverem presentes. Se o sistema de arquivos perdeu uma entrada após
