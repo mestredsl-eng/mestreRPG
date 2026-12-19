@@ -4,6 +4,8 @@ import {
   CHAVE_VAMPIRO,
   ehItemCaixaoPessoal,
   avaliarMorteComRegraDoCaixaoNaTx,
+  colocarVampiroNoCaixao,
+  retirarVampiroDoCaixao,
   idsDescendentesLinhagemVampirica,
   lerEstadoVampiro,
   lerMarcadorCaixaoVampirico,
@@ -17,6 +19,8 @@ const raiz = (): EstadoVampiro => ({
   caixaoDestruidoEm: null,
   caixaoDestruidoPor: null,
   torporIniciadoEm: null,
+  torporDentroCaixao: false,
+  torporInicioMundoMs: null,
 });
 
 const txSemConsulta = {} as never;
@@ -113,7 +117,7 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     );
   });
 
-  it("HP zero com caixão intacto não cria epoch de morte", () => {
+  it("HP zero com caixão intacto não cria morte nem inicia o relógio do torpor", () => {
     const dados = { [CHAVE_VAMPIRO]: raiz() };
     const morte = avaliarMorteComRegraDoCaixaoNaTx(
       txSemConsulta,
@@ -122,7 +126,9 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { hpAtual: 0, em: "2026-12-14T12:00:00.000Z", causa: "Dano letal" },
     );
     assert.equal(morte.morteNova, null);
-    assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, "2026-12-14T12:00:00.000Z");
+    assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporDentroCaixao, false);
+    assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporInicioMundoMs, null);
+    assert.equal((morte.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, null);
     const retry = avaliarMorteComRegraDoCaixaoNaTx(
       txSemConsulta,
       { campaignId: "campanha-1", templateVersionId: null },
@@ -130,8 +136,38 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       { hpAtual: 0, em: "2026-12-14T12:05:00.000Z", causa: "Dano repetido" },
     );
     assert.equal(retry.morteNova, null);
-    assert.equal((retry.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporIniciadoEm, "2026-12-14T12:00:00.000Z",
-      "retry preserva o instante original do início do torpor");
+    assert.equal((retry.dados[CHAVE_VAMPIRO] as EstadoVampiro).torporInicioMundoMs, null,
+      "retry de HP zero não pode iniciar o prazo sem entrada física no caixão");
+  });
+
+  it("inicia o torpor somente na colocação física dentro do próprio caixão", () => {
+    const colocado = colocarVampiroNoCaixao(raiz(), 15 * 60 * 1000);
+    assert.ok(colocado);
+    assert.equal(colocado.torporDentroCaixao, true);
+    assert.equal(colocado.torporInicioMundoMs, 15 * 60 * 1000);
+    assert.equal(colocado.torporIniciadoEm, null);
+    assert.equal(colocarVampiroNoCaixao(colocado, 20 * 60 * 1000)?.torporInicioMundoMs, 15 * 60 * 1000,
+      "repetir a ação não reinicia nem estende o prazo");
+  });
+
+  it("retirar do caixão apaga todo o progresso e a reentrada começa do zero", () => {
+    const colocado = colocarVampiroNoCaixao(raiz(), 15 * 60 * 1000);
+    assert.ok(colocado);
+    const retirado = retirarVampiroDoCaixao(colocado);
+    assert.equal(retirado.torporDentroCaixao, false);
+    assert.equal(retirado.torporInicioMundoMs, null);
+    const recolocado = colocarVampiroNoCaixao(retirado, 90 * 60 * 1000);
+    assert.ok(recolocado);
+    assert.equal(recolocado.torporInicioMundoMs, 90 * 60 * 1000);
+  });
+
+  it("não inicia torpor se o caixão já foi destruído ou o relógio é inválido", () => {
+    assert.equal(colocarVampiroNoCaixao({
+      ...raiz(), caixaoDestruidoEm: "2026-12-14T12:00:00.000Z",
+      caixaoDestruidoPor: "mestre-1",
+    }, 100), null);
+    assert.equal(colocarVampiroNoCaixao(raiz(), -1), null);
+    assert.equal(colocarVampiroNoCaixao(raiz(), 1.5), null);
   });
 
   it("HP zero após destruição explícita do caixão usa o avaliador canônico", () => {
