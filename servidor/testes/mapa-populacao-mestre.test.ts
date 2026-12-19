@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc } from "../src/lib/mapa-populacao-mestre.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc } from "../src/lib/mapa-populacao-mestre.js";
 
 test("projeção expõe atividade e etapa atual sem devolver ficha ou segredos", () => {
   const resultado = projetarEstadoNpcMapa({
@@ -135,3 +135,15 @@ test("geometria do trecho usa a rota canônica e respeita o sentido da viagem", 
   assert.equal(projetarGeometriaTrechoNpc(aresta, "origem", "outro-destino"), null);
 });
 
+
+
+test("camada viva não desenha NPC morto, arquivado ou fora do estado jogável", () => {
+  assert.equal(participaCamadaVivaNpc("aprovada", {}, false), true);
+  assert.equal(participaCamadaVivaNpc("reaberta", {}, false), true);
+  assert.equal(participaCamadaVivaNpc("rascunho", {}, false), false);
+  assert.equal(participaCamadaVivaNpc("bloqueada", {}, false), false);
+  assert.equal(participaCamadaVivaNpc("arquivado", {}, false), false);
+  assert.equal(participaCamadaVivaNpc("aprovada", { __morte: [{ em: "2026-12-19T12:00:00.000Z", revertidaEm: null }] }, false), false);
+  assert.equal(participaCamadaVivaNpc("aprovada", { __morte: [{ em: "2026-12-19T12:00:00.000Z", revertidaEm: "2026-12-19T13:00:00.000Z" }] }, false), true);
+  assert.equal(participaCamadaVivaNpc("aprovada", {}, true), false);
+});
