@@ -132,7 +132,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const pontos = useMemo(() => npcs.flatMap((npc) => {
     const lugar = npc.lugarAtual;
     if (!mapaId || !lugar || lugar.mapaFileId !== mapaId || !coordenadaValida(lugar.posX, lugar.posY)) return [];
-    return [{ npc, x: lugar.posX, y: lugar.posY }];
+    return [{ npc, x: lugar.posX, y: lugar.posY as number }];
   }), [npcs, mapaId]);
 
   const semPosicao = npcs.filter((npc) => !npc.lugarAtual
