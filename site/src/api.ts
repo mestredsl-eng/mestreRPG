@@ -1013,12 +1013,12 @@ export const api = {
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
   // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
-  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number; visaoMestre?: boolean } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
     if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    if (opcoes.visaoMestre) params.set("visao", "mestre");
     params.set("limiteMarcadores", String(opcoes.limite ?? 100));
-    return requisicao<{ marcadores: MarcadorMapaPersonagem[]; proximoCursorMarcadores: string | null }>(
-      `/campaigns/${cid}/mapa?${params.toString()}`);
+    return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
   },
   criarMarcadorMapa: (cid: string, dados: MarcadorMapaInput) =>
     requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores`, { method: "POST", body: JSON.stringify(dados) }),
@@ -2628,6 +2628,31 @@ export interface MarcadorMapaPersonagem {
   createdAt: string;
   updatedAt: string;
 }
+/** Projeção geográfica autorizada para um personagem (N-MAPA-2). */
+export interface PersonagemMapaVisivel {
+  id: string;
+  nome: string;
+  placeId: string | null;
+  papel: "npc" | "jogador";
+  self?: boolean;
+  especie?: string | null;
+  especieCategoria?: string | null;
+  emprego?: string | null;
+}
+
+/** Resposta da cena local: somente o alcance perceptível do personagem consultado. */
+export interface MapaCenaPersonagem {
+  alcance: string[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  npcs: PersonagemMapaVisivel[];
+  jogadores: PersonagemMapaVisivel[];
+  proprio: PersonagemMapaVisivel | null;
+  marcadores: MarcadorMapaPersonagem[];
+  proximoCursorMarcadores: string | null;
+  fase?: unknown;
+  visao: "mestre" | "habitante";
+}
+
 export interface MarcadorMapaInput {
   tipo: TipoMarcadorMapa;
   titulo: string;
