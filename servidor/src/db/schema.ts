@@ -1871,9 +1871,9 @@ export const experimentalInstallations = sqliteTable("experimental_installations
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("experimental_installations_status_check", sql\`status IN ('configurada','ativa','suspensa','encerrada')\`),
-  check("experimental_installations_secrecy_check", sql\`secrecy IN ('restrita','sigilosa','compartimentada')\`),
-  uniqueIndex("experimental_installations_request_idx").on(t.campaignId, t.requestId).where(sql\`request_id IS NOT NULL\`),
+  check("experimental_installations_status_check", sql`status IN ('configurada','ativa','suspensa','encerrada')`),
+  check("experimental_installations_secrecy_check", sql`secrecy IN ('restrita','sigilosa','compartimentada')`),
+  uniqueIndex("experimental_installations_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("experimental_installations_campaign_status_idx").on(t.campaignId, t.status, t.id),
   index("experimental_installations_faction_idx").on(t.campaignId, t.factionId),
   index("experimental_installations_property_idx").on(t.campaignId, t.propertyId),
@@ -1894,9 +1894,9 @@ export const experimentalInstallationStaff = sqliteTable("experimental_installat
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("experimental_installation_staff_status_check", sql\`status IN ('ativo','suspenso','encerrado')\`),
-  uniqueIndex("experimental_installation_staff_active_idx").on(t.installationId, t.characterId).where(sql\`status = 'ativo'\`),
-  uniqueIndex("experimental_installation_staff_request_idx").on(t.campaignId, t.requestId).where(sql\`request_id IS NOT NULL\`),
+  check("experimental_installation_staff_status_check", sql`status IN ('ativo','suspenso','encerrado')`),
+  uniqueIndex("experimental_installation_staff_active_idx").on(t.installationId, t.characterId).where(sql`status = 'ativo'`),
+  uniqueIndex("experimental_installation_staff_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("experimental_installation_staff_installation_idx").on(t.campaignId, t.installationId, t.status),
   index("experimental_installation_staff_character_idx").on(t.campaignId, t.characterId),
 ]);
@@ -1916,9 +1916,9 @@ export const experimentalInstallationAccess = sqliteTable("experimental_installa
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
   createdAt: createdAt(),
 }, (t) => [
-  check("experimental_installation_access_scope_check", sql\`scope IN ('existencia','localizacao','tarefa','equipe','recursos','finalidade','sujeitos')\`),
-  check("experimental_installation_access_status_check", sql\`status IN ('ativa','revogada')\`),
-  uniqueIndex("experimental_installation_access_active_idx").on(t.staffId, t.scope, t.targetId).where(sql\`status = 'ativa'\`),
+  check("experimental_installation_access_scope_check", sql`scope IN ('existencia','localizacao','tarefa','equipe','recursos','finalidade','sujeitos')`),
+  check("experimental_installation_access_status_check", sql`status IN ('ativa','revogada')`),
+  uniqueIndex("experimental_installation_access_active_idx").on(t.staffId, t.scope, t.targetId).where(sql`status = 'ativa'`),
   index("experimental_installation_access_installation_idx").on(t.campaignId, t.installationId, t.status),
   index("experimental_installation_access_staff_idx").on(t.campaignId, t.staffId, t.status),
 ]);
@@ -1938,8 +1938,8 @@ export const experimentalInstallationTasks = sqliteTable("experimental_installat
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("experimental_installation_tasks_status_check", sql\`status IN ('pendente','em_andamento','concluida','cancelada','bloqueada')\`),
-  uniqueIndex("experimental_installation_tasks_request_idx").on(t.campaignId, t.requestId).where(sql\`request_id IS NOT NULL\`),
+  check("experimental_installation_tasks_status_check", sql`status IN ('pendente','em_andamento','concluida','cancelada','bloqueada')`),
+  uniqueIndex("experimental_installation_tasks_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("experimental_installation_tasks_installation_idx").on(t.campaignId, t.installationId, t.status, t.id),
   index("experimental_installation_tasks_staff_idx").on(t.assignedStaffId, t.status),
 ]);
@@ -1955,8 +1955,8 @@ export const experimentalInstallationAssets = sqliteTable("experimental_installa
   linkedByMembershipId: text("linked_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 }, (t) => [
-  check("experimental_installation_assets_type_check", sql\`resource_type IN ('vehicle','inventory','equipment','money_transaction')\`),
-  check("experimental_installation_assets_status_check", sql\`status IN ('vinculado','removido')\`),
+  check("experimental_installation_assets_type_check", sql`resource_type IN ('vehicle','inventory','equipment','money_transaction')`),
+  check("experimental_installation_assets_status_check", sql`status IN ('vinculado','removido')`),
   uniqueIndex("experimental_installation_assets_resource_idx").on(t.installationId, t.resourceType, t.resourceId),
   index("experimental_installation_assets_installation_idx").on(t.campaignId, t.installationId, t.status),
 ]);
@@ -1973,9 +1973,9 @@ export const experimentalInstallationSubjects = sqliteTable("experimental_instal
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
-  check("experimental_installation_subjects_relation_check", sql\`relation IN ('observado','retido','em_estudo','liberado','transferido')\`),
-  check("experimental_installation_subjects_status_check", sql\`status IN ('ativo','encerrado')\`),
-  uniqueIndex("experimental_installation_subjects_active_idx").on(t.installationId, t.characterId).where(sql\`status = 'ativo'\`),
+  check("experimental_installation_subjects_relation_check", sql`relation IN ('observado','retido','em_estudo','liberado','transferido')`),
+  check("experimental_installation_subjects_status_check", sql`status IN ('ativo','encerrado')`),
+  uniqueIndex("experimental_installation_subjects_active_idx").on(t.installationId, t.characterId).where(sql`status = 'ativo'`),
   index("experimental_installation_subjects_installation_idx").on(t.campaignId, t.installationId, t.status),
 ]);
 
