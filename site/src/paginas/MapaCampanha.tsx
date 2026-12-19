@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type CaminhoCampanha,
-  type ImagemMapaBiblioteca,
   type LugarCampanha,
   type MapaCenaPersonagem,
   type PersonagemMapaVisivel,
@@ -43,7 +42,7 @@ function coordenadaValida(x: unknown, y: unknown): x is number {
 function coordenadaLugar(lugar: LugarCena | undefined, mapaId: string | null): Ponto | null {
   if (!lugar || !coordenadaValida(lugar.posX, lugar.posY)) return null;
   if ((lugar.mapaFileId ?? null) !== mapaId) return null;
-  return { x: lugar.posX, y: lugar.posY };
+  return { x: lugar.posX, y: lugar.posY as number };
 }
 
 function dividirIds(ids: string[], tamanho = 100): string[][] {
@@ -239,10 +238,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const marcadoresPosicionados = marcadoresNaCena.flatMap((m) => {
     if (!m.placeId) return [];
     const lugar = lugarPorId.get(m.placeId);
-    const pontoLugar = coordenadaLugar(lugar, mapaId);
-    if (!pontoLugar) return [];
-    const x = m.posX ?? pontoLugar.x;
-    const y = m.posY ?? pontoLugar.y;
+    if (!lugar || (lugar.mapaFileId ?? null) !== mapaId) return [];
+    const x = m.posX ?? lugar.posX;
+    const y = m.posY ?? lugar.posY;
     return coordenadaValida(x, y) ? [{ marcador: m, ponto: { x, y } }] : [];
   });
 
@@ -331,7 +329,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const personagemSelecionado = personagensElegiveis.find((p) => p.id === personagemId);
   const nomeMapa = mapaId ? nomesMapas.get(mapaId) ?? `Mapa ${mapaId.slice(0, 8)}` : null;
 
-  const atualizar = useCallback(() => setAtualizacao((n) => n + 1), []);
+  const atualizar = useCallback(() => {
+    setErroImagem(false);
+    setAtualizacao((n) => n + 1);
+  }, []);
 
   return (
     <main className="mapa-cena-pagina">
