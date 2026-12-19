@@ -1596,7 +1596,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { sumiu = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
-    if ((dadosTx.__vampiro as Record<string, unknown> | undefined)?.torporDentroCaixao === true) {
+    if (Object.prototype.hasOwnProperty.call(dadosTx, CHAVE_VAMPIRO)) {
       const natureza = body.data.acao === "dano"
         ? body.data.naturezaDanoEspecial as NaturezaDanoEspecial | undefined
         : undefined;
