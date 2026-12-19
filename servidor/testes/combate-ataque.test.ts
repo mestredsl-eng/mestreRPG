@@ -158,6 +158,71 @@ describe("resolverAtaque — reação de defesa 1x por rodada", () => {
 });
 
 
+describe("resolverAtaque — alvo Vampiro em torpor", () => {
+  const estadoTorpor = {
+    progenitorCharacterId: null,
+    geracao: 1,
+    caixaoInventoryEntryId: "caixao-cain-ou-vampiro",
+    caixaoDestruidoEm: null,
+    caixaoDestruidoPor: null,
+    torporDentroCaixao: true,
+    torporInicioMundoMs: 100,
+  };
+
+  const ataque = (naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural") =>
+    resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3 }),
+      defensor: combatente({
+        esq: 5,
+        nat: "Vampiro",
+        __vampiro: estadoTorpor,
+      }),
+      especieAlvo: "V",
+      arma: {
+        tipo: "arma_branca", lados: 20, danoMaximo: 20,
+        naturezaDanoEspecial: naturezaDanoEspecial ?? null,
+      },
+      defesaPermitida: false,
+      alvoEmTorpor: true,
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 9),
+    });
+
+  it("dano comum continua bloqueado pela imunidade de espécie", () => {
+    const r = ataque();
+    assert.equal(r.imunidade, true);
+    assert.equal(r.dano?.final, 0);
+    assert.equal(r.defesa.teste, null);
+  });
+
+  it("as quatro fontes especiais atravessam a imunidade durante torpor", () => {
+    for (const natureza of ["fogo", "luz_solar", "consagrado", "sobrenatural"] as const) {
+      const r = ataque(natureza);
+      assert.equal(r.imunidade, false, natureza);
+      assert.equal(r.dano?.final, 9, natureza);
+      assert.equal(r.defesa.teste, null, "alvo em torpor não esquiva");
+    }
+  });
+
+  it("não amplia a exceção especial para Vampiros fora do torpor", () => {
+    const r = resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3 }),
+      defensor: combatente({ esq: 0 }),
+      especieAlvo: "V",
+      arma: {
+        tipo: "arma_branca", lados: 20, danoMaximo: 20,
+        naturezaDanoEspecial: "fogo",
+      },
+      defesaPermitida: false,
+      alvoEmTorpor: false,
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 9),
+    });
+    assert.equal(r.imunidade, true);
+    assert.equal(r.dano?.final, 0);
+  });
+});
+
 describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
   const ataque = (especieAlvo: "V" | "L", material: string | null) => resolverAtaque({
     atacante: combatente({ af: 3, des: 3, hum: 3, cor: 3, ac: 3 }),
