@@ -1786,6 +1786,7 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
         if (hpAtual !== null && hpAtual <= 0) {
           const letal = eventoLetalHp(d);
           const r = avaliarMorteComRegraDoCaixaoNaTx(tx, {
+            id: String(row.id ?? ""),
             campaignId: typeof row.campaignId === "string" ? row.campaignId : "",
             templateVersionId: typeof row.templateVersionId === "string" ? row.templateVersionId : null,
           }, d, {
