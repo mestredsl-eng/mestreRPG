@@ -1101,6 +1101,43 @@ try {
       viagem: viagemAposRetomada, local: localAposRetomada,
       necessidades: lerDados(npcViagemPausada).necessidades }));
 
+  sec("P — caminhada usa distância física e avança pelo relógio do mundo");
+  exec("update world_routes set distancia_metros=? where id=?", 1000, rotaCasa);
+  const settingsCaminhadaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsCaminhada = typeof settingsCaminhadaRaw === "string"
+    ? JSON.parse(settingsCaminhadaRaw) : (settingsCaminhadaRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsCaminhada,
+    npcSimBudget: 256,
+    transporte: {
+      ...(settingsCaminhada.transporte ?? {}),
+      velocidade_caminhada_kmh: 5,
+    },
+    npcSimulacao: { ...(settingsCaminhada.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+
+  r = await avanca("nv5-caminhada-inicio");
+  const viagemCaminhadaInicio = lerDados(npcMoradorFora).__viagem;
+  const localCaminhadaInicio = q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p;
+  t("P-1 caminhada inicia com modalidade real, ETA de 12 minutos e sem teleporte",
+    r.status === 200
+      && viagemCaminhadaInicio?.status === "em_transito"
+      && viagemCaminhadaInicio?.modoTransporte === "caminhada"
+      && viagemCaminhadaInicio?.duracaoPorArestaMs?.length === 1
+      && viagemCaminhadaInicio?.duracaoPorArestaMs?.[0] === 12 * 60 * 1000
+      && localCaminhadaInicio === placeA,
+    JSON.stringify({ status: r.status, viagem: viagemCaminhadaInicio, local: localCaminhadaInicio }));
+
+  r = await avanca("nv5-caminhada-chegada", 1);
+  const viagemCaminhadaFim = lerDados(npcMoradorFora).__viagem;
+  const localCaminhadaFim = q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p;
+  t("P-2 caminhada conclui só após ETA e chega na residência",
+    r.status === 200
+      && viagemCaminhadaFim?.status === "concluida"
+      && viagemCaminhadaFim?.modoTransporte === "caminhada"
+      && localCaminhadaFim === localCasaId,
+    JSON.stringify({ status: r.status, viagem: viagemCaminhadaFim, local: localCaminhadaFim }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
