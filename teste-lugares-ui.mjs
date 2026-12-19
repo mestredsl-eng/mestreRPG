@@ -3,6 +3,7 @@
 // associação ao território e posição utilizável pelo estimador de distância.
 import { chromium } from "playwright";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir, comDb, abrirDb,
@@ -19,6 +20,15 @@ const t = (nome, ok, detalhe = "") => {
   if (ok) { pass++; console.log("  ok", nome); }
   else { fail++; console.log("  FALHOU", nome, detalhe); }
 };
+
+const fonteLugares = readFileSync("site/src/paginas/Lugares.tsx", "utf8");
+const inicioCallbackConflito = fonteLugares.indexOf("const buscarVersaoAtualMarcador = useCallback");
+const fimCallbackConflito = fonteLugares.indexOf("\\n  useEffect", inicioCallbackConflito);
+const callbackConflito = inicioCallbackConflito >= 0 && fimCallbackConflito > inicioCallbackConflito
+  ? fonteLugares.slice(inicioCallbackConflito, fimCallbackConflito)
+  : "";
+t("recuperação de conflito acompanha personagem e papel atuais",
+  /\\}, \\[campaignId, personagemId, souMestre\\]\\);/.test(callbackConflito));
 
 async function login(page) {
   await page.goto(BASE);
