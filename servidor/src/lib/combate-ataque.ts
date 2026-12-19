@@ -305,6 +305,8 @@ export interface OpcoesAtaque {
   protecaoAlvo?: readonly { quantidade: number; lados: number }[];
   /** Q3=B: defesa gratuita 1× por rodada por alvo; false pula Esquiva. */
   defesaPermitida?: boolean;
+  /** Alvo está em torpor validado: imune a esquiva, mas vulnerável aos quatro danos especiais. */
+  alvoEmTorpor?: boolean;
   cena?: DeclaracaoCenaCombate;
   sortearPool?: SortearPoolD10;
   sortearDados?: SortearDados;
@@ -382,7 +384,13 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const alvoVouL = o.especieAlvo === "V" || o.especieAlvo === "L";
   const materialPrata = typeof armaEfetiva.material === "string"
     && armaEfetiva.material.trim().toLowerCase() === "prata";
-  const imunidade = alvoVouL && !materialPrata;
+  const origemEspecial = armaEfetiva.naturezaDanoEspecial ?? o.cena?.naturezaDanoEspecial ?? null;
+  const danoEspecialContraTorpor = o.alvoEmTorpor === true
+    && (origemEspecial === "fogo" || origemEspecial === "luz_solar"
+      || origemEspecial === "consagrado" || origemEspecial === "sobrenatural");
+  // A imunidade geral V/L continua valendo fora do torpor. Durante torpor,
+  // as quatro fontes expressamente aprovadas atravessam essa imunidade.
+  const imunidade = alvoVouL && !materialPrata && !danoEspecialContraTorpor;
 
   // ---- Defesa do alvo (Q3=B: reação gratuita 1×/rodada) ----
   let defesa: ResultadoAtaque["defesa"];
