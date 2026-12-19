@@ -43,7 +43,10 @@ try {
   const npcSecreto = crypto.randomUUID();
   const lugarA = crypto.randomUUID();
   const lugarB = crypto.randomUUID();
+  const lugarC = crypto.randomUUID();
   const lugarIsolado = crypto.randomUUID();
+  const rotaBC = crypto.randomUUID();
+  const rotaCD = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
   const agora = Date.now();
@@ -53,9 +56,11 @@ try {
       (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?)`);
     inserirLugar.run(lugarA, c.campId, "Praça da Cena", "poi", "livre",
-      JSON.stringify({ vizinhos: [lugarB] }), 0, agora, agora);
+      JSON.stringify({ vizinhos: [lugarB, lugarC] }), 0, agora, agora);
     inserirLugar.run(lugarB, c.campId, "Beco Vizinho", "poi", "livre",
-      JSON.stringify({ vizinhos: [] }), 0, agora, agora);
+      JSON.stringify({ vizinhos: [lugarC] }), 0, agora, agora);
+    inserirLugar.run(lugarC, c.campId, "Rua em Frente", "poi", "livre",
+      JSON.stringify({ vizinhos: [lugarIsolado] }), 0, agora, agora);
     inserirLugar.run(lugarIsolado, c.campId, "Lugar Isolado", "poi", "livre",
       JSON.stringify({ vizinhos: [] }), 0, agora, agora);
 
@@ -72,6 +77,17 @@ try {
         __npcVisivel: { visivel: true },
         segredoInterno: "SEGREDO-NAO-PODE-VAZAR",
         destinoSecreto: "LOCAL-ULTRA-PRIVADO",
+        __viagem: {
+          status: "em_transito",
+          finalidade: "trabalho",
+          destinoPlaceId: lugarIsolado,
+          placeIds: [lugarB, lugarC, lugarIsolado],
+          routeIds: [rotaBC, rotaCD],
+          passo: 0,
+          inicioMundoMs: agora - 5000,
+          duracaoPorArestaMs: [60000, 120000],
+          modoTransporte: "app_transporte",
+        },
       }),
       "{}", "aprovada", 1, lugarB, agora, agora,
     );
@@ -82,6 +98,15 @@ try {
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
+
+    const inserirRota = db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?)`);
+    inserirRota.run(rotaBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
+      "livre", "publica", JSON.stringify([]), 0, agora, agora);
+    inserirRota.run(rotaCD, c.campId, lugarC, lugarIsolado, "rua", "bidirecional",
+      "livre", "publica", JSON.stringify([]), 0, agora, agora);
 
     const inserirMarcador = db.prepare(`insert into map_markers
       (id,campaign_id,tipo,titulo,descricao,place_id,pos_x,pos_y,visibilidade,
@@ -112,6 +137,18 @@ try {
     && dadosJogador.npcs?.some((x) => x.id === npcVisivel)
     && !dadosJogador.npcs?.some((x) => x.id === npcSecreto),
   JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
+  const npcProjetado = dadosJogador.npcs?.find((x) => x.id === npcVisivel);
+  t("projeção expõe apenas o trecho atual observável da viagem",
+    npcProjetado?.deslocamento?.estado === "em_transito"
+      && npcProjetado.deslocamento.modoTransporte === "app_transporte"
+      && npcProjetado.deslocamento.origemTrechoPlaceId === lugarB
+      && npcProjetado.deslocamento.destinoTrechoPlaceId === lugarC
+      && npcProjetado.deslocamento.routeId === rotaBC
+      && npcProjetado.deslocamento.objetivoPlaceId === null
+      && npcProjetado.deslocamento.finalidade === null);
+  t("API do jogador não revela objetivo final nem finalidade da viagem",
+    !JSON.stringify(dadosJogador).includes(lugarIsolado)
+      && !JSON.stringify(dadosJogador).includes("trabalho"));
   t("API do jogador não devolve dados privados do NPC",
     !JSON.stringify(dadosJogador).includes("SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosJogador).includes("LOCAL-ULTRA-PRIVADO"));
@@ -138,6 +175,11 @@ try {
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
+  t("jogador vê o estado e a modalidade fisicamente observáveis da viagem",
+    await pageJogador.getByText(/Em deslocamento/).count() > 0
+      && await pageJogador.getByText(/Modalidade: por aplicativo/).count() > 0
+      && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
+      && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado"));
   t("jogador vê a pista descoberta",
     await pageJogador.getByText("Pista Descoberta pelo Jogador", { exact: true }).count() > 0);
   t("jogador não vê NPC oculto nem dados secretos",
