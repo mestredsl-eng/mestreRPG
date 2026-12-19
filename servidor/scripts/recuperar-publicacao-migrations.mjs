@@ -27,6 +27,25 @@ function arquivosDaTag(tag) {
   return [tag + ".sql", "meta/" + prefixo + "_snapshot.json"];
 }
 
+/**
+ * Comandos de verificação são somente leitura: não devem declarar a pasta
+ * íntegra quando há uma publicação interrompida. A recuperação mutável fica
+ * reservada ao db:generate, que já serializa o lock e reconcilia o manifesto.
+ */
+export function exigirSemPublicacaoPendente(migrationsDir) {
+  const arquivo = marcadorPath(migrationsDir);
+  try {
+    fs.lstatSync(arquivo);
+  } catch (erro) {
+    if (erro?.code === "ENOENT") return;
+    throw erro;
+  }
+  throw new Error(
+    "Existe manifesto de publicação Drizzle pendente. Este comando é somente leitura; "
+    + "execute `npm run db:generate --workspace servidor` para recuperar/publicar a cadeia antes de validar.",
+  );
+}
+
 /** Grava o manifesto ANTES de copiar SQL/snapshot para a pasta autoritativa. */
 export function marcarPublicacaoPendente(migrationsDir, tags) {
   const tag = validarTags(tags);
