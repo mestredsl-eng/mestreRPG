@@ -92,11 +92,14 @@ export function validarPastaMigracoes(diretorio) {
     if (!SUPPORTED_SNAPSHOT_VERSIONS.has(String(entry?.version))) {
       erros.push(`${local}.version não suportada: ${String(entry?.version)}`);
     }
-    if (!Number.isFinite(entry?.when) || entry.when < 0) {
-      erros.push(`${local}.when inválido para ${tag}`);
+    if (!Number.isSafeInteger(entry?.when) || entry.when < 0) {
+      erros.push(`${local}.when deve ser timestamp inteiro seguro não negativo para ${tag}`);
     } else {
       if (entry.when < quandoAnterior) erros.push(`timestamp fora de ordem no journal em ${tag}`);
       quandoAnterior = entry.when;
+    }
+    if (typeof entry?.breakpoints !== "boolean") {
+      erros.push(`${local}.breakpoints deve ser boolean para ${tag}`);
     }
 
     const sqlName = `${tag}.sql`;
