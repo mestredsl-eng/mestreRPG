@@ -479,7 +479,7 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
       return;
     }
 
-    let novoEstado;
+    let novoEstado: ReturnType<typeof retirarVampiroDoCaixao>;
     if (body.data.acao === "colocar") {
       if ((lerHp(dados)?.atual ?? null) !== 0) {
         falha = "torpor_exige_hp_zero";
