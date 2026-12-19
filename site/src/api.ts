@@ -2637,6 +2637,16 @@ export interface MarcadorMapaPersonagem {
   updatedAt: string;
 }
 /** Projeção geográfica autorizada para um personagem (N-MAPA-2). */
+export interface DeslocamentoMapaVisivel {
+  estado: "em_transito" | "aguardando";
+  modoTransporte: string | null;
+  finalidade: string | null;
+  origemTrechoPlaceId: string | null;
+  destinoTrechoPlaceId: string | null;
+  objetivoPlaceId: string | null;
+  routeId: string | null;
+}
+
 export interface PersonagemMapaVisivel {
   id: string;
   nome: string;
@@ -2646,6 +2656,7 @@ export interface PersonagemMapaVisivel {
   especie?: string | null;
   especieCategoria?: string | null;
   emprego?: string | null;
+  deslocamento: DeslocamentoMapaVisivel | null;
 }
 
 /** Resposta da cena local: somente o alcance perceptível do personagem consultado. */
