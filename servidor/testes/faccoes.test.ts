@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema.js";
+import { mestreAtivoNaTx, membershipAtivaNaTx } from "../src/lib/faccoes.js";
 
 test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mestre-faccoes-"));
