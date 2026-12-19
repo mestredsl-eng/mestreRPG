@@ -213,6 +213,12 @@ try {
   );
   t("jogador não consulta NPC controlado pelo Mestre", consultaNpcComoJogador.status === 403,
     `status=${consultaNpcComoJogador.status}`);
+  const consultaRotasNpcComoJogador = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${npcSecreto}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("jogador não consulta geometria NAV usando NPC do Mestre", consultaRotasNpcComoJogador.status === 403,
+    `status=${consultaRotasNpcComoJogador.status}`);
 
   const dbPapel = abrirDb(BANCO);
   try {
@@ -223,6 +229,12 @@ try {
     );
     t("espectador não consulta a projeção mesmo conservando personagem aprovado",
       consultaEspectador.status === 403, `status=${consultaEspectador.status}`);
+    const consultaRotasEspectador = await fetch(
+      `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${personagemJogador}`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    t("espectador não consulta geometria NAV com personagem antigo",
+      consultaRotasEspectador.status === 403, `status=${consultaRotasEspectador.status}`);
   } finally {
     dbPapel.prepare("update memberships set role='jogador' where id=?").run(jogador.membershipId);
     dbPapel.close();
