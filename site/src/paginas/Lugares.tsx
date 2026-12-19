@@ -179,6 +179,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [caminhoAcesso, setCaminhoAcesso] = useState<"livre" | "condicionado" | "restrito">("livre");
   const [caminhoRegra, setCaminhoRegra] = useState("");
   const [caminhoVisibilidade, setCaminhoVisibilidade] = useState<"publica" | "mestre">("publica");
+  const [caminhoDistanciaMetros, setCaminhoDistanciaMetros] = useState("");
   const [pontosIntermediarios, setPontosIntermediarios] = useState<PontoCaminho[]>([]);
   // Mantém a mesma chave caso o POST seja gravado e a atualização da lista falhe.
   const caminhoRequestPendente = useRef<{ assinatura: string; requestId: string } | null>(null);
@@ -1016,6 +1017,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCaminhoAcesso("livre");
     setCaminhoRegra("");
     setCaminhoVisibilidade("publica");
+    setCaminhoDistanciaMetros("");
     setPontosIntermediarios([]);
     setCaminhoFormAberto(true);
     setEditorStatus({ tipo: null, mensagem: "" });
@@ -1046,6 +1048,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCaminhoAcesso(caminho.acesso ?? "livre");
     setCaminhoRegra(caminho.acessoRegra ?? "");
     setCaminhoVisibilidade(caminho.visibilidade ?? "publica");
+    setCaminhoDistanciaMetros(caminho.distanciaMetros == null ? "" : String(caminho.distanciaMetros));
     setPontosIntermediarios((caminho.geometria ?? []).slice(1, -1));
     setCaminhoFormAberto(true);
     setEditorStatus({ tipo: null, mensagem: "" });
@@ -1073,6 +1076,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       setEditorStatus({ tipo: "erro", mensagem: "Informe a condição de acesso." });
       return;
     }
+    const distanciaInformada = caminhoDistanciaMetros.trim();
+    const distanciaMetros = distanciaInformada === "" ? null : Number(distanciaInformada);
+    if (distanciaMetros !== null
+      && (!/^\\d+$/.test(distanciaInformada) || !Number.isSafeInteger(distanciaMetros)
+        || distanciaMetros <= 0 || distanciaMetros > 100_000_000)) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe uma distância física inteira entre 1 e 100.000.000 metros, ou deixe em branco se for desconhecida." });
+      return;
+    }
     setSalvandoEditor(true);
     try {
       const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
@@ -1097,6 +1108,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         // conexão existente. Um caminho novo sem geometria continua sem mapa.
         mapaFileId: mapaFinal,
         geometria: geometriaFinal,
+        distanciaMetros,
       };
       if (caminhoEditandoId) {
         const { caminho } = await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
@@ -1712,6 +1724,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                 </select>
               </label>
             </div>
+            <label>
+              Distância física real (metros)
+              <input type="number" min={1} max={100000000} step={1}
+                value={caminhoDistanciaMetros}
+                onChange={(e) => setCaminhoDistanciaMetros(e.target.value)}
+                placeholder="Vazio = distância desconhecida" />
+            </label>
+            <p className="meta">
+              Informe a medida física da conexão. O traçado e as coordenadas do mapa servem apenas para desenho e nunca são convertidos em quilômetros ou ETA.
+            </p>
             {caminhoAcesso === "condicionado" && (
               <label>Condição de acesso
                 <input value={caminhoRegra} onChange={(e) => setCaminhoRegra(e.target.value)} maxLength={500} required />
@@ -1741,7 +1763,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               const destino = lugaresPorEndpoint.get(r.destinoPlaceId)?.nome ?? "Destino desconhecido";
               return (
                 <div className="linha-entre caminho-registro" key={r.id}>
-                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
+                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"} · {r.distanciaMetros == null ? "distância não medida" : `${r.distanciaMetros.toLocaleString("pt-BR")} m`}</small></span>
                   <div className="linha">
                     <button type="button" className="mini secundario" disabled={salvandoEditor} onClick={() => editarCaminho(r)}>Editar</button>
                     <button type="button" className="mini perigo" disabled={salvandoEditor} onClick={() => void arquivarCaminho(r)}>Arquivar</button>
