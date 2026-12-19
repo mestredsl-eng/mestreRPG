@@ -43,6 +43,7 @@ try {
   const npcSecreto = crypto.randomUUID();
   const lugarA = crypto.randomUUID();
   const lugarB = crypto.randomUUID();
+  const lugarIsolado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
   const agora = Date.now();
@@ -54,6 +55,8 @@ try {
     inserirLugar.run(lugarA, c.campId, "Praça da Cena", "poi", "livre",
       JSON.stringify({ vizinhos: [lugarB] }), 0, agora, agora);
     inserirLugar.run(lugarB, c.campId, "Beco Vizinho", "poi", "livre",
+      JSON.stringify({ vizinhos: [] }), 0, agora, agora);
+    inserirLugar.run(lugarIsolado, c.campId, "Lugar Isolado", "poi", "livre",
       JSON.stringify({ vizinhos: [] }), 0, agora, agora);
 
     db.prepare("update characters set current_place_id=? where id=?")
@@ -77,7 +80,7 @@ try {
       JSON.stringify({
         segredoInterno: "OUTRO-SEGREDO-NAO-PODE-VAZAR",
       }),
-      "{}", "aprovada", 1, lugarA, agora, agora,
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
 
     const inserirMarcador = db.prepare(`insert into map_markers
