@@ -1102,7 +1102,7 @@ try {
       necessidades: lerDados(npcViagemPausada).necessidades }));
 
   sec("P — caminhada usa distância física e avança pelo relógio do mundo");
-  exec("update world_routes set distancia_metros=? where id=?", 1000, rotaCasa);
+  exec("update world_routes set distancia_metros=? where id=?", 1000, rotaViagemPausada);
   const settingsCaminhadaRaw = q1("select settings from campaigns where id=?", cid)?.settings;
   const settingsCaminhada = typeof settingsCaminhadaRaw === "string"
     ? JSON.parse(settingsCaminhadaRaw) : (settingsCaminhadaRaw ?? {});
@@ -1117,8 +1117,8 @@ try {
   }), cid);
 
   r = await avanca("nv5-caminhada-inicio");
-  const viagemCaminhadaInicio = lerDados(npcMoradorFora).__viagem;
-  const localCaminhadaInicio = q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p;
+  const viagemCaminhadaInicio = lerDados(npcViagemPausada).__viagem;
+  const localCaminhadaInicio = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
   t("P-1 caminhada inicia com modalidade real, ETA de 12 minutos e sem teleporte",
     r.status === 200
       && viagemCaminhadaInicio?.status === "em_transito"
@@ -1129,13 +1129,13 @@ try {
     JSON.stringify({ status: r.status, viagem: viagemCaminhadaInicio, local: localCaminhadaInicio }));
 
   r = await avanca("nv5-caminhada-chegada", 1);
-  const viagemCaminhadaFim = lerDados(npcMoradorFora).__viagem;
-  const localCaminhadaFim = q1("select current_place_id p from characters where id=?", npcMoradorFora)?.p;
+  const viagemCaminhadaFim = lerDados(npcViagemPausada).__viagem;
+  const localCaminhadaFim = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
   t("P-2 caminhada conclui só após ETA e chega na residência",
     r.status === 200
       && viagemCaminhadaFim?.status === "concluida"
       && viagemCaminhadaFim?.modoTransporte === "caminhada"
-      && localCaminhadaFim === localCasaId,
+      && localCaminhadaFim === destinoViagemPausada,
     JSON.stringify({ status: r.status, viagem: viagemCaminhadaFim, local: localCaminhadaFim }));
 
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
