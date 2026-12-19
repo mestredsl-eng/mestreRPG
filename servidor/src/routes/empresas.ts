@@ -814,13 +814,38 @@ async function candidatoScope(req: Request, res: Response): Promise<MembershipIn
 
 // ---------- vagas — lado empresa (acessoEmpresa) ----------
 
-/** GET /:id/vagas — todas as vagas da empresa, todos os status. */
+/** GET /:id/vagas — todas as vagas da empresa, todos os status.
+ *  Paginação opt-in para manter clientes legados sem parâmetros compatíveis. */
 empresasRouter.get("/:id/vagas", async (req, res) => {
   const ac = await acessoEmpresa(req, res); if (!ac) return;
-  const lista = await db.select().from(jobOpenings)
-    .where(eq(jobOpenings.companyId, ac.empresa.id))
-    .orderBy(jobOpenings.createdAt);
-  res.json({ vagas: lista });
+  const pediuPaginacao = req.query.limite !== undefined || req.query.offset !== undefined;
+  const pagina = pediuPaginacao ? lerPaginacao(req, res) : null;
+  if (pediuPaginacao && !pagina) return;
+  let consulta = db.select().from(jobOpenings)
+    .where(and(
+      eq(jobOpenings.campaignId, campanhaId(req)),
+      eq(jobOpenings.companyId, ac.empresa.id),
+    ))
+    .orderBy(desc(jobOpenings.createdAt), desc(jobOpenings.id));
+  if (!pagina) {
+    res.json({ vagas: await consulta });
+    return;
+  }
+  const [contagem] = await db.select({ total: sql<number>`count(*)` })
+    .from(jobOpenings)
+    .where(and(
+      eq(jobOpenings.campaignId, campanhaId(req)),
+      eq(jobOpenings.companyId, ac.empresa.id),
+    ));
+  const vagas = await consulta.limit(pagina.limite).offset(pagina.offset);
+  const total = contagem?.total ?? 0;
+  res.json({
+    vagas,
+    paginacao: {
+      total, limite: pagina.limite, offset: pagina.offset,
+      temMais: pagina.offset + vagas.length < total,
+    },
+  });
 });
 
 /** POST /:id/vagas — criar já publicada (status='aberta'). requestId
