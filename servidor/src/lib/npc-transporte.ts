@@ -305,6 +305,12 @@ export function iniciarTransporteNpcNaTx(
   let rideId: string | null = null;
   let bookingId: string | null = null;
   let inicioMundoMs = opcoes.inicioMundoMs ?? mundoMs;
+  const vehicleParaViagem = vehicleId ? tx.select().from(vehicles).where(and(
+    eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+  )).get() ?? null : null;
+  if (vehicleId && (!vehicleParaViagem || veiculoOcupadoNaTx(tx, campaignId, vehicleId))) {
+    throw new Error("veiculo_indisponivel_no_inicio_da_viagem");
+  }
 
   if (opcoes.modo === "transporte_publico") {
     const transitRouteId = opcoes.transitRouteId;
@@ -413,20 +419,6 @@ export function iniciarTransporteNpcNaTx(
       updatedAt: new Date(),
     }).run();
   } else {
-    if (vehicleId) {
-      const vehicle = tx.select().from(vehicles).where(and(
-        eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
-      )).get();
-      if (!vehicle || veiculoOcupadoNaTx(tx, campaignId, vehicleId)) {
-        throw new Error("veiculo_indisponivel_no_inicio_da_viagem");
-      }
-      const data = (vehicle.data ?? {}) as Record<string, unknown>;
-      tx.update(vehicles).set({
-        data: { ...data, npc_viagem_ativa: { characterId, tripId, inicioMundoMs: mundoMs } },
-        updatedAt: new Date(),
-      }).where(eq(vehicles.id, vehicleId)).run();
-    }
-
     if (opcoes.modo === "app_transporte") {
       if (!opcoes.driverId || opcoes.km === null) throw new Error("corrida_app_sem_motorista_ou_distancia");
       const plataforma = plataformaNaTx(tx, campaignId);
@@ -478,6 +470,15 @@ export function iniciarTransporteNpcNaTx(
         createdAt: new Date(), updatedAt: new Date(),
       }).run();
     }
+  }
+
+  // Reserve only after app and payment validations are complete.
+  if (vehicleParaViagem && vehicleId) {
+    const data = (vehicleParaViagem.data ?? {}) as Record<string, unknown>;
+    tx.update(vehicles).set({
+      data: { ...data, npc_viagem_ativa: { characterId, tripId, inicioMundoMs: mundoMs } },
+      updatedAt: new Date(),
+    }).where(eq(vehicles.id, vehicleId)).run();
   }
 
   tx.insert(auditLogs).values({
