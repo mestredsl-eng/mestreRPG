@@ -8,6 +8,7 @@ import {
   memberships, rideRequests, vehicleRentals, vehicles, worldPlaces,
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
+import { morteVigente } from "./morte.js";
 
 export const STATUS_CORRIDA_ATIVOS = [
   "solicitada", "aceita", "a_caminho", "em_andamento",
@@ -120,6 +121,7 @@ export function motoristasNpcDisponiveisNaTx(
       eq(employments.companyId, plataformaCompanyId),
       eq(employments.status, "ativo"),
       eq(characters.campaignId, campaignId),
+      inArray(characters.status, ["aprovada", "reaberta"]),
       eq(characters.isNpc, true),
     )).all()
     .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0)
@@ -128,6 +130,8 @@ export function motoristasNpcDisponiveisNaTx(
   for (const r of rows) {
     if (excetoCharacterId && r.character.id === excetoCharacterId) continue;
     if (origemPlaceId && r.character.currentPlaceId !== origemPlaceId) continue;
+    // Elegibilidade de motorista exige ficha ativa e sem epoch de morte vigente.
+    if (morteVigente((r.character.data ?? {}) as Record<string, unknown>) !== null) continue;
     const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
       .where(and(
         eq(rideRequests.campaignId, campaignId),
