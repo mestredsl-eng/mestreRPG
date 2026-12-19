@@ -15,7 +15,7 @@ Progressão XP, ledger/histórico, encontros e iniciativa C1, cadeia C2–C4, ti
 3. Apresentar a proposta ao Mestre para aprovar, ajustar ou rejeitar; nenhuma concessão é automática.
 4. Na aprovação, lançar XP pelo serviço canônico de progressão e ledger; operação transacional, auditável e idempotente.
 5. Identificar a recompensa por encontro/desafio/participante para impedir replay e duplicação.
-6. Aplicar controles anti-farm: reaparecimento repetido, alternância de personagens da mesma conta, dano combinado entre aliados, participação artificial, último golpe isolado e encontros sem risco real.
+6. Aplicar controles anti-farm contra alternância artificial de personagens, dano combinado entre aliados, participação artificial, repetição de ações sem oportunidade/impacto válido e encontros sem risco real. Não presumir reaparecimento do mesmo NPC: a morte é definitiva conforme as regras de cada natureza; em vampiros, só ocorre com a destruição do caixão.
 7. Não premiar personagem morto/inelegível quando regras existentes vedarem a progressão; preservar histórico e justificar rejeições.
 
 ## Limites
@@ -73,6 +73,38 @@ Regras de proteção:
 
 ### Dependências
 - A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP depende de #566 validada e parâmetros TG/Dono.
-- Cain/DEUS e recompensas DEUS permanecem fora deste contrato: não criar XP para DEUS sem decisão explícita.
+- Boss, MVP e DEUS são elegíveis à mesma estrutura de recompensa de XP, incluindo Cain. A regra de categoria DEUS não cria fórmula ou bônus distinto: aplica os mesmos critérios de contribuição, dificuldade e risco definidos para Boss/MVP.
 
 Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
+
+## Decisões do Dono — quiz de XP (2026-12-19)
+
+### Elegibilidade e morte
+- NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, seguem os mesmos critérios de recompensa. A exclusão anterior de DEUS/Cain está revogada.
+- A morte do mesmo indivíduo é definitiva: não aplicar cooldown ou redução progressiva por reaparecimento/derrota repetida do mesmo Boss/MVP.
+- Para vampiros, HP zero ou derrota não significam morte definitiva; o vampiro só morre quando seu caixão é destruído. A elegibilidade deve respeitar o estado canônico de torpor/morte.
+
+### Contribuição individual e distribuição
+- A recompensa é calculada individualmente conforme a contribuição de cada jogador.
+- Entram na avaliação: dano causado; cura/recuperação; proteção/dano absorvido; controle/enfraquecimento; suporte/benefícios; cumprimento dos objetivos do encontro.
+- Os pesos variam conforme o impacto real da contribuição naquele encontro. Avaliar quantidade mensurável, efeito tático, avanço/conclusão dos objetivos, momento crítico e impacto no resultado coletivo.
+- A recompensa total do encontro combina categoria (Boss/MVP/DEUS), dificuldade e risco; depois é distribuída proporcionalmente à contribuição dos participantes.
+- Dificuldade e risco são calculados automaticamente a partir dos personagens e inimigos, considerando nível/geração/categoria, quantidades, HP/armadura/defesas/resistências, ataques/dano/atributos/poderes, recursos e condições atuais, capacidades especiais/imunidades/fraquezas.
+- Recalcular dificuldade e risco a cada rodada. Para consolidar o encontro, usar a média da dificuldade e a média do risco de todas as rodadas, preservando o histórico por rodada.
+
+### Limite por jogador
+- Cada jogador pode receber XP por apenas um personagem em cada encontro.
+- Se controlar mais de um personagem, recebe o personagem com maior contribuição.
+- Em empate exato, recebe o personagem que participou primeiro do encontro, pela ordem cronológica registrada.
+- Não somar contribuições de vários personagens para formar uma recompensa única, nem conceder XP a mais de um personagem do mesmo jogador.
+
+### Ações contabilizadas
+- Só contam ações realizadas durante o combate; preparação pré-combate não entra na contribuição.
+- Contam ações ofensivas e não ofensivas, incluindo movimentação, esquiva, defesa, interação e ações táticas.
+- Toda tentativa legítima conta mesmo sem efeito, com contribuição mínima maior que zero. Uma tentativa legítima é permitida pelas regras, consome uma ação/oportunidade real, usa o recurso exigido quando aplicável e tem alvo/objetivo válido. Tentativas repetidas também contam quando cada execução é permitida.
+- A contribuição mínima de uma tentativa sem efeito varia conforme o tipo de ação, a oportunidade consumida e os recursos exigidos; não há valor numérico adjudicado.
+- Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
+
+### Parâmetros ainda não adjudicados
+- Permanecem em aberto a fórmula numérica, a escala/valores XP por categoria, os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima, critérios técnicos para comparar impacto sem dupla contagem, arredondamentos e outros detalhes numéricos.
+- Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
