@@ -399,6 +399,26 @@ try {
   }
   ids.pj4 = pj4Id;
 
+  // 101 NPCs aprovados: força duas páginas reais na rota do seletor,
+  // com um alvo determinístico na segunda página (updated_at mais antigo).
+  {
+    const w = abrirDb(BANCO);
+    try {
+      const inserirNpc = w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)");
+      const baseOrdenacao = Date.now() + 60000;
+      for (let i = 0; i < 100; i++) {
+        inserirNpc.run(crypto.randomUUID(), ids.camp, ids.j1.membershipId, verId,
+          `NPC Página 1 ${String(i + 1).padStart(3, "0")}`,
+          JSON.stringify({ for: 3, computador: 2, medicina: 1, atletismo: 2, ouro: 0, carisma: 1 }),
+          "{}", "aprovada", 1, baseOrdenacao - i, baseOrdenacao - i);
+      }
+      inserirNpc.run(crypto.randomUUID(), ids.camp, ids.j1.membershipId, verId,
+        "NPC Página 2 Alvo",
+        JSON.stringify({ for: 4, computador: 4, medicina: 2, atletismo: 3, ouro: 0, carisma: 1 }),
+        "{}", "aprovada", 1, baseOrdenacao - 1000, baseOrdenacao - 1000);
+    } finally { w.close(); }
+  }
+
   // mínimo de sucesso D10 conhecido
   await req(BASE, "PUT", `/campaigns/${ids.camp}/regras/config`, { cookie: ids.cm, body: { dados: { d10SucessoMinimo: 6 } } });
 
@@ -764,13 +784,46 @@ try {
     await pM.waitForTimeout(300);
   }
   t("UI. formulário da ficha visível sem clique extra", await form.isVisible());
-  const selPers = form.locator("select").first();
+  const selTipo = form.locator("select").first();
+  const selPers = form.locator("select").nth(1);
+  const selCampo = form.locator("select").nth(2);
+
+  // O seletor consulta o servidor por tipo e pagina os NPCs além dos
+  // primeiros 100; o alvo mais antigo só pode aparecer após o cursor.
+  await selTipo.selectOption("npc");
+  await pM.waitForFunction(() => {
+    const form = document.querySelector("form.formulario");
+    return !!form && [...form.querySelectorAll("button")].some((b) => /Carregar mais/.test(b.textContent ?? ""));
+  }, null, { timeout: 15000 });
+  const opcoesNpcPrimeira = await selPers.locator("option").allTextContents();
+  t("UI. tipo NPC lista primeira página sem misturar jogadores",
+    opcoesNpcPrimeira.some((o) => /NPC Página 1/.test(o))
+      && !opcoesNpcPrimeira.some((o) => /PJ Ficha/.test(o)), opcoesNpcPrimeira.slice(0, 4).join("|"));
+  await form.getByRole("button", { name: "Carregar mais" }).click();
+  await pM.waitForFunction(() => {
+    const select = document.querySelectorAll("form.formulario select")[1];
+    return !!select && Array.from(select.options).some((option) =>
+      (option.textContent ?? "").includes("NPC Página 2 Alvo"));
+  }, null, { timeout: 15000 });
+  const opcoesNpcCompleta = await selPers.locator("option").allTextContents();
+  const idxNpcAlvo = opcoesNpcCompleta.findIndex((o) => o.includes("NPC Página 2 Alvo"));
+  t("UI. cursor carrega NPC que estava na segunda página", idxNpcAlvo >= 0, opcoesNpcCompleta.slice(-3).join("|"));
+  await selPers.selectOption({ index: idxNpcAlvo });
+  await pM.waitForTimeout(900);
+  const opcoesCampoNpc = await selCampo.locator("option").allTextContents();
+  t("UI. ficha do NPC selecionado carrega campos elegíveis",
+    opcoesCampoNpc.some((o) => /Computador\s*\(4\)/.test(o)), opcoesCampoNpc.join("|"));
+
+  // Volta ao grupo de jogadores: a troca descarta a ficha e os campos do NPC.
+  await selTipo.selectOption("jogador");
+  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
+    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
   const opsPers = await selPers.locator("option").allTextContents();
   const idxPers = opsPers.findIndex((o) => o.includes("PJ Ficha"));
+  t("UI. troca para jogador remove NPCs e carrega jogadores",
+    idxPers >= 0 && !opsPers.some((o) => /NPC Página/.test(o)), opsPers.join("|"));
   await selPers.selectOption({ index: idxPers });
   await pM.waitForTimeout(1200);
-
-  const selCampo = form.locator("select").nth(1);
   const grupos = await selCampo.locator("optgroup").evaluateAll((els) => els.map((e) => e.getAttribute("label")));
   t("UI. campos agrupados por seção da ficha", grupos.includes("Conhecimentos") && grupos.includes("Habilidades"), JSON.stringify(grupos));
   const opcoes = await selCampo.locator("option").allTextContents();
