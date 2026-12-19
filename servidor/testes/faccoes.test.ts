@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema.js";
 
 test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async () => {
