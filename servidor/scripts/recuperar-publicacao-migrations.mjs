@@ -159,6 +159,20 @@ export function recuperarPublicacaoPendente(migrationsDir, sincronizarDiretorio 
       }
     }
   } else {
+    // O snapshot é nomeado só pelo idx, não pela tag completa. Um manifesto
+    // que aponta para uma tag ausente mas reutiliza o idx de uma migration
+    // histórica apagaria o snapshot legítimo dessa migration. Falhar fechado
+    // antes de remover qualquer artefato; manifesto pode estar corrompido.
+    const idxDaTag = Number(tag.slice(0, 4));
+    const ocupante = journal.entries.find((entry) =>
+      Number.isSafeInteger(Number(entry?.idx)) && Number(entry.idx) === idxDaTag,
+    );
+    if (ocupante) {
+      throw new Error(
+        `Manifesto pendente aponta para ${tag}, mas o idx ${idxDaTag} já pertence à tag ${String(ocupante.tag)}; `
+        + "nenhum artefato foi removido e o manifesto foi preservado para intervenção manual.",
+      );
+    }
     const diretoriosAlterados = new Set();
     for (const relativo of arquivosDaTag(tag)) {
       const caminho = path.join(migrationsDir, relativo);
