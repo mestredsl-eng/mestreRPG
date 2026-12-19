@@ -1662,6 +1662,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   // Fluxo principal: o formulário já abre visível — o mestre não precisa
   // descobrir uma ação escondida para solicitar teste pela ficha.
   const [aberto, setAberto] = useState(true);
+  const [tipoAlvo, setTipoAlvo] = useState<"jogador" | "npc">("jogador");
   const [characterId, setCharacterId] = useState("");
   const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
   const [selecao, setSelecao] = useState("");
@@ -1682,6 +1683,19 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
     try {
       setGrupos(await carregarGruposTeste(campaignId, id));
     } catch { /* sem ficha acessível */ }
+    setCarregando(false);
+  };
+
+  const personagensFiltrados = personagens.filter((p) =>
+    tipoAlvo === "npc" ? p.isNpc : !p.isNpc
+  );
+  const mudarTipoAlvo = (tipo: "jogador" | "npc") => {
+    setTipoAlvo(tipo);
+    // A ficha e os campos anteriores não podem continuar selecionados
+    // quando o Mestre troca de grupo.
+    setCharacterId("");
+    setSelecao("");
+    setGrupos([]);
     setCarregando(false);
   };
 
@@ -1718,12 +1732,20 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             }
           });
         }}>
-          <label>Personagem
-            <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required>
-              <option value="">Escolher…</option>
-              {personagens.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
-            </select>
-          </label>
+          <div className="grade-2">
+            <label>Tipo
+              <select value={tipoAlvo} onChange={(e) => mudarTipoAlvo(e.target.value as "jogador" | "npc")}>
+                <option value="jogador">Jogador</option>
+                <option value="npc">NPC</option>
+              </select>
+            </label>
+            <label>{tipoAlvo === "npc" ? "NPC" : "Jogador"}
+              <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required>
+                <option value="">{personagensFiltrados.length ? "Escolher…" : tipoAlvo === "npc" ? "Nenhum NPC disponível" : "Nenhum jogador disponível"}</option>
+                {personagensFiltrados.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
+              </select>
+            </label>
+          </div>
           <label>Habilidade/atributo (define os dados positivos)
             <select value={selecao} onChange={(e) => setSelecao(e.target.value)} required disabled={!characterId || carregando}>
               <option value="">{carregando ? "Carregando ficha…" : "Escolher…"}</option>
