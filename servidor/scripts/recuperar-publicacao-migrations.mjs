@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { substituirArquivoAtomico } from "./arquivo-atomico.mjs";
+import { fsyncDiretorio } from "./fsync-diretorio.mjs";
 
 const NOME_MARCADOR = ".generate-pending.json";
 const VERSAO_MARCADOR = 1;
@@ -38,9 +39,36 @@ export function marcarPublicacaoPendente(migrationsDir, tags) {
   return destino;
 }
 
-/** Remove o manifesto depois de confirmar commit ou rollback completo. */
-export function limparPublicacaoPendente(migrationsDir) {
-  fs.rmSync(marcadorPath(migrationsDir), { force: true });
+/**
+ * Remove o manifesto somente depois de sincronizar a decisão. Se a
+ * sincronização da remoção falhar, tenta restaurar atomicamente os bytes
+ * originais: a próxima execução ainda terá a pista de recuperação.
+ */
+export function limparPublicacaoPendente(migrationsDir, sincronizarDiretorio = fsyncDiretorio) {
+  const destino = marcadorPath(migrationsDir);
+  if (!fs.existsSync(destino)) return;
+  const manifestoAnterior = fs.readFileSync(destino);
+  fs.rmSync(destino, { force: true });
+  try {
+    sincronizarDiretorio(path.dirname(destino));
+  } catch (erro) {
+    try {
+      substituirArquivoAtomico(destino, manifestoAnterior);
+    } catch (erroRestauracao) {
+      // substituirArquivoAtomico renomeia antes do fsync. Mesmo quando o
+      // fsync falha, confira se o manifesto voltou a existir no namespace.
+      if (!fs.existsSync(destino)) {
+        throw new Error(
+          "Falha ao sincronizar a remoção e não foi possível restaurar o manifesto de publicação pendente.",
+          { cause: new AggregateError([erro, erroRestauracao]) },
+        );
+      }
+    }
+    throw new Error(
+      "Falha ao sincronizar a remoção do manifesto; manifesto preservado para recuperação.",
+      { cause: erro },
+    );
+  }
 }
 
 /**
@@ -49,7 +77,7 @@ export function limparPublicacaoPendente(migrationsDir) {
  * - Tag presente no journal: o rename atômico já confirmou a publicação; preserva os artefatos.
  * Caminhos nunca são aceitos do manifesto — são derivados da tag validada.
  */
-export function recuperarPublicacaoPendente(migrationsDir) {
+export function recuperarPublicacaoPendente(migrationsDir, sincronizarDiretorio = fsyncDiretorio) {
   const arquivo = marcadorPath(migrationsDir);
   if (!fs.existsSync(arquivo)) return { encontrada: false, recuperada: false, confirmada: false };
 
@@ -101,10 +129,16 @@ export function recuperarPublicacaoPendente(migrationsDir) {
       }
     }
   } else {
+    const diretoriosAlterados = new Set();
     for (const relativo of arquivosDaTag(tag)) {
-      fs.rmSync(path.join(migrationsDir, relativo), { force: true });
+      const caminho = path.join(migrationsDir, relativo);
+      fs.rmSync(caminho, { force: true });
+      diretoriosAlterados.add(path.dirname(caminho));
     }
+    // O SQL fica na raiz e o snapshot em meta/: ambas as remoções precisam
+    // estar duráveis antes de retirar o manifesto que permite repeti-las.
+    for (const diretorio of diretoriosAlterados) sincronizarDiretorio(diretorio);
   }
-  fs.rmSync(arquivo, { force: true });
+  limparPublicacaoPendente(migrationsDir, sincronizarDiretorio);
   return { encontrada: true, recuperada: !confirmada, confirmada };
 }
