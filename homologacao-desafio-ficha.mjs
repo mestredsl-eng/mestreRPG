@@ -412,7 +412,8 @@ try {
           JSON.stringify({ for: 3, computador: 2, medicina: 1, atletismo: 2, ouro: 0, carisma: 1 }),
           "{}", "aprovada", 1, baseOrdenacao - i, baseOrdenacao - i);
       }
-      inserirNpc.run(crypto.randomUUID(), ids.camp, ids.j1.membershipId, verId,
+      ids.npcPagina2Id = crypto.randomUUID();
+      inserirNpc.run(ids.npcPagina2Id, ids.camp, ids.j1.membershipId, verId,
         "NPC Página 2 Alvo",
         JSON.stringify({ for: 4, computador: 4, medicina: 2, atletismo: 3, ouro: 0, carisma: 1 }),
         "{}", "aprovada", 1, baseOrdenacao - 1000, baseOrdenacao - 1000);
@@ -809,12 +810,29 @@ try {
   const idxNpcAlvo = opcoesNpcCompleta.findIndex((o) => o.includes("NPC Página 2 Alvo"));
   t("UI. cursor carrega NPC que estava na segunda página", idxNpcAlvo >= 0, opcoesNpcCompleta.slice(-3).join("|"));
   await selPers.selectOption({ index: idxNpcAlvo });
-  await pM.waitForTimeout(900);
+  await pM.waitForFunction(() => {
+    const select = document.querySelectorAll("form.formulario select")[2];
+    return !!select && Array.from(select.options).some((option) =>
+      /Computador\\s*\\(4\\)/.test(option.textContent ?? ""));
+  }, null, { timeout: 15000 });
   const opcoesCampoNpc = await selCampo.locator("option").allTextContents();
   t("UI. ficha do NPC selecionado carrega campos elegíveis",
     opcoesCampoNpc.some((o) => /Computador\s*\(4\)/.test(o)), opcoesCampoNpc.join("|"));
+  const idxCompNpc = opcoesCampoNpc.findIndex((o) => /Computador\s*\(4\)/.test(o));
+  await selCampo.selectOption({ index: idxCompNpc });
+  await form.locator('button[type="submit"]').click();
+  await pM.waitForFunction(() => !document.querySelector("form.formulario"), null, { timeout: 10000 });
+  const wNpc = abrirDb(BANCO);
+  let testeNpc;
+  try {
+    testeNpc = wNpc.prepare("select id from tests where session_id=? and character_id=? limit 1")
+      .get(sid, ids.npcPagina2Id);
+  } finally { wNpc.close(); }
+  t("UI. mestre consegue criar desafio para NPC da segunda página", !!testeNpc?.id, JSON.stringify(testeNpc));
 
-  // Volta ao grupo de jogadores: a troca descarta a ficha e os campos do NPC.
+  // Reabre o formulário e volta ao grupo de jogadores: a ficha do NPC é descartada.
+  await tituloFicha.locator("button", { hasText: "+ Desafio" }).click();
+  await form.waitFor({ state: "visible", timeout: 8000 });
   await selTipo.selectOption("jogador");
   await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
     ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
