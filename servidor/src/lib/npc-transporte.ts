@@ -47,7 +47,7 @@ function numeroPositivo(valor: unknown): number | null {
   return typeof valor === "number" && Number.isFinite(valor) && valor > 0 ? valor : null;
 }
 
-function distribuirDuracao(edgesKm: number[], velocidadeKmh: number): { etaMs: number; duracaoPorArestaMs: number[] } | null {
+export function calcularDuracaoNpcPorAresta(edgesKm: number[], velocidadeKmh: number): { etaMs: number; duracaoPorArestaMs: number[] } | null {
   if (!edgesKm.length || !Number.isFinite(velocidadeKmh) || velocidadeKmh <= 0
     || edgesKm.some((km) => !Number.isFinite(km) || km <= 0)) return null;
   const km = edgesKm.reduce((soma, valor) => soma + valor, 0);
@@ -64,6 +64,25 @@ function distribuirDuracao(edgesKm: number[], velocidadeKmh: number): { etaMs: n
   if (duracoes.reduce((soma, valor) => soma + valor, 0) !== etaMs
     || duracoes.some((valor) => !Number.isSafeInteger(valor) || valor <= 0)) return null;
   return { etaMs, duracaoPorArestaMs: duracoes };
+}
+
+export function proximaPartidaTransportePublico(
+  horarios: unknown, mundoMs: number, duracaoMs: number,
+): number | null {
+  if (!Number.isSafeInteger(mundoMs) || !Number.isSafeInteger(duracaoMs) || duracaoMs <= 0
+    || !Array.isArray(horarios)) return null;
+  const partida = [...new Set(horarios.filter((valor): valor is number =>
+    typeof valor === "number" && Number.isSafeInteger(valor) && valor >= mundoMs))]
+    .sort((a, b) => a - b)[0];
+  return partida !== undefined && Number.isSafeInteger(partida + duracaoMs) ? partida : null;
+}
+
+export function ordenarOpcoesTransporteNpc<T extends Pick<
+  OpcaoTransporteNpc, "etaMs" | "custoCents" | "modo" | "transitRouteId" | "vehicleId"
+>>(opcoes: readonly T[]): T[] {
+  return [...opcoes].sort((a, b) => a.etaMs - b.etaMs || a.custoCents - b.custoCents
+    || a.modo.localeCompare(b.modo)
+    || (a.transitRouteId ?? a.vehicleId ?? "").localeCompare(b.transitRouteId ?? b.vehicleId ?? ""));
 }
 
 function distanciaDasArestasNaTx(tx: Tx, campaignId: string, placeIds: string[]): number[] | null {
@@ -129,7 +148,7 @@ function opcoesVeiculosNpcNaTx(
       const consumo = km * consumoPorKmNaTx(vehicle);
       if (!Number.isFinite(consumo) || fuelLevelNaTx(vehicle) < consumo) continue;
     }
-    const tempo = distribuirDuracao(edgesKm, velocidade);
+    const tempo = calcularDuracaoNpcPorAresta(edgesKm, velocidade);
     if (!tempo) continue;
     const modo: OpcaoInterna["modo"] = bicicleta ? "bicicleta"
       : locatario === characterId ? "veiculo_alugado"
@@ -161,7 +180,7 @@ export function selecionarTransporteNpcNaTx(
     ? settings.transporte as Record<string, unknown> : {};
   const velocidadeCaminhada = numeroPositivo(transporte.velocidade_caminhada_kmh);
   if (edgesKm && velocidadeCaminhada) {
-    const tempo = distribuirDuracao(edgesKm, velocidadeCaminhada);
+    const tempo = calcularDuracaoNpcPorAresta(edgesKm, velocidadeCaminhada);
     if (tempo) options.push({
       modo: "caminhada", km, etaMs: tempo.etaMs, custoCents: 0,
       duracaoPorArestaMs: tempo.duracaoPorArestaMs,
@@ -179,7 +198,7 @@ export function selecionarTransporteNpcNaTx(
     );
     const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
     const tarifa = tarifaCentsNaTx(km, params);
-    const tempoApp = distribuirDuracao(edgesKm, params.velocidadeKmh);
+    const tempoApp = calcularDuracaoNpcPorAresta(edgesKm, params.velocidadeKmh);
     const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
     if (tempoApp && tempoApp.etaMs === Math.round(tarifa.minEstimado * 60_000)
       && typeof pagadora !== "string" && pagadora.balanceCents >= tarifa.tarifaCents) {
@@ -229,14 +248,11 @@ export function selecionarTransporteNpcNaTx(
         ? rota.capacidade : 0;
       const tarifa = Number.isSafeInteger(rota.tarifaCents) && rota.tarifaCents >= 0
         ? rota.tarifaCents : null;
-      const horarios = Array.isArray(rota.horariosMundoMs)
-        ? [...new Set(rota.horariosMundoMs.filter((valor): valor is number =>
-          typeof valor === "number" && Number.isSafeInteger(valor) && valor >= mundoMs))].sort((a, b) => a - b)
-        : [];
-      if (!duracaoMs || !capacidade || tarifa === null || horarios.length === 0) continue;
-      const partida = horarios[0];
+      const partida = duracaoMs
+        ? proximaPartidaTransportePublico(rota.horariosMundoMs, mundoMs, duracaoMs)
+        : null;
+      if (!duracaoMs || !capacidade || tarifa === null || partida === null) continue;
       const fim = partida + duracaoMs;
-      if (!Number.isSafeInteger(fim)) continue;
       const ocupacoes = tx.select({ vagas: bookings.vagas }).from(bookings).where(and(
         eq(bookings.campaignId, campaignId),
         eq(bookings.resourceType, "transit_route"),
@@ -286,10 +302,7 @@ export function selecionarTransporteNpcNaTx(
     }
   }
 
-  options.sort((a, b) => a.etaMs - b.etaMs || a.custoCents - b.custoCents
-    || a.modo.localeCompare(b.modo)
-    || (a.transitRouteId ?? a.vehicleId ?? "").localeCompare(b.transitRouteId ?? b.vehicleId ?? ""));
-  const escolhida = options[0];
+  const escolhida = ordenarOpcoesTransporteNpc(options)[0];
   if (!escolhida) return null;
   const { velocidadeKmh: _velocidade, ...publica } = escolhida;
   return publica;
