@@ -12,6 +12,7 @@ on:
       - feat/mesa-virtual-mapas-tokens
       - feat/mesa-virtual-nevoa-backend
       - feat/mesa-virtual-nevoa-frontend
+      - feat/n-mapa-5-mapa-cena-jogadores-npcs # base da visão mundial NPC empilhada sobre N-MAPA-5
       - feat/convites-internos-guilda-api
       - feat/guilda-responsavel-backend
       - feat/issue-186-sangue-core
@@ -50,7 +51,6 @@ on:
       - test/issue-155-homologacao-w
       # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
       - feat/1.1.0-lojas-backend
-      - feat/n-mapa-5-mapa-cena-jogadores-npcs # habilita CI para a PR empilhada de população NPC
     types:
       - opened
       - synchronize
@@ -244,6 +244,8 @@ jobs:
           npm run test:editor-cartografico-http --workspace servidor
       - name: Testes de integridade do pacote de marcadores e ocorrências de morte
         run: npx tsx --test servidor/testes/map-markers.test.ts
+      - name: Testes da projeção administrativa segura da população NPC
+        run: npx tsx --test servidor/testes/mapa-populacao-mestre.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4
