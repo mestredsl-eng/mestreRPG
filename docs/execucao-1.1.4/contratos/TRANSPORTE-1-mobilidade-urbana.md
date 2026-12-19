@@ -111,3 +111,135 @@ Representar a mobilidade urbana como parte viva e integrada da cidade, conectand
 
 ## Fora do escopo deste contrato
 Este documento não autoriza inventar dados geográficos, povoar automaticamente locais sem fonte, alterar a estrutura territorial da campanha, modificar o banco real, nem declarar implementação concluída. A implementação deve ser dividida em mudanças pequenas, revisadas e testadas.
+
+
+## Ampliação integral — operação de transporte, tráfego e logística
+
+O transporte deve representar serviço e deslocamento reais no mundo, usando a posição canônica, o grafo físico NAV, relógio, veículos, inventário, trabalho, economia e permissões já existentes. Não basta desenhar linhas no mapa: passageiros, motoristas, veículos, tarifas, capacidade, horários e chegada precisam alterar estado persistido.
+
+### A. Rede viária e mobilidade a pé
+
+- Vias possuem identificador, geometria/topologia confirmada, nome, tipo, sentido, faixas, velocidade configurada, acessos, restrições, superfície e estado.
+- Conexões viárias incluem cruzamentos, alças, pontes, túneis, passagens, travessias, calçadas e caminhos pedonais, respeitando ligações físicas.
+- Caminhada considera distância, velocidade permitida, condição do NPC, acessibilidade, escadas, clima, visibilidade, segurança, horário e obstáculos.
+- Pedestres usam calçadas e travessias quando disponíveis; não atravessam barreiras, rios, edifícios ou vias sem conexão válida.
+- Rotas podem ser bloqueadas por obra, acidente, incêndio, enchente, manifestação, evento ou interdição; desvio exige caminho alternativo conectado.
+- Caso a topologia seja incompleta, o sistema declara rota indisponível ou pede posicionamento/correção do Mestre; não inventa ruas ou atalhos.
+
+### B. Veículos e propriedade
+
+- Veículos existentes mantêm tipo, modelo, identificador, proprietário, coproprietário, possuidor autorizado, empresa/frota, estado, documentação, capacidade, combustível/energia, condição, manutenção e histórico.
+- Posse, propriedade, empréstimo, locação e acesso de trabalho são relações diferentes; dirigir veículo alheio exige autorização adequada.
+- Aquisição, venda, aluguel e financiamento atualizam titularidade, contratos e ledger; nenhum veículo é criado por mera necessidade de uma profissão.
+- Motorista precisa possuir habilitação/qualificação compatível, autorização, disponibilidade e condição válida para dirigir.
+- Veículos possuem passageiros/carga limitados por capacidade. Não transportar mais pessoas/mercadorias do que o ativo comporta.
+- Garagem, estacionamento, vaga e local de guarda precisam estar cadastrados; veículo não pode surgir em garagem ou endereço sem deslocamento válido.
+
+### C. Combustível, energia e manutenção
+
+- Veículos a combustão consomem o combustível compatível; veículos elétricos consomem carga. Tipo, quantidade, autonomia e eficiência vêm do catálogo/regra do veículo.
+- Abastecimento/recarga exige posto ou ponto de recarga existente, estoque/capacidade, conexão funcional, pagamento e tempo de serviço.
+- Veículo sem combustível/carga suficiente não inicia nem conclui viagem além do limite configurado; pode parar, pedir socorro ou ser rebocado.
+- Desgaste decorre de distância, uso, condição, acidente e manutenção, segundo regra explícita.
+- Falhas mecânicas podem impedir partida, reduzir desempenho ou interromper viagem. Não aplicar avaria arbitrária sem causa registrada.
+- Oficina valida veículo, proprietário/autorização, diagnóstico, orçamento, peças, equipe, prazo e pagamento antes de reparar.
+- Manutenção preventiva possui agenda, peças, mão de obra, custo e comprovante; restauração não pode executar manutenção duas vezes.
+
+### D. Motoristas NPC e serviço de transporte
+
+- Motorista é NPC com profissão, habilitação, escala, jornada, base, empregador, veículo autorizado, disponibilidade, remuneração, descanso e histórico.
+- Não pode aceitar corridas ou entregas incompatíveis com turno, localização, viagem atual, capacidade, cansaço ou estado do veículo.
+- Motorista pode aceitar, recusar, cancelar, atrasar, solicitar destino, concluir e receber pagamento conforme contrato.
+- Serviço de corrida possui passageiro, motorista, veículo, origem, destino, rota, tarifa estimada/final, forma de pagamento, estados, avaliações e histórico.
+- Cobrança acontece na conclusão ou nos marcos previstos; cancelamento aplica somente taxas autorizadas e registradas.
+- Motoristas e passageiros podem alterar destino, solicitar parada ou cancelar conforme regras e segurança.
+
+### E. Táxi, aplicativos e Uber
+
+- Táxis possuem licença/identificação, motorista escalado, ponto/base, estado disponível/ocupado/fora de serviço, tarifa e área de atendimento.
+- Chamadas podem ser solicitadas por NPCs ou jogadores por canal disponível; escolha de motorista considera distância, disponibilidade, preferência e regras do serviço.
+- Aplicativos conectam solicitação, passageiro, motorista, veículo, estimativa, aceite, aproximação, embarque, trajeto, conclusão e avaliação.
+- Um motorista não pode aceitar simultaneamente duas corridas conflitantes; a reserva é atômica.
+- O sistema precisa tratar ausência de motorista, corrida recusada, cliente ausente, endereço errado, rota sem acesso, veículo quebrado, sinal de internet indisponível e pagamento recusado.
+- O serviço apresentado como Uber deve respeitar o aplicativo/catálogo diegético existente; não chamar serviço real ou API externa sem contrato explícito.
+
+### F. Moto, motoboy e entregas
+
+- Motoboys possuem habilitação, moto, equipamento, capacidade de carga, escala, base, pedidos, prazo e remuneração.
+- Entrega possui remetente, destinatário, itens, quantidade, origem, destino, prazo, taxa, transportador, rota, comprovante e estados.
+- Coleta reserva o pedido; transporte mantém item em trânsito; confirmação transfere posse/estoque ao destinatário.
+- Entrega pode falhar por endereço incorreto, ausência do destinatário, bloqueio, acidente, chuva, falha mecânica ou indisponibilidade do entregador.
+- Entregador não pode transportar itens proibidos/incompatíveis nem exceder capacidade sem regra válida.
+- Passageiro em moto só é permitido quando a categoria/regra e o serviço autorizarem; não presumir que qualquer motoboy transporta passageiros.
+
+### G. Ônibus e transporte coletivo por ônibus
+
+- Linha possui identificador, nome, itinerário ordenado, paradas, sentido, horários, frequência, tarifa, operador, frota e calendário.
+- Paradas possuem posição confirmada, acessibilidade, abrigo, informação de linhas e estado de operação.
+- Veículos possuem capacidade, motorista, manutenção, combustível, ocupação, horário e posição/trecho atual.
+- Serviço respeita partida, parada, tempo de embarque/desembarque, lotação e duração de viagem; passageiros pagam tarifa conforme regra.
+- NPC escolhe ponto e linha alcançáveis, embarca quando veículo está na parada e existe capacidade e desembarca no ponto de destino válido.
+- Atrasos, falha, falta de motorista, trânsito, acidente, obra, clima e interrupção podem alterar horários e itinerário.
+- Passageiro sem dinheiro, linha indisponível ou rota interrompida recebe alternativa, espera ou desistência; não embarca gratuitamente sem regra.
+
+### H. Metrô, trem e transporte ferroviário
+
+- Rede possui linhas, estações, plataformas, conexões, sentidos, horários, intervalos, operador, frota, capacidade e tarifas.
+- Estações precisam de acesso físico por ruas/passagens cadastradas; não permitir embarque em estação não alcançável.
+- Transferências entre linhas possuem tempo, percurso interno e regras de acessibilidade.
+- Veículos ferroviários percorrem sequência de estações e horários; atraso, manutenção, falha técnica, interrupção e superlotação afetam serviço.
+- Passageiro compra/usa bilhete ou passe válido, entra pela estação e sai em destino servido.
+- Integrações com ônibus, caminhada, táxi e outros meios consideram tempo e custo da transferência.
+
+### I. Transporte por água e ar, quando houver infraestrutura
+
+- Portos, terminais, aeroportos e pistas só podem operar se estiverem cadastrados, conectados e ativos.
+- Barcos, balsas, ferries e transporte aquático podem conectar ilhas/áreas costeiras quando a campanha possuir rota, embarcação, equipe e capacidade confirmadas.
+- Transporte aéreo depende de aeroporto, aeronave, tripulação, autorização, rota e regras do cenário; não criar rota ou voo fictício.
+- Serviços especiais têm agenda, bilhete, carga, segurança, clima, custo e registros próprios, integrados a NAV/logística.
+
+### J. Trânsito e controle viário
+
+- Trânsito deriva de viagens ativas, capacidade da via, cruzamentos, semáforos, horários, obras, incidentes e condições ambientais configuradas.
+- Congestionamento altera ETA e pode induzir rota alternativa; não deve teleportar veículos ou ignorar bloqueios.
+- Semáforos, conversões proibidas, mão única, pedágio, faixa exclusiva e restrições de veículo são regras aplicadas no planejamento e execução.
+- Estacionamento tem vagas, capacidade, tarifa, horário, tipo de veículo, restrição e ocupação. Vaga ocupada não pode ser reservada duas vezes.
+- Fiscalização pode verificar documentação, infrações, condições e autorização, conectando-se ao sistema policial/judicial.
+- Acidente cria ocorrência única com veículos, pessoas, local, bloqueios, danos, chamados e atendimento; vítimas e testemunhas só são registradas quando efetivamente envolvidas/percebidas.
+
+### K. Veículos de emergência e serviço
+
+- Ambulâncias, bombeiros, polícia e equipes técnicas recebem prioridade apenas conforme política configurada e tipo de ocorrência.
+- Despacho reserva equipe, veículo e recursos de modo atômico e seleciona rota compatível, considerando bloqueios e acesso.
+- Veículo de emergência não ignora combustível, dano, tripulação, capacidade, escala ou indisponibilidade.
+- Chegada só ocorre quando NAV confirma percurso; interrupção exige replanejamento ou registro de impossibilidade.
+- O estado da viagem e a posição canônica alimentam mapa e telas operacionais, com projeções diferentes para Mestre e jogadores.
+
+### L. Escolha de modalidade pelos NPCs
+
+- NPC compara caminhada, ônibus, trem/metrô, táxi, aplicativo, moto, carro próprio, carona e bicicleta quando opções existirem.
+- Decisão considera distância, tempo, preço, saldo, urgência, risco, clima, mobilidade, acessibilidade, destino, agenda, carga, companhia, privacidade e disponibilidade.
+- Preferências pessoais e rotina influenciam a escolha, mas não ignoram inviabilidade financeira, física ou de rota.
+- NPC pode trocar de modalidade durante a viagem diante de atraso, falha ou nova informação, registrando a transição e os custos.
+- NPC não conhece automaticamente horários, bloqueios ou preços que não tenha consultado/recebido legitimamente.
+
+### M. Painel do Mestre e operação do sistema
+
+- Mestre pode criar/editar linhas, paradas, horários, tarifas, frota, pontos de táxi, serviços de aplicativo, áreas de cobertura, bloqueios, acidentes e regras de prioridade.
+- Visualiza veículos em operação, viagens, ocupação, atrasos, recursos, disponibilidade, motoristas, entregas e causas de interrupção.
+- Pode pausar, cancelar, redirecionar e corrigir viagens com motivo e trilha de auditoria.
+- Jogadores veem apenas viagens, veículos, serviços e estados perceptíveis/autorizados; não recebem destino privado ou escala administrativa irrestrita de NPC.
+
+### N. Critérios adicionais de aceite
+
+1. Um passageiro realiza viagem completa com pedido, seleção, tarifa, embarque, rota, desembarque e pagamento persistidos.
+2. Ônibus e trens cumprem sequência e horário com capacidade finita e atraso registrado.
+3. Motoristas e veículos não assumem viagens simultâneas incompatíveis.
+4. Falta de combustível, falha mecânica e ausência de motorista impedem operações inviáveis.
+5. Entrega mantém cadeia de custódia do item e estado de posse consistente.
+6. Trânsito reage a obras, clima, acidentes e bloqueios sem rota inventada.
+7. Fiscalização e acidentes geram ocorrências integradas, não duplicadas.
+8. Viaturas de emergência usam prioridade e NAV, sem teleporte ou recurso fictício.
+9. Escolha de transporte por NPC respeita dinheiro, distância, horário, urgência e conhecimento.
+10. O Mestre administra redes e operações; testes cobrem concorrência, lotação, cancelamento, pausa, crash e restore.
+
