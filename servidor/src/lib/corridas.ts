@@ -109,7 +109,8 @@ export function tarifaCentsNaTx(
  *  Seleção determinística: employment.createdAt, character.id —
  *  mesmo padrão processarComoNpcNaTx, sem LLM. */
 export function motoristaNpcDisponivelNaTx(
-  tx: Tx, campaignId: string, plataformaCompanyId: string, excetoRideId?: string,
+  tx: Tx, campaignId: string, plataformaCompanyId: string,
+  excetoRideId?: string, excetoCharacterId?: string, origemPlaceId?: string,
 ): typeof characters.$inferSelect | null {
   const rows = tx.select({ character: characters, employmentId: employments.id, empCreated: employments.createdAt })
     .from(employments)
@@ -123,6 +124,8 @@ export function motoristaNpcDisponivelNaTx(
     )).all()
     .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0) || x.character.id.localeCompare(y.character.id));
   for (const r of rows) {
+    if (excetoCharacterId && r.character.id === excetoCharacterId) continue;
+    if (origemPlaceId && r.character.currentPlaceId !== origemPlaceId) continue;
     const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
       .where(and(
         eq(rideRequests.campaignId, campaignId),
