@@ -324,13 +324,24 @@ try {
   // setState é assíncrono; aguarde o painel antes das asserções imediatas de count().
   await painelPopulacao.getByRole("heading", { name: "NPC Visível da Cena", exact: true })
     .waitFor({ state: "visible", timeout: 5000 });
+  const detalheNpcSelecionado = painelPopulacao.locator(
+    ".mapa-populacao-detalhe[aria-label=\"Detalhes de NPC Visível da Cena\"]",
+  );
+  await detalheNpcSelecionado.waitFor({ state: "visible", timeout: 5000 });
+  const textoDetalheNpc = await detalheNpcSelecionado.innerText();
+  const temLocalAtual = textoDetalheNpc.includes("Beco Vizinho");
+  const temProximaParada = textoDetalheNpc.includes("Próxima parada validada")
+    && textoDetalheNpc.includes("Rua em Frente");
+  const temDestinoFinal = textoDetalheNpc.includes("Destino final")
+    && textoDetalheNpc.includes("Lugar Isolado");
+  console.log("[diagnóstico mapa NPC] detalhe:", JSON.stringify({
+    localAtual: temLocalAtual,
+    proximaParada: temProximaParada,
+    destinoFinal: temDestinoFinal,
+    texto: textoDetalheNpc,
+  }));
   t("Mestre abre detalhe do NPC selecionado na visão mundial",
-    await painelPopulacao.locator(".mapa-populacao-detalhe[aria-label=\"Detalhes de NPC Visível da Cena\"]").count() === 1
-      && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
-      && await painelPopulacao.getByText("Rua em Frente", { exact: true }).count() > 0
-      && await painelPopulacao.getByText("Lugar Isolado", { exact: true }).count() > 0
-      && await painelPopulacao.getByText(/Próxima parada validada/).count() > 0
-      && await painelPopulacao.getByText(/Destino final/).count() > 0);
+    temLocalAtual && temProximaParada && temDestinoFinal);
   await painelPopulacao.getByLabel("Buscar nos NPCs carregados").fill("NPC Oculto do Mestre");
   t("busca da visão mundial filtra nome sem consultar a população inteira no navegador",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
