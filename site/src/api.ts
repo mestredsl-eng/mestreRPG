@@ -931,7 +931,8 @@ export const api = {
     const params = new URLSearchParams();
     if (opcoes.limite !== undefined) params.set("limite", String(opcoes.limite));
     if (opcoes.offset !== undefined) params.set("offset", String(opcoes.offset));
-    const sufixo = params.size ? `?${params.toString()}` : "";
+    const query = params.toString();
+    const sufixo = query ? `?${query}` : "";
     return requisicao<{
       vagas: VagaEmpresa[];
       paginacao?: { total: number; limite: number; offset: number; temMais: boolean };
