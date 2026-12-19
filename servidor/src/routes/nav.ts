@@ -657,44 +657,71 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
 
   const characterId = typeof req.query.personagem === "string" ? req.query.personagem : "";
   if (!characterId) return erro(res, 400, "personagem_obrigatorio");
-  const personagem = await db.select({ id: characters.id }).from(characters)
-    .innerJoin(memberships, eq(characters.membershipId, memberships.id))
-    .where(and(
+  // Valida role, membership atual, titularidade, tipo/estado do personagem,
+  // percepção, rotas e ACL de mapas no mesmo snapshot. Espectador ou ficha
+  // antiga/NPC não pode ser usado para consultar a geometria por HTTP direto.
+  const saida = db.transaction((tx) => {
+    const membership = tx.select({
+      id: memberships.id, role: memberships.role, status: memberships.status,
+    }).from(memberships).where(and(
+      eq(memberships.id, req.membership!.id),
+      eq(memberships.campaignId, cid),
+      eq(memberships.userId, req.usuario!.id),
+    )).limit(1).all()[0];
+    if (!membership || membership.status !== "ativo" || membership.role !== "jogador") {
+      return { ok: false as const, status: 403, erro: "Sem acesso" };
+    }
+
+    const personagem = tx.select({
+      id: characters.id, membershipId: characters.membershipId,
+      isNpc: characters.isNpc, status: characters.status,
+    }).from(characters).where(and(
       eq(characters.id, characterId),
       eq(characters.campaignId, cid),
-      eq(memberships.userId, req.usuario!.id),
-      eq(memberships.status, "ativo"),
-    )).get();
-  if (!personagem) return erro(res, 403, "personagem_sem_permissao");
+    )).limit(1).all()[0];
+    if (!personagem || personagem.membershipId !== membership.id || personagem.isNpc
+      || !STATUS_PERSONAGEM_OK.includes(personagem.status as never)) {
+      return { ok: false as const, status: 403, erro: "personagem_sem_permissao" };
+    }
 
-  const projecao = db.transaction((tx) => entidadesVisiveisNaTx(tx, {
-    campaignId: cid, characterId,
-  }));
-  if (!projecao) return erro(res, 404, "personagem_inexistente");
-  const alcance = [...new Set(projecao.alcance)];
-  if (alcance.length === 0) return res.json({ caminhos: [], visao: "habitante", nextCursor: null });
+    const projecao = entidadesVisiveisNaTx(tx, { campaignId: cid, characterId });
+    if (!projecao) return { ok: false as const, status: 404, erro: "personagem_inexistente" };
+    const alcance = [...new Set(projecao.alcance)];
+    if (alcance.length === 0) {
+      return { ok: true as const, caminhos: [], nextCursor: null as string | null };
+    }
 
-  // O offset avança sobre as linhas consultadas, antes do filtro de ACL do
-  // mapa. Isso permite atravessar páginas inteiramente invisíveis sem
-  // devolver o ID de uma rota que o jogador não tem permissão para conhecer.
-  const pagina = await db.select().from(worldRoutes).where(and(
-    eq(worldRoutes.campaignId, cid),
-    eq(worldRoutes.arquivado, false),
-    eq(worldRoutes.acesso, "livre"),
-    eq(worldRoutes.visibilidade, "publica"),
-    inArray(worldRoutes.origemPlaceId, alcance),
-    inArray(worldRoutes.destinoPlaceId, alcance),
-  )).orderBy(asc(worldRoutes.id)).limit(limite + 1).offset(offsetJogador).all();
-  const temMais = pagina.length > limite;
-  const rows = pagina.slice(0, limite);
-  const arquivos = await arquivosPorId(rows.map((r) => r.mapaFileId));
-  const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
-  const visiveis = rows.filter((r) => !r.mapaFileId || mapaVisivel(arquivos.get(r.mapaFileId), false, membershipIdsMapa));
-  res.json({
-    caminhos: visiveis.map((r) => caminhoPublico(r, !!r.mapaFileId && mapaVisivel(arquivos.get(r.mapaFileId), false, membershipIdsMapa))),
-    visao: "habitante",
-    nextCursor: temMais ? String(offsetJogador + rows.length) : null,
+    // O offset avança sobre as linhas consultadas antes do filtro de ACL.
+    const pagina = tx.select().from(worldRoutes).where(and(
+      eq(worldRoutes.campaignId, cid),
+      eq(worldRoutes.arquivado, false),
+      eq(worldRoutes.acesso, "livre"),
+      eq(worldRoutes.visibilidade, "publica"),
+      inArray(worldRoutes.origemPlaceId, alcance),
+      inArray(worldRoutes.destinoPlaceId, alcance),
+    )).orderBy(asc(worldRoutes.id)).limit(limite + 1).offset(offsetJogador).all();
+    const temMais = pagina.length > limite;
+    const rows = pagina.slice(0, limite);
+    const idsArquivos = [...new Set(rows.flatMap((r) => r.mapaFileId ? [r.mapaFileId] : []))];
+    const arquivos = idsArquivos.length
+      ? tx.select({
+          id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients,
+        }).from(files).where(inArray(files.id, idsArquivos)).all()
+      : [];
+    const arquivosPorId = new Map(arquivos.map((arquivo) => [arquivo.id, arquivo]));
+    const membershipIdsMapa = new Set([req.usuario!.id, membership.id]);
+    const visiveis = rows.filter((r) => !r.mapaFileId
+      || mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa));
+    return {
+      ok: true as const,
+      caminhos: visiveis.map((r) => caminhoPublico(
+        r, !!r.mapaFileId && mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa),
+      )),
+      nextCursor: temMais ? String(offsetJogador + rows.length) : null,
+    };
   });
+  if (!saida.ok) return erro(res, saida.status, saida.erro);
+  res.json({ caminhos: saida.caminhos, visao: "habitante", nextCursor: saida.nextCursor });
 });
 
 navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
