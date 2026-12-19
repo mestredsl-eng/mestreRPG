@@ -176,8 +176,8 @@ try {
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
   t("jogador vê o estado e a modalidade fisicamente observáveis da viagem",
-    await pageJogador.getByText(/Em deslocamento/).count() > 0
-      && await pageJogador.getByText(/Modalidade: por aplicativo/).count() > 0
+    await pageJogador.getByText(/em trânsito/).count() > 0
+      && await pageJogador.getByText(/por aplicativo/).count() > 0
       && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
       && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado"));
   t("jogador vê a pista descoberta",
@@ -191,8 +191,12 @@ try {
       && await pageJogador.getByLabel("Pistas e evidências", { exact: true }).count() === 1);
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).click();
   await pageJogador.getByRole("heading", { name: "NPC Visível da Cena" }).waitFor({ timeout: 5000 });
-  t("selecionar NPC abre somente o detalhe autorizado",
+  t("selecionar NPC abre o trecho de viagem que o personagem pode observar",
     await pageJogador.getByText("NPC", { exact: true }).count() > 0
+      && await pageJogador.getByText(/Modalidade: por aplicativo/).count() === 1
+      && await pageJogador.getByText(/Trecho observado: Beco Vizinho → Rua em Frente/).count() === 1
+      && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
+      && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado")
       && !(await pageJogador.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR"));
   t("jogador não recebe coordenadas inventadas quando os lugares não têm mapa",
     await pageJogador.getByText(/Nenhuma imagem vinculada a esta cena/).count() === 1
