@@ -21,6 +21,8 @@ export interface MetricaContribuicao {
   etapasD10Passaram: number;
   danoAplicado: number;
   danoRecebido: number;
+  /** Dano bruto efetivamente absorvido por armadura/proteção (limitado ao bruto). */
+  danoAbsorvido: number;
   defesasTentadas: number;
   esquivasBemSucedidas: number;
   etapasD10Defesa: number;
@@ -91,6 +93,7 @@ function adicionarMapa(
     etapasD10Passaram: 0,
     danoAplicado: 0,
     danoRecebido: 0,
+    danoAbsorvido: 0,
     defesasTentadas: 0,
     esquivasBemSucedidas: 0,
     etapasD10Defesa: 0,
@@ -216,6 +219,9 @@ export function resumirContribuicaoCombate(
     const danoBruto = resultado.dano;
     const dano = objeto(danoBruto);
     const danoFinal = dano?.final;
+    const bruto = dano?.bruto;
+    const protecao = dano?.protecao;
+    const imunidade = resultado.imunidade;
     const danoAusente = danoBruto === null || danoBruto === undefined;
     // resolverAtaque registra esquiva como sucesso da cadeia, mas não há
     // rolagem de dano nem delta de HP. Só aceite essa ausência quando os três
@@ -225,12 +231,20 @@ export function resumirContribuicaoCombate(
       && resultado.motivo === "defesa_bem_sucedida"
       && defesa?.esquivou === true;
     const semDanoLegitimo = resultado.sucesso === false || esquivaSemDano;
+    // O resultado canônico sempre registra bruto, proteção e imunidade.
+    // Validar sua equação evita inventar absorção ou dano; imunidade por
+    // espécie não pode ser confundida com dano absorvido por armadura.
+    const estruturaDanoValida = dano !== null
+      && Number.isSafeInteger(bruto) && (bruto as number) >= 0
+      && Number.isSafeInteger(protecao) && (protecao as number) >= 0
+      && Number.isSafeInteger(danoFinal) && (danoFinal as number) >= 0
+      && typeof imunidade === "boolean"
+      && (imunidade
+        ? danoFinal === 0 && protecao === 0
+        : danoFinal === Math.max(0, (bruto as number) - (protecao as number)));
     const danoValido = danoAusente
       ? semDanoLegitimo
-      : dano !== null
-        && Number.isSafeInteger(danoFinal)
-        && (danoFinal as number) >= 0
-        && (resultado.sucesso === true || danoFinal === 0);
+      : estruturaDanoValida && (resultado.sucesso === true || danoFinal === 0);
 
     const danoHpBruto = resolucao.danoHp;
     const danoHp = objeto(danoHpBruto);
@@ -264,11 +278,16 @@ export function resumirContribuicaoCombate(
     const danoEfetivo = (danoFinal as number) > 0
       ? (hpAntes as number) - (hpDepois as number)
       : 0;
-    if (danoEfetivo > 0) {
+    const danoAbsorvidoEfetivo = dano && !imunidade
+      ? Math.min(bruto as number, protecao as number)
+      : 0;
+    if (danoEfetivo > 0 || danoAbsorvidoEfetivo > 0) {
       const danoAplicadoAtual = metricas.get(atacanteId)?.danoAplicado ?? 0;
       const danoRecebidoAtual = metricas.get(alvoId)?.danoRecebido ?? 0;
+      const danoAbsorvidoAtual = metricas.get(alvoId)?.danoAbsorvido ?? 0;
       if (!Number.isSafeInteger(danoAplicadoAtual + danoEfetivo)
-        || !Number.isSafeInteger(danoRecebidoAtual + danoEfetivo)) {
+        || !Number.isSafeInteger(danoRecebidoAtual + danoEfetivo)
+        || !Number.isSafeInteger(danoAbsorvidoAtual + danoAbsorvidoEfetivo)) {
         acumuladosForaIntervalo++;
         continue;
       }
@@ -292,6 +311,11 @@ export function resumirContribuicaoCombate(
       // menos HP restante do que o dano rolado.
       metricaAtacante.danoAplicado += danoEfetivo;
       metricaAlvo.danoRecebido += danoEfetivo;
+    }
+    // Só a parcela de dano bruto realmente cancelada pela proteção conta
+    // como contribuição defensiva; proteção excedente não gera XP extra.
+    if (danoAbsorvidoEfetivo > 0) {
+      metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
     }
 
     if (testeDefesa) {
