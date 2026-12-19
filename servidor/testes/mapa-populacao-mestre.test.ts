@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projetarEstadoNpcMapa } from "../src/lib/mapa-populacao-mestre.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc } from "../src/lib/mapa-populacao-mestre.js";
 
 test("projeção expõe atividade e etapa atual sem devolver ficha ou segredos", () => {
   const resultado = projetarEstadoNpcMapa({
@@ -112,3 +112,26 @@ test("JSON malformado não quebra a projeção", () => {
     deslocamento: null,
   });
 });
+
+test("geometria do trecho usa a rota canônica e respeita o sentido da viagem", () => {
+  const aresta = {
+    id: "rota-1",
+    origemPlaceId: "origem",
+    destinoPlaceId: "destino",
+    sentido: "bidirecional",
+    mapaFileId: "mapa-1",
+    geometria: [{ x: 0.1, y: 0.2 }, { x: 0.35, y: 0.45 }, { x: 0.8, y: 0.9 }],
+  };
+  const direta = projetarGeometriaTrechoNpc(aresta, "origem", "destino");
+  assert.deepEqual(direta, {
+    routeId: "rota-1", mapaFileId: "mapa-1",
+    pontos: [{ x: 0.1, y: 0.2 }, { x: 0.35, y: 0.45 }, { x: 0.8, y: 0.9 }],
+  });
+  const reversa = projetarGeometriaTrechoNpc(aresta, "destino", "origem");
+  assert.deepEqual(reversa?.pontos, [{ x: 0.8, y: 0.9 }, { x: 0.35, y: 0.45 }, { x: 0.1, y: 0.2 }]);
+  assert.equal(projetarGeometriaTrechoNpc({ ...aresta, sentido: "origem_para_destino" }, "destino", "origem"), null);
+  assert.equal(projetarGeometriaTrechoNpc({ ...aresta, mapaFileId: null }, "origem", "destino"), null);
+  assert.equal(projetarGeometriaTrechoNpc({ ...aresta, geometria: [{ x: 0.5, y: 0.5 }] }, "origem", "destino"), null);
+  assert.equal(projetarGeometriaTrechoNpc(aresta, "origem", "outro-destino"), null);
+});
+
