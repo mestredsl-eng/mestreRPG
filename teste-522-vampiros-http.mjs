@@ -286,9 +286,52 @@ try {
   const danoAntes = await danoLetal(c, raizHpPrimeiro);
   assert.equal(danoAntes.status, 200, `HP→0: ${JSON.stringify(danoAntes.json)}`);
   assert.equal(morte(raizHpPrimeiro), 0, "HP zero com caixão intacto não declara morte definitiva");
-  const torporHpPrimeiro = dados(raizHpPrimeiro).__vampiro.torporIniciadoEm;
-  assert.ok(typeof torporHpPrimeiro === "string" && Number.isFinite(Date.parse(torporHpPrimeiro)),
-    "HP zero com caixão intacto persiste o instante de torpor");
+  const estadoAposHpZero = dados(raizHpPrimeiro).__vampiro;
+  assert.equal(estadoAposHpZero.torporDentroCaixao, false,
+    "HP zero não prova que o vampiro foi colocado fisicamente no caixão");
+  assert.equal(estadoAposHpZero.torporInicioMundoMs, null,
+    "HP zero não inicia nem adianta o relógio de torpor");
+
+  const colocarNoCaixao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/vampiro/torpor`, {
+      cookie: c.cookieMestre,
+      body: { acao: "colocar" },
+    });
+  assert.equal(colocarNoCaixao.status, 200,
+    `colocar vampiro no próprio caixão: ${JSON.stringify(colocarNoCaixao.json)}`);
+  const estadoNoCaixao = dados(raizHpPrimeiro).__vampiro;
+  assert.equal(estadoNoCaixao.torporDentroCaixao, true);
+  assert.ok(Number.isSafeInteger(estadoNoCaixao.torporInicioMundoMs)
+    && estadoNoCaixao.torporInicioMundoMs >= 0,
+    "o relógio de mundo inicia no ato explícito de colocação dentro do caixão");
+
+  const repetirColocacao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/vampiro/torpor`, {
+      cookie: c.cookieMestre,
+      body: { acao: "colocar" },
+    });
+  assert.equal(repetirColocacao.status, 200);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporInicioMundoMs,
+    estadoNoCaixao.torporInicioMundoMs,
+    "retry da colocação não reinicia o prazo");
+
+  const retirarDoCaixao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/vampiro/torpor`, {
+      cookie: c.cookieMestre,
+      body: { acao: "retirar" },
+    });
+  assert.equal(retirarDoCaixao.status, 200);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, false);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporInicioMundoMs, null,
+    "retirar do caixão zera o progresso acumulado");
+
+  const recolocarNoCaixao = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/vampiro/torpor`, {
+      cookie: c.cookieMestre,
+      body: { acao: "colocar" },
+    });
+  assert.equal(recolocarNoCaixao.status, 200);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, true);
   assert.equal(morte(descendente), 0, "descendente ainda não morre antes da morte definitiva do progenitor");
 
   const destruirRaiz = await req(BASE, "DELETE", `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}`, { cookie: c.cookieMestre });
