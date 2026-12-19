@@ -1012,13 +1012,21 @@ export const api = {
     return requisicao<{ marcadores: MarcadorMapa[]; proximoCursorMarcadores: string | null }>(
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
-  // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
-  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number; visaoMestre?: boolean } = {}) => {
+  // Projeção completa da cena por personagem — o servidor aplica alcance e ACL.
+  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number; visaoMestre?: boolean } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
     if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
     if (opcoes.visaoMestre) params.set("visao", "mestre");
     params.set("limiteMarcadores", String(opcoes.limite ?? 100));
     return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
+  },
+  // Compatibilidade do editor: mantém o retorno de marcadores da projeção de habitante.
+  listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+    const params = new URLSearchParams({ personagem: characterId });
+    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    return requisicao<{ marcadores: MarcadorMapaPersonagem[]; proximoCursorMarcadores: string | null }>(
+      `/campaigns/${cid}/mapa?${params.toString()}`);
   },
   criarMarcadorMapa: (cid: string, dados: MarcadorMapaInput) =>
     requisicao<MarcadorMapa>(`/campaigns/${cid}/mapa/marcadores`, { method: "POST", body: JSON.stringify(dados) }),
@@ -2641,13 +2649,24 @@ export interface PersonagemMapaVisivel {
 }
 
 /** Resposta da cena local: somente o alcance perceptível do personagem consultado. */
+export interface MarcadorCenaMapa {
+  id: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  posX: number | null;
+  posY: number | null;
+  arquivado?: boolean;
+}
+
 export interface MapaCenaPersonagem {
   alcance: string[];
   lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
   npcs: PersonagemMapaVisivel[];
   jogadores: PersonagemMapaVisivel[];
   proprio: PersonagemMapaVisivel | null;
-  marcadores: MarcadorMapaPersonagem[];
+  marcadores: MarcadorCenaMapa[];
   proximoCursorMarcadores: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
