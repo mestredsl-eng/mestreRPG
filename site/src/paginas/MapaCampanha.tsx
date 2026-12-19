@@ -125,9 +125,11 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     void carregarPersonagens();
   }, [carregarPersonagens]);
 
-  useSincronizacaoCampanha(["campanha:restaurada"], (evento, payload) => {
-    if (evento !== "campanha:restaurada" || !payload || typeof payload !== "object"
-      || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
+  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
+    if (evento === "campanha:restaurada") {
+      if (!payload || typeof payload !== "object"
+        || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
+    }
     setAtualizacao((n) => n + 1);
   });
 
