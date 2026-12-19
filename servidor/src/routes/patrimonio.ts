@@ -25,7 +25,6 @@ import { estruturaFichaSchema } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
-import { lerHp } from "../lib/vida.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import {
   CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, ehVampiroNaTx, lerEstadoVampiro,
@@ -484,10 +483,9 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
 
     let novoEstado: ReturnType<typeof retirarVampiroDoCaixao>;
     if (body.data.acao === "colocar") {
-      if ((lerHp(dados)?.atual ?? null) !== 0) {
-        falha = "torpor_exige_hp_zero";
-        return;
-      }
+      // O torpor é uma decisão física/narrativa de entrar no próprio
+      // caixão, não uma consequência automática de HP zero. A condição
+      // de HP é avaliada somente no despertar (25% ou custo de sangue).
       const relogio = tx.select({ campaignId: campaignRelogioMundo.campaignId })
         .from(campaignRelogioMundo)
         .where(eq(campaignRelogioMundo.campaignId, personagem.campaignId))
