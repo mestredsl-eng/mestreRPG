@@ -2708,6 +2708,7 @@ export interface NpcPopulacaoMapaMestre {
   id: string;
   nome: string;
   status: string;
+  participaCamadaViva: boolean;
   lugarAtual: LugarMapaMestre | null;
   atividade: {
     acao: string | null;
