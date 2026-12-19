@@ -560,6 +560,103 @@ try {
   t("mobile: badge vitalidade", (await vitBadge(pgMob, "AN").textContent().catch(() => "")) === "1");
   t("mobile: sem overflow horizontal", await semOverflowX(pgMob));
   await pgMob.screenshot({ path: join(SHOTS, "vida-04-mobile-j1.png") });
+
+  // ---------- Restauração com ID de sessão preservado — fail-closed até ACK ----------
+  sec("Restauração da campanha — nenhum frame do VTT antigo antes do ACK");
+  {
+    const tokensAntesRestore = await pgMob.locator(".vtt-token").count();
+    t("restore: VTT antigo está visível antes da substituição", tokensAntesRestore > 0,
+      "tokens=" + tokensAntesRestore);
+
+    const exportado = await req(BASE, "GET", "/campaigns/" + c.campId + "/exportar", {
+      cookie: c.cookieMestre,
+    });
+    const pacoteRestore = exportado.json;
+    const sessaoRestore = pacoteRestore?.estado?.sessions?.find((s) => s.id === sid);
+    let vttAnterior = sessaoRestore?.vttState;
+    if (typeof vttAnterior === "string") {
+      try { vttAnterior = JSON.parse(vttAnterior); } catch { vttAnterior = null; }
+    }
+    const tokensNoPacote = Array.isArray(vttAnterior?.tokens) ? vttAnterior.tokens.length : -1;
+    t("restore: export contém a mesma sessão e tokens antigos", exportado.status === 200
+      && !!sessaoRestore && tokensNoPacote > 0,
+      "status=" + exportado.status + " tokensPacote=" + tokensNoPacote);
+
+    if (exportado.status === 200 && sessaoRestore && tokensNoPacote > 0) {
+      // Mantém ID, mapa e demais campos da sessão, mas o estado novo não tem
+      // tokens. O cliente ainda tem os tokens antigos no DOM antes do evento.
+      sessaoRestore.vttState = { ...vttAnterior, tokens: [] };
+
+      await pgMob.evaluate((sessionId) => {
+        const sock = window.__mesaSocket;
+        if (!sock) throw new Error("socket da Mesa não encontrado");
+        const emitirOriginal = sock.emit.bind(sock);
+        window.__restoreEventSeen = false;
+        window.__restoreSamples = [];
+        sock.on("campanha:restaurada", () => {
+          window.__restoreEventSeen = true;
+          const fim = performance.now() + 2500;
+          const coletar = () => {
+            const aviso = [...document.querySelectorAll(".mesa-view p.erro")]
+              .some((el) => (el.textContent || "").includes("Campanha restaurada"));
+            window.__restoreSamples.push({
+              tokens: document.querySelectorAll(".mesa-view .vtt-token").length,
+              bloqueada: aviso,
+            });
+            if (performance.now() < fim) requestAnimationFrame(coletar);
+          };
+          requestAnimationFrame(coletar);
+        });
+        sock.emit = (evento, payload, ack) => {
+          if (evento === "mesa:entrar" && payload?.sessionId === sessionId && typeof ack === "function") {
+            return emitirOriginal(evento, payload, (...args) => setTimeout(() => ack(...args), 3500));
+          }
+          return emitirOriginal(evento, payload, ack);
+        };
+      }, sid);
+
+      const restaurado = await req(BASE, "POST", "/campaigns/importar", {
+        cookie: c.cookieMestre,
+        body: {
+          pacote: pacoteRestore,
+          modo: "substituir",
+          campaignId: c.campId,
+          confirmacao: "SUBSTITUIR",
+        },
+      });
+      t("restore: importação de substituição conclui pela API real",
+        restaurado.status === 200 && restaurado.json?.ok === true,
+        "status=" + restaurado.status + " resposta=" + JSON.stringify(restaurado.json).slice(0, 500));
+
+      if (restaurado.status === 200 && restaurado.json?.ok === true) {
+        await pgMob.waitForFunction(() => {
+          const aviso = [...document.querySelectorAll(".mesa-view p.erro")]
+            .some((el) => (el.textContent || "").includes("Campanha restaurada"));
+          return window.__restoreEventSeen === true && aviso;
+        }, null, { timeout: 10000 });
+        await pgMob.waitForTimeout(900);
+        const amostrasRestore = await pgMob.evaluate(() => window.__restoreSamples || []);
+        t("restore: nenhum frame exibe tokens antigos antes do ACK atrasado",
+          amostrasRestore.length >= 3
+            && amostrasRestore.every((amostra) => amostra.tokens === 0 && amostra.bloqueada),
+          "amostras=" + JSON.stringify(amostrasRestore.slice(0, 8)));
+
+        // O ACK é entregue 3,5s após a resposta real do servidor. A sessão só
+        // pode voltar a mostrar o tabuleiro depois da autorização e estado novo.
+        await pgMob.locator(".vtt-tabuleiro").waitFor({ timeout: 12000 });
+        const tokensDepoisAck = await pgMob.locator(".vtt-token").count();
+        t("restore: ACK instala estado novo sem tokens antigos", tokensDepoisAck === 0,
+          "tokens=" + tokensDepoisAck);
+        const dbRestore = abrirDb(BANCO);
+        const sessaoPreservada = dbRestore.prepare(
+          "select id from sessions where id=? and campaign_id=?",
+        ).get(sid, c.campId);
+        dbRestore.close();
+        t("restore: ID da sessão permanece igual após substituir o pacote",
+          !!sessaoPreservada && sessaoPreservada.id === sid);
+      }
+    }
+  }
   await ctxMob.close();
 
   // ---------- mobile 390px — mestre + HP manual ----------

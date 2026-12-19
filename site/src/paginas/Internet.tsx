@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api, ApiError,
-  type ContaFinanceira, type Equipamento, type Financeiro, type ItemInventario,
-  type LojaComercio, type OfertaComercio, type PedidoComercio,
+  type ContaFinanceira, type Equipamento, type ItemInventario,
+  type LojaComercio, type OfertaComercio, type PedidoComercio, type PedidoComercioResumo,
   type ContaLoja, type ItemCatalogo, type Membro,
 } from "../api";
 import { getSocket } from "../socket";
@@ -96,23 +96,49 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   const [appAberto, setAppAberto] = useState<"uber" | "911" | null>(null);
   const [telefoneDisponivel, setTelefoneDisponivel] = useState<boolean | null>(null);
   const [lojas, setLojas] = useState<LojaComercio[] | null>(null);
-  const [pedidos, setPedidos] = useState<PedidoComercio[] | null>(null);
+  const [pedidos, setPedidos] = useState<PedidoComercioResumo[] | null>(null);
+  const [paginacaoPedidos, setPaginacaoPedidos] = useState({ limite: 30, offset: 0, temMais: false });
+  const [carregandoMaisPedidos, setCarregandoMaisPedidos] = useState(false);
+  const pedidosGeracao = useRef(0);
   const [lojaSel, setLojaSel] = useState<LojaComercio | null>(null);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [itens, setItens] = useState<ItemInventario[] | null>(null);
+  const [erroVenda, setErroVenda] = useState<string | null>(null);
+  const [erroContasVenda, setErroContasVenda] = useState<string | null>(null);
+  const [paginacaoInventarioVenda, setPaginacaoInventarioVenda] = useState({ limite: 50, offset: 0, temMais: false });
+  const [carregandoMaisItens, setCarregandoMaisItens] = useState(false);
+  const inventarioGeracao = useRef(0);
   const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
   const [vendendoItem, setVendendoItem] = useState<ItemInventario | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [recibo, setRecibo] = useState<PedidoComercio | null>(null);
+  const [reciboCarregando, setReciboCarregando] = useState(false);
+  const reciboGeracao = useRef(0);
   const [lojaGestao, setLojaGestao] = useState<LojaComercio | null>(null);
   const [criarLojaAberto, setCriarLojaAberto] = useState(false);
   const [conexaoRede, setConexaoRede] = useState<ConexaoRealtime>("conectado");
   const [lojasCarregadas, setLojasCarregadas] = useState(false);
+  const lojasGeracao = useRef(0);
   const [paginacaoLojas, setPaginacaoLojas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoMaisLojas, setCarregandoMaisLojas] = useState(false);
   const [pedidosCarregados, setPedidosCarregados] = useState(false);
+  const [erroPedidos, setErroPedidos] = useState<string | null>(null);
+  const [erroPedidosAnexar, setErroPedidosAnexar] = useState(false);
+  const [erroLojas, setErroLojas] = useState<string | null>(null);
+  const [erroLojasAnexar, setErroLojasAnexar] = useState(false);
   const [vendaCarregada, setVendaCarregada] = useState(false);
-  const [contasCarregadas, setContasCarregadas] = useState(false);
+  const gateGeracao = useRef(0);
+  const contasCheckoutGeracao = useRef(0);
+
+  // Invalida respostas pendentes ao desmontar a página ou trocar de rota.
+  useEffect(() => () => {
+    gateGeracao.current += 1;
+    contasCheckoutGeracao.current += 1;
+    lojasGeracao.current += 1;
+    pedidosGeracao.current += 1;
+    inventarioGeracao.current += 1;
+    reciboGeracao.current += 1;
+  }, []);
   // Adaptador real F2/F3 (#352): construído sob demanda do gate já
   // validado — nenhuma chamada de rede acontece na construção; cada
   // método resolve conta/contatos/conversas via REST+socket e falha
@@ -161,20 +187,23 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   ) : null;
 
   const carregarGate = useCallback(async () => {
+    const geracao = ++gateGeracao.current;
+    setGate({ fase: "carregando", motivos: [] });
     try {
       const r = await api.comercioElegibilidade(characterId);
+      if (geracao !== gateGeracao.current) return;
       setGate(r.elegivel ? { fase: "elegivel", motivos: [] } : { fase: "negado", motivos: r.motivos });
     } catch {
       // Endpoint ausente (backend de comércio ainda não publicado nesta
       // versão do servidor) ou falha de rede — fail-closed, nunca presumir.
-      setGate({ fase: "indisponivel", motivos: [] });
+      if (geracao === gateGeracao.current) setGate({ fase: "indisponivel", motivos: [] });
     }
   }, [characterId]);
 
   // A Internet abre primeiro apenas a lista de lojas. Histórico, financeiro
   // e inventário são consultados somente quando a aba correspondente é aberta.
   const tratarErroLeitura = useCallback((e: unknown, fallback: string) => {
-    if (e instanceof ApiError && e.status === 403) {
+    if (e instanceof ApiError && e.status === 403 && e.message === "internet_indisponivel") {
       void carregarGate();
       return;
     }
@@ -182,9 +211,17 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
   }, [carregarGate]);
 
   const carregarLojas = useCallback(async (offset = 0, anexar = false) => {
+    // Uma recarga da primeira página (socket/checkout/volta da vitrine)
+    // invalida imediatamente qualquer página de uma fotografia anterior.
+    const geracao = anexar ? lojasGeracao.current : ++lojasGeracao.current;
     if (anexar) setCarregandoMaisLojas(true);
+    else setCarregandoMaisLojas(false);
+    setErroLojas(null);
+    setErroLojasAnexar(false);
+    setErro(null);
     try {
       const resposta = await api.comercioLojas(campaignId, characterId, { limite: 20, offset });
+      if (geracao !== lojasGeracao.current) return;
       setLojas((atuais) => {
         if (!anexar) return resposta.lojas;
         const existentes = new Set((atuais ?? []).map((loja) => loja.id));
@@ -192,47 +229,163 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
       });
       setPaginacaoLojas(resposta.paginacao);
       setLojasCarregadas(true);
+      setErroLojas(null);
       setErro(null);
     } catch (e) {
-      tratarErroLeitura(e, "Erro ao carregar lojas");
+      if (geracao === lojasGeracao.current) {
+        setErroLojas(e instanceof Error ? e.message : "Erro ao carregar lojas");
+        setErroLojasAnexar(anexar);
+        tratarErroLeitura(e, "Erro ao carregar lojas");
+      }
     } finally {
-      if (anexar) setCarregandoMaisLojas(false);
+      if (geracao === lojasGeracao.current && anexar) setCarregandoMaisLojas(false);
     }
   }, [campaignId, characterId, tratarErroLeitura]);
 
-  const carregarPedidos = useCallback(async () => {
+  const carregarPedidos = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? pedidosGeracao.current : ++pedidosGeracao.current;
+    if (!anexar) setCarregandoMaisPedidos(false);
+    else setCarregandoMaisPedidos(true);
+    setErroPedidos(null);
+    setErroPedidosAnexar(false);
+    setErro(null);
     try {
-      const { pedidos } = await api.comercioPedidos(characterId);
-      setPedidos(pedidos);
+      const resposta = await api.comercioPedidos(characterId, { limite: 30, offset });
+      if (geracao !== pedidosGeracao.current) return;
+      setPedidos((atuais) => {
+        if (!anexar || atuais === null) return resposta.pedidos;
+        const ids = new Set(atuais.map((pedido) => pedido.id));
+        return [...atuais, ...resposta.pedidos.filter((pedido) => !ids.has(pedido.id))];
+      });
+      setPaginacaoPedidos(resposta.paginacao);
       setPedidosCarregados(true);
+      setErroPedidos(null);
       setErro(null);
     } catch (e) {
-      tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
+      if (geracao === pedidosGeracao.current) {
+        setErroPedidos(e instanceof Error ? e.message : "Erro ao carregar histórico de pedidos");
+        setErroPedidosAnexar(anexar);
+        tratarErroLeitura(e, "Erro ao carregar histórico de pedidos");
+      }
+    } finally {
+      if (geracao === pedidosGeracao.current) setCarregandoMaisPedidos(false);
     }
   }, [characterId, tratarErroLeitura]);
 
+  const abrirRecibo = async (orderId: string) => {
+    const geracao = ++reciboGeracao.current;
+    setRecibo(null);
+    setReciboCarregando(true);
+    try {
+      const resposta = await api.comercioPedido(characterId, orderId);
+      if (geracao === reciboGeracao.current) setRecibo(resposta.pedido);
+    } catch (e) {
+      if (geracao === reciboGeracao.current) {
+        setErro(e instanceof Error ? e.message : "Erro ao carregar recibo");
+      }
+    } finally {
+      if (geracao === reciboGeracao.current) setReciboCarregando(false);
+    }
+  };
+
+  const fecharRecibo = () => {
+    reciboGeracao.current += 1;
+    setRecibo(null);
+    setReciboCarregando(false);
+  };
+
   const carregarContasCheckout = useCallback(async () => {
-    if (contasCarregadas) return contas;
-    const fin = await api.obterFinanceiro(characterId);
+    // Checkout é aberto sob demanda: sempre consulta saldo atual, sem
+    // reutilizar snapshot de uma aba/sessão anterior.
+    const geracao = ++contasCheckoutGeracao.current;
+    const fin = await api.obterContasFinanceiro(characterId);
+    if (geracao !== contasCheckoutGeracao.current) return [];
     setContas(fin.contas);
-    setContasCarregadas(true);
     return fin.contas;
-  }, [characterId, contas, contasCarregadas]);
+  }, [characterId]);
 
   const carregarVenda = useCallback(async () => {
-    const [fin, inv, eq] = await Promise.all([
-      api.obterFinanceiro(characterId).catch(() => null as Financeiro | null),
-      api.listarInventario(characterId).catch(() => null),
-      api.listarEquipamentos(characterId).catch(() => null),
-    ]);
-    if (fin) {
-      setContas(fin.contas);
-      setContasCarregadas(true);
+    const geracao = ++inventarioGeracao.current;
+    setCarregandoMaisItens(false);
+    setErroVenda(null);
+    setErroContasVenda(null);
+    try {
+      // Inventário e equipamentos são dados obrigatórios para oferecer venda:
+      // falhar fechado evita deixar a tela presa em "Carregando…" ou permitir
+      // que um item equipado apareça como vendável por falta da consulta.
+      const [invResult, eqResult, finResult] = await Promise.allSettled([
+        api.listarInventarioPagina(characterId, { limite: 50, offset: 0 }),
+        api.listarEquipamentos(characterId),
+        api.obterContasFinanceiro(characterId),
+      ]);
+      if (geracao !== inventarioGeracao.current) return;
+      // Inventário + equipamentos são obrigatórios para identificar itens
+      // vendáveis. Contas são independentes: sua falha não deve esconder a
+      // lista, mas mantém o checkout bloqueado até haver conta disponível.
+      if (invResult.status === "rejected") throw invResult.reason;
+      if (eqResult.status === "rejected") throw eqResult.reason;
+      setItens(invResult.value.itens);
+      setPaginacaoInventarioVenda(invResult.value.paginacao);
+      setEquipamentos(eqResult.value.equipamentos);
+      setVendaCarregada(true);
+      if (finResult.status === "fulfilled") {
+        setContas(finResult.value.contas);
+        setErroContasVenda(null);
+        setErro(null);
+      } else {
+        setContas([]);
+        const mensagem = finResult.reason instanceof Error
+          ? finResult.reason.message : "Não foi possível carregar as contas financeiras.";
+        setErroContasVenda(mensagem);
+        tratarErroLeitura(finResult.reason, "Não foi possível carregar as contas financeiras.");
+      }
+    } catch (e) {
+      if (geracao === inventarioGeracao.current) {
+        const mensagem = e instanceof Error ? e.message : "Não foi possível carregar os dados para venda.";
+        setErroVenda(mensagem);
+        tratarErroLeitura(e, "Não foi possível carregar os dados para venda.");
+      }
     }
-    setItens(inv ? inv.itens : null);
-    setEquipamentos(eq ? eq.equipamentos : []);
-    setVendaCarregada(true);
-  }, [characterId]);
+  }, [characterId, tratarErroLeitura]);
+
+  const recarregarContasVenda = useCallback(async () => {
+    const geracao = inventarioGeracao.current;
+    setErroContasVenda(null);
+    try {
+      const fin = await api.obterContasFinanceiro(characterId);
+      if (geracao !== inventarioGeracao.current) return;
+      setContas(fin.contas);
+      setErro(null);
+    } catch (e) {
+      if (geracao !== inventarioGeracao.current) return;
+      setContas([]);
+      setErroContasVenda(e instanceof Error ? e.message : "Não foi possível carregar as contas financeiras.");
+      tratarErroLeitura(e, "Não foi possível carregar as contas financeiras.");
+    }
+  }, [characterId, tratarErroLeitura]);
+
+  const carregarMaisItensInventario = useCallback(async () => {
+    if (carregandoMaisItens || !paginacaoInventarioVenda.temMais) return;
+    const geracao = inventarioGeracao.current;
+    setCarregandoMaisItens(true);
+    try {
+      const resposta = await api.listarInventarioPagina(characterId, {
+        limite: paginacaoInventarioVenda.limite,
+        offset: paginacaoInventarioVenda.offset + paginacaoInventarioVenda.limite,
+      });
+      if (geracao !== inventarioGeracao.current) return;
+      setItens((atuais) => {
+        if (atuais === null) return resposta.itens;
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...resposta.itens.filter((item) => !ids.has(item.id))];
+      });
+      setPaginacaoInventarioVenda(resposta.paginacao);
+    } catch (e) {
+      if (geracao === inventarioGeracao.current) tratarErroLeitura(e, "Erro ao carregar mais itens do inventário");
+    } finally {
+      if (geracao === inventarioGeracao.current) setCarregandoMaisItens(false);
+    }
+  }, [characterId, carregandoMaisItens, paginacaoInventarioVenda, tratarErroLeitura]);
 
   const recarregarAbaAtiva = useCallback(async () => {
     if (gate.fase !== "elegivel") return;
@@ -381,7 +534,15 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
               )}
             </div>
           )}
-          {lojas === null ? <p className="meta">Carregando lojas…</p> : lojas.length === 0 ? (
+          {erroLojas && (
+            <div role="alert" className="estado-feedback estado-erro">
+              <p>{erroLojas}</p>
+              <button type="button" className="secundario" onClick={() => void (erroLojasAnexar ? carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true) : carregarLojas(0, false))}>
+                Tentar carregar lojas novamente
+              </button>
+            </div>
+          )}
+          {lojas === null ? (erroLojas ? null : <p className="meta">Carregando lojas…</p>) : lojas.length === 0 ? (
             <p className="meta">Nenhuma loja registrada nesta campanha.</p>
           ) : (
             <>
@@ -467,6 +628,11 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
           equipado={itemEquipado(vendendoItem, equipamentos)}
           lojas={lojas ?? []}
           contas={contas}
+          erroContas={erroContasVenda}
+          aoRecarregarContas={() => void recarregarContasVenda()}
+          temMaisLojas={paginacaoLojas.temMais}
+          carregandoMaisLojas={carregandoMaisLojas}
+          aoCarregarMaisLojas={() => void carregarLojas(paginacaoLojas.offset + paginacaoLojas.limite, true)}
           aoFechar={() => { setVendendoItem(null); aoItemConsumido?.(); }}
           aoConcluido={(p) => {
             setVendendoItem(null); aoItemConsumido?.(); setRecibo(p);
@@ -478,7 +644,14 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         )}
 
         {!vendendoItem && (
-        itens === null ? <p className="meta">Carregando inventário…</p> : itens.length === 0 ? (
+        itens === null ? (erroVenda ? (
+          <div>
+            <p className="erro" role="alert">{erroVenda}</p>
+            <button type="button" className="secundario" onClick={() => void carregarVenda()}>
+              Tentar carregar novamente
+            </button>
+          </div>
+        ) : <p className="meta">Carregando inventário…</p>) : itens.length === 0 ? (
           <p className="meta">Inventário vazio — não há itens para vender.</p>
         ) : (
           <>
@@ -515,6 +688,12 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
                 })}
               </tbody>
             </table>
+            {paginacaoInventarioVenda.temMais && (
+              <button className="secundario" disabled={carregandoMaisItens}
+                onClick={() => void carregarMaisItensInventario()}>
+                {carregandoMaisItens ? "Carregando…" : "Carregar mais itens"}
+              </button>
+            )}
           </>
         )
         )}
@@ -523,28 +702,42 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
 
       {aba === "pedidos" && (
         <div role="tabpanel" id="painel-internet-pedidos" aria-labelledby="aba-pedidos">
-        {pedidos === null ? <p className="meta">Carregando histórico…</p> : pedidos.length === 0 ? (
+        {erroPedidos && (
+          <div role="alert" className="estado-feedback estado-erro">
+            <p>{erroPedidos}</p>
+            <button type="button" className="secundario" onClick={() => void (erroPedidosAnexar ? carregarPedidos(paginacaoPedidos.offset + paginacaoPedidos.limite, true) : carregarPedidos(0, false))}>
+              Tentar carregar histórico novamente
+            </button>
+          </div>
+        )}
+        {pedidos === null ? (erroPedidos ? null : <p className="meta">Carregando histórico…</p>) : pedidos.length === 0 ? (
           <p className="meta">Nenhuma compra registrada.</p>
         ) : (
           <ul className="lista-lojas">
-            {[...pedidos].reverse().map((p) => (
-              <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => setRecibo(p)}>
+            {pedidos.map((p) => (
+              <li key={p.id} className="cartao cartao-campanha clicavel" onClick={() => void abrirRecibo(p.id)}>
                 <div className="linha-entre">
-                  <strong>{lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
+                  <strong>{p.shopName ?? lojas?.find((l) => l.id === p.shopId)?.name ?? "Loja"}</strong>
                   <span className="meta">{new Date(p.createdAt).toLocaleString("pt-BR")}</span>
                 </div>
                 <p className="meta">
-                  {p.items.map((i) => `${i.qty}× ${i.name}`).join(", ")} — {fmtMoeda(p.totalCents, p.currency)}
+                  {p.direcao === "venda_para_loja" ? "Venda para loja" : "Compra"} — {fmtMoeda(p.totalCents, p.currency)}
                 </p>
                 <span className={`badge ${p.status === "concluido" ? "badge-ativa" : "badge-bloqueada"}`}>{p.status}</span>{" "}
                 {/* LOJA-B também aparece em /pedidos (buyerCharacterId = vendedor);
                     data.direction distingue — nunca exibir venda como compra. */}
                 <span className="badge badge-npc">
-                  {(p.direcao ?? p.data?.direction) === "venda_para_loja" ? "Venda p/ loja" : "Compra"}
+                  {p.direcao === "venda_para_loja" ? "Venda p/ loja" : "Compra"}
                 </span>
               </li>
             ))}
           </ul>
+        )}
+        {pedidos !== null && paginacaoPedidos.temMais && (
+          <button className="secundario" disabled={carregandoMaisPedidos}
+            onClick={() => void carregarPedidos(paginacaoPedidos.offset + paginacaoPedidos.limite, true)}>
+            {carregandoMaisPedidos ? "Carregando…" : "Carregar mais pedidos"}
+          </button>
         )}
         </div>
       )}
@@ -589,7 +782,8 @@ export default function Internet({ characterId, campaignId, itemInicial, aoItemC
         </div>
       )}
 
-      {recibo && <Recibo pedido={recibo} nomeLoja={lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={() => setRecibo(null)} />}
+      {reciboCarregando && <p className="meta" role="status">Carregando recibo…</p>}
+      {recibo && <Recibo pedido={recibo} nomeLoja={pedidos?.find((p) => p.id === recibo.id)?.shopName ?? lojas?.find((l) => l.id === recibo.shopId)?.name} aoFechar={fecharRecibo} />}
     </section>
   );
 }
@@ -615,50 +809,86 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
   const [paginacao, setPaginacao] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoOfertas, setCarregandoOfertas] = useState(true);
   const [erroOfertas, setErroOfertas] = useState<string | null>(null);
+  // Cada consulta invalida respostas anteriores (ex.: troca rápida de categoria).
+  const ofertasGeracao = useRef(0);
+  const checkoutGeracao = useRef(0);
+  const lojaGeracao = useRef(0);
+  const vitrineMontadaRef = useRef(false);
 
   const carregarOfertas = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = ++ofertasGeracao.current;
     setCarregandoOfertas(true);
     setErroOfertas(null);
+    // Uma nova consulta de primeira página (por exemplo, outra categoria)
+    // não pode continuar exibindo resultados da consulta anterior.
+    if (offset === 0 && !anexar) {
+      setOfertas([]);
+      setPaginacao({ total: 0, limite: 20, offset: 0, temMais: false });
+    }
     try {
       const r = await api.comercioOfertasLoja(loja.campaignId, characterId, loja.id, {
         categoria: categoriaFiltro === "todas" ? undefined : categoriaFiltro,
         limite: 20,
         offset,
       });
-      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      if (geracao !== ofertasGeracao.current) return;
+      setOfertas((atuais) => {
+        if (!anexar) return r.ofertas;
+        const idsExistentes = new Set(atuais.map((oferta) => oferta.id));
+        return [...atuais, ...r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))];
+      });
       setCategoriasServidor(r.categorias);
       setPaginacao(r.paginacao);
     } catch (e) {
-      setErroOfertas(e instanceof Error ? e.message : "Não foi possível carregar as ofertas.");
+      if (geracao === ofertasGeracao.current) {
+        setErroOfertas(e instanceof Error ? e.message : "Não foi possível carregar as ofertas.");
+      }
     } finally {
-      setCarregandoOfertas(false);
+      if (geracao === ofertasGeracao.current) setCarregandoOfertas(false);
     }
   }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);
 
   useEffect(() => {
+    vitrineMontadaRef.current = true;
     void carregarOfertas(0, false);
+    return () => {
+      vitrineMontadaRef.current = false;
+      ofertasGeracao.current += 1;
+      checkoutGeracao.current += 1;
+      lojaGeracao.current += 1;
+    };
   }, [carregarOfertas]);
 
   const abrirCheckout = async (oferta: OfertaComercio) => {
+    const geracao = ++checkoutGeracao.current;
     setCarregandoContas(true);
     aoErro(null);
     try {
       const disponiveis = await carregarContas();
+      if (!vitrineMontadaRef.current || geracao !== checkoutGeracao.current) return;
       setContasCheckout(disponiveis);
       setOfertaSel(oferta);
     } catch (e) {
-      aoErro(e instanceof Error ? e.message : "Não foi possível carregar as contas de pagamento.");
+      if (vitrineMontadaRef.current && geracao === checkoutGeracao.current) {
+        aoErro(e instanceof Error ? e.message : "Não foi possível carregar as contas de pagamento.");
+      }
     } finally {
-      setCarregandoContas(false);
+      if (vitrineMontadaRef.current && geracao === checkoutGeracao.current) {
+        setCarregandoContas(false);
+      }
     }
   };
 
   const recarregarLoja = useCallback(async () => {
+    const geracao = ++lojaGeracao.current;
     try {
       const { loja: atual } = await api.comercioLoja(loja.campaignId, characterId, loja.id);
+      if (!vitrineMontadaRef.current || geracao !== lojaGeracao.current) return;
       setLojaAtual(atual);
     } catch { /* mantém os dados já carregados */ }
-    await carregarOfertas(0, false);
+    if (vitrineMontadaRef.current && geracao === lojaGeracao.current) {
+      await carregarOfertas(0, false);
+    }
   }, [loja.campaignId, loja.id, characterId, carregarOfertas]);
 
   if (ofertaSel) {
@@ -668,7 +898,7 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
         characterId={characterId}
         oferta={ofertaSel}
         contas={contasCheckout}
-        aoVoltar={() => setOfertaSel(null)}
+        aoVoltar={() => { checkoutGeracao.current += 1; setOfertaSel(null); }}
         aoConcluido={aoConcluido}
         aoPrecoMudou={async (precoAtual) => {
           setOfertaSel({ ...ofertaSel, priceCents: precoAtual });
@@ -699,10 +929,17 @@ function VitrineLoja({ loja, characterId, contas, carregarContas, aoVoltar, aoCo
           <option value="__sem_categoria__">Sem categoria</option>
         </select>
       </label>
-      {erroOfertas && <p className="erro" role="alert">{erroOfertas}</p>}
+      {erroOfertas && (
+        <div role="alert" className="estado-feedback estado-erro">
+          <p>{erroOfertas}</p>
+          <button type="button" className="secundario" onClick={() => void carregarOfertas(0, false)}>
+            Tentar carregar ofertas novamente
+          </button>
+        </div>
+      )}
       {carregandoOfertas ? (
         <p className="meta">Carregando ofertas…</p>
-      ) : ofertas.length === 0 ? (
+      ) : erroOfertas ? null : ofertas.length === 0 ? (
         <p className="meta">{categoriaFiltro === "todas"
           ? "Nenhuma oferta ativa nesta loja."
           : "Nenhum produto cadastrado nesta categoria."}</p>
@@ -788,8 +1025,8 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
     try {
       const r = await api.comercioComprar(characterId, montarPayload(requestIdRef.current));
       // sucesso (201 ou replay idempotente): o servidor já gravou o pedido
-      const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-      const pedido = pedidos.find((p) => p.id === r.id) ?? null;
+      const { pedido } = await api.comercioPedido(characterId, r.id)
+        .catch(() => ({ pedido: null as PedidoComercio | null }));
       aoConcluido(pedido ?? {
         id: r.id, campaignId: loja.campaignId, shopId: loja.id, requestId: requestIdRef.current!,
         buyerCharacterId: characterId,
@@ -827,8 +1064,8 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
     setEnviando(true);
     try {
       const r = await api.comercioComprar(characterId, incerto.payload);
-      const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-      const pedido = pedidos.find((p) => p.id === r.id) ?? null;
+      const { pedido } = await api.comercioPedido(characterId, r.id)
+        .catch(() => ({ pedido: null as PedidoComercio | null }));
       aoConcluido(pedido ?? {
         id: r.id, campaignId: loja.campaignId, shopId: loja.id, requestId: incerto.payload.requestId,
         buyerCharacterId: characterId,
@@ -931,7 +1168,11 @@ function CheckoutOferta({ loja, characterId, oferta, contas, aoVoltar, aoConclui
 function Recibo({ pedido, nomeLoja, aoFechar }: { pedido: PedidoComercio; nomeLoja?: string; aoFechar: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
-  const direcao = (pedido.direcao ?? pedido.data?.direction) === "venda_para_loja" ? "Venda para loja" : "Compra";
+  // A coluna direction é a fonte atual; data.direction e direcao mantêm
+  // compatibilidade com recibos legados/respostas parcialmente projetadas.
+  // Qualquer marcador explícito de LOJA-B deve preservar o rótulo da venda.
+  const direcao = [pedido.direction, pedido.direcao, pedido.data?.direction]
+    .some((valor) => valor === "venda_para_loja") ? "Venda para loja" : "Compra";
   return (
     <div className="cartao cartao-destaque" role="dialog" aria-modal="true" aria-label="Recibo da operação">
       <div ref={ref} tabIndex={-1}>
@@ -961,13 +1202,18 @@ function Recibo({ pedido, nomeLoja, aoFechar }: { pedido: PedidoComercio; nomeLo
  *  único por tentativa; timeout/rede preserva o requestId para
  *  verificação idempotente. Lojas/contas chegam prontas do componente
  *  pai (gate de Internet já avaliado como elegível). */
-function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, aoFechar, aoConcluido, aoErro }: {
+function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas, erroContas, aoRecarregarContas, temMaisLojas, carregandoMaisLojas, aoCarregarMaisLojas, aoFechar, aoConcluido, aoErro }: {
   characterId: string;
   campaignId: string;
   item: ItemInventario;
   equipado: boolean;
   lojas: LojaComercio[];
   contas: ContaFinanceira[];
+  erroContas: string | null;
+  aoRecarregarContas: () => void;
+  temMaisLojas: boolean;
+  carregandoMaisLojas: boolean;
+  aoCarregarMaisLojas: () => void;
   aoFechar: () => void;
   aoConcluido: (p: PedidoComercio) => void;
   aoErro: (m: string | null) => void;
@@ -983,8 +1229,8 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
 
   const precoUnit = precoUnitarioItem(item);
   const lojasAbertas = lojas.filter((l) => l.isOpen);
-  const shopIdEfetivo = shopId || lojasAbertas[0]?.id || "";
-  const accountIdEfetivo = accountId || contas[0]?.id || "";
+  const shopIdEfetivo = lojasAbertas.find((loja) => loja.id === shopId)?.id ?? lojasAbertas[0]?.id ?? "";
+  const accountIdEfetivo = contas.find((conta) => conta.id === accountId)?.id ?? contas[0]?.id ?? "";
   const maxQty = Math.floor(item.quantity);
   const total = (precoUnit ?? 0) * qty;
 
@@ -996,16 +1242,25 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
   });
 
   const concluir = async (r: { id: string; replay?: boolean; totalCents?: number }, requestId: string, unitCents: number) => {
-    const { pedidos } = await api.comercioPedidos(characterId).catch(() => ({ pedidos: [] as PedidoComercio[] }));
-    const pedido = pedidos.find((p) => p.id === r.id) ?? null;
-    aoConcluido(pedido ?? {
+    const { pedido } = await api.comercioPedido(characterId, r.id)
+      .catch(() => ({ pedido: null as PedidoComercio | null }));
+    // Esta jornada é sempre LOJA-B. Reforça o discriminador após ler o
+    // recibo persistido para que campos legados inconsistentes não o rotulem
+    // como compra na apresentação.
+    const reciboVenda = pedido ? {
+      ...pedido,
+      direction: "venda_para_loja",
+      direcao: "venda_para_loja",
+      data: { ...pedido.data, direction: "venda_para_loja" },
+    } : {
       id: r.id, campaignId, shopId: shopIdEfetivo, requestId, buyerCharacterId: characterId,
       items: [{ inventoryEntryId: item.id, name: item.name, qty, unitCents }],
       totalCents: r.totalCents ?? total, currency: "BRL",
-      status: "concluido", moneyTransactionIds: [], direcao: "venda_para_loja",
+      status: "concluido", moneyTransactionIds: [], direction: "venda_para_loja", direcao: "venda_para_loja",
       data: { direction: "venda_para_loja" },
       createdAt: new Date().toISOString(),
-    });
+    };
+    aoConcluido(reciboVenda);
   };
 
   const submit = async (unitCents: number) => {
@@ -1110,6 +1365,12 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
               {lojasAbertas.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           </label>
+          {temMaisLojas && (
+            <button type="button" className="secundario" disabled={carregandoMaisLojas}
+              onClick={aoCarregarMaisLojas}>
+              {carregandoMaisLojas ? "Carregando lojas…" : "Carregar mais lojas"}
+            </button>
+          )}
           <label>
             Quantidade (máx. {maxQty})
             <input type="number" min={1} max={maxQty} value={qty}
@@ -1124,9 +1385,16 @@ function VendaParaLoja({ characterId, campaignId, item, equipado, lojas, contas,
               ))}
             </select>
           </label>
-          {contas.length === 0 && (
+          {erroContas ? (
+            <div role="alert">
+              <p className="erro">Não foi possível consultar suas contas: {erroContas}</p>
+              <button type="button" className="secundario" onClick={aoRecarregarContas}>
+                Tentar carregar contas novamente
+              </button>
+            </div>
+          ) : contas.length === 0 ? (
             <p className="meta">Nenhuma conta financeira — crie uma no painel Patrimônio &gt; Dinheiro.</p>
-          )}
+          ) : null}
           <p><strong>Total estimado: {fmtMoeda(total, "BRL")}</strong> <span className="meta">(o servidor confirma o valor final)</span></p>
           {erroLocal && <p className="erro" role="alert">{erroLocal}</p>}
           {incerto && (
@@ -1260,9 +1528,35 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [ofertas, setOfertas] = useState<OfertaComercio[]>([]);
   const [paginacaoOfertas, setPaginacaoOfertas] = useState({ total: 0, limite: 20, offset: 0, temMais: false });
   const [carregandoOfertas, setCarregandoOfertas] = useState(false);
+  const ofertasGestaoGeracao = useRef(0);
   const [accounts, setAccounts] = useState<ContaLoja[]>([]);
-  const [catalog, setCatalog] = useState<ItemCatalogo[]>([]);
+  const [catalog, setCatalog] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description">[]>([]);
+  const [catalogoSelecionado, setCatalogoSelecionado] = useState<Pick<ItemCatalogo, "id" | "name" | "category" | "description"> | null>(null);
+  const [catalogoAberto, setCatalogoAberto] = useState(false);
+  const [catalogoBusca, setCatalogoBusca] = useState("");
+  const [catalogoCarregando, setCatalogoCarregando] = useState(false);
+  const [catalogoErro, setCatalogoErro] = useState<string | null>(null);
+  const [catalogoPaginacao, setCatalogoPaginacao] = useState({ limite: 30, offset: 0, temMais: false });
+  const catalogoGeracao = useRef(0);
   const [members, setMembers] = useState<Membro[]>([]);
+  const [membrosGestores, setMembrosGestores] = useState<Membro[]>([]);
+  const [membrosBuscaAberta, setMembrosBuscaAberta] = useState(false);
+  const [buscaMembros, setBuscaMembros] = useState("");
+  const [paginacaoMembros, setPaginacaoMembros] = useState({ limite: 30, offset: 0, temMais: false });
+  const [carregandoMembros, setCarregandoMembros] = useState(false);
+  const [erroMembros, setErroMembros] = useState<string | null>(null);
+  const membrosGeracao = useRef(0);
+  const gestoresNomesGeracao = useRef(0);
+  const gestaoMontadaRef = useRef(false);
+  useEffect(() => {
+    gestaoMontadaRef.current = true;
+    return () => {
+      gestaoMontadaRef.current = false;
+      gestoresNomesGeracao.current += 1;
+      catalogoGeracao.current += 1;
+      membrosGeracao.current += 1;
+    };
+  }, []);
   const [membershipId, setMembershipId] = useState("");
   const [managerRole, setManagerRole] = useState<"gestor" | "proprietario">("gestor");
   const [accountName, setAccountName] = useState("Caixa da loja");
@@ -1278,17 +1572,118 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   const [error, setError] = useState<string | null>(null);
 
   const carregarOfertas = async (offset = 0, anexar = false) => {
+    // Atualização da loja invalida qualquer página de uma lista anterior.
+    const geracao = anexar ? ofertasGestaoGeracao.current : ++ofertasGestaoGeracao.current;
     setCarregandoOfertas(true);
     try {
       const r = await api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, {
         limite: 20, offset, incluirInativas: true,
       });
-      setOfertas((atuais) => anexar ? [...atuais, ...r.ofertas] : r.ofertas);
+      if (geracao !== ofertasGestaoGeracao.current) return;
+      setOfertas((atuais) => {
+        if (!anexar) return r.ofertas;
+        const ids = new Set(atuais.map((oferta) => oferta.id));
+        return [...atuais, ...r.ofertas.filter((oferta) => !ids.has(oferta.id))];
+      });
       setPaginacaoOfertas(r.paginacao);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível carregar as ofertas da loja.");
-    } finally { setCarregandoOfertas(false); }
+      if (geracao === ofertasGestaoGeracao.current) {
+        setError(e instanceof Error ? e.message : "Não foi possível carregar as ofertas da loja.");
+      }
+    } finally {
+      if (geracao === ofertasGestaoGeracao.current) setCarregandoOfertas(false);
+    }
   };
+
+  const carregarCatalogo = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? catalogoGeracao.current : ++catalogoGeracao.current;
+    setCatalogoCarregando(true);
+    setCatalogoErro(null);
+    try {
+      const resposta = await api.buscarItensCatalogo(campaignId, {
+        busca: catalogoBusca.trim() || undefined,
+        limite: 30,
+        offset,
+      });
+      if (geracao !== catalogoGeracao.current) return;
+      setCatalog((atuais) => {
+        if (!anexar) return resposta.itens;
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...resposta.itens.filter((item) => !ids.has(item.id))];
+      });
+      setCatalogoPaginacao(resposta.paginacao);
+    } catch (e) {
+      if (geracao === catalogoGeracao.current) {
+        setCatalogoErro(e instanceof Error ? e.message : "Não foi possível consultar o catálogo.");
+      }
+    } finally {
+      if (geracao === catalogoGeracao.current) setCatalogoCarregando(false);
+    }
+  }, [campaignId, catalogoBusca]);
+
+  useEffect(() => {
+    if (!catalogoAberto) return;
+    const temporizador = window.setTimeout(() => void carregarCatalogo(0, false), 200);
+    return () => window.clearTimeout(temporizador);
+  }, [catalogoAberto, catalogoBusca, carregarCatalogo]);
+
+  const carregarMembros = useCallback(async (offset = 0, anexar = false) => {
+    const geracao = anexar ? membrosGeracao.current : ++membrosGeracao.current;
+    setCarregandoMembros(true);
+    setErroMembros(null);
+    try {
+      const resposta = await api.buscarMembros(campaignId, {
+        busca: buscaMembros.trim() || undefined,
+        limite: 30,
+        offset,
+        somenteElegiveis: true,
+      });
+      if (geracao !== membrosGeracao.current) return;
+      setMembers((atuais) => {
+        if (!anexar) return resposta.membros;
+        const ids = new Set(atuais.map((membro) => membro.membershipId));
+        return [...atuais, ...resposta.membros.filter((membro) => !ids.has(membro.membershipId))];
+      });
+      setPaginacaoMembros(resposta.paginacao ?? { limite: 30, offset: 0, temMais: false });
+    } catch (e) {
+      if (geracao === membrosGeracao.current) {
+        setErroMembros(e instanceof Error ? e.message : "Não foi possível consultar os participantes.");
+      }
+    } finally {
+      if (geracao === membrosGeracao.current) setCarregandoMembros(false);
+    }
+  }, [campaignId, buscaMembros]);
+
+  useEffect(() => {
+    if (!membrosBuscaAberta) return;
+    const temporizador = window.setTimeout(() => void carregarMembros(0, false), 250);
+    return () => window.clearTimeout(temporizador);
+  }, [membrosBuscaAberta, buscaMembros, carregarMembros]);
+
+  const carregarNomesGestores = useCallback(async (ids: string[]) => {
+    if (!gestaoMontadaRef.current) return;
+    const geracao = ++gestoresNomesGeracao.current;
+    const unicos = [...new Set(ids)].filter(Boolean);
+    if (!unicos.length) {
+      if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current) setMembrosGestores([]);
+      return;
+    }
+    try {
+      const respostas = await Promise.all(
+        Array.from({ length: Math.ceil(unicos.length / 100) }, (_, i) =>
+          api.buscarMembros(campaignId, { ids: unicos.slice(i * 100, (i + 1) * 100) }),
+        ),
+      );
+      if (!gestaoMontadaRef.current || geracao !== gestoresNomesGeracao.current) return;
+      setMembrosGestores(respostas.flatMap((resposta) => resposta.membros));
+    } catch {
+      // A gestão continua funcional mesmo quando a etiqueta nominal falha;
+      // o membershipId segue disponível para identificar o vínculo.
+      if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current) {
+        setMembrosGestores([]);
+      }
+    }
+  }, [campaignId]);
 
   const atualizar = async () => {
     try {
@@ -1300,6 +1695,7 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       if (atual) {
         setLoja(atual); setName(atual.name); setCategory(atual.category ?? "");
         setLocation(atual.location ?? ""); setDescription(atual.description ?? "");
+        if (souMestre) await carregarNomesGestores((atual.gestores ?? []).map((gestor) => gestor.membershipId));
       }
       setAccounts(contas);
       await aoAtualizar();
@@ -1308,15 +1704,23 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
 
   useEffect(() => {
     let ativo = true;
+    const geracao = ++ofertasGestaoGeracao.current;
     void Promise.all([
       api.listarContasLoja(campaignId, lojaInicial.id).then((r) => { if (ativo) setAccounts(r.contas); }),
       api.comercioOfertasLoja(campaignId, characterId, lojaInicial.id, { limite: 20, offset: 0, incluirInativas: true })
-        .then((r) => { if (ativo) { setOfertas(r.ofertas); setPaginacaoOfertas(r.paginacao); } }),
-      api.listarCatalogo(campaignId).then((r) => { if (ativo) setCatalog(r.itens); }),
-      souMestre ? api.listarMembros(campaignId).then((r) => { if (ativo) setMembers(r.membros); }) : Promise.resolve(),
+        .then((r) => {
+          if (ativo && geracao === ofertasGestaoGeracao.current) {
+            setOfertas(r.ofertas);
+            setPaginacaoOfertas(r.paginacao);
+          }
+        }),
+      souMestre ? carregarNomesGestores((lojaInicial.gestores ?? []).map((gestor) => gestor.membershipId)) : Promise.resolve(),
     ]).catch((e) => { if (ativo) setError(e instanceof Error ? e.message : "Não foi possível carregar a gestão."); });
-    return () => { ativo = false; };
-  }, [campaignId, lojaInicial.id, souMestre]);
+    return () => {
+      ativo = false;
+      if (ofertasGestaoGeracao.current === geracao) ofertasGestaoGeracao.current += 1;
+    };
+  }, [campaignId, characterId, lojaInicial.id, souMestre, carregarNomesGestores]);
 
   const salvarLoja = async () => {
     if (busy || !name.trim()) return;
@@ -1349,7 +1753,8 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
         priceCents: Math.round(valor * 100), currency: "BRL", stockQty: quantidade,
         itemTemplateId: offerTemplateId || undefined,
       });
-      setOfferName(""); setOfferCategory(""); setOfferDescription(""); setOfferPrice(""); setOfferStock(""); setOfferTemplateId("");
+      setOfferName(""); setOfferCategory(""); setOfferDescription(""); setOfferPrice(""); setOfferStock("");
+      setOfferTemplateId(""); setCatalogoSelecionado(null); setCatalogoBusca(""); setCatalogoAberto(false);
       await atualizar();
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível criar a oferta."); }
     finally { setBusy(false); }
@@ -1385,7 +1790,9 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
   };
 
   const gestores = loja.gestores ?? [];
-  const membrosDisponiveis = members.filter((m) => m.status === "ativo" && m.role !== "mestre" && !gestores.some((g) => g.membershipId === m.membershipId));
+  const membrosDisponiveis = members.filter((m) => m.status === "ativo" && m.role !== "mestre"
+    && !gestores.some((g) => g.membershipId === m.membershipId));
+  const membroSelecionado = [...members, ...membrosGestores].find((m) => m.membershipId === membershipId);
   const temCaixa = accounts.some((a) => (a.data as Record<string, unknown>)?.papel === "caixa");
 
   return (
@@ -1422,17 +1829,73 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
       </div>
       <div className="cartao cartao-campanha">
         <h4>Catálogo e estoque</h4>
-        {catalog.length > 0 && (
-          <label>Vincular item do catálogo (opcional)
-            <select value={offerTemplateId} onChange={(e) => {
-              const id = e.target.value; setOfferTemplateId(id);
-              const item = catalog.find((x) => x.id === id);
-              if (item) { setOfferName(item.name); setOfferCategory(item.category ?? ""); setOfferDescription(item.description ?? ""); }
-            }}>
-              <option value="">Item livre — sem vínculo com catálogo</option>
-              {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
+        {!catalogoAberto ? (
+          <button type="button" className="secundario" onClick={() => setCatalogoAberto(true)} disabled={busy}>
+            Buscar item no catálogo (opcional)
+          </button>
+        ) : (
+          <div className="cartao">
+            <label>Buscar item existente
+              <input
+                aria-label="Buscar item no catálogo"
+                value={catalogoBusca}
+                onChange={(e) => {
+                  // Invalida imediatamente qualquer consulta da busca anterior.
+                  // A próxima consulta só começa após o debounce do useEffect.
+                  catalogoGeracao.current += 1;
+                  setCatalogoCarregando(false);
+                  setCatalogoErro(null);
+                  setCatalog([]);
+                  setCatalogoPaginacao({ limite: 30, offset: 0, temMais: false });
+                  setCatalogoBusca(e.target.value);
+                }}
+                maxLength={120}
+                placeholder="Nome ou categoria do item"
+              />
+            </label>
+            <label>Vincular item do catálogo (opcional)
+              <select value={offerTemplateId} onChange={(e) => {
+                const id = e.target.value;
+                setOfferTemplateId(id);
+                if (!id) { setCatalogoSelecionado(null); return; }
+                const item = catalog.find((x) => x.id === id)
+                  ?? (catalogoSelecionado?.id === id ? catalogoSelecionado : null);
+                if (item) {
+                  setCatalogoSelecionado(item);
+                  setOfferName(item.name);
+                  setOfferCategory(item.category ?? "");
+                  setOfferDescription(item.description ?? "");
+                }
+              }}>
+                <option value="">Item livre — sem vínculo com catálogo</option>
+                {catalogoSelecionado && !catalog.some((item) => item.id === catalogoSelecionado.id) && (
+                  <option value={catalogoSelecionado.id}>{catalogoSelecionado.name}</option>
+                )}
+                {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {catalogoCarregando && <p className="meta" role="status">Consultando catálogo…</p>}
+            {catalogoErro && (
+              <div role="alert" className="estado-feedback estado-erro">
+                <p>{catalogoErro}</p>
+                <button type="button" className="secundario" onClick={() => void carregarCatalogo()}>
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+            {!catalogoCarregando && catalogoBusca.trim() && catalog.length === 0 && !catalogoErro && (
+              <p className="meta">Nenhum item encontrado para essa busca.</p>
+            )}
+            {catalogoPaginacao.temMais && (
+              <button type="button" className="secundario" disabled={catalogoCarregando}
+                onClick={() => void carregarCatalogo(catalogoPaginacao.offset + catalogoPaginacao.limite, true)}>
+                {catalogoCarregando ? "Carregando…" : "Carregar mais itens"}
+              </button>
+            )}
+            <button type="button" className="secundario" onClick={() => setCatalogoAberto(false)}>
+              Fechar busca do catálogo
+            </button>
+          </div>
         )}
         <label>Nome da oferta<input value={offerName} onChange={(e) => setOfferName(e.target.value)} maxLength={160} /></label>
         <label>Categoria do produto<input value={offerCategory} onChange={(e) => setOfferCategory(e.target.value)} maxLength={60} list="categorias-itens-loja" /></label>
@@ -1465,20 +1928,63 @@ function GestaoLoja({ loja: lojaInicial, campaignId, characterId, souMestre, aoV
           <h4>Responsáveis pela loja</h4>
           {gestores.length === 0 ? <p className="meta">Nenhum responsável vinculado.</p> : (
             <ul>{gestores.map((g) => {
-              const m = members.find((x) => x.membershipId === g.membershipId);
+              const m = membrosGestores.find((x) => x.membershipId === g.membershipId);
               return <li key={g.id} className="linha-entre"><span>{m?.displayName || m?.username || g.membershipId} · {g.role}</span><button className="secundario" onClick={() => void removerGestor(g.id)} disabled={busy}>Remover</button></li>;
             })}</ul>
           )}
-          <div className="linha">
-            <label>Jogador<select value={membershipId} onChange={(e) => setMembershipId(e.target.value)}>
-              <option value="">Selecionar membro ativo</option>
-              {membrosDisponiveis.map((m) => <option key={m.membershipId} value={m.membershipId}>{m.displayName || m.username}</option>)}
-            </select></label>
-            <label>Função<select value={managerRole} onChange={(e) => setManagerRole(e.target.value as "gestor" | "proprietario")}>
-              <option value="gestor">Gestor</option><option value="proprietario">Proprietário</option>
-            </select></label>
-            <button onClick={() => void adicionarGestor()} disabled={busy || !membershipId}>Vincular responsável</button>
-          </div>
+          {!membrosBuscaAberta ? (
+            <button type="button" className="secundario" onClick={() => setMembrosBuscaAberta(true)} disabled={busy}>
+              Buscar participante para adicionar
+            </button>
+          ) : (
+            <div className="cartao">
+              <label>Buscar participante
+                <input value={buscaMembros} onChange={(e) => {
+                  // Não permita que resposta de uma busca anterior apareça
+                  // ou seja selecionada durante a janela do debounce.
+                  membrosGeracao.current += 1;
+                  setCarregandoMembros(false);
+                  setErroMembros(null);
+                  setMembers([]);
+                  setPaginacaoMembros({ limite: 30, offset: 0, temMais: false });
+                  setMembershipId("");
+                  setBuscaMembros(e.target.value);
+                }}
+                  maxLength={120} placeholder="Nome ou usuário" aria-label="Buscar participante da campanha" />
+              </label>
+              <div className="linha">
+                <label>Jogador<select value={membershipId} onChange={(e) => setMembershipId(e.target.value)}>
+                  <option value="">Selecionar membro ativo</option>
+                  {membroSelecionado && !membrosDisponiveis.some((m) => m.membershipId === membroSelecionado.membershipId) && (
+                    <option value={membroSelecionado.membershipId}>{membroSelecionado.displayName || membroSelecionado.username}</option>
+                  )}
+                  {membrosDisponiveis.map((m) => <option key={m.membershipId} value={m.membershipId}>{m.displayName || m.username}</option>)}
+                </select></label>
+                <label>Função<select value={managerRole} onChange={(e) => setManagerRole(e.target.value as "gestor" | "proprietario")}>
+                  <option value="gestor">Gestor</option><option value="proprietario">Proprietário</option>
+                </select></label>
+                <button onClick={() => void adicionarGestor()} disabled={busy || !membershipId}>Vincular responsável</button>
+              </div>
+              {carregandoMembros && <p className="meta" role="status">Buscando participantes…</p>}
+              {erroMembros && (
+                <div role="alert" className="estado-feedback estado-erro">
+                  <p>{erroMembros}</p>
+                  <button type="button" className="secundario" onClick={() => void carregarMembros()}>
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              {!carregandoMembros && buscaMembros.trim() && membrosDisponiveis.length === 0 && !erroMembros && (
+                <p className="meta">Nenhum participante disponível encontrado.</p>
+              )}
+              {paginacaoMembros.temMais && (
+                <button type="button" className="secundario" disabled={carregandoMembros}
+                  onClick={() => void carregarMembros(paginacaoMembros.offset + paginacaoMembros.limite, true)}>
+                  {carregandoMembros ? "Carregando…" : "Carregar mais participantes"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       {error && <p className="erro" role="alert">{error}</p>}

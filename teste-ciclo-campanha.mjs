@@ -183,13 +183,13 @@ try {
     };
   });
   t("plano SQL das mensagens usa índice de campanha/data",
-    planosHistorico.mensagens.includes("chat_campaign_idx"), planosHistorico.mensagens);
+    (planosHistorico.mensagens.includes("chat_campaign_idx") || planosHistorico.mensagens.includes("chat_messages_campaign_session_created_idx")), planosHistorico.mensagens);
   t("plano SQL dos testes usa índice de campanha/data",
-    planosHistorico.testes.includes("tests_campaign_idx"), planosHistorico.testes);
+    (planosHistorico.testes.includes("tests_campaign_idx") || planosHistorico.testes.includes("tests_campaign_session_created_idx")), planosHistorico.testes);
   t("plano SQL das rolagens usa índice de campanha/data",
-    planosHistorico.rolagens.includes("rolls_campaign_idx"), planosHistorico.rolagens);
+    (planosHistorico.rolagens.includes("rolls_campaign_idx") || planosHistorico.rolagens.includes("rolls_campaign_session_created_idx")), planosHistorico.rolagens);
   t("plano SQL das auditorias usa índice de campanha/data",
-    planosHistorico.auditorias.includes("audit_campaign_idx"), planosHistorico.auditorias);
+    (planosHistorico.auditorias.includes("audit_campaign_idx") || planosHistorico.auditorias.includes("audit_logs_campaign_created_id_idx")), planosHistorico.auditorias);
 
   const privadoNaoDestinado = JSON.stringify(["destinatario-que-nao-e-o-jogador"]);
   const privadoDestinado = JSON.stringify([m1.id]);

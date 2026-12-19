@@ -1,8 +1,8 @@
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { itemTemplates, inventoryEntries } from "../db/schema.js";
+import { itemTemplates, inventoryEntries, ruleDefinitions, ruleSets } from "../db/schema.js";
 import { carregarRegras, dadosEconomicosDefinicao, type ElementoRegra } from "../lib/regras.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
@@ -65,6 +65,183 @@ function mesclarEconomiaAcervo(
   return { ...dadosEconomicosDefinicao(elemento.definition), ...data };
 }
 
+async function acervoItensDaCampanha(campaignId: string) {
+  const [ruleset] = await db.select({ id: ruleSets.id }).from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  if (!ruleset) return [];
+
+  // O inventário precisa apenas de elementos item/veiculo. Não use
+  // carregarRegras() aqui: ele materializa todas as rule_definitions e
+  // reintroduz exatamente o catálogo completo que esta rota evita.
+  const elementos = await db.select({
+    kind: ruleDefinitions.kind,
+    key: ruleDefinitions.key,
+    name: ruleDefinitions.name,
+    category: ruleDefinitions.category,
+    definition: ruleDefinitions.definition,
+  }).from(ruleDefinitions)
+    .where(and(
+      eq(ruleDefinitions.ruleSetId, ruleset.id),
+      inArray(ruleDefinitions.kind, ["item", "veiculo"]),
+    ))
+    .orderBy(asc(ruleDefinitions.kind), asc(ruleDefinitions.name), asc(ruleDefinitions.key))
+    .all();
+
+  // Resolve nomes somente para pré-requisitos efetivamente referenciados
+  // pelos itens/veículos retornados, em lotes pequenos para não atingir o
+  // limite de parâmetros do SQLite. O restante do catálogo nunca é lido.
+  const normalizarPrerequisitos = (definition: unknown): { kind: string; key: string; minLevel?: number }[] => {
+    const objeto = definition && typeof definition === "object" && !Array.isArray(definition)
+      ? definition as Record<string, unknown>
+      : {};
+    if (!Array.isArray(objeto.prerequisitos)) return [];
+    return objeto.prerequisitos.flatMap((valor) => {
+      if (!valor || typeof valor !== "object" || Array.isArray(valor)) return [];
+      const prerequisito = valor as Record<string, unknown>;
+      if (typeof prerequisito.kind !== "string" || !prerequisito.kind
+        || prerequisito.kind.length > 40
+        || typeof prerequisito.key !== "string" || !prerequisito.key
+        || prerequisito.key.length > 80) return [];
+      const minLevel = typeof prerequisito.minLevel === "number" && Number.isFinite(prerequisito.minLevel)
+        ? prerequisito.minLevel
+        : undefined;
+      return [{ kind: prerequisito.kind, key: prerequisito.key, minLevel }];
+    });
+  };
+
+  const referencias = new Map<string, { kind: string; key: string }>();
+  const prerequisitosPorElemento = new Map<string, ReturnType<typeof normalizarPrerequisitos>>();
+  for (const elemento of elementos) {
+    const chaveElemento = `${elemento.kind}:${elemento.key}`;
+    const prerequisitos = normalizarPrerequisitos(elemento.definition);
+    prerequisitosPorElemento.set(chaveElemento, prerequisitos);
+    for (const prerequisito of prerequisitos) {
+      referencias.set(`${prerequisito.kind}:${prerequisito.key}`, {
+        kind: prerequisito.kind,
+        key: prerequisito.key,
+      });
+    }
+  }
+
+  const nomes = new Map<string, string>();
+  const refs = [...referencias.values()];
+  for (let inicio = 0; inicio < refs.length; inicio += 200) {
+    const lote = refs.slice(inicio, inicio + 200);
+    const condicoes = lote.map((ref) => and(
+      eq(ruleDefinitions.kind, ref.kind),
+      eq(ruleDefinitions.key, ref.key),
+    ));
+    const filtro = condicoes.length === 1 ? condicoes[0] : or(...condicoes);
+    if (!filtro) continue;
+    const encontrados = await db.select({
+      kind: ruleDefinitions.kind,
+      key: ruleDefinitions.key,
+      name: ruleDefinitions.name,
+    }).from(ruleDefinitions)
+      .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), filtro))
+      .all();
+    for (const encontrado of encontrados) {
+      nomes.set(`${encontrado.kind}:${encontrado.key}`, encontrado.name);
+    }
+  }
+
+  return elementos.flatMap((elemento) => {
+    const definicao = elemento.definition && typeof elemento.definition === "object" && !Array.isArray(elemento.definition)
+      ? elemento.definition as Record<string, unknown>
+      : {};
+    if (definicao.disponivel === false) return [];
+    return [{
+      regra: { kind: elemento.kind, key: elemento.key },
+      nome: elemento.name,
+      categoria: elemento.category,
+      descricao: typeof definicao.descricao === "string" ? definicao.descricao : null,
+      ...dadosEconomicosDefinicao(elemento.definition),
+      prerequisitos: (prerequisitosPorElemento.get(`${elemento.kind}:${elemento.key}`) ?? []).map((p) => {
+        const chave = `${p.kind}:${p.key}`;
+        return {
+          kind: p.kind,
+          key: p.key,
+          nome: nomes.get(chave) ?? chave,
+          minLevel: p.minLevel ?? 1,
+        };
+      }),
+    }];
+  });
+}
+
+/** Acervo separado do catálogo: a UI pode obter regras sem baixar templates. */
+catalogoRouter.get("/acervo", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  res.json({ acervo: await acervoItensDaCampanha(req.params.campaignId) });
+});
+
+/** Busca em texto literal, mantendo equivalência Unicode sem depender de ICU no SQLite. */
+function textoCatalogoParaBuscaSql(
+  coluna: typeof itemTemplates.name | typeof itemTemplates.category,
+) {
+  let expressao = sql`lower(coalesce(${coluna}, ''))`;
+  const acentos: readonly (readonly [string, string])[] = [
+    ["Á", "á"], ["À", "à"], ["Â", "â"], ["Ã", "ã"], ["Ä", "ä"],
+    ["É", "é"], ["È", "è"], ["Ê", "ê"], ["Ë", "ë"],
+    ["Í", "í"], ["Ì", "ì"], ["Î", "î"], ["Ï", "ï"],
+    ["Ó", "ó"], ["Ò", "ò"], ["Ô", "ô"], ["Õ", "õ"], ["Ö", "ö"],
+    ["Ú", "ú"], ["Ù", "ù"], ["Û", "û"], ["Ü", "ü"], ["Ç", "ç"],
+  ];
+  for (const [maiuscula, minuscula] of acentos) {
+    expressao = sql`replace(${expressao}, ${maiuscula}, ${minuscula})`;
+  }
+  return expressao;
+}
+
+/** Pesquisa paginada de itens existentes para seletores. Não carrega o Acervo inteiro. */
+catalogoRouter.get("/buscar", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const buscaRaw = req.query.busca;
+  const busca = typeof buscaRaw === "string" ? buscaRaw.trim() : "";
+  const limiteRaw = req.query.limite;
+  const offsetRaw = req.query.offset;
+  const limite = limiteRaw === undefined ? 30 : Number(limiteRaw);
+  const offset = offsetRaw === undefined ? 0 : Number(offsetRaw);
+  if ((buscaRaw !== undefined && typeof buscaRaw !== "string")
+    || (limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || (offsetRaw !== undefined && (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 50
+    || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000
+    || busca.length > 120) {
+    res.status(400).json({ erro: "paginacao_ou_busca_invalida", limiteMaximo: 50 });
+    return;
+  }
+
+  const filtros = [
+    eq(itemTemplates.campaignId, req.params.campaignId),
+    eq(itemTemplates.isActive, true),
+  ];
+  if (busca) {
+    const termo = busca.toLowerCase();
+    const nome = textoCatalogoParaBuscaSql(itemTemplates.name);
+    const categoria = textoCatalogoParaBuscaSql(itemTemplates.category);
+    // instr() trata %, _ e barra invertida como caracteres literais.
+    filtros.push(or(
+      sql`instr(${nome}, ${termo}) > 0`,
+      sql`instr(${categoria}, ${termo}) > 0`,
+    )!);
+  }
+  // A busca roda no SQLite e a projeção retorna somente os campos usados pelo
+  // vínculo da oferta. O Acervo e o JSON completo dos templates não são enviados.
+  const linhas = await db.select({
+    id: itemTemplates.id,
+    name: itemTemplates.name,
+    category: itemTemplates.category,
+    description: itemTemplates.description,
+  }).from(itemTemplates).where(and(...filtros))
+    .orderBy(asc(itemTemplates.name), asc(itemTemplates.id))
+    .limit(limite + 1).offset(offset).all();
+  const temMais = linhas.length > limite;
+  res.json({
+    itens: linhas.slice(0, limite),
+    paginacao: { limite, offset, temMais },
+  });
+});
+
 /** GET /api/campaigns/:campaignId/inventario — catálogo + categorias +
  *  elementos do Acervo (kind item/veiculo) com pré-requisitos. */
 catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
@@ -72,24 +249,7 @@ catalogoRouter.get("/", requirePapel("mestre", "jogador", "espectador"), async (
     .where(and(eq(itemTemplates.campaignId, req.params.campaignId), eq(itemTemplates.isActive, true)))
     .orderBy(itemTemplates.category, itemTemplates.name);
   const categorias = [...new Set(itens.map((i) => i.category).filter(Boolean) as string[])].sort();
-  // Acervo aplicado à campanha: elementos de aquisição com pré-requisitos.
-  const regras = await carregarRegras(req.params.campaignId);
-  const acervo = [...regras.porKind.entries()]
-    .filter(([kind]) => kind === "item" || kind === "veiculo")
-    .flatMap(([, els]) => els.filter((e) => e.definition.disponivel !== false).map((e) => ({
-      regra: { kind: e.kind, key: e.key },
-      nome: e.name,
-      categoria: e.category,
-      descricao: (e.definition as { descricao?: string }).descricao ?? null,
-      // Referência econômica do Acervo (Issue #103): sugestão para a UI —
-      // nunca valor efetivamente pago.
-      ...dadosEconomicosDefinicao(e.definition),
-      prerequisitos: (e.definition.prerequisitos ?? []).map((p) => ({
-        kind: p.kind, key: p.key,
-        nome: regras.elementos.get(`${p.kind}:${p.key}`)?.name ?? `${p.kind}:${p.key}`,
-        minLevel: p.minLevel ?? 1,
-      })),
-    })));
+  const acervo = await acervoItensDaCampanha(req.params.campaignId);
   res.json({ itens, categorias, acervo });
 });
 
@@ -188,10 +348,15 @@ catalogoRouter.delete("/:templateId", requirePapel("mestre"), async (req, res) =
 
 /** GET /api/campaigns/:campaignId/inventario/categorias — categorias em uso */
 catalogoRouter.get("/categorias", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
-  const cats = new Set<string>();
-  const tpls = await db.select({ category: itemTemplates.category }).from(itemTemplates).where(eq(itemTemplates.campaignId, req.params.campaignId));
-  for (const t of tpls) if (t.category) cats.add(t.category);
-  res.json({ categorias: [...cats].sort() });
+  const linhas = await db.selectDistinct({ category: itemTemplates.category })
+    .from(itemTemplates)
+    .where(and(
+      eq(itemTemplates.campaignId, req.params.campaignId),
+      eq(itemTemplates.isActive, true),
+    ))
+    .orderBy(asc(itemTemplates.category));
+  const categorias = [...new Set(linhas.map((linha) => linha.category?.trim()).filter((categoria): categoria is string => !!categoria))];
+  res.json({ categorias });
 });
 
 // referência para o tipo InventoryEntry usada em outros lugares

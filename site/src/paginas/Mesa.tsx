@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
@@ -222,15 +223,16 @@ export default function Mesa({ campaignId, campanha }: Props) {
     const socket = getSocket();
     const aoRestaurada = (d: { campaignId?: string }) => {
       if (d?.campaignId !== campaignId) return;
+      // Socket.IO chama este handler fora do ciclo React. O flushSync
+      // confirma o bloqueio no DOM antes do próximo paint; setState comum
+      // pode ser adiado e deixar um frame com tokens da sessão pré-restore.
+      flushSync(() => setRestKey((k) => k + 1));
       void carregar().then((lista) => {
         if (!lista) return;
         setAtiva((atual) => {
           if (!atual) return atual;
           const mantida = lista.find((s) => s.id === atual.id) ?? null;
-          // ID preservado: MesaView permanece, mas restKey força a
-          // recarga completa do estado autoritativo pós-restore
-          if (mantida) setRestKey((k) => k + 1);
-          return mantida; // ID substituído → volta à lista
+          return mantida; // ID preservado revalida via ACK; ID removido desmonta
         });
       });
     };
@@ -379,6 +381,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   };
   const pararVoz = () => filaVozRef.current?.parar();
   const [entradaFalhou, setEntradaFalhou] = useState(false);
+  // A mudança de restKey bloqueia a primeira renderização pós-restore,
+  // antes mesmo do useEffect limpar o estado mantido em memória.
+  const restKeyAplicadoRef = useRef(restKey);
   const [podeEnviar, setPodeEnviar] = useState(true);
   // geração de permissões: incrementa a cada mesa:permissao:atualizada —
   // respostas assíncronas de sincronização emitidas antes da mudança mais
@@ -486,6 +491,20 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     if (msg !== null && !revogadoRef.current) setErro(msg);
   }, []);
 
+  const carregarMembrosAtivos = useCallback(async () => {
+    const porId = new Map<string, Membro>();
+    let offset = 0;
+    while (true) {
+      const pagina = await api.buscarMembros(campaignId, {
+        limite: 50, offset, somenteAtivos: true,
+      });
+      for (const membro of pagina.membros) porId.set(membro.membershipId, membro);
+      if (!pagina.paginacao?.temMais || pagina.membros.length === 0) break;
+      offset += pagina.membros.length;
+    }
+    return [...porId.values()];
+  }, [campaignId]);
+
   // carga completa (mensagens, testes, turnos, timer, sessão, membros,
   // personagens, regras): geração própria via permSeqRef — respostas de
   // gerações antigas são descartadas. Usada na carga inicial, na
@@ -498,9 +517,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           api.listarMensagens(campaignId, sessao.id),
           api.listarTestes(campaignId, sessao.id),
           api.obterEstadoMesa(campaignId, sessao.id),
-          api.listarMembros(campaignId).catch(() => ({ membros: [] as Membro[] })),
-          api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
-          api.obterRegras(campaignId).catch(() => null),
+          carregarMembrosAtivos().catch(() => [] as Membro[]),
+          papelRef.current === "espectador"
+            ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
+            : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
+          api.obterConfigRegras(campaignId).catch(() => null),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
         // recarregarFiltrado/recarregarPersonagens)
@@ -510,15 +531,15 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setTurnos(est.turnos);
         setTimer(est.sessao.timerState ?? null);
         setSessaoAtual(est.sessao);
-        setMembros(mem.membros.filter((m) => m.status === "ativo"));
+        setMembros(mem);
         setPersonagens(pers.personagens);
         const minD10 = regras?.config?.dados?.d10SucessoMinimo;
         if (typeof minD10 === "number") setMinimoD10(minD10);
-        const eu = mem.membros.find((m) => m.ehEu);
+        const eu = mem.find((m) => m.ehEu);
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
     })();
-  }, [campaignId, sessao.id, reportarErro]);
+  }, [campaignId, sessao.id, reportarErro, carregarMembrosAtivos]);
 
   // Troca de sessão na mesma MesaView: nunca mesclar o histórico anterior
   // com a resposta da nova sessão. A visão fica bloqueada até mesa:entrar
@@ -547,20 +568,27 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     setErro(null);
   }, [sessao.id]);
 
-  // carga inicial
-  useEffect(() => { recarregarCompleta(); }, [recarregarCompleta]);
-
-  // restauração com ID preservado: a MesaView continua montada, mas
-  // TODO o estado em memória é substituído pelo autoritativo — limpa
-  // antes de recarregar para que dados do papel/estado anterior não
-  // permaneçam visíveis; rolagens são efêmeras (sem endpoint HTTP)
-  // e são descartadas
+  // Restauração da campanha invalida a visão anterior imediatamente.
+  // Só o ACK mesa:entrar pode retirar o bloqueio e instalar o novo vttState.
   useEffect(() => {
     if (restKey > 0) {
-      setMensagens([]); setTestes([]); setRolagens([]); setTurnos({ ordem: [], atual: -1, ativo: false });
-      recarregarCompleta();
+      setEntradaFalhou(true);
+      setVisaoBloqueada(true);
+      setPodeEnviar(false);
+      setMensagens([]);
+      setTestes([]);
+      setRolagens([]);
+      setTurnos({ ordem: [], atual: -1, ativo: false });
+      setTimer(null);
+      setMembros([]);
+      setPersonagens([]);
+      personagensRef.current = [];
+      setOnline([]);
+      setPendente(null);
+      setSessaoAtual((atual) => ({ ...atual, vttState: null }));
+      setErro("Campanha restaurada — validando novamente o acesso à mesa…");
     }
-  }, [restKey, recarregarCompleta]);
+  }, [restKey]);
 
   // papel devolvido pela sincronização ordenada do VTT: autoritativo,
   // mas só se emitido depois da permissão mais recente recebida —
@@ -846,7 +874,12 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         if (!ativo || tentativa !== tentativaEntrada) return;
         entradaPendente = false;
         if (r?.ok) {
+          // O ACK é o primeiro estado de mesa filtrado após a restauração.
+          // Só aqui a visão pode voltar a ser exibida.
+          restKeyAplicadoRef.current = restKey;
           setEntradaFalhou(false);
+          setVisaoBloqueada(false);
+          setErro(null);
           if (r.papel) { papelRef.current = r.papel; setPapel(r.papel); }
           if (typeof r.podeEnviar === "boolean") setPodeEnviar(r.podeEnviar);
           if (r.turnos) setTurnos(r.turnos);
@@ -1035,7 +1068,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
 
   // entrada rejeitada: não apresenta a visão antiga como atual —
   // sem chat, mapa, tokens nem controles até uma nova entrada autorizada
-  if (sessaoEstadoRef.current !== sessao.id || entradaFalhou) {
+  if (sessaoEstadoRef.current !== sessao.id || entradaFalhou || restKey > restKeyAplicadoRef.current) {
     return (
       <div className="mesa-view">
         <section className="cartao">
@@ -1043,7 +1076,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
             <h2>Mesa — {sessaoAtual.name}</h2>
             <button className="secundario" onClick={aoSair}>Sair da mesa</button>
           </div>
-          {erro && <p className="erro">{erro}</p>}
+          {restKey > restKeyAplicadoRef.current
+            ? <p className="erro">Campanha restaurada — validando novamente o acesso à mesa…</p>
+            : erro
+              ? <p className="erro">{erro}</p>
+              : null}
         </section>
       </div>
     );
