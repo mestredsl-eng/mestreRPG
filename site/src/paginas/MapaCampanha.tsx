@@ -243,7 +243,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     if (!lugar || (lugar.mapaFileId ?? null) !== mapaId) return [];
     const x = m.posX ?? lugar.posX;
     const y = m.posY ?? lugar.posY;
-    return coordenadaValida(x, y) ? [{ marcador: m, ponto: { x, y } }] : [];
+    return coordenadaValida(x, y) ? [{ marcador: m, ponto: { x, y: y as number } }] : [];
   });
 
   const carregarMaisMarcadores = async () => {
@@ -363,7 +363,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               ))}
             </select>
           </label>
-          {souMestre && cursorPersonagens && (
+          {cursorPersonagens && (
             <button type="button" className="secundario" onClick={() => void carregarPersonagens(cursorPersonagens, true)} disabled={carregandoPersonagens}>
               {carregandoPersonagens ? "Carregando…" : "Carregar mais personagens"}
             </button>
