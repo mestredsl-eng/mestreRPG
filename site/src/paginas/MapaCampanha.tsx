@@ -40,8 +40,8 @@ function coordenadaValida(x: unknown, y: unknown): x is number {
 }
 
 function coordenadaLugar(lugar: LugarCena | undefined, mapaId: string | null): Ponto | null {
-  if (!lugar || !coordenadaValida(lugar.posX, lugar.posY)) return null;
-  if ((lugar.mapaFileId ?? null) !== mapaId) return null;
+  if (!mapaId || !lugar || !coordenadaValida(lugar.posX, lugar.posY)) return null;
+  if (lugar.mapaFileId !== mapaId) return null;
   return { x: lugar.posX, y: lugar.posY as number };
 }
 
@@ -147,6 +147,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setCarregando(true);
     setErro(null);
     setSelecao(null);
+    setProjecao(null);
+    setLugares([]);
+    setCaminhos([]);
+    setMapaId(null);
     void (async () => {
       const resposta = await api.listarMarcadoresMapaPersonagem(campaignId, personagemId, {
         limite: 100,
@@ -241,10 +245,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const marcadoresPosicionados = marcadoresNaCena.flatMap((m) => {
     if (!m.placeId) return [];
     const lugar = lugarPorId.get(m.placeId);
-    if (!lugar || (lugar.mapaFileId ?? null) !== mapaId) return [];
-    const x = m.posX ?? lugar.posX;
-    const y = m.posY ?? lugar.posY;
-    return coordenadaValida(x, y) ? [{ marcador: m, ponto: { x, y: y as number } }] : [];
+    if (!mapaId || !lugar || lugar.mapaFileId !== mapaId) return [];
+    const pontoExplicito = coordenadaValida(m.posX, m.posY)
+      ? { x: m.posX, y: m.posY as number }
+      : null;
+    const ponto = pontoExplicito ?? coordenadaLugar(lugar, mapaId);
+    return ponto ? [{ marcador: m, ponto }] : [];
   });
 
   const carregarMaisMarcadores = async () => {
@@ -386,8 +392,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       </section>
 
       {erro && <div className="estado-feedback estado-erro" role="alert">{erro}</div>}
+      {carregandoPersonagens && <section className="cartao"><p role="status">Carregando personagens autorizados…</p></section>}
       {carregando && !projecao && <section className="cartao"><p role="status">Carregando a cena e aplicando as permissões do personagem…</p></section>}
-      {!carregando && !personagemId && (
+      {!carregandoPersonagens && !carregando && !personagemId && (
         <section className="cartao">
           <p>{souMestre
             ? "Não há personagem ativo disponível nesta página. Carregue mais personagens ou crie/aprove um personagem para usar como referência."
