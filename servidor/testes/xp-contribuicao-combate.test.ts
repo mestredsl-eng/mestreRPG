@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
+import type { EstruturaFicha } from "../src/lib/ficha.js";
+import type { ConfigRegras } from "../src/lib/regras.js";
 
 const participantes = [
   { atorId: "membership-j1", nome: "Jogador 1", tipo: "jogador", refId: "membership-j1" },
@@ -36,8 +38,10 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [
         { id: "vigor", label: "Vigor", tipo: "inteiro", semantico: "vigor" },
       ] }],
-    } as never;
-    const config = { habilitado: true, base: 10, porNivel: 2, campoId: "vigor" } as never;
+    } as unknown as EstruturaFicha;
+    const config: ConfigRegras["hp"] = {
+      habilitado: true, base: 10, porNivel: 2, campoId: "vigor", edicaoPor: "mestre",
+    };
     const dadosSemHp = { vigor: 4 };
     const hpAntes = hpAtualEfetivo(config, estrutura, dadosSemHp);
     assert.equal(hpAntes, 18, "sem __hp, usar base + atributo × porNivel");
