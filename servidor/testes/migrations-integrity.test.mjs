@@ -180,6 +180,23 @@ test("aceita cadeia linear com snapshots v6/v7 e lacunas históricas de idx", ()
   }
 });
 
+test("rejeita timestamp fracionário e breakpoints fora de boolean no journal", () => {
+  const f = fixture();
+  try {
+    f.entries[1].when = 1054.5;
+    f.entries[1].breakpoints = "true";
+    f.saveJournal();
+    const r = validarPastaMigracoes(f.root);
+    assert.equal(r.ok, false);
+    assert.ok(r.erros.some((x) => x.includes(".when deve ser timestamp inteiro seguro não negativo")),
+      r.erros.join("\n"));
+    assert.ok(r.erros.some((x) => x.includes(".breakpoints deve ser boolean")),
+      r.erros.join("\n"));
+  } finally {
+    f.close();
+  }
+});
+
 test("rejeita idx e tag duplicados no journal", () => {
   const f = fixture();
   try {
