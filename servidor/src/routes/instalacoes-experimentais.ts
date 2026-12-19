@@ -125,7 +125,7 @@ instalacoesExperimentaisRouter.get("/:installationId/visao",requirePapel("mestre
     });
     return view?{status:200 as const,view}:{status:404 as const,codigo:"instalacao_nao_encontrada"};
   });
-  if("codigo" in resultado)return erro(res,resultado.status,resultado.codigo);
+  if(resultado.status!==200)return erro(res,resultado.status,"codigo" in resultado?resultado.codigo:"erro");
   res.json(resultado.view);
 });
 
