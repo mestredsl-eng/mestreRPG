@@ -3,8 +3,30 @@ import type { Tx } from "./titularidade.js";
 import {
   characters,experimentalInstallationAccess,experimentalInstallationAssets,
   experimentalInstallationStaff,experimentalInstallationSubjects,
-  experimentalInstallationTasks,experimentalInstallations,properties,
+  experimentalInstallationTasks,experimentalInstallations,memberships,properties,
 } from "../db/schema.js";
+
+export interface ReferenciaMembershipInstalacao {
+  campaignId:string;
+  membershipId:string;
+  userId:string;
+}
+
+/** Revalida a filiação e o papel no snapshot da operação protegida. */
+export function membershipAtivaInstalacaoNaTx(tx:Tx,ref:ReferenciaMembershipInstalacao) {
+  const [membership]=tx.select({id:memberships.id,role:memberships.role,status:memberships.status})
+    .from(memberships).where(and(
+      eq(memberships.id,ref.membershipId),
+      eq(memberships.campaignId,ref.campaignId),
+      eq(memberships.userId,ref.userId),
+      eq(memberships.status,"ativo"),
+    )).limit(1).all();
+  return membership??null;
+}
+
+export function mestreAtivoInstalacaoNaTx(tx:Tx,ref:ReferenciaMembershipInstalacao):boolean {
+  return membershipAtivaInstalacaoNaTx(tx,ref)?.role==="mestre";
+}
 
 const EXISTENCIA="__existencia__";
 const TODAS="__all__";
