@@ -134,3 +134,100 @@ Esta PR é exclusivamente documental. Não implementa o sistema, não altera o b
 ## Coordenação
 
 Coordenar com contratos de serviços públicos, saúde, infraestrutura, transporte, cidade/NPCs, economia, mapa e segurança/justiça. A implementação deve reutilizar o modelo existente de ocorrências, despacho, equipes, rotas e auditoria, evitando criar subsistemas duplicados.
+
+
+## Ampliação integral — prevenção, resposta, resgate e recuperação
+
+A resposta a incêndios e desastres deve utilizar o mesmo modelo canônico de ocorrências, despacho, equipe, veículo, NAV, saúde, infraestrutura e mapa. Uma ocorrência é persistente, tem perímetro e recursos finitos; não há criação automática de quartel, viatura, bombeiro ou abrigo.
+
+### A. Serviço de bombeiros e prevenção
+
+- Quartéis e bases possuem área coberta, endereço/território, equipe, escalas, viaturas, equipamento, materiais, água/espuma, oficina, estoque, manutenção e estado operacional.
+- Funções podem incluir combate estrutural, salvamento, atendimento técnico, resgate veicular, altura, água, materiais perigosos e incêndio florestal, quando equipe/treinamento existir.
+- Prevenção inclui inspeção de edifício, análise de risco, vistoria, plano de emergência, treinamento, alarme, extintor, hidrante, sprinkler, saída e sinalização quando cadastrados.
+- Instalações mantêm validade/manutenção e condição operacional dos sistemas de proteção. Equipamento vencido ou inoperante não conta como disponível.
+- O Mestre pode criar risco, exercício simulado, inspeção e plano de prevenção sem converter treinamento em ocorrência real.
+
+### B. Tipos de ocorrência e detecção
+
+- Tipos incluem incêndio residencial, comercial, industrial, veicular, elétrico, de vegetação, explosão fictícia do cenário, resgate técnico, colisão, desabamento, inundação e atendimento de risco.
+- Origem pode ser chamada humana, alarme, sensor, observação de NPC, comunicação de órgão ou evento ambiental.
+- Alarme só detecta a condição que foi configurado para detectar e apenas na instalação em que está ativo.
+- Chamadas repetidas sobre o mesmo evento devem ser correlacionadas por local, janela temporal e evidência, sem apagar os solicitantes.
+- Chamado pode ser falso, equivocado, duplicado, tardio ou incompleto; prioridade é reavaliada após chegada/evidência.
+
+### C. Modelo de incêndio e riscos ambientais
+
+- Foco possui localização confirmada/cadastrada, material envolvido, intensidade, estágio, combustível, ventilação, barreiras, duração e evolução.
+- Propagação usa materiais/vegetação, proximidade física, vento e ambiente somente quando dados e regras existem; não atravessa parede/rua/água sem mecanismo válido.
+- Fumaça, calor e gases são campos de risco diferentes, com área, concentração/intensidade e direção/alcance definidos pelo modelo.
+- Ventilação, porta, janela, compartimento, sprinklers, extintores, hidrantes e compartimentação influenciam apenas se estiverem representados e funcionais.
+- Estrutura pode perder integridade, interditar acesso ou colapsar conforme regras explícitas; não aplicar destruição instantânea arbitrária.
+- Incêndios menores podem ser contidos por ocupantes/equipamentos se houver condição/treinamento; não substituir combate profissional quando impossível.
+
+### D. Risco para pessoas e animais
+
+- Personagens dentro da área de risco podem perceber fumaça/calor, ficar expostos, perder orientação, sofrer ferimento/condição de jogo ou ficar presos conforme posição, proteção e tempo.
+- NPC pode alertar, fugir, tentar salvar terceiro, esconder-se, procurar saída, pedir ajuda ou não reagir a tempo, conforme conhecimento, personalidade, capacidade e rotas.
+- Saídas e caminhos de evacuação exigem conexão física e estado aberto/acessível; rota bloqueada deve aparecer como indisponível.
+- Priorizar resgate de pessoas em risco imediato conforme informação conhecida, sem revelar automaticamente quantas pessoas existem dentro de local oculto.
+- Animais presentes só recebem consequência quando sua presença/posição for conhecida ou estabelecida no evento.
+- Exposição, resgate, atendimento e recuperação são encaminhados ao sistema de saúde com vínculo ao mesmo evento.
+
+### E. Combate a incêndio e logística de recursos
+
+- Equipe precisa ter qualificação, escala, EPI, equipamento, veículo, água/espuma, ferramenta e acesso compatível com a ocorrência.
+- Recurso é finito e consumido por uso; abastecimento exige fonte, hidrante/veículo/reservatório ou fornecedor cadastrados.
+- Estratégia pode incluir ataque, contenção, resfriamento, ventilação, proteção de exposição, busca, evacuação, isolamento e pedido de reforço conforme regra.
+- Equipe pode ficar sem recurso, sofrer avaria, perder acesso, atrasar ou recuar; consequências são registradas.
+- Veículos pesados e equipes seguem rota NAV com restrições de altura, largura, peso, bloqueios e acesso quando disponíveis.
+- Combate concorrente precisa impedir reserva dupla de mesma equipe, viatura, equipamento ou recurso.
+
+### F. Resgate e salvamento especializados
+
+- Operações podem incluir resgate veicular, busca em edifícios, salvamento em altura, água, espaços confinados, desabamento e retirada de pessoas isoladas, desde que existam equipe e equipamento apropriados.
+- Cada operação define alvo/pessoa quando conhecido, local, risco, equipe, equipamento, rota, prioridade, estado e resultado.
+- Resgate pode ser bem-sucedido, parcial, atrasado, impossível ou cancelado; o sistema não garante sucesso narrativo.
+- Pessoa resgatada é vinculada à ocorrência, equipe e atendimento médico, se necessário.
+- Operações com polícia preservam cena e evidências quando houver indício de crime, sem prejudicar atendimento emergencial.
+
+### G. Defesa civil e desastres
+
+- Tipos de evento incluem tempestade, vento extremo, enchente, deslizamento, onda de calor/frio, queda de árvore, interrupção de infraestrutura e outros riscos configurados.
+- Área afetada depende de dados topográficos, hidrológicos, meteorológicos e de infraestrutura disponíveis; ausência de dados não autoriza criar área fictícia de risco.
+- Defesa civil pode monitorar, alertar, recomendar abrigo, interditar, evacuar, coordenar equipes e fornecer informação pública.
+- Alertas possuem nível, área, validade, canal, autoridade emissora, público, confirmação e histórico.
+- Falha de energia/telefonia/internet pode limitar distribuição; rádio, sirene ou aviso presencial só funciona se o meio existir.
+- Evacuação exige população estimada/confirmada, origem, destino, rotas, transporte, prioridade e status; NPCs percorrem caminho real e podem recusar, atrasar ou ficar isolados.
+- Abrigo tem capacidade, equipe, suprimentos, água, alimentação, higiene, segurança, acessibilidade, ocupação e duração finitos.
+- Pessoas desalojadas mantêm vínculo com residência, família, pertences, necessidade e plano de retorno.
+
+### H. Recuperação, vistoria e reconstrução
+
+- Depois da emergência: busca secundária, rescaldo, monitoramento, isolamento, perícia, avaliação estrutural e liberação são etapas separadas.
+- Imóvel pode ficar interditado total/parcialmente, com acesso permitido apenas para equipes autorizadas.
+- Reabertura exige reparos, materiais, equipe, vistoria e registro de autorização.
+- Danos, perdas, custos, seguro, estoque destruído, interrupção de atividade e desalojamento são registrados para imóvel/empresa/pessoa afetada.
+- Resíduos, água contaminada, árvores caídas, redes quebradas e bloqueios passam para os sistemas de infraestrutura/ambiente/obras.
+- Ajuda humanitária, doações e reconstrução exigem origem, destino, estoque, transporte, recebimento e contabilidade rastreáveis.
+
+### I. Investigação de causa e cadeia de custódia
+
+- Perícia de incêndio registra local, equipe, acesso, evidências, origem provável, hipóteses, limitações, laudo e confiança.
+- Indício de crime é encaminhado ao sistema policial com cadeia de custódia compartilhada, evitando cópia divergente.
+- Causa desconhecida permanece desconhecida; não assumir acidente, crime ou culpado automaticamente.
+- Relatório pode ser revisado quando novas evidências surgirem, preservando versão anterior.
+
+### J. Controle do Mestre e critérios adicionais de aceite
+
+1. Chamados, alarmes e relatos são correlacionados sem perder sua origem.
+2. Despacho respeita escala, jurisdição, viatura, qualificação, equipamento, recurso e rota.
+3. Incêndio e fumaça evoluem de forma espacial/temporal e limitada por barreiras e dados.
+4. Pessoas/animais só são afetados quando expostos segundo localização e regra.
+5. Recursos são consumidos e repostos por operação válida.
+6. Evacuação percorre rotas físicas e abrigo respeita capacidade.
+7. Interdição, rescaldo, perícia e reabertura têm registros independentes.
+8. A mesma ocorrência integra bombeiros, saúde, polícia e infraestrutura sem duplicidade.
+9. O Mestre acompanha e corrige a operação com trilha de auditoria.
+10. Testes cobrem escalas, concorrência, falta de água, equipamento inoperante, rota bloqueada, abrigo lotado, alarme sem energia, pausa, crash e restore.
+
