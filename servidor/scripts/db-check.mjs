@@ -5,10 +5,19 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
 import { exigirSemPublicacaoPendente } from "./recuperar-publicacao-migrations.mjs";
+import { adquirirBloqueioGeracao } from "./bloqueio-geracao.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsDir = path.join(serverDir, "migrations");
+// Check usa o mesmo lock exclusivo do gerador: não pode copiar migrations
+// enquanto db:generate está publicando SQL/snapshot/journal, nem deixar um
+// gerador começar depois da checagem do manifesto.
+const liberarBloqueio = adquirirBloqueioGeracao(
+  path.join(serverDir, ".drizzle-generate.lock"),
+  { operacao: "db:check" },
+);
+process.once("exit", liberarBloqueio);
 const require = createRequire(import.meta.url);
 
 function localizarDrizzleBin() {
