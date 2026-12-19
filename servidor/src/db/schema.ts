@@ -1918,6 +1918,7 @@ export const experimentalInstallationAccess = sqliteTable("experimental_installa
 }, (t) => [
   check("experimental_installation_access_scope_check", sql`scope IN ('existencia','localizacao','tarefa','equipe','recursos','finalidade','sujeitos')`),
   check("experimental_installation_access_status_check", sql`status IN ('ativa','revogada')`),
+  check("experimental_installation_access_target_check", sql`(scope = 'existencia' AND target_id = '__existencia__') OR (scope = 'tarefa') OR (scope IN ('localizacao','equipe','recursos','finalidade','sujeitos') AND target_id = '__all__')`),
   uniqueIndex("experimental_installation_access_active_idx").on(t.staffId, t.scope, t.targetId).where(sql`status = 'ativa'`),
   index("experimental_installation_access_installation_idx").on(t.campaignId, t.installationId, t.status),
   index("experimental_installation_access_staff_idx").on(t.campaignId, t.staffId, t.status),

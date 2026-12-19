@@ -314,6 +314,7 @@ instalacoesExperimentaisRouter.post("/:installationId/acessos",requirePapel("mes
     )).limit(1).all();
     if(installation?.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     if(d.scope==="existencia"&&targetId!=="__existencia__")return {status:400,codigo:"alvo_existencia_invalido"};
+    if(d.scope!=="existencia"&&d.scope!=="tarefa"&&targetId!=="__all__")return {status:400,codigo:"alvo_escopo_invalido"};
     if(d.scope==="tarefa"&&targetId!=="__all__"){
       const [task]=tx.select({id:experimentalInstallationTasks.id}).from(experimentalInstallationTasks).where(and(
         eq(experimentalInstallationTasks.id,targetId),eq(experimentalInstallationTasks.campaignId,cid(req)),

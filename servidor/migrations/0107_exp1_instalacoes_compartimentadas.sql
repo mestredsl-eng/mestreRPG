@@ -52,7 +52,8 @@ CREATE TABLE "experimental_installation_access" (
  FOREIGN KEY ("granted_by_membership_id") REFERENCES "memberships"("id") ON UPDATE no action ON DELETE set null,
  FOREIGN KEY ("revoked_by_membership_id") REFERENCES "memberships"("id") ON UPDATE no action ON DELETE set null,
  CONSTRAINT "experimental_installation_access_scope_check" CHECK (scope IN ('existencia','localizacao','tarefa','equipe','recursos','finalidade','sujeitos')),
- CONSTRAINT "experimental_installation_access_status_check" CHECK (status IN ('ativa','revogada'))
+ CONSTRAINT "experimental_installation_access_status_check" CHECK (status IN ('ativa','revogada')),
+  CONSTRAINT "experimental_installation_access_target_check" CHECK ((scope = 'existencia' AND target_id = '__existencia__') OR (scope = 'tarefa') OR (scope IN ('localizacao','equipe','recursos','finalidade','sujeitos') AND target_id = '__all__'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX "experimental_installation_access_active_idx" ON "experimental_installation_access" ("staff_id","scope","target_id") WHERE status='ativa';

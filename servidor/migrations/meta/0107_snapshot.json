@@ -19760,6 +19760,10 @@
         "experimental_installation_access_status_check": {
           "name": "experimental_installation_access_status_check",
           "value": "status IN ('ativa','revogada')"
+        },
+        "experimental_installation_access_target_check": {
+          "name": "experimental_installation_access_target_check",
+          "value": "(scope = 'existencia' AND target_id = '__existencia__') OR (scope = 'tarefa') OR (scope IN ('localizacao','equipe','recursos','finalidade','sujeitos') AND target_id = '__all__')"
         }
       }
     },
