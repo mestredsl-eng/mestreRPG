@@ -325,7 +325,7 @@ try {
   await painelPopulacao.getByRole("heading", { name: "NPC Visível da Cena", exact: true })
     .waitFor({ state: "visible", timeout: 5000 });
   t("Mestre abre detalhe do NPC selecionado na visão mundial",
-    await painelPopulacao.getByText("Detalhes de NPC Visível da Cena").count() === 1
+    await painelPopulacao.locator(".mapa-populacao-detalhe[aria-label=\"Detalhes de NPC Visível da Cena\"]").count() === 1
       && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
       && await painelPopulacao.getByText("Rua em Frente", { exact: true }).count() > 0
       && await painelPopulacao.getByText("Lugar Isolado", { exact: true }).count() > 0
