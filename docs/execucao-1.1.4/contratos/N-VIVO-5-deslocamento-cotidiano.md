@@ -45,6 +45,7 @@ Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetiv
 
 ### Conectado nesta revisão
 - Caminhada apenas quando a campanha tiver `settings.transporte.velocidade_caminhada_kmh` positiva. Sem parâmetro, o modo não é oferecido.
+- Caminhada, veículos próprios/compartilhados/alugados e corrida por app só calculam ETA quando **todas** as arestas NAV do trajeto têm `world_routes.distancia_metros` cadastrada pelo Mestre; o valor é convertido de metros para quilômetros. Geometria e `posX/posY` nunca entram nessa conta.
 - Bicicleta, carro e moto apenas quando o NPC tem acesso canônico ao veículo, a velocidade média está cadastrada, o veículo não está estacionado/ocupado/reservado e há combustível suficiente para veículos motorizados.
 - Veículos de propriedade, frota compartilhada/empresa e locação respeitam a elegibilidade já calculada por `veiculosElegiveisMotoristaNaTx` e o locatário atual.
 - Corrida por aplicativo reutiliza a plataforma ativa `companies.data.app_transporte`, motoristas NPC empregados e presentes na origem, veículos elegíveis, ETA/tarifa existentes e `ride_requests`. A tarifa é liquidada na chegada pelo fluxo financeiro de corridas já existente.
@@ -76,4 +77,4 @@ Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetiv
 ## Dependências
 #551, #554 e #561 integradas. Se a auditoria mostrar que um caso já está coberto, documentar e excluir esse caso do diff.
 
-Estado atual: implementação parcial na PR #563. O orçamento real de leitura e a proteção fail-closed contra ETA inventado estão implementados; a seleção automática de modalidade e a materialização do trajeto por meios efetivamente disponíveis continuam pendentes.
+Estado atual: a PR #563 integra seleção de transporte e materialização do trajeto. A medida física das arestas é cadastrada pelo Mestre em `world_routes.distancia_metros`; rotas legadas permanecem `NULL` até serem medidas. Coordenadas de mapa/geometria são exclusivamente visuais e nunca são usadas para estimar distância ou ETA. Transporte público usa a agenda/duração/capacidade reais de `transit_routes`. A homologação SQLite/API completa e CI no SHA final ainda são obrigatórias; manter Draft até concluí-las.
