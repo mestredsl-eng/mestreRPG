@@ -62,6 +62,15 @@ async function danoLetal(c, characterId) {
     body: { acao: "dano", quantidade: 10, motivo: "teste isolado N-VAMP" },
   });
 }
+async function danoEspecial(c, characterId, naturezaDanoEspecial, quantidade = 1) {
+  return req(BASE, "POST", `/characters/${characterId}/hp`, {
+    cookie: c.cookieMestre,
+    body: {
+      acao: "dano", quantidade, motivo: "teste de dano especial N-VAMP",
+      naturezaDanoEspecial,
+    },
+  });
+}
 
 try {
   await prepararBanco(BANCO);
@@ -332,6 +341,41 @@ try {
     });
   assert.equal(recolocarNoCaixao.status, 200);
   assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, true);
+
+  // Dano/cura comuns não passam pelo endpoint de HP durante torpor.
+  // A chama e o ataque sobrenatural passam, mas não encerram o torpor.
+  const fichaTorporTeste = dados(raizHpPrimeiro);
+  fichaTorporTeste.__hp = { atual: 5, historico: [] };
+  dbRun("update characters set data=? where id=?",
+    JSON.stringify(fichaTorporTeste), raizHpPrimeiro);
+  const danoComumBloqueado = await danoLetal(c, raizHpPrimeiro);
+  assert.equal(danoComumBloqueado.status, 400,
+    `dano comum durante torpor: ${JSON.stringify(danoComumBloqueado.json)}`);
+  assert.equal(dados(raizHpPrimeiro).__hp.atual, 5);
+
+  const curaBloqueada = await req(BASE, "POST",
+    `/characters/${raizHpPrimeiro}/hp`, {
+      cookie: c.cookieMestre,
+      body: { acao: "recuperar", quantidade: 1, motivo: "teste de cura durante torpor" },
+    });
+  assert.equal(curaBloqueada.status, 400,
+    `cura durante torpor: ${JSON.stringify(curaBloqueada.json)}`);
+  assert.equal(dados(raizHpPrimeiro).__hp.atual, 5);
+
+  const danoFogo = await danoEspecial(c, raizHpPrimeiro, "fogo", 1);
+  assert.equal(danoFogo.status, 200, `fogo em torpor: ${JSON.stringify(danoFogo.json)}`);
+  assert.equal(dados(raizHpPrimeiro).__hp.atual, 4);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, true,
+    "dano especial não desperta");
+
+  const danoSobrenatural = await danoEspecial(c, raizHpPrimeiro, "sobrenatural", 10);
+  assert.equal(danoSobrenatural.status, 200,
+    `dano sobrenatural até HP zero: ${JSON.stringify(danoSobrenatural.json)}`);
+  assert.equal(dados(raizHpPrimeiro).__hp.atual, 0);
+  assert.equal(dados(raizHpPrimeiro).__vampiro.torporDentroCaixao, true,
+    "HP zero por dano especial mantém o torpor até o prazo");
+  assert.equal(morte(raizHpPrimeiro), 0,
+    "dano especial a HP zero com caixão intacto não cria morte definitiva");
   assert.equal(morte(descendente), 0, "descendente ainda não morre antes da morte definitiva do progenitor");
 
   const destruirRaiz = await req(BASE, "DELETE", `/characters/${raizHpPrimeiro}/inventario/${caixaoRaiz}`, { cookie: c.cookieMestre });
