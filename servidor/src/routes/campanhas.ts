@@ -570,6 +570,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     } catch { /* transitório — próximo gatilho retenta */ }
   }
   if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});
+  // Invalidação sem payload: a cena consulta novamente a projeção por personagem,
+  // incluindo qualquer deslocamento de NPC materializado neste avanço.
+  emitirCampanha(cid, "mundo:avancado", {});
   res.status(200).json({ ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs, replay: false, npcSim });
 });
 
