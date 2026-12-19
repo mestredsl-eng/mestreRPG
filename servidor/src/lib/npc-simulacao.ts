@@ -124,6 +124,7 @@ interface SimulacaoGravada {
   desdeMundoMs?: unknown;
   ultimaLeituraInternetMundoMs?: unknown;
   cursorNoticiasInternet?: unknown;
+  cursorBuscaSanitaria?: unknown;
   ultimaInteracaoInternetMundoMs?: unknown;
 }
 
@@ -174,6 +175,9 @@ export function ordenarNecessidadesCriticasNpc(medidores: MedidoresNecessidade):
  *  por avanço, mesmo com população grande ou muitos mortos. */
 const FATOR_PAGINA_CANDIDATOS = 4;
 const TETO_CANDIDATOS_AVANCO = 512;
+// Uma única busca sanitária não pode disparar BFSs ilimitados. O orçamento
+// é compartilhado por todos os NPCs do avanço e o cursor persiste no NPC.
+const LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO = 64;
 
 interface CandidatoNpc {
   id: string;
@@ -372,36 +376,97 @@ function aplicarViagemTrabalhoNaTx(
   return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: novoPlaceId, evento: chegada ? null : { acao: "viajar", motivo: "em_transito" } };
 }
 
+interface CursorBuscaSanitariaNpc {
+  origemPlaceId: string;
+  ultimoPlaceId: string;
+}
+
+interface ResultadoBuscaSanitariaNpc {
+  destino: { placeId: string; placeIds: string[]; routeIds: string[] } | null;
+  cursor: CursorBuscaSanitariaNpc | null;
+  tentativas: number;
+}
+
+function lerCursorBuscaSanitariaNpc(valor: unknown, origemPlaceId: string | null): CursorBuscaSanitariaNpc | null {
+  const cursor = objetoOuVazio(valor);
+  if (!origemPlaceId || cursor.origemPlaceId !== origemPlaceId
+      || typeof cursor.ultimoPlaceId !== "string" || cursor.ultimoPlaceId.length === 0) return null;
+  return { origemPlaceId, ultimoPlaceId: cursor.ultimoPlaceId };
+}
+
+/**
+ * Procura serviços por keyset, mas limita o número total de candidatas/BFSs
+ * nesta chamada. Quando o orçamento termina, devolve um cursor por NPC para
+ * continuar no próximo avanço; se chega ao fim, pode dar uma única volta.
+ */
 function buscarDestinoSanitarioNpcNaTx(
-  tx: Tx, campaignId: string, origemPlaceId: string,
-): { placeId: string; placeIds: string[]; routeIds: string[] } | null {
-  // Keyset em páginas pequenas: não materializa todos os serviços da
-  // campanha e não impõe um teto lógico de 50 instalações. Uma instalação
-  // alcançável depois da primeira página continua elegível.
+  tx: Tx,
+  campaignId: string,
+  origemPlaceId: string,
+  cursorAnterior: CursorBuscaSanitariaNpc | null,
+  limiteTentativas: number,
+): ResultadoBuscaSanitariaNpc {
+  const limite = Math.max(0, Math.min(
+    LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO,
+    Math.floor(limiteTentativas),
+  ));
+  let ultimoId = cursorAnterior?.origemPlaceId === origemPlaceId
+    ? cursorAnterior.ultimoPlaceId : "";
+  let voltouAoInicio = false;
+  let tentativas = 0;
   const tamanhoPagina = 50;
-  let ultimoId = "";
-  while (true) {
+
+  while (tentativas < limite) {
+    const limitePagina = Math.min(tamanhoPagina, limite - tentativas);
     const candidatos = tx.select({ id: worldPlaces.id }).from(worldPlaces)
       .leftJoin(placeTypes, eq(worldPlaces.placeTypeId, placeTypes.id))
       .where(and(eq(worldPlaces.campaignId, campaignId), eq(worldPlaces.arquivado, false),
         eq(worldPlaces.acesso, "livre"), gt(worldPlaces.id, ultimoId),
         or(eq(placeTypes.categoria, "saneamento"), eq(placeTypes.slug, "esgoto"), sql.raw("json_extract(world_places.data, '$.sanitario') = 1"))))
-      .orderBy(asc(worldPlaces.id)).limit(tamanhoPagina).all();
-    if (candidatos.length === 0) return null;
+      .orderBy(asc(worldPlaces.id)).limit(limitePagina).all();
+
+    if (candidatos.length === 0) {
+      if (ultimoId && !voltouAoInicio) {
+        ultimoId = "";
+        voltouAoInicio = true;
+        continue;
+      }
+      return { destino: null, cursor: null, tentativas };
+    }
 
     for (const candidato of candidatos) {
+      ultimoId = candidato.id;
+      tentativas++;
       if (candidato.id === origemPlaceId) continue;
       const [place] = tx.select().from(worldPlaces).where(and(
         eq(worldPlaces.id, candidato.id), eq(worldPlaces.campaignId, campaignId),
       )).limit(1).all();
       if (!place || place.arquivado || !lugarPermiteSanitarioNaTx(tx, place)) continue;
       const caminho = buscarCaminhoNaTx(tx, campaignId, origemPlaceId, place.id, {});
-      if (caminho.ok) return { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds };
+      if (caminho.ok) {
+        return {
+          destino: { placeId: place.id, placeIds: caminho.placeIds, routeIds: caminho.routeIds },
+          cursor: null,
+          tentativas,
+        };
+      }
     }
 
-    if (candidatos.length < tamanhoPagina) return null;
-    ultimoId = candidatos[candidatos.length - 1].id;
+    if (candidatos.length < limitePagina) {
+      if (ultimoId && !voltouAoInicio) {
+        ultimoId = "";
+        voltouAoInicio = true;
+        continue;
+      }
+      return { destino: null, cursor: null, tentativas };
+    }
   }
+
+  return {
+    destino: null,
+    cursor: ultimoId ? { origemPlaceId, ultimoPlaceId: ultimoId } : cursorAnterior,
+    tentativas,
+  };
 }
 interface DecisaoTrabalho {
   acao: AcaoNpcSimulada;
@@ -500,6 +565,7 @@ export function materializarSimulacaoNpcNaTx(
   let ate: string | null = null;        // inclusivo, só na volta
   let voltas = 0;                        // 0 = id>cursor..fim; 1 = inicio..cursor
   let cursorFinal: string | null = cursorId;
+  let tentativasSanitariasRestantes = LIMITE_TENTATIVAS_SANITARIO_POR_AVANCO;
 
   while (acoesRestantes() > 0 && telemetria.candidatosLidos < TETO_CANDIDATOS_AVANCO) {
     const limite = Math.min(pageSize, TETO_CANDIDATOS_AVANCO - telemetria.candidatosLidos);
@@ -593,6 +659,7 @@ export function materializarSimulacaoNpcNaTx(
         let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
         const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, p.residencePropertyId);
         if (viagem) { dadosBase = viagem.dados; placeIdAtual = viagem.placeId; viagemEvento = viagem.evento; }
+        let cursorBuscaSanitaria = lerCursorBuscaSanitariaNpc(sim?.cursorBuscaSanitaria, placeIdAtual);
         const necessidades = materializarNecessidadesPersonagemNaTx(tx, campaignId,
           { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: placeIdAtual }, mundoMs);
         if (necessidades) {
@@ -603,13 +670,21 @@ export function materializarSimulacaoNpcNaTx(
                 const [localAtual] = placeIdAtual ? tx.select().from(worldPlaces).where(and(eq(worldPlaces.id, placeIdAtual), eq(worldPlaces.campaignId, campaignId))).limit(1).all() : [];
                 if (!localAtual || localAtual.arquivado || localAtual.acesso !== "livre"
                     || !lugarPermiteSanitarioNaTx(tx, localAtual)) {
-                  const destinoSanitario = placeIdAtual ? buscarDestinoSanitarioNpcNaTx(tx, campaignId, placeIdAtual) : null;
+                  const buscaSanitaria = placeIdAtual
+                    ? buscarDestinoSanitarioNpcNaTx(
+                        tx, campaignId, placeIdAtual, cursorBuscaSanitaria, tentativasSanitariasRestantes,
+                      )
+                    : { destino: null, cursor: cursorBuscaSanitaria, tentativas: 0 };
+                  tentativasSanitariasRestantes = Math.max(0, tentativasSanitariasRestantes - buscaSanitaria.tentativas);
+                  cursorBuscaSanitaria = buscaSanitaria.cursor;
+                  const destinoSanitario = buscaSanitaria.destino;
                   if (!destinoSanitario) { necessidadeSemRecurso = true; continue; }
                   viagemPlanejada = { status: "em_transito", finalidade: "sanitario", destinoPlaceId: destinoSanitario.placeId,
                     placeIds: destinoSanitario.placeIds, routeIds: destinoSanitario.routeIds, passo: 0, inicioMundoMs: mundoMs, motivo: "necessidade_critica_sanitario" };
                   viagemEvento = { acao: "viajar", motivo: "deslocamento_sanitario" };
                   break;
                 }
+                cursorBuscaSanitaria = null;
               }
               const itemId = tipo === "sanitario" ? undefined : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
               if (tipo !== "sanitario" && !itemId) { necessidadeSemRecurso = true; continue; }
@@ -761,6 +836,7 @@ export function materializarSimulacaoNpcNaTx(
             mundoMs, ultimoAvancoEm: agoraIso, motivo: escolha.motivo,
             sequencia, acao: escolha.acao, localId: placeIdAtual, desdeMundoMs,
             ultimaLeituraInternetMundoMs, cursorNoticiasInternet,
+            cursorBuscaSanitaria,
             ultimaInteracaoInternetMundoMs,
           },
         };
