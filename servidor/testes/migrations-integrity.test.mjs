@@ -13,6 +13,21 @@ import {
   recuperarPublicacaoPendente,
 } from "../scripts/recuperar-publicacao-migrations.mjs";
 
+test("snapshot 0105 preserva a FK de resposta criada pela migration 0104", () => {
+  const fkName = "internet_publicacoes_responde_publicacao_id_internet_publicacoes_id_fk";
+  const anterior = JSON.parse(fs.readFileSync(
+    new URL("../migrations/meta/0104_snapshot.json", import.meta.url), "utf8",
+  ));
+  const atual = JSON.parse(fs.readFileSync(
+    new URL("../migrations/meta/0105_snapshot.json", import.meta.url), "utf8",
+  ));
+  assert.deepEqual(
+    atual.tables.internet_publicacoes.foreignKeys[fkName],
+    anterior.tables.internet_publicacoes.foreignKeys[fkName],
+    "a migration 0105 só adiciona índices e não pode apagar a FK autorreferente da 0104",
+  );
+});
+
 test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-"));
   const lock = path.join(root, ".drizzle-generate.lock");
