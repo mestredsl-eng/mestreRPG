@@ -480,7 +480,7 @@ instalacoesExperimentaisRouter.post("/:installationId/sujeitos",requirePapel("me
   if(!parsed.success)return erro(res,400,"dados_invalidos");
   const m=membership(req),d=parsed.data;
   const r=db.transaction(tx=>{
-    const [installation]=tx.select({id:experimentalInstallations.id}).from(experimentalInstallations).where(and(
+    const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
