@@ -164,6 +164,49 @@ try {
     dadosJogador.marcadores?.some((x) => x.id === markerConhecido)
       && !dadosJogador.marcadores?.some((x) => x.id === markerNaoDescoberto));
 
+  const populacaoNegada = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("endpoint da população global é bloqueado para jogador",
+    populacaoNegada.status === 403);
+
+  const populacaoPrimeira = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoPrimeira = await populacaoPrimeira.json();
+  const populacaoSegunda = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1&cursor=${encodeURIComponent(dadosPopulacaoPrimeira.proximoCursor ?? "")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoSegunda = await populacaoSegunda.json();
+  t("Mestre consulta população NPC sem personagem de referência",
+    populacaoPrimeira.status === 200
+      && dadosPopulacaoPrimeira.npcs?.length === 1
+      && dadosPopulacaoPrimeira.temMais === true
+      && !!dadosPopulacaoPrimeira.proximoCursor);
+  t("população usa paginação keyset sem repetir NPC",
+    populacaoSegunda.status === 200
+      && dadosPopulacaoSegunda.npcs?.length === 1
+      && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoSegunda.npcs[0]?.id
+      && dadosPopulacaoSegunda.temMais === false);
+  const populacaoCompleta = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoCompleta = await populacaoCompleta.json();
+  t("projeção global inclui NPCs e posições canônicas sem vazar ficha",
+    populacaoCompleta.status === 200
+      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcVisivel
+        && x.lugarAtual?.id === lugarB
+        && x.deslocamento?.proximaParada?.id === lugarC
+        && x.deslocamento?.destino?.id === lugarIsolado)
+      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcSecreto && x.lugarAtual?.id === lugarIsolado)
+      && !JSON.stringify(dadosPopulacaoCompleta).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosPopulacaoCompleta).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosPopulacaoCompleta).includes("LOCAL-ULTRA-PRIVADO"));
+
   const projMestre = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,
     { headers: { cookie: c.cookieMestre } },
@@ -191,6 +234,7 @@ try {
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  t("jogador não recebe painel de população mundial", await pageJogador.getByRole("heading", { name: "Visão mundial — população NPC" }).count() === 0);
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
@@ -235,6 +279,48 @@ try {
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
+  t("Mestre vê painel mundial com NPCs além da cena de referência",
+    await pageMestre.getByText("NPC Visível da Cena", { exact: true }).count() > 0
+      && await pageMestre.getByText("NPC Oculto do Mestre", { exact: true }).count() > 0);
+  t("Mestre recebe atividade e situação de localização dos NPCs",
+    await pageMestre.getByText(/Sem localização registrada|Praça da Cena|Beco Vizinho|Lugar Isolado/).count() > 0
+      && await pageMestre.getByText(/Em trânsito|Aguardando transporte\/ETA/).count() > 0);
+  const painelPopulacao = pageMestre.locator(".mapa-populacao");
+  await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Visível da Cena" }).click();
+  t("Mestre abre detalhe do NPC selecionado na visão mundial",
+    await painelPopulacao.getByText("Detalhes de NPC Visível da Cena").count() === 1
+      && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
+      && await painelPopulacao.getByText("Rua em Frente", { exact: true }).count() > 0
+      && await painelPopulacao.getByText("Lugar Isolado", { exact: true }).count() > 0
+      && await painelPopulacao.getByText(/Próxima parada validada/).count() > 0
+      && await painelPopulacao.getByText(/Destino final/).count() > 0);
+  await painelPopulacao.getByLabel("Buscar nos NPCs carregados").fill("NPC Oculto do Mestre");
+  t("busca da visão mundial filtra nome sem consultar a população inteira no navegador",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
+      && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() > 0
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Oculto do Mestre");
+  t("painel mundial não exibe segredos privados das fichas",
+    !(await pageMestre.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !(await pageMestre.locator("body").innerText()).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR"));
+
+  const dbRotaArquivada = abrirDb(BANCO);
+  try {
+    dbRotaArquivada.prepare("update world_routes set arquivado=1 where id=?").run(rotaBC);
+  } finally {
+    dbRotaArquivada.close();
+  }
+  const mapaComRotaArquivada = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosComRotaArquivada = await mapaComRotaArquivada.json();
+  const npcComRotaArquivada = dadosComRotaArquivada.npcs?.find((x) => x.id === npcVisivel);
+  t("rota arquivada depois da viagem não aparece como próxima parada do NPC",
+    mapaComRotaArquivada.status === 200
+      && npcComRotaArquivada?.lugarAtual?.id === lugarB
+      && npcComRotaArquivada?.deslocamento?.proximaParada === null
+      && npcComRotaArquivada?.deslocamento?.totalEtapas === null);
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
