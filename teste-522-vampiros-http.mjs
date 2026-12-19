@@ -608,6 +608,46 @@ try {
   assert.equal(contarInconsistencias(
     vampiroSemMetadata, "metadata_vampirica_ausente_ou_invalida",
   ), 1, "repetir a tentativa de dano não duplica a ocorrência administrativa");
+  const caixaoReconciliacaoMetadata = await criarCaixao(
+    c, vampiroSemMetadata, "Caixão para reconciliar metadata ausente",
+  );
+  const repararMetadataSemConfirmacao = await req(BASE, "POST",
+    `/characters/${vampiroSemMetadata}/vampiro/caixao`, {
+      cookie: c.cookieMestre,
+      body: { inventoryEntryId: caixaoReconciliacaoMetadata, progenitorCharacterId: null },
+    });
+  assert.equal(repararMetadataSemConfirmacao.status, 409,
+    "uma inconsistência pendente exige confirmação explícita de reconciliação");
+  const repararMetadata = await req(BASE, "POST",
+    `/characters/${vampiroSemMetadata}/vampiro/caixao`, {
+      cookie: c.cookieMestre,
+      body: {
+        inventoryEntryId: caixaoReconciliacaoMetadata,
+        progenitorCharacterId: null,
+        reconciliar: true,
+      },
+    });
+  assert.equal(repararMetadata.status, 201,
+    `reconciliação de metadata ausente: ${JSON.stringify(repararMetadata.json)}`);
+  assert.equal(repararMetadata.json?.reconciliado, true);
+  assert.equal(repararMetadata.json?.geracao, 1);
+  assert.equal(dados(vampiroSemMetadata).__vampiro.torporDentroCaixao, false,
+    "reconciliação sem prova de entrada física não inventa torpor");
+  assert.equal(morte(vampiroSemMetadata), 0,
+    "reconciliação nunca converte HP zero em destruição/morte");
+  assert.equal(dbGet(
+    `select count(*) as n from audit_logs where campaign_id=?
+     and action='vampiro_estado_inconsistente'
+     and json_extract(detail,'$.characterId')=?
+     and json_extract(detail,'$.status')='reconciliacao_mestre_pendente'`,
+    c.campId, vampiroSemMetadata,
+  )?.n ?? -1, 0, "alerta fica marcado como reconciliado");
+  assert.equal(dbGet(
+    `select count(*) as n from audit_logs where campaign_id=?
+     and action='vampiro_estado_reconciliado'
+     and json_extract(detail,'$.characterId')=?`,
+    c.campId, vampiroSemMetadata,
+  )?.n ?? -1, 1, "reconciliação gera trilha administrativa própria");
 
   const vampiroMarcadorInvalido = await criarVampiro(c, "Vampiro com marcador de caixão inválido");
   const itemMarcadorInvalido = await criarCaixao(c, vampiroMarcadorInvalido, "Caixão marcador inválido");
@@ -617,6 +657,7 @@ try {
       cookie: c.cookieMestre, body: { acao: "colocar" },
     });
   assert.equal(entradaMarcadorInvalido.status, 200);
+  const inicioTorporAntesReconciliacao = dados(vampiroMarcadorInvalido).__vampiro.torporInicioMundoMs;
   dbRun("update inventory_entries set data=? where id=?",
     JSON.stringify({}), itemMarcadorInvalido);
 
@@ -636,10 +677,58 @@ try {
     vampiroMarcadorInvalido, "marcador_caixao_invalido",
   ), 1, "ticks repetidos mantêm uma única ocorrência administrativa");
 
+  const vinculoSemReconciliacao = await req(BASE, "POST",
+    `/characters/${vampiroMarcadorInvalido}/vampiro/caixao`, {
+      cookie: c.cookieMestre,
+      body: { inventoryEntryId: itemMarcadorInvalido, progenitorCharacterId: null },
+    });
+  assert.equal(vinculoSemReconciliacao.status, 409,
+    "marcador inconsistente não pode ser sobrescrito sem ação explícita do Mestre");
+  const repararMarcador = await req(BASE, "POST",
+    `/characters/${vampiroMarcadorInvalido}/vampiro/caixao`, {
+      cookie: c.cookieMestre,
+      body: {
+        inventoryEntryId: itemMarcadorInvalido,
+        progenitorCharacterId: null,
+        reconciliar: true,
+      },
+    });
+  assert.equal(repararMarcador.status, 201,
+    `reconciliação do marcador: ${JSON.stringify(repararMarcador.json)}`);
+  assert.equal(repararMarcador.json?.reconciliado, true);
+  assert.equal(repararMarcador.json?.torporPreservado, true,
+    "a metadata íntegra e o mesmo item provam que o torpor pode ser preservado");
+  assert.equal(dados(vampiroMarcadorInvalido).__vampiro.torporDentroCaixao, true);
+  assert.equal(dados(vampiroMarcadorInvalido).__vampiro.torporInicioMundoMs, inicioTorporAntesReconciliacao,
+    "reparar o marcador não reinicia nem zera o prazo de torpor");
+  assert.equal(lerMarcadorDb(vampiroMarcadorInvalido, itemMarcadorInvalido), true,
+    "o marcador server-managed volta a coincidir com o proprietário e o item");
+  assert.equal(dbGet(
+    `select count(*) as n from audit_logs where campaign_id=?
+     and action='vampiro_estado_inconsistente'
+     and json_extract(detail,'$.characterId')=?
+     and json_extract(detail,'$.status')='reconciliacao_mestre_pendente'`,
+    c.campId, vampiroMarcadorInvalido,
+  )?.n ?? -1, 0);
+  assert.equal(dbGet(
+    `select count(*) as n from audit_logs where campaign_id=?
+     and action='vampiro_estado_reconciliado'
+     and json_extract(detail,'$.characterId')=?`,
+    c.campId, vampiroMarcadorInvalido,
+  )?.n ?? -1, 1);
+
   console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
 } finally {
   await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
+}
+
+function lerMarcadorDb(characterId, itemId) {
+  const raw = dbGet("select data from inventory_entries where id=? and character_id=?", itemId, characterId)?.data;
+  if (!raw) return false;
+  const dadosItem = typeof raw === "string" ? JSON.parse(raw) : raw;
+  const marcador = dadosItem?.__caixaoVampirico;
+  return marcador?.ownerCharacterId === characterId && marcador?.inventoryEntryId === itemId;
 }
 
 function lerEstadoDb(characterId) {
