@@ -1123,6 +1123,7 @@ try {
     r.status === 200
       && viagemCaminhadaInicio?.status === "em_transito"
       && viagemCaminhadaInicio?.modoTransporte === "caminhada"
+      && viagemCaminhadaInicio?.destinoPlaceId === destinoViagemPausada
       && viagemCaminhadaInicio?.duracaoPorArestaMs?.length === 1
       && viagemCaminhadaInicio?.duracaoPorArestaMs?.[0] === 12 * 60 * 1000
       && localCaminhadaInicio === placeA,
@@ -1131,7 +1132,7 @@ try {
   r = await avanca("nv5-caminhada-chegada", 1);
   const viagemCaminhadaFim = lerDados(npcViagemPausada).__viagem;
   const localCaminhadaFim = q1("select current_place_id p from characters where id=?", npcViagemPausada)?.p;
-  t("P-2 caminhada conclui só após ETA e chega na residência",
+  t("P-2 caminhada conclui só após ETA e chega no serviço sanitário",
     r.status === 200
       && viagemCaminhadaFim?.status === "concluida"
       && viagemCaminhadaFim?.modoTransporte === "caminhada"
