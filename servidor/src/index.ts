@@ -39,6 +39,7 @@ import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
 import { empresasRouter } from "./routes/empresas.js";
 import { faccoesRouter } from "./routes/faccoes.js";
+import { instalacoesExperimentaisRouter } from "./routes/instalacoes-experimentais.js";
 import { trabalhoRouter } from "./routes/trabalho.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
 import { npcPautasRouter } from "./routes/npc-pautas.js";
@@ -137,6 +138,7 @@ const routers: Router[] = [
   novidadesRouter, novidadesAdminRouter, guildasRouter,
   convitesGuildaAdminRouter, convitesGuildaRouter, internetRouter, internetPublicaRouter, internetEscritaRouter,
   faccoesRouter,
+  instalacoesExperimentaisRouter,
 ];
 for (const r of routers) {
   blindar(r);
@@ -178,6 +180,7 @@ app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
 app.use("/api/campaigns/:campaignId/companies", empresasRouter);
 app.use("/api/campaigns/:campaignId/faccoes", faccoesRouter);
+app.use("/api/campaigns/:campaignId/instalacoes-experimentais", instalacoesExperimentaisRouter);
 // F6c (#411): board global + descoberta trabalho (contrato TG 7296072821)
 app.use("/api/campaigns/:campaignId/trabalho", trabalhoRouter);
 app.use("/api/campaigns/:campaignId/npc", npcLotesRouter);
