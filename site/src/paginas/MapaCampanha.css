@@ -251,7 +251,7 @@
   min-height: 15rem;
 }
 .mapa-populacao-ponto {
-  pointer-events: none;
+  cursor: pointer;
 }
 .mapa-populacao-tabela-wrap {
   width: 100%;
@@ -277,4 +277,40 @@
   .mapa-populacao-controles select {
     width: 100%;
   }
+}
+
+
+.mapa-populacao-npc-btn {
+  border: 0;
+  padding: .1rem 0;
+  color: var(--cor-link, #7eb6ff);
+  background: transparent;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.mapa-populacao-detalhe {
+  display: grid;
+  gap: .65rem;
+  margin-top: .8rem;
+  padding: .85rem;
+  border: 1px solid var(--borda, #424b57);
+  border-radius: .5rem;
+}
+.mapa-populacao-detalhe h3 {
+  margin: 0;
+}
+.mapa-populacao-detalhe dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, .7fr) minmax(0, 1.3fr);
+  gap: .35rem .8rem;
+  margin: 0;
+}
+.mapa-populacao-detalhe dt {
+  font-weight: 650;
+  color: var(--texto-secundario, #aeb8c6);
+}
+.mapa-populacao-detalhe dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
