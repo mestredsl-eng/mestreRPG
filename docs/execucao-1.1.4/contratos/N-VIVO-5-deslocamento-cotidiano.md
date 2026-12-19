@@ -44,7 +44,7 @@ Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetiv
 ## Estado da implementação na PR #563 — implementação integrada, homologação pendente
 
 ### Conectado nesta revisão
-- Caminhada apenas quando a campanha tiver `settings.transporte.velocidade_caminhada_kmh` positiva. Sem parâmetro, o modo não é oferecido.
+- Caminhada apenas quando o Mestre configurar a velocidade média na aba Informações da campanha (0,1–30 km/h). A API persiste em `settings.transporte.velocidade_caminhada_kmh`, preserva as demais chaves e aceita limpar o campo para desativar a modalidade. Sem parâmetro, caminhada não é oferecida.
 - Caminhada, veículos próprios/compartilhados/alugados e corrida por app só calculam ETA quando **todas** as arestas NAV do trajeto têm `world_routes.distancia_metros` cadastrada pelo Mestre; o valor é convertido de metros para quilômetros. Geometria e `posX/posY` nunca entram nessa conta.
 - Bicicleta, carro e moto apenas quando o NPC tem acesso canônico ao veículo, a velocidade média está cadastrada, o veículo não está estacionado/ocupado/reservado e há combustível suficiente para veículos motorizados.
 - Veículos de propriedade, frota compartilhada/empresa e locação respeitam a elegibilidade já calculada por `veiculosElegiveisMotoristaNaTx` e o locatário atual.
