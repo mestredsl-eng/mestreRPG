@@ -49,6 +49,11 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    id:"task",campaignId:"c1",installationId:"lab",assignedStaffId:"sp",title:"Conferir entrega",
    instructions:"Conferir pacote descrito na ordem.",status:"pendente",priority:5,createdByMembershipId:"mm",createdAt:now,updatedAt:now,
   }).run();
+  assert.throws(()=>db.insert(schema.experimentalInstallationAccess).values({
+   id:"invalid-scope-target",campaignId:"c1",installationId:"lab",staffId:"sp",
+   scope:"finalidade",targetId:"apenas-parte",status:"ativa",
+   grantedByMembershipId:"mm",grantedAt:now,createdAt:now,
+  }).run(),"SQLite rejeita alvo parcial em escopo global");
   db.insert(schema.experimentalInstallationAccess).values({
    id:"task-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"tarefa",targetId:"task",
    status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now,
