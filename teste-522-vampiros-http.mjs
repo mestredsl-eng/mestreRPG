@@ -342,7 +342,87 @@ try {
   assert.equal(morte(caixaoPrimeiro), 1);
   assert.equal(ocorrencias(caixaoPrimeiro), 1);
 
-  console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
+  // Cascata profunda: não duplica descendente já morto, mas continua
+  // atravessando-o; descendente ressuscitado volta a morrer, e ancestrais/
+  // irmãos fora da subárvore do progenitor morto permanecem vivos.
+  const raizProfunda = await criarVampiro(c, "Raiz da cascata profunda");
+  const caixaoRaizProfunda = await criarCaixao(c, raizProfunda, "Caixão raiz profunda");
+  assert.equal((await vincular(c, raizProfunda, caixaoRaizProfunda)).status, 201);
+
+  const alvoProfundo = await criarVampiro(c, "Progenitor da subárvore");
+  const caixaoAlvoProfundo = await criarCaixao(c, alvoProfundo, "Caixão do progenitor");
+  assert.equal((await vincular(c, alvoProfundo, caixaoAlvoProfundo, raizProfunda)).status, 201);
+
+  const irmaoDoAlvo = await criarVampiro(c, "Irmão fora da subárvore");
+  const caixaoIrmao = await criarCaixao(c, irmaoDoAlvo, "Caixão do irmão");
+  assert.equal((await vincular(c, irmaoDoAlvo, caixaoIrmao, raizProfunda)).status, 201);
+
+  const descendenteJaMorto = await criarVampiro(c, "Descendente com morte vigente");
+  const caixaoJaMorto = await criarCaixao(c, descendenteJaMorto, "Caixão do descendente morto");
+  assert.equal((await vincular(c, descendenteJaMorto, caixaoJaMorto, alvoProfundo)).status, 201);
+
+  const descendenteAbaixoDoMorto = await criarVampiro(c, "Descendente abaixo de morte vigente");
+  const caixaoAbaixo = await criarCaixao(c, descendenteAbaixoDoMorto, "Caixão abaixo do morto");
+  assert.equal((await vincular(c, descendenteAbaixoDoMorto, caixaoAbaixo, descendenteJaMorto)).status, 201);
+
+  const descendenteRessuscitado = await criarVampiro(c, "Descendente com morte revertida");
+  const caixaoRessuscitado = await criarCaixao(c, descendenteRessuscitado, "Caixão do ressuscitado");
+  assert.equal((await vincular(c, descendenteRessuscitado, caixaoRessuscitado, alvoProfundo)).status, 201);
+
+  const descendenteVivo = await criarVampiro(c, "Descendente vivo na cascata");
+  const caixaoVivo = await criarCaixao(c, descendenteVivo, "Caixão do descendente vivo");
+  assert.equal((await vincular(c, descendenteVivo, caixaoVivo, alvoProfundo)).status, 201);
+
+  const morteAnteriorAtiva = "2026-12-14T08:00:00.000Z";
+  const morteAnteriorRevertida = "2026-12-14T08:10:00.000Z";
+  const revertidaEm = "2026-12-14T08:20:00.000Z";
+  const agoraSeed = Date.now();
+  const semearMorteAnterior = (characterId, em, reversao) => {
+    const estado = dados(characterId);
+    estado.__morte = [{ em, causa: "morte anterior de teste", revertidaEm: reversao }];
+    dbRun("update characters set data=? where id=?", JSON.stringify(estado), characterId);
+    dbRun(
+      `insert into death_occurrences
+       (id,campaign_id,victim_character_id,morte_em,especie_rotulo,categoria,causa,estado,atribuicoes_json,request_id,created_at,updated_at)
+       values (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      crypto.randomUUID(), c.campId, characterId, em, "Vampiro", "V",
+      "morte anterior de teste", "ativa", "[]", null, agoraSeed, agoraSeed,
+    );
+  };
+  semearMorteAnterior(descendenteJaMorto, morteAnteriorAtiva, null);
+  semearMorteAnterior(descendenteRessuscitado, morteAnteriorRevertida, revertidaEm);
+
+  const danoAlvoProfundo = await danoLetal(c, alvoProfundo);
+  assert.equal(danoAlvoProfundo.status, 200, "HP zero do progenitor inicia torpor com caixão intacto");
+  assert.equal(morte(alvoProfundo), 0);
+  const destruirAlvoProfundo = await req(
+    BASE, "DELETE", `/characters/${alvoProfundo}/inventario/${caixaoAlvoProfundo}`,
+    { cookie: c.cookieMestre },
+  );
+  assert.equal(destruirAlvoProfundo.status, 200, `destruir caixão do progenitor: ${JSON.stringify(destruirAlvoProfundo.json)}`);
+  assert.equal(destruirAlvoProfundo.json.morteDefinitiva, true);
+
+  assert.equal(morte(descendenteJaMorto), 1,
+    "descendente com morte vigente não recebe uma segunda epoch");
+  assert.equal(ocorrencias(descendenteJaMorto), 1,
+    "ocorrência anterior do descendente já morto permanece única");
+  assert.equal(morte(descendenteAbaixoDoMorto), 1,
+    "a travessia continua abaixo do descendente que já estava morto");
+  assert.equal(ocorrencias(descendenteAbaixoDoMorto), 1);
+  assert.equal(morte(descendenteRessuscitado), 1,
+    "descendente com morte revertida recebe nova epoch de morte");
+  assert.equal(dados(descendenteRessuscitado).__morte.length, 2,
+    "a epoch anterior revertida permanece no histórico");
+  assert.equal(ocorrencias(descendenteRessuscitado), 1,
+    "a nova morte cria uma ocorrência física própria");
+  assert.equal(morte(descendenteVivo), 1,
+    "descendente ainda vivo é encerrado pela cascata");
+  assert.equal(morte(raizProfunda), 0,
+    "a cascata não sobe para o ancestral do progenitor morto");
+  assert.equal(morte(irmaoDoAlvo), 0,
+    "a cascata não atinge o irmão que está fora da subárvore");
+
+    console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
 } finally {
   await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
