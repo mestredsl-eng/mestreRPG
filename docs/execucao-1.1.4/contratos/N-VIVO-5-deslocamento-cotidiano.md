@@ -23,11 +23,29 @@ Permitir que NPCs cheguem fisicamente a uma residência ou serviço elegível pa
 5. Cancelar/pausar viagens em rota arquivada, destino indisponível, personagem morto/arquivado, vínculo removido ou campanha pausada.
 6. Respeitar orçamento de simulação e não bloquear o tick por falha isolada.
 
+## Política de escolha automática de transporte — decisão do Dono (2026-12-19)
+
+O NPC não usa um único meio fixo. A simulação deve avaliar os meios que realmente existem e estão utilizáveis naquele momento, incluindo:
+
+- **A pé**, pelo caminho físico NAV válido.
+- **Bicicleta**, quando o personagem possuir/acessar uma bicicleta ou houver serviço de aluguel/compartilhamento efetivamente configurado na campanha.
+- **Veículo próprio, compartilhado ou alugado**, incluindo carro e moto, usando titularidade, locação, condição e disponibilidade canônicas.
+- **Corrida por aplicativo**, reutilizando o domínio existente de `ride_requests` e uma plataforma ativa `companies.data.app_transporte=true`; considerar motorista e veículo disponíveis (por exemplo, carro ou moto), tarifa e prazo. Não acoplar a simulação à marca Uber: usar a plataforma cadastrada na campanha.
+- **Transporte público agendado**, reutilizando `transit_routes`, horários, capacidade e tarifa (ônibus, trem, barco ou avião conforme a rota cadastrada).
+
+A escolha é automática entre opções viáveis, considerando origem/destino, rota/acesso, disponibilidade real do serviço/veículo, horário de partida, tempo estimado, custo que o NPC consegue pagar, recursos necessários e urgência/necessidade da viagem. Entre opções igualmente viáveis, preferir menor tempo estimado; em empate, menor custo; persistindo empate, usar ordem determinística. Não presumir veículo, dinheiro, motorista, serviço, rota ou horário que não exista.
+
+A duração não pode usar uma constante universal de 30 minutos por aresta. Deve vir do modo e dos dados canônicos da opção escolhida (distância/velocidade configuradas, duração da rota pública ou estimativa do serviço por aplicativo). Se faltarem dados indispensáveis para calcular ou validar a viagem, mantê-la pendente/sem deslocamento e registrar o motivo; não inventar velocidade nem teleportar.
+
+A bicicleta ainda não tem serviço de aluguel/compartilhamento próprio identificado nesta auditoria e não aparece como categoria padronizada no comentário de `vehicles.kind`. O campo é textual, mas isso não prova que exista catálogo, disponibilidade, velocidade ou locação de bikes. Reutilizar bicicleta própria se estiver cadastrada; qualquer serviço compartilhado exige integração/configuração canônica, sem criar uma frota fictícia.
+
+Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetivamente usados, estimativa e duração real, custo e motivo da escolha. Revalidar disponibilidade, pagamento, acesso e caminho durante a viagem. Usar os fluxos financeiros e de transporte existentes quando houver cobrança; não criar ledger ou pagamento paralelo.
+
 ## Não fazer
 - Não duplicar o mecanismo de viagem ao trabalho da #561.
 - Não teleportar nem creditar consumo/sono/serviço antes da chegada.
 - Não criar mapa, agenda, inventário, necessidade ou transporte paralelo.
-- Não criar pagamento nem alterar folha/ledger nesta frente.
+- Não criar fluxo de pagamento, folha/ledger ou transporte paralelo; quando a modalidade escolhida exigir cobrança, reutilizar integralmente os domínios canônicos existentes.
 
 ## Aceite
 - Testes para rota válida, rota inexistente, bloqueio durante trajeto, destino arquivado, vínculo removido, pausa, morte, retry e chegada.
