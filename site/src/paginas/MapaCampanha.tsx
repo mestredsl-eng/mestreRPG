@@ -8,6 +8,7 @@ import {
   type PersonagemResumo,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
+import MapaPopulacaoMestre from "./MapaPopulacaoMestre";
 import "./MapaCampanha.css";
 
 interface Props {
@@ -576,6 +577,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
           </div>
         </>
       )}
+      {souMestre && <MapaPopulacaoMestre campaignId={campaignId} />}
     </main>
   );
 }

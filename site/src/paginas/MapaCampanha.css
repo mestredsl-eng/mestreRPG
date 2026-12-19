@@ -210,3 +210,126 @@
     grid-column: 1 / -1;
   }
 }
+
+
+.mapa-populacao {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.mapa-populacao-resumo,
+.mapa-populacao-controles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .7rem 1rem;
+}
+.mapa-populacao-resumo span {
+  color: var(--texto-secundario, #aeb8c6);
+  font-size: .9rem;
+}
+.mapa-populacao-controles label {
+  display: grid;
+  gap: .35rem;
+  min-width: min(100%, 15rem);
+}
+.mapa-populacao-controles select {
+  min-width: 14rem;
+  max-width: 100%;
+}
+.mapa-populacao-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 1.2fr);
+  gap: 1rem;
+  align-items: start;
+}
+.mapa-populacao-mapa,
+.mapa-populacao-lista {
+  min-width: 0;
+}
+.mapa-populacao-canvas {
+  min-height: 15rem;
+}
+.mapa-populacao-ponto {
+  cursor: pointer;
+}
+.mapa-populacao-tabela-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.mapa-populacao-tabela-wrap table {
+  min-width: 42rem;
+}
+.mapa-populacao-subtexto {
+  display: block;
+  margin-top: .15rem;
+  opacity: .72;
+  font-size: .75rem;
+}
+@media (max-width: 1050px) {
+  .mapa-populacao-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .mapa-populacao-controles,
+  .mapa-populacao-controles label,
+  .mapa-populacao-controles select {
+    width: 100%;
+  }
+}
+
+
+.mapa-populacao-npc-btn {
+  border: 0;
+  padding: .1rem 0;
+  color: var(--cor-link, #7eb6ff);
+  background: transparent;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.mapa-populacao-detalhe {
+  display: grid;
+  gap: .65rem;
+  margin-top: .8rem;
+  padding: .85rem;
+  border: 1px solid var(--borda, #424b57);
+  border-radius: .5rem;
+}
+.mapa-populacao-detalhe h3 {
+  margin: 0;
+}
+.mapa-populacao-detalhe dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, .7fr) minmax(0, 1.3fr);
+  gap: .35rem .8rem;
+  margin: 0;
+}
+.mapa-populacao-detalhe dt {
+  font-weight: 650;
+  color: var(--texto-secundario, #aeb8c6);
+}
+.mapa-populacao-detalhe dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mapa-populacao-rotas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.mapa-populacao-rotas polyline {
+  fill: none;
+  stroke: #ffd36e;
+  stroke-width: .38;
+  stroke-dasharray: 1.5 1;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .85));
+}
