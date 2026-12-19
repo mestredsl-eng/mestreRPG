@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "dr
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces, worldRoutes } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -35,7 +35,7 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
-import { projetarEstadoNpcMapa } from "../lib/mapa-populacao-mestre.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc } from "../lib/mapa-populacao-mestre.js";
 import { caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
@@ -328,6 +328,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
     const estados = paginaNpcs.map((npc) => {
       const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
       let proximaParadaId: string | null = null;
+      let geometriaTrecho = null as ReturnType<typeof projetarGeometriaTrechoNpc>;
       if (estado.deslocamento?.status === "em_transito"
         && npc.currentPlaceId && estado.deslocamento.destinoPlaceId) {
         const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
@@ -342,9 +343,32 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
           { placeIds: viagem.placeIds, routeIds: viagem.routeIds },
           true,
         );
-        if (caminhoValido) proximaParadaId = estado.deslocamento.proximoPlaceId;
+        if (caminhoValido) {
+          proximaParadaId = estado.deslocamento.proximoPlaceId;
+          const routeIds = Array.isArray(viagem.routeIds) ? viagem.routeIds : [];
+          const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo)
+            ? viagem.passo : -1;
+          const routeId = routeIds[passo];
+          if (proximaParadaId && typeof routeId === "string") {
+            const [aresta] = tx.select({
+              id: worldRoutes.id,
+              origemPlaceId: worldRoutes.origemPlaceId,
+              destinoPlaceId: worldRoutes.destinoPlaceId,
+              sentido: worldRoutes.sentido,
+              mapaFileId: worldRoutes.mapaFileId,
+              geometria: worldRoutes.geometria,
+            }).from(worldRoutes).where(and(
+              eq(worldRoutes.id, routeId),
+              eq(worldRoutes.campaignId, req.params.campaignId),
+              eq(worldRoutes.arquivado, false),
+            )).limit(1).all();
+            if (aresta) geometriaTrecho = projetarGeometriaTrechoNpc(
+              aresta, npc.currentPlaceId, proximaParadaId,
+            );
+          }
+        }
       }
-      return { npc, estado, proximaParadaId };
+      return { npc, estado, proximaParadaId, geometriaTrecho };
     });
     const idsLugares = [...new Set(estados.flatMap(({ npc, estado, proximaParadaId }) => [
       npc.currentPlaceId,
@@ -378,6 +402,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
       deslocamento: estado.deslocamento ? {
         ...estado.deslocamento,
         proximoPlaceId: proximaParadaId,
+        geometriaTrecho,
         totalEtapas: proximaParadaId ? estado.deslocamento.totalEtapas : null,
         destino: estado.deslocamento.destinoPlaceId
           ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
