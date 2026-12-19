@@ -41,6 +41,18 @@ A bicicleta ainda não tem serviço de aluguel/compartilhamento próprio identif
 
 Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetivamente usados, estimativa e duração real, custo e motivo da escolha. Revalidar disponibilidade, pagamento, acesso e caminho durante a viagem. Usar os fluxos financeiros e de transporte existentes quando houver cobrança; não criar ledger ou pagamento paralelo.
 
+## Estado da implementação na PR #563 — parcial
+
+### Entregue nesta revisão
+- A busca sanitária pagina todos os `world_places` da campanha por `rowid` e consome o orçamento global por linhas efetivamente examinadas, inclusive quando não há serviço elegível. O cursor persiste o último `rowid`; a homologação cobre ausência de serviço, dois NPCs, `EXPLAIN QUERY PLAN` e retomada.
+- A duração arbitrária de 30 minutos por aresta foi removida.
+- As viagens de trabalho, residência e sanitário são gravadas como `pendente` quando não existe modalidade disponível com ETA canônico validado. A auditoria registra `pendente_eta`; não é alterado `currentPlaceId`, não há chegada simulada e a necessidade não é consumida.
+- A cada avanço, uma viagem pendente revalida vínculo, destino, acesso e o caminho completo. Rota/acesso/vínculo inválidos cancelam a pendência com motivo; morte/arquivamento também encerram a viagem.
+- Uma viagem em `em_transito` só pode avançar com `modoTransporte` válido e snapshot `duracaoPorArestaMs` positivo, seguro e de tamanho igual ao número de arestas. A soma dos tempos também é validada contra overflow. Viagem antiga sem esses dados é cancelada fail-closed, sem teleporte.
+
+### Bloqueio funcional ainda aberto
+O seletor automático não está implementado nesta PR. Ainda falta consultar e comparar, com dados reais, caminhada, bicicleta realmente acessível, veículos próprios/compartilhados/alugados, corrida via `ride_requests`/plataforma ativa e transporte público via `transit_routes`; validar disponibilidade, rota/horário, ETA, tarifa e pagamento; e persistir o modo/recursos escolhidos antes de passar de `pendente` para `em_transito`. Enquanto isso, as viagens permanecem pendentes por segurança. Não tratar o deslocamento cotidiano como funcionalmente concluído nem retirar Draft.
+
 ## Não fazer
 - Não duplicar o mecanismo de viagem ao trabalho da #561.
 - Não teleportar nem creditar consumo/sono/serviço antes da chegada.
@@ -57,4 +69,4 @@ Persistir para auditoria o modo escolhido, a opção/veículo/driver/rota efetiv
 ## Dependências
 #551, #554 e #561 integradas. Se a auditoria mostrar que um caso já está coberto, documentar e excluir esse caso do diff.
 
-Estado inicial: contrato de execução; ainda sem implementação funcional.
+Estado atual: implementação parcial na PR #563. O orçamento real de leitura e a proteção fail-closed contra ETA inventado estão implementados; a seleção automática de modalidade e a materialização do trajeto por meios efetivamente disponíveis continuam pendentes.
