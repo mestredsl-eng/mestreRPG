@@ -388,6 +388,7 @@ function registrarInconsistenciaVampiricaNaTx(
     eq(auditLogs.action, "vampiro_estado_inconsistente"),
     sql`json_extract(${auditLogs.detail}, '$.characterId') = ${characterId}`,
     sql`json_extract(${auditLogs.detail}, '$.motivo') = ${motivo}`,
+    sql`json_extract(${auditLogs.detail}, '$.status') = 'reconciliacao_mestre_pendente'`,
   )).limit(1).all();
   if (existente) return;
 
