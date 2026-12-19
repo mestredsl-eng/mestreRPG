@@ -68,16 +68,34 @@ function codificarCursorMembros(inicioMs: number, id: string): string {
   return Buffer.from(`${inicioMs}|${id}`, "utf8").toString("base64");
 }
 function decodificarCursorMembros(raw: string): { ms: number; id: string } | null {
+  // Buffer base64 é permissivo; aceite somente a representação canônica
+  // emitida por codificarCursorMembros, com timestamp seguro e data válida.
+  if (!raw || raw.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return null;
   const dec = Buffer.from(raw, "base64").toString("utf8");
-  const m = /^(\d{1,15})\|(.{1,128})$/.exec(dec);
-  return m ? { ms: Number(m[1]), id: m[2] } : null;
+  if (Buffer.from(dec, "utf8").toString("base64") !== raw) return null;
+  const m = /^(\d{1,15})\|([^\r\n]{1,128})$/.exec(dec);
+  if (!m) return null;
+  const ms = Number(m[1]);
+  if (!Number.isSafeInteger(ms) || !Number.isFinite(new Date(ms).getTime())) return null;
+  return { ms, id: m[2] };
 }
-function limiteMembrosReq(req: Request): number {
-  return Math.min(MEMBROS_LIMITE_MAX, Math.max(1, Number(req.query.limite) || MEMBROS_LIMITE_PADRAO));
+function limiteMembrosReq(req: Request, res: Response): number | undefined {
+  const raw = req.query.limite;
+  if (raw === undefined) return MEMBROS_LIMITE_PADRAO;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
+    erro(res, 400, "paginacao_invalida");
+    return undefined;
+  }
+  const limite = Number(raw);
+  if (!Number.isSafeInteger(limite) || limite < 1 || limite > MEMBROS_LIMITE_MAX) {
+    erro(res, 400, "paginacao_invalida");
+    return undefined;
+  }
+  return limite;
 }
 function cursorMembrosReq(req: Request, res: Response): { ms: number; id: string } | null | undefined {
+  if (req.query.cursor === undefined) return null;
   const raw = typeof req.query.cursor === "string" ? req.query.cursor : "";
-  if (!raw) return null;
   const c = decodificarCursorMembros(raw);
   if (!c) { erro(res, 400, "cursor_invalido"); return undefined; }
   return c;
@@ -264,7 +282,9 @@ orgaosRouter.get("/:id/membros", requirePapel("mestre", "jogador", "espectador")
   const mestre = isMestre(req);
   const cursor = cursorMembrosReq(req, res);
   if (cursor === undefined) return;
-  const { membros, nextCursor } = membrosAtivos(o.id, cid, cursor, limiteMembrosReq(req));
+  const limite = limiteMembrosReq(req, res);
+  if (limite === undefined) return;
+  const { membros, nextCursor } = membrosAtivos(o.id, cid, cursor, limite);
   res.json({
     membros: mestre
       ? membros
