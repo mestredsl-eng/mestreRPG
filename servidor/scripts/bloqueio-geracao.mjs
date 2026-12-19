@@ -120,8 +120,9 @@ export function adquirirBloqueioGeracao(diretorio, opcoes = {}) {
         fs.rmSync(diretorio, { recursive: true, force: false });
       }
     } catch (erro) {
-      // Não esconder a falha: deixar um bloqueio órfão é mais seguro do que
-      // permitir uma segunda geração concorrente sobre a mesma cadeia.
+      // Não esconder a falha nem deixar o comando terminar verde: o lock
+      // permanece para impedir concorrência e exige reconciliação operacional.
+      process.exitCode = 1;
       console.error("Não foi possível liberar o bloqueio de db:generate:", erro?.message ?? erro);
     }
   };
