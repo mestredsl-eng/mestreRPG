@@ -1811,13 +1811,13 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
                   : personagensAlvo.length ? "Escolher…" : tipoAlvo === "npc" ? "Nenhum NPC disponível" : "Nenhum jogador disponível"}</option>
                 {personagensAlvo.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
               </select>
-              {cursorPersonagens && (
-                <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
-                  onClick={() => void carregarMaisPersonagens()}>
-                  {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais"}
-                </button>
-              )}
             </label>
+            {cursorPersonagens && (
+              <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                onClick={() => void carregarMaisPersonagens()}>
+                {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais"}
+              </button>
+            )}
           </div>
           <label>Habilidade/atributo (define os dados positivos)
             <select value={selecao} onChange={(e) => setSelecao(e.target.value)} required disabled={!characterId || carregando}>
