@@ -148,6 +148,23 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     || !npc.lugarAtual.mapaFileId
     || !coordenadaValida(npc.lugarAtual.posX, npc.lugarAtual.posY)).length;
 
+  const trechos = useMemo(() => npcsFiltrados.flatMap((npc) => {
+    const atual = npc.lugarAtual;
+    const proxima = npc.deslocamento?.proximaParada;
+    if (npc.deslocamento?.status !== "em_transito"
+      || !mapaId || !atual || !proxima
+      || atual.mapaFileId !== mapaId || proxima.mapaFileId !== mapaId
+      || !coordenadaValida(atual.posX, atual.posY)
+      || !coordenadaValida(proxima.posX, proxima.posY)) return [];
+    return [{
+      id: npc.id,
+      x1: atual.posX,
+      y1: atual.posY as number,
+      x2: proxima.posX,
+      y2: proxima.posY as number,
+    }];
+  }), [npcsFiltrados, mapaId]);
+
   const atualizar = () => {
     geracao.current += 1;
     setAtualizacao((valor) => valor + 1);
@@ -209,6 +226,15 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
               <div className="mapa-cena-canvas mapa-populacao-canvas">
                 <img className="mapa-cena-imagem" src={api.urlArquivo(campaignId, mapaId)}
                   alt={nomesMapas.get(mapaId) ?? "Mapa da campanha"} />
+                {trechos.length > 0 && (
+                  <svg className="mapa-populacao-rotas" viewBox="0 0 100 100"
+                    preserveAspectRatio="none" aria-label="Próxima aresta de viagem confirmada dos NPCs">
+                    {trechos.map((trecho) => (
+                      <line key={trecho.id} x1={trecho.x1 * 100} y1={trecho.y1 * 100}
+                        x2={trecho.x2 * 100} y2={trecho.y2 * 100} />
+                    ))}
+                  </svg>
+                )}
                 {pontos.map(({ npc, x, y }) => (
                   <button key={npc.id} type="button"
                     className={`mapa-cena-ponto mapa-cena-npc mapa-populacao-ponto${npcSelecionado === npc.id ? " selecionado" : ""}`}
@@ -223,7 +249,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                 ))}
               </div>
               <p className="meta mapa-cena-legenda">
-                {pontos.length} NPC(s) neste mapa, conforme coordenadas cadastradas. Nenhuma posição é estimada.
+                {pontos.length} NPC(s) neste mapa. {trechos.length} próxima(s) etapa(s) de viagem com rota e coordenadas confirmadas. Nenhuma posição é estimada.
               </p>
             </>
           ) : (
@@ -256,7 +282,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                     <td>
                       {npc.deslocamento
                         ? <>{npc.deslocamento.status === "pendente" ? "Aguardando" : "Em trânsito"}
-                            {npc.deslocamento.destino ? ` → ${npc.deslocamento.destino.nome}` : ""}
+                            {npc.deslocamento.proximaParada ? ` · próxima: ${npc.deslocamento.proximaParada.nome}` : ""}
+                            {npc.deslocamento.destino ? ` → destino: ${npc.deslocamento.destino.nome}` : ""}
                             {npc.deslocamento.modoTransporte ? ` · ${npc.deslocamento.modoTransporte}` : ""}
                           </>
                         : "—"}
@@ -298,8 +325,15 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                 {npcDetalhe.deslocamento?.modoTransporte && <>
                   <dt>Transporte</dt><dd>{npcDetalhe.deslocamento.modoTransporte}</dd>
                 </>}
+                {npcDetalhe.deslocamento?.proximaParada && <>
+                  <dt>Próxima parada validada</dt><dd>{npcDetalhe.deslocamento.proximaParada.nome}</dd>
+                </>}
+                {npcDetalhe.deslocamento?.passo !== null && npcDetalhe.deslocamento?.totalEtapas !== null
+                  && npcDetalhe.deslocamento?.totalEtapas !== undefined && <>
+                  <dt>Progresso da rota</dt><dd>Etapa {(npcDetalhe.deslocamento.passo ?? 0) + 1} de {npcDetalhe.deslocamento.totalEtapas}</dd>
+                </>}
                 {npcDetalhe.deslocamento?.destino && <>
-                  <dt>Destino administrativo</dt><dd>{npcDetalhe.deslocamento.destino.nome}</dd>
+                  <dt>Destino final</dt><dd>{npcDetalhe.deslocamento.destino.nome}</dd>
                 </>}
                 {npcDetalhe.deslocamento?.motivo && <>
                   <dt>Motivo do deslocamento</dt><dd>{npcDetalhe.deslocamento.motivo}</dd>
