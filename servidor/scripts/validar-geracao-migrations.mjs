@@ -5,10 +5,18 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
 import { exigirSemPublicacaoPendente } from "./recuperar-publicacao-migrations.mjs";
+import { adquirirBloqueioGeracao } from "./bloqueio-geracao.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsDir = path.join(serverDir, "migrations");
+// A validação sintética lê a cadeia real para produzir cópias isoladas.
+// Compartilha o lock com db:generate para impedir cópia no meio da publicação.
+const liberarBloqueio = adquirirBloqueioGeracao(
+  path.join(serverDir, ".drizzle-generate.lock"),
+  { operacao: "db:verify-generate" },
+);
+process.once("exit", liberarBloqueio);
 const schemaReal = path.join(serverDir, "src", "db", "schema.ts");
 const require = createRequire(import.meta.url);
 
