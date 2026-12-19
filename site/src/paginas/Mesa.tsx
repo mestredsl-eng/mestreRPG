@@ -1669,27 +1669,33 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   const [negativos, setNegativos] = useState(0);
   const [privado, setPrivado] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const seqFichaRef = useRef(0);
   // TEST-1: ação declarada + categoria são opcionais no pedido do mestre
   // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
 
   const escolherPersonagem = async (id: string) => {
+    const seq = ++seqFichaRef.current;
     setCharacterId(id);
     setSelecao("");
     setGrupos([]);
-    if (!id) return;
+    if (!id) { setCarregando(false); return; }
     setCarregando(true);
     try {
-      setGrupos(await carregarGruposTeste(campaignId, id));
+      const novosGrupos = await carregarGruposTeste(campaignId, id);
+      if (seq === seqFichaRef.current) setGrupos(novosGrupos);
     } catch { /* sem ficha acessível */ }
-    setCarregando(false);
+    finally {
+      if (seq === seqFichaRef.current) setCarregando(false);
+    }
   };
 
   const personagensFiltrados = personagens.filter((p) =>
     tipoAlvo === "npc" ? p.isNpc : !p.isNpc
   );
   const mudarTipoAlvo = (tipo: "jogador" | "npc") => {
+    ++seqFichaRef.current; // invalida uma consulta da ficha do grupo anterior
     setTipoAlvo(tipo);
     // A ficha e os campos anteriores não podem continuar selecionados
     // quando o Mestre troca de grupo.
