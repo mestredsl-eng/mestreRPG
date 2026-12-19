@@ -40,7 +40,8 @@ faccoesRouter.get("/", requirePapel("mestre","jogador"), (req,res) => {
     if(m.role!=="mestre") {
       filtros.push(eq(factions.status,"ativa"));
       const pcs=tx.select({id:characters.id}).from(characters).where(and(
-        eq(characters.campaignId,cid(req)),eq(characters.membershipId,m.id),eq(characters.isNpc,false),
+        eq(characters.campaignId,cid(req)),eq(characters.membershipId,m.id),
+        inArray(characters.status,["aprovada","reaberta"]),eq(characters.isNpc,false),
       )).all().map(x=>x.id);
       const memberIds=pcs.length ? tx.select({id:factionMembers.id}).from(factionMembers).where(and(
         eq(factionMembers.campaignId,cid(req)),eq(factionMembers.status,"ativo"),inArray(factionMembers.characterId,pcs),
