@@ -33,6 +33,8 @@ describe("N-VIVO-5 — estimativa e escolha de transporte", () => {
     assert.equal(distanciasFisicasEmKm([0]), null);
     assert.equal(distanciasFisicasEmKm([-5]), null);
     assert.equal(distanciasFisicasEmKm([1.5]), null);
+    assert.deepEqual(distanciasFisicasEmKm([100_000_000]), [100_000]);
+    assert.equal(distanciasFisicasEmKm([100_000_001]), null);
     assert.equal(distanciasFisicasEmKm([Number.MAX_SAFE_INTEGER]), null);
   });
 
