@@ -90,7 +90,7 @@ export function distanciasFisicasEmKm(
 ): number[] | null {
   if (distanciasMetros.length < 1) return null;
   const km = distanciasMetros.map((metros) => {
-    if (typeof metros !== "number" || !Number.isSafeInteger(metros) || metros <= 0) return null;
+    if (typeof metros !== "number" || !Number.isSafeInteger(metros) || metros <= 0 || metros > 100_000_000) return null;
     const valor = metros / 1000;
     return Number.isFinite(valor) && valor > 0 ? valor : null;
   });
