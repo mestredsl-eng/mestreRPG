@@ -92,6 +92,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         limite: 50,
         ...(cursor ? { cursor } : {}),
       });
+      if (minhaGeracao !== geracaoPersonagens.current) return;
       setPersonagens((anteriores) => {
         const base = acumular ? anteriores : [];
         const porId = new Map(base.map((p) => [p.id, p]));
