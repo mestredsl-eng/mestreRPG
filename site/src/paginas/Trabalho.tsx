@@ -312,6 +312,9 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
   onMudou: () => Promise<void>;
 }) {
   const [vagas, setVagas] = useState<VagaEmpresa[] | null>(null);
+  const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
+  const [offsetVagas, setOffsetVagas] = useState(0);
+  const [carregandoVagas, setCarregandoVagas] = useState(false);
   const [candidaturas, setCandidaturas] = useState<CandidaturaEmpresaTodas[]>([]);
   const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
   const [carregandoMaisCandidaturas, setCarregandoMaisCandidaturas] = useState(false);
@@ -331,22 +334,28 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     return () => { montado.current = false; };
   }, []);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (offset = offsetVagas) => {
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
+    setCarregandoVagas(true);
     try {
       const [v, todas] = await Promise.all([
-        api.empresaVagas(campaignId, empresaId),
+        api.empresaVagas(campaignId, empresaId, { limite: 50, offset }),
         api.empresaCandidaturas(campaignId, empresaId, { limite: 50, offset: 0 }),
       ]);
       if (!vigente()) return;
       setVagas(v.vagas);
+      setPaginacaoVagas(v.paginacao ?? {
+        total: v.vagas.length, limite: 50, offset, temMais: false,
+      });
       setCandidaturas(todas.candidaturas);
       setPaginacaoCandidaturas(todas.paginacao);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar vagas");
+    } finally {
+      if (vigente()) setCarregandoVagas(false);
     }
-  }, [campaignId, empresaId]);
+  }, [campaignId, empresaId, offsetVagas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -414,7 +423,12 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
       }
       setFormAberto(false);
       setEditando(null);
-      await Promise.all([carregar(), onMudou()]);
+      if (!editando) {
+        setOffsetVagas(0);
+        await Promise.all([carregar(0), onMudou()]);
+      } else {
+        await Promise.all([carregar(), onMudou()]);
+      }
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar vaga");
     } finally {
@@ -556,6 +570,31 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
             );
           })}
         </ul>
+      )}
+      {paginacaoVagas.total > 0 && (
+        <div className="linha-entre">
+          <span className="meta">
+            Vagas {paginacaoVagas.offset + 1}–{paginacaoVagas.offset + vagas.length} de {paginacaoVagas.total}
+          </span>
+          <div className="linha">
+            <button
+              type="button"
+              className="secundario"
+              disabled={carregandoVagas || offsetVagas === 0}
+              onClick={() => setOffsetVagas(Math.max(0, offsetVagas - paginacaoVagas.limite))}
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              className="secundario"
+              disabled={carregandoVagas || !paginacaoVagas.temMais}
+              onClick={() => setOffsetVagas(offsetVagas + paginacaoVagas.limite)}
+            >
+              {carregandoVagas ? "Carregando…" : "Próximas vagas"}
+            </button>
+          </div>
+        </div>
       )}
       {paginacaoCandidaturas.total > 0 && (
         <div className="linha-entre">
