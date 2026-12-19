@@ -222,6 +222,10 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
     assert.equal(podeSofrerDanoDuranteTorpor({
       [CHAVE_VAMPIRO]: { ...raiz(), torporDentroCaixao: false, torporInicioMundoMs: 100 },
     }, "fogo"), false);
+    for (const invalido of [null, "vampiro", 1, [], true]) {
+      assert.equal(podeSofrerDanoDuranteTorpor({ [CHAVE_VAMPIRO]: invalido }, "fogo"), false,
+        "metadata reservada não-objeto falha fechado");
+    }
   });
 
   it("não inicia torpor se o caixão já foi destruído ou o relógio é inválido", () => {
