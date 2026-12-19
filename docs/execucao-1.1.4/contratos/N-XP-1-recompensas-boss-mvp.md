@@ -73,7 +73,7 @@ Regras de proteção:
 
 ### Dependências
 - A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
-- Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. **DEUS tem recompensa-base superior à de Boss e MVP.** A diferença numérica e a relação de valores entre Boss e MVP ainda não foram adjudicadas.
+- Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A ordem das recompensas-base está adjudicada: **Boss < MVP < DEUS**. Os valores absolutos e as diferenças/multiplicadores numéricos ainda não foram definidos.
 
 Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
 
@@ -117,5 +117,5 @@ Estado atual: sumarização parcial de contribuição implementada; fórmula/val
 
 
 ### Parâmetros ainda não adjudicados
-- Permanecem em aberto a fórmula numérica, os valores-base e diferenças numéricas entre categorias (incluindo quanto DEUS supera Boss/MVP e a relação entre Boss e MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
+- Permanecem em aberto a fórmula numérica, os valores absolutos das bases e as diferenças/multiplicadores numéricos entre categorias (incluindo quanto MVP supera Boss e quanto DEUS supera MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
