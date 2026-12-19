@@ -61,8 +61,13 @@ try {
     `status=${patch.status}`);
 
   // A configuração de deslocamento é estreita e preserva settings de outros domínios.
-  comDb(BANCO, (db) => db.prepare("update campaigns set settings=? where id=?")
-    .run(JSON.stringify({ npcSimBudget: 19, regras: { teste: true }, transporte: { velocidade_caminhada_kmh: 3, custo_legado: 7 } }), campId));
+  {
+    const db = abrirDb(BANCO);
+    try {
+      db.prepare("update campaigns set settings=? where id=?")
+        .run(JSON.stringify({ npcSimBudget: 19, regras: { teste: true }, transporte: { velocidade_caminhada_kmh: 3, custo_legado: 7 } }), campId);
+    } finally { db.close(); }
+  }
   const velocidade = await req(BASE, "PATCH", `/campaigns/${campId}`, {
     cookie: cookieMestre, body: { transporte: { velocidadeCaminhadaKmh: 5 } },
   });
