@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projetarEstadoNpcMapa } from "../src/lib/mapa-populacao-mestre.js";
 
-test("projeção expõe atividade e viagem atuais sem devolver a ficha ou segredos", () => {
+test("projeção expõe atividade e etapa atual sem devolver ficha ou segredos", () => {
   const resultado = projetarEstadoNpcMapa({
     nomeSecreto: "não deve aparecer",
     dinheiro: 999999,
@@ -20,11 +20,10 @@ test("projeção expõe atividade e viagem atuais sem devolver a ficha ou segred
       finalidade: "trabalho",
       modoTransporte: "caminhada",
       destinoPlaceId: "place-destino",
-      passo: 2,
+      passo: 0,
       motivo: "rota_validada",
       placeIds: ["place-atual", "place-proxima", "place-destino"],
       routeIds: ["rota-1", "rota-2"],
-      passo: 0,
     },
   }, "place-atual");
 
@@ -41,7 +40,9 @@ test("projeção expõe atividade e viagem atuais sem devolver a ficha ou segred
       finalidade: "trabalho",
       modoTransporte: "caminhada",
       destinoPlaceId: "place-destino",
-      passo: 2,
+      proximoPlaceId: "place-proxima",
+      passo: 0,
+      totalEtapas: 2,
       motivo: "rota_validada",
     },
   });
@@ -65,7 +66,9 @@ test("viagem pendente é identificada e dados incompletos viram null", () => {
       finalidade: null,
       modoTransporte: null,
       destinoPlaceId: null,
+      proximoPlaceId: null,
       passo: null,
+      totalEtapas: null,
       motivo: "sem_eta_canonico",
     },
   });
@@ -85,6 +88,9 @@ test("próxima aresta só é projetada quando viagem coincide com o lugar atual"
   assert.equal(projetarEstadoNpcMapa(viagem, "outro-lugar").deslocamento?.proximoPlaceId, null);
   assert.equal(projetarEstadoNpcMapa({
     __viagem: { ...viagem.__viagem, routeIds: ["r1"] },
+  }, "origem").deslocamento?.proximoPlaceId, null);
+  assert.equal(projetarEstadoNpcMapa({
+    __viagem: { ...viagem.__viagem, passo: 2 },
   }, "origem").deslocamento?.proximoPlaceId, null);
 });
 
