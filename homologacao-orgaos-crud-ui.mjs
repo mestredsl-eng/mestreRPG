@@ -85,6 +85,22 @@ try {
   const cursorInvalido = await req(BASE, "GET", `/campaigns/${CID}/orgaos?limite=50&cursor=%%%cursor`, { cookie: M });
   t("diretório rejeita cursor adulterado", cursorInvalido.status === 400);
 
+  // GET de membros e detalhe do órgão compartilham o mesmo parser de
+  // limite/cursor; entradas inválidas não podem virar página padrão.
+  const membrosUrl = `/campaigns/${CID}/orgaos/${idsOrgaosSeed[0]}/membros`;
+  for (const limite of ["abc", "0", "-1", "1.5", "501"]) {
+    const resposta = await req(BASE, "GET", `${membrosUrl}?limite=${encodeURIComponent(limite)}`, { cookie: M });
+    t(`membros rejeitam limite malformado (${limite})`, resposta.status === 400, String(resposta.status));
+  }
+  const cursorMembroInvalido = await req(BASE, "GET", `${membrosUrl}?cursor=%%%cursor`, { cookie: M });
+  t("membros rejeitam cursor adulterado", cursorMembroInvalido.status === 400);
+  const detalheLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${CID}/orgaos/${idsOrgaosSeed[0]}?limite=abc`, { cookie: M });
+  t("detalhe do órgão rejeita limite malformado no quadro de membros", detalheLimiteInvalido.status === 400);
+  const detalheCursorInvalido = await req(BASE, "GET",
+    `/campaigns/${CID}/orgaos/${idsOrgaosSeed[0]}?cursor=%%%cursor`, { cookie: M });
+  t("detalhe do órgão rejeita cursor malformado no quadro de membros", detalheCursorInvalido.status === 400);
+
 
   async function abrirAbaOrgaos(p) {
     await p.goto(BASE, { waitUntil: "networkidle" });
