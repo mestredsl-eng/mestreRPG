@@ -257,7 +257,9 @@ export const api = {
     requisicao<{ campanha: CampanhaResumo }>("/campaigns", { method: "POST", body: JSON.stringify(dados) }),
   obterCampanha: (id: string) =>
     requisicao<{ campanha: CampanhaResumo }>(`/campaigns/${id}`),
-  atualizarCampanha: (id: string, dados: Partial<{ name: string; description: string; system: string; status: string; coverImage: string | null; summary: string | null }>) =>
+  atualizarCampanha: (id: string, dados: Partial<{ name: string; description: string; system: string; status: string; coverImage: string | null; summary: string | null }> & {
+    transporte?: { velocidadeCaminhadaKmh: number | null };
+  }) =>
     requisicao<{ campanha: Campanha }>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(dados) }),
   listarMembros: (id: string) =>
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
