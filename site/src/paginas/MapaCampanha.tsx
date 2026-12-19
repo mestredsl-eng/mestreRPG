@@ -221,6 +221,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const lugarPorId = useMemo(() => new Map(lugares.map((l) => [l.id, l])), [lugares]);
   const alcance = useMemo(() => new Set(projecao?.alcance ?? []), [projecao]);
   const marcadores = useMemo(() => (projecao?.marcadores ?? []).filter((m) => {
+    if (m.arquivado) return false;
     if (souMestre) return !!m.placeId && alcance.has(m.placeId);
     return !m.placeId || alcance.has(m.placeId);
   }), [projecao, souMestre, alcance]);
