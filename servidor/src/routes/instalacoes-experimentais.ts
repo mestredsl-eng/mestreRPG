@@ -60,6 +60,12 @@ instalacoesExperimentaisRouter.post("/",requirePapel("mestre"),(req,res)=>{
     const linked=[faction.companyId,property.companyId,d.companyId].filter((v):v is string=>!!v);
     if(new Set(linked).size>1)return {status:409,codigo:"fachada_nao_corresponde_ao_imovel_ou_faccao"};
     const companyId=d.companyId??faction.companyId??property.companyId??null;
+    if(companyId){
+      const [activeCompany]=tx.select({id:companies.id}).from(companies).where(and(
+        eq(companies.id,companyId),eq(companies.campaignId,cid(req)),eq(companies.status,"ativo"),
+      )).limit(1).all();
+      if(!activeCompany)return {status:409,codigo:"fachada_empresarial_inativa"};
+    }
     const id=randomUUID(),now=new Date();
     tx.insert(experimentalInstallations).values({
       id,campaignId:cid(req),factionId:d.factionId,propertyId:d.propertyId,companyId,
@@ -231,6 +237,13 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
+    if(installation.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
+    if(d.requestId){
+      const [old]=tx.select().from(experimentalInstallationStaff).where(and(
+        eq(experimentalInstallationStaff.campaignId,cid(req)),eq(experimentalInstallationStaff.requestId,d.requestId),
+      )).limit(1).all();
+      if(old)return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
+    }
     const [person]=tx.select({id:characters.id}).from(characters).where(and(
       eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
     )).limit(1).all();
@@ -250,12 +263,6 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
         eq(factionMembers.status,"ativo"),
       )).limit(1).all();
       if(!fm)return {status:409,codigo:"filiacao_nao_corresponde_ao_personagem"};
-    }
-    if(d.requestId){
-      const [old]=tx.select().from(experimentalInstallationStaff).where(and(
-        eq(experimentalInstallationStaff.campaignId,cid(req)),eq(experimentalInstallationStaff.requestId,d.requestId),
-      )).limit(1).all();
-      if(old)return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
     }
     const [active]=tx.select().from(experimentalInstallationStaff).where(and(
       eq(experimentalInstallationStaff.installationId,installation.id),eq(experimentalInstallationStaff.characterId,d.characterId),
@@ -289,6 +296,10 @@ instalacoesExperimentaisRouter.post("/:installationId/acessos",requirePapel("mes
       eq(experimentalInstallationStaff.installationId,iid(req)),eq(experimentalInstallationStaff.status,"ativo"),
     )).limit(1).all();
     if(!staff)return {status:404,codigo:"membro_equipe_nao_encontrado"};
+    const [installation]=tx.select({status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
+      eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
+    )).limit(1).all();
+    if(installation?.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     if(d.scope==="existencia"&&targetId!=="__existencia__")return {status:400,codigo:"alvo_existencia_invalido"};
     if(d.scope==="tarefa"&&targetId!=="__all__"){
       const [task]=tx.select({id:experimentalInstallationTasks.id}).from(experimentalInstallationTasks).where(and(
@@ -349,6 +360,12 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
+    if(d.requestId){
+      const [old]=tx.select().from(experimentalInstallationTasks).where(and(
+        eq(experimentalInstallationTasks.campaignId,cid(req)),eq(experimentalInstallationTasks.requestId,d.requestId),
+      )).limit(1).all();
+      if(old)return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
+    }
     if(d.assignedStaffId){
       const [staff]=tx.select({id:experimentalInstallationStaff.id}).from(experimentalInstallationStaff).where(and(
         eq(experimentalInstallationStaff.id,d.assignedStaffId),eq(experimentalInstallationStaff.installationId,installation.id),
@@ -356,12 +373,8 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
       )).limit(1).all();
       if(!staff)return {status:404,codigo:"funcionario_nao_encontrado"};
     }
-    if(d.requestId){
-      const [old]=tx.select().from(experimentalInstallationTasks).where(and(
-        eq(experimentalInstallationTasks.campaignId,cid(req)),eq(experimentalInstallationTasks.requestId,d.requestId),
-      )).limit(1).all();
-      if(old)return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
-    }
+    const [currentInstallation]=tx.select({status:experimentalInstallations.status}).from(experimentalInstallations).where(and(eq(experimentalInstallations.id,installation.id),eq(experimentalInstallations.campaignId,cid(req)))).limit(1).all();
+    if(currentInstallation?.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     const id=randomUUID(),now=new Date();
     tx.insert(experimentalInstallationTasks).values({
       id,campaignId:cid(req),installationId:installation.id,assignedStaffId:d.assignedStaffId??null,
@@ -426,6 +439,7 @@ instalacoesExperimentaisRouter.post("/:installationId/recursos",requirePapel("me
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
+    if(installation.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     if(!recursoExisteNaTx(tx,cid(req),installation.id,installation.companyId,d.resourceType,d.resourceId))
       return {status:400,codigo:"recurso_inexistente_na_campanha_ou_sem_vinculo"};
     const [old]=tx.select().from(experimentalInstallationAssets).where(and(
@@ -457,6 +471,7 @@ instalacoesExperimentaisRouter.post("/:installationId/sujeitos",requirePapel("me
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
+    if(installation.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     const [person]=tx.select({id:characters.id}).from(characters).where(and(
       eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
     )).limit(1).all();
