@@ -1,0 +1,87 @@
+# Contrato ECONOMIA-1 — estabelecimentos, comércio e economia autônoma
+
+**Release:** v1.1.4  
+**Tipo:** contrato funcional/documental; não declara implementação concluída.
+
+## Objetivo
+
+Definir uma economia persistente que conecte NPCs, estabelecimentos, fornecedores, estoques, empregos, propriedades, serviços públicos, transporte e sistema financeiro, com movimentações rastreáveis.
+
+## 1. Estabelecimentos e estoque
+
+- Cada estabelecimento possui estoque próprio de produtos, insumos e materiais, conforme sua atividade.
+- Lojas compram mercadorias de fornecedores e repõem estoque por entregas rastreáveis.
+- Preços podem variar conforme oferta, procura, região, disponibilidade e custos.
+- Restaurantes compram ingredientes, preparam refeições e atendem clientes; consumo reduz estoque e gera receita.
+- Postos controlam estoque de combustíveis e abastecem veículos.
+- Oficinas controlam peças, materiais, serviços, pagamentos e manutenção de veículos.
+- Mercados e lojas podem reduzir operações ou fechar temporariamente por falta de estoque, funcionários, energia ou outros recursos.
+- Falta de combustível, energia, água ou mercadorias deve produzir consequências coerentes nos negócios afetados.
+
+## 2. Empresas, trabalho e propriedades
+
+- Estabelecimentos pagam aluguel, impostos, energia, água, salários e fornecedores.
+- Empresas podem ter lucro ou prejuízo, acumular dívidas, buscar crédito, reduzir atividade ou falir.
+- Empresas contratam e demitem NPCs conforme demanda, recursos e regras de trabalho.
+- Jogadores podem abrir empresas, lojas, restaurantes e outros negócios.
+- Jogadores podem comprar, vender e administrar propriedades comerciais, respeitando titularidade, permissões, contratos e registros.
+- NPCs recebem salários e gastam conforme necessidades, renda, preferências e situação pessoal.
+
+## 3. Finanças pessoais e instituições
+
+- NPCs podem economizar, investir, pedir empréstimos e ficar endividados.
+- Bancos oferecem contas, transferências, empréstimos e financiamentos.
+- Caixas eletrônicos permitem saques e operações compatíveis com o serviço bancário.
+- Operações devem validar saldo, limites, taxas, juros, vencimentos, garantias e estado da conta.
+- Dívidas e contratos devem manter credor, devedor, principal, encargos, vencimentos, pagamentos e inadimplência.
+- Não criar dinheiro, crédito ou patrimônio sem lançamento contábil correspondente e auditável.
+
+## 4. Fornecimento e logística
+
+- Fornecedores mantêm catálogo, capacidade, preços, estoque e condições comerciais.
+- Pedidos de reposição geram entregas com origem, destino, carga, veículo, responsável e estado.
+- Entregas usam veículos e rotas existentes no mapa, respeitando vias, sentidos, distância, trânsito, bloqueios e disponibilidade.
+- Atrasos, perdas, falta de combustível e interrupções podem afetar estoques e operações.
+- Reprocessamento de pedidos/entregas não pode duplicar mercadorias ou pagamentos.
+
+## 5. Tributos e serviços públicos
+
+- Empresas e NPCs pagam tributos e taxas conforme regras configuradas.
+- Receitas tributárias devem financiar órgãos e serviços públicos por meio de lançamentos rastreáveis.
+- Orçamentos públicos, arrecadação, despesas e déficits devem ser consultáveis pelo Mestre.
+- Não presumir alíquotas, valores legais ou regras fiscais reais sem configuração e fonte definida para a campanha.
+
+## 6. Simulação persistente e equilíbrio
+
+- A economia continua evoluindo sem jogadores conectados.
+- Salários, compras, consumo, reposição, contas, impostos, juros e entregas devem ocorrer por eventos/agendas persistentes.
+- Processamento deve ser idempotente: reiniciar, repetir ou recuperar tarefas não duplica lançamentos.
+- A simulação deve escalar sem exigir atualização individual de cada entidade a cada frame; usar eventos, agendas e processamento por relevância sem interromper a continuidade econômica.
+- O Mestre deve poder auditar e ajustar parâmetros econômicos, com histórico de intervenções.
+
+## 7. Critérios de aceite
+
+1. Estabelecimentos diferentes mantêm estoques independentes e persistentes.
+2. Pedido a fornecedor reduz estoque do fornecedor, cria entrega e repõe estoque do destinatário uma única vez.
+3. Alterações de oferta, procura, região e disponibilidade influenciam preços segundo regras configuráveis e reproduzíveis.
+4. Estabelecimento registra receitas e despesas de aluguel, tributos, utilidades, salários e fornecedores.
+5. Demonstrativos permitem verificar lucro, prejuízo, dívidas e falência.
+6. NPC recebe salário e realiza despesas sem duplicação de pagamento ou consumo.
+7. Poupança, investimento, empréstimo, transferência, saque e financiamento atualizam saldos e contratos de forma consistente.
+8. Saldo insuficiente, limites e inadimplência são tratados sem criar saldo negativo indevido ou dinheiro fictício.
+9. Jogador autorizado consegue abrir e administrar negócio e propriedade comercial com titularidade registrada.
+10. Contratação e demissão atualizam vínculo, jornada, folha e custos empresariais.
+11. Entrega utiliza veículo/rota válida e reflete bloqueios, atrasos e combustível.
+12. Falta de insumo, energia, água ou combustível afeta operações dependentes.
+13. Restaurante, posto e oficina executam seus ciclos específicos de estoque, atendimento e cobrança.
+14. Tributos arrecadados são conciliáveis com orçamento e despesas de serviços públicos.
+15. Economia avança em período sem jogadores e preserva estado após reinício.
+16. Reprocessamento de eventos, salários, tributos, pedidos e entregas não duplica efeitos.
+17. Testes de integração usam SQLite temporário/descartável e nunca alteram a base real da campanha.
+18. Cobertura inclui API, persistência, concorrência, recuperação e navegador; CI verde não substitui revisão do diff e dos critérios.
+
+## 8. Dependências e limites
+
+Auditar e reutilizar ledger/economia, inventário, comércio, empresas, empregos, propriedades, bancos, transporte, veículos, mapa/NAV, serviços públicos e NPCs/N-VIVO. Não criar sistemas paralelos nem duplicar lançamentos. Parâmetros econômicos e fiscais devem ser configuráveis e auditáveis; não presumir regras fora do escopo definido para a campanha.
+
+Esta PR é um contrato de requisitos, não uma declaração de implementação. Manter Draft até implementação, revisão independente e homologação integral.
