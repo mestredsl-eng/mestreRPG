@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import {
-  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,
+  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
 } from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
@@ -244,13 +244,8 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
         eq(experimentalInstallationStaff.status,"ativo"),
       )).limit(1).all();
       if(!staff)return {status:403,codigo:"tarefa_nao_atribuida_a_personagem"};
-      const taskGrants=tx.select({targetId:experimentalInstallationAccess.targetId})
-        .from(experimentalInstallationAccess).where(and(
-          eq(experimentalInstallationAccess.staffId,staff.id),
-          eq(experimentalInstallationAccess.scope,"tarefa"),
-          eq(experimentalInstallationAccess.status,"ativa"),
-        )).all();
-      if(!taskGrants.some(g=>g.targetId==="__all__"||g.targetId===task.id))return {status:403,codigo:"tarefa_sem_permissao"};
+      if(!staffPodeExecutarTarefaNaTx(tx,cid(req),iid(req),staff.id,task.id))
+        return {status:403,codigo:"tarefa_sem_permissao"};
     }
     if(task.status===d.status)return {status:200,replay:true};
     tx.update(experimentalInstallationTasks).set({status:d.status,updatedAt:new Date()})
