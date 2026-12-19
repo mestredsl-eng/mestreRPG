@@ -2579,6 +2579,7 @@ export interface CaminhoCampanha {
   visibilidade?: "publica" | "mestre";
   mapaFileId?: string | null;
   geometria: PontoCaminho[];
+  distanciaMetros?: number | null;
   arquivado?: boolean;
 }
 export interface CaminhoInput {
@@ -2591,6 +2592,7 @@ export interface CaminhoInput {
   visibilidade?: "publica" | "mestre";
   mapaFileId?: string | null;
   geometria?: PontoCaminho[];
+  distanciaMetros?: number | null;
   requestId?: string;
 }
 
