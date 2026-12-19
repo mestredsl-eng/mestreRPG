@@ -24,9 +24,13 @@ export interface EstadoVampiro {
   caixaoInventoryEntryId: string;
   caixaoDestruidoEm: string | null;
   caixaoDestruidoPor: string | null;
-  /** Primeiro evento HP≤0 observado com o caixão ainda intacto.
-   *  É evidência persistida de torpor; não agenda retorno nem define HP. */
+  /** Campo legado: HP zero nunca mais inicia o torpor. Mantido apenas
+   *  para leitura de snapshots antigos; não participa do cálculo do ciclo. */
   torporIniciadoEm: string | null;
+  /** Estado físico explícito: o vampiro está dentro do próprio caixão. */
+  torporDentroCaixao: boolean;
+  /** Instante do relógio de MUNDO em que entrou no caixão; null fora dele. */
+  torporInicioMundoMs: number | null;
 }
 
 export interface MarcadorCaixaoVampirico {
@@ -55,15 +59,25 @@ export function lerEstadoVampiro(dados: Record<string, unknown>): EstadoVampiro 
     ? null : (isoValida(bruto.caixaoDestruidoEm) ? bruto.caixaoDestruidoEm : undefined);
   const caixaoDestruidoPor = bruto.caixaoDestruidoPor === null
     ? null : (texto(bruto.caixaoDestruidoPor) ?? undefined);
-  // Compatibilidade: estados criados antes deste campo são lidos como null.
+  // Compatibilidade: timestamps legados de HP zero não comprovam entrada
+  // física no caixão e nunca são reaproveitados para iniciar a contagem.
   const torporIniciadoEm = bruto.torporIniciadoEm === undefined || bruto.torporIniciadoEm === null
     ? null : (isoValida(bruto.torporIniciadoEm) ? bruto.torporIniciadoEm : undefined);
+  const torporDentroCaixao = bruto.torporDentroCaixao === undefined
+    ? false : (typeof bruto.torporDentroCaixao === "boolean" ? bruto.torporDentroCaixao : undefined);
+  const torporInicioMundoMs = bruto.torporInicioMundoMs === undefined || bruto.torporInicioMundoMs === null
+    ? null : (typeof bruto.torporInicioMundoMs === "number"
+      && Number.isSafeInteger(bruto.torporInicioMundoMs) && bruto.torporInicioMundoMs >= 0
+      ? bruto.torporInicioMundoMs : undefined);
   if (typeof geracao !== "number" || !Number.isSafeInteger(geracao) || geracao < 1
     || !caixaoInventoryEntryId
     || progenitorCharacterId === undefined
     || caixaoDestruidoEm === undefined
     || caixaoDestruidoPor === undefined
-    || torporIniciadoEm === undefined) return null;
+    || torporIniciadoEm === undefined
+    || torporDentroCaixao === undefined
+    || torporInicioMundoMs === undefined
+    || torporDentroCaixao !== (torporInicioMundoMs !== null)) return null;
   if (progenitorCharacterId === null && geracao !== 1) return null;
   if (progenitorCharacterId !== null && geracao < 2) return null;
   return {
@@ -73,6 +87,33 @@ export function lerEstadoVampiro(dados: Record<string, unknown>): EstadoVampiro 
     caixaoDestruidoEm,
     caixaoDestruidoPor,
     torporIniciadoEm,
+    torporDentroCaixao,
+    torporInicioMundoMs,
+  };
+}
+
+/** Registra a entrada física no próprio caixão usando o relógio do mundo. */
+export function colocarVampiroNoCaixao(
+  estado: EstadoVampiro,
+  mundoMs: number,
+): EstadoVampiro | null {
+  if (!Number.isSafeInteger(mundoMs) || mundoMs < 0 || estado.caixaoDestruidoEm) return null;
+  if (estado.torporDentroCaixao) return estado;
+  return {
+    ...estado,
+    torporIniciadoEm: null,
+    torporDentroCaixao: true,
+    torporInicioMundoMs: mundoMs,
+  };
+}
+
+/** Retirar o vampiro do caixão descarta todo o progresso acumulado. */
+export function retirarVampiroDoCaixao(estado: EstadoVampiro): EstadoVampiro {
+  return {
+    ...estado,
+    torporIniciadoEm: null,
+    torporDentroCaixao: false,
+    torporInicioMundoMs: null,
   };
 }
 
@@ -123,16 +164,11 @@ export function avaliarMorteComRegraDoCaixaoNaTx(
   if (!ehVampiroNaTx(tx, personagem, dados)) return avaliarMorte(dados, opts);
   const estado = lerEstadoVampiro(dados);
   if (!estado?.caixaoDestruidoEm) {
-    if (!estado || opts.hpAtual === null || opts.hpAtual > 0 || estado.torporIniciadoEm) {
-      return { dados, morteNova: null, primeiraMorte: false };
-    }
-    // Persiste o fato que inicia o estado de torpor na mesma transação do HP.
-    // O relógio de retorno e o HP restaurado continuam bloqueados até ruling TG/Dono.
-    const dadosComTorpor: Record<string, unknown> = {
-      ...dados,
-      [CHAVE_VAMPIRO]: { ...estado, torporIniciadoEm: opts.em },
-    };
-    return { dados: dadosComTorpor, morteNova: null, primeiraMorte: false };
+    // HP zero não inicia o prazo: somente a ação explícita de colocar o
+    // vampiro dentro do próprio caixão grava torporInicioMundoMs. Possuir
+    // o item, estar no mesmo lugar ou estar inconsciente não substitui
+    // esse evento físico.
+    return { dados, morteNova: null, primeiraMorte: false };
   }
   return avaliarMorte(dados, opts);
 }
