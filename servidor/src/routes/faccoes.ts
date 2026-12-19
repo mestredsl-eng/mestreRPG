@@ -111,7 +111,7 @@ faccoesRouter.post("/",requirePapel("mestre"),(req,res)=>{
     auditar(tx,req,"faccao.criada",{factionId:id,discoveryScope:data.discoveryScope});
     return {status:201,id,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.status(r.status).json({id:r.id,replay:r.replay});
 });
 
@@ -135,7 +135,7 @@ faccoesRouter.patch("/:factionId",requirePapel("mestre"),(req,res)=>{
     auditar(tx,req,"faccao.atualizada",{factionId:f.id,fields:Object.keys(parsed.data)});
     return {status:200};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.json({ok:true});
 });
 
@@ -181,7 +181,7 @@ faccoesRouter.post("/:factionId/membros",requirePapel("mestre"),(req,res)=>{
     auditar(tx,req,"faccao.filiacao.criada",{factionId:req.params.factionId,factionMemberId:id,characterId:d.characterId});
     return {status:201,id,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.status(r.status).json({id:r.id,replay:r.replay});
 });
 
@@ -215,7 +215,7 @@ faccoesRouter.patch("/:factionId/membros/:memberId",requirePapel("mestre"),(req,
     auditar(tx,req,"faccao.filiacao.atualizada",{factionId:req.params.factionId,memberId:member.id,fields:Object.keys(parsed.data)});
     return {status:200};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.json({ok:true});
 });
 
@@ -256,7 +256,7 @@ faccoesRouter.post("/:factionId/conhecimentos",requirePapel("mestre"),(req,res)=
     auditar(tx,req,"faccao.conhecimento.criado",{factionId:req.params.factionId,knowledgeId:id,accessScope:d.accessScope});
     return {status:201,id,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.status(r.status).json({id:r.id,replay:r.replay});
 });
 
@@ -306,7 +306,7 @@ faccoesRouter.post("/:factionId/acessos",requirePapel("mestre"),(req,res)=>{
     auditar(tx,req,"faccao.acesso.concedido",{factionId:req.params.factionId,memberId:member.id,targetType:d.targetType,targetId});
     return {status:201,id,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.status(r.status).json({id:r.id,replay:r.replay});
 });
 
@@ -327,7 +327,7 @@ faccoesRouter.post("/:factionId/acessos/:grantId/revogar",requirePapel("mestre")
     auditar(tx,req,"faccao.acesso.revogado",{factionId:req.params.factionId,grantId:grant.id});
     return {status:200,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.json({ok:true,replay:r.replay??false});
 });
 
@@ -379,6 +379,6 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
     auditar(tx,req,"faccao.evidencia.registrada",{factionId:req.params.factionId,knowledgeId:d.knowledgeId,evidenceId:id,sourceType:d.sourceType});
     return {status:201,id,replay:false};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo);
+  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
   res.status(r.status).json({id:r.id,replay:r.replay});
 });
