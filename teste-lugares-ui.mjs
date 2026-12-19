@@ -28,7 +28,7 @@ const callbackConflito = inicioCallbackConflito >= 0 && fimCallbackConflito > in
   ? fonteLugares.slice(inicioCallbackConflito, fimCallbackConflito)
   : "";
 t("recuperação de conflito acompanha personagem e papel atuais",
-  /\\}, \\[campaignId, personagemId, souMestre\\]\\);/.test(callbackConflito));
+  callbackConflito.includes("}, [campaignId, personagemId, souMestre]);"));
 
 async function login(page) {
   await page.goto(BASE);
