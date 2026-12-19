@@ -29,7 +29,9 @@ export function projetarEstadoNpcMapa(data: unknown): {
     finalidade: string | null;
     modoTransporte: string | null;
     destinoPlaceId: string | null;
+    proximoPlaceId: string | null;
     passo: number | null;
+    totalEtapas: number | null;
     motivo: string | null;
   } | null;
 } {
@@ -39,6 +41,17 @@ export function projetarEstadoNpcMapa(data: unknown): {
   const status = viagem.status === "pendente" || viagem.status === "em_transito"
     ? viagem.status
     : null;
+  const placeIds = Array.isArray(viagem.placeIds)
+    && viagem.placeIds.length >= 2
+    && viagem.placeIds.every((id) => typeof id === "string" && id.length > 0)
+    ? viagem.placeIds as string[]
+    : null;
+  const passo = optionalInteger(viagem.passo);
+  const proximoPlaceId = status === "em_transito"
+    && placeIds && passo !== null && passo >= 0 && passo < placeIds.length - 1
+    ? placeIds[passo + 1]
+    : null;
+  const totalEtapas = placeIds ? placeIds.length - 1 : null;
 
   return {
     atividade: {
@@ -53,7 +66,9 @@ export function projetarEstadoNpcMapa(data: unknown): {
       finalidade: optionalString(viagem.finalidade),
       modoTransporte: optionalString(viagem.modoTransporte),
       destinoPlaceId: optionalString(viagem.destinoPlaceId),
-      passo: optionalInteger(viagem.passo),
+      proximoPlaceId,
+      passo,
+      totalEtapas,
       motivo: optionalString(viagem.motivo),
     } : null,
   };
