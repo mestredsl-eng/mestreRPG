@@ -237,13 +237,13 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
     if(!installation)return {status:404,codigo:"instalacao_nao_encontrada"};
-    if(installation.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     if(d.requestId){
       const [old]=tx.select().from(experimentalInstallationStaff).where(and(
         eq(experimentalInstallationStaff.campaignId,cid(req)),eq(experimentalInstallationStaff.requestId,d.requestId),
       )).limit(1).all();
       if(old)return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
     }
+    if(installation.status==="encerrada")return {status:409,codigo:"instalacao_encerrada"};
     const [person]=tx.select({id:characters.id}).from(characters).where(and(
       eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
     )).limit(1).all();
