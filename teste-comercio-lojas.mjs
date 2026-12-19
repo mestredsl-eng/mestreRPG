@@ -3,7 +3,7 @@
 // estabelecimento, idempotência requestId/fingerprint, gestão por gestor.
 // Banco isolado + fixtures sintéticas (teste-base).
 import { io as ioCliente } from "socket.io-client";
-import { existsSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir, sessao,
@@ -13,6 +13,278 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
 const sec = (n) => console.log("\n== " + n + " ==");
+
+sec("concorrência das buscas sob demanda");
+const campanhaUiSrc = readFileSync(new URL("./site/src/paginas/Campanha.tsx", import.meta.url), "utf8");
+const campanhaRouteSrc = readFileSync(new URL("./servidor/src/routes/campanhas.ts", import.meta.url), "utf8");
+const catalogoRouteSrc = readFileSync(new URL("./servidor/src/routes/catalogo.ts", import.meta.url), "utf8");
+const internetUiSrc = readFileSync(new URL("./site/src/paginas/Internet.tsx", import.meta.url), "utf8");
+const comercioRouteSrc = readFileSync(new URL("./servidor/src/routes/comercio.ts", import.meta.url), "utf8");
+const blocoColisaoPedido = (() => {
+  const i = comercioRouteSrc.indexOf("function ehColisaoPedido(");
+  const f = comercioRouteSrc.indexOf("\n}", i);
+  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f + 2) : "";
+})();
+const retornoColisaoPedido = blocoColisaoPedido.slice(blocoColisaoPedido.indexOf("return "));
+t("idempotência só captura UNIQUE da chave composta de shop_orders",
+  blocoColisaoPedido.includes("shop_orders\\.campaign_id,\\s*shop_orders\\.created_by,\\s*shop_orders\\.direction,\\s*shop_orders\\.request_id")
+    && retornoColisaoPedido.includes("return /UNIQUE constraint failed: shop_orders")
+    && !retornoColisaoPedido.includes("SQLITE_CONSTRAINT_UNIQUE")
+    && !retornoColisaoPedido.includes("UNIQUE constraint failed: shop_orders/"),
+  blocoColisaoPedido);
+
+const blocoCompraPersonagem = (() => {
+  const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/comprar"');
+  const j = comercioRouteSrc.indexOf("type DbTx =", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("compra de personagem resolve replay antes do gate Internet",
+  !!blocoCompraPersonagem
+    && blocoCompraPersonagem.indexOf("const acesso = await acessoPersonagem(req)") < blocoCompraPersonagem.indexOf("const pedidoExistente")
+    && blocoCompraPersonagem.indexOf("const pedidoExistente") < blocoCompraPersonagem.indexOf("const gate = await gateInternet(personagem)")
+    && blocoCompraPersonagem.indexOf("res.json({ id: pedidoExistente[0].id, replay: true })") < blocoCompraPersonagem.indexOf("const gate = await gateInternet(personagem)"),
+  blocoCompraPersonagem.slice(0, 1500));
+const blocoVendaPersonagem = (() => {
+  const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
+  const j = comercioRouteSrc.indexOf('comercioPersonagemRouter.get("/elegibilidade"', i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("venda de personagem resolve replay antes do gate Internet",
+  !!blocoVendaPersonagem
+    && blocoVendaPersonagem.indexOf("const acesso = await acessoPersonagem(req)") < blocoVendaPersonagem.indexOf("const pedidoExistente")
+    && blocoVendaPersonagem.indexOf("const pedidoExistente") < blocoVendaPersonagem.indexOf("const gate = await gateInternet(personagem)")
+    && blocoVendaPersonagem.indexOf("res.json({ id: pedidoExistente[0].id, replay: true })") < blocoVendaPersonagem.indexOf("const gate = await gateInternet(personagem)"),
+  blocoVendaPersonagem.slice(0, 1500));
+
+const blocoCompraEmpresa = (() => {
+  const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
+  const j = comercioRouteSrc.indexOf("const venderSchema =", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+t("B2B consulta requestId e resolve replay antes de validar lojas mutáveis",
+  (() => {
+    const pedido = blocoCompraEmpresa.indexOf("const pedidoExistente");
+    const loja = blocoCompraEmpresa.indexOf("const [loja] = await db.select().from(shops)");
+    const destino = blocoCompraEmpresa.indexOf("const [destino] = await db.select().from(shops)");
+    const replay = blocoCompraEmpresa.indexOf('res.json({ id: pedidoExistente[0].id, replay: true })');
+    const horarioTx = blocoCompraEmpresa.indexOf("validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario)");
+    return !!blocoCompraEmpresa
+      && blocoCompraEmpresa.indexOf("companyManagers") < pedido
+      && pedido >= 0 && loja > pedido && destino > pedido && horarioTx > pedido && replay > pedido
+      && replay < loja && replay < destino && replay < horarioTx
+      && blocoCompraEmpresa.includes("companyId: b.data.companyId")
+      && blocoCompraEmpresa.includes("destinoShopId: b.data.destinoShopId")
+      && blocoCompraEmpresa.includes("shopId: req.params.shopId");
+  })(),
+  blocoCompraEmpresa.slice(0, 1800));
+
+const blocoGestorUnico = (() => {
+  const i = comercioRouteSrc.indexOf("function ehGestorJaVinculado(");
+  const j = comercioRouteSrc.indexOf("\n}", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
+})();
+const blocoGateHorario = (() => {
+  const i = comercioRouteSrc.indexOf("function gateHorarioComercial(");
+  const j = comercioRouteSrc.indexOf("const comprarSchema", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+})();
+const blocoValidarHorarioNaTx = (() => {
+  const i = comercioRouteSrc.indexOf("function validarHorarioComercialNaTx(");
+  const j = comercioRouteSrc.indexOf("\n}", i);
+  return i >= 0 && j > i ? comercioRouteSrc.slice(i, j + 2) : "";
+})();
+t("gate de horário apenas produz autorização, sem consultar relógio ou gravar eventos",
+  !!blocoGateHorario
+    && blocoGateHorario.includes("ExcecaoHorarioComercial | null")
+    && blocoGateHorario.includes("return ehMestre && forcarMestre === true")
+    && !blocoGateHorario.includes("mundoAgoraCampanha(")
+    && !blocoGateHorario.includes("db.transaction(")
+    && !blocoGateHorario.includes("registrarEventoCivil("),
+  blocoGateHorario);
+t("loja e horário são revalidados no snapshot da transação e a exceção é gravada nela",
+  !!blocoValidarHorarioNaTx
+    && blocoValidarHorarioNaTx.includes("tx.select({ id: shops.id, isOpen: shops.isOpen, data: shops.data })")
+    && blocoValidarHorarioNaTx.includes("mundoAgoraNaTx(tx, campaignId)")
+    && blocoValidarHorarioNaTx.includes("lojaAbertaEmMundo(loja.data, mundoMs)")
+    && blocoValidarHorarioNaTx.includes('throw new ErroComercio(409, "loja_fora_horario")')
+    && blocoValidarHorarioNaTx.includes('acao: "comercio.horario_excecao"')
+    && blocoValidarHorarioNaTx.includes("registrarEventoCivil(tx"),
+  blocoValidarHorarioNaTx);
+
+const validarHorarioNoInicioDaTx = (inicio, fim, primeiroAcesso) => {
+  const i = comercioRouteSrc.indexOf(inicio);
+  const j = comercioRouteSrc.indexOf(fim, i);
+  const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+  const tx = bloco.indexOf("db.transaction((tx) =>");
+  const validar = bloco.indexOf("validarHorarioComercialNaTx(tx, loja.id, campaignId, userId, excecaoHorario)");
+  const acesso = bloco.indexOf(primeiroAcesso, tx);
+  return tx >= 0
+    && bloco.includes("const excecaoHorario = gateHorarioComercial(ehMestre, b.data.forcarMestre, b.data.motivo)")
+    && validar > tx
+    && acesso > validar
+    && !bloco.includes("if (!loja.isOpen)");
+};
+t("LOJA-A revalida horário antes de ler conta/estoque e no mesmo commit do pedido",
+  validarHorarioNoInicioDaTx('comercioPersonagemRouter.post("/comprar"', "type DbTx", "conta do comprador"),
+  "compra + validação transacional");
+t("LOJA-B revalida horário antes de ler inventário/contas na transação",
+  validarHorarioNoInicioDaTx('comercioPersonagemRouter.post("/vender"', 'comercioPersonagemRouter.get("/elegibilidade"', "const [item]"),
+  "venda + validação transacional");
+t("B2B revalida horário antes de ler a conta da empresa na transação",
+  validarHorarioNoInicioDaTx('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"', "const venderSchema", "const [contaEmpresa]"),
+  "B2B + validação transacional");
+
+t("B2B valida destino antes de registrar exceção de horário",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/comprar-empresa"');
+    const j = comercioRouteSrc.indexOf("const configRegras = await carregarConfigRegrasCompleta", i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    const destino = bloco.indexOf('if (destino.id === loja.id)');
+    const excecao = bloco.indexOf("gateHorarioComercial(");
+    return destino >= 0 && excecao > destino && bloco.indexOf("destino_invalido") < excecao;
+  })(),
+  "validação prévia de destino");
+
+t("fingerprint da venda LOJA-B inclui preço unitário esperado",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioPersonagemRouter.post("/vender"');
+    const j = comercioRouteSrc.indexOf('comercioPersonagemRouter.get("/elegibilidade"', i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    return bloco.includes('fingerprint({ op: "vender"') && bloco.includes("expectedUnitCents: b.data.expectedUnitCents ?? null");
+  })(),
+  "fingerprint da venda");
+
+t("vínculo de gestor só converte a UNIQUE exata em 409; outras falhas são relançadas",
+  !!blocoGestorUnico
+    && blocoGestorUnico.includes("shop_managers\\.shop_id,\\s*shop_managers\\.membership_id")
+    && comercioRouteSrc.includes("if (ehGestorJaVinculado(e))")
+    && comercioRouteSrc.includes("throw e;"),
+  blocoGestorUnico);
+
+t("caixa único é verificado dentro da transação que insere conta e saldo inicial",
+  (() => {
+    const i = comercioRouteSrc.indexOf('comercioLojasRouter.post("/lojas/:shopId/contas"');
+    const j = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/contas"', i);
+    const bloco = i >= 0 && j > i ? comercioRouteSrc.slice(i, j) : "";
+    const tx = bloco.indexOf("db.transaction((tx) =>");
+    const guard = bloco.indexOf('throw new ErroComercio(409, "caixa_ja_existe")');
+    const insert = bloco.indexOf("tx.insert(financialAccounts)");
+    return tx >= 0 && guard > tx && guard < insert && bloco.includes("tx.select({ id: financialAccounts.id, data: financialAccounts.data })");
+  })(),
+  "verificação de caixa atômica");
+
+t("rotas financeiras do comércio carregam apenas config, sem materializar rule_definitions",
+  !comercioRouteSrc.includes("carregarRegras(")
+    && comercioRouteSrc.split("carregarConfigRegrasCompleta(").length === 5
+    && comercioRouteSrc.includes("const cfg = configRegras.financeiro;")
+    && comercioRouteSrc.includes("configRegras.financeiro.permitirSaldoNegativo"),
+  comercioRouteSrc.split("\n").filter((linha) => linha.includes("carregarConfigRegrasCompleta") || linha.includes("carregarRegras(")).join("\n"));
+
+const blocoFiltroCategoriaOfertas = (() => {
+  const i = comercioRouteSrc.indexOf('comercioLojasRouter.get("/lojas/:shopId/ofertas"');
+  const f = comercioRouteSrc.indexOf("\ncomercioLojasRouter.post(\"/lojas\"", i);
+  return i >= 0 && f > i ? comercioRouteSrc.slice(i, f) : "";
+})();
+t("filtro da vitrine normaliza categorias legadas e remove opções duplicadas",
+  !!blocoFiltroCategoriaOfertas
+    && blocoFiltroCategoriaOfertas.includes("trim(coalesce(${shopOffers.category}, '')) = ${categoria}")
+    && blocoFiltroCategoriaOfertas.includes("trim(coalesce(${shopOffers.category}, '')) = ''")
+    && blocoFiltroCategoriaOfertas.includes("new Set(categorias.map((c) => c.categoria?.trim())"),
+  blocoFiltroCategoriaOfertas.slice(0, 500));
+t("rota de ofertas rejeita categoria ausente mal tipada ou acima do limite",
+  !!blocoFiltroCategoriaOfertas
+    && blocoFiltroCategoriaOfertas.includes("categoriaRaw !== undefined")
+    && blocoFiltroCategoriaOfertas.includes("typeof categoriaRaw !== \"string\"")
+    && blocoFiltroCategoriaOfertas.includes("categoriaRaw.trim().length > 120")
+    && blocoFiltroCategoriaOfertas.includes("categoria_invalida"),
+  blocoFiltroCategoriaOfertas.slice(0, 1800));
+
+const blocoAcervoLeve = (() => {
+  const i = catalogoRouteSrc.indexOf("async function acervoItensDaCampanha(");
+  const f = catalogoRouteSrc.indexOf("/** Acervo separado do catálogo", i);
+  return i >= 0 && f > i ? catalogoRouteSrc.slice(i, f) : "";
+})();
+t("Acervo consulta só item/veículo e nomes dos pré-requisitos referenciados",
+  !!blocoAcervoLeve
+    && blocoAcervoLeve.includes('inArray(ruleDefinitions.kind, ["item", "veiculo"])')
+    && blocoAcervoLeve.includes("referencias.values()")
+    && blocoAcervoLeve.includes("lote = refs.slice(inicio, inicio + 200)")
+    && !blocoAcervoLeve.includes("carregarRegras(campaignId)"),
+  blocoAcervoLeve.slice(0, 500));
+t("Acervo ignora definições e pré-requisitos legados malformados sem abortar a consulta",
+  !!blocoAcervoLeve
+    && blocoAcervoLeve.includes("Array.isArray(objeto.prerequisitos)")
+    && blocoAcervoLeve.includes("typeof valor !== \"object\" || Array.isArray(valor)")
+    && blocoAcervoLeve.includes("prerequisitosPorElemento.get(`${elemento.kind}:${elemento.key}`)"),
+  blocoAcervoLeve.slice(0, 1800));
+
+const blocoBuscaCatalogo = (() => {
+  const i = internetUiSrc.indexOf('value={catalogoBusca}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+const blocoBuscaMembros = (() => {
+  const i = internetUiSrc.indexOf('value={buscaMembros}');
+  const f = internetUiSrc.indexOf('/>', i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("digitar nova busca no catálogo invalida a geração anterior antes do debounce",
+  blocoBuscaCatalogo.includes("catalogoGeracao.current += 1")
+    && blocoBuscaCatalogo.includes("setCatalog([])")
+    && blocoBuscaCatalogo.includes("setCatalogoPaginacao({ limite: 30, offset: 0, temMais: false })"),
+  blocoBuscaCatalogo);
+t("digitar novo participante invalida a geração anterior e limpa opção obsoleta",
+  blocoBuscaMembros.includes("membrosGeracao.current += 1")
+    && blocoBuscaMembros.includes("setMembers([])")
+    && blocoBuscaMembros.includes('setMembershipId("")'),
+  blocoBuscaMembros);
+
+const blocoNomesGestores = (() => {
+  const i = internetUiSrc.indexOf("const carregarNomesGestores = useCallback");
+  const j = internetUiSrc.indexOf("const atualizar = async", i);
+  return i >= 0 && j > i ? internetUiSrc.slice(i, j) : "";
+})();
+t("nomes dos gestores descartam respostas antigas e não atualizam após desmontagem",
+  blocoNomesGestores.includes("const geracao = ++gestoresNomesGeracao.current")
+    && blocoNomesGestores.includes("if (!gestaoMontadaRef.current || geracao !== gestoresNomesGeracao.current) return;")
+    && blocoNomesGestores.includes("if (gestaoMontadaRef.current && geracao === gestoresNomesGeracao.current)")
+    && internetUiSrc.includes("gestoresNomesGeracao.current += 1;")
+    && internetUiSrc.includes("gestaoMontadaRef.current = false;"),
+  blocoNomesGestores);
+t("gestão da loja invalida buscas de catálogo e participantes ao desmontar",
+  /gestaoMontadaRef\.current = false;[\s\S]*catalogoGeracao\.current \+= 1;[\s\S]*membrosGeracao\.current \+= 1;/.test(internetUiSrc),
+  internetUiSrc.slice(internetUiSrc.indexOf("gestaoMontadaRef.current = true"), internetUiSrc.indexOf("const equipar") > -1 ? internetUiSrc.indexOf("const equipar") : undefined));
+
+
+
+const blocoBuscaOfertas = (() => {
+  const i = internetUiSrc.indexOf("const carregarOfertas = useCallback");
+  const f = internetUiSrc.indexOf("\n  }, [loja.campaignId, loja.id, characterId, categoriaFiltro]);", i);
+  return i >= 0 && f > i ? internetUiSrc.slice(i, f) : "";
+})();
+t("vitrine descarta resposta atrasada após trocar categoria",
+  blocoBuscaOfertas.includes("const geracao = ++ofertasGeracao.current")
+    && blocoBuscaOfertas.indexOf("if (geracao !== ofertasGeracao.current) return;")
+      < blocoBuscaOfertas.indexOf("setOfertas((atuais)"),
+  blocoBuscaOfertas);
+t("resposta obsoleta não altera erro nem estado de carregamento",
+  /catch \(e\) \{\s*if \(geracao === ofertasGeracao\.current\)/.test(blocoBuscaOfertas)
+    && /finally \{\s*if \(geracao === ofertasGeracao\.current\) setCarregandoOfertas\(false\);/.test(blocoBuscaOfertas),
+  blocoBuscaOfertas);
+t("paginação da vitrine elimina ofertas repetidas por ID",
+  blocoBuscaOfertas.includes("new Set(atuais.map((oferta) => oferta.id))")
+    && blocoBuscaOfertas.includes("r.ofertas.filter((oferta) => !idsExistentes.has(oferta.id))"),
+  blocoBuscaOfertas);
+t("aba Participantes exclui removidos antes de paginar",
+  campanhaUiSrc.includes("excluirRemovidos: true")
+    && campanhaRouteSrc.includes('req.query.excluirRemovidos === "1"')
+    && campanhaRouteSrc.includes("ne(memberships.status, \"removido\")"),
+  "a paginação não desperdiça vagas com vínculos ocultos");
+t("proteção do último Mestre usa contagem global, não temMais da página",
+  (campanhaUiSrc.match(/membrosMestresAtivos <= 1/g) ?? []).length === 2
+    && campanhaRouteSrc.includes("const mestresAtivos = excluirRemovidos")
+    && campanhaRouteSrc.includes("...(mestresAtivos !== undefined ? { mestresAtivos } : {})"),
+  "a contagem independe do offset e da quantidade de jogadores");
 
 const DIR = dirTeste("comercio-lojas");
 const BANCO = `${DIR}/teste.db`;
@@ -38,6 +310,111 @@ try {
   const campId = cenario.campId;
   const j1 = cenario.jogadores.jogador1;
   const j2 = cenario.jogadores.jogador2;
+
+  sec("participantes sob demanda");
+  const membrosLegado = await req(BASE, "GET", `/campaigns/${campId}/members`, { cookie: mestre });
+  t("GET legado de participantes preserva resposta completa",
+    membrosLegado.status === 200 && Array.isArray(membrosLegado.json?.membros)
+      && membrosLegado.json?.paginacao === undefined
+      && membrosLegado.json?.membros.some((m) => m.membershipId === j1.membershipId),
+    JSON.stringify(membrosLegado.json).slice(0, 350));
+  const membrosPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=0`, { cookie: mestre });
+  const membrosPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&limite=1&offset=1`, { cookie: mestre });
+  t("busca paginada de participantes limita página e exclui mestre",
+    membrosPagina1.status === 200 && membrosPagina1.json?.membros?.length === 1
+      && membrosPagina1.json?.paginacao?.limite === 1
+      && membrosPagina1.json?.paginacao?.temMais === true
+      && membrosPagina1.json?.membros.every((m) => m.role !== "mestre" && m.status === "ativo"),
+    JSON.stringify(membrosPagina1.json?.paginacao));
+  t("segunda página de participantes não repete o membro da primeira",
+    membrosPagina2.status === 200 && membrosPagina2.json?.membros?.length === 1
+      && membrosPagina2.json?.paginacao?.temMais === false
+      && membrosPagina2.json.membros[0].membershipId !== membrosPagina1.json.membros[0].membershipId,
+    JSON.stringify(membrosPagina2.json?.paginacao));
+  const dbMembrosFiltro = abrirDb(BANCO);
+  dbMembrosFiltro.prepare("update memberships set status='removido' where id=?").run(j2.membershipId);
+  const userJ2 = dbMembrosFiltro.prepare("select user_id as userId from memberships where id=?").get(j2.membershipId)?.userId;
+  const membrosSemRemovidos = await req(BASE, "GET",
+    `/campaigns/${campId}/members?excluirRemovidos=1&limite=50&offset=0`, { cookie: mestre });
+  const membroInativoSelecionado = await req(BASE, "GET",
+    `/campaigns/${campId}/members?usuarios=${encodeURIComponent(userJ2)}`, { cookie: mestre });
+  dbMembrosFiltro.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
+  dbMembrosFiltro.close();
+  t("consulta pontual por destinatário recupera vínculo inativo já selecionado",
+    membroInativoSelecionado.status === 200
+      && membroInativoSelecionado.json?.membros?.length === 1
+      && membroInativoSelecionado.json.membros[0].status === "removido",
+    JSON.stringify(membroInativoSelecionado.json?.membros?.map((m) => m.status)));
+  t("paginação administrativa exclui vínculos removidos sem descartar pendentes/bloqueados",
+    membrosSemRemovidos.status === 200
+      && membrosSemRemovidos.json?.membros?.every((m) => m.status !== "removido")
+      && membrosSemRemovidos.json?.paginacao?.mestresAtivos === 1,
+    JSON.stringify(membrosSemRemovidos.json?.paginacao));
+  const buscaMembro = await req(BASE, "GET",
+    `/campaigns/${campId}/members?somenteElegiveis=1&busca=jogador_um&limite=10`, { cookie: mestre });
+  t("busca de participante filtra username no servidor",
+    buscaMembro.status === 200 && buscaMembro.json?.membros?.length === 1
+      && buscaMembro.json.membros[0].membershipId === j1.membershipId,
+    JSON.stringify(buscaMembro.json?.membros?.map((m) => m.username)));
+  const membrosIds = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent(j1.membershipId)}`, { cookie: mestre });
+  t("consulta por IDs retorna apenas os gestores vinculados solicitados",
+    membrosIds.status === 200 && membrosIds.json?.membros?.length === 1
+      && membrosIds.json.membros[0].membershipId === j1.membershipId
+      && membrosIds.json?.paginacao === undefined,
+    JSON.stringify(membrosIds.json?.membros?.map((m) => m.membershipId)));
+  const dbMembros = abrirDb(BANCO);
+  const membershipMestre = dbMembros.prepare(
+    "select id from memberships where campaign_id=? and role='mestre' limit 1",
+  ).get(campId)?.id;
+  dbMembros.close();
+  const membrosIdsElegiveis = await req(BASE, "GET",
+    `/campaigns/${campId}/members?ids=${encodeURIComponent([j1.membershipId, membershipMestre].join(","))}&somenteElegiveis=1`,
+    { cookie: mestre });
+  t("filtro de elegibilidade continua ativo quando combinado com IDs",
+    membrosIdsElegiveis.status === 200
+      && membrosIdsElegiveis.json?.membros?.length === 1
+      && membrosIdsElegiveis.json.membros[0].membershipId === j1.membershipId
+      && membrosIdsElegiveis.json.membros[0].role !== "mestre"
+      && membrosIdsElegiveis.json.membros[0].status === "ativo",
+    JSON.stringify(membrosIdsElegiveis.json?.membros?.map((m) => ({ id: m.membershipId, role: m.role, status: m.status }))));
+
+  const dbUsuarioMembro = abrirDb(BANCO);
+  const userIdJ1 = dbUsuarioMembro.prepare("select user_id from memberships where id=?").get(j1.membershipId)?.user_id;
+  dbUsuarioMembro.close();
+  const membrosPorUsuario = await req(BASE, "GET",
+    `/campaigns/${campId}/members?usuarios=${encodeURIComponent(userIdJ1)}&somenteAtivos=1`,
+    { cookie: mestre });
+  t("consulta por usuários recupera destinatário selecionado sem listar a campanha toda",
+    membrosPorUsuario.status === 200 && membrosPorUsuario.json?.membros?.length === 1
+      && membrosPorUsuario.json.membros[0].userId === userIdJ1
+      && membrosPorUsuario.json?.paginacao === undefined,
+    JSON.stringify(membrosPorUsuario.json?.membros?.map((m) => m.userId)));
+
+  const dbStatusTemporario = abrirDb(BANCO);
+  dbStatusTemporario.prepare("update memberships set status='bloqueado' where id=?").run(j2.membershipId);
+  dbStatusTemporario.close();
+  let membrosSomenteAtivos;
+  try {
+    membrosSomenteAtivos = await req(BASE, "GET",
+      `/campaigns/${campId}/members?somenteAtivos=1&limite=50`, { cookie: mestre });
+  } finally {
+    const dbRestaurar = abrirDb(BANCO);
+    dbRestaurar.prepare("update memberships set status='ativo' where id=?").run(j2.membershipId);
+    dbRestaurar.close();
+  }
+  t("consulta de destinatários exclui bloqueados sem excluir Mestres",
+    membrosSomenteAtivos?.status === 200
+      && membrosSomenteAtivos.json?.membros?.every((m) => m.status === "ativo")
+      && membrosSomenteAtivos.json?.membros?.some((m) => m.role === "mestre"),
+    JSON.stringify(membrosSomenteAtivos?.json?.membros?.map((m) => ({ role: m.role, status: m.status }))));
+
+  const membrosLimiteInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/members?limite=51`, { cookie: mestre });
+  t("busca de participantes rejeita página acima de 50", membrosLimiteInvalido.status === 400,
+    JSON.stringify(membrosLimiteInvalido.json));
 
   // ---- Fixture do gate: estrutura da ficha com campo pericia + rule_definitions ----
   {
@@ -102,6 +479,86 @@ try {
   });
   const shopId = loja.json?.id;
   t("mestre cria loja", loja.status === 201 && !!shopId, JSON.stringify(loja.json));
+
+  // Catálogo de itens da loja: o seletor opcional deve consultar páginas pequenas,
+  // pesquisar no servidor e preservar o endpoint legado para outros consumidores.
+  const templatesCatalogo = [];
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into item_templates (id,campaign_id,name,category,description,data,is_active,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      const id = crypto.randomUUID();
+      inserir.run(id, campId, `zz-cat-volume-${String(i).padStart(3, "0")}`, "Busca volume", "Item de teste", "{}", 1, agora, agora);
+      templatesCatalogo.push(id);
+    }
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-inativo", "Busca volume", "Inativo", "{}", 0, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-100%match", "Caráteres especiais", "Percentual literal", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-100Xmatch", "Caráteres especiais", "Curinga percentual", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-under_score", "Caráteres especiais", "Sublinhado literal", "{}", 1, agora, agora);
+    inserir.run(crypto.randomUUID(), campId, "zz-cat-literal-underXscore", "Caráteres especiais", "Curinga sublinhado", "{}", 1, agora, agora);
+    db.close();
+  }
+  const catalogoPagina1 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=0`, { cookie: mestre });
+  const catalogoPagina2 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=20`, { cookie: mestre });
+  const catalogoPagina4 = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=zz-cat-volume&limite=20&offset=60`, { cookie: mestre });
+  const idsCatalogo1 = new Set(catalogoPagina1.json?.itens?.map((item) => item.id) ?? []);
+  const idsCatalogo2 = new Set(catalogoPagina2.json?.itens?.map((item) => item.id) ?? []);
+  t("busca do catálogo limita a primeira página e retorna somente campos do seletor",
+    catalogoPagina1.status === 200 && catalogoPagina1.json?.itens?.length === 20
+      && catalogoPagina1.json?.paginacao?.temMais === true
+      && catalogoPagina1.json?.itens?.every((item) => !("data" in item) && !("isActive" in item))
+      && catalogoPagina1.json?.itens?.every((item) => item.name.includes("zz-cat-volume")),
+    JSON.stringify(catalogoPagina1.json?.paginacao));
+  t("busca do catálogo pagina sem repetir itens e encontra nomes fora da primeira página",
+    catalogoPagina2.status === 200 && catalogoPagina2.json?.itens?.length === 20
+      && catalogoPagina2.json?.paginacao?.temMais === true
+      && [...idsCatalogo1].every((id) => !idsCatalogo2.has(id))
+      && catalogoPagina2.json?.itens?.some((item) => item.name.endsWith("020")),
+    JSON.stringify(catalogoPagina2.json?.paginacao));
+  t("última página do catálogo retorna os cinco itens restantes",
+    catalogoPagina4.status === 200 && catalogoPagina4.json?.itens?.length === 5
+      && catalogoPagina4.json?.paginacao?.temMais === false,
+    JSON.stringify(catalogoPagina4.json?.paginacao));
+  const buscaCategoriaCatalogo = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=Busca%20volume&limite=10`, { cookie: mestre });
+  t("busca do catálogo também encontra por categoria",
+    buscaCategoriaCatalogo.status === 200 && buscaCategoriaCatalogo.json?.itens?.length === 10
+      && buscaCategoriaCatalogo.json?.paginacao?.temMais === true,
+    JSON.stringify(buscaCategoriaCatalogo.json?.paginacao));
+  const buscaPercentualLiteral = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=100%25match&limite=10`, { cookie: mestre });
+  t("busca do catálogo trata % como caractere literal",
+    buscaPercentualLiteral.status === 200 && buscaPercentualLiteral.json?.itens?.length === 1
+      && buscaPercentualLiteral.json?.itens?.[0]?.name === "zz-cat-literal-100%match",
+    JSON.stringify(buscaPercentualLiteral.json?.itens?.map((item) => item.name)));
+  const buscaSublinhadoLiteral = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?busca=under_score&limite=10`, { cookie: mestre });
+  t("busca do catálogo trata _ como caractere literal",
+    buscaSublinhadoLiteral.status === 200 && buscaSublinhadoLiteral.json?.itens?.length === 1
+      && buscaSublinhadoLiteral.json?.itens?.[0]?.name === "zz-cat-literal-under_score",
+    JSON.stringify(buscaSublinhadoLiteral.json?.itens?.map((item) => item.name)));
+  const limiteCatalogoInvalido = await req(BASE, "GET",
+    `/campaigns/${campId}/inventario/buscar?limite=51`, { cookie: mestre });
+  t("busca do catálogo rejeita limite acima de 50", limiteCatalogoInvalido.status === 400,
+    JSON.stringify(limiteCatalogoInvalido.json));
+  const catalogoLegado = await req(BASE, "GET", `/campaigns/${campId}/inventario`, { cookie: mestre });
+  t("GET legado do catálogo mantém contrato completo e isolado",
+    catalogoLegado.status === 200 && templatesCatalogo.every((id) =>
+      catalogoLegado.json?.itens?.some((item) => item.id === id))
+      && Array.isArray(catalogoLegado.json?.acervo),
+    `itens=${catalogoLegado.json?.itens?.length} acervo=${Array.isArray(catalogoLegado.json?.acervo)}`);
+
+  const acervoSeparado = await req(BASE, "GET", `/campaigns/${campId}/inventario/acervo`, { cookie: mestre });
+  t("GET separado do Acervo retorna apenas a coleção de regras de aquisição",
+    acervoSeparado.status === 200 && Array.isArray(acervoSeparado.json?.acervo)
+      && acervoSeparado.json?.itens === undefined,
+    JSON.stringify({ status: acervoSeparado.status, itens: acervoSeparado.json?.itens }));
 
   // Volume controlado: força múltiplas páginas sem depender de dados preexistentes.
   const lojasVolume = [];
@@ -185,6 +642,29 @@ try {
   });
   const offerId = oferta.json?.id;
   t("gestor cria oferta", oferta.status === 201 && !!offerId, JSON.stringify(oferta.json));
+
+  // Compatibilidade com dados legados: o helper de domínio só interpreta
+  // validade_mundo_ms numérico. Uma string não pode ser CAST para número
+  // pelo filtro SQL e ocultada da vitrine de jogadores.
+  const validadeTexto = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade textual legada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: "0" } },
+  });
+  const validadeNumero = await req(BASE, "POST", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas`, {
+    cookie: j1.cookie,
+    body: { name: "Oferta com validade numérica expirada", priceCents: 100, stockQty: 1, data: { validade_mundo_ms: -1 } },
+  });
+  const vitrineValidadeLegada = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOkJ2}&limite=50`, { cookie: j2.cookie });
+  const ofertasVitrineLegada = vitrineValidadeLegada.json?.ofertas ?? [];
+  t("validade textual legada mantém semântica do helper e permanece visível",
+    validadeTexto.status === 201
+      && ofertasVitrineLegada.some((o) => o.id === validadeTexto.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+  t("validade numérica expirada continua oculta na vitrine pública",
+    validadeNumero.status === 201
+      && !ofertasVitrineLegada.some((o) => o.id === validadeNumero.json?.id),
+    JSON.stringify(ofertasVitrineLegada.map((o) => ({ id: o.id, name: o.name }))));
+
   const ofertasComCategoria = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/ofertas?personagem=${charOk}&categoria=Armas&limite=1&offset=0`, { cookie: j1.cookie });
   const ofertaComCategoria = ofertasComCategoria.json?.ofertas?.find((o) => o.id === offerId);
   t("categoria do produto é persistida e filtrada no servidor",
@@ -385,7 +865,7 @@ try {
 
   const replayVenda = await req(BASE, "POST", `/characters/${charOk}/comercio/vender`, {
     cookie: j1.cookie,
-    body: { shopId, inventoryEntryId: invId, qty: 1, accountId: contaId, requestId: "venda-001" },
+    body: { shopId, inventoryEntryId: invId, qty: 1, accountId: contaId, expectedUnitCents: 4000, requestId: "venda-001" },
   });
   t("replay venda → mesmo pedido", replayVenda.status === 200 && replayVenda.json?.id === venda.json?.id, JSON.stringify(replayVenda.json));
 
@@ -406,8 +886,54 @@ try {
   t("loja fechada → 409", fechada.status === 409 && fechada.json?.erro === "loja_fechada", JSON.stringify(fechada.json));
 
   // histórico do personagem
-  const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos`, { cookie: j1.cookie });
-  t("histórico lista pedidos", pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2, JSON.stringify(pedidos.json?.pedidos?.length));
+  const pedidos = await req(BASE, "GET", `/characters/${charOk}/comercio/pedidos?limite=30&offset=0`, { cookie: j1.cookie });
+  t("histórico paginado lista resumo sem carregar itens pesados do recibo",
+    pedidos.status === 200 && pedidos.json?.pedidos?.length >= 2
+      && pedidos.json.pedidos.every((pedido) => !("items" in pedido) && !("moneyTransactionIds" in pedido)),
+    JSON.stringify(pedidos.json?.pedidos?.length));
+
+  const pedidoReciboId = pedidos.json?.pedidos?.[0]?.id;
+  const pedidoRecibo = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j1.cookie });
+  t("recibo consulta somente o pedido solicitado",
+    !!pedidoReciboId && pedidoRecibo.status === 200
+      && pedidoRecibo.json?.pedido?.id === pedidoReciboId
+      && Array.isArray(pedidoRecibo.json?.pedido?.items)
+      && pedidoRecibo.json.pedido.items.length > 0
+      && typeof pedidoRecibo.json?.pedido?.direcao === "string",
+    JSON.stringify(pedidoRecibo.json?.pedido?.id));
+  const pedidoReciboNegado = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/${pedidoReciboId}`, { cookie: j2.cookie });
+  t("recibo não permite ler pedido de personagem alheio", pedidoReciboNegado.status === 403,
+    JSON.stringify(pedidoReciboNegado.json));
+  const pedidoReciboInexistente = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos/nao-existe`, { cookie: j1.cookie });
+  t("recibo retorna 404 para pedido inexistente", pedidoReciboInexistente.status === 404,
+    JSON.stringify(pedidoReciboInexistente.json));
+
+  const pedidosPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=0`, { cookie: j1.cookie });
+  const pedidosPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=1&offset=1`, { cookie: j1.cookie });
+  t("histórico de pedidos limita primeira página e informa continuação",
+    pedidosPagina1.status === 200 && pedidosPagina1.json?.pedidos?.length === 1
+      && pedidosPagina1.json?.paginacao?.limite === 1
+      && pedidosPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(pedidosPagina1.json?.paginacao));
+  t("segunda página do histórico não repete pedidos",
+    pedidosPagina2.status === 200 && pedidosPagina2.json?.pedidos?.length === 1
+      && pedidosPagina2.json?.pedidos[0]?.id !== pedidosPagina1.json?.pedidos[0]?.id,
+    JSON.stringify(pedidosPagina2.json?.paginacao));
+  const pedidosCompra = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?direcao=compra&limite=10&offset=0`, { cookie: j1.cookie });
+  t("filtro de direção do histórico é aplicado antes da paginação",
+    pedidosCompra.status === 200 && pedidosCompra.json?.pedidos?.every((pedido) =>
+      (pedido.direcao ?? pedido.direction) === "compra"),
+    JSON.stringify(pedidosCompra.json?.pedidos?.map((pedido) => pedido.direcao)));
+  const pedidosLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/comercio/pedidos?limite=51`, { cookie: j1.cookie });
+  t("histórico de pedidos rejeita limite acima de 50", pedidosLimiteInvalido.status === 400,
+    JSON.stringify(pedidosLimiteInvalido.json));
 
   // caixa privado: j2 sem vínculo não vê contas da loja
   const contasNegado = await req(BASE, "GET", `/campaigns/${campId}/comercio/lojas/${shopId}/contas`, { cookie: j2.cookie });
@@ -1555,6 +2081,12 @@ try {
   const finB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro`, { cookie: donoAtual });
   const contaFinB7 = (finB7.json?.contas ?? []).find((c) => c.id === contaId);
   t("B7: GET /financeiro mostra saldo pós-comércio", !!contaFinB7, JSON.stringify(finB7.json?.contas?.length));
+  const contasSoB7 = await req(BASE, "GET", `/characters/${charOk}/financeiro/contas`, { cookie: donoAtual });
+  t("GET de contas do checkout não transfere extrato de transações",
+    contasSoB7.status === 200 && Array.isArray(contasSoB7.json?.contas)
+      && contasSoB7.json?.historico === undefined
+      && contasSoB7.json.contas.some((c) => c.id === contaId),
+    JSON.stringify({ contas: contasSoB7.json?.contas?.length, temHistorico: Array.isArray(contasSoB7.json?.historico) }));
   const historicoB7 = finB7.json?.historico ?? [];
   const temCompraB7 = historicoB7.some((h) => h.shopId === shopId);
   t("B7: histórico financeiro contém pernas do comércio", temCompraB7, `historico=${historicoB7.length}`);
@@ -1614,6 +2146,206 @@ try {
   { const dbw = abrirDb(BANCO); dbw.prepare("update memberships set role='jogador', updated_at=? where id=?").run(Date.now(), midDonoCharOk); dbw.close(); }
   const elegPos = await req(BASE, "GET", `/characters/${charOk}/comercio/elegibilidade`, { cookie: donoAtual });
   t("356: controle — jogador restaurado elegibilidade → 200", elegPos.status === 200, String(elegPos.status));
+
+  sec("inventário sob demanda — paginação da aba vender");
+  let totalItensInventario = 0;
+  let pesoInventarioDb = 0;
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    const inserir = db.prepare(
+      "insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    for (let i = 0; i < 65; i++) {
+      inserir.run(
+        crypto.randomUUID(), charOk, `zz-paginacao-inventario-${String(i).padStart(3, "0")}`,
+        2, "Fixture de paginação", "Teste", null, "bom", 0.5, "{}", agora, agora,
+      );
+    }
+    totalItensInventario = db.prepare(
+      "select count(*) c from inventory_entries where character_id=?",
+    ).get(charOk).c;
+    pesoInventarioDb = db.prepare(
+      "select coalesce(sum(coalesce(weight,0)*quantity),0) total from inventory_entries where character_id=?",
+    ).get(charOk).total;
+    db.close();
+  }
+  const inventarioPagina1 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=0`, { cookie: donoAtual });
+  const inventarioPagina2 = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=20&offset=20`, { cookie: donoAtual });
+  const idsInventario1 = new Set((inventarioPagina1.json?.itens ?? []).map((item) => item.id));
+  const idsInventario2 = new Set((inventarioPagina2.json?.itens ?? []).map((item) => item.id));
+  t("inventário paginado devolve 20 itens e sinaliza continuação",
+    inventarioPagina1.status === 200 && inventarioPagina1.json?.itens?.length === 20
+      && inventarioPagina1.json?.paginacao?.limite === 20
+      && inventarioPagina1.json?.paginacao?.temMais === true,
+    JSON.stringify(inventarioPagina1.json?.paginacao));
+  t("segunda página do inventário não repete registros",
+    inventarioPagina2.status === 200 && inventarioPagina2.json?.itens?.length === 20
+      && [...idsInventario1].every((id) => !idsInventario2.has(id)),
+    JSON.stringify(inventarioPagina2.json?.paginacao));
+  t("inventário paginado calcula peso total no banco sem truncar o agregado",
+    inventarioPagina1.status === 200
+      && (inventarioPagina1.json?.pesoTotal === null
+        || Math.abs(inventarioPagina1.json.pesoTotal - pesoInventarioDb) < 0.000001),
+    `API=${inventarioPagina1.json?.pesoTotal} DB=${pesoInventarioDb}`);
+  const inventarioLegado = await req(BASE, "GET", `/characters/${charOk}/inventario`, { cookie: donoAtual });
+  t("GET legado de inventário continua integral",
+    inventarioLegado.status === 200 && inventarioLegado.json?.itens?.length === totalItensInventario
+      && inventarioLegado.json?.paginacao === undefined,
+    `itens=${inventarioLegado.json?.itens?.length} total=${totalItensInventario}`);
+  const inventarioLimiteInvalido = await req(BASE, "GET",
+    `/characters/${charOk}/inventario?limite=51`, { cookie: donoAtual });
+  t("inventário rejeita limite acima de 50", inventarioLimiteInvalido.status === 400,
+    JSON.stringify(inventarioLimiteInvalido.json));
+
+  sec("integridade B2B — auto-compra rejeitada sem efeitos");
+
+  // Fixture B2B no banco descartável: a mesma loja pertence à empresa
+  // compradora e contém a única oferta ativa do template. Sem a guarda,
+  // a rota selecionaria a própria oferta como origem e destino e inflaria
+  // o estoque a partir do valor antigo.
+  const empresaB2BId = crypto.randomUUID();
+  const contaEmpresaB2BId = crypto.randomUUID();
+  const ofertaB2BId = crypto.randomUUID();
+  const requestB2BId = `b2b-auto-loja-${Date.now()}`;
+  const templateB2BId = templatesCatalogo[0];
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare(
+      "insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,'ativo',?,?,?)",
+    ).run(empresaB2BId, campId, "Empresa B2B Auto Teste", "comercio", "Fixture isolada", "{}", agora, agora);
+    db.prepare("update shops set company_id=?, updated_at=? where id=?")
+      .run(empresaB2BId, agora, shopId);
+    db.prepare(
+      "insert into financial_accounts (id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,'especie',?,'BRL',?,'{}',?,?)",
+    ).run(contaEmpresaB2BId, empresaB2BId, campId, "Conta Empresa B2B", 100000, agora, agora);
+    db.prepare(
+      "insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,category,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?, ?,1,'{}',?,?)",
+    ).run(ofertaB2BId, shopId, campId, templateB2BId, "Oferta B2B auto-destino", "Teste", "Fixture de auto-compra", 1250, "BRL", 10, agora, agora);
+    db.close();
+  }
+  const lerSnapshotB2B = () => comDb(BANCO, (db) => ({
+    estoque: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaB2BId)?.stock_qty,
+    saldoEmpresa: db.prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaB2BId)?.balance_cents,
+    saldoCaixa: db.prepare("select balance_cents from financial_accounts where id=? and shop_id=?").get(caixaId, shopId)?.balance_cents,
+    transacoes: db.prepare("select count(*) c from money_transactions where campaign_id=?").get(campId).c,
+    pedidos: db.prepare("select count(*) c from shop_orders where campaign_id=?").get(campId).c,
+  }));
+  const antesAutoCompraB2B = lerSnapshotB2B();
+  const autoCompraB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BId,
+      },
+    });
+  const depoisAutoCompraB2B = lerSnapshotB2B();
+  t("API B2B rejeita loja de origem igual à loja de destino com HTTP 400",
+    autoCompraB2B.status === 400 && autoCompraB2B.json?.erro === "destino_igual_origem",
+    `${autoCompraB2B.status} ${JSON.stringify(autoCompraB2B.json)}`);
+  t("auto-compra rejeitada mantém estoque exatamente em 10",
+    antesAutoCompraB2B.estoque === 10 && depoisAutoCompraB2B.estoque === 10,
+    `antes=${antesAutoCompraB2B.estoque} depois=${depoisAutoCompraB2B.estoque}`);
+  t("auto-compra rejeitada mantém saldo da empresa inalterado",
+    antesAutoCompraB2B.saldoEmpresa === 100000
+      && depoisAutoCompraB2B.saldoEmpresa === antesAutoCompraB2B.saldoEmpresa,
+    `antes=${antesAutoCompraB2B.saldoEmpresa} depois=${depoisAutoCompraB2B.saldoEmpresa}`);
+  t("auto-compra rejeitada mantém saldo do caixa da loja inalterado",
+    Number.isInteger(antesAutoCompraB2B.saldoCaixa)
+      && depoisAutoCompraB2B.saldoCaixa === antesAutoCompraB2B.saldoCaixa,
+    `antes=${antesAutoCompraB2B.saldoCaixa} depois=${depoisAutoCompraB2B.saldoCaixa}`);
+  t("auto-compra rejeitada não cria lançamentos financeiros",
+    depoisAutoCompraB2B.transacoes === antesAutoCompraB2B.transacoes,
+    `antes=${antesAutoCompraB2B.transacoes} depois=${depoisAutoCompraB2B.transacoes}`);
+  t("auto-compra rejeitada não cria pedido comercial",
+    depoisAutoCompraB2B.pedidos === antesAutoCompraB2B.pedidos,
+    `antes=${antesAutoCompraB2B.pedidos} depois=${depoisAutoCompraB2B.pedidos}`);
+  const pedidoB2BNaoCriado = comDb(BANCO, (db) =>
+    db.prepare("select id from shop_orders where campaign_id=? and request_id=?").get(campId, requestB2BId));
+  t("requestId recusado não deixa recibo nem reserva idempotente",
+    pedidoB2BNaoCriado === undefined,
+    JSON.stringify(pedidoB2BNaoCriado));
+
+  // Uma compra válida entre duas lojas da mesma empresa valida também o
+  // replay depois que o estado mutável da loja vendedora muda.
+  const shopDestinoB2BId = crypto.randomUUID();
+  const ofertaDestinoB2BId = crypto.randomUUID();
+  const requestB2BSucessoId = `b2b-replay-loja-${Date.now()}`;
+  {
+    const db = abrirDb(BANCO);
+    const agora = Date.now();
+    db.prepare(
+      "insert into shops (id,campaign_id,name,category,is_open,company_id,data,created_at,updated_at) values (?,?,?,'mercadoria',1,?,'{}',?,?)",
+    ).run(shopDestinoB2BId, campId, "Loja destino B2B", empresaB2BId, agora, agora);
+    db.prepare(
+      "insert into shop_offers (id,shop_id,campaign_id,item_template_id,name,category,description,price_cents,currency,stock_qty,is_active,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,1,'{}',?,?)",
+    ).run(ofertaDestinoB2BId, shopDestinoB2BId, campId, templateB2BId, "Oferta destino B2B", "Teste", "Estoque receptor", 1250, "BRL", 4, agora, agora);
+    db.close();
+  }
+  const lerSnapshotReplayB2B = () => comDb(BANCO, (db) => ({
+    estoqueOrigem: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaB2BId)?.stock_qty,
+    estoqueDestino: db.prepare("select stock_qty from shop_offers where id=?").get(ofertaDestinoB2BId)?.stock_qty,
+    saldoEmpresa: db.prepare("select balance_cents from financial_accounts where id=?").get(contaEmpresaB2BId)?.balance_cents,
+    saldoCaixa: db.prepare("select balance_cents from financial_accounts where id=? and shop_id=?").get(caixaId, shopId)?.balance_cents,
+    transacoes: db.prepare("select count(*) c from money_transactions where campaign_id=?").get(campId).c,
+    pedidos: db.prepare("select count(*) c from shop_orders where campaign_id=?").get(campId).c,
+  }));
+  const compraValidaB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopDestinoB2BId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BSucessoId,
+      },
+    });
+  const snapshotCompraB2B = lerSnapshotReplayB2B();
+  t("compra B2B válida debita empresa e transfere estoque para a segunda loja",
+    compraValidaB2B.status === 201
+      && snapshotCompraB2B.estoqueOrigem === 8
+      && snapshotCompraB2B.estoqueDestino === 6
+      && snapshotCompraB2B.saldoEmpresa === 97500
+      && snapshotCompraB2B.pedidos === depoisAutoCompraB2B.pedidos + 1,
+    `${compraValidaB2B.status} ${JSON.stringify(snapshotCompraB2B)}`);
+
+  {
+    const db = abrirDb(BANCO);
+    try {
+      db.prepare("update shops set is_open=0 where id=?").run(shopId);
+    } finally {
+      db.close();
+    }
+  }
+  const replayCompraB2B = await req(BASE, "POST",
+    `/campaigns/${campId}/comercio/lojas/${shopId}/comprar-empresa`, {
+      cookie: mestre,
+      body: {
+        companyId: empresaB2BId,
+        destinoShopId: shopDestinoB2BId,
+        accountId: contaEmpresaB2BId,
+        items: [{ offerId: ofertaB2BId, qty: 2, expectedUnitCents: 1250 }],
+        requestId: requestB2BSucessoId,
+      },
+    });
+  const snapshotReplayB2B = lerSnapshotReplayB2B();
+  t("retry B2B devolve replay mesmo após a loja vendedora fechar",
+    replayCompraB2B.status === 200
+      && replayCompraB2B.json?.id === compraValidaB2B.json?.id
+      && replayCompraB2B.json?.replay === true,
+    `${replayCompraB2B.status} ${JSON.stringify(replayCompraB2B.json)}`);
+  t("replay B2B não repete estoque, saldo, lançamentos ou pedido",
+    JSON.stringify(snapshotReplayB2B) === JSON.stringify(snapshotCompraB2B),
+    `antes=${JSON.stringify(snapshotCompraB2B)} depois=${JSON.stringify(snapshotReplayB2B)}`);
+
 
   sec("resumo");
   console.log(`\n${pass} passaram, ${fail} falharam`);

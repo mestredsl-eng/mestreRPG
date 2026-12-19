@@ -229,7 +229,7 @@ try {
     await abrirPersonagem(page, "PJ Um");
 
     await abaPatrimonio(page, "Inventário");
-    t("tudo-off: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+    t("tudo-off: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
     t("tudo-off: Comprar… ausente", (await contar(page, "Comprar…")) === 0);
     t("tudo-off: Vender ausente", (await contar(page, "Vender")) === 0);
     t("tudo-off: Estornar compra ausente", (await contar(page, "Estornar compra")) === 0);
@@ -277,7 +277,7 @@ try {
   sec("4. removeItens=on, adicionaItens=off — remover/transferir sim, adicionar não");
   await cenarioFlags({ ...NENHUMA, removeItens: true }, [
     ["Inventário", async (page) => {
-      t("rem-only: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+      t("rem-only: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
       t("rem-only: × remover presente", (await page.locator("button.perigo", { hasText: "×" }).count()) > 0);
       t("rem-only: Vender ausente", (await contar(page, "Vender")) === 0);
       // Transferir existe (removeItens), mas só destinos do próprio usuário
@@ -305,7 +305,7 @@ try {
     }],
     ["Inventário", async (page) => {
       t("eq-on: Equipar item presente", (await contar(page, "Equipar")) > 0);
-      t("eq-on: Adicionar desabilitado", await page.getByRole("button", { name: "Adicionar", exact: true }).isDisabled());
+      t("eq-on: Adicionar ausente", (await contar(page, "Adicionar")) === 0);
     }],
   ]);
 
@@ -334,8 +334,46 @@ try {
   await cenarioFlags({ ...NENHUMA, compraVenda: true }, [
     ["Inventário", async (page) => {
       t("cv-on: Comprar… presente", (await contar(page, "Comprar…")) === 1);
+      t("cv-on: Adicionar ausente sem permissao adicionaItens", (await contar(page, "Adicionar")) === 0);
       t("cv-on: Vender presente", (await contar(page, "Vender")) > 0);
       t("cv-on: Estornar compra presente", (await contar(page, "Estornar compra")) > 0);
+
+      // Alternar de aba e voltar ao Inventário não deve materializar o Acervo
+      // de quem não tem o formulário Adicionar. A compra deve carregar os
+      // três recursos somente após o clique e antes de abrir o modal.
+      const requisicoesAcervo = [];
+      const rotasPreparacaoCompra = new Set([
+        `/characters/${PJ1}/patrimonio/requisitos`,
+        `/campaigns/${ids.campId}/inventario`,
+        `/campaigns/${ids.campId}/inventario/acervo`,
+      ]);
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        const path = url.pathname.replace(/^\/api(?=\/)/, "");
+        if (request.method() === "GET" && rotasPreparacaoCompra.has(path)) requisicoesAcervo.push(path);
+      });
+      await abaPatrimonio(page, "Dinheiro");
+      await abaPatrimonio(page, "Inventário");
+      t("cv-on: voltar ao Inventário não carrega catálogo/Acervo sem clique", requisicoesAcervo.length === 0, JSON.stringify(requisicoesAcervo));
+
+      const esperarPreparacao = (path) => page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return response.request().method() === "GET"
+          && url.pathname.replace(/^\/api(?=\/)/, "") === path;
+      }, { timeout: 10000 });
+      const respostaRequisitos = esperarPreparacao(`/characters/${PJ1}/patrimonio/requisitos`);
+      const respostaCatalogo = esperarPreparacao(`/campaigns/${ids.campId}/inventario`);
+      await page.getByRole("button", { name: "Comprar…", exact: true }).click();
+      const [requisitos, catalogo] = await Promise.all([respostaRequisitos, respostaCatalogo]);
+      const catalogoJson = await catalogo.json();
+      t("cv-on: clique em Comprar… carrega catálogo com Acervo e requisitos",
+        requisitos.ok() && catalogo.ok()
+          && Array.isArray(catalogoJson?.itens) && Array.isArray(catalogoJson?.acervo),
+        JSON.stringify({ requisitos: requisitos.status(), catalogo: catalogo.status(), acervoItens: catalogoJson?.acervo?.length }));
+      t("cv-on: Acervo é reutilizado sem segundo GET", requisicoesAcervo.filter((path) => path.endsWith("/inventario/acervo")).length === 0, JSON.stringify(requisicoesAcervo));
+      await page.getByRole("heading", { name: "Comprar item", exact: true }).waitFor({ timeout: 10000 });
+      t("cv-on: modal de compra abre somente após preparar os dados", true);
+      await page.getByRole("button", { name: "Cancelar", exact: true }).click();
     }],
     ["Dinheiro", async (page) => {
       t("cv-on: Registrar presente", (await page.locator("button", { hasText: "Registrar" }).count()) === 1);
@@ -374,7 +412,7 @@ try {
     // pode ver nenhuma ação granular (permissoes === null).
     let liberar;
     const trava = new Promise((r) => { liberar = r; });
-    await page.route("**/api/campaigns/*/regras", async (route) => {
+    await page.route("**/api/campaigns/*/regras/config", async (route) => {
       await trava;
       await route.continue();
     });
