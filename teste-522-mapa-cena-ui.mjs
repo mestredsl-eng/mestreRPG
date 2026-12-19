@@ -303,6 +303,24 @@ try {
   t("painel mundial não exibe segredos privados das fichas",
     !(await pageMestre.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
       && !(await pageMestre.locator("body").innerText()).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR"));
+
+  const dbRotaArquivada = abrirDb(BANCO);
+  try {
+    dbRotaArquivada.prepare("update world_routes set arquivado=1 where id=?").run(rotaBC);
+  } finally {
+    dbRotaArquivada.close();
+  }
+  const mapaComRotaArquivada = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosComRotaArquivada = await mapaComRotaArquivada.json();
+  const npcComRotaArquivada = dadosComRotaArquivada.npcs?.find((x) => x.id === npcVisivel);
+  t("rota arquivada depois da viagem não aparece como próxima parada do NPC",
+    mapaComRotaArquivada.status === 200
+      && npcComRotaArquivada?.lugarAtual?.id === lugarB
+      && npcComRotaArquivada?.deslocamento?.proximaParada === null
+      && npcComRotaArquivada?.deslocamento?.totalEtapas === null);
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
