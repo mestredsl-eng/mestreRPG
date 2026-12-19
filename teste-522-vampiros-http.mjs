@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, abrirDb, encerrarServidor, limparDir,
+  criarCenario, req, abrirDb, encerrarServidor, limparDir, ativarMundoVivo,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-vampiros-http");
@@ -516,7 +516,76 @@ try {
   assert.equal(morte(irmaoDoAlvo), 0,
     "a cascata não atinge o irmão que está fora da subárvore");
 
-    console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
+  // Ciclo real de relógio: entrada no caixão com HP positivo é permitida;
+  // no prazo, o vampiro acorda a 25% do máximo.
+  await ativarMundoVivo(BASE, c.cookieMestre, c.campId);
+  const vampiroVinteCinco = await criarVampiro(c, "Vampiro desperta a 25 por cento");
+  const caixaoVinteCinco = await criarCaixao(c, vampiroVinteCinco, "Caixão despertar 25");
+  assert.equal((await vincular(c, vampiroVinteCinco, caixaoVinteCinco)).status, 201);
+  const colocarVinteCinco = await req(BASE, "POST",
+    `/characters/${vampiroVinteCinco}/vampiro/torpor`, {
+      cookie: c.cookieMestre, body: { acao: "colocar" },
+    });
+  assert.equal(colocarVinteCinco.status, 200,
+    `entrada no caixão com HP positivo: ${JSON.stringify(colocarVinteCinco.json)}`);
+  assert.equal(dados(vampiroVinteCinco).__vampiro.torporDentroCaixao, true);
+
+  // Outro vampiro chega a HP 0 antes de entrar; sem sangue armazenado,
+  // o prazo vencido não pode despertá-lo nem inventar saldo.
+  const vampiroSemSangue = await criarVampiro(c, "Vampiro aguarda sangue armazenado");
+  const caixaoSemSangue = await criarCaixao(c, vampiroSemSangue, "Caixão aguarda sangue");
+  assert.equal((await vincular(c, vampiroSemSangue, caixaoSemSangue)).status, 201);
+  const danoAntesDoTorpor = await danoLetal(c, vampiroSemSangue);
+  assert.equal(danoAntesDoTorpor.status, 200);
+  const colocarSemSangue = await req(BASE, "POST",
+    `/characters/${vampiroSemSangue}/vampiro/torpor`, {
+      cookie: c.cookieMestre, body: { acao: "colocar" },
+    });
+  assert.equal(colocarSemSangue.status, 200);
+
+  const avancarDoisDias = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { dias: 2 }, comandoId: "torpor-despertar-duas-noites-001" },
+    });
+  assert.equal(avancarDoisDias.status, 200,
+    `avançar duas noites: ${JSON.stringify(avancarDoisDias.json)}`);
+
+  const estadoDespertado25 = dados(vampiroVinteCinco);
+  assert.equal(estadoDespertado25.__hp.atual, 2.5,
+    "sem HP persistido, usa o máximo canônico e desperta com 25%");
+  assert.equal(estadoDespertado25.__vampiro.torporDentroCaixao, false);
+  assert.equal(estadoDespertado25.__vampiro.torporInicioMundoMs, null);
+
+  const estadoAguardandoSangue = dados(vampiroSemSangue);
+  assert.equal(estadoAguardandoSangue.__hp.atual, 0);
+  assert.equal(estadoAguardandoSangue.__vampiro.torporDentroCaixao, true,
+    "HP 0 sem sangue mantém o vampiro no torpor após o prazo");
+  assert.equal(estadoAguardandoSangue.__vampiro.torporInicioMundoMs !== null, true);
+  assert.equal(estadoAguardandoSangue.__sangue, undefined,
+    "o sistema não cria sangue para forçar o despertar");
+
+  // O sangue armazenado existente no ledger é consumido uma única vez;
+  // a próxima materialização acorda com 1 HP.
+  const fichaComSangueArmazenado = dados(vampiroSemSangue);
+  fichaComSangueArmazenado.__sangue = { saldo: 1, usos: {}, historico: [] };
+  dbRun("update characters set data=? where id=?",
+    JSON.stringify(fichaComSangueArmazenado), vampiroSemSangue);
+  const avancarAposSangue = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "torpor-despertar-com-sangue-002" },
+    });
+  assert.equal(avancarAposSangue.status, 200,
+    `avançar após abastecer sangue: ${JSON.stringify(avancarAposSangue.json)}`);
+  const estadoDespertadoComSangue = dados(vampiroSemSangue);
+  assert.equal(estadoDespertadoComSangue.__hp.atual, 1);
+  assert.equal(estadoDespertadoComSangue.__sangue.saldo, 0,
+    "exatamente 1 ponto de sangue armazenado é debitado");
+  assert.equal(estadoDespertadoComSangue.__vampiro.torporDentroCaixao, false);
+  assert.equal(estadoDespertadoComSangue.__vampiro.torporInicioMundoMs, null);
+
+  console.log("N-VAMP HTTP: homologação funcional concluída com sucesso.");
 } finally {
   await encerrarServidor(proc).catch(() => {});
   limparDir(DIR);
