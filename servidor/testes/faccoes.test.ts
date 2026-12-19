@@ -108,7 +108,7 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
     assert.deepEqual(withKnowledge.conhecimentos.map(x=>x.id).sort(),["kpublic","ksecret"]);
     assert.equal("evidencias" in withKnowledge,false);
     const gm=view("mestre","mm","secret") as {membros:unknown[];conhecimentos:{id:string}[];evidencias:{id:string}[]};
-    assert.equal(gm.membros.length,1);
+    assert.equal(gm.membros.length,3,"Mestre mantém visão administrativa das três filiações, inclusive fichas não jogáveis");
     assert.deepEqual(gm.conhecimentos.map(x=>x.id).sort(),["kpublic","ksecret"]);
     assert.deepEqual(gm.evidencias.map(x=>x.id),["ev"]);
     const pub=view("jogador","mb","public","pcb") as {faccao:{id:string};conhecimentos:{id:string}[]};
