@@ -58,6 +58,17 @@ Os NPCs devem poder:
 
 Rotinas devem variar conforme profissão, jornada, necessidades, relações, recursos, saúde, segurança e acontecimentos. Não tratar NPCs como marcadores estáticos sem estado ou comportamento.
 
+## 2.1. Identidade canônica, residência e ciclo de vida
+
+- NPC é uma identidade canônica persistente, reutilizada por ficha, relações, família, emprego, inventário, finanças, saúde, ocorrências, transporte e mapa. Importar uma pessoa/registro externo não cria automaticamente outro NPC quando já existir vínculo confirmado; correspondências incertas ficam pendentes para o Mestre.
+- Não duplicar um NPC para representar simultaneamente morador, funcionário, paciente, passageiro ou agente público. Esses papéis são vínculos/estados da mesma identidade.
+- Cada NPC pode ter no máximo uma residência principal ativa por instante do mundo, com histórico de entrada/saída, moradores, titularidade/ocupação e origem do endereço. Mudança de endereço encerra o vínculo anterior e abre o novo sem apagar histórico; coabitação é permitida quando registrada.
+- NPC sem residência confirmada não recebe endereço fictício. Quando a simulação precisar posicioná-lo, usar primeiro residência confirmada; na ausência dela, somente instalação/local residencial já cadastrado e elegível. Sem local válido, permanecer sem posição confirmada e não surgir em coordenada aleatória.
+- Emprego possui vínculo, empregador, local de trabalho, função, remuneração, jornada, início/fim e situação. Jornadas incompatíveis, contratação duplicada e vínculo encerrado não podem continuar gerando salários, viagens ao trabalho ou acesso a instalações.
+- Estados de vida e disponibilidade são distintos: ativo, ausente/desaparecido, hospitalizado, sob custódia, incapacitado e falecido, conforme eventos válidos. Um NPC falecido não executa rotinas, recebe salário, compra, dirige, aceita trabalho ou gera novos deslocamentos; eventos posteriores precisam ser explicitamente permitidos pelo cenário.
+- Nascimento, morte, hospitalização, prisão, mudança, contratação e desligamento são transições datadas e auditáveis. Correções do Mestre registram motivo e estado anterior/posterior; não reescrevem silenciosamente eventos passados.
+- Família e relações apontam para IDs canônicos e mantêm estado/validade; término, falecimento ou mudança altera a relação sem apagar o histórico compartilhado.
+
 ## 3. Mobilidade e mapa
 
 NPCs devem deslocar-se usando os meios disponíveis e compatíveis com a cidade: caminhada, ônibus, metrô, trem, táxi, Uber/transporte por aplicativo, motocicleta e automóvel.
@@ -69,6 +80,14 @@ Deslocamentos devem respeitar vias e sentidos, rede de transporte, distância, t
 A cidade deve continuar evoluindo mesmo quando nenhum jogador estiver próximo ou conectado. Emprego, deslocamentos, consumo, pagamentos, saúde, relações, incidentes e serviços devem produzir mudanças coerentes e persistentes.
 
 A implementação pode usar processamento por eventos, agendas e atualização por relevância para suportar escala, mas não pode transformar a ausência de jogadores em pausa geral da simulação. Deve evitar duplicar pagamentos, viagens, nascimentos, mortes ou atendimentos após reinícios e reprocessamentos.
+
+## 4.1. Execução contínua, checkpoint e retomada
+
+- Cada rotina/agenda registra o último instante do relógio do mundo efetivamente processado, versão da regra, próximo vencimento e chave de idempotência. O avanço é calculado pelo tempo do mundo, não pelo número de frames ou conexões de jogadores.
+- Processar um período atualiza estado e checkpoint atomicamente. Reinício, execução concorrente ou repetição recupera o último checkpoint sem duplicar salário, compra, consumo, viagem, atendimento, nascimento ou morte.
+- Retomada após período sem jogadores deve processar eventos vencidos em ordem determinística e respeitar limites/cotas de trabalho. Se houver atraso acumulado, dividir em lotes reentrantes sem pular consequências nem simular teletransporte.
+- Relógio pausado, campanha pausada ou rotina suspensa deve preservar o checkpoint e não avançar atividades. Mudança de fuso/calendário ou velocidade do relógio não recalcula eventos já liquidados.
+- A simulação deve ser seletiva por agenda, evento, território e relevância, mas o estado abstrato dos NPCs continua coerente fora da área visível; visibilidade não define existência nem pausa a vida do NPC.
 
 ## 5. Integração sistêmica
 
@@ -94,6 +113,11 @@ A implementação pode usar processamento por eventos, agendas e atualização p
 12. O mapa aplica regras de proximidade/visibilidade e não expõe NPCs distantes indevidamente.
 13. Testes usam banco SQLite temporário/descartável; nenhuma homologação altera o banco real da campanha.
 14. Cobrir testes de integração, API, persistência e navegador para os fluxos principais; CI verde não substitui revisão do diff e dos critérios.
+15. Importação/reimportação e vínculos entre família, moradia, emprego, saúde e ocorrências reutilizam o mesmo ID canônico, sem duplicar NPC.
+16. NPC possui no máximo uma residência principal ativa; mudança mantém histórico, e endereço desconhecido não produz posição fictícia.
+17. NPC falecido ou em estado incompatível não executa rotina, recebe salário, compra, dirige ou inicia atividade vedada.
+18. Reinício e execução simultânea da mesma agenda não duplicam eventos; checkpoint só avança junto com a aplicação atômica dos efeitos.
+19. Período sem jogadores é recuperado por lotes determinísticos, sem pular eventos vencidos ou revelar posições ocultas.
 
 ## 7. Limites e dependências
 
