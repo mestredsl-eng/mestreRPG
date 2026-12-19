@@ -255,6 +255,8 @@ interface ViagemGravada {
   vehicleId?: unknown;
   rideId?: unknown;
   tripId?: unknown;
+  bookingId?: unknown;
+  transitRouteId?: unknown;
   kmEstimado?: unknown;
   motivo?: unknown;
 }
@@ -284,6 +286,7 @@ function cancelarViagemNaTx(
     typeof viagem.modoTransporte === "string" ? viagem.modoTransporte : null,
     typeof viagem.vehicleId === "string" ? viagem.vehicleId : null,
     typeof viagem.rideId === "string" ? viagem.rideId : null,
+    typeof viagem.bookingId === "string" ? viagem.bookingId : null,
     mundoMs, motivo,
   );
   const novosDados = {
@@ -389,17 +392,19 @@ function aplicarViagemTrabalhoNaTx(
     v = {
       ...v,
       status: "em_transito",
-      inicioMundoMs: mundoMs,
+      inicioMundoMs: iniciado.inicioMundoMs ?? mundoMs,
       duracaoPorArestaMs: iniciado.duracaoPorArestaMs,
       modoTransporte: iniciado.modo,
       vehicleId: iniciado.vehicleId,
       rideId: iniciado.rideId,
       tripId: iniciado.tripId,
-      kmEstimado: iniciado.km,
+      bookingId: iniciado.bookingId,
+      transitRouteId: iniciado.transitRouteId,
+      kmEstimado: iniciado.km ?? 0,
       motivo: "modalidade_real_selecionada",
     };
     pendente = false;
-    inicio = mundoMs;
+    inicio = iniciado.inicioMundoMs ?? mundoMs;
   }
   const duracoes = v.duracaoPorArestaMs;
   const modo = v.modoTransporte;
@@ -413,6 +418,13 @@ function aplicarViagemTrabalhoNaTx(
     || typeof modo !== "string" || !modosValidos.has(modo)
     || inicio === null) {
     return cancelar("tempo_estimado_canonico_ausente");
+  }
+  if (modo === "transporte_publico" && mundoMs < inicio) {
+    return {
+      dados: { ...dados, __viagem: v },
+      placeId: placeIdAtual,
+      evento: { acao: "ocioso", motivo: "aguardando_partida_transporte_publico" },
+    };
   }
   const tempoDecorrido = Math.max(0, mundoMs - inicio);
   let tempoAcumulado = 0;
@@ -437,11 +449,12 @@ function aplicarViagemTrabalhoNaTx(
   const tripId = typeof v.tripId === "string" ? v.tripId : null;
   const vehicleId = typeof v.vehicleId === "string" ? v.vehicleId : null;
   const rideId = typeof v.rideId === "string" ? v.rideId : null;
+  const bookingId = typeof v.bookingId === "string" ? v.bookingId : null;
   const kmEstimado = typeof v.kmEstimado === "number" && Number.isFinite(v.kmEstimado) ? v.kmEstimado : 0;
   if (chegada) {
     const concluido = concluirTransporteNpcNaTx(
       tx, campaignId, characterId, tripId ?? "", String(modo), vehicleId,
-      kmEstimado, rideId, mundoMs, sequencia,
+      kmEstimado, rideId, bookingId, mundoMs, sequencia,
     );
     if (!concluido) {
       return {
@@ -454,7 +467,7 @@ function aplicarViagemTrabalhoNaTx(
   const novoViagem = chegada
     ? { status: "concluida", finalidade, employmentId, propertyId, destinoPlaceId: destino,
         chegadaMundoMs: mundoMs, motivo: "chegada_validada", modoTransporte: modo,
-        vehicleId, rideId, tripId, kmEstimado }
+        vehicleId, rideId, tripId, bookingId, kmEstimado }
     : { ...v, finalidade, passo: novoPasso, ultimoAvancoMundoMs: mundoMs };
   const novosDados = { ...dados, __viagem: novoViagem };
   tx.update(characters).set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
