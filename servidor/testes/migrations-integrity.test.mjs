@@ -594,6 +594,32 @@ test("preserva artefatos quando o journal já confirmou a nova migration", () =>
   }
 });
 
+test("não trata tag histórica não-final como publicação pendente confirmada", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "0056_posterior.sql"), "-- migration posterior\nSELECT 1;\n");
+    fs.writeFileSync(path.join(f.root, "meta", "0056_snapshot.json"), JSON.stringify({
+      version: "7", dialect: "sqlite", id: "id-56", prevId: "id-54", tables: {},
+    }));
+    f.entries.push({
+      idx: 56, version: "7", when: 1056, tag: "0056_posterior", breakpoints: true,
+    });
+    f.saveJournal();
+
+    marcarPublicacaoPendente(f.root, ["0054_gap-historico"]);
+    assert.throws(
+      () => recuperarPublicacaoPendente(f.root),
+      /tag não é única e última no journal.*manifesto preservado/s,
+    );
+    assert.equal(fs.existsSync(path.join(f.root, "0054_gap-historico.sql")), true,
+      "não remover migration histórica referenciada por manifesto inválido");
+    assert.equal(fs.existsSync(path.join(f.root, "meta", "0054_snapshot.json")), true);
+    assert.equal(fs.existsSync(path.join(f.root, "meta", ".generate-pending.json")), true);
+  } finally {
+    f.close();
+  }
+});
+
 test("não limpa manifesto quando a tag consta no journal mas a cadeia prevId está corrompida", () => {
   const f = fixture();
   try {
