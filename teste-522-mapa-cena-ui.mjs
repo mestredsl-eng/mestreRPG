@@ -198,7 +198,10 @@ try {
   const dadosPopulacaoCompleta = await populacaoCompleta.json();
   t("projeção global inclui NPCs e posições canônicas sem vazar ficha",
     populacaoCompleta.status === 200
-      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcVisivel && x.lugarAtual?.id === lugarB)
+      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcVisivel
+        && x.lugarAtual?.id === lugarB
+        && x.deslocamento?.proximaParada?.id === lugarC
+        && x.deslocamento?.destino?.id === lugarIsolado)
       && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcSecreto && x.lugarAtual?.id === lugarIsolado)
       && !JSON.stringify(dadosPopulacaoCompleta).includes("SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosPopulacaoCompleta).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
@@ -288,7 +291,10 @@ try {
   t("Mestre abre detalhe do NPC selecionado na visão mundial",
     await painelPopulacao.getByText("Detalhes de NPC Visível da Cena").count() === 1
       && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
-      && await painelPopulacao.getByText(/Destino administrativo/).count() > 0);
+      && await painelPopulacao.getByText("Rua em Frente", { exact: true }).count() > 0
+      && await painelPopulacao.getByText("Lugar Isolado", { exact: true }).count() > 0
+      && await painelPopulacao.getByText(/Próxima parada validada/).count() > 0
+      && await painelPopulacao.getByText(/Destino final/).count() > 0);
   await painelPopulacao.getByLabel("Buscar NPC ou local").fill("NPC Oculto do Mestre");
   t("busca da visão mundial filtra nome sem consultar a população inteira no navegador",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
