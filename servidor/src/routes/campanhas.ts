@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "dr
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -35,6 +35,7 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
+import { projetarEstadoNpcMapa } from "../lib/mapa-populacao-mestre.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
   paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
@@ -290,6 +291,88 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   });
   if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
   res.json(saida);
+});
+
+// Visão administrativa paginada de toda a população NPC da campanha.
+// Só Mestre: posições são exclusivamente currentPlaceId + coordenadas reais do world_place.
+// Fichas, dinheiro, memórias e outros dados privados nunca são projetados.
+const paginaPopulacaoMestreSchema = z.object({
+  cursor: z.string().trim().min(1).max(80).optional(),
+  limite: z.coerce.number().int().min(1).max(200).default(100),
+}).strict();
+
+campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req, res) => {
+  const pagina = paginaPopulacaoMestreSchema.safeParse(req.query);
+  if (!pagina.success) {
+    res.status(400).json({ erro: "paginacao_populacao_invalida" });
+    return;
+  }
+
+  const { cursor, limite } = pagina.data;
+  const resposta = db.transaction((tx) => {
+    const linhas = tx.select({
+      id: characters.id,
+      nome: characters.name,
+      status: characters.status,
+      currentPlaceId: characters.currentPlaceId,
+      data: characters.data,
+    }).from(characters).where(and(
+      eq(characters.campaignId, req.params.campaignId),
+      eq(characters.isNpc, true),
+      ...(cursor ? [gt(characters.id, cursor)] : []),
+    )).orderBy(asc(characters.id)).limit(limite + 1).all();
+
+    const temMais = linhas.length > limite;
+    const paginaNpcs = linhas.slice(0, limite);
+    const idsLugares = [...new Set(paginaNpcs.flatMap((npc) => {
+      const estado = projetarEstadoNpcMapa(npc.data);
+      return [npc.currentPlaceId, estado.deslocamento?.destinoPlaceId ?? null]
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+    }))];
+
+    const lugares = idsLugares.length > 0
+      ? tx.select({
+          id: worldPlaces.id,
+          nome: worldPlaces.nome,
+          tipo: worldPlaces.tipo,
+          territoryId: worldPlaces.territoryId,
+          posX: worldPlaces.posX,
+          posY: worldPlaces.posY,
+          mapaFileId: worldPlaces.mapaFileId,
+          arquivado: worldPlaces.arquivado,
+        }).from(worldPlaces).where(and(
+          eq(worldPlaces.campaignId, req.params.campaignId),
+          inArray(worldPlaces.id, idsLugares),
+        )).all()
+      : [];
+    const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+
+    const npcs = paginaNpcs.map((npc) => {
+      const estado = projetarEstadoNpcMapa(npc.data);
+      return {
+        id: npc.id,
+        nome: npc.nome,
+        status: npc.status,
+        lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
+        atividade: estado.atividade,
+        deslocamento: estado.deslocamento ? {
+          ...estado.deslocamento,
+          destino: estado.deslocamento.destinoPlaceId
+            ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
+            : null,
+        } : null,
+      };
+    });
+
+    return {
+      npcs,
+      proximoCursor: temMais ? paginaNpcs[paginaNpcs.length - 1]?.id ?? null : null,
+      temMais,
+      limite,
+    };
+  });
+
+  res.json(resposta);
 });
 
 // Sem personagem obrigatório para operação administrativa no editor.
