@@ -254,15 +254,19 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   });
 
   const carregarMaisMarcadores = async () => {
-    if (!personagemId || !cursorMarcadores || carregandoMais) return;
+    const characterId = personagemId;
+    const requestGeneration = geracao.current;
+    const cursor = cursorMarcadores;
+    if (!characterId || !cursor || carregandoMais) return;
     setCarregandoMais(true);
     setErro(null);
     try {
-      const pagina = await api.mapaCenaPersonagem(campaignId, personagemId, {
-        cursor: cursorMarcadores,
+      const pagina = await api.mapaCenaPersonagem(campaignId, characterId, {
+        cursor,
         limite: 100,
         visaoMestre: souMestre,
       });
+      if (requestGeneration !== geracao.current || characterId !== personagemId) return;
       setProjecao((anterior) => anterior ? {
         ...anterior,
         marcadores: [...anterior.marcadores, ...pagina.marcadores.filter((m) =>
@@ -270,22 +274,28 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       } : anterior);
       setCursorMarcadores(pagina.proximoCursorMarcadores);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais pistas.");
+      if (requestGeneration === geracao.current && characterId === personagemId) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais pistas.");
+      }
     } finally {
-      setCarregandoMais(false);
+      if (requestGeneration === geracao.current) setCarregandoMais(false);
     }
   };
 
   const carregarMaisCaminhos = async () => {
-    if (!personagemId || !cursorCaminhos || carregandoMais) return;
+    const characterId = personagemId;
+    const requestGeneration = geracao.current;
+    const cursor = cursorCaminhos;
+    if (!characterId || !cursor || carregandoMais) return;
     setCarregandoMais(true);
     setErro(null);
     try {
       const pagina = await api.caminhosPagina(campaignId, {
-        cursor: cursorCaminhos,
+        cursor,
         limite: 100,
-        ...(souMestre ? {} : { personagem: personagemId }),
+        ...(souMestre ? {} : { personagem: characterId }),
       });
+      if (requestGeneration !== geracao.current || characterId !== personagemId) return;
       setCaminhos((anteriores) => {
         const porId = new Map(anteriores.map((c) => [c.id, c]));
         for (const caminho of pagina.caminhos) porId.set(caminho.id, caminho);
@@ -293,9 +303,11 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       });
       setCursorCaminhos(pagina.nextCursor ?? null);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais caminhos.");
+      if (requestGeneration === geracao.current && characterId === personagemId) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais caminhos.");
+      }
     } finally {
-      setCarregandoMais(false);
+      if (requestGeneration === geracao.current) setCarregandoMais(false);
     }
   };
 
