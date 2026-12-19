@@ -1,0 +1,496 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+import { hpAtualEfetivo } from "../src/lib/vida.js";
+import type { EstruturaFicha } from "../src/lib/ficha.js";
+import type { ConfigRegras } from "../src/lib/regras.js";
+
+const participantes = [
+  { atorId: "membership-j1", nome: "Jogador 1", tipo: "jogador", refId: "membership-j1" },
+  { atorId: "npc:boss-1", nome: "Boss", tipo: "npc", refId: "boss-1" },
+];
+
+const ataque = (overrides: Record<string, unknown> = {}) => ({
+  requestId: "atk-1",
+  hash: "hash-atk-1",
+  em: "2026-12-14T12:00:00.000Z",
+  rodada: 1,
+  atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
+  alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "boss-1" },
+  resultado: {
+    sucesso: true,
+    testes: [
+      { etapa: "armas_de_fogo", passou: true, pool: 3 },
+      { etapa: "destreza", passou: true, pool: 3 },
+    ],
+    defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
+    imunidade: false,
+    dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+  },
+  danoHp: { antes: 30, depois: 20, morte: false },
+  arma: { tipo: "arma_fogo", entryId: "weapon-1" },
+  ...overrides,
+});
+
+describe("N-XP-1 — evidência observável de contribuição em combate", () => {
+  it("usa HP inicial virtual como antes do dano quando __hp ainda não existe", () => {
+    const estrutura = {
+      versao: 1,
+      secoes: [{ id: "s1", titulo: "Atributos", ordem: 0, campos: [
+        { id: "vigor", label: "Vigor", tipo: "inteiro", semantico: "vigor" },
+      ] }],
+    } as unknown as EstruturaFicha;
+    const config: ConfigRegras["hp"] = {
+      habilitado: true, base: 10, porNivel: 2, campoId: "vigor", edicaoPor: "mestre",
+    };
+    const dadosSemHp = { vigor: 4 };
+    const hpAntes = hpAtualEfetivo(config, estrutura, dadosSemHp);
+    assert.equal(hpAntes, 18, "sem __hp, usar base + atributo × porNivel");
+
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [18], bruto: 18, protecao: 0, final: 18 },
+        },
+        danoHp: { antes: hpAntes, depois: 0, morte: false },
+      }),
+    ]);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(resumo.resolucoesContadas, 1);
+    assert.equal(resumo.participantes.find(p => p.characterId === "char-j1")?.danoAplicado, 18);
+
+    assert.equal(hpAtualEfetivo(config, estrutura, { vigor: 4, __hp: { atual: 7 } }), 7,
+      "quando há HP persistido, respeitar o atual armazenado");
+    assert.equal(hpAtualEfetivo({ ...config, habilitado: false }, estrutura, dadosSemHp), null,
+      "HP desabilitado permanece null");
+  });
+
+  it("agrupa pelo characterId, conta dano aplicado e deduplica requestId", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque(),
+      ataque(), // mesmo requestId = retry, não pode contar de novo
+      ataque({
+        requestId: "atk-2",
+        em: "2026-12-14T12:05:00.000Z",
+        rodada: 2,
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [4], bruto: 4, protecao: 0, final: 4 },
+        },
+        danoHp: { antes: 20, depois: 16, morte: false },
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesLidas, 3);
+    assert.equal(resumo.resolucoesContadas, 2);
+    assert.equal(resumo.duplicatasIgnoradas, 1);
+    assert.equal(jogador?.ataquesRegistrados, 2);
+    assert.equal(jogador?.ataquesBemSucedidos, 2);
+    assert.equal(jogador?.etapasD10, 3);
+    assert.equal(jogador?.etapasD10Passaram, 3);
+    assert.equal(jogador?.danoAplicado, 14);
+    assert.deepEqual(jogador?.rodadas, [1, 2]);
+    assert.equal(boss?.danoRecebido, 14);
+    assert.equal(boss?.defesasTentadas, 1);
+    assert.equal(boss?.etapasD10Defesa, 1);
+    assert.equal(boss?.etapasD10DefesaPassaram, 0);
+  });
+
+  it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [25], bruto: 25, protecao: 0, final: 25 },
+        },
+        danoHp: { antes: 0, depois: 0, morte: true },
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal("mortes" in (jogador ?? {}), false);
+    assert.equal("ultimoGolpe" in (jogador ?? {}), false);
+  });
+
+  it("marca evidência incompleta quando a janela de 500 resoluções pode ter truncado o encontro", () => {
+    const resolucoes = Array.from({ length: 500 }, (_, i) =>
+      ataque({
+        requestId: "atk-" + i,
+        rodada: i + 1,
+        em: new Date(Date.UTC(2026, 11, 14, 12, i % 60, 0)).toISOString(),
+      }));
+    const resumo = resumirContribuicaoCombate(participantes, resolucoes);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_no_limite_retencao");
+  });
+
+  it("marca requestId sem hash de payload como evidência incompleta", () => {
+    const { hash: _hash, ...semHash } = ataque();
+    const resumo = resumirContribuicaoCombate(participantes, [semHash]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_hash");
+    assert.equal(resumo.resolucoesSemHash, 1);
+  });
+
+  it("marca requestId repetido com hash divergente como evidência incompleta", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ hash: "hash-original" }),
+      ataque({ hash: "hash-divergente", resultado: { sucesso: false, testes: [], defesa: { teste: null, esquivou: false } } }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "request_id_payload_divergente");
+    assert.equal(resumo.resolucoesComRequestDivergente, 1);
+    assert.equal(resumo.duplicatasIgnoradas, 1);
+  });
+
+  it("contabiliza hash ausente também em resolução legada sem requestId", () => {
+    const { requestId: _requestId, hash: _hash, ...legadoSemIdentidade } = ataque();
+    const resumo = resumirContribuicaoCombate(participantes, [legadoSemIdentidade]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_hash");
+    assert.equal(resumo.resolucoesSemHash, 1);
+    assert.equal(resumo.resolucoesSemRequestId, 1);
+  });
+
+  it("marca resoluções legadas sem requestId como incompletas, sem deduplicação heurística", () => {
+    const { requestId: _requestId, ...legado } = ataque();
+    const resumo = resumirContribuicaoCombate(participantes, [legado, { ...legado }]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_sem_request_id");
+    assert.equal(resumo.resolucoesSemRequestId, 2);
+    assert.equal(resumo.resolucoesContadas, 2);
+  });
+
+  
+  it("falha fechada para linhas inválidas e identidades fora dos participantes do encontro", () => {
+    const resumoLinhaInvalida = resumirContribuicaoCombate(participantes, [ataque(), null]);
+    assert.equal(resumoLinhaInvalida.completa, false);
+    assert.equal(resumoLinhaInvalida.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumoLinhaInvalida.resolucoesLidas, 2);
+    assert.equal(resumoLinhaInvalida.resolucoesInvalidas, 1);
+    assert.equal(resumoLinhaInvalida.resolucoesContadas, 1);
+
+    const semParticipante = ataque({
+      alvo: { atorId: "npc:fora-do-encontro", nome: "Intruso", characterId: "npc-fora" },
+    });
+    const resumoSemVinculo = resumirContribuicaoCombate(participantes, [semParticipante]);
+    assert.equal(resumoSemVinculo.completa, false);
+    assert.equal(resumoSemVinculo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumoSemVinculo.resolucoesInvalidas, 1);
+    assert.equal(resumoSemVinculo.resolucoesContadas, 0);
+    assert.deepEqual(resumoSemVinculo.participantes, []);
+  });
+
+  it("não atribui contribuição a NPC cujo characterId diverge do snapshot do ator", () => {
+    const resolucao = ataque({
+      alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "npc-forjado" },
+    });
+    const resumo = resumirContribuicaoCombate(participantes, [resolucao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, []);
+  });
+
+  it("preserva personagens distintos da mesma membership para seleção individual posterior", () => {
+    const segundaFicha = ataque({
+      requestId: "atk-membership-outro-personagem",
+      hash: "hash-membership-outro-personagem",
+      em: "2026-12-14T12:01:00.000Z",
+      rodada: 2,
+      atacante: {
+        atorId: "membership-j1",
+        nome: "Jogador 1",
+        characterId: "char-j1-alternativo",
+      },
+      danoHp: { antes: 20, depois: 15, morte: false },
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "luta", passou: true }],
+        defesa: { teste: null, esquivou: false },
+        imunidade: false,
+        dano: { quantidade: 1, lados: 20, resultados: [5], bruto: 5, protecao: 0, final: 5 },
+      },
+    });
+    const resumo = resumirContribuicaoCombate(participantes, [ataque(), segundaFicha]);
+    const personagemPrincipal = resumo.participantes.find(p => p.characterId === "char-j1");
+    const personagemAlternativo = resumo.participantes.find(p => p.characterId === "char-j1-alternativo");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(resumo.resolucoesContadas, 2);
+    assert.deepEqual(personagemPrincipal?.atorIds, ["membership-j1"]);
+    assert.deepEqual(personagemAlternativo?.atorIds, ["membership-j1"]);
+    assert.equal(personagemPrincipal?.danoAplicado, 10);
+    assert.equal(personagemAlternativo?.danoAplicado, 5);
+    assert.notEqual(personagemPrincipal?.characterId, personagemAlternativo?.characterId,
+      "as métricas continuam separadas: a futura distribuição escolhe um personagem, não soma ambos");
+  });
+
+  it("marca evidência incompleta quando acerto com dano declarado não tem delta de HP", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ danoHp: null }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0,
+      "resolução sem delta confirmado de HP não pode entrar no conjunto de evidências válidas");
+    assert.deepEqual(resumo.participantes, []);
+  });
+
+  it("aceita esquiva bem-sucedida sem dano nem delta de HP", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          abortouEm: null,
+          motivo: "defesa_bem_sucedida",
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: {
+            teste: { etapa: "defesa", passou: true },
+            esquivou: true,
+            motivo: null,
+          },
+          imunidade: false,
+          dano: null,
+        },
+        danoHp: null,
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesContadas, 1);
+    assert.equal(resumo.resolucoesInvalidas, 0);
+    assert.equal(jogador?.ataquesRegistrados, 1);
+    assert.equal(jogador?.ataquesBemSucedidos, 0, "esquiva bem-sucedida não é acerto do atacante");
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(boss?.defesasTentadas, 1);
+    assert.equal(boss?.esquivasBemSucedidas, 1);
+    assert.equal(boss?.danoRecebido, 0);
+  });
+
+  it("não trata sucesso sem dano como esquiva quando os sinais canônicos não batem", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          motivo: null,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: {
+            teste: { etapa: "defesa", passou: false },
+            esquivou: false,
+            motivo: null,
+          },
+          dano: null,
+        },
+        danoHp: null,
+      }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+  });
+
+  it("falha fechada para rodada, instante e etapas D10 malformados", () => {
+    const original = ataque();
+    const resultadoComEtapaInvalida = {
+      ...original,
+      resultado: {
+        ...original.resultado,
+        testes: [{ etapa: "armas_de_fogo", passou: "sim" }],
+      },
+    };
+    for (const resolucao of [
+      ataque({ rodada: 0 }),
+      ataque({ em: "ontem" }),
+      resultadoComEtapaInvalida,
+    ]) {
+      const resumo = resumirContribuicaoCombate(participantes, [resolucao]);
+      assert.equal(resumo.completa, false);
+      assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+      assert.equal(resumo.resolucoesInvalidas, 1);
+      assert.equal(resumo.resolucoesContadas, 0);
+      assert.deepEqual(resumo.participantes, []);
+    }
+  });
+
+  it("rejeita delta de HP que não corresponde ao dano final gravado", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ danoHp: { antes: 30, depois: 25, morte: false } }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, []);
+  });
+
+  it("rejeita bruto/proteção/dano final matematicamente incoerentes", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 3, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.deepEqual(resumo.participantes, [],
+      "dados incoerentes não devem gerar dano aplicado nem absorção");
+  });
+
+  it("marca evidência incompleta quando a soma do dano excede o inteiro seguro", () => {
+    const danoPorResolucao = 8_000_000_000_000_000;
+    const baseDanoSeguro = {
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "armas_de_fogo", passou: true }],
+        defesa: { teste: null, esquivou: false },
+        imunidade: false,
+        dano: { quantidade: 1, lados: 20, resultados: [danoPorResolucao], bruto: danoPorResolucao, protecao: 0, final: danoPorResolucao },
+      },
+      danoHp: { antes: danoPorResolucao, depois: 0, morte: true },
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ ...baseDanoSeguro, requestId: "atk-grande-1", hash: "hash-grande-1" }),
+      ataque({
+        ...baseDanoSeguro,
+        requestId: "atk-grande-2",
+        hash: "hash-grande-2",
+        rodada: 2,
+        em: "2026-12-14T12:01:00.000Z",
+      }),
+    ]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acumulado_fora_intervalo");
+    assert.equal(resumo.acumuladosForaIntervalo, 1);
+    assert.equal(resumo.resolucoesContadas, 1,
+      "a resolução que ultrapassaria o intervalo não entra nas métricas");
+    assert.equal(jogador?.danoAplicado, danoPorResolucao);
+    assert.equal(Number.isSafeInteger(jogador?.danoAplicado), true);
+  });
+
+  it("credíta ao defensor somente a parcela do dano bruto absorvida por proteção", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 4, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    const atacante = resumo.participantes.find(p => p.characterId === "char-j1");
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(atacante?.danoAplicado, 6);
+    assert.equal(defensor?.danoRecebido, 6);
+    assert.equal(defensor?.danoAbsorvido, 4,
+      "a proteção absorvida é contribuição defensiva do alvo");
+  });
+
+  it("limita absorção ao dano bruto quando a proteção excede o golpe", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 15, final: 0 },
+        },
+        danoHp: null,
+      }),
+    ]);
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.participantes.find(p => p.characterId === "char-j1")?.danoAplicado, 0);
+    assert.equal(defensor?.danoRecebido, 0);
+    assert.equal(defensor?.danoAbsorvido, 10,
+      "não pode pontuar cinco pontos de proteção que excederam o golpe");
+  });
+
+  it("não confunde imunidade de espécie com dano absorvido por armadura", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          motivo: "imunidade_especie",
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: true,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 0 },
+        },
+        danoHp: null,
+      }),
+    ]);
+    const defensor = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(defensor?.danoAbsorvido, 0,
+      "imunidade passiva não vira contribuição de proteção");
+    assert.equal(defensor?.danoRecebido, 0);
+  });
+
+  it("registra rodada e horário do alvo atingido mesmo sem rolagem de defesa", () => {
+    const em = "2026-12-14T12:07:00.000Z";
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        requestId: "atk-sem-defesa",
+        hash: "hash-atk-sem-defesa",
+        em,
+        rodada: 3,
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: null, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [5], bruto: 5, protecao: 0, final: 5 },
+        },
+        danoHp: { antes: 30, depois: 25, morte: false },
+      }),
+    ]);
+    const boss = resumo.participantes.find(p => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(boss?.danoRecebido, 5);
+    assert.equal(boss?.defesasTentadas, 0,
+      "ausência de teste de defesa não deve inventar uma defesa");
+    assert.deepEqual(boss?.rodadas, [3],
+      "alvo atingido participa da rodada mesmo sem rolagem defensiva");
+    assert.equal(boss?.primeiraAcaoEm, em);
+    assert.equal(boss?.ultimaAcaoEm, em);
+  });
+
+  it("não inventa contribuição sem resoluções válidas", () => {
+    const resumo = resumirContribuicaoCombate(participantes, []);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "nenhuma_resolucao");
+    assert.deepEqual(resumo.participantes, []);
+  });
+});
