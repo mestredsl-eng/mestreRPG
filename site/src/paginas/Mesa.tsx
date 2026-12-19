@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
@@ -222,9 +223,10 @@ export default function Mesa({ campaignId, campanha }: Props) {
     const socket = getSocket();
     const aoRestaurada = (d: { campaignId?: string }) => {
       if (d?.campaignId !== campaignId) return;
-      // Invalida a visão montada ANTES da consulta assíncrona: se listar
-      // sessões falhar, o VTT pré-restore não pode continuar visível.
-      setRestKey((k) => k + 1);
+      // Socket.IO chama este handler fora do ciclo React. O flushSync
+      // confirma o bloqueio no DOM antes do próximo paint; setState comum
+      // pode ser adiado e deixar um frame com tokens da sessão pré-restore.
+      flushSync(() => setRestKey((k) => k + 1));
       void carregar().then((lista) => {
         if (!lista) return;
         setAtiva((atual) => {
@@ -1074,7 +1076,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
             <h2>Mesa — {sessaoAtual.name}</h2>
             <button className="secundario" onClick={aoSair}>Sair da mesa</button>
           </div>
-          {erro && <p className="erro">{erro}</p>}
+          {erro
+            ? <p className="erro">{erro}</p>
+            : restKey > restKeyAplicadoRef.current
+              ? <p className="erro">Campanha restaurada — validando novamente o acesso à mesa…</p>
+              : null}
         </section>
       </div>
     );
