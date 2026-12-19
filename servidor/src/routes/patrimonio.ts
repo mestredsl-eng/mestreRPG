@@ -583,7 +583,7 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
   }
 
   let falha: string | null = null;
-  let resposta: { dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean } | null = null;
+  const resposta: { valor?: { dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean } } = {};
   await db.transaction((tx) => {
     const [personagem] = tx.select().from(characters)
       .where(eq(characters.id, a.personagem.id)).limit(1).all();
@@ -609,7 +609,7 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
       return;
     }
 
-    let novoEstado: ReturnType<typeof retirarVampiroDoCaixao>;
+    let novoEstado: ReturnType<typeof retirarVampiroDoCaixao> | null = null;
     if (body.data.acao === "colocar") {
       // O torpor é uma decisão física/narrativa de entrar no próprio
       // caixão, não uma consequência automática de HP zero. A condição
@@ -626,6 +626,7 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
       novoEstado = retirarVampiroDoCaixao(estado);
     }
 
+    if (!novoEstado) { falha = "nao_foi_possivel_atualizar_torpor"; return; }
     const alterado = novoEstado.torporDentroCaixao !== estado.torporDentroCaixao
       || novoEstado.torporInicioMundoMs !== estado.torporInicioMundoMs;
     if (alterado) {
@@ -648,7 +649,7 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
         createdAt: agora,
       }).run();
     }
-    resposta = {
+    resposta.valor = {
       dentroCaixao: novoEstado.torporDentroCaixao,
       inicioMundoMs: novoEstado.torporInicioMundoMs,
       alterado,
@@ -662,9 +663,9 @@ patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
     res.status(status).json({ erro: falha });
     return;
   }
-  if (!resposta) { res.status(409).json({ erro: "estado_do_torpor_nao_atualizado" }); return; }
-  if (resposta.alterado) emitirCampanha(a.personagem.campaignId, "personagens:atualizados", { characterId: a.personagem.id });
-  res.json({ ok: true, ...resposta });
+  if (!resposta.valor) { res.status(409).json({ erro: "estado_do_torpor_nao_atualizado" }); return; }
+  if (resposta.valor.alterado) emitirCampanha(a.personagem.campaignId, "personagens:atualizados", { characterId: a.personagem.id });
+  res.json({ ok: true, ...resposta.valor });
 });
 
 /** GET /api/characters/:id/patrimonio/requisitos — disponibilidade de
@@ -884,6 +885,8 @@ patrimonioRouter.get("/inventario", async (req, res) => {
         total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
       }).from(inventoryEntries).where(filtroPersonagem))[0]?.total ?? 0
     : null;
+  // A página lê limite+1 para calcular temMais, mas nunca devolve a linha sentinela.
+  const itens = linhas.slice(0, limite);
   // A marca do caixão nunca é devolvida como dado editável ao cliente.
   const itensProjetados = itens.map((item) => {
     const data = { ...((item.data ?? {}) as Record<string, unknown>) };
