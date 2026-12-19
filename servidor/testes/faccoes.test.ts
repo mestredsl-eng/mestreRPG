@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema.js";
 
 test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async () => {
@@ -114,6 +115,22 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
     const pub=view("jogador","mb","public","pcb") as {faccao:{id:string};conhecimentos:{id:string}[]};
     assert.equal(pub.faccao.id,"public");
     assert.deepEqual(pub.conhecimentos.map(x=>x.id),["kpublic2"]);
+
+    const identidadeMestre={membershipId:"mm",campaignId:"c1",userId:"um"};
+    assert.equal(db.transaction(tx=>mestreAtivoNaTx(tx,identidadeMestre)),true,
+      "Mestre ativo é reconhecido no snapshot");
+    db.update(schema.memberships).set({role:"jogador",updatedAt:now}).where(eq(schema.memberships.id,"mm")).run();
+    assert.equal(db.transaction(tx=>mestreAtivoNaTx(tx,identidadeMestre)),false,
+      "rebaixamento concorrente remove autorização administrativa");
+    assert.equal(db.transaction(tx=>membershipAtivaNaTx(tx,identidadeMestre)?.role),"jogador",
+      "a rota observa o papel atual, não o snapshot antigo do middleware");
+    db.update(schema.memberships).set({role:"mestre",status:"bloqueado",updatedAt:now})
+      .where(eq(schema.memberships.id,"mm")).run();
+    assert.equal(db.transaction(tx=>mestreAtivoNaTx(tx,identidadeMestre)),false,
+      "membership revogada não conserva autorização Mestre");
+    assert.equal(db.transaction(tx=>membershipAtivaNaTx(tx,{...identidadeMestre,userId:"ua"})),null,
+      "membership não pode ser reaproveitada por outra conta");
+
   } finally {
     try { fecharBanco(); } finally {
       for(const [key,value] of Object.entries(env)) {
