@@ -51,6 +51,38 @@ test("serializa db:generate e libera o lock apenas pelo proprietário", () => {
   }
 });
 
+test("falha o processo se não consegue liberar o lock que possui", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-release-fail-"));
+  const lock = path.join(root, ".drizzle-generate.lock");
+  const rmOriginal = fs.rmSync;
+  const erroOriginal = console.error;
+  const exitCodeOriginal = process.exitCode;
+  let liberar;
+  try {
+    liberar = adquirirBloqueioGeracao(lock);
+    process.exitCode = 0;
+    fs.rmSync = function (alvo, ...args) {
+      if (path.resolve(alvo) === path.resolve(lock)) {
+        const erro = new Error("permissão negada ao remover lock");
+        erro.code = "EACCES";
+        throw erro;
+      }
+      return rmOriginal.call(fs, alvo, ...args);
+    };
+    console.error = () => {};
+    liberar();
+    assert.equal(process.exitCode, 1,
+      "a falha de limpeza não pode deixar db:generate com status de sucesso");
+    assert.equal(fs.existsSync(lock), true,
+      "o lock continua presente para impedir outra geração concorrente");
+  } finally {
+    fs.rmSync = rmOriginal;
+    console.error = erroOriginal;
+    process.exitCode = exitCodeOriginal;
+    rmOriginal.call(fs, root, { recursive: true, force: true });
+  }
+});
+
 test("lock recém-criado sem owner ainda disponível não sugere remoção manual", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mestre-generate-lock-inicializando-"));
   const lock = path.join(root, ".drizzle-generate.lock");
