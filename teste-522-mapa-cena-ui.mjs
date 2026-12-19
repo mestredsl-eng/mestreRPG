@@ -283,6 +283,17 @@ try {
   t("Mestre recebe atividade e situação de localização dos NPCs",
     await pageMestre.getByText(/Sem localização registrada|Praça da Cena|Beco Vizinho|Lugar Isolado/).count() > 0
       && await pageMestre.getByText(/Em trânsito|Aguardando transporte\/ETA/).count() > 0);
+  const painelPopulacao = pageMestre.locator(".mapa-populacao");
+  await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Visível da Cena" }).click();
+  t("Mestre abre detalhe do NPC selecionado na visão mundial",
+    await painelPopulacao.getByText("Detalhes de NPC Visível da Cena").count() === 1
+      && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0
+      && await painelPopulacao.getByText(/Destino administrativo/).count() > 0);
+  await painelPopulacao.getByLabel("Buscar NPC ou local").fill("NPC Oculto do Mestre");
+  t("busca da visão mundial filtra nome sem consultar a população inteira no navegador",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
+      && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() > 0
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Oculto do Mestre");
   t("painel mundial não exibe segredos privados das fichas",
     !(await pageMestre.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
       && !(await pageMestre.locator("body").innerText()).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR"));
