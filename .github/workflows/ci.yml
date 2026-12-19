@@ -267,6 +267,8 @@ jobs:
         run: node teste-522-n-vivo-1.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Testes de ACL por observador de facções (SOC-1)
+        run: npm run test:faccoes --workspace servidor
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
