@@ -218,9 +218,13 @@ export function materializarTorporVampiricoNaTx(
       continue;
     }
     const hpMax = hpMaximo(regras.config.hp, estrutura.data, dados);
-    const hpAtual = lerHp(dados);
-    if (hpMax === null || !Number.isFinite(hpMax) || hpMax <= 0
-      || !hpAtual || !Number.isFinite(hpAtual.atual) || hpAtual.atual < 0) {
+    if (hpMax === null || !Number.isFinite(hpMax) || hpMax <= 0) {
+      resultado.bloqueados++;
+      continue;
+    }
+    // Ficha sem __hp explícito começa no máximo, como resumoHp/aplicarHp.
+    const hpAtual = lerHp(dados) ?? { atual: hpMax, historico: [] };
+    if (!Number.isFinite(hpAtual.atual) || hpAtual.atual < 0 || hpAtual.atual > hpMax) {
       resultado.bloqueados++;
       continue;
     }
@@ -248,18 +252,14 @@ export function materializarTorporVampiricoNaTx(
       hpDestino = 1;
     }
 
-    const hpBase = lerHp(novosDados);
-    if (!hpBase) {
-      resultado.bloqueados++;
-      continue;
-    }
+    const hpBase = lerHp(novosDados) ?? hpAtual;
     const delta = hpDestino - hpBase.atual;
     const agoraIso = new Date().toISOString();
     let hpNovo: EstadoHp = hpBase;
     if (delta !== 0) {
       const aplicado = aplicarHp(hpBase, hpMax, delta, {
         em: agoraIso,
-        tipo: "recuperacao",
+        tipo: delta < 0 ? "ajuste" : "recuperacao",
         quantidade: delta,
         motivo: hpDestino === 1
           ? "Despertar do torpor com 1 ponto de sangue"
