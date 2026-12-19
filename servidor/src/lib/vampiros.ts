@@ -158,11 +158,12 @@ export function podeSofrerDanoDuranteTorpor(
   dados: Record<string, unknown>,
   natureza: NaturezaDanoEspecial | null | undefined,
 ): boolean {
+  if (!Object.prototype.hasOwnProperty.call(dados, CHAVE_VAMPIRO)) return true;
   const bruto = objeto(dados[CHAVE_VAMPIRO]);
-  if (!bruto) return true;
+  // A chave reservada existe, mas null/primitivo/array não é um estado
+  // confiável. Nunca liberar dano ou recuperação por falha de parsing.
+  if (!bruto) return false;
   const estado = lerEstadoVampiro(dados);
-  // Metadata vampírica presente mas inválida: não inferir que está fora
-  // do torpor para liberar uma mutação de HP.
   if (!estado) return false;
   if (!estado.torporDentroCaixao) return true;
   return natureza === "fogo" || natureza === "luz_solar"
