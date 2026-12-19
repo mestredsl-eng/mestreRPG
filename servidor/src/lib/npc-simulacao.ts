@@ -233,10 +233,11 @@ function contextosAtividadeNpcNaTx(
 // aresta validada), revalidação de vínculo+rota a cada tick, chegada ⇒
 // `currentPlaceId` = destino + jornada auditada (folha/ledger intactos).
 
-/** Duração de mundo por aresta percorrida — constante de
- *  balanceamento do mundo (não existe velocidade canônica de caminhada
- *  na v1.1.4). 30 min de mundo por trecho; adjudicação TG pendente. */
-export const NPC_VIAGEM_MS_POR_ARESTA = 30 * 60 * 1000;
+/**
+ * WorldRoutes define conectividade, não distância nem ETA. Uma viagem só
+ * pode passar de pendente para em_transito quando uma modalidade real
+ * persistir um ETA canônico por aresta; nunca inferir minutos por aresta.
+ */
 
 interface ViagemGravada {
   status?: unknown;
@@ -248,6 +249,8 @@ interface ViagemGravada {
   routeIds?: unknown;
   passo?: unknown;
   inicioMundoMs?: unknown;
+  duracaoPorArestaMs?: unknown;
+  modoTransporte?: unknown;
   motivo?: unknown;
 }
 
@@ -308,11 +311,12 @@ function aplicarViagemTrabalhoNaTx(
   const bruta = dados.__viagem;
   if (!bruta || typeof bruta !== "object" || Array.isArray(bruta)) return null;
   const v = bruta as ViagemGravada;
-  if (v.status !== "em_transito") return null;
+  if (v.status !== "em_transito" && v.status !== "pendente") return null;
+  const pendente = v.status === "pendente";
   const placeIds = idsStringArray(v.placeIds);
   const routeIds = idsStringArray(v.routeIds);
-  const passo = typeof v.passo === "number" && Number.isFinite(v.passo) ? Math.floor(v.passo) : 0;
-  const inicio = typeof v.inicioMundoMs === "number" && Number.isFinite(v.inicioMundoMs) ? v.inicioMundoMs : null;
+  const passo = typeof v.passo === "number" && Number.isSafeInteger(v.passo) ? v.passo : 0;
+  const inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
   const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
   const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
@@ -323,7 +327,7 @@ function aplicarViagemTrabalhoNaTx(
       .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).limit(1).all();
     return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
   };
-  if (!finalidade || !destino || !placeIds || !routeIds || inicio === null
+  if (!finalidade || !destino || !placeIds || !routeIds || (!pendente && inicio === null)
       || placeIds.length < 2 || routeIds.length !== placeIds.length - 1
       || placeIds[passo] !== placeIdAtual || placeIds.at(-1) !== destino || passo < 0 || passo > routeIds.length) {
     return cancelar("viagem_invalida");
@@ -355,7 +359,37 @@ function aplicarViagemTrabalhoNaTx(
   // invisível até o próximo avanço físico do passo.
   const valido = caminhoAprovadoValidoNaTx(tx, campaignId, placeIds[0], destino, { placeIds, routeIds }, false);
   if (!valido) return cancelar("caminho_invalidado");
-  const decorridas = Math.max(0, Math.min(routeIds.length, Math.floor((mundoMs - inicio) / NPC_VIAGEM_MS_POR_ARESTA)));
+  if (pendente) {
+    // Sem modalidade disponível + ETA canônico, a viagem não inicia.
+    // Posição e necessidade ficam intactas; caminho/acesso/vínculo foram
+    // revalidados neste tick e a disponibilidade será reavaliada depois.
+    return {
+      dados, placeId: placeIdAtual,
+      evento: { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" },
+    };
+  }
+  const duracoes = v.duracaoPorArestaMs;
+  const modo = v.modoTransporte;
+  const modosValidos = new Set([
+    "caminhada", "bicicleta", "veiculo_proprio", "veiculo_compartilhado",
+    "veiculo_alugado", "app_transporte", "transporte_publico",
+  ]);
+  if (!Array.isArray(duracoes)
+    || duracoes.length !== routeIds.length
+    || !duracoes.every((x) => Number.isSafeInteger(x) && x > 0)
+    || typeof modo !== "string" || !modosValidos.has(modo)
+    || inicio === null) {
+    return cancelar("tempo_estimado_canonico_ausente");
+  }
+  const tempoDecorrido = Math.max(0, mundoMs - inicio);
+  let tempoAcumulado = 0;
+  let novoPasso = 0;
+  for (let i = 0; i < duracoes.length; i++) {
+    tempoAcumulado += duracoes[i] as number;
+    if (tempoDecorrido >= tempoAcumulado) novoPasso = i + 1;
+    else break;
+  }
+  const decorridas = Math.max(0, Math.min(routeIds.length, novoPasso));
   if (decorridas <= passo) return { dados, placeId: placeIdAtual, evento: { acao: "viajar", motivo: "em_transito" } };
   const novoPasso = decorridas;
   const novoPlaceId = placeIds[novoPasso];
@@ -513,9 +547,9 @@ function decidirTrabalhoNpcNaTx(
     const caminho = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, local.placeId, {});
     if (!caminho.ok) continue;
     return {
-      acao: "viajar", motivo: "deslocamento_trabalho",
+      acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico",
       viagem: {
-        status: "em_transito",
+        status: "pendente",
         finalidade: "trabalho",
         employmentId: trabalho.employmentId,
         companyId: trabalho.companyId,
@@ -523,8 +557,7 @@ function decidirTrabalhoNpcNaTx(
         placeIds: caminho.placeIds,
         routeIds: caminho.routeIds,
         passo: 0,
-        inicioMundoMs: mundoMs,
-        motivo: "deslocamento_trabalho",
+        motivo: "sem_eta_canonico_para_modalidade_disponivel",
       },
     };
   }
@@ -624,7 +657,7 @@ export function materializarSimulacaoNpcNaTx(
         const viagemBruta = dadosOriginais.__viagem;
         const viagemEmCurso = !!viagemBruta && typeof viagemBruta === "object"
           && !Array.isArray(viagemBruta)
-          && (viagemBruta as Record<string, unknown>).status === "em_transito";
+          && ["em_transito", "pendente"].includes(String((viagemBruta as Record<string, unknown>).status));
         const morto = morteVigente(dadosOriginais) !== null;
         const inativo = !STATUS_SIMULACAO.includes(p.status as (typeof STATUS_SIMULACAO)[number]);
         if (morto || inativo) {
@@ -690,9 +723,10 @@ export function materializarSimulacaoNpcNaTx(
                   cursorBuscaSanitaria = buscaSanitaria.cursor;
                   const destinoSanitario = buscaSanitaria.destino;
                   if (!destinoSanitario) { necessidadeSemRecurso = true; continue; }
-                  viagemPlanejada = { status: "em_transito", finalidade: "sanitario", destinoPlaceId: destinoSanitario.placeId,
-                    placeIds: destinoSanitario.placeIds, routeIds: destinoSanitario.routeIds, passo: 0, inicioMundoMs: mundoMs, motivo: "necessidade_critica_sanitario" };
-                  viagemEvento = { acao: "viajar", motivo: "deslocamento_sanitario" };
+                  viagemPlanejada = { status: "pendente", finalidade: "sanitario", destinoPlaceId: destinoSanitario.placeId,
+                    placeIds: destinoSanitario.placeIds, routeIds: destinoSanitario.routeIds, passo: 0,
+                    motivo: "sem_eta_canonico_para_modalidade_disponivel" };
+                  viagemEvento = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
                   break;
                 }
                 cursorBuscaSanitaria = null;
@@ -733,10 +767,10 @@ export function materializarSimulacaoNpcNaTx(
             && residenciaPlaceId && placeIdAtual !== residenciaPlaceId) {
           const caminhoCasa = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, residenciaPlaceId, {});
           if (caminhoCasa.ok) {
-            viagemPlanejada = { status: "em_transito", finalidade: "residencia", propertyId: p.residencePropertyId,
+            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: p.residencePropertyId,
               destinoPlaceId: residenciaPlaceId, placeIds: caminhoCasa.placeIds, routeIds: caminhoCasa.routeIds,
-              passo: 0, inicioMundoMs: mundoMs, motivo: "retorno_residencia" };
-            escolha = { acao: "viajar", motivo: "deslocamento_residencia" };
+              passo: 0, motivo: "sem_eta_canonico_para_modalidade_disponivel" };
+            escolha = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
           } else escolha = { acao: "ocioso", motivo: "sem_rota_residencia" };
         }
 
@@ -765,7 +799,8 @@ export function materializarSimulacaoNpcNaTx(
             id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
             action: "npc.viagem",
             detail: {
-              npcId: p.id, resultado: "iniciada", finalidade: viagemIniciada.finalidade ?? "trabalho",
+              npcId: p.id, resultado: viagemIniciada.status === "pendente" ? "pendente_eta" : "iniciada",
+              motivo: viagemIniciada.motivo ?? null, finalidade: viagemIniciada.finalidade ?? "trabalho",
               mundoMs, sequencia, employmentId: viagemIniciada.employmentId ?? null,
               propertyId: viagemIniciada.propertyId ?? null, destinoPlaceId: viagemIniciada.destinoPlaceId ?? null,
               arestas: Array.isArray(viagemIniciada.routeIds) ? viagemIniciada.routeIds.length : 0,
