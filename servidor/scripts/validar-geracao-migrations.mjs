@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { validarPastaMigracoes } from "./validar-migrations.mjs";
+import { exigirSemPublicacaoPendente } from "./recuperar-publicacao-migrations.mjs";
 import { prepararSnapshotsV7ParaKitLegado, restaurarSnapshotsV7AposKitLegado } from "./drizzle-snapshot-bridge.mjs";
 
 const serverDir = fileURLToPath(new URL("../", import.meta.url));
@@ -109,6 +110,7 @@ function gerarNaCopia({ bin, stageDir, configPath, schemaRelativo }) {
   return resultadoPonte;
 }
 
+exigirSemPublicacaoPendente(migrationsDir);
 const inicial = validarGenuino(migrationsDir);
 const temporario = fs.mkdtempSync(path.join(serverDir, ".drizzle-verify-"));
 // Configs e schema sentinela vivem no diretório privado criado por mkdtemp:
