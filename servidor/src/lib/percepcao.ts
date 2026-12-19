@@ -213,13 +213,13 @@ function deslocamentoVisivelDe(
     && viagem.routeIds.every((x) => typeof x === "string" && x.length > 0)
     ? viagem.routeIds as string[] : null;
   const passo = viagem.passo;
-  if (!placeIds || !routeIds || !Number.isSafeInteger(passo)
-    || (passo as number) < 0 || (passo as number) >= routeIds.length
+  if (!placeIds || !routeIds || typeof passo !== "number" || !Number.isSafeInteger(passo)
+    || passo < 0 || passo >= routeIds.length
     || routeIds.length !== placeIds.length - 1
-    || placeIds[passo as number] !== personagem.currentPlaceId) return null;
+    || placeIds[passo] !== personagem.currentPlaceId) return null;
 
-  const origemTrechoPlaceId = placeIds[passo as number];
-  const destinoTrechoPlaceId = placeIds[(passo as number) + 1];
+  const origemTrechoPlaceId = placeIds[passo];
+  const destinoTrechoPlaceId = placeIds[passo + 1];
   const trechoVisivel = alcance.has(origemTrechoPlaceId) && alcance.has(destinoTrechoPlaceId);
   const podeObservarModalidade = visaoMestre || trechoVisivel;
   const modoBruto = viagem.modoTransporte;
@@ -233,7 +233,7 @@ function deslocamentoVisivelDe(
     origemTrechoPlaceId: trechoVisivel ? origemTrechoPlaceId : null,
     destinoTrechoPlaceId: trechoVisivel ? destinoTrechoPlaceId : null,
     objetivoPlaceId: visaoMestre && objetivo && alcance.has(objetivo) ? objetivo : null,
-    routeId: trechoVisivel ? routeIds[passo as number] : null,
+    routeId: trechoVisivel ? routeIds[passo] : null,
   };
 }
 
