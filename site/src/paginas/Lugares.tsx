@@ -723,7 +723,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     } finally {
       setBuscandoVersaoMarcador(false);
     }
-  }, [campaignId]);
+  }, [campaignId, personagemId, souMestre]);
 
   useEffect(() => {
     if (!editorAberto || !souMestre) return;
