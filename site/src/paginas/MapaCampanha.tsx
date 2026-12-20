@@ -249,7 +249,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [campaignId, idsMapas, souMestre]);
 
   useEffect(() => {
-    setImagemCarregadaId(null);
+    // O ID do mapa faz parte do estado de carregamento; não zere o ID
+    // carregado aqui, pois uma imagem em cache pode disparar onLoad antes
+    // deste efeito passivo.
     setErroImagemId(null);
   }, [mapaId]);
 
