@@ -500,7 +500,7 @@ function socketSangue(io: SocketIOServer) {
               status: memberships.status,
               campaignId: memberships.campaignId,
             }).from(memberships).where(eq(memberships.id, doador.membershipId)).limit(1).all();
-            const donoEhOAtor = donoDoador?.userId === ctx.usuario.id
+            const donoEhOAtor = donoDoador?.userId === c2.usuario.id
               && donoDoador.status === "ativo"
               && donoDoador.campaignId === doador.campaignId;
             if (!donoEhOAtor && !npcExpostoPublicamente(doador)) {
