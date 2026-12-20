@@ -162,6 +162,16 @@ export function despacharIncendioNaTx(tx: Tx, call: CallRow, mundoMs: number): b
   )).get();
   if (!alvo || alvo.arquivado || !alvo.territoryId) return false;
 
+  // Na mesma ocorrência física, preserva FIFO: uma chamada antiga que
+  // ainda aguarda recursos não pode ser ultrapassada por uma chamada nova.
+  const anteriorNoMesmoLugar = tx.select({ id: emergencyCalls.id }).from(emergencyCalls).where(and(
+    eq(emergencyCalls.campaignId, call.campaignId),
+    eq(emergencyCalls.placeId, call.placeId),
+    eq(emergencyCalls.tipo, "incendio"),
+    eq(emergencyCalls.status, "aberto"),
+  )).orderBy(asc(emergencyCalls.abertoMundoMs), asc(emergencyCalls.id)).limit(1).get();
+  if (anteriorNoMesmoLugar && anteriorNoMesmoLugar.id !== call.id) return false;
+
   const bases = tx.select().from(fireStations).where(and(
     eq(fireStations.campaignId, call.campaignId),
     eq(fireStations.status, "ativo"),
