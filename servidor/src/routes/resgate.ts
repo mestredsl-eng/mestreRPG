@@ -246,13 +246,24 @@ resgateRouter.patch("/bases/:baseId", requirePapel("mestre"), (req, res) => {
         )).all();
         if (existentes.length !== d.coberturaTerritorios.length) falhar(422, "territorio_de_cobertura_invalido");
       }
+      const statusNovo = d.status ?? base.status;
       tx.update(fireStations).set({
-        status: d.status ?? base.status,
+        status: statusNovo,
         coberturaTerritorios: d.coberturaTerritorios ?? base.coberturaTerritorios,
         updatedAt: new Date(),
       }).where(eq(fireStations.id, base.id)).run();
+      if (statusNovo === "extinto" && base.status !== "extinto") {
+        const fimMundoMs = mundoAgoraNaTx(tx, campaignId);
+        tx.update(fireStationCrew).set({
+          status: "desligado", fimMundoMs, updatedAt: new Date(),
+        }).where(and(
+          eq(fireStationCrew.campaignId, campaignId),
+          eq(fireStationCrew.stationId, base.id),
+          eq(fireStationCrew.status, "ativo"),
+        )).run();
+      }
       auditar(tx, req, campaignId, "resgate.base.alterada", {
-        baseId: base.id, statusAntes: base.status, statusDepois: d.status ?? base.status,
+        baseId: base.id, statusAntes: base.status, statusDepois: statusNovo,
       });
     });
     res.json({ ok: true });
@@ -347,6 +358,13 @@ resgateRouter.post("/bases/:baseId/equipe", requirePapel("mestre"), (req, res) =
         }
       }
 
+      const jaDesignado = tx.select({ id: fireStationCrew.id }).from(fireStationCrew).where(and(
+        eq(fireStationCrew.campaignId, campaignId),
+        eq(fireStationCrew.stationId, base.id),
+        eq(fireStationCrew.characterId, character.id),
+        eq(fireStationCrew.status, "ativo"),
+      )).get();
+      if (jaDesignado) falhar(409, "equipe_ja_designada");
       verificarSobreposicao(tx, campaignId, character.id, d.escala);
       tx.insert(fireStationCrew).values({
         id, campaignId, stationId: base.id, characterId: character.id,
@@ -413,6 +431,8 @@ resgateRouter.patch("/bases/:baseId/equipe/:equipeId", requirePapel("mestre"), (
         escala: novaEscala,
         status: novoStatus,
         fimMundoMs: mundoMs,
+        inicioMundoMs: novoStatus === "ativo" && atual.status !== "ativo"
+          ? mundoAgoraNaTx(tx, campaignId) : atual.inicioMundoMs,
         updatedAt: new Date(),
       }).where(eq(fireStationCrew.id, atual.id)).run();
       auditar(tx, req, campaignId, "resgate.equipe.alterada", {
