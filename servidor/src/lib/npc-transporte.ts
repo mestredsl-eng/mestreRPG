@@ -224,7 +224,11 @@ export function selecionarTransporteNpcNaTx(
           const kind = (v.kind ?? "").trim().toLocaleLowerCase();
           if (kind !== "carro" && kind !== "moto") return false;
           if (data.estacionamento || veiculoOcupadoNaTx(tx, campaignId, v.id)) return false;
-          if (locatario && locatario !== motorista.id) return false;
+          const proprietario = v.ownerType === "personagem" ? v.ownerId : v.characterId;
+          if (proprietario !== motorista.id || locatario !== null || v.ownership === "compartilhado") return false;
+          const custoPorKm = data.custo_por_km_cents;
+          if (custoPorKm !== undefined
+            && (typeof custoPorKm !== "number" || !Number.isSafeInteger(custoPorKm) || custoPorKm < 0 || custoPorKm > 0)) return false;
           const consumo = km * consumoPorKmNaTx(v);
           return Number.isFinite(consumo) && fuelLevelNaTx(v) >= consumo;
         });
