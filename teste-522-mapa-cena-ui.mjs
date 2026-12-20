@@ -61,6 +61,9 @@ try {
   const rotaPaginacaoMapaPrivado1 = "00000000-0000-4000-8000-000000000001";
   const rotaPaginacaoMapaPrivado2 = "00000000-0000-4000-8000-000000000002";
   const rotaPaginacaoPublica = "00000000-0000-4000-8000-000000000003";
+  const rotasBfsMapaPrivado = Array.from({ length: 257 }, (_, i) =>
+    `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`);
+  const rotaBfsPublica = "00000000-0000-4000-8000-000000009999";
   const rotaMapaSelecionadoBC = crypto.randomUUID();
   const rotaMapaSelecionadoNegadoBC = crypto.randomUUID();
   const rotaCampanhaCruzada = crypto.randomUUID();
@@ -251,6 +254,15 @@ try {
     }
     inserirRotaPaginacao.run(rotaPaginacaoPublica, c.campId, lugarB, lugarC, "rua", "bidirecional",
       "livre", "publica", null, JSON.stringify([]), 0, agora, agora);
+    // 257 arestas com mapa privado ultrapassariam o teto BFS de 256 se a
+    // ACL fosse aplicada somente depois de LIMIT. A aresta pública direta
+    // precisa continuar encontrável para o jogador.
+    for (const id of rotasBfsMapaPrivado) {
+      inserirRotaPaginacao.run(id, c.campId, lugarA, lugarB, "rua", "bidirecional",
+        "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
+    }
+    inserirRotaPaginacao.run(rotaBfsPublica, c.campId, lugarA, lugarC, "rua", "bidirecional",
+      "livre", "publica", null, JSON.stringify([]), 0, agora, agora);
     const inserirArquivoSelecionado = db.prepare(`insert into files
       (id,campaign_id,folder_path,display_name,status,file_name,uploaded_by,visibility,
        recipients,created_at,updated_at)
@@ -439,6 +451,21 @@ try {
       && !idsCaminhosJogadorTodos.includes(rotaMapaPrivadoBC)
       && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado1)
       && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado2));
+  const movimentoBfsComMapasPrivados = await req(
+    BASE, "POST", `/campaigns/${c.campId}/personagens/${personagemJogador}/deslocamento`,
+    {
+      cookie: jogador.cookie,
+      body: {
+        toPlaceId: lugarC,
+        modo: "caminhada",
+        requestId: "mapa-acl-bfs-ignora-arestas-privadas-001",
+      },
+    },
+  );
+  t("BFS encontra caminho público mesmo com 257 arestas privadas no mesmo nó",
+    movimentoBfsComMapasPrivados.status === 201
+      && movimentoBfsComMapasPrivados.json?.deslocamento?.data?.caminhoFisico?.routeIds?.includes(rotaBfsPublica),
+    JSON.stringify({ status: movimentoBfsComMapasPrivados.status, body: movimentoBfsComMapasPrivados.json }));
   const lugarDeOutraCampanha = await fetch(
     `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
     { headers: { cookie: jogador.cookie } },
