@@ -62,6 +62,7 @@ on:
     branches:
       - main
       - integracao/acervo
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI também para commits diretos desta PR empilhada
   workflow_dispatch:
     inputs:
       pr_number:
