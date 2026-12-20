@@ -280,7 +280,8 @@ try {
        mapa_file_id,geometria,arquivado,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(rotaMapaSelecionadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
-        "livre", "publica", arquivoMapaSelecionado, JSON.stringify([]), 0, agora, agora);
+        "livre", "publica", arquivoMapaSelecionado,
+        JSON.stringify([{ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.8 }]), 0, agora, agora);
     db.prepare(`insert into world_routes
       (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
        mapa_file_id,geometria,arquivado,created_at,updated_at)
@@ -445,7 +446,8 @@ try {
   const dadosCaminhosJogadorTodos = await caminhosJogadorTodos.json();
   const idsCaminhosJogadorTodos = (dadosCaminhosJogadorTodos.caminhos ?? []).map((x) => x.id);
   const caminhoPublicoSemMapa = dadosCaminhosJogadorTodos.caminhos?.find((x) => x.id === rotaPaginacaoPublica);
-  t("listagem de caminhos respeita mapas selecionados e não entrega geometria sem imagem",
+  const caminhoMapaSelecionado = dadosCaminhosJogadorTodos.caminhos?.find((x) => x.id === rotaMapaSelecionadoBC);
+  t("listagem de caminhos respeita ACL e só entrega geometria com mapa autorizado",
     caminhosJogadorTodos.status === 200
       && idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoBC)
       && !idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoNegadoBC)
@@ -453,7 +455,9 @@ try {
       && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado1)
       && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado2)
       && caminhoPublicoSemMapa?.mapaFileId === undefined
-      && caminhoPublicoSemMapa?.geometria?.length === 0);
+      && caminhoPublicoSemMapa?.geometria?.length === 0
+      && caminhoMapaSelecionado?.mapaFileId === arquivoMapaSelecionado
+      && caminhoMapaSelecionado?.geometria?.length === 2);
   const movimentoBfsComMapasPrivados = await req(
     BASE, "POST", `/campaigns/${c.campId}/personagens/${personagemJogador}/deslocamento`,
     {
