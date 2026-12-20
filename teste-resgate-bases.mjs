@@ -504,6 +504,22 @@ try {
     !incendio2.json?.chamada?.despachadoParaId,
     JSON.stringify(incendio2.json).slice(0, 300));
 
+  const consumoDuranteDespacho = await R("POST",
+    "/resgate/bases/" + baseB + "/recursos/" + stockAguaIncendio + "/consumir", {
+      cookie: cookieMestre,
+      body: { quantidade: 1, motivo: "Tentativa fora da operação", requestId: "resgate4-agua-bloqueio" },
+    });
+  t("estoque embarcado fica protegido contra consumo externo durante despacho",
+    consumoDuranteDespacho.status === 409, JSON.stringify(consumoDuranteDespacho.json));
+
+  const transferenciaDuranteDespacho = await R("POST",
+    "/resgate/bases/" + baseB + "/recursos/" + stockAguaIncendio + "/transferir", {
+      cookie: cookieMestre,
+      body: { quantidade: 1, motivo: "Tentativa de retirada externa", requestId: "resgate4-transfer-bloqueio" },
+    });
+  t("estoque da viatura não pode ser transferido durante despacho",
+    transferenciaDuranteDespacho.status === 409, JSON.stringify(transferenciaDuranteDespacho.json));
+
   const equipeEmOperacao = await R("PATCH",
     "/resgate/bases/" + baseB + "/equipe/" + equipeChefe.json?.equipeId, {
       cookie: cookieMestre, body: { status: "afastado" },
