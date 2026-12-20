@@ -145,7 +145,8 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     }) &&
     (estado.factionEvidence ?? []).every((r) => {
       const knowledge = knowledgeById.get(r.knowledgeId);
-      return factionIds.has(r.factionId) && !!knowledge && knowledge.factionId === r.factionId;
+      return factionIds.has(r.factionId) && !!knowledge && knowledge.factionId === r.factionId &&
+        (!r.recordedByMembershipId || membershipIds.has(r.recordedByMembershipId));
     });
   const expRefsOk =
     (estado.properties ?? []).every((r) => (!r.characterId || characterIds.has(r.characterId)) &&
@@ -163,25 +164,30 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
       const factionMember = r.factionMemberId ? factionMemberById.get(r.factionMemberId) : null;
       return !!installation && characterIds.has(r.characterId) &&
         (!r.employmentId || employmentIds.has(r.employmentId)) &&
+        (!r.addedByMembershipId || membershipIds.has(r.addedByMembershipId)) &&
         (!r.factionMemberId || (!!factionMember && factionMember.factionId === installation.factionId &&
           factionMember.characterId === r.characterId));
     }) &&
     (estado.experimentalInstallationAccess ?? []).every((r) => {
       const staff = staffById.get(r.staffId);
       return !!staff && staff.installationId === r.installationId &&
+        (!r.grantedByMembershipId || membershipIds.has(r.grantedByMembershipId)) &&
         (r.scope !== "tarefa" || r.targetId === "__all__" || taskIds.has(r.targetId));
     }) &&
     (estado.experimentalInstallationTasks ?? []).every((r) => {
       const staff = r.assignedStaffId ? staffById.get(r.assignedStaffId) : null;
       return installationIds.has(r.installationId) &&
-        (!r.assignedStaffId || (!!staff && staff.installationId === r.installationId));
+        (!r.assignedStaffId || (!!staff && staff.installationId === r.installationId)) &&
+        (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId));
     }) &&
     (estado.experimentalInstallationAssets ?? []).every((r) => installationIds.has(r.installationId) &&
+      (!r.linkedByMembershipId || membershipIds.has(r.linkedByMembershipId)) &&
       (r.resourceType === "vehicle" ? vehicleIds.has(r.resourceId) :
        r.resourceType === "inventory" ? inventoryIds.has(r.resourceId) :
        r.resourceType === "equipment" ? equipmentIds.has(r.resourceId) :
        r.resourceType === "money_transaction" ? transactionIds.has(r.resourceId) : false)) &&
-    (estado.experimentalInstallationSubjects ?? []).every((r) => installationIds.has(r.installationId) && characterIds.has(r.characterId));
+    (estado.experimentalInstallationSubjects ?? []).every((r) => installationIds.has(r.installationId) &&
+      characterIds.has(r.characterId) && (!r.recordedByMembershipId || membershipIds.has(r.recordedByMembershipId)));
   if (!socRefsOk || !expRefsOk) return false;
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
