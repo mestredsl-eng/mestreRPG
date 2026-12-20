@@ -54,6 +54,8 @@ try {
   const rotaMapaPrivadoBC = crypto.randomUUID();
   const rotaCampanhaCruzada = crypto.randomUUID();
   const npcRotaCampanhaCruzada = crypto.randomUUID();
+  const rotaMapaCampanhaCruzada = crypto.randomUUID();
+  const npcMapaCampanhaCruzada = crypto.randomUUID();
   const arquivoMapaPrivado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
@@ -245,6 +247,24 @@ try {
             routeIds: [rotaCampanhaCruzada], passo: 0, modoTransporte: "caminhada",
           },
         }), lugarB, agora, agora);
+    dbMapas.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       mapa_file_id,geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,'bidirecional','livre','publica',?,'[]',0,?,?)`)
+      .run(rotaMapaCampanhaCruzada, c.campId, lugarB, lugarC, "rua",
+        mapasDeCincoCampanhas[1].fileId, agora, agora);
+    dbMapas.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,NULL,?,?,'{}','aprovada',1,?,?,?)`)
+      .run(npcMapaCampanhaCruzada, c.campId, c.membMestre, "NPC com arquivo de outra campanha",
+        JSON.stringify({
+          __npcVisivel: { visivel: true },
+          __viagem: {
+            status: "em_transito", placeIds: [lugarB, lugarC],
+            routeIds: [rotaMapaCampanhaCruzada], passo: 0, modoTransporte: "caminhada",
+          },
+        }), lugarB, agora, agora);
   } finally {
     dbMapas.close();
   }
@@ -266,8 +286,25 @@ try {
     { headers: { cookie: jogador.cookie } },
   );
   const dadoMapaCruzado = await tentativaMapaCruzado.json();
-  t("referência de arquivo de outra campanha não vaza mapa",
+  t("referência de arquivo de outra campanha não vaza mapa para jogador",
     tentativaMapaCruzado.status === 200 && dadoMapaCruzado?.lugar?.mapaFileId === undefined);
+  const tentativaMapaCruzadoMestre = await fetch(
+    `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[0].lugarComArquivoDeOutraCampanha}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadoMapaCruzadoMestre = await tentativaMapaCruzadoMestre.json();
+  t("referência de arquivo de outra campanha não vaza mapa para Mestre",
+    tentativaMapaCruzadoMestre.status === 200
+      && dadoMapaCruzadoMestre?.lugar?.mapaFileId === undefined);
+  const caminhosCampanha = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/caminhos?limite=100`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosCaminhosCampanha = await caminhosCampanha.json();
+  const rotaComMapaExterno = dadosCaminhosCampanha.caminhos?.find((x) => x.id === rotaMapaCampanhaCruzada);
+  t("Mestre não recebe mapFileId vinculado a outra campanha nas rotas",
+    caminhosCampanha.status === 200
+      && rotaComMapaExterno?.mapaFileId !== mapasDeCincoCampanhas[1].fileId);
   const lugarDeOutraCampanha = await fetch(
     `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
     { headers: { cookie: jogador.cookie } },
@@ -373,6 +410,9 @@ try {
   t("Mestre não aceita rota que aponta para lugar de outra campanha",
     projMestreCena.status === 200
       && !dadosMestreCena.npcs?.find((x) => x.id === npcRotaCampanhaCruzada)?.deslocamento?.routeId);
+  t("Mestre não recebe rota ligada a arquivo de outra campanha",
+    projMestreCena.status === 200
+      && !dadosMestreCena.npcs?.find((x) => x.id === npcMapaCampanhaCruzada)?.deslocamento?.routeId);
 
   const projMestre = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,

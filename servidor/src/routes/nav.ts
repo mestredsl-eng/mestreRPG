@@ -125,8 +125,16 @@ function lugarPublico(l: Lugar, mapaOk: boolean) {
   return out;
 }
 
-function lugarMestre(l: Lugar) {
-  return { ...lugarPublico(l, true), organId: l.organId, shopId: l.shopId, mapaFileId: l.mapaFileId, data: l.data, arquivado: l.arquivado, updatedAt: l.updatedAt };
+function lugarMestre(l: Lugar, mapaOk = true) {
+  return {
+    ...lugarPublico(l, mapaOk),
+    organId: l.organId,
+    shopId: l.shopId,
+    ...(mapaOk ? { mapaFileId: l.mapaFileId } : {}),
+    data: l.data,
+    arquivado: l.arquivado,
+    updatedAt: l.updatedAt,
+  };
 }
 
 function pedidoPublico(p: Pedido) {
@@ -177,8 +185,8 @@ async function arquivosPorId(campaignId: string, ids: (string | null)[]): Promis
 }
 
 
-function caminhoMestre(r: typeof worldRoutes.$inferSelect) {
-  return { ...r };
+function caminhoMestre(r: typeof worldRoutes.$inferSelect, mapaOk = true) {
+  return mapaOk ? { ...r } : { ...r, mapaFileId: null };
 }
 
 function caminhoPublico(r: typeof worldRoutes.$inferSelect, mapaOk: boolean) {
@@ -437,8 +445,12 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
           id: paginaMapa[paginaMapa.length - 1].id,
         })).toString("base64url")
       : null;
+    const arquivosMapa = await arquivosPorId(cid, paginaMapa.map((l) => l.mapaFileId));
     return res.json({
-      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => lugar),
+      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => ({
+        ...lugar,
+        mapaFileId: lugar.mapaFileId && arquivosMapa.has(lugar.mapaFileId) ? lugar.mapaFileId : null,
+      })),
       nextCursor: nextCursorMapa,
     });
   }
@@ -449,15 +461,15 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  const arquivos = mestre ? null : await arquivosPorId(cid, pagina.map((l) => l.mapaFileId));
+  const arquivos = await arquivosPorId(cid, pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
     : null;
   res.json({
     lugares: pagina.map((l) => mestre
-      ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, cid, false, membershipIdsMapa))),
+      ? lugarMestre(l, !l.mapaFileId || arquivos.has(l.mapaFileId))
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, cid, false, membershipIdsMapa))),
     nextCursor,
   });
 });
@@ -470,7 +482,11 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   const mestre = isMestre(req);
   // P3 TG 7320984498: arquivado some também do detalhe p/ não-mestre
   if (!mestre && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
-  if (mestre) return res.json({ lugar: lugarMestre(lugar) });
+  if (mestre) {
+    const arquivoValido = !lugar.mapaFileId
+      || (await arquivosPorId(cid, [lugar.mapaFileId])).has(lugar.mapaFileId);
+    return res.json({ lugar: lugarMestre(lugar, arquivoValido) });
+  }
   const arq = lugar.mapaFileId ? (await arquivosPorId(cid, [lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, cid, false, membershipIdsMapa)) });
@@ -654,8 +670,9 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
     )).orderBy(asc(worldRoutes.id)).limit(limite + 1).all();
     const temMais = pagina.length > limite;
     const rows = pagina.slice(0, limite);
+    const arquivosMapa = await arquivosPorId(cid, rows.map((r) => r.mapaFileId));
     return res.json({
-      caminhos: rows.map(caminhoMestre),
+      caminhos: rows.map((r) => caminhoMestre(r, !r.mapaFileId || arquivosMapa.has(r.mapaFileId))),
       visao: "mestre",
       nextCursor: temMais ? rows[rows.length - 1]?.id ?? null : null,
     });

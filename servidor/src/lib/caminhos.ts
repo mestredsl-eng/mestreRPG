@@ -122,10 +122,17 @@ export function trechosAutorizadosNaTx(
   )).all();
   const endpointsAtivos = new Set(endpoints.filter((lugar) => !lugar.arquivado).map((lugar) => lugar.id));
 
+  const idsMapasRota = [...new Set(rotas.map((rota) => rota.mapaFileId).filter((id): id is string => !!id))];
+  const mapasDaCampanhaMestre = visaoMestre && idsMapasRota.length > 0
+    ? new Set(tx.select({ id: files.id }).from(files).where(and(
+        eq(files.campaignId, campaignId),
+        inArray(files.id, idsMapasRota),
+      )).all().map((arquivo) => arquivo.id))
+    : new Set<string>();
   const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
     tx,
     campaignId,
-    rotas.map((rota) => rota.mapaFileId ?? ""),
+    idsMapasRota,
     membershipIds,
   );
 
@@ -142,10 +149,12 @@ export function trechosAutorizadosNaTx(
         ? rota.sentido === "bidirecional" || rota.sentido === "destino_para_origem"
         : false;
     if (!sentidoCorreto) continue;
+    if (rota.mapaFileId && (visaoMestre
+      ? !mapasDaCampanhaMestre.has(rota.mapaFileId)
+      : !mapasVisiveis.has(rota.mapaFileId))) continue;
 
-    if (!visaoMestre) {
-      if (rota.arquivado || rota.acesso !== "livre" || rota.visibilidade !== "publica") continue;
-      if (rota.mapaFileId && !mapasVisiveis.has(rota.mapaFileId)) continue;
+    if (!visaoMestre && (rota.arquivado || rota.acesso !== "livre" || rota.visibilidade !== "publica")) {
+      continue;
     }
     autorizados.add(indice);
   }
