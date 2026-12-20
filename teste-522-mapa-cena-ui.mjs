@@ -58,6 +58,9 @@ try {
   const rotaCD = crypto.randomUUID();
   const rotaRestritaBC = crypto.randomUUID();
   const rotaMapaPrivadoBC = crypto.randomUUID();
+  const rotaPaginacaoMapaPrivado1 = "00000000-0000-4000-8000-000000000001";
+  const rotaPaginacaoMapaPrivado2 = "00000000-0000-4000-8000-000000000002";
+  const rotaPaginacaoPublica = "00000000-0000-4000-8000-000000000003";
   const rotaMapaSelecionadoBC = crypto.randomUUID();
   const rotaMapaSelecionadoNegadoBC = crypto.randomUUID();
   const rotaCampanhaCruzada = crypto.randomUUID();
@@ -235,6 +238,19 @@ try {
       values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(rotaMapaPrivadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
         "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
+    // Duas rotas públicas em termos de acesso, mas ligadas a mapa privado,
+    // precedem uma rota sem mapa. Elas não podem consumir páginas/cursor
+    // visíveis ao jogador antes de a ACL do arquivo ser aplicada.
+    const inserirRotaPaginacao = db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       mapa_file_id,geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    for (const id of [rotaPaginacaoMapaPrivado1, rotaPaginacaoMapaPrivado2]) {
+      inserirRotaPaginacao.run(id, c.campId, lugarB, lugarC, "rua", "bidirecional",
+        "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
+    }
+    inserirRotaPaginacao.run(rotaPaginacaoPublica, c.campId, lugarB, lugarC, "rua", "bidirecional",
+      "livre", "publica", null, JSON.stringify([]), 0, agora, agora);
     const inserirArquivoSelecionado = db.prepare(`insert into files
       (id,campaign_id,folder_path,display_name,status,file_name,uploaded_by,visibility,
        recipients,created_at,updated_at)
@@ -398,6 +414,18 @@ try {
   t("Mestre não recebe mapFileId vinculado a outra campanha nas rotas",
     caminhosCampanha.status === 200
       && rotaComMapaExterno?.mapaFileId !== mapasDeCincoCampanhas[1].fileId);
+  const caminhosJogadorPagina1 = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${personagemJogador}&limite=1`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  const dadosCaminhosJogadorPagina1 = await caminhosJogadorPagina1.json();
+  t("ACL de mapas é aplicada antes do limite e não cria páginas vazias/cursor inferível",
+    caminhosJogadorPagina1.status === 200
+      && dadosCaminhosJogadorPagina1.caminhos?.length === 1
+      && dadosCaminhosJogadorPagina1.caminhos[0].id === rotaPaginacaoPublica
+      && !JSON.stringify(dadosCaminhosJogadorPagina1).includes(rotaPaginacaoMapaPrivado1)
+      && !JSON.stringify(dadosCaminhosJogadorPagina1).includes(rotaPaginacaoMapaPrivado2),
+    JSON.stringify({ status: caminhosJogadorPagina1.status, data: dadosCaminhosJogadorPagina1 }));
   const lugarDeOutraCampanha = await fetch(
     `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
     { headers: { cookie: jogador.cookie } },
