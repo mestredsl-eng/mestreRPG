@@ -10,7 +10,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
-import { idsFaccoesVisiveisParaPersonagemNaTx, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
+import { CHAVE_CONHECIMENTO_EXISTENCIA, idsFaccoesVisiveisParaPersonagemNaTx, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
 
 const db = getDb();
 export const faccoesRouter = Router({ mergeParams: true });
