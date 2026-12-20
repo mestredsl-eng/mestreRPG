@@ -635,35 +635,26 @@ jobs:
             homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
           )
-          # Cada suíte cria seu próprio banco temporário e servidor em porta livre.
-          # Executamos três em paralelo para reduzir o tempo total sem retirar cobertura.
-          FALHAS_FILE="$(mktemp)"
-          trap 'rm -f "$FALHAS_FILE"' EXIT
-          export FALHAS_FILE
-
-          run_suite() {
-            local s="$1"
+          # As suítes compartilham recursos pesados do runner (Chromium, CPU e memória).
+          # Executá-las sequencialmente evita timeouts/races sob contenção, sem retirar cobertura.
+          falhas=()
+          for s in "${arquivos[@]}"; do
             if [ ! -f "$s" ]; then
-              printf '%s\n' "$s (arquivo ausente)" >> "$FALHAS_FILE"
               echo "::error::Suíte obrigatória da v1.0.8 ausente: $s"
-              return 0
+              falhas+=("$s (arquivo ausente)")
+              continue
             fi
             echo "===== INÍCIO $s ====="
             if node "$s"; then
               echo "===== FIM OK $s ====="
             else
-              printf '%s\n' "$s" >> "$FALHAS_FILE"
+              falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
-          }
-          export -f run_suite
+          done
 
-          printf '%s\0' "${arquivos[@]}" |
-            xargs -0 -r -n 1 -P 3 bash -c 'run_suite "$1"' _
-
-          if [ -s "$FALHAS_FILE" ]; then
-            echo "::error::Suítes obrigatórias com falha:"
-            cat "$FALHAS_FILE"
+          if [ "${#falhas[@]}" -gt 0 ]; then
+            echo "::error::Suítes obrigatórias com falha: ${falhas[*]}"
             exit 1
           fi
       - name: Suíte E2E do Extrato XP (Issue #185 — obrigatória, sem SKIP)
