@@ -50,10 +50,15 @@ function reduzirHazardNaTx(
     eq(fireHazards.tipo, tipo),
   )).get();
   if (!row) return;
-  tx.update(fireHazards).set({
-    nivel: Math.max(1, row.nivel - quantidade),
-    updatedAt: new Date(),
-  }).where(eq(fireHazards.id, row.id)).run();
+  const nivelNovo = row.nivel - quantidade;
+  if (nivelNovo <= 0) {
+    tx.delete(fireHazards).where(eq(fireHazards.id, row.id)).run();
+  } else {
+    tx.update(fireHazards).set({
+      nivel: nivelNovo,
+      updatedAt: new Date(),
+    }).where(eq(fireHazards.id, row.id)).run();
+  }
 }
 
 export function executarOperacaoIncendioNaTx(tx: Tx, input: OperacaoIncendioInput) {
@@ -134,7 +139,7 @@ export function executarOperacaoIncendioNaTx(tx: Tx, input: OperacaoIncendioInpu
     conter: ["combate_estrutural"],
     rescaldo: ["combate_estrutural"],
   };
-  if (!requisitos[input.acao].some((x) => qualificacoes.has(x))) {
+  if (!requisitos[input.acao].every((x) => qualificacoes.has(x))) {
     falhar(422, "qualificacao_incompativel");
   }
 
