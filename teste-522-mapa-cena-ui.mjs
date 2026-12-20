@@ -887,6 +887,13 @@ try {
     && await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`).count() === 0;
     pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
+    // A seleção da campanha monta o mapa e carrega a primeira página de forma
+    // assíncrona. Não conclua que não há cursor antes de a carga inicial acabar.
+    await Promise.race([
+      seletorImagemFalha.locator(`option[value="${personagemJogador}"]`).waitFor({ state: "attached", timeout: 15000 }),
+      carregarMais.waitFor({ state: "visible", timeout: 15000 }),
+    ]).catch(() => {});
+    if (await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`).count()) break;
     if (await carregarMais.count() === 0) break;
     const opcoesAntes = await seletorImagemFalha.locator("option").count();
     await carregarMais.click();
