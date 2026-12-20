@@ -679,7 +679,8 @@ export function transporteNpcValidoNaTx(
     const kind = (vehicle.kind ?? "").trim().toLocaleLowerCase();
     const km = typeof viagem.kmEstimado === "number" && Number.isFinite(viagem.kmEstimado)
       && viagem.kmEstimado > 0 ? viagem.kmEstimado : null;
-    if (proprietario !== characterId || vehicle.ownerType === "empresa"
+    if (proprietario !== characterId
+      || (vehicle.ownerType != null && vehicle.ownerType !== "personagem")
       || vehicle.ownership === "compartilhado" || data.estacionamento
       || locatarioAtualNaTx(vehicle) !== null || locacaoVigenteNaTx(tx, campaignId, vehicle.id)
       || (custoPorKm !== undefined && (typeof custoPorKm !== "number"
