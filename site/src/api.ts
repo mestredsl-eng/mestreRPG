@@ -1021,7 +1021,23 @@ export const api = {
     return requisicao<{ marcadores: MarcadorMapa[]; proximoCursorMarcadores: string | null }>(
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
-  // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
+  // Projeção completa da cena por personagem — o servidor aplica alcance e ACL.
+  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: {
+    cursorMarcadores?: string;
+    limiteMarcadores?: number;
+    cursorPersonagens?: string;
+    limitePersonagens?: number;
+    visaoMestre?: boolean;
+  } = {}) => {
+    const params = new URLSearchParams({ personagem: characterId });
+    if (opcoes.cursorMarcadores) params.set("cursorMarcadores", opcoes.cursorMarcadores);
+    if (opcoes.cursorPersonagens !== undefined) params.set("cursorPersonagens", opcoes.cursorPersonagens);
+    if (opcoes.visaoMestre) params.set("visao", "mestre");
+    params.set("limiteMarcadores", String(opcoes.limiteMarcadores ?? 100));
+    params.set("limitePersonagens", String(opcoes.limitePersonagens ?? 50));
+    return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
+  },
+  // Compatibilidade do editor: mantém o retorno de marcadores da projeção de habitante.
   listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
     if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
@@ -2641,6 +2657,54 @@ export interface MarcadorMapaPersonagem {
   createdAt: string;
   updatedAt: string;
 }
+/** Projeção geográfica autorizada para um personagem (N-MAPA-2). */
+export interface DeslocamentoMapaVisivel {
+  estado: "em_transito" | "aguardando";
+  modoTransporte: string | null;
+  finalidade: string | null;
+  origemTrechoPlaceId: string | null;
+  destinoTrechoPlaceId: string | null;
+  objetivoPlaceId: string | null;
+  routeId: string | null;
+}
+
+export interface PersonagemMapaVisivel {
+  id: string;
+  nome: string;
+  placeId: string | null;
+  papel: "npc" | "jogador";
+  self?: boolean;
+  especie?: string | null;
+  especieCategoria?: string | null;
+  emprego?: string | null;
+  deslocamento: DeslocamentoMapaVisivel | null;
+}
+
+/** Resposta da cena local: somente o alcance perceptível do personagem consultado. */
+export interface MarcadorCenaMapa {
+  id: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  posX: number | null;
+  posY: number | null;
+  arquivado?: boolean;
+}
+
+export interface MapaCenaPersonagem {
+  alcance: string[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  npcs: PersonagemMapaVisivel[];
+  jogadores: PersonagemMapaVisivel[];
+  proprio: PersonagemMapaVisivel | null;
+  marcadores: MarcadorCenaMapa[];
+  proximoCursorMarcadores: string | null;
+  proximoCursorPersonagens: string | null;
+  fase?: unknown;
+  visao: "mestre" | "habitante";
+}
+
 export interface MarcadorMapaInput {
   tipo: TipoMarcadorMapa;
   titulo: string;

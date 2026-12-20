@@ -33,12 +33,14 @@
 //  - projeção carrega somente campos seguros — nunca `data`
 //    interno, necessidades, dinheiro ou segredos. A filtragem por
 //    papel é decisão do consumidor, não desta lib.
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
 import { carregarRegrasSincrono } from "./regras.js";
 import { morteVigente } from "./morte.js";
+import { npcExpostoPublicamente } from "./npc-visibility.js";
+import { trechosAutorizadosNaTx, type TrechoParaAutorizacao } from "./caminhos.js";
 import type { Tx } from "./titularidade.js";
 
 /** Status que participa do mundo perceptível — mesmo critério de
@@ -101,6 +103,19 @@ function filtrarAcessoHabitante(
   return visiveis;
 }
 
+export interface DeslocamentoVisivel {
+  estado: "em_transito" | "aguardando";
+  /** Modalidade só é revelada a quem pode observar o trecho ou ao Mestre. */
+  modoTransporte: string | null;
+  /** Finalidade é informação administrativa; nunca projetada ao habitante. */
+  finalidade: string | null;
+  origemTrechoPlaceId: string | null;
+  destinoTrechoPlaceId: string | null;
+  /** Objetivo final nunca é revelado ao habitante, mesmo fora do alcance. */
+  objetivoPlaceId: string | null;
+  routeId: string | null;
+}
+
 export interface PersonagemVisivel {
   id: string;
   nome: string;
@@ -110,6 +125,7 @@ export interface PersonagemVisivel {
   especie: string | null;          // null quando não autorizada
   especieCategoria: CategoriaMorte | null;
   emprego: string | null;          // cargo ativo resumido ou null
+  deslocamento: DeslocamentoVisivel | null;
 }
 
 export interface ProjecaoVisivel {
@@ -118,6 +134,8 @@ export interface ProjecaoVisivel {
   npcs: Omit<PersonagemVisivel, "self">[];
   jogadores: Omit<PersonagemVisivel, "self">[];
   proprio: PersonagemVisivel | null;
+  /** Cursor numérico opaco (offset) para carregar os próximos ocupantes da cena. */
+  proximoCursorPersonagens: string | null;
 }
 
 export interface OpcoesPercepcao {
@@ -127,6 +145,11 @@ export interface OpcoesPercepcao {
   /** Ids de personagens cuja espécie o observador conhece
    *  legitimamente (memória, revelação, ficha própria já tratada). */
   especiesConhecidas?: ReadonlySet<string>;
+  /** Usuário e membership do observador, para ACL de mapas das rotas. */
+  membershipIds?: string[];
+  /** Paginação limitada dos ocupantes; cursor é offset de linhas candidatas, não um ID. */
+  cursorPersonagens?: number;
+  limitePersonagens?: number;
 }
 
 interface LinhaPersonagem {
@@ -152,6 +175,90 @@ interface LugarRow {
 function dadosDe(data: unknown): Record<string, unknown> {
   return data && typeof data === "object" && !Array.isArray(data)
     ? data as Record<string, unknown> : {};
+}
+
+const MODOS_TRANSPORTE_VALIDOS = new Set([
+  "caminhada", "bicicleta", "veiculo_proprio", "veiculo_compartilhado",
+  "veiculo_alugado", "app_transporte", "transporte_publico",
+]);
+
+/**
+ * Projeta apenas o estado físico observável da viagem atual do NPC.
+ * Não expõe o objetivo final, finalidade ou plano pendente a habitantes.
+ * O próximo trecho só é identificável se origem e destino já pertencem ao
+ * alcance perceptível do observador.
+ */
+function trechoAtualDaViagem(personagem: LinhaPersonagem): TrechoParaAutorizacao | null {
+  if (!personagem.isNpc) return null;
+  const viagem = dadosDe(dadosDe(personagem.data).__viagem);
+  if (viagem.status !== "em_transito") return null;
+  const placeIds = Array.isArray(viagem.placeIds)
+    && viagem.placeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.placeIds as string[] : null;
+  const routeIds = Array.isArray(viagem.routeIds)
+    && viagem.routeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.routeIds as string[] : null;
+  const passo = viagem.passo;
+  if (!placeIds || !routeIds || typeof passo !== "number" || !Number.isSafeInteger(passo)
+    || passo < 0 || passo >= routeIds.length
+    || routeIds.length !== placeIds.length - 1
+    || placeIds[passo] !== personagem.currentPlaceId) return null;
+  return {
+    routeId: routeIds[passo],
+    origemPlaceId: placeIds[passo],
+    destinoPlaceId: placeIds[passo + 1],
+  };
+}
+
+/**
+ * Projeta somente o estado da viagem permitido pela percepção E pela ACL
+ * da aresta. Uma rota não autorizada nunca revela modalidade, endpoints ou ID.
+ */
+function deslocamentoVisivelDe(
+  personagem: LinhaPersonagem,
+  alcance: ReadonlySet<string>,
+  visaoMestre: boolean,
+  rotaAutorizada: boolean,
+): DeslocamentoVisivel | null {
+  if (!personagem.isNpc) return null;
+  const viagem = dadosDe(dadosDe(personagem.data).__viagem);
+  const estado = viagem.status;
+  const finalidadeBruta = viagem.finalidade;
+  const finalidade = finalidadeBruta === "trabalho" || finalidadeBruta === "residencia"
+    || finalidadeBruta === "sanitario" ? finalidadeBruta : null;
+  const objetivo = typeof viagem.destinoPlaceId === "string" ? viagem.destinoPlaceId : null;
+
+  if (estado === "pendente") {
+    if (!visaoMestre) return null;
+    return {
+      estado: "aguardando",
+      modoTransporte: null,
+      finalidade,
+      origemTrechoPlaceId: null,
+      destinoTrechoPlaceId: null,
+      objetivoPlaceId: objetivo && alcance.has(objetivo) ? objetivo : null,
+      routeId: null,
+    };
+  }
+  if (estado !== "em_transito") return null;
+
+  const trecho = trechoAtualDaViagem(personagem);
+  if (!trecho) return null;
+  const trechoNoAlcance = alcance.has(trecho.origemPlaceId) && alcance.has(trecho.destinoPlaceId);
+  const trechoVisivel = rotaAutorizada && (visaoMestre || trechoNoAlcance);
+  const modoBruto = viagem.modoTransporte;
+  const modoTransporte = trechoVisivel && typeof modoBruto === "string"
+    && MODOS_TRANSPORTE_VALIDOS.has(modoBruto) ? modoBruto : null;
+
+  return {
+    estado: "em_transito",
+    modoTransporte,
+    finalidade: visaoMestre ? finalidade : null,
+    origemTrechoPlaceId: trechoVisivel ? trecho.origemPlaceId : null,
+    destinoTrechoPlaceId: trechoVisivel ? trecho.destinoPlaceId : null,
+    objetivoPlaceId: visaoMestre && objetivo && alcance.has(objetivo) ? objetivo : null,
+    routeId: trechoVisivel ? trecho.routeId : null,
+  };
 }
 
 /** Busca SÓ os lugares necessários à projeção: os placeIds informados.
@@ -233,18 +340,30 @@ export function entidadesVisiveisNaTx(
     .filter((r): r is LugarRow => !!r)
     .map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, posX: p.posX, posY: p.posY }));
 
-  // Ocupantes nos lugares EFETIVAMENTE visíveis (pós-gate).
-  const linhas = alcanceArr.length === 0 ? [] : tx.select({
+  // Ocupantes são paginados no banco para que uma cena com milhares de NPCs
+  // não carregue/renderize todos em uma requisição. O cursor é um offset
+  // numérico: não expõe IDs de personagens privados que sejam filtrados abaixo.
+  const limitePersonagens = Math.min(Math.max(op.limitePersonagens ?? 50, 1), 100);
+  const cursorPersonagens = Math.min(Math.max(op.cursorPersonagens ?? 0, 0), 1_000_000);
+  const linhasPagina = alcanceArr.length === 0 ? [] : tx.select({
     id: characters.id, name: characters.name, isNpc: characters.isNpc,
     status: characters.status, currentPlaceId: characters.currentPlaceId,
     templateVersionId: characters.templateVersionId, data: characters.data,
   }).from(characters).where(and(
     eq(characters.campaignId, e.campaignId),
     inArray(characters.currentPlaceId, alcanceArr),
-  )).all() as unknown as LinhaPersonagem[];
+  )).orderBy(asc(characters.id))
+    .limit(limitePersonagens + 1)
+    .offset(cursorPersonagens)
+    .all() as unknown as LinhaPersonagem[];
+  const temMaisPersonagens = linhasPagina.length > limitePersonagens;
+  const linhas = linhasPagina.slice(0, limitePersonagens);
 
   const ativos = linhas.filter((l) =>
-    STATUS_PERCEPTIVEIS.includes(l.status as never) && !morteVigente(dadosDe(l.data)) && l.id !== eu.id);
+    STATUS_PERCEPTIVEIS.includes(l.status as never)
+    && !morteVigente(dadosDe(l.data))
+    && l.id !== eu.id
+    && (!l.isNpc || visaoMestre || npcExpostoPublicamente(l)));
 
   // Espécie canônica (config.sangue) — classificação INTERNA do
   // motor; a projeção decide o que revelar por observador.
@@ -288,6 +407,23 @@ export function entidadesVisiveisNaTx(
   const cargoDe = new Map<string, string>();
   for (const j of empregos) if (!cargoDe.has(j.characterId)) cargoDe.set(j.characterId, j.cargo);
 
+  // Revalida todos os trechos de NPC em uma única leitura da TX.
+  const personagensComTrecho = [eu, ...ativos].flatMap((personagem) => {
+    const trecho = trechoAtualDaViagem(personagem);
+    return trecho ? [{ personagemId: personagem.id, trecho }] : [];
+  });
+  const trechosAutorizados = trechosAutorizadosNaTx(
+    tx,
+    e.campaignId,
+    personagensComTrecho.map((item) => item.trecho),
+    visaoMestre,
+    op.membershipIds ?? [],
+  );
+  const rotaAutorizadaPorPersonagem = new Map<string, boolean>();
+  personagensComTrecho.forEach((item, indice) => {
+    rotaAutorizadaPorPersonagem.set(item.personagemId, trechosAutorizados.has(indice));
+  });
+
   const proj = (l: LinhaPersonagem): PersonagemVisivel => {
     const self = l.id === e.characterId;
     const esp = especieVisivelDe(l, self);
@@ -296,6 +432,9 @@ export function entidadesVisiveisNaTx(
       papel: l.isNpc ? "npc" : "jogador", self,
       especie: esp.especie, especieCategoria: esp.categoria,
       emprego: cargoDe.get(l.id) ?? null,
+      deslocamento: deslocamentoVisivelDe(
+        l, alcance, visaoMestre, rotaAutorizadaPorPersonagem.get(l.id) ?? false,
+      ),
     };
   };
 
@@ -312,6 +451,9 @@ export function entidadesVisiveisNaTx(
     npcs: visiveis.filter((v) => v.papel === "npc" && !v.self).map(semSelf),
     jogadores: visiveis.filter((v) => v.papel === "jogador" && !v.self).map(semSelf),
     proprio,
+    proximoCursorPersonagens: temMaisPersonagens
+      ? String(cursorPersonagens + limitePersonagens)
+      : null,
   };
 }
 

@@ -9,15 +9,14 @@ import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, getMembership, contarMestres, permissoesDe, permissoesMembroSchema, type PapelCampanha } from "../lib/permissoes.js";
 import { emitirCampanha, expulsarMembroDaCampanha, notificarPermissaoAtualizada } from "../lib/io.js";
-import { agendarAutosave } from "../lib/autosave.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { audit } from "../lib/audit.js";
 import { transicionarPredicadoNaTx, avancarTempoNaTx, mundoAgoraNaTx, faseTemporalMundo, DIA_MUNDO_MS, TETO_AVANCO_MS, type AvancoRelogio } from "../lib/relogio-mundo.js";
 import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarNecessidadesNaTx } from "../lib/necessidades.js";
 import { materializarRegeneracaoLobisomemNaTx } from "../lib/regeneracao-lobisomem.js";
-import { materializarSimulacaoNpcNaTx, type TelemetriaSimulacaoNpc } from "../lib/npc-simulacao.js";
 import { materializarTorporVampiricoNaTx, type ResultadoTorporMaterializado } from "../lib/vampiros.js";
+import { materializarSimulacaoNpcNaTx, type TelemetriaSimulacaoNpc } from "../lib/npc-simulacao.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
@@ -46,6 +45,11 @@ export const campanhasRouter = Router();
 campanhasRouter.use(requireAuth);
 
 const STATUS = ["preparacao", "andamento", "pausada", "concluida", "arquivada"] as const;
+
+const paginaMapaCenaSchema = paginaMarcadoresSchema.extend({
+  cursorPersonagens: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  limitePersonagens: z.coerce.number().int().min(1).max(100).default(50),
+});
 
 const criarSchema = z.object({
   name: z.string().min(2).max(120),
@@ -261,36 +265,72 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   const cid = req.params.campaignId;
   const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
   if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
-  const membership = await getMembership(cid, req.usuario!.id);
-  if (!membership || membership.status !== "ativo") { res.status(403).json({ erro: "Sem acesso" }); return; }
-  const ehMestre = membership.role === "mestre";
-  const [p] = await db.select().from(characters)
-    .where(and(eq(characters.id, personagemId), eq(characters.campaignId, cid))).limit(1);
-  if (!p) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
-  if (p.status === "arquivado") { res.status(409).json({ erro: "personagem_arquivado" }); return; }
-  if (!ehMestre) {
-    const [membroDono] = await db.select().from(memberships)
-      .where(eq(memberships.id, p.membershipId)).limit(1);
-    if (membroDono?.userId !== req.usuario!.id) { res.status(403).json({ erro: "Sem acesso" }); return; }
-  }
-  const visaoMestre = req.query.visao === "mestre";
-  if (visaoMestre && !ehMestre) { res.status(403).json({ erro: "visao_mestre_proibida" }); return; }
-  const pagina = paginaMarcadoresSchema.safeParse(req.query);
-  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
+  const pagina = paginaMapaCenaSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_mapa_cena_invalida" }); return; }
+
+  // Membership, titularidade da ficha e projeção são avaliadas no mesmo
+  // snapshot SQLite. Rebaixamento/bloqueio concorrente não pode ocorrer
+  // entre um check fora da TX e a leitura dos dados perceptíveis.
   const saida = db.transaction((tx) => {
+    const membership = tx.select({
+      id: memberships.id, role: memberships.role, status: memberships.status,
+    }).from(memberships).where(and(
+      eq(memberships.campaignId, cid),
+      eq(memberships.userId, req.usuario!.id),
+    )).limit(1).all()[0];
+    if (!membership || membership.status !== "ativo") {
+      return { ok: false as const, status: 403, erro: "Sem acesso" };
+    }
+
+    const ehMestre = membership.role === "mestre";
+    const p = tx.select({
+      id: characters.id, status: characters.status,
+      isNpc: characters.isNpc, membershipId: characters.membershipId,
+    }).from(characters).where(and(
+      eq(characters.id, personagemId),
+      eq(characters.campaignId, cid),
+    )).limit(1).all()[0];
+    if (!p) return { ok: false as const, status: 404, erro: "Personagem não encontrado" };
+    if (p.status === "arquivado") {
+      return { ok: false as const, status: 409, erro: "personagem_arquivado" };
+    }
+
+    // Só Mestre consulta visão administrativa; habitante exige jogador
+    // ativo + ficha própria não-NPC pertencente à membership atual.
+    const visaoMestre = req.query.visao === "mestre";
+    if (visaoMestre && !ehMestre) {
+      return { ok: false as const, status: 403, erro: "visao_mestre_proibida" };
+    }
+    if (!ehMestre && (membership.role !== "jogador" || p.isNpc || p.membershipId !== membership.id)) {
+      return { ok: false as const, status: 403, erro: "Sem acesso" };
+    }
+
     const proj = entidadesVisiveisNaTx(tx, {
       campaignId: cid,
       characterId: personagemId,
-      opcoes: visaoMestre ? { visaoMestre: true } : {},
+      opcoes: {
+        ...(visaoMestre ? { visaoMestre: true } : {}),
+        membershipIds: [req.usuario!.id, membership.id],
+        cursorPersonagens: pagina.data.cursorPersonagens,
+        limitePersonagens: pagina.data.limitePersonagens,
+      },
     });
-    if (!proj) return null;
+    if (!proj) return { ok: false as const, status: 404, erro: "Personagem não perceptível" };
     const marcadores = visaoMestre
       ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
       : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
-    return { ...proj, ...marcadores, fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)), visao: visaoMestre ? "mestre" : "habitante" };
+    return {
+      ok: true as const,
+      resposta: {
+        ...proj, ...marcadores,
+        fase: faseTemporalMundo(mundoAgoraNaTx(tx, cid)),
+        visao: visaoMestre ? "mestre" as const : "habitante" as const,
+      },
+    } as const;
   });
-  if (!saida) { res.status(404).json({ erro: "Personagem não perceptível" }); return; }
-  res.json(saida);
+  if (!saida.ok) { res.status(saida.status).json({ erro: saida.erro }); return; }
+  res.json(saida.resposta);
+
 });
 
 // Sem personagem obrigatório para operação administrativa no editor.
@@ -306,7 +346,7 @@ campanhasRouter.post("/:campaignId/mapa/marcadores", requirePapel("mestre"), (re
   if (!body.success) { res.status(400).json({ erro: "marcador_invalido" }); return; }
   const resposta = db.transaction((tx) => salvarMarcadorNaTx(tx, req.params.campaignId, req.usuario!.id, body.data));
   if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
-  agendarAutosave(req.params.campaignId);
+  emitirCampanha(req.params.campaignId, "mapa:atualizado", {});
   res.status(201).json(resposta.marcador);
 });
 
@@ -318,7 +358,7 @@ campanhasRouter.patch("/:campaignId/mapa/marcadores/:marcadorId", requirePapel("
     tx, req.params.campaignId, req.usuario!.id, dados, req.params.marcadorId, expectedUpdatedAt,
   ));
   if ("erro" in resposta) { res.status(resposta.status).json({ erro: resposta.erro }); return; }
-  agendarAutosave(req.params.campaignId);
+  emitirCampanha(req.params.campaignId, "mapa:atualizado", {});
   res.json(resposta.marcador);
 });
 
@@ -578,6 +618,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     } catch { /* transitório — próximo gatilho retenta */ }
   }
   if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});
+  // Invalidação sem payload: a cena consulta novamente a projeção por personagem,
+  // incluindo qualquer deslocamento de NPC materializado neste avanço.
+  emitirCampanha(cid, "mundo:avancado", {});
   res.status(200).json({
     ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs,
     replay: false, npcSim,

@@ -41,6 +41,7 @@ const MAX_ARESTAS_POR_NO = 256;
  *  revogados falha fechado para jogadores. */
 function mapasVisiveisNaTx(
   tx: Tx,
+  campaignId: string,
   fileIds: string[],
   membershipIds: string[] = [],
 ): Set<string> {
@@ -52,7 +53,10 @@ function mapasVisiveisNaTx(
     status: files.status,
     visibility: files.visibility,
     recipients: files.recipients,
-  }).from(files).where(inArray(files.id, ids)).all();
+  }).from(files).where(and(
+    eq(files.campaignId, campaignId),
+    inArray(files.id, ids),
+  )).all();
   const visiveis = new Set<string>();
   for (const arquivo of rows) {
     if (arquivo.status !== "aprovado") continue;
@@ -67,6 +71,94 @@ function mapasVisiveisNaTx(
     }
   }
   return visiveis;
+}
+
+export interface TrechoParaAutorizacao {
+  routeId: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+}
+
+/**
+ * Revalida em lote os trechos físicos antes de expor rota/modalidade.
+ * A aresta e seus dois endpoints devem pertencer à campanha; direção,
+ * acesso, visibilidade e ACL do arquivo de mapa também são revalidados.
+ */
+export function trechosAutorizadosNaTx(
+  tx: Tx,
+  campaignId: string,
+  trechos: readonly TrechoParaAutorizacao[],
+  visaoMestre: boolean,
+  membershipIds: string[] = [],
+): Set<number> {
+  const autorizados = new Set<number>();
+  if (trechos.length === 0) return autorizados;
+
+  const routeIds = [...new Set(trechos.map((trecho) => trecho.routeId))];
+  const rotas = tx.select({
+    id: worldRoutes.id,
+    origemPlaceId: worldRoutes.origemPlaceId,
+    destinoPlaceId: worldRoutes.destinoPlaceId,
+    sentido: worldRoutes.sentido,
+    acesso: worldRoutes.acesso,
+    visibilidade: worldRoutes.visibilidade,
+    arquivado: worldRoutes.arquivado,
+    mapaFileId: worldRoutes.mapaFileId,
+  }).from(worldRoutes).where(and(
+    eq(worldRoutes.campaignId, campaignId),
+    inArray(worldRoutes.id, routeIds),
+  )).all();
+  const rotaPorId = new Map(rotas.map((rota) => [rota.id, rota]));
+
+  const endpointIds = [...new Set(trechos.flatMap((trecho) => [
+    trecho.origemPlaceId, trecho.destinoPlaceId,
+  ]))];
+  const endpoints = tx.select({
+    id: worldPlaces.id,
+    arquivado: worldPlaces.arquivado,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    inArray(worldPlaces.id, endpointIds),
+  )).all();
+  const endpointsAtivos = new Set(endpoints.filter((lugar) => !lugar.arquivado).map((lugar) => lugar.id));
+
+  const idsMapasRota = [...new Set(rotas.map((rota) => rota.mapaFileId).filter((id): id is string => !!id))];
+  const mapasDaCampanhaMestre = visaoMestre && idsMapasRota.length > 0
+    ? new Set(tx.select({ id: files.id }).from(files).where(and(
+        eq(files.campaignId, campaignId),
+        inArray(files.id, idsMapasRota),
+      )).all().map((arquivo) => arquivo.id))
+    : new Set<string>();
+  const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
+    tx,
+    campaignId,
+    idsMapasRota,
+    membershipIds,
+  );
+
+  for (const [indice, trecho] of trechos.entries()) {
+    const rota = rotaPorId.get(trecho.routeId);
+    if (!rota || !endpointsAtivos.has(trecho.origemPlaceId)
+      || !endpointsAtivos.has(trecho.destinoPlaceId)) continue;
+
+    const sentidoCorreto = rota.origemPlaceId === trecho.origemPlaceId
+      && rota.destinoPlaceId === trecho.destinoPlaceId
+      ? rota.sentido === "bidirecional" || rota.sentido === "origem_para_destino"
+      : rota.destinoPlaceId === trecho.origemPlaceId
+        && rota.origemPlaceId === trecho.destinoPlaceId
+        ? rota.sentido === "bidirecional" || rota.sentido === "destino_para_origem"
+        : false;
+    if (!sentidoCorreto) continue;
+    if (rota.mapaFileId && (visaoMestre
+      ? !mapasDaCampanhaMestre.has(rota.mapaFileId)
+      : !mapasVisiveis.has(rota.mapaFileId))) continue;
+
+    if (!visaoMestre && (rota.arquivado || rota.acesso !== "livre" || rota.visibilidade !== "publica")) {
+      continue;
+    }
+    autorizados.add(indice);
+  }
+  return autorizados;
 }
 
 /** Próximo endpoint de uma aresta dirigida; geometria não participa. */
@@ -129,6 +221,7 @@ export function caminhoAprovadoValidoNaTx(
   if (!visaoMestre) {
     const mapasVisiveis = mapasVisiveisNaTx(
       tx,
+      campaignId,
       arestas.map((aresta) => aresta.mapaFileId ?? ""),
       membershipIds,
     );
@@ -213,6 +306,7 @@ export function buscarCaminhoNaTx(
     const arestas = [...arestasPorId.values()];
     const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
       tx,
+      campaignId,
       arestas.map((aresta) => aresta.mapaFileId ?? ""),
       membershipIds,
     );
