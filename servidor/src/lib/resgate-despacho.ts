@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   characters, companies, emergencyCalls, employments, fireDispatchCrew, fireDispatches,
@@ -125,15 +126,15 @@ function viaturasDisponiveisNaTx(tx: Tx, campaignId: string, stationId: string, 
       eq(vehicles.ownerId, companyId),
     )).orderBy(asc(fireStationVehicles.createdAt), asc(fireStationVehicles.id)).all();
 
-  return rows.filter(({ vehicle }) =>
-    !locacaoVigenteNaTx(tx, campaignId, vehicle.id) &&
-    !locatarioAtualNaTx(vehicle) &&
-    !tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+  return rows.filter(({ vinculo, vehicle }) => {
+    if (locacaoVigenteNaTx(tx, campaignId, vehicle.id) || locatarioAtualNaTx(vehicle)) return false;
+    const despachoAtivo = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
       eq(fireDispatches.campaignId, campaignId),
-      eq(fireDispatches.stationVehicleId, fireStationVehicles.id),
+      eq(fireDispatches.stationVehicleId, vinculo.id),
       inArray(fireDispatches.status, ["despachado", "em_campo"]),
-    )).get()
-  );
+    )).get();
+    return !despachoAtivo;
+  });
 }
 
 function aguaDaViaturaNaTx(tx: Tx, campaignId: string, stationId: string, vehicleId: string) {
@@ -230,9 +231,9 @@ export function despacharIncendioNaTx(tx: Tx, call: CallRow, mundoMs: number): b
   if (!escolhida) return false;
 
   const agora = new Date();
-  const dispatchId = crypto.randomUUID();
+  const dispatchId = randomUUID();
   const requestId = "incendio:" + call.id;
-  const payloadHash = crypto.createHash("sha256").update(JSON.stringify({
+  const payloadHash = createHash("sha256").update(JSON.stringify({
     callId: call.id, baseId: escolhida.baseId, viaturaId: escolhida.viaturaId,
     liderId: escolhida.lider.id, stockAguaId: escolhida.stockAguaId,
     rotaIds: escolhida.rotaIds,
@@ -266,7 +267,7 @@ export function despacharIncendioNaTx(tx: Tx, call: CallRow, mundoMs: number): b
   }).run();
 
   tx.insert(fireDispatchCrew).values(escolhida.membros.map((m) => ({
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     campaignId: call.campaignId,
     dispatchId,
     crewMemberId: m.id,
