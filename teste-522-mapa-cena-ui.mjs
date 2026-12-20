@@ -662,10 +662,27 @@ try {
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
-  await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" })
-    .waitFor({ timeout: 10000 });
-  t("Mestre consegue escolher NPC sem divulgação pública",
-    await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" }).count() === 1);
+  const opcaoNpcOculto = seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" });
+  let paginasAdicionaisReferencia = 0;
+  for (let pagina = 0; pagina < 10 && await opcaoNpcOculto.count() === 0; pagina++) {
+    const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
+    if (await carregarMais.count() === 0) break;
+    const opcoesAntes = await seletorReferencia.locator("option").count();
+    await carregarMais.click();
+    await pageMestre.waitForFunction(({ npcId, quantidadeAntes }) => {
+      const label = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.includes("Personagem de referência"));
+      const select = label?.querySelector("select");
+      if (!select) return false;
+      return [...select.options].some((opcao) => opcao.value === npcId)
+        || select.options.length > quantidadeAntes;
+    }, { npcId: npcSecreto, quantidadeAntes: opcoesAntes }, { timeout: 15000 });
+    paginasAdicionaisReferencia++;
+  }
+  await opcaoNpcOculto.waitFor({ state: "attached", timeout: 10000 });
+  t("Mestre pagina personagens para localizar referências além da primeira página",
+    paginasAdicionaisReferencia > 0, `páginas adicionais=${paginasAdicionaisReferencia}`);
+  t("Mestre consegue escolher NPC sem divulgação pública", await opcaoNpcOculto.count() === 1);
   await seletorReferencia.selectOption(npcSecreto);
   await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
   t("Mestre pode usar NPC oculto como referência da cena",
