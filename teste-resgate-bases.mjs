@@ -473,6 +473,14 @@ try {
   t("local adicional e rota física existem, mas ainda sem perfil de transmissão",
     lugarC.status === 201 && !!placeC &&
     sql1("select id from world_routes where id=? and campaign_id=?", rotaSemPerfilId, campId)?.id === rotaSemPerfilId);
+  const rotaBaseCId = crypto.randomUUID();
+  exec(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,geometria,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    rotaBaseCId, campId, placeB, placeC, "rua", "bidirecional", "livre",
+    "publica", "[]", 0, agoraRota, agoraRota,
+  );
+  t("segunda rota cadastra caminho físico para FIFO da outra ocorrência",
+    sql1("select id from world_routes where id=? and campaign_id=?", rotaBaseCId, campId)?.id === rotaBaseCId);
 
   const perfilA = await R("PUT", "/resgate/lugares/" + placeA + "/perfil-incendio", {
     cookie: cookieMestre,
@@ -564,11 +572,34 @@ try {
     reservas1.some((x) => x.characterId === chefeIncendio) &&
     reservas1.some((x) => x.characterId === motoristaIncendio));
 
-  const incendio2 = await R("POST", "/emergencias", {
+  const relatoDuplicado = await R("POST", "/emergencias", {
     cookie: cookieMestre,
     body: {
       tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeA,
-      descricao: "Segundo chamado concorrente",
+      descricao: "Outra testemunha relata o mesmo foco",
+      requestId: "resgate4-relato-duplicado",
+    },
+  });
+  const relatoId = relatoDuplicado.json?.chamada?.id;
+  const relatoData = relatoId
+    ? sql1("select data from emergency_calls where id=?", relatoId)
+    : null;
+  t("duas testemunhas no mesmo local são associadas a uma ocorrência física",
+    relatoDuplicado.status === 201 && !!relatoData &&
+    JSON.parse(relatoData.data).fire_incident_id === incidenteFisico1.id,
+    JSON.stringify(relatoDuplicado.json).slice(0, 240));
+  const cancelarRelato = await R("POST", "/emergencias/" + relatoId + "/cancelar", {
+    cookie: cookieMestre,
+    body: { requestId: "resgate4-cancelar-relato", motivo: "Relato duplicado de homologação" },
+  });
+  t("relato duplicado pode ser encerrado sem liberar a guarnição principal",
+    cancelarRelato.status === 200 && cancelarRelato.json?.chamada?.status === "cancelado");
+
+  const incendio2 = await R("POST", "/emergencias", {
+    cookie: cookieMestre,
+    body: {
+      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeC,
+      descricao: "Segundo chamado concorrente em outro lugar físico",
       requestId: "resgate4-incendio-02",
     },
   });
@@ -580,9 +611,9 @@ try {
   const call2Data = callIncendio2
     ? sql1("select data from emergency_calls where id=?", callIncendio2)
     : null;
-  t("relatos duplicados no mesmo foco são correlacionados à mesma ocorrência física",
+  t("chamado em outro lugar mantém ocorrência física independente",
     !!incidenteFisico1 && !!call2Data &&
-    JSON.parse(call2Data.data).fire_incident_id === incidenteFisico1.id,
+    JSON.parse(call2Data.data).fire_incident_id !== incidenteFisico1.id,
     JSON.stringify(call2Data));
 
   const consumoDuranteDespacho = await R("POST",
@@ -806,7 +837,7 @@ try {
   const despacho2Retry = await R("POST", "/emergencias", {
     cookie: cookieMestre,
     body: {
-      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeA,
+      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeC,
       descricao: "Retentativa depois da liberação da guarnição",
       requestId: "resgate4-incendio-03",
     },
