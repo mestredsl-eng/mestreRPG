@@ -253,7 +253,7 @@ try {
         "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
     }
     inserirRotaPaginacao.run(rotaPaginacaoPublica, c.campId, lugarB, lugarC, "rua", "bidirecional",
-      "livre", "publica", null, JSON.stringify([]), 0, agora, agora);
+      "livre", "publica", null, JSON.stringify([{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }]), 0, agora, agora);
     // 257 arestas com mapa privado ultrapassariam o teto BFS de 256 se a
     // ACL fosse aplicada somente depois de LIMIT. A aresta pública direta
     // precisa continuar encontrável para o jogador.
@@ -444,13 +444,16 @@ try {
   );
   const dadosCaminhosJogadorTodos = await caminhosJogadorTodos.json();
   const idsCaminhosJogadorTodos = (dadosCaminhosJogadorTodos.caminhos ?? []).map((x) => x.id);
-  t("listagem de caminhos respeita mapas selecionados por destinatário e rejeita mapas privados",
+  const caminhoPublicoSemMapa = dadosCaminhosJogadorTodos.caminhos?.find((x) => x.id === rotaPaginacaoPublica);
+  t("listagem de caminhos respeita mapas selecionados e não entrega geometria sem imagem",
     caminhosJogadorTodos.status === 200
       && idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoBC)
       && !idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoNegadoBC)
       && !idsCaminhosJogadorTodos.includes(rotaMapaPrivadoBC)
       && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado1)
-      && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado2));
+      && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado2)
+      && caminhoPublicoSemMapa?.mapaFileId === undefined
+      && caminhoPublicoSemMapa?.geometria?.length === 0);
   const movimentoBfsComMapasPrivados = await req(
     BASE, "POST", `/campaigns/${c.campId}/personagens/${personagemJogador}/deslocamento`,
     {
