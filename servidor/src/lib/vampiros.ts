@@ -677,6 +677,21 @@ export function processarCascataLinhagemVampiricaNaTx(
       const morte = avaliarMorte(dadosAntes, { hpAtual: 0, em, causa: null });
       if (!morte.morteNova) continue;
       let dadosFinais = morte.dados;
+      const estadoVampiricoFilho = lerEstadoVampiro(dadosAntes);
+      if (estadoVampiricoFilho) {
+        // A morte por quebra da linhagem encerra também o estado físico de
+        // torpor; deixar o descendente morto "dentro do caixão" faria cada
+        // avanço do relógio registrar uma inconsistência permanente.
+        dadosFinais = {
+          ...dadosFinais,
+          [CHAVE_VAMPIRO]: {
+            ...estadoVampiricoFilho,
+            torporIniciadoEm: null,
+            torporDentroCaixao: false,
+            torporInicioMundoMs: null,
+          },
+        };
+      }
       if (filho.isNpc === true) {
         const necessidades = materializarNecessidadesPersonagemNaTx(
           tx, filho.campaignId, {
