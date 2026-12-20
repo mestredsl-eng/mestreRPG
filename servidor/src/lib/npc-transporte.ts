@@ -578,6 +578,7 @@ export function transporteNpcValidoNaTx(
     destinoPlaceId?: unknown;
     placeIds?: unknown;
     passo?: unknown;
+    kmEstimado?: unknown;
   },
 ): boolean {
   const modo = viagem.modoTransporte;
@@ -641,6 +642,20 @@ export function transporteNpcValidoNaTx(
       || ride.destinoPlaceId !== viagem.destinoPlaceId
       || !driverId || ride.motoristaCharacterId !== driverId || !localEsperado
       || dadosCorrida.veiculo_id !== vehicleId || dadosCorrida.viagemId !== tripId) return false;
+    const veiculo = vehicleId ? tx.select().from(vehicles).where(and(
+      eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+    )).get() : null;
+    if (!veiculo) return false;
+    const dadosVeiculo = (veiculo.data ?? {}) as Record<string, unknown>;
+    const proprietarioVeiculo = veiculo.ownerType === "personagem" ? veiculo.ownerId : veiculo.characterId;
+    const custoVeiculo = dadosVeiculo.custo_por_km_cents;
+    const kmEstimado = typeof viagem.kmEstimado === "number" ? viagem.kmEstimado : null;
+    if (proprietarioVeiculo !== driverId || veiculo.ownership === "compartilhado"
+      || locatarioAtualNaTx(veiculo) !== null || locacaoVigenteNaTx(tx, campaignId, veiculo.id)
+      || dadosVeiculo.estacionamento || (veiculo.kind !== "carro" && veiculo.kind !== "moto")
+      || (custoVeiculo !== undefined && (typeof custoVeiculo !== "number"
+        || !Number.isSafeInteger(custoVeiculo) || custoVeiculo < 0 || custoVeiculo > 0))
+      || kmEstimado === null || fuelLevelNaTx(veiculo) < kmEstimado * consumoPorKmNaTx(veiculo)) return false;
     const plataforma = plataformaNaTx(tx, campaignId);
     if (typeof plataforma === "string" || plataforma.company.id !== ride.plataformaCompanyId) return false;
     return motoristasNpcDisponiveisNaTx(
