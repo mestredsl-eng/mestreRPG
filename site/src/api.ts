@@ -1013,6 +1013,37 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  // Geocodificação e residência de personagem (#600): moradia é registro
+  // próprio; não escreve em characters.data nem altera residencePropertyId.
+  geocodificarEndereco: (cid: string, consulta: string) =>
+    requisicao<{ resultados: ResultadoGeocodificacaoEndereco[]; atribuicao: string }>(
+      `/campaigns/${cid}/geocodificar?q=${encodeURIComponent(consulta)}`,
+    ),
+  personagemResidencia: (cid: string, characterId: string) =>
+    requisicao<{ residencia: ResidenciaPersonagem | null }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    ),
+  personagemResidenciaDefinir: (cid: string, characterId: string, dados: {
+    anchorPlaceId: string; displayName: string; city?: string | null; country?: string | null;
+    lat: number; lon: number; osmType: string; osmId: string;
+    osmClass?: string | null; osmCategory?: string | null;
+  }) => requisicao<{ residencia: ResidenciaPersonagem }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    { method: "PUT", body: JSON.stringify(dados) },
+  ),
+  personagemResidenciaRemover: (cid: string, characterId: string) =>
+    requisicao<{ ok: boolean; removida: boolean }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+      { method: "DELETE" },
+    ),
+  deslocamentoCriar: (cid: string, characterId: string, dados: {
+    toPlaceId: string; modo: "caminhada" | "veiculo_proprio" | "transporte_publico";
+    requestId: string; contexto?: Record<string, unknown>;
+  }) => requisicao<{ deslocamento: { id: string; status: string } }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/deslocamento`,
+    { method: "POST", body: JSON.stringify(dados) },
+  ),
+
   // Marcadores narrativos do mapa (#555) — gestão exclusiva do Mestre.
   listarMarcadoresMapa: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams();
@@ -2615,6 +2646,37 @@ export interface CaminhoCampanha {
   mapaFileId?: string | null;
   geometria: PontoCaminho[];
   arquivado?: boolean;
+}
+export interface ResultadoGeocodificacaoEndereco {
+  displayName: string;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  city: string | null;
+  country: string | null;
+}
+export interface ResidenciaPersonagem {
+  id: string;
+  campaignId: string;
+  characterId: string;
+  anchorPlaceId: string;
+  anchorPlaceName?: string | null;
+  displayName: string;
+  city: string | null;
+  country: string | null;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  createdAt: number;
+  updatedAt: number;
+  source: "OpenStreetMap";
+  etapaFinal: "aproximada";
 }
 export interface CaminhoInput {
   origemPlaceId: string;

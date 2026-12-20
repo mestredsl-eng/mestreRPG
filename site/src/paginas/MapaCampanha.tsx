@@ -6,6 +6,8 @@ import {
   type MapaCenaPersonagem,
   type PersonagemMapaVisivel,
   type PersonagemResumo,
+  type ResultadoGeocodificacaoEndereco,
+  type ResidenciaPersonagem,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
 import "./MapaCampanha.css";
@@ -66,6 +68,19 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
   const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
   const [personagemId, setPersonagemId] = useState<string | null>(null);
+  const [residencia, setResidencia] = useState<ResidenciaPersonagem | null>(null);
+  const [buscaEndereco, setBuscaEndereco] = useState("");
+  const [resultadosEndereco, setResultadosEndereco] = useState<ResultadoGeocodificacaoEndereco[]>([]);
+  const [enderecoSelecionado, setEnderecoSelecionado] = useState<ResultadoGeocodificacaoEndereco | null>(null);
+  const [geocodificando, setGeocodificando] = useState(false);
+  const [buscaAncora, setBuscaAncora] = useState("");
+  const [resultadosAncora, setResultadosAncora] = useState<LugarCampanha[]>([]);
+  const [ancoraSelecionada, setAncoraSelecionada] = useState<LugarCampanha | null>(null);
+  const [salvandoResidencia, setSalvandoResidencia] = useState(false);
+  const [retornandoCasa, setRetornandoCasa] = useState(false);
+  const [erroResidencia, setErroResidencia] = useState<string | null>(null);
+  const [mensagemResidencia, setMensagemResidencia] = useState<string | null>(null);
+
   const [projecao, setProjecao] = useState<MapaCenaPersonagem | null>(null);
   const [lugares, setLugares] = useState<LugarCena[]>([]);
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
@@ -220,6 +235,123 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       if (minhaGeracao === geracao.current) geracao.current += 1;
     };
   }, [campaignId, personagemId, souMestre, atualizacao]);
+
+
+  useEffect(() => {
+    let ativo = true;
+    setResidencia(null);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    setResultadosEndereco([]);
+    setEnderecoSelecionado(null);
+    setResultadosAncora([]);
+    setAncoraSelecionada(null);
+    if (!personagemId) return () => { ativo = false; };
+    void api.personagemResidencia(campaignId, personagemId).then((resposta) => {
+      if (ativo) setResidencia(resposta.residencia);
+    }).catch((e) => {
+      if (ativo) setErroResidencia(e instanceof Error ? e.message : "Não foi possível carregar a residência.");
+    });
+    return () => { ativo = false; };
+  }, [campaignId, personagemId]);
+
+  const buscarEnderecoResidencia = async () => {
+    setGeocodificando(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    setResultadosEndereco([]);
+    setEnderecoSelecionado(null);
+    try {
+      const resposta = await api.geocodificarEndereco(campaignId, buscaEndereco);
+      setResultadosEndereco(resposta.resultados);
+      if (resposta.resultados.length === 0) setMensagemResidencia("Nenhum resultado encontrado. Tente incluir cidade e país.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível geocodificar o endereço.");
+    } finally {
+      setGeocodificando(false);
+    }
+  };
+
+  const buscarAncoraResidencia = async () => {
+    setErroResidencia(null);
+    setResultadosAncora([]);
+    setAncoraSelecionada(null);
+    try {
+      const resposta = await api.lugares(campaignId, { busca: buscaAncora, limite: 50 });
+      setResultadosAncora(resposta.lugares.filter((lugar) => !lugar.arquivado));
+      if (resposta.lugares.length === 0) setMensagemResidencia("Nenhum ponto da malha encontrado. Cadastre um lugar ou ajuste a busca.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível consultar os pontos da malha.");
+    }
+  };
+
+  const definirResidencia = async () => {
+    if (!personagemId || !enderecoSelecionado || !ancoraSelecionada) return;
+    setSalvandoResidencia(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      const resposta = await api.personagemResidenciaDefinir(campaignId, personagemId, {
+        anchorPlaceId: ancoraSelecionada.id,
+        displayName: enderecoSelecionado.displayName,
+        city: enderecoSelecionado.city,
+        country: enderecoSelecionado.country,
+        lat: enderecoSelecionado.lat,
+        lon: enderecoSelecionado.lon,
+        osmType: enderecoSelecionado.osmType,
+        osmId: enderecoSelecionado.osmId,
+        osmClass: enderecoSelecionado.osmClass,
+        osmCategory: enderecoSelecionado.osmCategory,
+      });
+      setResidencia(resposta.residencia);
+      setMensagemResidencia("Residência definida para este personagem nesta campanha.");
+      setEnderecoSelecionado(null);
+      setResultadosEndereco([]);
+      setAncoraSelecionada(null);
+      setResultadosAncora([]);
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível definir a residência.");
+    } finally {
+      setSalvandoResidencia(false);
+    }
+  };
+
+  const removerResidencia = async () => {
+    if (!personagemId) return;
+    setSalvandoResidencia(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      await api.personagemResidenciaRemover(campaignId, personagemId);
+      setResidencia(null);
+      setMensagemResidencia("Residência removida.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível remover a residência.");
+    } finally {
+      setSalvandoResidencia(false);
+    }
+  };
+
+  const voltarParaCasa = async () => {
+    if (!personagemId || !residencia) return;
+    setRetornandoCasa(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      const resposta = await api.deslocamentoCriar(campaignId, personagemId, {
+        toPlaceId: residencia.anchorPlaceId,
+        modo: "caminhada",
+        requestId: `voltar-casa-${globalThis.crypto.randomUUID()}`,
+        contexto: { finalidade: "voltar_para_casa", residenciaId: residencia.id },
+      });
+      setMensagemResidencia(`Pedido de retorno criado (${resposta.deslocamento.status}). O trajeto final entre o ponto de acesso e o endereço é aproximado.`);
+      setAtualizacao((n) => n + 1);
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível solicitar o retorno para casa.");
+    } finally {
+      setRetornandoCasa(false);
+    }
+  };
 
   const idsMapas = useMemo(() => [...new Set([
     ...lugares.map((l) => l.mapaFileId).filter((id): id is string => !!id),
@@ -490,6 +622,93 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         )}
       </section>
 
+      {personagemSelecionado && (
+        <section className="cartao mapa-cena-residencia" aria-label="Residência do personagem">
+          <div className="mapa-cena-residencia-topo">
+            <div>
+              <h3>Residência de {personagemSelecionado.name}</h3>
+              <p className="meta">Registro separado da ficha do personagem e exclusivo desta campanha.</p>
+            </div>
+            {residencia && (
+              <button type="button" className="secundario" onClick={() => void voltarParaCasa()} disabled={retornandoCasa || carregando}>
+                {retornandoCasa ? "Solicitando…" : "Voltar para casa"}
+              </button>
+            )}
+          </div>
+          {residencia ? (
+            <div className="mapa-cena-residencia-detalhe">
+              <strong>{residencia.displayName}</strong>
+              <span>{[residencia.city, residencia.country].filter(Boolean).join(", ")}</span>
+              <small>Ponto de acesso da malha: {residencia.anchorPlaceName ?? residencia.anchorPlaceId}</small>
+              <small>Rota calculada até o ponto de acesso. O trecho final até o endereço é aproximado e não cria ruas ou conexões no grafo.</small>
+              {souMestre && (
+                <button type="button" className="mini secundario" onClick={() => void removerResidencia()} disabled={salvandoResidencia}>
+                  Remover residência
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="meta">Nenhuma residência definida para este personagem.</p>
+          )}
+          {souMestre && (
+            <div className="mapa-cena-residencia-editor">
+              <label>
+                Buscar endereço, bairro ou ponto público
+                <input value={buscaEndereco} maxLength={160} onChange={(e) => setBuscaEndereco(e.target.value)}
+                  placeholder="Ex.: Praça dos Três Poderes, Brasília, Brasil" />
+              </label>
+              <button type="button" className="secundario" onClick={() => void buscarEnderecoResidencia()}
+                disabled={geocodificando || buscaEndereco.trim().length < 3}>
+                {geocodificando ? "Consultando OpenStreetMap…" : "Buscar endereço"}
+              </button>
+              {resultadosEndereco.length > 0 && (
+                <div className="mapa-cena-residencia-resultados" aria-label="Resultados geográficos">
+                  {resultadosEndereco.map((resultado) => (
+                    <button key={`${resultado.osmType}-${resultado.osmId}`} type="button"
+                      className={enderecoSelecionado?.osmId === resultado.osmId && enderecoSelecionado?.osmType === resultado.osmType ? "selecionado" : ""}
+                      onClick={() => setEnderecoSelecionado(resultado)}>
+                      <strong>{resultado.displayName}</strong>
+                      <small>{[resultado.city, resultado.country].filter(Boolean).join(", ")}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {enderecoSelecionado && (
+                <>
+                  <label>
+                    Lugar da malha usado como ponto de acesso
+                    <input value={buscaAncora} maxLength={120} onChange={(e) => setBuscaAncora(e.target.value)}
+                      placeholder="Nome do lugar cadastrado na campanha" />
+                  </label>
+                  <button type="button" className="secundario" onClick={() => void buscarAncoraResidencia()}
+                    disabled={buscaAncora.trim().length < 1}>
+                    Buscar ponto de acesso
+                  </button>
+                  {resultadosAncora.length > 0 && (
+                    <div className="mapa-cena-residencia-resultados" aria-label="Pontos da malha">
+                      {resultadosAncora.map((lugar) => (
+                        <button key={lugar.id} type="button"
+                          className={ancoraSelecionada?.id === lugar.id ? "selecionado" : ""}
+                          onClick={() => setAncoraSelecionada(lugar)}>
+                          <strong>{lugar.nome}</strong>
+                          <small>{lugar.tipo} · {lugar.id.slice(0, 8)}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button type="button" onClick={() => void definirResidencia()}
+                    disabled={!ancoraSelecionada || salvandoResidencia}>
+                    {salvandoResidencia ? "Salvando…" : "Definir residência"}
+                  </button>
+                </>
+              )}
+              <p className="meta">Fonte: © OpenStreetMap contributors · ODbL. Use apenas endereços públicos ou fictícios do jogo; não envie endereços pessoais ou confidenciais. A pesquisa ocorre somente quando você clicar no botão.</p>
+            </div>
+          )}
+          {erroResidencia && <p className="estado-feedback estado-erro" role="alert">{erroResidencia}</p>}
+          {mensagemResidencia && <p className="estado-feedback" role="status">{mensagemResidencia}</p>}
+        </section>
+      )}
       {erro && <div className="estado-feedback estado-erro" role="alert">{erro}</div>}
       {carregandoPersonagens && <section className="cartao"><p role="status">Carregando personagens autorizados…</p></section>}
       {carregando && !projecao && <section className="cartao"><p role="status">Carregando a cena e aplicando as permissões do personagem…</p></section>}

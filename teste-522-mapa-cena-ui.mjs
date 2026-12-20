@@ -695,6 +695,18 @@ try {
       && dadosMestre.proprio.deslocamento.finalidade === "sanitario"
       && dadosMestre.proprio.deslocamento.objetivoPlaceId === null);
 
+  const residenciaMapa = await req(BASE, "PUT", `/campaigns/${c.campId}/personagens/${personagemJogador}/residencia`, {
+    cookie: c.cookieMestre,
+    body: {
+      anchorPlaceId: lugarA,
+      displayName: "Residência fictícia do Explorador, Brasília, Brasil",
+      city: "Brasília", country: "Brasil", lat: -15.7939, lon: -47.8828,
+      osmType: "way", osmId: "10001", osmClass: "place", osmCategory: "house",
+    },
+  });
+  t("Mestre define residência pela API sem alterar ficha", residenciaMapa.status === 200,
+    JSON.stringify(residenciaMapa.json));
+
   browser = await chromium.launch();
   const ctxJogador = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const tokenJogador = decodeURIComponent(jogador.cookie.split("=").slice(1).join("="));
@@ -711,6 +723,12 @@ try {
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageJogador.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  t("jogador vê o endereço residencial e o comando Voltar para casa",
+    await pageJogador.getByText("Residência fictícia do Explorador, Brasília, Brasil", { exact: true }).count() === 1
+      && await pageJogador.getByRole("button", { name: "Voltar para casa", exact: true }).count() === 1
+      && await pageJogador.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 0);
+
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
@@ -783,6 +801,13 @@ try {
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
+  await seletorReferencia.selectOption(personagemJogador);
+  await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
+    await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
+      && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
+      && (await pageMestre.locator(".mapa-cena-residencia").innerText()).includes("OpenStreetMap"));
+
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
   const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);

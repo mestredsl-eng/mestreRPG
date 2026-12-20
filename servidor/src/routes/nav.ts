@@ -19,6 +19,7 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { emitirCampanha } from "../lib/io.js";
 import { postUtilidadeStatus } from "./territorios.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx, filtroMapaVisivelNaTxSql } from "../lib/caminhos.js";
+import { geocodificadorNominatim, GeocodificadorError } from "../lib/geocodificacao.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import {
   lerEstadoVampiro, lerMarcadorCaixaoVampirico, retirarVampiroDoCaixao,
@@ -1503,6 +1504,142 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
     throw e;
   }
   res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
+});
+
+// ---------- RESIDÊNCIA GEOGRÁFICA DE PERSONAGEM (N-MAPA-5) ----------
+const residenciaDefinirSchema = z.object({
+  anchorPlaceId: z.string().min(1).max(128),
+  displayName: z.string().trim().min(3).max(500),
+  city: z.string().trim().max(160).nullish(),
+  country: z.string().trim().max(120).nullish(),
+  lat: z.number().finite().min(-90).max(90),
+  lon: z.number().finite().min(-180).max(180),
+  osmType: z.string().trim().min(1).max(20),
+  osmId: z.string().trim().min(1).max(40),
+  osmClass: z.string().trim().max(80).nullish(),
+  osmCategory: z.string().trim().max(80).nullish(),
+}).strict();
+
+type ResidenciaRow = {
+  id: string; campaign_id: string; character_id: string; anchor_place_id: string;
+  display_name: string; city: string | null; country: string | null; lat: number; lon: number;
+  osm_type: string; osm_id: string; osm_class: string | null; osm_category: string | null;
+  created_by: string; created_at: number; updated_at: number; anchor_place_name?: string | null;
+};
+function projetarResidencia(row: ResidenciaRow) {
+  return {
+    id: row.id, campaignId: row.campaign_id, characterId: row.character_id,
+    anchorPlaceId: row.anchor_place_id, anchorPlaceName: row.anchor_place_name ?? null,
+    displayName: row.display_name, city: row.city, country: row.country,
+    lat: row.lat, lon: row.lon, osmType: row.osm_type, osmId: row.osm_id,
+    osmClass: row.osm_class, osmCategory: row.osm_category,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+    source: "OpenStreetMap", etapaFinal: "aproximada",
+  };
+}
+async function personagemResidenciaPermitida(
+  cid: string, characterId: string, req: Request,
+): Promise<boolean> {
+  const personagem = await carregarPersonagem(cid, characterId);
+  if (!personagem) return false;
+  if (isMestre(req)) return true;
+  if (personagem.isNpc || !(STATUS_PERSONAGEM_OK as readonly string[]).includes(personagem.status)) return false;
+  const membership = await db.select({ userId: memberships.userId, role: memberships.role, status: memberships.status })
+    .from(memberships).where(and(
+      eq(memberships.id, personagem.membershipId),
+      eq(memberships.campaignId, cid),
+    )).get();
+  return membership?.userId === req.usuario!.id
+    && membership.role === "jogador"
+    && membership.status === "ativo"
+    && req.membership?.id === personagem.membershipId;
+}
+
+navRouter.get("/geocodificar", requirePapel("mestre"), async (req, res) => {
+  const consulta = typeof req.query.q === "string" ? req.query.q : "";
+  try {
+    const resultados = await geocodificadorNominatim.buscar(consulta);
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json({ resultados, atribuicao: "© OpenStreetMap contributors · ODbL" });
+  } catch (e) {
+    if (e instanceof GeocodificadorError) {
+      const status = e.code === "consulta_invalida" ? 400
+        : e.code === "provedor_limite" ? 429 : 503;
+      return erro(res, status, e.code, { mensagem: e.message });
+    }
+    throw e;
+  }
+});
+
+navRouter.get("/personagens/:characterId/residencia", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  if (!await personagemResidenciaPermitida(cid, characterId, req)) {
+    return erro(res, 404, "personagem_inexistente");
+  }
+  const row = db.$client.prepare(
+    "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
+  ).get(cid, characterId) as ResidenciaRow | undefined;
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.json({ residencia: row ? projetarResidencia(row) : null });
+});
+
+navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const parsed = residenciaDefinirSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "dados_invalidos", { detalhes: parsed.error.issues });
+  const personagem = await carregarPersonagem(cid, characterId);
+  if (!personagem) return erro(res, 404, "personagem_inexistente");
+  const anchor = await db.select({
+    id: worldPlaces.id, nome: worldPlaces.nome, arquivado: worldPlaces.arquivado,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.id, parsed.data.anchorPlaceId),
+    eq(worldPlaces.campaignId, cid),
+  )).get();
+  if (!anchor) return erro(res, 404, "ponto_de_acesso_inexistente");
+  if (anchor.arquivado) return erro(res, 409, "ponto_de_acesso_arquivado");
+  const b = parsed.data;
+  const agora = Date.now();
+  const id = randomUUID();
+  db.$client.prepare(\`
+    INSERT INTO character_residences
+      (id,campaign_id,character_id,anchor_place_id,display_name,city,country,lat,lon,
+       osm_type,osm_id,osm_class,osm_category,created_by,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(campaign_id,character_id) DO UPDATE SET
+      anchor_place_id=excluded.anchor_place_id, display_name=excluded.display_name,
+      city=excluded.city, country=excluded.country, lat=excluded.lat, lon=excluded.lon,
+      osm_type=excluded.osm_type, osm_id=excluded.osm_id, osm_class=excluded.osm_class,
+      osm_category=excluded.osm_category, created_by=excluded.created_by, updated_at=excluded.updated_at
+  \`).run(
+    id,cid,characterId,b.anchorPlaceId,b.displayName,b.city ?? null,b.country ?? null,
+    b.lat,b.lon,b.osmType,b.osmId,b.osmClass ?? null,b.osmCategory ?? null,
+    req.usuario!.id,agora,agora,
+  );
+  const row = db.$client.prepare(
+    "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
+  ).get(cid, characterId) as ResidenciaRow;
+  await audit(req, "nav.residencia_definir", {
+    characterId, anchorPlaceId: b.anchorPlaceId, osmType: b.osmType, osmId: b.osmId,
+  }, { campaignId: cid });
+  emitirCampanha(cid, "mapa:atualizado", {});
+  return res.status(200).json({ residencia: projetarResidencia(row) });
+});
+
+navRouter.delete("/personagens/:characterId/residencia", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const personagem = await carregarPersonagem(cid, characterId);
+  if (!personagem) return erro(res, 404, "personagem_inexistente");
+  const resultado = db.$client.prepare(
+    "DELETE FROM character_residences WHERE campaign_id = ? AND character_id = ?",
+  ).run(cid, characterId);
+  if (resultado.changes > 0) {
+    await audit(req, "nav.residencia_remover", { characterId }, { campaignId: cid });
+    emitirCampanha(cid, "mapa:atualizado", {});
+  }
+  return res.json({ ok: true, removida: resultado.changes > 0 });
 });
 
 // ---------- LOCALIZAÇÃO / REPOSICIONAR ----------
