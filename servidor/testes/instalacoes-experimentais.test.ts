@@ -49,7 +49,7 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   db.insert(schema.factionKnowledge).values({id:"fk",campaignId:"c1",factionId:"f",key:"protocolo",label:"Protocolo",content:"Conteúdo restrito",accessScope:"concedida",status:"ativo",createdAt:now,updatedAt:now}).run();
   db.insert(schema.factionAccessGrants).values({id:"fag",campaignId:"c1",factionId:"f",factionMemberId:"fm",targetType:"existencia",targetId:"__existencia__",status:"ativa",grantedAt:now,createdAt:now}).run();
   db.insert(schema.factionEvidence).values({id:"fe",campaignId:"c1",factionId:"f",knowledgeId:"fk",sourceType:"manual",summary:"Registro de evidência",confidence:"certeza",recordedAt:now}).run();
-  db.insert(schema.properties).values({id:"prop",campaignId:"c1",tipo:"comercial",descricao:"Prédio",companyId:"co",status:"disponivel",worldPlaceId:"place-1",territoryId:"territory-1",enderecoLivre:"Rua Secreta",occupantCharacterId:"npc",createdAt:now,updatedAt:now}).run();
+  db.insert(schema.properties).values({id:"prop",campaignId:"c1",tipo:"comercial",descricao:"Prédio",companyId:"co",status:"disponivel",createdAt:now,updatedAt:now}).run();
   db.insert(schema.vehicles).values({id:"v",campaignId:"c1",name:"Van existente",kind:"carro",ownerType:"empresa",ownerId:"co",ownership:"propriedade",data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.inventoryEntries).values({id:"inv",characterId:"npc",name:"Maleta",quantity:1,data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.experimentalInstallations).values({
@@ -115,6 +115,11 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
     "imóvel ligado a instalação entra no conjunto protegido");
   assert.equal(visibilidadeSemLocalizacao.visiblePropertyIds.has("prop"),false,
     "titular sem grant de localização não descobre imóvel compartimentado");
+  // Campos de projeção cartográfica são adicionados após o round-trip:
+  // os IDs são referências fracas e a fixture não precisa criar o mapa.
+  db.update(schema.properties).set({
+    worldPlaceId:"place-1",territoryId:"territory-1",enderecoLivre:"Rua Secreta",occupantCharacterId:"npc",
+  }).where(eq(schema.properties.id,"prop")).run();
   const {projetarPropriedade}=await import("../src/routes/properties.js");
   const propriedadeFixture=db.select().from(schema.properties).where(eq(schema.properties.id,"prop")).get()!;
   const projecaoOculta=projetarPropriedade(propriedadeFixture,true,true,true);
