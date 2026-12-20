@@ -318,7 +318,9 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
     if (!proj) return { ok: false as const, status: 404, erro: "Personagem não perceptível" };
     const marcadores = visaoMestre
       ? listarMarcadoresMestreNaTx(tx, cid, pagina.data)
-      : projetarMarcadoresNaTx(tx, cid, personagemId, proj.alcance, pagina.data);
+      : projetarMarcadoresNaTx(
+        tx, cid, personagemId, proj.alcance, pagina.data, [req.usuario!.id, membership.id],
+      );
     return {
       ok: true as const,
       resposta: {
