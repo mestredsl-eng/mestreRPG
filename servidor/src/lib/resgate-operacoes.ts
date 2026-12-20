@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import {
   fireDispatchCrew, fireDispatches, fireHazards, fireIncidents, fireOperations,
   fireStationResourceMovements, fireStationStocks, fireStationVehicles,
