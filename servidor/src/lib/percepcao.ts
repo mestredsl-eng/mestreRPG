@@ -348,9 +348,34 @@ export function entidadesVisiveisNaTx(
   const npcPublicoNaConsulta = sql`
     CASE
       WHEN json_valid(${characters.data}) = 1
-        THEN json_extract(${characters.data}, '$.__npcVisivel.visivel')
+        THEN json_type(${characters.data}, '$.__npcVisivel.visivel')
       ELSE NULL
-    END = 1
+    END = 'true'
+  `;
+  // A percepção também exclui qualquer personagem com epoch de morte vigente.
+  // Reproduz morteVigente/lerMortes no SQLite para que o cursor não conte mortos
+  // que seriam removidos somente depois da paginação.
+  const personagemSemMorteVigenteNaConsulta = sql`
+    NOT EXISTS (
+      SELECT 1
+      FROM json_each(
+        CASE
+          WHEN json_valid(${characters.data}) = 1
+            AND json_type(${characters.data}, '$.__morte') = 'array'
+          THEN ${characters.data}
+          ELSE '{"__morte":[]}'
+        END,
+        '$.__morte'
+      ) AS morte_epoch
+      WHERE json_type(morte_epoch.value) = 'object'
+        AND json_type(morte_epoch.value, '$.em') = 'text'
+        AND length(trim(json_extract(morte_epoch.value, '$.em'))) > 0
+        AND (
+          json_type(morte_epoch.value, '$.revertidaEm') IS NULL
+          OR json_type(morte_epoch.value, '$.revertidaEm') <> 'text'
+          OR length(trim(json_extract(morte_epoch.value, '$.revertidaEm'))) = 0
+        )
+    )
   `;
   // Mestre mantém a visão administrativa completa, inclusive NPCs privados.
   const ocupantePublicoNaConsulta = visaoMestre
@@ -369,6 +394,7 @@ export function entidadesVisiveisNaTx(
     inArray(characters.status, [...STATUS_PERCEPTIVEIS]),
     sql`${characters.id} <> ${eu.id}`,
     ocupantePublicoNaConsulta,
+    personagemSemMorteVigenteNaConsulta,
   )).orderBy(asc(characters.id))
     .limit(limitePersonagens + 1)
     .offset(cursorPersonagens)

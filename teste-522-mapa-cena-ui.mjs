@@ -42,6 +42,8 @@ try {
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
   const npcPrivadoNaCena = crypto.randomUUID();
+  const npcVisibilidadeNumerica = crypto.randomUUID();
+  const npcMorto = crypto.randomUUID();
   const npcRotaRestrita = crypto.randomUUID();
   const npcMapaPrivado = crypto.randomUUID();
   const npcMapaSelecionado = crypto.randomUUID();
@@ -168,6 +170,20 @@ try {
           routeIds: [rotaCD],
           passo: 0,
         },
+      }),
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+    // Valores truthy não são autorização: a aplicação exige boolean true literal.
+    inserirNpc.run(
+      npcVisibilidadeNumerica, c.campId, c.membMestre, null, "NPC com visibilidade numérica",
+      JSON.stringify({ __npcVisivel: { visivel: 1 } }),
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+    inserirNpc.run(
+      npcMorto, c.campId, c.membMestre, null, "NPC com morte vigente",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __morte: [{ em: new Date(agora - 1000).toISOString(), causa: null, revertidaEm: null }],
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
@@ -416,6 +432,7 @@ try {
         && dadosCursorPrivacidade.proprio?.id === personagemJogador
         && (dadosCursorPrivacidade.npcs ?? []).length === 0
         && (dadosCursorPrivacidade.jogadores ?? []).length === 0
+        && !(dadosCursorPrivacidade.npcs ?? []).some((p) => p.id === npcVisibilidadeNumerica || p.id === npcMorto)
         && dadosCursorPrivacidade.proximoCursorPersonagens === null,
       JSON.stringify({ status: respostaCursorPrivacidade.status, next: dadosCursorPrivacidade.proximoCursorPersonagens }));
   } finally {
