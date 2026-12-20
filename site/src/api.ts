@@ -1004,6 +1004,14 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  /** Reposicionamento administrativo de personagem para um lugar ativo.
+   *  O servidor recusa a ação se houver deslocamento pendente/em trânsito. */
+  reposicionarPersonagem: (cid: string, characterId: string, placeId: string) =>
+    requisicao<{ personagem: { id: string; currentPlaceId: string } }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/reposicionar`,
+      { method: "POST", body: JSON.stringify({ placeId }) },
+    ),
+
   // Visão integral e administrativa da população NPC — acesso exclusivo do Mestre.
   mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number; busca?: string } = {}) => {
     const params = new URLSearchParams();
