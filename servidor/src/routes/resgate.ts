@@ -255,6 +255,26 @@ resgateRouter.patch("/bases/:baseId", requirePapel("mestre"), (req, res) => {
         updatedAt: new Date(),
       }).where(eq(fireStations.id, base.id)).run();
       if (statusNovo === "extinto" && base.status !== "extinto") {
+        const recursosEmViaturas = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
+          eq(fireStationStocks.campaignId, campaignId),
+          eq(fireStationStocks.stationId, base.id),
+        )).all();
+        const stocksEmVeiculos = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
+          eq(fireStationStocks.campaignId, campaignId),
+          eq(fireStationStocks.stationId, base.id),
+        )).all();
+        if (stocksEmVeiculos.some((r) => r.quantidade > 0)) {
+          const comVeiculo = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
+            eq(fireStationStocks.campaignId, campaignId),
+            eq(fireStationStocks.stationId, base.id),
+            inArray(fireStationStocks.vehicleId, tx.select({ id: fireStationVehicles.vehicleId }).from(fireStationVehicles).where(and(
+              eq(fireStationVehicles.campaignId, campaignId),
+              eq(fireStationVehicles.stationId, base.id),
+              inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
+            ))),
+          )).all();
+          if (comVeiculo.some((r) => r.quantidade > 0)) falhar(409, "base_com_recursos_em_viaturas");
+        }
         const fimMundoMs = mundoAgoraNaTx(tx, campaignId);
         tx.update(fireStationCrew).set({
           status: "desligado", fimMundoMs, updatedAt: new Date(),
@@ -462,6 +482,8 @@ resgateRouter.patch("/bases/:baseId/equipe/:equipeId", requirePapel("mestre"), (
 const FUNCOES_VIATURA = ["combate", "resgate", "escada", "comando", "apoio", "transporte"] as const;
 const STATUS_VIATURA = ["operacional", "manutencao", "inoperante", "desvinculada"] as const;
 const UNIDADES_RECURSO = ["unidade", "litro", "kg", "metro", "kit", "par", "caixa", "outro"] as const;
+const quantidadeSchema = z.number().finite().positive().max(1000000000)
+  .refine((n) => Math.abs(n - Number(n.toFixed(3))) < 1e-9, "precisao_maxima_3_casas");
 
 const criarViaturaSchema = z.object({
   vehicleId: z.string().trim().min(1).max(200),
@@ -481,7 +503,7 @@ const entradaRecursoSchema = z.object({
   codigo: z.string().trim().min(2).max(80).regex(/^[a-zA-Z0-9_-]+$/),
   nome: z.string().trim().min(1).max(120),
   unidade: z.enum(UNIDADES_RECURSO),
-  quantidade: z.number().finite().positive().max(1000000000),
+  quantidade: quantidadeSchema,
   vehicleId: z.string().trim().min(1).max(200).optional(),
   motivo: z.string().trim().min(1).max(300),
   requestId: z.string().trim().min(8).max(120),
@@ -595,7 +617,11 @@ resgateRouter.post("/bases/:baseId/viaturas", requirePapel("mestre"), (req, res)
         eq(fireStationVehicles.campaignId, campaignId),
         eq(fireStationVehicles.vehicleId, vehicle.id),
       )).get();
-      if (ocupada) falhar(409, "veiculo_ja_vinculado_a_uma_base");
+      if (ocupada && ocupada.id) {
+        const atual = tx.select({ status: fireStationVehicles.status }).from(fireStationVehicles)
+          .where(eq(fireStationVehicles.id, ocupada.id)).get();
+        if (atual?.status !== "desvinculada") falhar(409, "veiculo_ja_vinculado_a_uma_base");
+      }
 
       tx.insert(fireStationVehicles).values({
         id, campaignId, stationId: base.id, vehicleId: vehicle.id,
@@ -631,6 +657,14 @@ resgateRouter.patch("/bases/:baseId/viaturas/:viaturaId", requirePapel("mestre")
       if (atual.status === "desvinculada") falhar(409, "viatura_desvinculada_terminal");
       const base = baseNaTx(tx, campaignId, atual.stationId);
       const novoStatus = d.status ?? atual.status;
+      if (novoStatus === "desvinculada") {
+        const recursos = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
+          eq(fireStationStocks.campaignId, campaignId),
+          eq(fireStationStocks.stationId, base.id),
+          eq(fireStationStocks.vehicleId, atual.vehicleId),
+        )).all();
+        if (recursos.some((r) => r.quantidade > 0)) falhar(409, "viatura_com_recursos");
+      }
       if (novoStatus === "operacional") {
         if (base.status !== "ativo") falhar(409, "base_indisponivel");
         const vehicle = tx.select().from(vehicles).where(and(
