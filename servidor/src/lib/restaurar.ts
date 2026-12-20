@@ -1970,12 +1970,6 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // Combate C1 (#286): encontros — sem arestas físicas (participantes/
   // iniciativa são snapshots JSON); campaignId já validado na coerência.
   inserir(tx, combatEncounters, dados.combatEncounters ?? []);
-  // SOC-1: facções ocultas — restauradas com ACL e escopo de campanha.
-  inserir(tx, factions, dados.factions ?? []);
-  inserir(tx, factionMembers, dados.factionMembers ?? []);
-  inserir(tx, factionKnowledge, dados.factionKnowledge ?? []);
-  inserir(tx, factionAccessGrants, dados.factionAccessGrants ?? []);
-  inserir(tx, factionEvidence, dados.factionEvidence ?? []);
   return rel;
 }
 
