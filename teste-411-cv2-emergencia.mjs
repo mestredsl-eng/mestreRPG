@@ -110,7 +110,7 @@ try {
     !!charV && !!lugId && !!empOpId && !!contaOp && adm.status < 300
       && admArquivado.status < 300 && admMorto.status < 300
       && sql1("select status from characters where id=?", npcArquivadoId)?.status === "arquivado"
-      && sql1("select data from characters where id=?", npcMortoId)?.data?.__morte?.length === 1,
+      && JSON.parse(sql1("select data from characters where id=?", npcMortoId)?.data ?? "{}").__morte?.length === 1,
     `lug=${lugId} op=${empOpId} contaOp=${contaOp} adm=${adm.status} arquivado=${admArquivado.status} morto=${admMorto.status}`);
 
   const novoChamado = (body, cookie) => R("POST", "/emergencias", { cookie: cookie ?? j1.cookie, body });
