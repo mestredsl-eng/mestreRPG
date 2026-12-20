@@ -191,6 +191,13 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal(projecaoComLocalizacao.territoryId,null);
   assert.equal(projecaoComLocalizacao.descricao,null,"descrição do imóvel não amplia o escopo de localização");
   assert.equal(projecaoComLocalizacao.occupantCharacterId,null);
+  const projecaoStaffAutorizado=projetarPropriedade(propriedadeFixture,false,false,true,true);
+  assert.equal(projecaoStaffAutorizado.enderecoLivre,"Rua Secreta",
+    "grant de localização libera o endereço ao funcionário mesmo sem titularidade do imóvel");
+  assert.equal(projecaoStaffAutorizado.valorCents,null,
+    "grant de localização não libera o valor de mercado ao funcionário");
+  assert.equal(projecaoStaffAutorizado.occupantCharacterId,null,
+    "grant de localização não libera ocupantes");
   assert.equal((more.localizacao as Record<string,unknown>).enderecoLivre,null);
   assert.equal("id" in (more.localizacao as Record<string,unknown>),false,
     "grant de endereço não revela ID interno de imóvel");
