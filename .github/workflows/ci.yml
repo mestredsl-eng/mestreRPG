@@ -54,7 +54,6 @@ on:
       - opened
       - synchronize
       - reopened
-      - edited
       - ready_for_review
   push:
     branches:
@@ -71,10 +70,12 @@ permissions:
   contents: read
   pull-requests: read
 
-# Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
+# Uma execução em andamento por PR termina normalmente; novas atualizações aguardam.
+# O GitHub mantém apenas a execução pendente mais recente do mesmo grupo.
+# Edições de título/descrição não disparam CI (evento "edited" removido acima).
 concurrency:
   group: ci-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   servidor:
