@@ -19,7 +19,7 @@
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, employments, properties, worldPlaces } from "../db/schema.js";
+import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import {
@@ -33,7 +33,7 @@ import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
-import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
+import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, moverMotoristaNpcComPassageiroNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
 import { DIA_MUNDO_MS } from "./relogio-mundo.js";
 import {
   faixaDeNecessidade,
@@ -253,6 +253,7 @@ interface ViagemGravada {
   duracaoPorArestaMs?: unknown;
   modoTransporte?: unknown;
   vehicleId?: unknown;
+  driverId?: unknown;
   rideId?: unknown;
   tripId?: unknown;
   bookingId?: unknown;
@@ -399,6 +400,7 @@ function aplicarViagemTrabalhoNaTx(
       duracaoPorArestaMs: iniciado.duracaoPorArestaMs,
       modoTransporte: iniciado.modo,
       vehicleId: iniciado.vehicleId,
+      driverId: iniciado.driverId,
       rideId: iniciado.rideId,
       tripId: iniciado.tripId,
       bookingId: iniciado.bookingId,
@@ -450,6 +452,7 @@ function aplicarViagemTrabalhoNaTx(
   const novoPlaceId = placeIds[novoPasso];
   const chegada = novoPasso === routeIds.length;
   const tripId = typeof v.tripId === "string" ? v.tripId : null;
+  const driverId = typeof v.driverId === "string" ? v.driverId : null;
   const vehicleId = typeof v.vehicleId === "string" ? v.vehicleId : null;
   const rideId = typeof v.rideId === "string" ? v.rideId : null;
   const bookingId = typeof v.bookingId === "string" ? v.bookingId : null;
@@ -467,10 +470,16 @@ function aplicarViagemTrabalhoNaTx(
       };
     }
   }
+  if (modo === "app_transporte" && rideId && driverId) {
+    const origemMotorista = placeIds[passo];
+    if (!origemMotorista || !moverMotoristaNpcComPassageiroNaTx(
+      tx, campaignId, rideId, driverId, origemMotorista, novoPlaceId,
+    )) throw new Error("motorista_nao_acompanhou_a_viagem");
+  }
   const novoViagem = chegada
     ? { status: "concluida", finalidade, employmentId, propertyId, destinoPlaceId: destino,
         chegadaMundoMs: mundoMs, motivo: "chegada_validada", modoTransporte: modo,
-        vehicleId, rideId, tripId, bookingId, kmEstimado }
+        vehicleId, driverId, rideId, tripId, bookingId, kmEstimado }
     : { ...v, finalidade, passo: novoPasso, ultimoAvancoMundoMs: mundoMs };
   const novosDados = { ...dados, __viagem: novoViagem };
   tx.update(characters).set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
@@ -707,6 +716,12 @@ export function materializarSimulacaoNpcNaTx(
     telemetria.candidatosLidos += pagina.length;
     const contextosAtividade = contextosAtividadeNpcNaTx(tx, campaignId, pagina);
     const trabalhos = trabalhosAtivosNpcNaTx(tx, campaignId, pagina.map((p) => p.id));
+    const motoristasEmCorrida = new Set(tx.select({ id: rideRequests.motoristaCharacterId })
+      .from(rideRequests).where(and(
+        eq(rideRequests.campaignId, campaignId),
+        inArray(rideRequests.motoristaCharacterId, pagina.map((p) => p.id)),
+        inArray(rideRequests.status, ["solicitada", "aceita", "a_caminho", "em_andamento"]),
+      )).all().map((r) => r.id));
     const horaAtualMundo = horaMundo(mundoMs);
     let pararPorOrcamentoSanitario = false;
 
@@ -733,6 +748,9 @@ export function materializarSimulacaoNpcNaTx(
         const viagemEmCurso = !!viagemBruta && typeof viagemBruta === "object"
           && !Array.isArray(viagemBruta)
           && ["em_transito", "pendente"].includes(String((viagemBruta as Record<string, unknown>).status));
+        // Motorista designado pertence à viagem do passageiro: não processa
+        // rotina/necessidades em paralelo; a posição é sincronizada por aresta.
+        if (motoristasEmCorrida.has(p.id)) { telemetria.pulados++; continue; }
         const morto = morteVigente(dadosOriginais) !== null;
         const inativo = !STATUS_SIMULACAO.includes(p.status as (typeof STATUS_SIMULACAO)[number]);
         if (morto || inativo) {
