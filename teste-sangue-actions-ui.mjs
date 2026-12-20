@@ -57,9 +57,9 @@ function aprovarPersonagem(charId) {
 // A ficha aprovada é somente leitura para o jogador. Reabrir pelo
 // endpoint autenticado como Mestre reproduz a transição real, atualiza
 // updatedAt e mantém auditoria/validações do fluxo de produção.
-async function reabrirPersonagem(charId) {
+async function reabrirPersonagem(charId, cookieMestre) {
   const resposta = await req(BASE, "PATCH", `/characters/${charId}`, {
-    cookie: M,
+    cookie: cookieMestre,
     body: { status: "reaberta" },
   });
   if (resposta.status !== 200) {
@@ -578,7 +578,7 @@ try {
 
     // Ficha aprovada é bloqueada para o jogador. A fixture simula a
     // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
-    await reabrirPersonagem(CHAR);
+    await reabrirPersonagem(CHAR, M);
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
