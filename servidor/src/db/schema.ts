@@ -2986,3 +2986,85 @@ export const denuncias = sqliteTable("denuncias", {
   uniqueIndex("denuncias_request_idx").on(t.campaignId, t.requestId)
     .where(sql`request_id IS NOT NULL`),
 ]);
+
+// ---------- COMUNIDADE-2 (v1.1.4, contrato COMUNIDADE-1 #623): instituições e instalações ----------
+// Cadastro operacional próprio do Mestre: nunca cria world_places,
+// coordenadas, prédios, capacidades ou responsáveis automaticamente.
+// Todas as referências a lugares/territórios/empresas/órgãos/personagens
+// são fracas (validadas NaTx; mesma campanha) — SEM FK física, para que
+// o restore preserve o domínio institucional sem acoplar o DAG do domínio
+// civil. `notasMestre` é interno do Mestre e nunca entra na projeção pública.
+// `acessibilidade`/`horarios` são JSON estritos; NULL = desconhecido (nunca
+// default inventado). Idempotência por operação em institution_requests
+// (mesmo padrão property_requests).
+export const institutions = sqliteTable("institutions", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  tipo: text("tipo").notNull(), // enum canônico validado na aplicação/CHECK
+  unidade: text("unidade"),
+  descricao: text("descricao"),
+  endereco: text("endereco"),
+  territoryId: text("territory_id"), // ref fraca → territories (mesma campanha)
+  worldPlaceId: text("world_place_id"), // ref fraca → world_places (mesma campanha, não arquivado)
+  mantenedoraNome: text("mantenedora_nome"),
+  mantenedoraCompanyId: text("mantenedora_company_id"), // ref fraca → companies
+  mantenedoraOrganId: text("mantenedora_organ_id"), // ref fraca → public_organs
+  responsavelNome: text("responsavel_nome"),
+  responsavelCharacterId: text("responsavel_character_id"), // ref fraca → characters
+  capacidadeTotal: integer("capacidade_total"), // NULL = desconhecida; >0 quando declarada
+  acessibilidade: text("acessibilidade", { mode: "json" }), // NULL = desconhecido
+  horarios: text("horarios", { mode: "json" }), // NULL = desconhecido
+  estadoOperacional: text("estado_operacional").notNull(),
+  notasMestre: text("notas_mestre"), // interno do Mestre (nunca projetado a jogador/espectador)
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  versao: integer("versao").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("institutions_tipo_check", sql`${t.tipo} in ('escola','universidade','biblioteca','centro_cultural','museu','cinema','teatro','casa_espetaculo','estadio','academia','clube','associacao','praca','parque','outro')`),
+  check("institutions_estado_operacional_check", sql`${t.estadoOperacional} in ('ativa','inativa','em_manutencao','suspensa','fechada','interditada')`),
+  check("institutions_capacidade_check", sql`${t.capacidadeTotal} IS NULL OR ${t.capacidadeTotal} > 0`),
+  check("institutions_mantenedora_check", sql`${t.mantenedoraCompanyId} IS NULL OR ${t.mantenedoraOrganId} IS NULL`),
+  index("institutions_campaign_arquivado_nome_idx").on(t.campaignId, t.arquivado, t.nome, t.id),
+  index("institutions_campaign_tipo_idx").on(t.campaignId, t.tipo),
+  index("institutions_campaign_place_idx").on(t.campaignId, t.worldPlaceId),
+  index("institutions_campaign_territory_idx").on(t.campaignId, t.territoryId),
+]);
+
+export const institutionInstallations = sqliteTable("institution_installations", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  institutionId: text("institution_id").notNull().references(() => institutions.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  tipo: text("tipo").notNull(), // descritivo (sala, laboratório, quadra, auditório, ...)
+  descricao: text("descricao"),
+  worldPlaceId: text("world_place_id"), // ref fraca → world_places (mesma campanha, não arquivado)
+  capacidade: integer("capacidade"), // NULL = desconhecida; >0 quando declarada
+  acessibilidade: text("acessibilidade", { mode: "json" }),
+  horarios: text("horarios", { mode: "json" }),
+  estadoOperacional: text("estado_operacional").notNull(),
+  notasMestre: text("notas_mestre"),
+  arquivado: integer("arquivado", { mode: "boolean" }).notNull().default(false),
+  versao: integer("versao").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("institution_installations_estado_operacional_check", sql`${t.estadoOperacional} in ('ativa','inativa','em_manutencao','suspensa','fechada','interditada')`),
+  check("institution_installations_capacidade_check", sql`${t.capacidade} IS NULL OR ${t.capacidade} > 0`),
+  index("institution_installations_campaign_inst_idx").on(t.campaignId, t.institutionId, t.arquivado, t.nome, t.id),
+  index("institution_installations_place_idx").on(t.campaignId, t.worldPlaceId),
+]);
+
+export const institutionRequests = sqliteTable("institution_requests", {
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+  institutionId: text("institution_id").notNull(), // ref fraca → institutions
+  installationId: text("installation_id"), // ref fraca → institution_installations
+  op: text("op").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.campaignId, t.requestId] }),
+  index("institution_requests_campaign_inst_idx").on(t.campaignId, t.institutionId),
+]);

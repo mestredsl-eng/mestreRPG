@@ -911,6 +911,80 @@ export const api = {
     return requisicao<{ membros: MembroOrgao[]; nextCursor: string | null }>(
       `/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/membros${sufixo}`);
   },
+  // COMUNIDADE-2 (v1.1.4, contrato-mãe #623) — instituições e instalações.
+  instituicoes: (cid: string, filtro?: {
+    q?: string; tipo?: string; estadoOperacional?: string;
+    territoryId?: string; worldPlaceId?: string; arquivados?: boolean;
+    limite?: number; offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filtro?.q) qs.set("q", filtro.q);
+    if (filtro?.tipo) qs.set("tipo", filtro.tipo);
+    if (filtro?.estadoOperacional) qs.set("estadoOperacional", filtro.estadoOperacional);
+    if (filtro?.territoryId) qs.set("territoryId", filtro.territoryId);
+    if (filtro?.worldPlaceId) qs.set("worldPlaceId", filtro.worldPlaceId);
+    if (filtro?.arquivados) qs.set("arquivados", "1");
+    if (filtro?.limite !== undefined) qs.set("limite", String(filtro.limite));
+    if (filtro?.offset !== undefined) qs.set("offset", String(filtro.offset));
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{
+      instituicoes: InstituicaoCampanha[]; total: number; limite: number; offset: number;
+    }>(`/campaigns/${cid}/instituicoes${sufixo}`);
+  },
+  instituicaoDetalhe: (cid: string, id: string, opcoes?: { arquivados?: boolean }) =>
+    requisicao<{ instituicao: InstituicaoCampanha; instalacoes: InstalacaoCampanha[] }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(id)}${opcoes?.arquivados ? "?arquivados=1" : ""}`),
+  instituicaoInstalacoes: (cid: string, id: string, opcoes?: {
+    arquivados?: boolean; limite?: number; offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (opcoes?.arquivados) qs.set("arquivados", "1");
+    if (opcoes?.limite !== undefined) qs.set("limite", String(opcoes.limite));
+    if (opcoes?.offset !== undefined) qs.set("offset", String(opcoes.offset));
+    const sufixo = qs.size ? `?${qs}` : "";
+    return requisicao<{
+      instalacoes: InstalacaoCampanha[]; total: number; limite: number; offset: number;
+    }>(`/campaigns/${cid}/instituicoes/${encodeURIComponent(id)}/instalacoes${sufixo}`);
+  },
+  instituicaoCriar: (cid: string, dados: InstituicaoInput) =>
+    requisicao<{ instituicao: InstituicaoCampanha; replay: boolean }>(`/campaigns/${cid}/instituicoes`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  instituicaoAtualizar: (cid: string, id: string, dados: InstituicaoInput) =>
+    requisicao<{ instituicao: InstituicaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(id)}`, {
+        method: "PATCH", body: JSON.stringify(dados),
+      }),
+  instituicaoArquivar: (cid: string, id: string, dados: { motivo: string; requestId?: string }) =>
+    requisicao<{ instituicao: InstituicaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(id)}/arquivar`, {
+        method: "POST", body: JSON.stringify(dados),
+      }),
+  instituicaoDesarquivar: (cid: string, id: string, dados: { motivo: string; requestId?: string }) =>
+    requisicao<{ instituicao: InstituicaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(id)}/desarquivar`, {
+        method: "POST", body: JSON.stringify(dados),
+      }),
+  instalacaoCriar: (cid: string, instituicaoId: string, dados: InstalacaoInput) =>
+    requisicao<{ instalacao: InstalacaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(instituicaoId)}/instalacoes`, {
+        method: "POST", body: JSON.stringify(dados),
+      }),
+  instalacaoAtualizar: (cid: string, instituicaoId: string, instalacaoId: string, dados: InstalacaoInput) =>
+    requisicao<{ instalacao: InstalacaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(instituicaoId)}/instalacoes/${encodeURIComponent(instalacaoId)}`, {
+        method: "PATCH", body: JSON.stringify(dados),
+      }),
+  instalacaoArquivar: (cid: string, instituicaoId: string, instalacaoId: string, dados: { motivo: string; requestId?: string }) =>
+    requisicao<{ instalacao: InstalacaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(instituicaoId)}/instalacoes/${encodeURIComponent(instalacaoId)}/arquivar`, {
+        method: "POST", body: JSON.stringify(dados),
+      }),
+  instalacaoDesarquivar: (cid: string, instituicaoId: string, instalacaoId: string, dados: { motivo: string; requestId?: string }) =>
+    requisicao<{ instalacao: InstalacaoCampanha; replay: boolean }>(
+      `/campaigns/${cid}/instituicoes/${encodeURIComponent(instituicaoId)}/instalacoes/${encodeURIComponent(instalacaoId)}/desarquivar`, {
+        method: "POST", body: JSON.stringify(dados),
+      }),
   // F4 — gestão territorial (escrita só mestre; servidor é a barreira).
   territorioCriar: (cid: string, dados: TerritorioInput) =>
     requisicao<{ territorio: { id: string } }>(`/campaigns/${cid}/territorios`, { method: "POST", body: JSON.stringify(dados) }),
@@ -1033,7 +1107,6 @@ export const api = {
   orgaoMembroProgredir: (cid: string, memberId: string, dados: { novoCargo: string; justificativa: string }) =>
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/membros/${encodeURIComponent(memberId)}/progressao`, { method: "POST", body: JSON.stringify(dados) }),
 
-  // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
   // Board global self-scoped + descoberta gestor + gestão via
   // acessoEmpresa. Tipos no fim do arquivo (seção F6c).
   trabalhoVagas: (cid: string, opcoes: { categoria?: string; limite?: number; offset?: number } = {}) => {
@@ -2686,6 +2759,133 @@ export interface OrgaoDetalhe {
   membrosCursor?: string | null;
   /** Mestre sempre true; não-mestre só com vínculo ativo no órgão. */
   podeVerHistorico: boolean;
+}
+
+// ---- COMUNIDADE-2 (v1.1.4, contrato-mãe #623) — instituições e instalações ----
+
+export const TIPOS_INSTITUICAO = [
+  "escola", "universidade", "biblioteca", "centro_cultural", "museu",
+  "cinema", "teatro", "casa_espetaculo", "estadio", "academia",
+  "clube", "associacao", "praca", "parque", "outro",
+] as const;
+export type TipoInstituicao = (typeof TIPOS_INSTITUICAO)[number];
+
+export const ESTADOS_OPERACIONAIS_INSTITUICAO = [
+  "ativa", "inativa", "em_manutencao", "suspensa", "fechada", "interditada",
+] as const;
+export type EstadoOperacionalInstituicao = (typeof ESTADOS_OPERACIONAIS_INSTITUICAO)[number];
+
+export const DIAS_SEMANA_INSTITUICAO = [
+  "domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado",
+] as const;
+export type DiaSemanaInstituicao = (typeof DIAS_SEMANA_INSTITUICAO)[number];
+
+export interface AcessibilidadeInstituicao {
+  rampa?: boolean;
+  elevador?: boolean;
+  banheiroAcessivel?: boolean;
+  pisoTatil?: boolean;
+  libras?: boolean;
+  braile?: boolean;
+  audioDescricao?: boolean;
+  leitorTela?: boolean;
+  observacoes?: string;
+}
+
+export interface HorarioInstituicao {
+  diaSemana: DiaSemanaInstituicao;
+  abre: string;
+  fecha: string;
+  observacao?: string;
+}
+
+interface InstituicaoCamposPublicos {
+  id: string;
+  nome: string;
+  tipo: string;
+  unidade: string | null;
+  descricao: string | null;
+  endereco: string | null;
+  territoryId: string | null;
+  worldPlaceId: string | null;
+  mantenedoraNome: string | null;
+  responsavelNome: string | null;
+  capacidadeTotal: number | null;
+  acessibilidade: AcessibilidadeInstituicao | null;
+  horarios: HorarioInstituicao[] | null;
+  estadoOperacional: string;
+  arquivado: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Projeção pública (jogador/espectador) — nunca traz notasMestre nem ids
+ *  internos de mantenedora/responsável; o mestre recebe o snapshot completo. */
+export interface InstituicaoCampanha extends InstituicaoCamposPublicos {
+  campaignId?: string;
+  mantenedoraCompanyId?: string | null;
+  mantenedoraOrganId?: string | null;
+  responsavelCharacterId?: string | null;
+  notasMestre?: string | null;
+  versao?: number;
+}
+
+export interface InstituicaoInput {
+  nome: string;
+  tipo: TipoInstituicao;
+  unidade?: string | null;
+  descricao?: string | null;
+  endereco?: string | null;
+  territoryId?: string | null;
+  worldPlaceId?: string | null;
+  mantenedoraNome?: string | null;
+  mantenedoraCompanyId?: string | null;
+  mantenedoraOrganId?: string | null;
+  responsavelNome?: string | null;
+  responsavelCharacterId?: string | null;
+  capacidadeTotal?: number | null;
+  acessibilidade?: AcessibilidadeInstituicao | null;
+  horarios?: HorarioInstituicao[] | null;
+  estadoOperacional: EstadoOperacionalInstituicao;
+  notasMestre?: string | null;
+  motivo?: string;
+  requestId?: string;
+}
+
+interface InstalacaoCamposPublicos {
+  id: string;
+  nome: string;
+  tipo: string;
+  descricao: string | null;
+  worldPlaceId: string | null;
+  capacidade: number | null;
+  acessibilidade: AcessibilidadeInstituicao | null;
+  horarios: HorarioInstituicao[] | null;
+  estadoOperacional: string;
+  arquivado: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InstalacaoCampanha extends InstalacaoCamposPublicos {
+  campaignId?: string;
+  institutionId?: string;
+  notasMestre?: string | null;
+  versao?: number;
+}
+
+export interface InstalacaoInput {
+  nome: string;
+  tipo: string;
+  descricao?: string | null;
+  worldPlaceId?: string | null;
+  capacidade?: number | null;
+  acessibilidade?: AcessibilidadeInstituicao | null;
+  horarios?: HorarioInstituicao[] | null;
+  estadoOperacional: EstadoOperacionalInstituicao;
+  notasMestre?: string | null;
+  motivo?: string;
+  requestId?: string;
 }
 
 // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
