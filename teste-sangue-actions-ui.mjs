@@ -579,7 +579,10 @@ try {
     // Ficha aprovada é bloqueada para o jogador. A fixture simula a
     // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
     await reabrirPersonagem(CHAR, M);
-    await page.reload({ waitUntil: "networkidle" });
+    // O Shell guarda campanha/aba em estado React, não na URL; reload
+    // retorna ao Painel. Repercorrer a navegação também valida a leitura
+    // da ficha já reaberta com a sessão real do jogador.
+    await abrirFicha(page, "Herói Ações");
     await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
