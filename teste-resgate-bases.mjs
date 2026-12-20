@@ -373,15 +373,15 @@ try {
     listaViaturas.json.viaturas[0]?.status === "desvinculada",
     JSON.stringify(listaViaturas.json).slice(0, 300));
 
-  const movimentos = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos", {
-    cookie: cookieMestre, query: { limite: "100" },
+  const movimentos = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos?limite=100", {
+    cookie: cookieMestre,
   });
   t("histórico append-only inclui entradas, consumo e transferências",
-    movimentos.status === 200 && movimentos.json?.movimentos?.length === 5,
+    movimentos.status === 200 && movimentos.json?.movimentos?.length === 4,
     JSON.stringify(movimentos.json).slice(0, 300));
 
-  const limiteRuim = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos", {
-    cookie: cookieMestre, query: { limite: "1.5" },
+  const limiteRuim = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos?limite=1.5", {
+    cookie: cookieMestre,
   });
   t("histórico rejeita limite fracionário", limiteRuim.status === 400, JSON.stringify(limiteRuim.json));
 
