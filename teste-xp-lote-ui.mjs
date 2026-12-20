@@ -194,7 +194,7 @@ try {
     ok("UI. confirmação mostra totais", resumo.includes("2 personagem(ns)") && resumo.includes("40 XP no total"), resumo.slice(0, 120));
 
     // Duplo clique: dois cliques rápidos — só um lote deve existir
-    const btnConfirmar = p.getByRole("button", { name: "Confirmar concessão" });
+    const btnConfirmar = p.getByRole("button", { name: "Confirmar concessão", exact: true });
     await btnConfirmar.click();
     await btnConfirmar.click({ force: true }).catch(() => {});
     await p.waitForSelector("text=XP concedido", { timeout: 15000 });
@@ -227,7 +227,7 @@ try {
     await p.locator('input[aria-label="Quantidade de XP para Sem Selo"]').fill("10");
     await p.locator('input[aria-label="Motivo da concessão"]').fill("Teste selo");
     await p.getByRole("button", { name: "Revisar e confirmar" }).click();
-    await p.getByRole("button", { name: "Confirmar concessão" }).click();
+    await p.getByRole("button", { name: "Confirmar concessão", exact: true }).click();
     await p.waitForSelector(".modal-fundo .erro", { timeout: 15000 });
     const erroTxt = await p.locator(".modal-fundo .erro").textContent();
     ok("UI. ficha não selada mostra erro do backend", /selo/i.test(erroTxt), erroTxt);
@@ -272,7 +272,7 @@ try {
       await p.locator('input[aria-label="Motivo da concessão"]').fill("Retry teste");
       await p.getByRole("button", { name: "Revisar e confirmar" }).click();
     };
-    const confirmar = async () => p.getByRole("button", { name: "Confirmar concessão" }).click();
+    const confirmar = async () => p.getByRole("button", { name: "Confirmar concessão", exact: true }).click();
 
     await preencherLote();
     await confirmar();
@@ -342,14 +342,14 @@ try {
       await p.getByRole("button", { name: "Revisar e confirmar" }).click();
     };
     await preencher(3);
-    await p.getByRole("button", { name: "Confirmar concessão" }).click();
+    await p.getByRole("button", { name: "Confirmar concessão", exact: true }).click();
     await p.waitForSelector(".modal-fundo .erro", { timeout: 15000 });
     const idPayloadOriginal = requestIds[0];
     await p.getByRole("button", { name: "Cancelar" }).click();
     await p.waitForSelector(".modal-fundo", { state: "detached", timeout: 5000 });
     // O valor foi alterado de 3 para 4 depois de possível commit.
     await preencher(4);
-    await p.getByRole("button", { name: "Confirmar concessão" }).click();
+    await p.getByRole("button", { name: "Confirmar concessão", exact: true }).click();
     await p.waitForSelector("text=XP concedido", { timeout: 15000 });
     ok("UI. payload alterado após resposta perdida recebe UUID novo", requestIds.length >= 2 && requestIds[1] !== idPayloadOriginal, String(idPayloadOriginal) + " / " + String(requestIds[1]));
     ok("UI. payload alterado é operação nova, não replay", !(await p.locator(".modal-fundo").textContent()).includes("já havia sido registrada"));
@@ -390,7 +390,7 @@ try {
       await p.locator('input[aria-label="Motivo da concessão"]').fill(motivo);
       await p.getByRole("button", { name: "Revisar e confirmar" }).click();
     };
-    const enviar = async () => p.getByRole("button", { name: "Confirmar concessão" }).click();
+    const enviar = async () => p.getByRole("button", { name: "Confirmar concessão", exact: true }).click();
     const entrarEmOutraCampanha = async (nomeCampanha, nomePersonagem) => {
       // #509: dentro da campanha o botão "Voltar" foi substituído pelo
       // "Voltar às campanhas" do cabeçalho contextual do Shell.
