@@ -1246,8 +1246,7 @@ try {
   criarContaNpc(passengerRevogado, "Conta passageiro revogado", 100000);
   r = await avanca("nv5-app-revogacao-inicio");
   const viagemRevogacaoInicio = lerDados(passengerRevogado).__viagem;
-  const corridaRevogacaoId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
-    cid, passengerRevogado)?.id;
+  const corridaRevogacaoId = viagemRevogacaoInicio?.rideId ?? null;
   const saldoRevogacaoAntes = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
   if (corridaRevogacaoId) exec("update employments set status='desligado' where campaign_id=? and character_id=? and company_id=?",
     cid, driverRevogado, appCompanyId);
@@ -1292,7 +1291,8 @@ try {
   r = await avanca("nv5-app-motorista-arquivado");
   t("R2-1 motorista arquivado invalida app, cancela corrida e preserva origem do passageiro",
     corridaArquivamento.emprego.status < 300 && !!corridaArquivamento.rideId
-      && lerDados(corridaArquivamento.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaArquivamento.passenger).__viagem?.status === "pendente"
+      && !lerDados(corridaArquivamento.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaArquivamento.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA,
     JSON.stringify({ viagem: lerDados(corridaArquivamento.passenger).__viagem,
@@ -1303,7 +1303,9 @@ try {
   r = await avanca("nv5-app-motorista-saiu-da-origem");
   t("R2-2 motorista que sai da origem invalida app sem mover passageiro",
     corridaMotoristaDeslocado.emprego.status < 300 && !!corridaMotoristaDeslocado.rideId
-      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "em_transito"
+      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.modoTransporte === "caminhada"
+      && !lerDados(corridaMotoristaDeslocado.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.driver)?.p === destinoViagemPausada,
@@ -1316,7 +1318,8 @@ try {
   r = await avanca("nv5-app-motorista-morto");
   t("R2-3 motorista morto invalida app, cancela corrida e preserva origem do passageiro",
     corridaMorte.emprego.status < 300 && !!corridaMorte.rideId
-      && lerDados(corridaMorte.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaMorte.passenger).__viagem?.status === "pendente"
+      && !lerDados(corridaMorte.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMorte.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMorte.passenger)?.p === placeA,
     JSON.stringify({ viagem: lerDados(corridaMorte.passenger).__viagem,
@@ -1353,20 +1356,27 @@ try {
   const saldoPublico2Antes = q1("select balance_cents b from financial_accounts where id=?", contaPublico2)?.b;
   r = await avanca("nv5-publico-planejar", 1);
   r = await avanca("nv5-publico-reserva", 1);
-  const bookingPublico = q1("select id,customer_id from bookings where campaign_id=? and resource_id=? and status='confirmada' order by created_at desc limit 1",
+  const bookingPublico = q1("select id,customer_id,conta_pagadora_id from bookings where campaign_id=? and resource_id=? and status='confirmada' order by created_at desc limit 1",
     cid, rotaPublicaId);
   const bookingPublicoId = bookingPublico?.id;
   const passageiroComAssento = bookingPublico?.customer_id;
   const outroPassageiroPublico = passageiroComAssento === passengerPublico ? passengerPublico2 : passengerPublico;
-  const contaPassageiroComAssento = passageiroComAssento === passengerPublico ? contaPublico : contaPublico2;
-  const saldoComAssentoAntes = passageiroComAssento === passengerPublico ? saldoPublicoAntes : saldoPublico2Antes;
-  const saldoPublicoReservado = q1("select balance_cents b from financial_accounts where id=?", contaPassageiroComAssento)?.b;
   const viagemComAssento = lerDados(passageiroComAssento);
+  const contaPagadoraReservaId = bookingPublico?.conta_pagadora_id ?? null;
+  const debitoReserva = contaPagadoraReservaId && viagemComAssento.__viagem?.tripId
+    ? q1("select balance_before_cents antes,balance_after_cents depois from money_transactions where account_id=? and request_id=?",
+        contaPagadoraReservaId, "npc-transit:" + passageiroComAssento + ":" + viagemComAssento.__viagem.tripId + ":out")
+    : null;
+  const saldoComAssentoAntes = debitoReserva?.antes ?? null;
+  const saldoPublicoReservado = contaPagadoraReservaId
+    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraReservaId)?.b
+    : null;
   t("S-1 capacidade 1 limita dois NPCs a uma reserva; assento debita tarifa canônica",
     r.status === 200 && !!bookingPublicoId && viagemComAssento.__viagem?.modoTransporte === "transporte_publico"
       && viagemComAssento.__viagem?.bookingId === bookingPublicoId
       && lerDados(outroPassageiroPublico).__viagem?.modoTransporte !== "transporte_publico"
-      && saldoPublicoReservado === saldoComAssentoAntes - 250,
+      && !!debitoReserva && debitoReserva.depois === saldoComAssentoAntes - 250
+      && saldoPublicoReservado === debitoReserva.depois,
     JSON.stringify({ status: r.status, booking: bookingPublico,
       viagem: viagemComAssento.__viagem, outro: lerDados(outroPassageiroPublico).__viagem,
       saldoAntes: saldoComAssentoAntes, saldoReservado: saldoPublicoReservado }));
@@ -1374,9 +1384,12 @@ try {
   r = await avanca("nv5-publico-estorno", 1);
   const viagemPublicaCancelada = lerDados(passageiroComAssento).__viagem;
   const statusBookingPublico = q1("select status from bookings where id=?", bookingPublicoId)?.status;
-  const saldoPublicoEstornado = q1("select balance_cents b from financial_accounts where id=?", contaPassageiroComAssento)?.b;
+  const saldoPublicoEstornado = contaPagadoraReservaId
+    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraReservaId)?.b
+    : null;
   t("S-2 agenda removida cancela viagem e estorna reserva integralmente",
-    r.status === 200 && viagemPublicaCancelada?.status === "cancelada"
+    r.status === 200 && viagemPublicaCancelada?.status === "pendente"
+      && !viagemPublicaCancelada?.bookingId
       && statusBookingPublico === "cancelada" && saldoPublicoEstornado === saldoComAssentoAntes,
     JSON.stringify({ status: r.status, viagem: viagemPublicaCancelada,
       booking: statusBookingPublico, saldoAntes: saldoComAssentoAntes, saldoDepois: saldoPublicoEstornado }));
