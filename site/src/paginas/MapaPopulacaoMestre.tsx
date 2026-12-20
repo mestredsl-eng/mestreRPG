@@ -483,7 +483,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                     </label>
                     <label>
                       Lugar de destino
-                      <select value={lugarDestinoReposicao}
+                      <select aria-label="Lugar de destino" value={lugarDestinoReposicao}
                         onChange={(e) => setLugarDestinoReposicao(e.target.value)}
                         disabled={carregandoLugaresReposicao || lugaresReposicao.length === 0}>
                         <option value="">{carregandoLugaresReposicao ? "Carregando lugares…" : "Selecionar lugar ativo…"}</option>
