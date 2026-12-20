@@ -89,6 +89,13 @@ function saldoDe(charId) {
     return JSON.parse(row.data || "{}").__sangue?.saldo ?? null;
   } finally { w.close(); }
 }
+function ledgerSangueDe(charId) {
+  const w = db();
+  try {
+    const row = w.prepare("select data from characters where id=?").get(charId);
+    return JSON.parse(row?.data || "{}").__sangue ?? null;
+  } finally { w.close(); }
+}
 function definicaoPoder(campId, key) {
   const w = db();
   try {
@@ -344,7 +351,7 @@ try {
     await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
     await page.waitForFunction(() => /Recuperação realizada/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
     t("UI. doador não vampírico selecionado credita saldo", saldoDe(CHAR2) === 7);
-    const ledger = JSON.parse(db().prepare("select data from characters where id=?").get(CHAR2).data || "{}").__sangue;
+    const ledger = ledgerSangueDe(CHAR2);
     t("UI. ledger preserva ID e categoria do doador", ledger?.fontes?.some?.((fonte) =>
       fonte.origem === "alimentacao" && fonte.doadorCharacterId === CHAR && fonte.categoriaDoador === "MH" && fonte.restante === 3) === true);
     await ctx.close();
