@@ -1368,21 +1368,46 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
   const char = await carregarPersonagem(cid, req.params.characterId);
   if (!char) return erro(res, 404, "personagem_inexistente");
-  const lugar = await db.select().from(worldPlaces)
-    .where(and(eq(worldPlaces.id, parsed.data.placeId), eq(worldPlaces.campaignId, cid))).get();
-  if (!lugar) return erro(res, 404, "lugar_inexistente");
   const agora = new Date();
-  db.transaction((tx) => {
+  const resultado = db.transaction((tx) => {
+    const atual = tx.select().from(characters).where(and(
+      eq(characters.id, char.id),
+      eq(characters.campaignId, cid),
+    )).get();
+    if (!atual) return { ok: false as const, status: 404, erro: "personagem_inexistente" };
+
+    const dados = atual.data && typeof atual.data === "object" && !Array.isArray(atual.data)
+      ? atual.data as Record<string, unknown> : {};
+    const viagem = dados.__viagem && typeof dados.__viagem === "object" && !Array.isArray(dados.__viagem)
+      ? dados.__viagem as Record<string, unknown> : {};
+    if (viagem.status === "pendente" || viagem.status === "em_transito") {
+      return { ok: false as const, status: 409, erro: "deslocamento_ativo" };
+    }
+
+    const lugar = tx.select().from(worldPlaces).where(and(
+      eq(worldPlaces.id, parsed.data.placeId),
+      eq(worldPlaces.campaignId, cid),
+      eq(worldPlaces.arquivado, false),
+    )).get();
+    if (!lugar) return { ok: false as const, status: 404, erro: "lugar_inexistente" };
+
     tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
-      .where(eq(characters.id, char.id)).run();
+      .where(eq(characters.id, atual.id)).run();
     registrarEventoCivil(tx, {
-      campaignId: cid, atorId: req.usuario!.id, characterId: char.id,
+      campaignId: cid, atorId: req.usuario!.id, characterId: atual.id,
       acao: "deslocamento.reposicionar", entidade: "world_place", entidadeId: lugar.id,
-      depois: { characterId: char.id, placeId: lugar.id },
+      antes: { characterId: atual.id, placeId: atual.currentPlaceId },
+      depois: { characterId: atual.id, placeId: lugar.id },
     });
+    return { ok: true as const, characterId: atual.id, previousPlaceId: atual.currentPlaceId, placeId: lugar.id };
   });
-  await audit(req, "nav.reposicionar", { characterId: char.id, placeId: lugar.id }, { campaignId: cid });
-  res.json({ personagem: { id: char.id, currentPlaceId: lugar.id } });
+  if (!resultado.ok) return erro(res, resultado.status, resultado.erro);
+  await audit(req, "nav.reposicionar", {
+    characterId: resultado.characterId,
+    previousPlaceId: resultado.previousPlaceId,
+    placeId: resultado.placeId,
+  }, { campaignId: cid });
+  res.json({ personagem: { id: resultado.characterId, currentPlaceId: resultado.placeId } });
 });
 
 navRouter.get("/personagens/:characterId/localizacao", requirePapel("mestre", "jogador"), async (req, res) => {
