@@ -28,6 +28,7 @@ import {
 } from "../lib/io.js";
 import { carregarRegrasSincrono, extrairEscolhas } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
+import { ehVampiroNaTx } from "../lib/vampiros.js";
 import { agendarAutosave } from "../lib/autosave.js";
 import {
   resolverCapacidadeSangue,
@@ -492,14 +493,17 @@ function socketSangue(io: SocketIOServer) {
             .limit(1).all();
           const estruturaDoador = estruturaFichaSchema.safeParse(versaoDoador?.structure);
           if (!estruturaDoador.success) return { ok: false as const, codigo: "doador_invalido" };
-          const categoria = categoriaEspecieMorte(estruturaDoador.data, doador.data as Record<string, unknown>, config).categoria;
-          if (categoria !== "H" && categoria !== "MH" && categoria !== "L") {
+          const dadosDoador = (doador.data ?? {}) as Record<string, unknown>;
+          if (ehVampiroNaTx(tx, doador, dadosDoador)) {
             return { ok: false as const, codigo: "doador_invalido" };
           }
+          const categoria = categoriaEspecieMorte(estruturaDoador.data, dadosDoador, config).categoria;
+          if (categoria === "V") return { ok: false as const, codigo: "doador_invalido" };
           fonteCredito = {
             tipo: "alimentacao",
             doadorCharacterId: doador.id,
-            categoriaDoador: categoria,
+            categoriaDoador: categoria === "H" || categoria === "MH" || categoria === "L"
+              ? categoria : "OUTRO",
           };
         }
         const cap = resolverCapacidadeSangue(c2.estrutura, dados, config ?? undefined);
