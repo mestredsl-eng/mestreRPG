@@ -1365,14 +1365,18 @@ try {
       && JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}").fuel_level === 1,
     JSON.stringify({ status: r.status, viagem: viagemVeiculoCancelada, reserva: reservaAposCancelamento }));
   exec("update world_routes set arquivado=0 where id=?", rotaViagemPausada);
-  r = await avanca("nv5-veiculo-retry");
+  r = await avanca("nv5-veiculo-retry-planejar");
+  const viagemVeiculoPendente = lerDados(passengerVeiculo).__viagem;
+  r = await avanca("nv5-veiculo-retry-inicio");
   const viagemVeiculoRetry = lerDados(passengerVeiculo).__viagem;
-  t("T-4 retry após liberação da rota e do veículo inicia nova viagem idempotente",
-    r.status === 200 && viagemVeiculoRetry?.status === "em_transito"
+  t("T-4 retry após liberação da rota e do veículo planeja e inicia nova viagem",
+    r.status === 200 && viagemVeiculoPendente?.status === "pendente"
+      && viagemVeiculoRetry?.status === "em_transito"
       && viagemVeiculoRetry?.modoTransporte === "veiculo_proprio"
       && viagemVeiculoRetry?.vehicleId === vehicleLivre
       && viagemVeiculoRetry?.tripId !== viagemVeiculoInicio?.tripId,
-    JSON.stringify({ status: r.status, antes: viagemVeiculoInicio, depois: viagemVeiculoRetry }));
+    JSON.stringify({ status: r.status, pendente: viagemVeiculoPendente,
+      antes: viagemVeiculoInicio, depois: viagemVeiculoRetry }));
   r = await avanca("nv5-veiculo-chegada", 2);
   const dadosVeiculoFim = JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}");
   t("T-5 chegada consome combustível e libera reserva",
