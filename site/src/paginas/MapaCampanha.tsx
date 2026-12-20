@@ -80,6 +80,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [nomesMapas, setNomesMapas] = useState<Map<string, string>>(new Map());
   const [imagemCarregadaId, setImagemCarregadaId] = useState<string | null>(null);
   const [erroImagemId, setErroImagemId] = useState<string | null>(null);
+  const mapaIdAtualRef = useRef<string | null>(mapaId);
+  mapaIdAtualRef.current = mapaId;
   const [selecao, setSelecao] = useState<Selecao>(null);
   const [camadaLugares, setCamadaLugares] = useState(true);
   const [camadaNpcs, setCamadaNpcs] = useState(true);
@@ -519,8 +521,11 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                     className="mapa-cena-imagem"
                     src={api.urlArquivo(campaignId, mapaId)}
                     alt={nomeMapa ?? "Mapa da campanha"}
-                    onLoad={() => setImagemCarregadaId(mapaId)}
+                    onLoad={() => {
+                      if (mapaIdAtualRef.current === mapaId) setImagemCarregadaId(mapaId);
+                    }}
                     onError={() => {
+                      if (mapaIdAtualRef.current !== mapaId) return;
                       setImagemCarregadaId(null);
                       setErroImagemId(mapaId);
                     }}
