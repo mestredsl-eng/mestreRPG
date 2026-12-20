@@ -759,6 +759,9 @@ try {
     saldoAposRescaldo === 5 && estadoAposRescaldo?.status === "extinto" &&
     estadoAposRescaldo?.fim_mundo_ms != null,
     JSON.stringify({ operacao: operacaoRescaldo.json, saldo: saldoAposRescaldo, estado: estadoAposRescaldo }));
+  t("rescaldo remove focos de chama e preserva riscos residuais para leitura",
+    sql1("select count(*) n from fire_hazards where fire_incident_id=? and tipo='fogo'", incidenteFisico1.id)?.n === 0 &&
+    sql1("select count(*) n from fire_hazards where fire_incident_id=? and tipo='fumaca'", incidenteFisico1.id)?.n >= 1);
 
   const replayRescaldo = await R("POST",
     "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
