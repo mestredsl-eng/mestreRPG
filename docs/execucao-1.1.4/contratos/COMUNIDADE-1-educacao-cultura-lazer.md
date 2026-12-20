@@ -256,3 +256,70 @@ Educação, cultura e lazer devem integrar o calendário diário dos NPCs, a eco
 9. Clima, saúde, transporte e infraestrutura afetam atividades sem gerar resultados arbitrários.
 10. Testes cobrem lotação, calendário, falta, conflito de agenda, cancelamento, reembolso, empréstimo concorrente, privacidade e restore.
 
+
+
+## Auditoria do que já existe no produto — 2026-12-20
+
+Esta seção separa a infraestrutura reaproveitável das funcionalidades comunitárias que ainda não existem como domínio completo. Uma tabela ou rota genérica não deve ser apresentada como implementação de toda a instituição descrita no contrato.
+
+### Capacidades existentes que devem ser reutilizadas
+
+- **Cursos, matrículas e certificados (C-ED1 / #411):** `courses` registra curso por campanha, com local opcional (`world_place_id`, NULL para curso global/EAD), título, disciplina, nível, duração em horas de mundo e custo. `enrollments` guarda personagem, estado (`matriculado`, `cursando`, `concluido`, `evadido`), início/fim no relógio do mundo e referência ao certificado. `certificates` emite código único ao concluir.
+- **Fluxo educacional já implementado:** `servidor/src/routes/educacao.ts` oferece criação/leitura de cursos, matrícula, consulta, evasão e certificado. `lib/educacao.ts` valida elegibilidade, cobra matrícula no ledger, materializa início/conclusão no avanço canônico do relógio e registra evento civil. O smoke `teste-411-ced1-educacao.mjs` é a regressão de base.
+- **Limite do C-ED1:** curso e matrícula não são, por si, uma escola/universidade. Não foi localizado modelo estruturado para instituição educacional, unidade/campus, ano letivo, série, turma, disciplina por período, grade semanal, professor responsável, chamada/frequência, notas/avaliações, responsável legal ou histórico escolar completo. A duração de curso no relógio não substitui calendário letivo nem presença em aula.
+- **Lugares e mapa:** `world_places` e `place_types` fornecem lugares da campanha, tipo, território, parent, acesso, capacidade pelo tipo e posição quando cadastrada. São a base física para escolas, bibliotecas, quadras e espaços culturais, mas não criam essas instituições nem comprovam que determinado prédio/serviço exista. As alterações manuais do Mestre e a árvore territorial devem ser preservadas.
+- **Reservas temporais (F1 / #286):** `bookings` suporta recurso temporal polimórfico (`world_place`, `property`, `shop`, `transit_route` e recurso genérico restrito ao Mestre), intervalo no relógio de mundo, capacidade/overlap, cliente, política de cancelamento, pagamento e idempotência. `routes/bookings.ts` valida o recurso e o pagamento dentro da transação. É um primitivo útil para reservar sala, quadra ou espaço; não é, sozinho, sistema de evento, sessão, assento numerado, bilheteria, ingresso, presença ou competição.
+- **Trabalho e remuneração:** empresas, vínculos de emprego, cargos, folha e ledger já suportam trabalhadores NPC e remuneração em outros domínios. Podem ser reutilizados para professores, bibliotecários, técnicos, artistas e funcionários quando seus vínculos profissionais forem modelados. Não fornecem automaticamente qualificação docente, escala escolar ou disponibilidade para uma sessão.
+- **Instituições públicas:** `public_organs` e `org_members` são órgãos e ocupantes institucionais do Estado; não devem ser reutilizados como catálogo genérico de escolas particulares, cinemas, museus, clubes ou associações comunitárias.
+- **Biblioteca da plataforma:** a tela `Acervo.tsx` e `routes/biblioteca.ts` administram livros e itens de regras do Mestre RPG (`rule_books`, `rule_book_items` e backups), globalmente. Não é uma biblioteca pública diegética: não há, nessa estrutura, exemplares físicos por unidade, usuários/leitores, empréstimo, reserva, renovação ou devolução.
+- **Guildas da plataforma:** `guilds`/`guild_members` representam grupos de usuários/contas da plataforma. Não representam automaticamente clubes, associações, grêmios, times ou coletivos compostos por NPCs dentro da campanha. Reutilizar apenas após separar escopo de conta e escopo diegético.
+- **Eventos e histórico:** `civil_registry_events`/timeline registram fatos e atos civis append-only, inclusive eventos relacionados a educação e reservas. Não constituem calendário operacional de festas, jogos, sessões, aulas, exposições e festivais com programação, capacidade, equipe e inscrições.
+- **Interface localizada:** a lista atual de páginas da aplicação inclui lugares, órgãos, civil, trabalho, guildas, Internet e Acervo, mas não uma página dedicada a gestão de escolas, matrículas, bibliotecas públicas, programação cultural ou vida esportiva. Não anunciar uma UX comunitária completa somente porque endpoints de curso/reserva existem.
+
+### Lacunas confirmadas
+
+- Não foi localizado cadastro de instituições de ensino com mantenedora, unidade, campus, direção, secretaria, instalações e situação operacional.
+- Não foi localizado ciclo completo de educação básica: responsáveis, matrícula por série/ano letivo, turma, calendário, chamada, frequência, boletim, avaliação, transferência e conclusão escolar.
+- O fluxo C-ED1 não aloca professores a turmas/aulas, não agenda grade semanal nem processa presença/ausência por encontro.
+- Não foi localizado catálogo diegético de biblioteca/arquivo com exemplares, conservação, circulação, usuários, reservas e empréstimos concorrentes.
+- Não foi localizado domínio próprio de museu, patrimônio, curadoria, peça/acervo, exposição, montagem, visita guiada e empréstimo entre instituições.
+- Não foi localizado ciclo de cinema/teatro/casa de espetáculo com obras/programação, sessões, salas/assentos, artistas/equipe, bilheteria, ingresso, lotação e cancelamento/reembolso.
+- Não foi localizado domínio de esporte com modalidade, instalações, treinador, turma de treino, inscrição de atleta, equipe, competição, arbitragem, calendário e resultados.
+- Não foi localizado modelo comunitário de clubes/associações/grêmios/voluntariado com membros NPC, regras, liderança, recursos e eventos recorrentes.
+- O F1 não cobre sozinho reservas recorrentes, eventos com várias sessões, bilhetes individuais, participantes efetivos, check-in, espera ou resultados esportivos.
+- O relógio do mundo já materializa a conclusão de cursos, mas não opera calendário escolar, aulas, expediente de instituição, visitas, sessões ou eventos recorrentes.
+- Não há evidência de escolha autônoma abrangente de atividades comunitárias por NPCs baseada em agenda, renda, transporte, saúde, interesse, relações, capacidade e informação recebida.
+
+## Decomposição obrigatória em entregas funcionais
+
+COMUNIDADE-1 permanece como contrato-mãe. As fatias abaixo devem ser PRs funcionais independentes, pequenas e testáveis; não converter este contrato documental em implementação monolítica.
+
+| Fatia funcional proposta | Escopo fechado | Reuso e dependências |
+|---|---|---|
+| **COMUNIDADE-2 — Instituições e instalações** | Cadastro de instituições, mantenedora/responsável, tipo, unidade, endereço/lugar, instalações, capacidade, acessibilidade, horários, estado operacional e auditoria Mestre. | Reutilizar `world_places`, `place_types`, empresas e órgãos somente na semântica correta. Não inventar prédio, unidade, capacidade ou coordenada. Base para as demais fatias. |
+| **EDU-2 — Escolas e vida escolar** | Creche/escola, ano letivo, séries/etapas, turmas, responsáveis, matrícula, transferência, calendário e situação escolar. | Estender `courses`/`enrollments` apenas quando compatível; preservar C-ED1 e suas regras. Isolamento de histórico e dados de menores é gate obrigatório. |
+| **EDU-3 — Aulas, equipe, frequência e avaliação** | Grade, aulas/encontros, alocação de professor, escalas, presença/falta, avaliações, boletim, recuperação, conclusão e histórico. | Reutilizar trabalho/emprego, folha, relógio e eventos civis. Presença deve vir de encontro/calendário materializado, não de duração estimada de curso. |
+| **EDU-4 — Universidades e formação profissional** | Campus/departamento, programa, disciplina, pré-requisito, turma, créditos, matrícula por período, trancamento, conclusão e qualificação quando autorizada. | Reusar C-ED1, EDU-2/3 e catálogo canônico de profissão/competência; não conceder habilidade sem validação do ruleset. |
+| **BIB-1 — Bibliotecas e arquivos comunitários** | Catálogo, exemplar por unidade, estado/conservação, localização, usuário elegível, consulta, reserva, empréstimo, prazo, renovação, devolução e histórico. | Nova camada diegética, separada do Acervo de livros de regras da plataforma. Transações/constraints impedem empréstimo duplo do mesmo exemplar. |
+| **CULT-2 — Museus, galerias e patrimônio** | Instituição, coleção/peças com procedência, curadoria, conservação, exposição, empréstimo, visita, equipe, capacidade e calendário. | Reusar instituições/lugares, arquivos e permissões; identidade/procedência de peça e restrição de acesso devem ser auditáveis. |
+| **CULT-3 — Cinema, teatro e espetáculos** | Obras/programação, salas/espaços, sessões, equipe/artistas, assentos/capacidade, ingresso, bilheteria, lotação, cancelamento e reembolso. | Reusar `bookings`, ledger, empresas, emprego e lugares; criar semântica de sessão/ingresso apenas onde F1 não for suficiente. |
+| **ESPORTE-1 — Instalações, clubes e competições** | Modalidades, academia/quadra/estádio, turmas de treino, treinador, inscrições, equipes, competição, arbitragem, calendário, resultados e incidentes. | Reusar lugares, bookings, NPCs, trabalho, saúde, transporte e finanças; não misturar associação NPC com guilda de usuário da plataforma. |
+| **COMUNIDADE-3 — Associações e eventos locais** | Clubes, grêmios, coletivos, associações de bairro, voluntariado, membros NPC, liderança, regras, recursos, reuniões, festas, feiras e eventos recorrentes. | Reusar organizações, vínculos, contas/ledger, timeline e reservas sem duplicar guildas de jogadores ou eventos civis como agenda operacional. |
+| **COMUNIDADE-4 — Agenda e participação autônoma de NPCs** | Seleção/comparecimento/cancelamento de estudo, lazer, cultura e esporte por interesse, idade, renda, agenda, distância, transporte, saúde, relações, informação e disponibilidade. | Depende dos calendários/capacidades das fatias anteriores e de N-VIVO/N-MAPA. Aquisição de conhecimento e memória são individuais; não presumir que todo NPC conhece o evento. |
+| **COMUNIDADE-5 — Painel do Mestre e mapa** | Gestão unificada de instituições, horários, capacidade, inscrições, eventos, camadas de mapa e conflitos; visão completa do Mestre e projeção autorizada para jogadores. | Reutilizar mapa, territórios, lugares, permissões e auditoria. Preservar árvore territorial e alterações manuais; coordenadas só quando fornecidas/cadastradas. |
+
+### Ordem de execução e gates de entrada
+
+1. **COMUNIDADE-2** estabelece instituições e lugares conhecidos; não criar locais a partir de nomes de tipos ou dados ausentes.
+2. **EDU-2** e **BIB-1** podem iniciar após a fundação institucional; EDU-2 preserva o fluxo C-ED1 e não migra matrículas silenciosamente.
+3. **EDU-3** depende do calendário/turmas de EDU-2; **EDU-4** amplia o ciclo formativo após a semântica acadêmica estabelecida.
+4. **CULT-2**, **CULT-3** e **ESPORTE-1** podem avançar em paralelo sobre instituições/lugares e infraestrutura de reserva, com regras próprias de capacidade, sessão e participante.
+5. **COMUNIDADE-3** define associações NPC e eventos recorrentes sem se apropriar das guildas de usuários.
+6. **COMUNIDADE-4** só pode automatizar comparecimento quando horários, informação, transporte, recursos, capacidade e regras de participação existirem.
+7. **COMUNIDADE-5** consolida a UX de Mestre e as camadas de mapa depois que as fontes de dados estiverem persistidas.
+
+Cada PR funcional precisa apresentar: contrato específico e fronteira explícita; migração revisada e restore quando houver schema; autorização por campanha/ator; proteção reforçada de dados escolares individuais; validação server-side e fail-closed; transações e idempotência em cobrança, ingresso, empréstimo, reserva e presença; tratamento de concorrência/capacidade; ciclo pelo relógio do mundo; integração sem duplicar trabalho, finanças, transporte, saúde ou timeline; testes unitários, HTTP e UI; SQLite temporário/descartável. Nunca executar homologação contra o banco real da campanha.
+
+### Regra de conclusão do contrato
+
+A existência de C-ED1 e F1 representa infraestrutura parcial, não conclusão de COMUNIDADE-1. Uma fatia só pode ser marcada **concluída** quando seus fluxos de ponta a ponta, privacidade, integração, restore e testes estiverem aprovados no SHA exato. Manter cada entrega como **não iniciada**, **em execução**, **homologação** ou **concluída**, com PR/commit/testes verificáveis. Não declarar escolas, bibliotecas físicas, museus, espetáculos, esportes ou grupos de NPC como funcionais antes dessas respectivas homologações.
