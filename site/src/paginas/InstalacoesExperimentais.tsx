@@ -122,7 +122,7 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
     setErro(null);
     try {
       await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/acessos`, {
-        method: "POST", body: JSON.stringify({ staffId: form.staffId, scope: form.scope, ...(form.scope === "existencia" ? { targetId: "__existencia__" } : form.scope === "tarefa" ? { targetId: form.targetId || "__all__" } : { targetId: "__all__" } }),
+        method: "POST", body: JSON.stringify({ staffId: form.staffId, scope: form.scope, ...(form.scope === "existencia" ? { targetId: "__existencia__" } : form.scope === "tarefa" ? { targetId: form.targetId || "__all__" } : { targetId: "__all__" }) }),
       });
       setNovoAcesso((v) => ({ ...v, [item.id]: { ...form, targetId: "" } }));
       await carregar();
