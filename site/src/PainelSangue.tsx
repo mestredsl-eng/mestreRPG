@@ -127,9 +127,13 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
   useEffect(() => { void carregar(); }, [carregar]);
 
   useEffect(() => {
+    // Troca de ficha invalida busca e campanha anteriores antes de novo
+    // carregamento; uma resposta obsoleta nunca deixa o botão preso.
+    setCampanhaId(null);
     setBuscaDoador("");
     setDoadorId("");
     setDoadores([]);
+    setBuscandoDoadores(false);
     setMsgAcao(null);
   }, [characterId]);
 
