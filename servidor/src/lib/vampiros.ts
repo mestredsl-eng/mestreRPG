@@ -180,8 +180,9 @@ export interface ResultadoTorporMaterializado {
 
 /**
  * Executa despertar no avanço canônico do relógio, dentro da mesma tx.
- * O ledger __sangue é a reserva armazenada: com HP 0, um ponto é debitado
- * atomicamente; sem saldo/ledger válido, o vampiro permanece em torpor.
+ * O ledger __sangue guarda a reserva por lotes de origem: com HP 0,
+ * somente um ponto comprovadamente vindo de criatura não vampírica pode
+ * ser debitado atomicamente; saldo legado/desconhecido mantém o torpor.
  */
 export function materializarTorporVampiricoNaTx(
   tx: Tx,
