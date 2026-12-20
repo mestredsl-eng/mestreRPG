@@ -41,6 +41,7 @@ try {
   const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena");
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
+  const npcSemLocal = "z-npc-sem-local";
   const lugarA = crypto.randomUUID();
   const lugarB = crypto.randomUUID();
   const lugarC = crypto.randomUUID();
@@ -106,6 +107,11 @@ try {
         },
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+    inserirNpc.run(
+      npcSemLocal, c.campId, c.membMestre, null, "NPC Sem Local para Reposição",
+      JSON.stringify({ __simulacao: { acao: "ocioso", motivo: "Aguardando local", mundoMs: agora } }),
+      "{}", "aprovada", 1, null, agora, agora,
     );
 
     // População maior que a primeira página: os dois alvos reais ficam
@@ -278,6 +284,28 @@ try {
   const dadosBuscaLiteralNpc = await buscaLiteralNpc.json();
   t("busca global trata % como caractere literal, não curinga",
     buscaLiteralNpc.status === 200 && dadosBuscaLiteralNpc.npcs?.length === 0);
+
+  const reposicaoDuranteViagem = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcVisivel}/reposicionar`,
+    { method: "POST", headers: { cookie: c.cookieMestre, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("Mestre não interrompe viagem em trânsito por reposicionamento manual",
+    reposicaoDuranteViagem.status === 409
+      && (await reposicaoDuranteViagem.json()).erro === "deslocamento_ativo");
+
+  const reposicaoAguardando = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSecreto}/reposicionar`,
+    { method: "POST", headers: { cookie: c.cookieMestre, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("Mestre não interrompe deslocamento pendente por reposicionamento manual",
+    reposicaoAguardando.status === 409
+      && (await reposicaoAguardando.json()).erro === "deslocamento_ativo");
+
+  const reposicaoSemPermissao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    { method: "POST", headers: { cookie: jogador.cookie, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("jogador não pode usar reposicionamento administrativo do Mestre", reposicaoSemPermissao.status === 403);
 
   const consultaNpcComoJogador = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}`,
@@ -468,6 +496,41 @@ try {
       && npcComRotaArquivada?.lugarAtual?.id === lugarB
       && npcComRotaArquivada?.deslocamento?.proximaParada === null
       && npcComRotaArquivada?.deslocamento?.totalEtapas === null);
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("NPC Sem Local para Reposição");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Sem Local para Reposição");
+  }, null, { timeout: 10000 });
+  await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Sem Local para Reposição" }).click();
+  const detalheSemLocal = painelPopulacao.locator(
+    '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sem Local para Reposição"]',
+  );
+  await detalheSemLocal.waitFor({ state: "visible", timeout: 5000 });
+  t("Mestre abre NPC sem localização registrada", await detalheSemLocal.innerText().then((txt) => txt.includes("Sem localização registrada")));
+
+  await detalheSemLocal.getByLabel("Buscar lugar de destino").fill("Praça da Cena");
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(".mapa-populacao-detalhe");
+    const select = detalhe?.querySelector("select[aria-label='Lugar de destino']") as HTMLSelectElement | null;
+    return !!select && Array.from(select.options).some((option) => option.textContent?.includes("Praça da Cena"));
+  }, null, { timeout: 10000 });
+  const destinoReposicao = detalheSemLocal.getByLabel("Lugar de destino");
+  const opcaoPraca = await destinoReposicao.locator("option").evaluateAll((options) =>
+    options.find((option) => option.textContent?.includes("Praça da Cena"))?.getAttribute("value") ?? "",
+  );
+  t("Mestre encontra lugar real pelo nome na busca paginada", !!opcaoPraca);
+  await destinoReposicao.selectOption(opcaoPraca);
+  await detalheSemLocal.getByRole("button", { name: "Mover NPC para este lugar" }).click();
+  await detalheSemLocal.getByRole("status").filter({ hasText: "NPC reposicionado para Praça da Cena." })
+    .waitFor({ state: "visible", timeout: 10000 });
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(".mapa-populacao-detalhe");
+    return !!detalhe && detalhe.textContent?.includes("Praça da Cena");
+  }, null, { timeout: 10000 });
+  t("Mestre posiciona o NPC e a visão mundial recebe o local atual confirmado",
+    (await detalheSemLocal.innerText()).includes("Local atual") && (await detalheSemLocal.innerText()).includes("Praça da Cena"));
+
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
