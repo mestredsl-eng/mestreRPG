@@ -495,9 +495,14 @@ function socketSangue(io: SocketIOServer) {
           // Jogador pode usar ficha própria ou NPC publicamente exposto;
           // mestre pode selecionar qualquer ficha que já consiga ver.
           if (papelTx !== "mestre") {
-            const [donoDoador] = tx.select({ userId: memberships.userId })
-              .from(memberships).where(eq(memberships.id, doador.membershipId)).limit(1).all();
-            const donoEhOAtor = donoDoador?.userId === ctx.usuario.id;
+            const [donoDoador] = tx.select({
+              userId: memberships.userId,
+              status: memberships.status,
+              campaignId: memberships.campaignId,
+            }).from(memberships).where(eq(memberships.id, doador.membershipId)).limit(1).all();
+            const donoEhOAtor = donoDoador?.userId === ctx.usuario.id
+              && donoDoador.status === "ativo"
+              && donoDoador.campaignId === doador.campaignId;
             if (!donoEhOAtor && !npcExpostoPublicamente(doador)) {
               return { ok: false as const, codigo: "doador_invalido" };
             }
