@@ -78,7 +78,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [atualizacao, setAtualizacao] = useState(0);
   const [mapaId, setMapaId] = useState<string | null>(null);
   const [nomesMapas, setNomesMapas] = useState<Map<string, string>>(new Map());
-  const [erroImagem, setErroImagem] = useState(false);
+  const [imagemCarregadaId, setImagemCarregadaId] = useState<string | null>(null);
+  const [erroImagemId, setErroImagemId] = useState<string | null>(null);
   const [selecao, setSelecao] = useState<Selecao>(null);
   const [camadaLugares, setCamadaLugares] = useState(true);
   const [camadaNpcs, setCamadaNpcs] = useState(true);
@@ -248,8 +249,15 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [campaignId, idsMapas, souMestre]);
 
   useEffect(() => {
-    setErroImagem(false);
+    setImagemCarregadaId(null);
+    setErroImagemId(null);
   }, [mapaId]);
+
+  // Nenhuma camada espacial é exibida antes de a imagem correspondente
+  // realmente carregar; um ID de arquivo, sozinho, não prova que há mapa.
+  const mapaDisponivel = !!mapaId
+    && imagemCarregadaId === mapaId
+    && erroImagemId !== mapaId;
 
   const lugarPorId = useMemo(() => new Map(lugares.map((l) => [l.id, l])), [lugares]);
   const alcance = useMemo(() => new Set(projecao?.alcance ?? []), [projecao]);
@@ -271,7 +279,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [projecao]);
 
   const marcadoresNaCena = marcadores.filter((m) => !m.placeId || alcance.has(m.placeId));
-  const marcadoresPosicionados = marcadoresNaCena.flatMap((m) => {
+  const marcadoresPosicionados = !mapaDisponivel ? [] : marcadoresNaCena.flatMap((m) => {
     if (!m.placeId) return [];
     const lugar = lugarPorId.get(m.placeId);
     if (!mapaId || !lugar || lugar.mapaFileId !== mapaId) return [];
@@ -373,13 +381,13 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     }
   };
 
-  const pontosPersonagens = personagensVisiveis.flatMap((p) => {
+  const pontosPersonagens = !mapaDisponivel ? [] : personagensVisiveis.flatMap((p) => {
     if (!p.placeId) return [];
     const ponto = coordenadaLugar(lugarPorId.get(p.placeId), mapaId);
     return ponto ? [{ personagem: p, ponto }] : [];
   });
 
-  const caminhosNaCena = mapaId ? caminhos.filter((caminho) =>
+  const caminhosNaCena = mapaDisponivel ? caminhos.filter((caminho) =>
     alcance.has(caminho.origemPlaceId) && alcance.has(caminho.destinoPlaceId)
       && caminho.mapaFileId === mapaId
       && Array.isArray(caminho.geometria) && caminho.geometria.length >= 2,
@@ -503,12 +511,14 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
           <div className="mapa-cena-layout">
             <section className="cartao mapa-cena-canvas-cartao" aria-label="Mapa e marcadores da cena">
               <div className="mapa-cena-canvas">
-                {mapaId && !erroImagem ? (
+                {mapaId && erroImagemId !== mapaId ? (
                   <img
+                    key={mapaId}
                     className="mapa-cena-imagem"
                     src={api.urlArquivo(campaignId, mapaId)}
                     alt={nomeMapa ?? "Mapa da campanha"}
-                    onError={() => setErroImagem(true)}
+                    onLoad={() => setImagemCarregadaId(mapaId)}
+                    onError={() => setErroImagemId(mapaId)}
                   />
                 ) : (
                   <div className="mapa-cena-sem-imagem">
@@ -532,7 +542,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                   </svg>
                 )}
 
-                {camadaLugares && lugares.map((lugar) => {
+                {camadaLugares && mapaDisponivel && lugares.map((lugar) => {
                   const ponto = coordenadaLugar(lugar, mapaId);
                   if (!ponto) return null;
                   return (
@@ -572,7 +582,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                 ))}
               </div>
               <p className="meta mapa-cena-legenda">
-                {pontosPersonagens.length} personagem(ns) com posição no mapa · {lugares.filter((l) => !!coordenadaLugar(l, mapaId)).length} lugar(es) posicionado(s) · {marcadoresPosicionados.length} pista(s) posicionada(s)
+                {pontosPersonagens.length} personagem(ns) com posição no mapa · {mapaDisponivel ? lugares.filter((l) => !!coordenadaLugar(l, mapaId)).length : 0} lugar(es) posicionado(s) · {marcadoresPosicionados.length} pista(s) posicionada(s)
               </p>
             </section>
 
