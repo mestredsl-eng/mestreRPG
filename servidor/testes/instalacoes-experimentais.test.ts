@@ -171,6 +171,10 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal("localizacao" in restricted,false);assert.equal("finalidade" in restricted,false);
   assert.equal("equipe" in restricted,false);assert.equal("recursos" in restricted,false);assert.equal("sujeitos" in restricted,false);
   assert.deepEqual((restricted.tarefas as {id:string}[]).map(x=>x.id),["task"]);
+  const tarefaProjetada=(restricted.tarefas as Record<string,unknown>[])[0];
+  assert.deepEqual(Object.keys(tarefaProjetada).sort(),[
+    "assignedStaffId","createdAt","id","instructions","priority","status","title","updatedAt",
+  ].sort(),"jogador recebe apenas os campos operacionais da tarefa, sem IDs internos de auditoria ou hash de idempotência");
   db.insert(schema.experimentalInstallationAccess).values([
    {id:"location-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"localizacao",targetId:"__all__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
    {id:"purpose-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"finalidade",targetId:"__all__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
