@@ -729,6 +729,13 @@
       "when": 1797378843562,
       "tag": "0105_cartographic_list_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797782400000,
+      "tag": "0106_resgate_bases_equipes",
+      "breakpoints": true
     }
   ]
 }
