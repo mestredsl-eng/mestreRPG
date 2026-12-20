@@ -427,10 +427,10 @@ export function ehVampiroNaTx(
   personagem: { id: string; campaignId: string; templateVersionId: string | null },
   dados: Record<string, unknown>,
 ): boolean {
-  // A metadata foi escrita exclusivamente pelo servidor. Mesmo se a ficha
-  // ou ruleset estiver temporariamente indisponível, nunca rebaixe um
-  // personagem já vinculado como Vampiro para a regra genérica de morte.
-  if (objeto(dados[CHAVE_VAMPIRO])) return true;
+  // A presença da chave reservada já identifica o vínculo vampírico.
+  // Se o conteúdo estiver corrompido (null/primitivo/array), falhar fechado
+  // impede que a ausência temporária de ficha/ruleset confirme morte humana.
+  if (Object.prototype.hasOwnProperty.call(dados, CHAVE_VAMPIRO)) return true;
   if (!personagem.templateVersionId) return false;
   const [versao] = tx.select({ structure: sheetVersions.structure })
     .from(sheetVersions).where(eq(sheetVersions.id, personagem.templateVersionId))
