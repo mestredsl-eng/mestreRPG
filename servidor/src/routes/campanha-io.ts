@@ -97,9 +97,64 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     estado.shopOrders, estado.sessions, estado.chatMessages, estado.rolls,
     estado.tests, estado.notes, estado.files, estado.folders,
     estado.combatEncounters ?? [], estado.deathOccurrences,
+    estado.properties, estado.factions, estado.factionMembers, estado.factionKnowledge,
+    estado.factionAccessGrants, estado.factionEvidence,
+    estado.experimentalInstallations, estado.experimentalInstallationStaff,
+    estado.experimentalInstallationAccess, estado.experimentalInstallationTasks,
+    estado.experimentalInstallationAssets, estado.experimentalInstallationSubjects,
   ];
   const colecoesCoerentes = colecoes.every((rows) =>
     (rows ?? []).every((r) => (r as { campaignId?: string }).campaignId === cid));
+  const soc1 = [estado.factions, estado.factionMembers, estado.factionKnowledge, estado.factionAccessGrants, estado.factionEvidence];
+  const exp1 = [estado.experimentalInstallations, estado.experimentalInstallationStaff, estado.experimentalInstallationAccess,
+    estado.experimentalInstallationTasks, estado.experimentalInstallationAssets, estado.experimentalInstallationSubjects];
+  // Os domínios são envelopes atômicos: não aceite pacote parcial que
+  // restaure instalações sem ACL/dependências ou facções sem concessões.
+  if (soc1.some((rows) => rows !== undefined) && soc1.some((rows) => !Array.isArray(rows))) return false;
+  if (exp1.some((rows) => rows !== undefined) &&
+      (exp1.some((rows) => !Array.isArray(rows)) || !Array.isArray(estado.properties) || soc1.some((rows) => !Array.isArray(rows)))) return false;
+  const factionIds = new Set((estado.factions ?? []).map((r) => r.id));
+  const factionMemberIds = new Set((estado.factionMembers ?? []).map((r) => r.id));
+  const knowledgeIds = new Set((estado.factionKnowledge ?? []).map((r) => r.id));
+  const propertyIds = new Set((estado.properties ?? []).map((r) => r.id));
+  const installationIds = new Set((estado.experimentalInstallations ?? []).map((r) => r.id));
+  const staffIds = new Set((estado.experimentalInstallationStaff ?? []).map((r) => r.id));
+  const taskIds = new Set((estado.experimentalInstallationTasks ?? []).map((r) => r.id));
+  const characterIds = new Set(estado.characters.map((r) => r.id));
+  const companyIds = new Set(estado.companies.map((r) => r.id));
+  const membershipIds = new Set(estado.memberships.map((r) => r.id));
+  const employmentIds = new Set(estado.employments.map((r) => r.id));
+  const vehicleIds = new Set(estado.vehicles.map((r) => r.id));
+  const inventoryIds = new Set(estado.inventoryEntries.map((r) => r.id));
+  const equipmentIds = new Set(estado.equipmentEntries.map((r) => r.id));
+  const transactionIds = new Set(estado.moneyTransactions.map((r) => r.id));
+  const socRefsOk =
+    (estado.factions ?? []).every((r) => (!r.companyId || companyIds.has(r.companyId)) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
+    (estado.factionMembers ?? []).every((r) => factionIds.has(r.factionId) && characterIds.has(r.characterId) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
+    (estado.factionKnowledge ?? []).every((r) => factionIds.has(r.factionId) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
+    (estado.factionAccessGrants ?? []).every((r) => factionIds.has(r.factionId) && factionMemberIds.has(r.factionMemberId) &&
+      (r.targetType !== "conhecimento" || knowledgeIds.has(r.targetId)) &&
+      (!r.grantedByMembershipId || membershipIds.has(r.grantedByMembershipId)) &&
+      (!r.revokedByMembershipId || membershipIds.has(r.revokedByMembershipId))) &&
+    (estado.factionEvidence ?? []).every((r) => factionIds.has(r.factionId) && knowledgeIds.has(r.knowledgeId));
+  const expRefsOk =
+    (estado.properties ?? []).every((r) => (!r.characterId || characterIds.has(r.characterId)) &&
+      (!r.companyId || companyIds.has(r.companyId)) && (!r.occupantCharacterId || characterIds.has(r.occupantCharacterId))) &&
+    (estado.experimentalInstallations ?? []).every((r) => factionIds.has(r.factionId) && propertyIds.has(r.propertyId) &&
+      (!r.companyId || companyIds.has(r.companyId)) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
+    (estado.experimentalInstallationStaff ?? []).every((r) => installationIds.has(r.installationId) && characterIds.has(r.characterId) &&
+      (!r.employmentId || employmentIds.has(r.employmentId)) && (!r.factionMemberId || factionMemberIds.has(r.factionMemberId))) &&
+    (estado.experimentalInstallationAccess ?? []).every((r) => installationIds.has(r.installationId) && staffIds.has(r.staffId) &&
+      (r.scope !== "tarefa" || r.targetId === "__all__" || taskIds.has(r.targetId))) &&
+    (estado.experimentalInstallationTasks ?? []).every((r) => installationIds.has(r.installationId) &&
+      (!r.assignedStaffId || staffIds.has(r.assignedStaffId))) &&
+    (estado.experimentalInstallationAssets ?? []).every((r) => installationIds.has(r.installationId) &&
+      (r.resourceType === "vehicle" ? vehicleIds.has(r.resourceId) :
+       r.resourceType === "inventory" ? inventoryIds.has(r.resourceId) :
+       r.resourceType === "equipment" ? equipmentIds.has(r.resourceId) :
+       r.resourceType === "money_transaction" ? transactionIds.has(r.resourceId) : false)) &&
+    (estado.experimentalInstallationSubjects ?? []).every((r) => installationIds.has(r.installationId) && characterIds.has(r.characterId));
+  if (!socRefsOk || !expRefsOk) return false;
   // worldPlaces é opcional em pacotes antigos, mas quando presente precisa
   // ser uma coleção íntegra; não deixe payloads malformados virarem 500.
   const lugaresCoerentes = validarWorldPlacesPacote(estado.worldPlaces, cid) === null;
