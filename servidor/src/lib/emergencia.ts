@@ -144,7 +144,12 @@ export function npcEmergenciaDisponivelNaTx(
   for (const r of rows) {
     // Um vínculo de emprego ativo não basta: mortes e fichas não jogáveis
     // são estados canônicos da personagem e não podem receber um novo chamado.
-    if (morteVigente(r.character.data ?? {})) continue;
+    const dadosPersonagem = r.character.data;
+    const dadosSeguros: Record<string, unknown> =
+      dadosPersonagem && typeof dadosPersonagem === "object" && !Array.isArray(dadosPersonagem)
+        ? dadosPersonagem as Record<string, unknown>
+        : {};
+    if (morteVigente(dadosSeguros)) continue;
     const ocupado = tx.select({ id: emergencyCalls.id }).from(emergencyCalls)
       .where(and(
         eq(emergencyCalls.campaignId, campaignId),
