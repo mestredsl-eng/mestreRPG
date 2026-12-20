@@ -149,6 +149,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
     }
     setAtualizacao((n) => n + 1);
+    if (evento === "mapa:atualizado" || evento === "campanha:restaurada") {
+      void carregarPersonagens(undefined, false);
+    }
   });
 
   useEffect(() => {
