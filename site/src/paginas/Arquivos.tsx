@@ -2,16 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ArquivoBiblioteca, type CampanhaResumo, type PastaBiblioteca } from "../api";
 import { ModalConfirmar } from "../Modal";
 import { useSincronizacaoCampanha, registrarSyncOk } from "../useSincronizacao";
-import EstadoVazio from "../EstadoVazio";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 
 const CATEGORIAS = ["mapas", "npcs", "locais", "documentos", "imagens", "pistas", "regras", "referencias", "jogadores", "outros"];
-const VIS_OPCOES = [
-  { v: "mestre", l: "Somente mestre" },
-  { v: "publica", l: "Todos os participantes" },
-  { v: "selecionada", l: "Selecionados" },
-] as const;
-
 function fmtTamanho(bytes: number | null) {
   if (bytes == null) return "—";
   if (bytes < 1024) return `${bytes} B`;
@@ -19,9 +12,7 @@ function fmtTamanho(bytes: number | null) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 function ehImagem(mime?: string | null) { return !!mime && mime.startsWith("image/") && mime !== "image/svg+xml"; }
-function ehAudio(mime?: string | null) { return !!mime && mime.startsWith("audio/"); }
 function ehVideo(mime?: string | null) { return !!mime && mime.startsWith("video/"); }
-function ehPdf(mime?: string | null) { return mime === "application/pdf"; }
 
 export default function Arquivos({ campaignId, campanha }: { campaignId: string; campanha: CampanhaResumo }) {
   const souMestre = campanha.meuPapel === "mestre";
@@ -350,7 +341,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
 
           {novaPasta && (
             <div className="formulario">
-              <input placeholder="Nome da pasta" value={novaPasta.nome} onChange={(e) => setNovaPasta({ ...novaPasta, nome: e.target.value })} />
+              <input aria-label="Nome da pasta" placeholder="Nome da pasta" value={novaPasta.nome} onChange={(e) => setNovaPasta({ ...novaPasta, nome: e.target.value })} />
               <div className="linha">
                 <button onClick={salvarPasta}>Criar</button>
                 <button className="secundario" onClick={() => setNovaPasta(null)}>Cancelar</button>
@@ -359,7 +350,7 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
           )}
           {renomeandoPasta && (
             <div className="formulario">
-              <input value={renomeandoPasta.name} onChange={(e) => setRenomeandoPasta({ ...renomeandoPasta, name: e.target.value })} />
+              <input aria-label="Nome da pasta" value={renomeandoPasta.name} onChange={(e) => setRenomeandoPasta({ ...renomeandoPasta, name: e.target.value })} />
               <div className="linha">
                 <button onClick={salvarRenomear}>Salvar</button>
                 <button className="secundario" onClick={() => setRenomeandoPasta(null)}>Cancelar</button>
@@ -375,101 +366,65 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
                   {a.status === "pendente" && <span className="selo">pendente</span>}
                   {a.status === "rejeitado" && <span className="selo">rejeitado</span>}
                   <span className="dica">{a.category ?? "—"} · {fmtTamanho(a.sizeBytes)} · {new Date(a.createdAt).toLocaleDateString("pt-BR")}</span>
-                </div>
-                {a.description && <p className="dica">{a.description}</p>}
-                <div className="linha">
-                  {(ehImagem(a.mimeType) || ehPdf(a.mimeType) || ehAudio(a.mimeType) || ehVideo(a.mimeType)) && (
-                    <button className="secundario" onClick={() => setVisualizando(a)}>Visualizar</button>
-                  )}
-                  <a className="secundario" href={url(a, true)} download={a.displayName}>Download</a>
-                  {membroAtivo && (souMestre || a.ehMeu) && <button className="secundario" onClick={() => setEditando({ ...a })}>Editar</button>}
-                  {membroAtivo && (souMestre || a.ehMeu) && <button className="secundario" onClick={() => setConfirmando({ tipo: "arquivo", a })}>Excluir</button>}
+                  {souMestre && a.status === "pendente" && <button className="secundario" onClick={() => setEditando(a)}>Editar</button>}
+                  <button onClick={() => setVisualizando(a)}>Ver</button>
                 </div>
               </li>
             ))}
-            {!carregando && !erro && !filtrados.length && <li><EstadoVazio icone="vazio-busca">Nenhum arquivo nesta visualização.</EstadoVazio></li>}
+            {cursorArquivos && (
+              <div className="linha-entre" aria-live="polite">
+                <span className="dica">Mostrando {filtrados.length} arquivos.</span>
+                <button type="button" className="secundario" disabled={carregandoMaisArquivos}
+                  onClick={() => void carregarMaisArquivos()}>
+                  {carregandoMaisArquivos ? "Carregando mais arquivos…" : "Carregar mais arquivos"}
+                </button>
+              </div>
+            )}
           </ul>
-          {cursorArquivos && (
-            <div className="linha-entre" aria-live="polite">
-              <span className="dica">Mostrando {arquivos.length} arquivos carregados.</span>
-              <button type="button" className="secundario" disabled={carregandoMaisArquivos}
-                onClick={() => void carregarMaisArquivos()}>
-                {carregandoMaisArquivos ? "Carregando arquivos…" : "Carregar mais arquivos"}
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
       {visualizando && (
-        <div className="modal-fundo" onClick={() => setVisualizando(null)}>
+        <button type="button" className="modal-fundo" onClick={() => setVisualizando(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="linha">
-              <strong>{visualizando.displayName}</strong>
-              <button className="secundario" onClick={() => setVisualizando(null)}>Fechar</button>
-            </div>
-            {ehImagem(visualizando.mimeType) && <img src={url(visualizando)} alt={visualizando.displayName} style={{ maxWidth: "100%" }} />}
-            {ehPdf(visualizando.mimeType) && <iframe src={url(visualizando)} style={{ width: "100%", height: "70vh", border: 0 }} title={visualizando.displayName} />}
-            {ehAudio(visualizando.mimeType) && <audio src={url(visualizando)} controls style={{ width: "100%" }} />}
+            <h3>{visualizando.displayName}</h3>
+            {ehImagem(visualizando.mimeType) && <img src={url(visualizando)} alt={`Arquivo ${visualizando.displayName}`} style={{ maxWidth: "100%" }} />}
             {ehVideo(visualizando.mimeType) && <video src={url(visualizando)} controls style={{ maxWidth: "100%" }} />}
             <p><a href={url(visualizando, true)} download={visualizando.displayName}>Baixar arquivo</a></p>
+            {souMestre && <button className="secundario" onClick={() => setEditando(visualizando)}>Editar metadados</button>}
+            <button onClick={() => setVisualizando(null)}>Fechar</button>
           </div>
-        </div>
+        </button>
       )}
 
       {editando && (
-        <div className="modal-fundo" onClick={() => setEditando(null)}>
+        <button type="button" className="modal-fundo" onClick={() => setEditando(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h4>Editar arquivo</h4>
-            <label>Nome de exibição<input value={editando.displayName} onChange={(e) => setEditando({ ...editando, displayName: e.target.value })} /></label>
-            <label>Descrição<textarea rows={2} value={editando.description ?? ""} onChange={(e) => setEditando({ ...editando, description: e.target.value })} /></label>
-            <label>Categoria
-              <select value={editando.category ?? ""} onChange={(e) => setEditando({ ...editando, category: e.target.value || null })}>
-                <option value="">—</option>
+            <h3>Editar arquivo</h3>
+            <form className="formulario" onSubmit={(e) => { e.preventDefault(); salvarEdicao(); }}>
+              <label>Nome de exibição<input aria-label="Nome de exibição" value={editando.displayName} onChange={(e) => setEditando({ ...editando, displayName: e.target.value })} /></label>
+              <label>Descrição<input aria-label="Descrição" value={editando.description ?? ""} onChange={(e) => setEditando({ ...editando, description: e.target.value })} /></label>
+              <label>Categoria<select aria-label="Categoria" value={editando.category ?? ""} onChange={(e) => setEditando({ ...editando, category: e.target.value })}>
+                <option value="">Sem categoria</option>
                 {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-            <label>Pasta
-              <select value={editando.folderId ?? ""} onChange={(e) => setEditando({ ...editando, folderId: e.target.value || null })}>
-                <option value="">Raiz</option>
-                {pastas.map((p) => <option key={p.id} value={p.id}>{caminhoPasta(p)}</option>)}
-              </select>
-            </label>
-            {souMestre && (
-              <label>Visibilidade
-                <select value={editando.visibility} onChange={(e) => setEditando({ ...editando, visibility: e.target.value as ArquivoBiblioteca["visibility"] })}>
-                  {VIS_OPCOES.map((v) => <option key={v.v} value={v.v}>{v.l}</option>)}
-                </select>
-              </label>
-            )}
-            <div className="linha">
-              <button onClick={salvarEdicao}>Salvar</button>
-              <button className="secundario" onClick={() => setEditando(null)}>Cancelar</button>
-            </div>
+              </select></label>
+              <div className="linha">
+                <button type="submit">Salvar</button>
+                <button className="secundario" onClick={() => setEditando(null)}>Cancelar</button>
+              </div>
+            </form>
           </div>
-        </div>
+        </button>
       )}
 
-      {confirmando?.tipo === "pasta" && (
+      {confirmando && (
         <ModalConfirmar
-          titulo="Excluir pasta"
-          mensagem={`Excluir a pasta \"${confirmando.p.name}\"? Ela precisa estar vazia.`}
-          rotuloConfirmar="Excluir"
-          perigo
-          ocupado={ocupado}
-          aoConfirmar={() => void excluirPasta()}
-          aoCancelar={() => { if (!ocupado) setConfirmando(null); }}
-        />
-      )}
-      {confirmando?.tipo === "arquivo" && (
-        <ModalConfirmar
-          titulo="Excluir arquivo"
-          mensagem={`Excluir \"${confirmando.a.displayName}\"? O arquivo vai para a lixeira interna.`}
-          rotuloConfirmar="Excluir"
-          perigo
-          ocupado={ocupado}
-          aoConfirmar={() => void excluirArquivo()}
-          aoCancelar={() => { if (!ocupado) setConfirmando(null); }}
+          titulo="Excluir"
+          mensagem={confirmando.tipo === "pasta"
+            ? `Tem certeza que deseja excluir a pasta "${confirmando.p.name}"? Ela precisa estar vazia.`
+            : `Tem certeza que deseja excluir "${confirmando.a.displayName}"?`}
+          aoConfirmar={confirmando.tipo === "pasta" ? excluirPasta : excluirArquivo}
+          aoCancelar={() => setConfirmando(null)}
         />
       )}
     </section>

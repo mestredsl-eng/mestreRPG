@@ -87,7 +87,7 @@ export default function ModalRetrato({ characterId, campaignId, retratoAtual, no
   });
 
   return (
-    <div className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
+    <button type="button" className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
       <div className="modal cartao modal-retrato" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Retrato de ${nome}`}>
         <h4>Retrato — {nome}</h4>
         <div className="abas">
@@ -162,6 +162,6 @@ export default function ModalRetrato({ characterId, campaignId, retratoAtual, no
         </div>
         <p className="meta">PNG, JPG ou WebP até 5 MB. O retrato é independente da arte do token da mesa.</p>
       </div>
-    </div>
+    </button>
   );
 }

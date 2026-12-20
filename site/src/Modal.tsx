@@ -57,7 +57,7 @@ export function Modal({ titulo, aoFechar, ocupado = false, children, acoes }: Mo
   }, [aoFechar, ocupado]);
 
   return (
-    <div className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
+    <button type="button" className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
       <div
         ref={ref}
         className="modal"
@@ -71,7 +71,7 @@ export function Modal({ titulo, aoFechar, ocupado = false, children, acoes }: Mo
         {children}
         {acoes && <div className="acoes-modal">{acoes}</div>}
       </div>
-    </div>
+    </button>
   );
 }
 
