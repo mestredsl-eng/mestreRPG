@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, bookings, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
+  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
 import { erarioTerritorioNaTx } from "./defesa.js";
@@ -140,12 +140,19 @@ function opcoesVeiculosNpcNaTx(
     const data = (vehicle.data ?? {}) as Record<string, unknown>;
     if (data.estacionamento || veiculoOcupadoNaTx(tx, campaignId, vehicle.id)) continue;
     const locatario = locatarioAtualNaTx(vehicle);
-    if (locatario && locatario !== characterId) continue;
+    const proprietario = vehicle.ownerType === "personagem" ? vehicle.ownerId : vehicle.characterId;
+    // Frota empresarial/compartilhada e locações têm cobrança própria ainda
+    // não integrada ao ciclo NPC; somente bem próprio e sem locatário entra.
+    if (proprietario !== characterId || locatario !== null || vehicle.ownership === "compartilhado") continue;
     const velocidade = numeroPositivo(data.velocidade_media_kmh);
     if (!velocidade) continue;
     const kind = (vehicle.kind ?? "").trim().toLocaleLowerCase();
     if (kind !== "bicicleta" && kind !== "carro" && kind !== "moto") continue;
-    if (typeof data.custo_por_km_cents === "number" && data.custo_por_km_cents > 0) continue;
+    const custoPorKm = data.custo_por_km_cents;
+    // Não descartar silenciosamente custo: modalidade com preço configurado
+    // fica indisponível até existir liquidação pelo ledger canônico.
+    if (custoPorKm !== undefined
+      && (typeof custoPorKm !== "number" || !Number.isSafeInteger(custoPorKm) || custoPorKm < 0 || custoPorKm > 0)) continue;
     const bicicleta = kind === "bicicleta";
     if (!bicicleta) {
       const consumo = km * consumoPorKmNaTx(vehicle);
@@ -441,6 +448,12 @@ export function iniciarTransporteNpcNaTx(
       const plataforma = plataformaNaTx(tx, campaignId);
       if (typeof plataforma === "string") throw new Error("plataforma_app_indisponivel");
       const params = tarifaParamsNaTx(tx, campaignId, plataforma.company);
+      const motoristaDisponivel = motoristasNpcDisponiveisNaTx(
+        tx, campaignId, plataforma.company.id, undefined, characterId, origemPlaceId,
+      ).some((motorista) => motorista.id === opcoes.driverId);
+      if (!motoristaDisponivel) throw new Error("motorista_indisponivel_no_inicio_da_viagem");
+      const veiculosMotorista = veiculosElegiveisMotoristaNaTx(tx, campaignId, opcoes.driverId, mundoMs);
+      if (!vehicleId || !veiculosMotorista.has(vehicleId)) throw new Error("veiculo_motorista_indisponivel");
       const estimativa = tarifaCentsNaTx(opcoes.km, params);
       const pagadora = contaCorridaNaTx(tx, campaignId, characterId);
       if (typeof pagadora === "string" || pagadora.balanceCents < estimativa.tarifaCents) {
@@ -508,6 +521,37 @@ export function iniciarTransporteNpcNaTx(
   return { ...opcoes, rideId, tripId, bookingId, inicioMundoMs };
 }
 
+/**
+ * Move o motorista NPC junto com o passageiro, aresta a aresta. A chamada
+ * ocorre na mesma transação/savepoint do tick; divergência de posição falha
+ * fechada em vez de teleportar ou deixar o motorista executar outra rotina.
+ */
+export function moverMotoristaNpcComPassageiroNaTx(
+  tx: Tx, campaignId: string, rideId: string, driverId: string,
+  origemPlaceId: string, destinoPlaceId: string,
+): boolean {
+  const ride = tx.select().from(rideRequests).where(and(
+    eq(rideRequests.id, rideId), eq(rideRequests.campaignId, campaignId),
+  )).get();
+  if (!ride || ride.motoristaCharacterId !== driverId
+    || !["em_andamento", "concluida"].includes(ride.status)) return false;
+  const motorista = tx.select({
+    id: characters.id, currentPlaceId: characters.currentPlaceId,
+    status: characters.status, isNpc: characters.isNpc,
+  }).from(characters).where(and(
+    eq(characters.id, driverId), eq(characters.campaignId, campaignId),
+  )).get();
+  if (!motorista || motorista.isNpc !== true
+    || !["aprovada", "reaberta"].includes(motorista.status)
+    || motorista.currentPlaceId !== origemPlaceId) return false;
+  return tx.update(characters).set({
+    currentPlaceId: destinoPlaceId, updatedAt: new Date(),
+  }).where(and(
+    eq(characters.id, driverId), eq(characters.campaignId, campaignId),
+    eq(characters.currentPlaceId, origemPlaceId),
+  )).run().changes === 1;
+}
+
 /** Revalida o recurso reservado em todo avanço, inclusive durante espera
  * pelo horário e durante o trajeto. Uma reserva não sobrevive a rota/serviço
  * removido nem a corrida cancelada por outro fluxo. */
@@ -516,6 +560,7 @@ export function transporteNpcValidoNaTx(
     modoTransporte?: unknown;
     tripId?: unknown;
     vehicleId?: unknown;
+    driverId?: unknown;
     rideId?: unknown;
     bookingId?: unknown;
     transitRouteId?: unknown;
@@ -523,6 +568,7 @@ export function transporteNpcValidoNaTx(
     duracaoPorArestaMs?: unknown;
     destinoPlaceId?: unknown;
     placeIds?: unknown;
+    passo?: unknown;
   },
 ): boolean {
   const modo = viagem.modoTransporte;
@@ -576,9 +622,19 @@ export function transporteNpcValidoNaTx(
       eq(rideRequests.id, rideId), eq(rideRequests.campaignId, campaignId),
       eq(rideRequests.passageiroCharacterId, characterId),
     )).get();
-    return !!ride && ride.status === "em_andamento"
-      && ride.destinoPlaceId === viagem.destinoPlaceId
-      && ride.motoristaCharacterId !== characterId;
+    const driverId = typeof viagem.driverId === "string" ? viagem.driverId : null;
+    const placeIds = Array.isArray(viagem.placeIds) ? viagem.placeIds : [];
+    const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo) ? viagem.passo : 0;
+    const localEsperado = typeof placeIds[passo] === "string" ? placeIds[passo] : null;
+    const dadosCorrida = (ride?.data ?? {}) as Record<string, unknown>;
+    if (!ride || ride.status !== "em_andamento" || ride.destinoPlaceId !== viagem.destinoPlaceId
+      || !driverId || ride.motoristaCharacterId !== driverId || !localEsperado
+      || dadosCorrida.veiculo_id !== vehicleId) return false;
+    const plataforma = plataformaNaTx(tx, campaignId);
+    if (typeof plataforma === "string" || plataforma.company.id !== ride.plataformaCompanyId) return false;
+    return motoristasNpcDisponiveisNaTx(
+      tx, campaignId, ride.plataformaCompanyId, ride.id, characterId, localEsperado,
+    ).some((motorista) => motorista.id === driverId);
   }
   if (modo === "caminhada") return !vehicleId && !viagem.rideId && !viagem.bookingId;
   if (modo === "bicicleta" || modo === "veiculo_proprio"
