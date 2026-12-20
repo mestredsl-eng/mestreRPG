@@ -38,6 +38,34 @@ function setSangue(charId, sangue) {
     w.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charId);
   } finally { w.close(); }
 }
+function tornarNpcPublico(charId) {
+  const w = db();
+  try {
+    const row = w.prepare("select data from characters where id=?").get(charId);
+    const data = JSON.parse(row?.data || "{}");
+    data.__npcVisivel = { visivel: true };
+    w.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charId);
+  } finally { w.close(); }
+}
+function aprovarPersonagem(charId) {
+  const w = db();
+  try {
+    w.prepare("update characters set status='aprovada' where id=?").run(charId);
+  } finally { w.close(); }
+}
+
+// A ficha aprovada é somente leitura para o jogador. Reabrir pelo
+// endpoint autenticado como Mestre reproduz a transição real, atualiza
+// updatedAt e mantém auditoria/validações do fluxo de produção.
+async function reabrirPersonagem(charId) {
+  const resposta = await req(BASE, "PATCH", `/characters/${charId}`, {
+    cookie: M,
+    body: { status: "reaberta" },
+  });
+  if (resposta.status !== 200) {
+    throw new Error(`Fixture: reabertura da ficha falhou (HTTP ${resposta.status}): ${JSON.stringify(resposta.json)}`);
+  }
+}
 function setSangueConfig(campId, sangue) {
   const w = db();
   try {
@@ -87,6 +115,13 @@ function saldoDe(charId) {
   try {
     const row = w.prepare("select data from characters where id=?").get(charId);
     return JSON.parse(row.data || "{}").__sangue?.saldo ?? null;
+  } finally { w.close(); }
+}
+function ledgerSangueDe(charId) {
+  const w = db();
+  try {
+    const row = w.prepare("select data from characters where id=?").get(charId);
+    return JSON.parse(row?.data || "{}").__sangue ?? null;
   } finally { w.close(); }
 }
 function definicaoPoder(campId, key) {
@@ -223,9 +258,9 @@ try {
   // — o limite default da campanha é 1.
   setPoderesLimite(CID, 10);
 
-  const criarPersonagem = async (cookie, name, data) => {
+  const criarPersonagem = async (cookie, name, data, isNpc = false) => {
     const { status, json } = await req(BASE, "POST", `/campaigns/${CID}/characters`, {
-      cookie, body: { name, templateVersionId: vid, data },
+      cookie, body: { name, templateVersionId: vid, data, ...(isNpc ? { isNpc: true } : {}) },
     });
     const id = json?.personagem?.id ?? json?.id;
     if (status !== 201 || !id) {
@@ -238,8 +273,19 @@ try {
     cap: 10, qual: 2, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 2 }, { key: "poder_d10", nivel: 1 }],
   });
   setSangue(CHAR, { saldo: 5, capacidade: 10, usos: {}, historico: [] });
+  aprovarPersonagem(CHAR);
   const CHAR2 = await criarPersonagem(J2, "Outro Ações", { cap: 8, nat: "Vampiro", poderes: [] });
   setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
+  const CHARV = await criarPersonagem(M, "Vampiro Fonte Proibida", {
+    cap: 8, nat: "Vampiro", poderes: [],
+  }, true);
+  aprovarPersonagem(CHARV);
+  tornarNpcPublico(CHARV);
+  const CHARH = await criarPersonagem(M, "Humano Fonte Permitida", {
+    cap: 8, nat: "Meta humano", poderes: [],
+  }, true);
+  aprovarPersonagem(CHARH);
+  tornarNpcPublico(CHARH);
   // Personagem do PRÓPRIO mestre — dono real para a corrida de posse
   const CHARM = await criarPersonagem(M, "Ficha do Mestre", {
     cap: 10, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 1 }],
@@ -314,6 +360,46 @@ try {
     await page.waitForTimeout(500);
     t("UI. após Descansar saldo=7", (await saldoNaTela(page)) === 7, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
     t("UI. confirmação 'Recuperação realizada'", /realizada/i.test(await painel.innerText()));
+    await ctx.close();
+  }
+
+  // ---------- 1a. Vampiro: doador escolhido na UI é validado pelo servidor ----------
+  sec("UI. vampiro — origem do sangue");
+  {
+    const { ctx, page } = await novaPagina(J2);
+    await abrirFicha(page, "Outro Ações");
+    const painel = page.locator(".painel-sangue-leitura");
+    const busca = painel.getByRole("searchbox", { name: "Buscar criatura doadora" });
+    const selecionar = painel.getByRole("combobox", { name: "Selecionar criatura doadora" });
+
+    await busca.fill("Vampiro Fonte Proibida");
+    await painel.getByRole("button", { name: "Buscar doador" }).click();
+    await selecionar.waitFor();
+    await selecionar.selectOption(CHARV);
+    await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
+    await page.waitForFunction(() => /Doador inválido/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
+    t("UI. servidor rejeita outro Vampiro como doador", saldoDe(CHAR2) === 4);
+
+    const ackFichaPrivada = await emitirAckSangue(page, "sangue:recuperar", {
+      characterId: CHAR2,
+      doadorCharacterId: CHAR,
+      requestId: crypto.randomUUID(),
+    });
+    t("Socket.IO. ID não contorna privacidade de ficha de outro jogador",
+      ackFichaPrivada?.ok === false && ackFichaPrivada?.codigo === "doador_invalido" && saldoDe(CHAR2) === 4,
+      JSON.stringify({ ack: ackFichaPrivada, saldo: saldoDe(CHAR2) }),
+    );
+
+    await busca.fill("Humano Fonte Permitida");
+    await painel.getByRole("button", { name: "Buscar doador" }).click();
+    await selecionar.waitFor();
+    await selecionar.selectOption(CHARH);
+    await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
+    await page.waitForFunction(() => /Recuperação realizada/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
+    t("UI. doador não vampírico selecionado credita saldo", saldoDe(CHAR2) === 7);
+    const ledger = ledgerSangueDe(CHAR2);
+    t("UI. ledger preserva ID e categoria do doador", ledger?.fontes?.some?.((fonte) =>
+      fonte.origem === "alimentacao" && fonte.doadorCharacterId === CHARH && fonte.categoriaDoador === "MH" && fonte.restante === 3) === true);
     await ctx.close();
   }
 
@@ -490,6 +576,11 @@ try {
     }, { timeout: 15000 });
     t("UI. painel mantém saldo correto após releitura autoritativa", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
+    // Ficha aprovada é bloqueada para o jogador. A fixture simula a
+    // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
+    await reabrirPersonagem(CHAR);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
     await page.getByRole("button", { name: "Editar ficha" }).click();
