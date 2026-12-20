@@ -785,21 +785,36 @@ try {
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
-  const opcaoNpcOculto = seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" });
+  const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
   let paginasAdicionaisReferencia = 0;
-  for (let pagina = 0; pagina < 10 && await opcaoNpcOculto.count() === 0; pagina++) {
+  // Aguarda a primeira resposta terminar antes de iniciar a paginação. Sem
+  // isso, o crescimento da primeira página pode satisfazer a espera da página
+  // seguinte e deixar o teste avançar com um cursor ainda não consumido.
+  await pageMestre.waitForFunction(() => {
+    const label = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"));
+    const select = label?.querySelector("select");
+    const botao = [...document.querySelectorAll("button")]
+      .find((el) => el.textContent?.includes("Carregar mais personagens"));
+    return !!select && select.options.length > 1 && !!botao && !botao.disabled;
+  }, null, { timeout: 15000 });
+  for (let pagina = 0; pagina < 200 && await opcaoNpcOculto.count() === 0; pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
     if (await carregarMais.count() === 0) break;
     const opcoesAntes = await seletorReferencia.locator("option").count();
+    const respostaPagina = pageMestre.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+        && url.searchParams.has("cursor") && resposta.status() === 200;
+    }, { timeout: 15000 });
     await carregarMais.click();
-    await pageMestre.waitForFunction(({ npcId, quantidadeAntes }) => {
+    await respostaPagina;
+    await pageMestre.waitForFunction(({ quantidadeAntes }) => {
       const label = [...document.querySelectorAll("label")]
         .find((el) => el.textContent?.includes("Personagem de referência"));
       const select = label?.querySelector("select");
-      if (!select) return false;
-      return [...select.options].some((opcao) => opcao.value === npcId)
-        || select.options.length > quantidadeAntes;
-    }, { npcId: npcSecreto, quantidadeAntes: opcoesAntes }, { timeout: 15000 });
+      return !!select && select.options.length > quantidadeAntes;
+    }, { quantidadeAntes: opcoesAntes }, { timeout: 10000 });
     paginasAdicionaisReferencia++;
   }
   await opcaoNpcOculto.waitFor({ state: "attached", timeout: 10000 });
