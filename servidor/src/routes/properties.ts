@@ -363,13 +363,11 @@ propertiesRouter.get("/", async (req, res) => {
   // vínculo cartográfico, descrição e ocupantes ficam ocultos sem grant
   // explícito de localização, inclusive para titular/gestor do imóvel.
   const visibilidade = visibilidadeLocalizacoes(cid, membership);
-  const out = await Promise.all(rows.map(async (p) => {
-    const ocultar = localizacaoOculta(p, visibilidade);
-    return {
-      ...projetar(p, await veRestritoImovel(cid, p, membership), ocultar),
-      moradores: ocultar ? [] : moradoresPorProp.get(p.id) ?? [],
-    };
-  }));
+  const rowsVisiveis = rows.filter((p) => !localizacaoOculta(p, visibilidade));
+  const out = await Promise.all(rowsVisiveis.map(async (p) => ({
+    ...projetar(p, await veRestritoImovel(cid, p, membership)),
+    moradores: moradoresPorProp.get(p.id) ?? [],
+  })));
   res.json({ propriedades: out });
 });
 
@@ -385,10 +383,11 @@ propertiesRouter.get("/moradia/:characterId", async (req, res) => {
   if (!ch.residencePropertyId) return res.json({ moradia: null });
   const p = await imovelDaCampanha(ch.residencePropertyId, cid);
   if (!p) return res.json({ moradia: null }); // ref fraca órfã (restore fail-closed impede, mas leitura não quebra)
+  const visibilidade = visibilidadeLocalizacoes(cid, membership);
+  if (localizacaoOculta(p, visibilidade)) return res.json({ moradia: null });
   const veRestrito = await veRestritoImovel(cid, p, membership);
-  const ocultar = localizacaoOculta(p, visibilidadeLocalizacoes(cid, membership));
-  res.json({ moradia: { ...projetar(p, veRestrito, ocultar),
-    moradores: ocultar ? [] : (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
+  res.json({ moradia: { ...projetar(p, veRestrito),
+    moradores: (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
       .from(characters)
       .where(and(eq(characters.campaignId, cid), eq(characters.residencePropertyId, p.id))).all()) } });
 });
@@ -404,6 +403,9 @@ async function carregarMutacao(
   if (!p) { erro(res, 404, { erro: "Imóvel não encontrado" }); return null; }
   const membership = await getMembership(cid, req.usuario!.id);
   if (!membership || membership.status !== "ativo") { erro(res, 403, { erro: "Sem permissão" }); return null; }
+  if (localizacaoOculta(p, visibilidadeLocalizacoes(cid, membership))) {
+    erro(res, 404, { erro: "Imóvel não encontrado" }); return null;
+  }
   if (!(await acessoImovel(cid, p, membership))) { erro(res, 403, { erro: "Sem permissão sobre este imóvel" }); return null; }
   return { cid, p, membership, d: parsed.data };
 }
