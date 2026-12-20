@@ -818,6 +818,10 @@ try {
   }
 
   // ---------- 4d. requestId estável por intenção (contrato #230) ----------
+  // Os cenários anteriores de alimentação alteram CHAR2 (4 → 7). Esta
+  // prova é independente: restaura o ledger inteiro antes de validar
+  // timeout/retry e evita carregar saldo/fontes do cenário de doador.
+  setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
   sec("UI. requestId — retry idêntico reutiliza UUID, payload novo gera UUID novo");
   {
     const { ctx, page } = await novaPagina(M);
