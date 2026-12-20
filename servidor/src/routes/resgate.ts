@@ -184,7 +184,7 @@ resgateRouter.post("/bases", requirePapel("mestre"), (req, res) => {
         )).get();
         if (!company || company.status !== "ativo") falhar(404, "empresa_inexistente_ou_inativa");
         const config = (company.data ?? {}) as Record<string, unknown>;
-        if (company.category?.toLocaleLowerCase("pt-BR") !== "bombeiros" && config.app_bombeiros !== true) {
+        if (company.category?.trim().toLocaleLowerCase("pt-BR") !== "bombeiros" && config.app_bombeiros !== true) {
           falhar(422, "empresa_nao_configurada_como_bombeiros");
         }
       }
@@ -498,7 +498,7 @@ const entradaRecursoSchema = z.object({
 }).strict();
 
 const consumirRecursoSchema = z.object({
-  quantidade: z.number().finite().positive().max(1000000000),
+  quantidade: quantidadeSchema,
   motivo: z.string().trim().min(1).max(300),
   requestId: z.string().trim().min(8).max(120),
 }).strict();
@@ -601,14 +601,12 @@ resgateRouter.post("/bases/:baseId/viaturas", requirePapel("mestre"), (req, res)
       if (locacaoVigenteNaTx(tx, campaignId, vehicle.id) || locatarioAtualNaTx(vehicle)) {
         falhar(409, "veiculo_locado");
       }
-      const ocupada = tx.select({ id: fireStationVehicles.id, status: fireStationVehicles.status })
-        .from(fireStationVehicles).where(and(
-          eq(fireStationVehicles.campaignId, campaignId),
-          eq(fireStationVehicles.vehicleId, vehicle.id),
-        )).get();
-      if (ocupada && ocupada.status !== "desvinculada") {
-        falhar(409, "veiculo_ja_vinculado_a_uma_base");
-      }
+      const ocupada = tx.select({ id: fireStationVehicles.id }).from(fireStationVehicles).where(and(
+        eq(fireStationVehicles.campaignId, campaignId),
+        eq(fireStationVehicles.vehicleId, vehicle.id),
+        inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
+      )).get();
+      if (ocupada) falhar(409, "veiculo_ja_vinculado_a_uma_base");
 
       tx.insert(fireStationVehicles).values({
         id, campaignId, stationId: base.id, vehicleId: vehicle.id,
@@ -704,7 +702,7 @@ resgateRouter.post("/bases/:baseId/recursos", requirePapel("mestre"), (req, res)
   const d = parsed.data;
   const campaignId = cid(req);
   const actorId = req.usuario!.id;
-  const payloadHash = hashPayload(actorId, d);
+  const payloadHash = hashPayload(actorId, { baseId: req.params.baseId, ...d });
   const agora = new Date();
   const movimentoId = randomUUID();
   const novoStockId = randomUUID();
@@ -715,9 +713,11 @@ resgateRouter.post("/bases/:baseId/recursos", requirePapel("mestre"), (req, res)
       if (base.status === "extinto") falhar(409, "base_extinta");
       const replay = movimentoRecursoExistenteNaTx(tx, campaignId, d.requestId, payloadHash);
       if (replay) {
+        if (replay.stationId !== base.id) falhar(409, "request_divergente");
         const stock = tx.select().from(fireStationStocks).where(and(
           eq(fireStationStocks.id, replay.stockId),
           eq(fireStationStocks.campaignId, campaignId),
+          eq(fireStationStocks.stationId, base.id),
         )).get();
         if (!stock) falhar(409, "estoque_indisponivel");
         return { stock, replay: true };
