@@ -117,10 +117,10 @@ export function custoEmergenciaCentsNaTx(
   return typeof v === "number" && v > 0 ? Math.round(v) : null;
 }
 
-/** NPC de emergência disponível: employment ATIVO na operadora +
- *  is_npc + nenhuma chamada ativa despachada a ele. Determinístico:
- *  employment.createdAt, character.id (mesmo padrão do pool de
- *  corridas — sem LLM). */
+/** NPC de emergência disponível: emprego ativo na operadora, ficha
+ *  aprovada/reaberta, NPC, membership ativa, sem morte vigente e sem
+ *  outra chamada ativa. Ordenação determinística por employment.createdAt
+ *  e character.id (mesmo padrão do pool de corridas — sem LLM). */
 export function npcEmergenciaDisponivelNaTx(
   tx: Tx, campaignId: string, operadoraCompanyId: string, excetoCallId?: string,
 ): typeof characters.$inferSelect | null {
