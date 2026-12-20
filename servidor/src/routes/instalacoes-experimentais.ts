@@ -1,4 +1,4 @@
-import { createHash,randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Router,type Request,type Response } from "express";
 import { and,eq } from "drizzle-orm";
 import { z } from "zod";
@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import {
-  instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
+  hashPayloadInstalacao,instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
 } from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
@@ -30,7 +30,7 @@ const membroAtivoNaTx=(tx:Tx,req:Request)=>membershipAtivaInstalacaoNaTx(tx,refe
 const mestreAtualNaTx=(tx:Tx,req:Request)=>mestreAtivoInstalacaoNaTx(tx,referenciaMembership(req));
 const semMestre=()=>({status:403,codigo:"mestre_nao_ativo"} as const);
 const semMembro=()=>({status:403,codigo:"membership_inativa"} as const);
-const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const hash=(v:unknown)=>JSON.stringify(v);
 function erro(res:Response,status:number,codigo:string){return res.status(status).json({erro:codigo});}
 function audit(tx:Tx,req:Request,action:string,detail:Record<string,unknown>){
   tx.insert(auditLogs).values({id:randomUUID(),actorId:actorId(req),campaignId:cid(req),guildId:null,action,detail,createdAt:new Date()}).run();
@@ -271,7 +271,7 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({installationId:iid(req),actor:m.id,...d});
+    const payloadHash=hashPayloadInstalacao(iid(req),m.id,d);
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -401,7 +401,7 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({installationId:iid(req),actor:m.id,...d});
+    const payloadHash=hashPayloadInstalacao(iid(req),m.id,d);
     const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
