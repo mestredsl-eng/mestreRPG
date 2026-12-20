@@ -14,6 +14,7 @@ import {
   somarDecimalSangue,
   subtrairDecimalSangue,
   multiplicarDecimalSangue,
+  temFonteSangueElegivelParaDespertar,
   compararDecimalSangue,
   resolverCapacidadeSangue,
   resolverNaturezaSangue,
@@ -652,6 +653,76 @@ describe("regressão R1 — recuperação no teto mantém idempotência", () => 
       assert.equal(r2.jaRegistrado, true);
       assert.equal(r2.estado.saldo, 2, "retry não pode creditar novamente");
     }
+  });
+});
+
+describe("proveniência do sangue e reserva de despertar", () => {
+  it("saldo legado sem proveniência nunca comprova sangue elegível", () => {
+    const lido = lerSangue({ [CHAVE_SANGUE]: { saldo: 5, usos: {}, historico: [] } });
+    assert.equal(lido.valido, true);
+    assert.equal(temFonteSangueElegivelParaDespertar(lido.estado), false);
+  });
+
+  it("mantém lotes por doador e o despertar consome somente lote não vampírico", () => {
+    const legado: Record<string, unknown> = {
+      [CHAVE_SANGUE]: { saldo: 2, usos: {}, historico: [] },
+    };
+    const alimentacao = registrarRecuperacaoSangue(legado, {
+      ...AUTOR,
+      requestId: REQ1,
+      quantidade: 2,
+      habilitada: true,
+      fonteCredito: {
+        tipo: "alimentacao",
+        doadorCharacterId: PID2,
+        categoriaDoador: "H",
+      },
+    });
+    assert.equal(alimentacao.ok, true);
+    if (!alimentacao.ok) return;
+    assert.equal(temFonteSangueElegivelParaDespertar(alimentacao.estado), true);
+    assert.equal(alimentacao.estado.fontes?.length, 2, "saldo antigo fica separado do novo lote rastreado");
+
+    const gastoComum = registrarUsoD10(alimentacao.dados, {
+      ...AUTOR, testId: TEST1, custo: 1,
+    });
+    assert.equal(gastoComum.ok, true);
+    if (!gastoComum.ok) return;
+    assert.equal(gastoComum.estado.fontes?.[0]?.origem, "desconhecida");
+    assert.equal(gastoComum.estado.fontes?.[0]?.restante, 1, "débitos comuns seguem FIFO");
+    assert.equal(gastoComum.estado.fontes?.[1]?.restante, 2);
+
+    const despertar = registrarAjusteSangue(gastoComum.dados, {
+      ...AUTOR,
+      delta: -1,
+      motivo: "consumo reservado do torpor",
+      consumirFonteElegivel: true,
+    });
+    assert.equal(desperar.ok, true);
+    if (!despertar.ok) return;
+    assert.equal(desperar.estado.saldo, 2);
+    assert.equal(desperar.estado.fontes?.[0]?.origem, "desconhecida");
+    assert.equal(desperar.estado.fontes?.[0]?.restante, 1, "saldo sem origem não é usado no despertar");
+    assert.equal(desperar.estado.fontes?.[1]?.restante, 1, "um ponto comprovado foi consumido");
+    assert.equal(temFonteSangueElegivelParaDespertar(desperar.estado), true);
+  });
+
+  it("rejeita lote que declara categoria vampírica como fonte elegível", () => {
+    const lido = lerSangue({
+      [CHAVE_SANGUE]: {
+        saldo: 1, usos: {}, historico: [],
+        fontes: [{
+          origem: "alimentacao",
+          doadorCharacterId: PID2,
+          categoriaDoador: "V",
+          quantidade: 1,
+          restante: 1,
+          em: new Date().toISOString(),
+        }],
+      },
+    });
+    assert.equal(lido.valido, false);
+    assert.equal(lido.motivo, "fontes_sangue_invalidas");
   });
 });
 
