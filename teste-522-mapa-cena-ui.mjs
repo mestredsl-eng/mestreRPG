@@ -54,6 +54,7 @@ try {
   const lugarB = crypto.randomUUID();
   const lugarC = crypto.randomUUID();
   const lugarIsolado = crypto.randomUUID();
+  const lugarMapaPrivado = crypto.randomUUID();
   const rotaBC = crypto.randomUUID();
   const rotaCD = crypto.randomUUID();
   const rotaRestritaBC = crypto.randomUUID();
@@ -235,6 +236,17 @@ try {
       values (?,?,'/',?,'aprovado',?,?, 'mestre','[]',?,?)`)
       .run(arquivoMapaPrivado, c.campId, "Mapa privado de regressão", "mapa-privado.png",
         c.adminId, agora, agora);
+    const dadosLugarOrigem = db.prepare("select data from world_places where id=?").get(lugarA);
+    const dadosOrigem = typeof dadosLugarOrigem?.data === "string"
+      ? JSON.parse(dadosLugarOrigem.data) : dadosLugarOrigem?.data ?? {};
+    dadosOrigem.vizinhos = [...new Set([...(dadosOrigem.vizinhos ?? []), lugarMapaPrivado])];
+    db.prepare("update world_places set data=? where id=?")
+      .run(JSON.stringify(dadosOrigem), lugarA);
+    db.prepare(`insert into world_places
+      (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at,mapa_file_id,pos_x,pos_y)
+      values (?,?,?,'poi','livre','{}',0,?,?,?,?,?)`)
+      .run(lugarMapaPrivado, c.campId, "Lugar com mapa privado", agora, agora,
+        arquivoMapaPrivado, 0.31, 0.42);
     db.prepare(`insert into world_routes
       (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
        mapa_file_id,geometria,arquivado,created_at,updated_at)
@@ -503,6 +515,12 @@ try {
     && !dadosJogador.npcs?.some((x) => x.id === npcSecreto)
     && !dadosJogador.npcs?.some((x) => x.id === npcPrivadoNaCena),
   JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
+  const lugarComMapaPrivadoJogador = dadosJogador.lugares?.find((x) => x.id === lugarMapaPrivado);
+  t("jogador não recebe mapa nem coordenadas relativas a arquivo privado",
+    !!lugarComMapaPrivadoJogador
+      && lugarComMapaPrivadoJogador.mapaFileId === undefined
+      && lugarComMapaPrivadoJogador.posX === null
+      && lugarComMapaPrivadoJogador.posY === null);
   const idsPaginaOcupantes1 = [...(dadosJogador.npcs ?? []), ...(dadosJogador.jogadores ?? [])].map((x) => x.id);
   const cursorOcupantes = dadosJogador.proximoCursorPersonagens;
   const paginaOcupantes2 = await fetch(
@@ -627,6 +645,11 @@ try {
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosMestreCena = await projMestreCena.json();
+  const lugarComMapaPrivadoMestre = dadosMestreCena.lugares?.find((x) => x.id === lugarMapaPrivado);
+  t("Mestre preserva coordenadas e vínculo administrativo do mapa privado",
+    lugarComMapaPrivadoMestre?.mapaFileId === arquivoMapaPrivado
+      && lugarComMapaPrivadoMestre?.posX === 0.31
+      && lugarComMapaPrivadoMestre?.posY === 0.42);
   const npcPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcPrivadoNaCena);
   const npcRotaRestritaMestre = dadosMestreCena.npcs?.find((x) => x.id === npcRotaRestrita);
   const npcMapaPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcMapaPrivado);
