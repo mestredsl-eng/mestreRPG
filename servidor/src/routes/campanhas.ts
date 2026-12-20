@@ -331,6 +331,7 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
 const paginaPopulacaoMestreSchema = z.object({
   cursor: z.string().trim().min(1).max(80).optional(),
   limite: z.coerce.number().int().min(1).max(200).default(100),
+  busca: z.string().trim().max(120).optional(),
 }).strict();
 
 campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req, res) => {
@@ -340,19 +341,39 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
     return;
   }
 
-  const { cursor, limite } = pagina.data;
+  const { cursor, limite, busca } = pagina.data;
   const resposta = db.transaction((tx) => {
+    const condicoes = [
+      eq(characters.campaignId, req.params.campaignId),
+      eq(characters.isNpc, true),
+      ...(cursor ? [gt(characters.id, cursor)] : []),
+    ];
+    if (busca) {
+      // Busca literal em toda a campanha: não trata %, _ ou barra invertida
+      // como curingas. Dados JSON malformados não interrompem a consulta.
+      const termo = "%" + busca.replace(/[\\%_]/g, (char) => `\\${char}`) + "%";
+      const filtroBusca = or(
+        eq(characters.id, busca),
+        sql`${characters.name} LIKE ${termo} ESCAPE '\\'`,
+        sql`CASE WHEN json_valid(${characters.data}) THEN json_extract(${characters.data}, '$.__simulacao.acao') END LIKE ${termo} ESCAPE '\\'`,
+        sql`CASE WHEN json_valid(${characters.data}) THEN json_extract(${characters.data}, '$.__simulacao.motivo') END LIKE ${termo} ESCAPE '\\'`,
+        sql`EXISTS (
+          SELECT 1 FROM world_places AS mapa_populacao_lugar
+          WHERE mapa_populacao_lugar.id = ${characters.currentPlaceId}
+            AND mapa_populacao_lugar.campaign_id = ${req.params.campaignId}
+            AND mapa_populacao_lugar.nome LIKE ${termo} ESCAPE '\\'
+        )`,
+      );
+      if (filtroBusca) condicoes.push(filtroBusca);
+    }
     const linhas = tx.select({
       id: characters.id,
       nome: characters.name,
       status: characters.status,
       currentPlaceId: characters.currentPlaceId,
       data: characters.data,
-    }).from(characters).where(and(
-      eq(characters.campaignId, req.params.campaignId),
-      eq(characters.isNpc, true),
-      ...(cursor ? [gt(characters.id, cursor)] : []),
-    )).orderBy(asc(characters.id)).limit(limite + 1).all();
+    }).from(characters).where(and(...condicoes))
+      .orderBy(asc(characters.id)).limit(limite + 1).all();
 
     const temMais = linhas.length > limite;
     const paginaNpcs = linhas.slice(0, limite);
