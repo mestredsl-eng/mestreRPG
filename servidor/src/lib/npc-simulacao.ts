@@ -796,6 +796,12 @@ export function materializarSimulacaoNpcNaTx(
         let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
         const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, p.residencePropertyId);
         if (viagem) { dadosBase = viagem.dados; placeIdAtual = viagem.placeId; viagemEvento = viagem.evento; }
+        // A corrida pode ter sido criada por um passageiro processado antes
+        // do motorista na mesma página. Atualize o conjunto em memória para
+        // bloquear a rotina do motorista ainda neste mesmo avanço.
+        const viagemAtual = objetoOuVazio(dadosBase.__viagem);
+        if (viagemAtual.status === "em_transito" && viagemAtual.modoTransporte === "app_transporte"
+          && typeof viagemAtual.driverId === "string") motoristasEmCorrida.add(viagemAtual.driverId);
         let cursorBuscaSanitaria = lerCursorBuscaSanitariaNpc(sim?.cursorBuscaSanitaria, placeIdAtual);
         const necessidades = materializarNecessidadesPersonagemNaTx(tx, campaignId,
           { id: p.id, templateVersionId: p.templateVersionId, data: dadosBase, currentPlaceId: placeIdAtual }, mundoMs);
