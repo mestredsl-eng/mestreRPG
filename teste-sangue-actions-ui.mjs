@@ -266,10 +266,12 @@ try {
   const CHARV = await criarPersonagem(M, "Vampiro Fonte Proibida", {
     cap: 8, nat: "Vampiro", poderes: [],
   }, true);
+  aprovarPersonagem(CHARV);
   tornarNpcPublico(CHARV);
   const CHARH = await criarPersonagem(M, "Humano Fonte Permitida", {
     cap: 8, nat: "Meta humano", poderes: [],
   }, true);
+  aprovarPersonagem(CHARH);
   tornarNpcPublico(CHARH);
   // Personagem do PRÓPRIO mestre — dono real para a corrida de posse
   const CHARM = await criarPersonagem(M, "Ficha do Mestre", {
