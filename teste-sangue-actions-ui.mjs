@@ -53,6 +53,19 @@ function aprovarPersonagem(charId) {
     w.prepare("update characters set status='aprovada' where id=?").run(charId);
   } finally { w.close(); }
 }
+
+// A ficha aprovada é somente leitura para o jogador. Reabrir pelo
+// endpoint autenticado como Mestre reproduz a transição real, atualiza
+// updatedAt e mantém auditoria/validações do fluxo de produção.
+async function reabrirPersonagem(charId, cookieMestre) {
+  const resposta = await req(BASE, "PATCH", `/characters/${charId}`, {
+    cookie: cookieMestre,
+    body: { status: "reaberta" },
+  });
+  if (resposta.status !== 200) {
+    throw new Error(`Fixture: reabertura da ficha falhou (HTTP ${resposta.status}): ${JSON.stringify(resposta.json)}`);
+  }
+}
 function setSangueConfig(campId, sangue) {
   const w = db();
   try {
@@ -563,6 +576,14 @@ try {
     }, { timeout: 15000 });
     t("UI. painel mantém saldo correto após releitura autoritativa", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
+    // Ficha aprovada é bloqueada para o jogador. A fixture simula a
+    // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
+    await reabrirPersonagem(CHAR, M);
+    // O Shell guarda campanha/aba em estado React, não na URL; reload
+    // retorna ao Painel. Repercorrer a navegação também valida a leitura
+    // da ficha já reaberta com a sessão real do jogador.
+    await abrirFicha(page, "Herói Ações");
+    await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
     await page.getByRole("button", { name: "Editar ficha" }).click();
@@ -797,6 +818,10 @@ try {
   }
 
   // ---------- 4d. requestId estável por intenção (contrato #230) ----------
+  // Os cenários anteriores de alimentação alteram CHAR2 (4 → 7). Esta
+  // prova é independente: restaura o ledger inteiro antes de validar
+  // timeout/retry e evita carregar saldo/fontes do cenário de doador.
+  setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
   sec("UI. requestId — retry idêntico reutiliza UUID, payload novo gera UUID novo");
   {
     const { ctx, page } = await novaPagina(M);

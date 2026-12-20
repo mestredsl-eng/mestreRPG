@@ -64,8 +64,8 @@ const CONFIG_SANGUE = {
   campoNaturezaId: "nat",
   capacidade: { modo: "valor" },
   naturezas: {
-    Humano: { recuperacao: "descansar" },
-    Vampiro: { recuperacao: "alimentar" },
+    Humano: { recuperacao: "descansar", categoriaContador: "H" },
+    Vampiro: { recuperacao: "alimentar", categoriaContador: "V" },
   },
   recuperacaoSangue: {
     habilitado: true,
