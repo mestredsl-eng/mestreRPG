@@ -586,27 +586,71 @@ try {
     },
   });
   const callIncendio3 = despacho2Retry.json?.chamada?.id;
-  const dispatch3 = callIncendio3
+  t("chamada mais nova aguarda a chamada antiga do mesmo lugar (FIFO)",
+    despacho2Retry.status === 201 && despacho2Retry.json?.chamada?.status === "aberto",
+    JSON.stringify(despacho2Retry.json).slice(0, 300));
+
+  const avancoFifo1 = await R("POST", "/relogio/avancar", {
+    cookie: cookieMestre,
+    body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "resgate4-fifo-01" },
+  });
+  const despacho2 = callIncendio2
+    ? sql1("select * from fire_dispatches where campaign_id=? and emergency_call_id=?", campId, callIncendio2)
+    : null;
+  const call2AposFila = callIncendio2
+    ? sql1("select status from emergency_calls where id=?", callIncendio2)
+    : null;
+  t("relógio despacha primeiro a chamada antiga da fila",
+    avancoFifo1.status === 200 && call2AposFila?.status === "despachado" && !!despacho2,
+    JSON.stringify({ status: avancoFifo1.status, call: call2AposFila }));
+
+  const cancelarIncendio2 = await R("POST", "/emergencias/" + callIncendio2 + "/cancelar", {
+    cookie: cookieMestre,
+    body: { requestId: "resgate4-cancelar-02", motivo: "Teste FIFO: liberar chamada antiga" },
+  });
+  const despacho2Final = despacho2
+    ? sql1("select status from fire_dispatches where id=?", despacho2.id)
+    : null;
+  const reservas2 = despacho2
+    ? sql("select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?", campId, despacho2.id)
+    : [];
+  t("cancelar chamada antiga libera sua equipe e viatura",
+    cancelarIncendio2.status === 200 &&
+    cancelarIncendio2.json?.chamada?.status === "cancelado" &&
+    despacho2Final?.status === "cancelado" &&
+    reservas2.length === 2 && reservas2.every((x) => x.status === "liberado"),
+    JSON.stringify(cancelarIncendio2.json).slice(0, 300));
+
+  const avancoFifo2 = await R("POST", "/relogio/avancar", {
+    cookie: cookieMestre,
+    body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "resgate4-fifo-02" },
+  });
+  const despacho3 = callIncendio3
     ? sql1("select * from fire_dispatches where campaign_id=? and emergency_call_id=?", campId, callIncendio3)
     : null;
-  t("guarnição e viatura liberadas podem receber nova ocorrência",
-    despacho2Retry.status === 201 && despacho2Retry.json?.chamada?.status === "despachado" &&
-    !!dispatch3, JSON.stringify(despacho2Retry.json).slice(0, 300));
+  const call3AposFila = callIncendio3
+    ? sql1("select status from emergency_calls where id=?", callIncendio3)
+    : null;
+  t("chamada seguinte recebe a equipe somente após liberação da anterior",
+    avancoFifo2.status === 200 && call3AposFila?.status === "despachado" && !!despacho3,
+    JSON.stringify({ status: avancoFifo2.status, call: call3AposFila }));
 
-  const cancelarIncendio = await R("POST", "/emergencias/" + callIncendio3 + "/cancelar", {
+  const cancelarIncendio3 = await R("POST", "/emergencias/" + callIncendio3 + "/cancelar", {
     cookie: cookieMestre,
     body: { requestId: "resgate4-cancelar-03", motivo: "Teste de liberação por cancelamento" },
   });
-  const dispatch3Final = dispatch3
-    ? sql1("select status from fire_dispatches where id=?", dispatch3.id)
+  const dispatch3Final = despacho3
+    ? sql1("select status from fire_dispatches where id=?", despacho3.id)
     : null;
-  const reservas3 = dispatch3
-    ? sql("select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?", campId, dispatch3.id)
+  const reservas3 = despacho3
+    ? sql("select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?", campId, despacho3.id)
     : [];
-  t("cancelamento também libera guarnição e viatura",
-    cancelarIncendio.status === 200 && cancelarIncendio.json?.chamada?.status === "cancelado" &&
-    dispatch3Final?.status === "cancelado" && reservas3.every((x) => x.status === "liberado"),
-    JSON.stringify(cancelarIncendio.json).slice(0, 300));
+  t("cancelamento também libera guarnição e viatura da chamada seguinte",
+    cancelarIncendio3.status === 200 &&
+    cancelarIncendio3.json?.chamada?.status === "cancelado" &&
+    dispatch3Final?.status === "cancelado" &&
+    reservas3.length === 2 && reservas3.every((x) => x.status === "liberado"),
+    JSON.stringify(cancelarIncendio3.json).slice(0, 300));
 
   console.log("\n== estado operacional e histórico ==");
   r = await R("PATCH", "/resgate/bases/" + baseA, {
