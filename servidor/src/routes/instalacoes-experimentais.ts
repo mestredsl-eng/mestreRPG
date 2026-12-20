@@ -271,7 +271,7 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({actor:m.id,...d});
+    const payloadHash=hash({installationId:iid(req),actor:m.id,...d});
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -401,7 +401,7 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({actor:m.id,...d});
+    const payloadHash=hash({installationId:iid(req),actor:m.id,...d});
     const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
