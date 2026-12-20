@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "dr
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces, worldRoutes } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
