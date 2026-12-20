@@ -1027,6 +1027,9 @@ export function registrarAjusteSangue(
   if (!params.motivo?.trim()) {
     return { ok: false, codigo: "quantidade_invalida", motivo: "ajuste exige motivo" };
   }
+  if (params.consumirFonteElegivel === true && params.delta >= 0) {
+    return { ok: false, codigo: "quantidade_invalida", motivo: "consumo elegível exige débito" };
+  }
   const requestId = params.requestId ?? null;
   if (requestId !== null && (typeof requestId !== "string" || !UUID_RE.test(requestId))) {
     return { ok: false, codigo: "uso_invalido" };
