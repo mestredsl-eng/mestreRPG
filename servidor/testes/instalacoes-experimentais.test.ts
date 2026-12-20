@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
-import { mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx } from "../src/lib/instalacoes-experimentais.js";
+import { instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx } from "../src/lib/instalacoes-experimentais.js";
 
 test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"mestre-exp1-"));
@@ -88,6 +88,16 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    {id:"exist-draft",campaignId:"c1",installationId:"lab",staffId:"spdraft",scope:"existencia",targetId:"__existencia__",
     status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
   ]).run();
+  assert.equal(db.transaction(tx=>instalacaoAtivaNaTx(tx,"c1","lab")),true,
+    "instalação ativa permite operação de jogador");
+  db.update(schema.experimentalInstallations).set({status:"configurada"}).where(eq(schema.experimentalInstallations.id,"lab")).run();
+  assert.equal(db.transaction(tx=>instalacaoAtivaNaTx(tx,"c1","lab")),false,
+    "instalação configurada não permite operação de jogador");
+  db.update(schema.experimentalInstallations).set({status:"ativa"}).where(eq(schema.experimentalInstallations.id,"lab")).run();
+  db.update(schema.experimentalInstallations).set({status:"suspensa"}).where(eq(schema.experimentalInstallations.id,"lab")).run();
+  assert.equal(db.transaction(tx=>instalacaoAtivaNaTx(tx,"c1","lab")),false,
+    "instalação suspensa não permite operação de jogador");
+  db.update(schema.experimentalInstallations).set({status:"ativa"}).where(eq(schema.experimentalInstallations.id,"lab")).run();
   const {staffPodeExecutarTarefaNaTx}=await import("../src/lib/instalacoes-experimentais.js");
   assert.equal(db.transaction(tx=>staffPodeExecutarTarefaNaTx(tx,"c1","lab","sp","task")),true,
     "executar tarefa exige grants ativos de existência e da tarefa");
