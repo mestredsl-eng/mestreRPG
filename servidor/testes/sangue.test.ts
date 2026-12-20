@@ -712,7 +712,7 @@ describe("proveniência do sangue e reserva de despertar", () => {
       motivo: "consumo reservado do torpor",
       consumirFonteElegivel: true,
     });
-    assert.equal(desperar.ok, true);
+    assert.equal(despertar.ok, true);
     if (!despertar.ok) return;
     assert.equal(desperar.estado.saldo, 2);
     assert.equal(desperar.estado.fontes?.[0]?.origem, "desconhecida");
