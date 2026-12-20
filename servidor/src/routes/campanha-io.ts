@@ -115,10 +115,16 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
       (exp1.some((rows) => !Array.isArray(rows)) || !Array.isArray(estado.properties) || soc1.some((rows) => !Array.isArray(rows)))) return false;
   const factionIds = new Set((estado.factions ?? []).map((r) => r.id));
   const factionMemberIds = new Set((estado.factionMembers ?? []).map((r) => r.id));
+  const factionMemberById = new Map((estado.factionMembers ?? []).map((r) => [r.id, r]));
   const knowledgeIds = new Set((estado.factionKnowledge ?? []).map((r) => r.id));
+  const knowledgeById = new Map((estado.factionKnowledge ?? []).map((r) => [r.id, r]));
   const propertyIds = new Set((estado.properties ?? []).map((r) => r.id));
+  const factionById = new Map((estado.factions ?? []).map((r) => [r.id, r]));
+  const propertyById = new Map((estado.properties ?? []).map((r) => [r.id, r]));
   const installationIds = new Set((estado.experimentalInstallations ?? []).map((r) => r.id));
+  const installationById = new Map((estado.experimentalInstallations ?? []).map((r) => [r.id, r]));
   const staffIds = new Set((estado.experimentalInstallationStaff ?? []).map((r) => r.id));
+  const staffById = new Map((estado.experimentalInstallationStaff ?? []).map((r) => [r.id, r]));
   const taskIds = new Set((estado.experimentalInstallationTasks ?? []).map((r) => r.id));
   const characterIds = new Set(estado.characters.map((r) => r.id));
   const companyIds = new Set(estado.companies.map((r) => r.id));
@@ -132,22 +138,47 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
     (estado.factions ?? []).every((r) => (!r.companyId || companyIds.has(r.companyId)) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
     (estado.factionMembers ?? []).every((r) => factionIds.has(r.factionId) && characterIds.has(r.characterId) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
     (estado.factionKnowledge ?? []).every((r) => factionIds.has(r.factionId) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
-    (estado.factionAccessGrants ?? []).every((r) => factionIds.has(r.factionId) && factionMemberIds.has(r.factionMemberId) &&
-      (r.targetType !== "conhecimento" || knowledgeIds.has(r.targetId)) &&
-      (!r.grantedByMembershipId || membershipIds.has(r.grantedByMembershipId)) &&
-      (!r.revokedByMembershipId || membershipIds.has(r.revokedByMembershipId))) &&
-    (estado.factionEvidence ?? []).every((r) => factionIds.has(r.factionId) && knowledgeIds.has(r.knowledgeId));
+    (estado.factionAccessGrants ?? []).every((r) => {
+      const member = factionMemberById.get(r.factionMemberId);
+      const knowledge = knowledgeById.get(r.targetId);
+      return factionIds.has(r.factionId) && !!member && member.factionId === r.factionId &&
+        (r.targetType !== "conhecimento" || (!!knowledge && knowledge.factionId === r.factionId)) &&
+        (!r.grantedByMembershipId || membershipIds.has(r.grantedByMembershipId)) &&
+        (!r.revokedByMembershipId || membershipIds.has(r.revokedByMembershipId));
+    }) &&
+    (estado.factionEvidence ?? []).every((r) => {
+      const knowledge = knowledgeById.get(r.knowledgeId);
+      return factionIds.has(r.factionId) && !!knowledge && knowledge.factionId === r.factionId;
+    });
   const expRefsOk =
     (estado.properties ?? []).every((r) => (!r.characterId || characterIds.has(r.characterId)) &&
       (!r.companyId || companyIds.has(r.companyId)) && (!r.occupantCharacterId || characterIds.has(r.occupantCharacterId))) &&
-    (estado.experimentalInstallations ?? []).every((r) => factionIds.has(r.factionId) && propertyIds.has(r.propertyId) &&
-      (!r.companyId || companyIds.has(r.companyId)) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
-    (estado.experimentalInstallationStaff ?? []).every((r) => installationIds.has(r.installationId) && characterIds.has(r.characterId) &&
-      (!r.employmentId || employmentIds.has(r.employmentId)) && (!r.factionMemberId || factionMemberIds.has(r.factionMemberId))) &&
-    (estado.experimentalInstallationAccess ?? []).every((r) => installationIds.has(r.installationId) && staffIds.has(r.staffId) &&
-      (r.scope !== "tarefa" || r.targetId === "__all__" || taskIds.has(r.targetId))) &&
-    (estado.experimentalInstallationTasks ?? []).every((r) => installationIds.has(r.installationId) &&
-      (!r.assignedStaffId || staffIds.has(r.assignedStaffId))) &&
+    (estado.experimentalInstallations ?? []).every((r) => {
+      const faction = factionById.get(r.factionId);
+      const property = propertyById.get(r.propertyId);
+      const empresasLigadas = [faction?.companyId, property?.companyId, r.companyId].filter((id): id is string => !!id);
+      return !!faction && !!property && new Set(empresasLigadas).size <= 1 &&
+        (!r.companyId || companyIds.has(r.companyId)) &&
+        (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId));
+    }) &&
+    (estado.experimentalInstallationStaff ?? []).every((r) => {
+      const installation = installationById.get(r.installationId);
+      const factionMember = r.factionMemberId ? factionMemberById.get(r.factionMemberId) : null;
+      return !!installation && characterIds.has(r.characterId) &&
+        (!r.employmentId || employmentIds.has(r.employmentId)) &&
+        (!r.factionMemberId || (!!factionMember && factionMember.factionId === installation.factionId &&
+          factionMember.characterId === r.characterId));
+    }) &&
+    (estado.experimentalInstallationAccess ?? []).every((r) => {
+      const staff = staffById.get(r.staffId);
+      return !!staff && staff.installationId === r.installationId &&
+        (r.scope !== "tarefa" || r.targetId === "__all__" || taskIds.has(r.targetId));
+    }) &&
+    (estado.experimentalInstallationTasks ?? []).every((r) => {
+      const staff = r.assignedStaffId ? staffById.get(r.assignedStaffId) : null;
+      return installationIds.has(r.installationId) &&
+        (!r.assignedStaffId || (!!staff && staff.installationId === r.installationId));
+    }) &&
     (estado.experimentalInstallationAssets ?? []).every((r) => installationIds.has(r.installationId) &&
       (r.resourceType === "vehicle" ? vehicleIds.has(r.resourceId) :
        r.resourceType === "inventory" ? inventoryIds.has(r.resourceId) :
