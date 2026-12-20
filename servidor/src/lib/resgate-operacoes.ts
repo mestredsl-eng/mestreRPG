@@ -111,6 +111,9 @@ export function executarOperacaoIncendioNaTx(tx: Tx, input: OperacaoIncendioInpu
   if (incidente.status === "contido" && !["rescaldo", "buscar", "isolar"].includes(input.acao)) {
     falhar(409, "incendio_contido");
   }
+  if (input.acao === "rescaldo" && incidente.status !== "contido") {
+    falhar(409, "rescaldo_exige_incendio_contido");
+  }
 
   const equipe = tx.select().from(fireDispatchCrew).where(and(
     eq(fireDispatchCrew.campaignId, input.campaignId),
