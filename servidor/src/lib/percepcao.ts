@@ -34,7 +34,7 @@
 //    interno, necessidades, dinheiro ou segredos. A filtragem por
 //    papel é decisão do consumidor, não desta lib.
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
+import { characters, employments, files, sheetVersions, worldPlaces } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
 import { carregarRegrasSincrono } from "./regras.js";
@@ -168,6 +168,7 @@ interface LugarRow {
   tipo: string;
   posX: number | null;
   posY: number | null;
+  mapaFileId: string | null;
   acesso: string;
   data: unknown;
 }
@@ -271,6 +272,7 @@ function carregarLugaresPorIdsNaTx(
   const rows = tx.select({
     id: worldPlaces.id, nome: worldPlaces.nome, tipo: worldPlaces.tipo,
     posX: worldPlaces.posX, posY: worldPlaces.posY,
+    mapaFileId: worldPlaces.mapaFileId,
     acesso: worldPlaces.acesso, data: worldPlaces.data,
   }).from(worldPlaces).where(and(
     eq(worldPlaces.campaignId, campaignId),
@@ -335,10 +337,43 @@ export function entidadesVisiveisNaTx(
   const alcance = alcanceEfetivoHabitante(alcanceBruto, porId, eu.currentPlaceId, visaoMestre);
   const alcanceArr = [...alcance];
 
+  const mapaIds = [...new Set(alcanceArr
+    .map((id) => porId.get(id)?.mapaFileId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const mapasVisiveis = new Set<string>();
+  if (visaoMestre) {
+    for (const id of mapaIds) mapasVisiveis.add(id);
+  } else if (mapaIds.length > 0) {
+    const arquivos = tx.select({
+      id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients,
+    }).from(files).where(and(
+      eq(files.campaignId, e.campaignId),
+      inArray(files.id, mapaIds),
+    )).all();
+    const membershipIds = new Set(op.membershipIds ?? []);
+    for (const arquivo of arquivos) {
+      if (arquivo.status !== "aprovado") continue;
+      if (arquivo.visibility === "publica"
+        || (arquivo.visibility === "selecionada"
+          && Array.isArray(arquivo.recipients)
+          && arquivo.recipients.some((id) => typeof id === "string" && membershipIds.has(id)))) {
+        mapasVisiveis.add(arquivo.id);
+      }
+    }
+  }
   const lugares = alcanceArr
     .map((id) => porId.get(id))
     .filter((r): r is LugarRow => !!r)
-    .map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, posX: p.posX, posY: p.posY }));
+    .map((p) => {
+      // posX/posY são coordenadas relativas ao mapa; sem ACL sobre a imagem,
+      // devolvê-las permite reconstruir a posição privada por consulta direta.
+      const mapaOk = visaoMestre || (!!p.mapaFileId && mapasVisiveis.has(p.mapaFileId));
+      return {
+        id: p.id, nome: p.nome, tipo: p.tipo,
+        posX: mapaOk ? p.posX : null,
+        posY: mapaOk ? p.posY : null,
+      };
+    });
 
   // Filtra a visibilidade antes do LIMIT/OFFSET. Aplicar a regra somente
   // depois da paginação permitiria inferir a existência de NPCs privados
